@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="cv-clip">
+      <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z"/>
+    </clipPath>
+    <linearGradient id="cv-bg" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B4FD8"/>
+      <stop offset="1" stop-color="#3B2F9E"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#cv-clip)">
+    <path d="M0 0H64V64H0Z" fill="url(#cv-bg)"/>
+    <rect x="13" y="15" width="24" height="18" rx="3" fill="#FFFFFF"/>
+    <circle cx="41" cy="40" r="11" fill="#FFFFFF" fill-opacity=".6"/>
+    <path d="M20 44V54L23.2 50.8L26 56L28.2 54.9L25.5 49.8H30Z" fill="#FFFFFF" stroke="#3B2F9E" stroke-width="1.2" stroke-linejoin="round"/>
+  </g>
+</svg>

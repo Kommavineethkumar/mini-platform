@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rooms build spec · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  :root{
+    --ab:light-dark(#2f6fe4,#6ea0ff);--ae:light-dark(#0f8a7a,#4fd1bd);--an:light-dark(#b7791f,#f0b44c);--at:light-dark(#2f855a,#6fd9a0);--al:light-dark(#7c4dd6,#b794f6);
+    --rs-fill:light-dark(#f4f4f6,#25262b);--rs-panel:light-dark(#fff,#1a1a1e);--rs-bad:light-dark(#c0392b,#ff8a7a);
+  }
+  .rs-cols{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:24px;align-items:start}
+  .rs-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+  .rs-ctl label{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .rs-side{width:100%;max-width:280px;border-radius:12px;background:var(--win-bg);box-shadow:var(--win-shadow);padding:8px 0 10px;color:var(--ink);font-size:12px}
+  .rs-search{margin:0 10px 8px;padding:6px 10px;border-radius:8px;background:var(--rs-fill);color:var(--muted);font-size:12px}
+  .rs-mini{position:relative;display:flex;flex-direction:column;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--rc,var(--accent)) 10%,var(--rs-fill));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc,var(--accent)) 26%,var(--hair))}
+  .rs-mini.big{height:110px;margin:2px 10px 0}
+  .rs-mini.sm{flex:none;width:104px;height:48px;padding:2px;border-radius:8px}
+  .rs-mini.loose{box-shadow:inset 0 0 0 1.5px var(--hair-2);background:transparent;border-radius:11px}
+  .rs-mini.loose .rs-cell{border:1px dashed var(--hair-2)}
+  .rs-cells{display:flex;flex:1;min-height:0}
+  .rs-cell{position:relative;flex:1 1 0;margin:0 1.5px;border-radius:7px;background:var(--rs-panel);box-shadow:0 0 0 .5px var(--hair-2);padding:7px 7px 0;overflow:hidden;display:flex;flex-direction:column;gap:5px;cursor:default;transition:box-shadow .2s,opacity .2s}
+  .rs-cell:first-child{margin-left:0}.rs-cell:last-child{margin-right:0}
+  .rs-mini.sm .rs-cell{padding:4px;border-radius:5px}
+  .rs-mini.sm .rs-tt,.rs-mini.sm .rs-ln{display:none}
+  .rs-hd{display:flex;align-items:center;gap:4px;font-size:9.5px;line-height:12px;font-weight:600;color:var(--ink-2)}
+  .rs-gl{flex:none;display:grid;place-items:center;width:12px;height:12px;border-radius:3.5px;font:700 7.5px/1 var(--mono);background:var(--c);color:var(--bg)}
+  .rs-mini.sm .rs-gl{width:10px;height:10px;font-size:6.5px}
+  .rs-tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rs-hero{flex:1;min-height:6px;border-radius:4px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 28%,var(--rs-fill)),color-mix(in srgb,var(--c) 8%,var(--rs-panel)))}
+  .rs-ln{flex:none;height:4px;width:58%;margin-bottom:6px;border-radius:2px;background:color-mix(in srgb,var(--c) 22%,var(--rs-fill))}
+  .rs-cell.f{box-shadow:0 0 0 1.5px var(--c),0 2px 8px -2px color-mix(in srgb,var(--c) 40%,transparent)}
+  .rs-cell.st-hid{opacity:.5;outline:1px dashed var(--hair-2);outline-offset:-2px}
+  .rs-cell.st-gone{background:var(--rs-fill);--c:var(--muted);outline:1px dashed var(--hair-2);outline-offset:-2px}
+  .rs-cell.st-crash::after,.rs-cell.st-pop::after{position:absolute;right:4px;top:3px;display:grid;place-items:center;width:13px;height:13px;border-radius:50%;font:700 9px/1 var(--mono);background:var(--rs-bad);color:#fff}
+  .rs-cell.st-crash::after{content:"!"}
+  .rs-cell.st-pop{outline:1px dashed var(--accent);outline-offset:-2px}
+  .rs-cell.st-pop::after{content:"\2197";background:var(--accent);color:var(--on-accent)}
+  .rs-grip{flex:none;position:relative;width:0;cursor:col-resize;touch-action:none;z-index:2}
+  .rs-grip::before{content:"";position:absolute;top:0;bottom:0;left:-7px;width:14px}
+  .rs-grip::after{content:"";position:absolute;top:32%;bottom:32%;left:-1.5px;width:3px;border-radius:2px;background:var(--ink);opacity:0;transition:opacity .15s}
+  .rs-grip:hover::after,.rs-grip:focus-visible::after,.rs-grip.drag::after{opacity:.4}
+  .rs-dock{flex:none;height:22%;margin:3px 1.5px 0;border-radius:6px;background:var(--rs-panel);box-shadow:0 0 0 .5px var(--hair-2);display:flex;align-items:center;gap:4px;padding:0 6px}
+  .rs-notch{position:absolute;left:0;top:30%;height:40%;width:3px;border-radius:0 3px 3px 0;background:var(--al)}
+  [data-part].hl{outline:2px solid var(--wild);outline-offset:1px}
+  .rs-row{display:flex;align-items:center;gap:10px;width:calc(100% - 12px);margin:6px 6px 0;padding:5px 6px;border:0;border-radius:10px;background:transparent;text-align:left;cursor:pointer}
+  .rs-row:hover{background:var(--rs-fill)}
+  .rs-row b{display:block;font-size:12px;font-weight:650}
+  .rs-row small{display:block;color:var(--muted);font-size:10.5px;line-height:1.3}
+  .rs-lab{margin:10px 12px 2px;font:600 10px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .rs-tab{margin:0 12px;padding:3px 0;color:var(--ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rs-chip{margin:8px 10px 0;padding:6px 9px;border-radius:9px;background:var(--accent-wash);color:var(--ink);font-size:11px;line-height:1.35}
+  .rs-chip.warn{background:var(--wild-wash)}
+  .rs-chip button{margin-left:6px;border:0;background:transparent;color:var(--accent);font-weight:600;cursor:pointer;padding:0}
+  .rs-chip button:disabled{color:var(--muted);cursor:default}
+  .rs-badge{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:999px;background:var(--wild-wash);color:var(--wild);font:600 9px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.05em}
+  .rs-legend{display:grid;gap:6px}
+  .rs-legend button{display:flex;gap:10px;align-items:baseline;text-align:left;padding:8px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);cursor:pointer;font-size:13.5px}
+  .rs-legend button[aria-pressed=true]{border-color:var(--wild);background:var(--wild-wash)}
+  .rs-legend b{flex:none;min-width:5.5em}
+  .rs-desc{margin-top:10px;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--hair);font-size:14px;color:var(--ink-2)}
+  .rs-desc h4{font:650 14px/1.3 var(--font);color:var(--ink);margin-bottom:4px}
+  .rs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:16px}
+  .rs-card{display:flex;flex-direction:column;gap:8px}
+  .rs-card h3{font-size:14px}
+  .rs-card p{font-size:13px;color:var(--ink-2)}
+  .rs-card .rs-side{max-width:none}
+  .rs-table{width:100%;border-collapse:collapse;font-size:13.5px}
+  .rs-table th{text-align:left;font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--hair)}
+  .rs-table td{padding:9px 10px;border-bottom:1px solid var(--hair);vertical-align:top}
+  .rs-table tr.hit td{background:var(--wild-wash)}
+  .rs-table .kbd{margin:0 3px 3px 0}
+  .rs-pad{margin:12px 0;padding:14px;border:1px dashed var(--hair-2);border-radius:12px;background:var(--surface);color:var(--ink-2);font-size:13.5px}
+  .rs-pad:focus{border-style:solid;border-color:var(--accent)}
+  .rs-tw{overflow-x:auto}
+  .rs-kin{display:flex;flex-direction:column;gap:4px;max-width:340px}
+  .rs-kin .kr{display:flex;flex-direction:column;padding:8px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);font-size:13px}
+  .rs-kin .kr small{color:var(--muted);font-size:12px;min-height:0}
+  .rs-kin[data-lift=true] .kr:not([data-k]){opacity:.35}
+  .rs-kin[data-lift=true] .kr[data-k]{border-color:var(--accent);background:var(--accent-wash)}
+  .rs-kin .kr[data-root]{font-weight:600}
+  .rs-dia{display:grid;grid-template-columns:1fr 70px 1fr 70px 1fr 70px 1fr;grid-auto-rows:auto;gap:12px 0;align-items:center}
+  .rs-node{padding:10px 12px;border:1px solid var(--hair-2);border-radius:12px;background:var(--surface);text-align:left;cursor:pointer;font-size:13px;line-height:1.35}
+  .rs-node b{display:block;font:650 13px/1.3 var(--mono)}
+  .rs-node small{color:var(--muted);font-size:12px}
+  .rs-node[aria-pressed=true]{border-color:var(--accent);background:var(--accent-wash)}
+  .rs-node.note{border-style:dashed;cursor:default}
+  .rs-link{position:relative;text-align:center;font:500 10.5px/1.2 var(--mono);color:var(--muted);padding:0 2px}
+  .rs-link::after{content:"";display:block;margin-top:4px;height:2px;background:var(--hair-2);position:relative}
+  .rs-link i{font-style:normal;display:block}
+  .rs-code{margin-top:14px;padding:14px 16px;border-radius:12px;background:var(--surface);border:1px solid var(--hair);font:12.5px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-2)}
+  .rs-prog{height:8px;border-radius:99px;background:var(--surface-2);border:1px solid var(--hair);overflow:hidden;margin:8px 0 14px}
+  .rs-prog i{display:block;height:100%;width:0;background:var(--ground-ink);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+  .rs-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .rs-steps li{padding:10px 14px;border:1px solid var(--hair);border-radius:12px;background:var(--surface)}
+  .rs-steps li.done .st-t{color:var(--muted);text-decoration:line-through}
+  .rs-sr{display:flex;gap:10px;align-items:center}
+  .rs-sr input{width:18px;height:18px;flex:none}
+  .rs-sr .st-t{flex:1;font-weight:600;font-size:14px}
+  .rs-det{margin:10px 0 2px 28px;font-size:13px;color:var(--ink-2)}
+  .rs-det p+p{margin-top:6px}
+  .rs-g{display:grid;gap:6px;max-width:340px;margin-top:10px}
+  .rs-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  @media (max-width:900px){.rs-dia{grid-template-columns:1fr 54px 1fr 54px 1fr}}
+  @media (max-width:720px){
+    .rs-cols{grid-template-columns:1fr}
+    .rs-dia{grid-template-columns:1fr;gap:6px}
+    .rs-link::after{width:2px;height:12px;margin:2px auto 0}
+    .rs-dia>*{grid-area:auto!important}
+    .rs-table th:nth-child(1),.rs-table td:nth-child(1){display:none}
+  }
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Build spec &middot; Sidebar</div>
+    <h1>Rooms</h1>
+    <p class="lede">The sidebar as a miniature of your screen. A room is a saved arrangement of panes with the tabs that belong to it: one click puts the whole thing back. This page is the visual companion to the written spec.</p>
+    <p style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px">
+      <a class="btn primary" href="ROOMS-SPEC.md">Read ROOMS-SPEC.md</a>
+      <a class="btn" href="sidebar.html#rooms">Concept: sidebar.html#rooms</a>
+      <a class="btn" href="sidebar-mocks.html#rooms">Clickable mock: sidebar-mocks.html#rooms</a>
+    </p>
+  </div>
+  <nav class="toc" aria-label="Sections"></nav>
+
+  <section class="concept" id="anatomy">
+    <div class="concept-head"><h2>Anatomy of the miniature</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Press a part, in the picture or in the list, to see what it is and what it does. The seam between cells is a real control: drag it, or focus it and use the arrow keys. Narrow the window to see how a three-pane room behaves where only one pane fits.</p>
+    <div class="stage flat">
+      <div class="rs-cols">
+        <div>
+          <div class="rs-ctl"><label id="l-n">Panes</label>
+            <div class="seg" id="an-n" role="group" aria-labelledby="l-n"><button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="true">2</button><button type="button" data-v="3" aria-pressed="false">3</button></div>
+            <label id="l-w">Window</label>
+            <div class="seg" id="an-w" role="group" aria-labelledby="l-w"><button type="button" data-v="wide" aria-pressed="true">Wide</button><button type="button" data-v="narrow" aria-pressed="false">Narrow</button></div>
+          </div>
+          <div class="rs-ctl"><label id="l-s">Slots</label>
+            <div class="seg" role="group" aria-labelledby="l-s"><button type="button" id="an-dock" aria-pressed="false">Dock</button><button type="button" id="an-side" aria-pressed="false">Sidebar panel</button></div>
+          </div>
+          <div class="rs-side" aria-label="Sample sidebar">
+            <div class="rs-search">Search or run a command</div>
+            <div class="rs-lab">Current room</div>
+            <div class="rs-mini big" id="an-mini" style="--rc:var(--ab)"></div>
+            <div class="rs-lab">Other rooms</div>
+            <div aria-hidden="true"><div class="rs-row"><div class="rs-mini sm" style="--rc:var(--an)"><div class="rs-cells"><div class="rs-cell" style="--c:var(--an)"><span class="rs-hd"><span class="rs-gl">N</span></span><span class="rs-hero"></span></div></div></div><span><b>Mail triage</b><small>last here 2 h ago</small></span></div></div>
+          </div>
+          <div class="rs-live" id="an-live" role="status" aria-live="polite"></div>
+        </div>
+        <div>
+          <div class="rs-legend" id="an-legend"></div>
+          <div class="rs-desc" id="an-desc"><h4>Pick a part</h4><p>Every part of the drawing has a purpose and a name a screen reader will announce.</p></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who work in two or three panes and rebuild that arrangement after every interruption.</p></div>
+      <div><h4>Why it surprises</h4><p>The sidebar is not a list of tabs. It is a small copy of the screen you can reshape from.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The big miniature is the live arrangement. A click on a cell focuses that pane; the seam resizes it; a dropped row lands in it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs a new persisted object</li><li>Cells hold no real content, by design</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Model, store, component, wiring; 11 small steps.</p></div>
+      <div><h4>Platforms</h4><p>Same on macOS, Windows and Linux. Cmd is Ctrl off macOS. Reduced motion swaps rooms instantly.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="states">
+    <div class="concept-head"><h2>State gallery</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Every state as a small sidebar. Press a room row in any mock to switch rooms there; the big miniature grows into place unless reduced motion is on.</p>
+    <div class="rs-ctl"><label id="l-f">Show</label><div class="seg" id="st-f" role="group" aria-labelledby="l-f"><button type="button" data-v="all" aria-pressed="true">All</button><button type="button" data-v="normal" aria-pressed="false">Everyday</button><button type="button" data-v="edge" aria-pressed="false">Edge cases</button></div></div>
+    <div class="rs-grid" id="st-grid"></div>
+    <div class="rs-live" id="st-live" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="concept" id="keys">
+    <div class="concept-head"><h2>Keyboard map</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Everything the pointer can do has a key. Only the palette commands are global in v1. Focus the practice box and press a combination to see what it would do.</p>
+    <div class="rs-ctl"><label id="l-k">Context</label><div class="seg" id="k-f" role="group" aria-labelledby="l-k"></div></div>
+    <div class="rs-pad" id="k-pad" tabindex="0" role="group" aria-label="Practice box: press a key combination">Practice box. Focus here and press, for example, Alt+ArrowUp or F2.</div>
+    <div class="rs-live" id="k-live" role="status" aria-live="polite"></div>
+    <div class="rs-tw"><table class="rs-table"><thead><tr><th>Context</th><th>Keys</th><th>Action</th></tr></thead><tbody id="k-body"></tbody></table></div>
+  </section>
+
+  <section class="concept" id="model">
+    <div class="concept-head"><h2>Data model</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A room is a saved bundle layout, plus what each pane held, plus which tabs belong. Tabs themselves stay app-owned. Press a box to read its shape.</p>
+    <div class="rs-dia" id="md-dia">
+      <div class="rs-node note" style="grid-area:1/1"><b>Stored in</b><small>localStorage mini.rooms.v1.&lt;workspace&gt;. Current room is per window.</small></div>
+      <button type="button" class="rs-node" data-n="state" style="grid-area:2/1" aria-pressed="false"><b>RoomsState</b><small>rooms, seen, dismissed</small></button>
+      <span class="rs-link" style="grid-area:2/2"><i>rooms</i><i>max 24</i></span>
+      <button type="button" class="rs-node" data-n="room" style="grid-area:2/3" aria-pressed="true"><b>Room</b><small>name, focus, zoom, origin</small></button>
+      <span class="rs-link" style="grid-area:1/4"><i>layout</i></span>
+      <button type="button" class="rs-node" data-n="layout" style="grid-area:1/5" aria-pressed="false"><b>SavedLayout</b><small>existing type, kind bundle</small></button>
+      <span class="rs-link" style="grid-area:2/4"><i>tabs[pane]</i></span>
+      <button type="button" class="rs-node" data-n="tabs" style="grid-area:2/5" aria-pressed="false"><b>PaneTabs</b><small>active, recent, place</small></button>
+      <span class="rs-link" style="grid-area:2/6"><i>refs</i><i>max 6</i></span>
+      <button type="button" class="rs-node" data-n="ref" style="grid-area:2/7" aria-pressed="false"><b>EntryRef</b><small>appId, id, title, url path</small></button>
+      <span class="rs-link" style="grid-area:3/4"><i>stack</i></span>
+      <button type="button" class="rs-node" data-n="pile" style="grid-area:3/5" aria-pressed="false"><b>Pile</b><small>existing, from pilesOf</small></button>
+      <span class="rs-link" style="grid-area:3/6"><i>members</i><i>max 40</i></span>
+      <button type="button" class="rs-node" data-n="member" style="grid-area:3/7" aria-pressed="false"><b>Members</b><small>notes, files, runs</small></button>
+    </div>
+    <div class="rs-code" id="md-code" aria-live="polite"></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Engineers building it, and reviewers checking it fits the shell.</p></div>
+      <div><h4>Why it fits</h4><p>Reuses SavedLayout, bundleLayout, matchesSaved, pilesOf and SbEntry. Adds one object.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Panes keep one view each. Columns the window cannot show are kept, hidden, never deleted.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Device-local in v1</li><li>Tab restore needs a pane-aware activate</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> The model is pure and unit-tested first.</p></div>
+      <div><h4>Platforms</h4><p>Storage only; nothing platform-specific.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="kin">
+    <div class="concept-head"><h2>Kin</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Provenance between tabs, notes and runs, across rooms. Each entry may carry up to three links that say where it came from. Press Show kin and the relatives lift out, each with one word for how it is related. Looking changes nothing.</p>
+    <div class="stage flat">
+      <div class="rs-ctl"><button type="button" class="btn" id="kn-btn" aria-pressed="false">Show kin for &ldquo;Northwind pricing&rdquo;</button></div>
+      <div class="rs-kin" id="kn-list" data-lift="false"></div>
+      <div class="rs-live" id="kn-live" role="status" aria-live="polite"></div>
+    </div>
+    <div class="rs-code" id="kn-code">interface KinLink {
+  rel: "opened" | "cites" | "found" | "made" | "forked";
+  from: { appId: string; id: string };   // opener, citing note, or run id
+  at: number;
+}
+// EntryRef.from?: KinLink[]  (max 3, newest first)   SbEntry.from?: KinLink[]  (published by the app that knows)
+// Private or redacted entries store no link and are never the target of one.</div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who asks &ldquo;how did I get to this page?&rdquo; after an hour in three apps.</p></div>
+      <div><h4>Why it surprises</h4><p>The links come from the apps that know them, not from guessing. The sidebar shows a quiet mark only on rows that have kin.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Kin crosses apps and rooms. A relative on screen in another pane gets a ring on its cell. A relative in another room keeps that room's dot and never switches the room.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Apps must publish <code>from</code>; Notes citations are not confirmed</li><li>Device-local with Rooms in v1</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Step 9b: two pure functions, one row mark, one lift, one stack action.</p></div>
+      <div><h4>Platforms</h4><p>Desktop sidebar; keyboard key K on a row and a palette command. Not on the phone in v1.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="build">
+    <div class="concept-head"><h2>Build steps</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Small, PR-sized, in order. Tick them off as they merge; the ticks stay in this browser only. Press Details for the files and what the tests assert.</p>
+    <div id="bd-text" style="font-weight:600;font-size:14px" aria-live="polite"></div>
+    <div class="rs-prog" aria-hidden="true"><i id="bd-bar"></i></div>
+    <ol class="rs-steps" id="bd-list"></ol>
+    <p style="margin-top:14px"><button type="button" class="btn" id="bd-reset">Reset ticks</button></p>
+    <p class="rs-note" style="margin-top:12px;font-size:13.5px;color:var(--ink-2)"><b>Gap G2, scroll position and in-app place.</b> The shell cannot see inside an app's frame, and it is not confirmed that the first-party apps write position into <code>params</code>. Two other hub concepts depend on that capture: Mise en place (<a href="start.html#mise">start</a>) and Cairn (<a href="mobile.html#cairn">mobile</a>). Until apps write it, both restore the arrangement, the active tab and the url path only, and must not claim to restore scroll or a half-typed line.</p>
+  </section>
+
+  <section class="concept" id="later">
+    <div class="concept-head"><h2>Beyond v1: rooms that drift</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Not part of this build. It shows where the room list could go next: ordered by recency (v1) or by pull, so rooms that need you or that you keep returning to float up.</p>
+    <div class="stage flat">
+      <div class="rs-ctl"><label id="l-o">Order by</label><div class="seg" id="gr-o" role="group" aria-labelledby="l-o"><button type="button" data-v="recent" aria-pressed="true">Recency</button><button type="button" data-v="pull" aria-pressed="false">Pull</button></div></div>
+      <div class="rs-side" id="gr-side" style="max-width:300px"></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with more than eight rooms.</p></div>
+      <div><h4>Why it surprises</h4><p>The list rearranges itself, with a reason on each row.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Same rooms, different order; nothing about panes changes.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Moving rows hurt muscle memory</li><li>Needs a plain "why here" line</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> After Rooms ships.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere.</p></div>
+    </div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Steps 1 to 3: the pure model, the store, and <code>enterRoom</code>. They need no UI, and they prove the one thing that can go wrong quietly: switching rooms must park views, never close them. Then the miniature, then the body. Ask Vinny the ten open questions in the spec before step 5, especially the default and one-room-per-tab.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><span><a href="ROOMS-SPEC.md">ROOMS-SPEC.md</a> &middot; <a href="sidebar.html#rooms">sidebar.html#rooms</a> &middot; <a href="sidebar-mocks.html#rooms">sidebar-mocks.html#rooms</a> &middot; <a href="index.html">Back to index</a></span></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const RM = () => !!(window.hub && window.hub.reduced);
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const APPS = { B: ['Browser', '--ab'], E: ['Editor', '--ae'], N: ['Notes', '--an'], T: ['Terminal', '--at'], L: ['Linear', '--al'] };
+const live = (id, msg) => { const e = document.getElementById(id); if (e) e.textContent = msg; };
+const anim = (el, frames, o) => { if (!RM() && el && el.animate) el.animate(frames, o); };
+const seg = (box, cb) => box && box.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !box.contains(b)) return;
+  $$('button', box).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  cb(b.dataset.v);
+});
+const cellHtml = (c, i, o) => {
+  const a = APPS[c.a], st = o.hid && o.hid.has(i) ? 'hid' : (c.s || 'ok');
+  const act = o.interactive ? ` role="button" tabindex="${i === o.focus ? 0 : -1}" aria-pressed="${i === o.focus}" aria-label="${a[0]} pane: ${esc(c.t)}${st === 'hid' ? ', hidden, window too narrow' : ''}${st === 'gone' ? ', app not installed' : ''}${st === 'crash' ? ', stopped' : ''}"` : '';
+  return `<div class="rs-cell st-${st}${o.big && i === o.focus ? ' f' : ''}" data-part="cell" data-i="${i}" style="flex:${Math.max(.18, c.w)} 1 0;--c:var(${a[1]})"${act}>` +
+    `<span class="rs-hd"><span class="rs-gl" data-part="glyph">${a[0][0]}</span><span class="rs-tt" data-part="title">${esc(c.t)}</span></span><span class="rs-hero"></span><span class="rs-ln"></span></div>`;
+};
+const cellsHtml = (cells, o) => cells.map((c, i) => (o.grips && i > 0 ? `<i class="rs-grip" data-part="grip" data-g="${i - 1}" role="separator" aria-orientation="vertical" tabindex="0"></i>` : '') + cellHtml(c, i, o)).join('');
+
+/* ---------- 1. anatomy ---------- */
+const PARTS = {
+  cell: ['Cell', 'One per column, sized by the pane weight. A tiny screen in the app tint: no real content is drawn, so nothing private reaches the sidebar. Click or press Enter to focus that pane.'],
+  focus: ['Focus ring', 'The pane that has focus is ringed in its app colour. It is stored on the room as focus, so coming back puts focus where you left it.'],
+  grip: ['Seam (resize)', 'Drag, or focus and use Left and Right: it steps through the detents 25, 33, 50, 67 and 75 percent. Hold ⌘ (Ctrl on Windows and Linux) to skip snapping. It stops at the minimum pane width. One drag is one undo step.'],
+  glyph: ['App glyph', 'Names the pane without text. In the small miniature this is all a cell shows.'],
+  title: ['Active tab title', 'Only in the big miniature. A private tab shows as "Private tab"; titles are never stored for private entries.'],
+  dock: ['Dock band', 'The dock is part of the room. It spans the full width, or only the first column. Its top edge resizes like a seam.'],
+  notch: ['Panel notch', 'The sidebar panel view, drawn as a small tab on the left edge, because the sidebar sits there.'],
+  hid: ['Hidden column', 'Dimmed and dashed. The window has no room for it, so the room keeps it, in place, and a click swaps which pane is shown. Nothing is closed.']
+};
+const W0 = { 1: [1], 2: [1.4, 1], 3: [1.2, 1, .9] };
+const TT = [['B', 'PR #212'], ['E', 'Sidebar.tsx'], ['N', 'Review notes']];
+const an = { n: 2, w: W0[2].slice(), focus: 0, dock: false, side: false, narrow: false, part: null };
+const DET = [.25, 1 / 3, .5, 2 / 3, .75];
+const anCells = () => TT.slice(0, an.n).map((t, i) => ({ a: t[0], t: t[1], w: an.w[i] }));
+function anSel(p) {
+  an.part = p;
+  $$('#an-legend button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === p)));
+  $$('#an-mini .hl').forEach(e => e.classList.remove('hl'));
+  if (p) $$('#an-mini [data-part="' + (p === 'focus' ? 'cell' : p) + '"]').forEach(e => { if (p !== 'focus' || e.classList.contains('f')) e.classList.add('hl'); });
+  const d = PARTS[p] || ['Pick a part', 'Every part of the drawing has a purpose and a name a screen reader will announce.'];
+  $('#an-desc').innerHTML = `<h4>${esc(d[0])}</h4><p>${esc(d[1])}</p>`;
+}
+function anDraw() {
+  const cells = anCells(), hid = new Set();
+  if (an.narrow) cells.forEach((c, i) => { if (i !== an.focus) hid.add(i); });
+  let h = `<div class="rs-cells">${cellsHtml(cells, { big: true, interactive: true, focus: an.focus, hid, grips: !an.narrow && an.n > 1 })}</div>`;
+  if (an.dock) h += `<div class="rs-dock" data-part="dock" style="width:${(cells[0].w / cells.reduce((s, c) => s + c.w, 0) * 100).toFixed(1)}%"><span class="rs-gl" style="--c:var(--at)">T</span><span class="rs-tt">Terminal</span></div>`;
+  if (an.side) h += '<i class="rs-notch" data-part="notch"></i>';
+  const m = $('#an-mini');
+  m.innerHTML = h; m.setAttribute('role', 'group'); m.setAttribute('aria-label', 'Current room: Docs and review');
+  if (an.narrow) $$('#an-mini [data-part="cell"]', document).forEach(e => e.setAttribute('data-part', e.classList.contains('st-hid') ? 'hid' : 'cell'));
+  $$('#an-mini [data-g]').forEach(g => gripAria(g));
+  anSel(an.part);
+}
+const frac = i => an.w[i] / (an.w[i] + an.w[i + 1]);
+function gripAria(g) {
+  const i = +g.dataset.g, f = Math.round(frac(i) * 100);
+  g.setAttribute('aria-label', `Resize panes ${i + 1} and ${i + 2}`);
+  g.setAttribute('aria-valuenow', String(f)); g.setAttribute('aria-valuemin', '20'); g.setAttribute('aria-valuemax', '80');
+  g.setAttribute('aria-valuetext', `${f} percent, ${100 - f} percent`);
+}
+function setFrac(i, f) {
+  f = Math.max(.2, Math.min(.8, f));
+  const s = an.w[i] + an.w[i + 1]; an.w[i] = s * f; an.w[i + 1] = s * (1 - f);
+  const cs = $$('#an-mini [data-i]'); cs.forEach((c, k) => { c.style.flex = `${Math.max(.18, an.w[k])} 1 0`; });
+  const g = $('#an-mini [data-g="' + i + '"]'); if (g) gripAria(g);
+  live('an-live', `Panes ${i + 1} and ${i + 2}: ${Math.round(f * 100)} percent, ${Math.round((1 - f) * 100)} percent`);
+}
+function setN(n) { an.n = n; an.w = W0[n].slice(); an.focus = Math.min(an.focus, n - 1); anDraw(); live('an-live', n + (n === 1 ? ' pane' : ' panes')); }
+function setFocus(i) { an.focus = i; anDraw(); live('an-live', `${APPS[TT[i][0]][0]} pane focused`); }
+$('#an-legend').innerHTML = Object.keys(PARTS).map(k => `<button type="button" data-p="${k}" aria-pressed="false"><b>${PARTS[k][0]}</b><span>${esc(PARTS[k][1].split('. ')[0])}.</span></button>`).join('');
+$('#an-legend').addEventListener('click', e => { const b = e.target.closest('button'); if (b) anSel(b.dataset.p); });
+seg($('#an-n'), v => setN(+v));
+seg($('#an-w'), v => { an.narrow = v === 'narrow'; anDraw(); live('an-live', an.narrow ? 'Narrow window: one pane shown, the others kept hidden' : 'Wide window: all panes shown'); });
+[['an-dock', 'dock'], ['an-side', 'side']].forEach(([id, k]) => $('#' + id).addEventListener('click', e => { an[k] = !an[k]; e.currentTarget.setAttribute('aria-pressed', String(an[k])); anDraw(); }));
+const mini = $('#an-mini');
+mini.addEventListener('click', e => {
+  const t = e.target.closest('[data-part]'); if (!t || t.dataset.part === 'grip') return;
+  const c = e.target.closest('[data-i]');
+  anSel(t.dataset.part);
+  if (c) setFocus(+c.dataset.i);
+});
+mini.addEventListener('keydown', e => {
+  const g = e.target.closest ? e.target.closest('[data-g]') : null;
+  if (g) {
+    const i = +g.dataset.g, f = frac(i); let nf = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      if (e.shiftKey) nf = f + dir * .02;
+      else nf = dir > 0 ? (DET.find(d => d > f + .005) ?? DET[DET.length - 1]) : ([...DET].reverse().find(d => d < f - .005) ?? DET[0]);
+    } else if (e.key === 'Home') nf = .2; else if (e.key === 'End') nf = .8;
+    if (nf != null) { e.preventDefault(); setFrac(i, nf); }
+    return;
+  }
+  const c = e.target.closest ? e.target.closest('[data-i]') : null; if (!c) return;
+  const i = +c.dataset.i;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFocus(i); }
+  else if (e.key === 'ArrowRight' && i < an.n - 1) { e.preventDefault(); setFocus(i + 1); const n = $('#an-mini [data-i="' + (i + 1) + '"]'); if (n) n.focus(); }
+  else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); setFocus(i - 1); const n = $('#an-mini [data-i="' + (i - 1) + '"]'); if (n) n.focus(); }
+});
+let drag = null;
+mini.addEventListener('pointerdown', e => {
+  const g = e.target.closest ? e.target.closest('[data-g]') : null; if (!g) return;
+  e.preventDefault();
+  const r = mini.getBoundingClientRect(), i = +g.dataset.g;
+  drag = { i, x: e.clientX, f: frac(i), px: Math.max(40, r.width * (an.w[i] + an.w[i + 1]) / an.w.slice(0, an.n).reduce((s, v) => s + v, 0)), el: g };
+  g.classList.add('drag'); if (g.setPointerCapture) g.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  let f = drag.f + (e.clientX - drag.x) / drag.px;
+  if (!(e.metaKey || e.ctrlKey)) { const d = DET.find(v => Math.abs(v - f) * drag.px < 6); if (d != null) f = d; }
+  setFrac(drag.i, f);
+});
+const endDrag = () => { if (drag) { drag.el.classList.remove('drag'); drag = null; } };
+document.addEventListener('pointerup', endDrag); document.addEventListener('pointercancel', endDrag);
+anDraw();
+
+/* ---------- 2. state gallery ---------- */
+const C = (a, w, t, s) => ({ a, w, t, s: s || 'ok' });
+const ROOMS = {
+  docs: { n: 'Docs and review', col: '--ab', c: [C('B', 1.4, 'PR #212'), C('E', 1, 'Sidebar.tsx')], m: '10 min ago', tabs: ['PR #212', 'Ring buffer vs durable queue', 'Sidebar.tsx'] },
+  mail: { n: 'Mail triage', col: '--an', c: [C('N', 1, 'Inbox')], m: '2 h ago', tabs: ['Inbox', 'Draft: Q4 notes'] },
+  run: { n: 'Run and watch', col: '--at', c: [C('T', 1.2, 'cargo test'), C('B', 1, 'Dashboard'), C('N', .8, 'Runbook')], m: 'yesterday', tabs: ['cargo test', 'Dashboard', 'Runbook'] },
+  plan: { n: 'Planning', col: '--al', c: [C('L', 1, 'Sprint board'), C('N', 1, 'Plan')], m: 'Mon', tabs: ['Sprint board', 'Plan'] },
+  gone: { n: 'Triage board', col: '--al', c: [C('L', 1, 'Linear', 'gone'), C('B', 1, 'Issues')], m: '3 days ago', tabs: ['Issues'], meta: 'Linear removed' },
+  crash: { n: 'Run and watch', col: '--at', c: [C('T', 1.2, 'cargo test', 'crash'), C('B', 1, 'Dashboard')], m: 'just now', tabs: ['cargo test', 'Dashboard'] },
+  pop: { n: 'Docs and review', col: '--ab', c: [C('B', 1.4, 'PR #212'), C('E', 1, 'Sidebar.tsx', 'pop')], m: 'just now', tabs: ['PR #212', 'Sidebar.tsx'] },
+  team: { n: 'Support shift', col: '--ae', c: [C('B', 1, 'Queue'), C('N', 1, 'Macros')], m: '1 h ago', tabs: ['Queue', 'Macros'], badge: 'Team' }
+};
+const STATES = [
+  { id: 'empty', k: 'normal', t: 'Empty first run', p: 'No rooms yet. The arrangement on screen is drawn dashed as Loose. Nothing is created for you.', cur: null, rooms: [], loose: ROOMS.docs.c, chip: ['Turn your 3 pinned layouts into rooms', 'Convert']  },
+  { id: 'one', k: 'normal', t: 'One room', p: 'Its miniature, its tabs and the hallway. No list of other rooms yet.', cur: 'docs', rooms: [], hint: 'Split the screen and save another to switch between them.' },
+  { id: 'many', k: 'normal', t: 'Many rooms', p: 'The current room large; up to eight rows; "All rooms" opens the rest.', cur: 'docs', rooms: ['mail', 'run', 'plan'], more: 'All rooms (14)' },
+  { id: 'suggest', k: 'normal', t: 'A split you return to', p: 'Seen on two days. A suggestion chip, never a silent room.', cur: null, rooms: ['mail'], loose: ROOMS.run.c, chip: ['You keep opening Terminal, Browser and Notes together. Save as a room?', 'Save'] },
+  { id: 'gone', k: 'edge', t: 'App uninstalled', p: 'The cell is grey and dashed. Entering opens the rest and says so. Reinstalling restores it.', cur: 'gone', rooms: ['mail'], warn: 'Linear isn’t installed. Opened the rest.' },
+  { id: 'crash', k: 'edge', t: 'Crashed pane', p: 'A mark on the cell; the cell menu offers Reload. Needs a frame signal that may not exist yet.', cur: 'crash', rooms: ['mail'], warn: 'Terminal stopped. Reload it from the cell menu.' },
+  { id: 'two', k: 'edge', t: 'Open in two windows', p: 'No lock. The focused window writes; last write wins.', cur: 'docs', rooms: ['plan'], metas: { plan: 'Also open in another window' } },
+  { id: 'off', k: 'edge', t: 'Offline', p: 'Rooms are local, so they work. Only Agent tidying needs a connection.', cur: 'docs', rooms: ['mail'], tidy: true },
+  { id: 'team', k: 'edge', t: 'Team layout', p: 'A fixed team layout becomes a room with a badge. It does not lock panes.', cur: 'team', rooms: ['docs'] },
+  { id: 'narrow', k: 'edge', t: 'Narrow window', p: 'One pane fits. The others stay in the room, dimmed. A click swaps which one shows.', cur: 'run', rooms: ['mail'], narrow: true },
+  { id: 'pop', k: 'edge', t: 'Pop-out', p: 'A pane in its own window keeps its cell, dashed. Bring it back from the cell menu.', cur: 'pop', rooms: ['mail'] }
+];
+function bigHtml(r, st, loose) {
+  const cells = loose || r.c;
+  const hid = st.narrow && !loose ? new Set(cells.map((c, i) => i).filter(i => i !== 0)) : null;
+  return `<div class="rs-mini big${loose ? ' loose' : ''}" style="--rc:var(${loose ? '--muted' : r.col})"><div class="rs-cells">${cellsHtml(cells, { big: true, focus: 0, hid })}</div></div>`;
+}
+function sideHtml(st) {
+  const r = st.cur ? ROOMS[st.cur] : null;
+  let h = '<div class="rs-search">Search or run a command</div>';
+  h += `<div class="rs-lab">${r ? 'Current room' : 'Loose'}</div>` + bigHtml(r, st, r ? null : st.loose);
+  if (r) h += `<div style="margin:6px 12px 0;font-weight:650;font-size:13px">${esc(r.n)}${r.badge ? `<span class="rs-badge">${r.badge}</span>` : ''}</div>` + r.tabs.map(t => `<div class="rs-tab">${esc(t)}</div>`).join('');
+  else h += '<div style="margin:8px 12px 0"><button type="button" class="btn" data-save="1">Save this as a room</button></div>';
+  if (st.warn) h += `<div class="rs-chip warn" role="status">${esc(st.warn)}</div>`;
+  if (st.chip) h += `<div class="rs-chip">${esc(st.chip[0])} <button type="button" data-chip="1">${esc(st.chip[1])}</button></div>`;
+  if (st.hint) h += `<div class="rs-chip">${esc(st.hint)}</div>`;
+  if (st.rooms.length) h += '<div class="rs-lab">Rooms</div>';
+  h += st.rooms.map(id => { const o = ROOMS[id]; return `<button type="button" class="rs-row" data-room="${id}" aria-label="Go to ${esc(o.n)}, last here ${o.m}"><span class="rs-mini sm" aria-hidden="true" style="--rc:var(${o.col})"><span class="rs-cells">${cellsHtml(o.c, { focus: -1 })}</span></span><span><b>${esc(o.n)}</b><small>${esc((st.metas && st.metas[id]) || o.meta || 'last here ' + o.m)}</small></span></button>`; }).join('');
+  if (st.more) h += `<button type="button" class="rs-row" data-more="1"><span><b>${esc(st.more)}</b><small>Search all rooms</small></span></button>`;
+  h += '<div class="rs-lab">Hallway</div><div class="rs-tab">3 loose tabs</div>';
+  h += `<div style="margin:4px 12px 0"><button type="button" class="btn" data-tidy="1"${st.tidy ? ' disabled' : ''}>Tidy</button>${st.tidy ? ' <small style="color:var(--muted)">Needs a connection</small>' : ''}</div>`;
+  return h;
+}
+function gDraw(st) {
+  const el = $('#st-' + st.id + ' .rs-side'); el.innerHTML = sideHtml(st);
+  const b = $('.rs-mini.big', el);
+  anim(b, [{ transform: 'scale(.84)', transformOrigin: '0 0', opacity: .5 }, { transform: 'none', transformOrigin: '0 0', opacity: 1 }], { duration: 350, easing: EASE });
+}
+$('#st-grid').innerHTML = STATES.map(s => `<article class="rs-card" id="st-${s.id}" data-k="${s.k}"><h3>${esc(s.t)}</h3><p>${esc(s.p)}</p><div class="rs-side"></div></article>`).join('');
+STATES.forEach(s => { $('#st-' + s.id + ' .rs-side').innerHTML = sideHtml(s); });
+$('#st-grid').addEventListener('click', e => {
+  const card = e.target.closest('article'); if (!card) return;
+  const st = STATES.find(s => 'st-' + s.id === card.id);
+  const row = e.target.closest('[data-room]');
+  if (row) {
+    const id = row.dataset.room, prev = st.cur;
+    st.rooms = st.rooms.filter(x => x !== id); if (prev) st.rooms.unshift(prev);
+    st.cur = id; st.loose = null; st.warn = null; st.chip = null; st.narrow = st.narrow && id === 'run';
+    gDraw(st); live('st-live', 'Entered ' + ROOMS[id].n + ', ' + ROOMS[id].c.length + (ROOMS[id].c.length === 1 ? ' pane' : ' panes'));
+  } else if (e.target.closest('[data-save]') || e.target.closest('[data-chip]')) {
+    const id = st.loose === ROOMS.run.c ? 'run' : 'docs';
+    st.rooms = st.rooms.filter(x => x !== id); st.cur = id; st.loose = null; st.chip = null; gDraw(st); live('st-live', 'Saved as a room. Name is ready to edit.');
+  } else if (e.target.closest('[data-tidy]') && !st.tidy) {
+    st.warn = 'Tidy proposes rooms; nothing is made until you accept.'; gDraw(st); live('st-live', st.warn);
+  } else if (e.target.closest('[data-more]')) live('st-live', 'All rooms opens a searchable list in the palette');
+});
+seg($('#st-f'), v => { $$('#st-grid article').forEach(a => { a.hidden = v !== 'all' && a.dataset.k !== v; }); });
+
+/* ---------- 3. keyboard map ---------- */
+const K = [
+  ['List', 'ArrowUp / ArrowDown', 'Move between rooms', ['ArrowUp', 'ArrowDown']],
+  ['List', 'Enter', 'Enter the room', ['Enter']],
+  ['List', 'Space', 'Peek: filter the flat list to that room', [' ']],
+  ['List', 'F2', 'Rename', ['F2']],
+  ['List', 'Delete / Backspace', 'Delete room, with Undo', ['Delete', 'Backspace']],
+  ['List', 'Alt+ArrowUp / Alt+ArrowDown', 'Reorder (places the room)', ['Alt+ArrowUp', 'Alt+ArrowDown']],
+  ['List', 'Shift+F10', 'Row menu', ['Shift+F10']],
+  ['Miniature', 'ArrowLeft / ArrowRight', 'Move between cells', ['ArrowLeft', 'ArrowRight']],
+  ['Miniature', 'Home / End', 'First or last cell', ['Home', 'End']],
+  ['Miniature', 'Enter / Space', 'Focus that pane', ['Enter', ' ']],
+  ['Miniature', 'Z', 'Zoom or unzoom the pane', ['z', 'Z']],
+  ['Miniature', 'Alt+ArrowLeft / Alt+ArrowRight', 'Move the pane one column', ['Alt+ArrowLeft', 'Alt+ArrowRight']],
+  ['Seam', 'ArrowLeft / ArrowRight', 'Step to the next detent', ['ArrowLeft', 'ArrowRight']],
+  ['Seam', 'Shift+ArrowLeft / Shift+ArrowRight', 'Move 2 percent', ['Shift+ArrowLeft', 'Shift+ArrowRight']],
+  ['Seam', 'Home / End', 'Minimum or maximum', ['Home', 'End']],
+  ['Global', 'Palette: Go to room, Next room, Previous room', 'No chord in v1', []],
+  ['Global', 'Palette: Save as room, Tidy hallway, Show all tabs, Back to Classic', 'No chord in v1', []],
+  ['Global', 'Mod+Alt+ArrowUp / Mod+Alt+ArrowDown', 'Proposed: previous or next room, if it passes the collision test', ['Mod+Alt+ArrowUp', 'Mod+Alt+ArrowDown']]
+];
+const kbd = s => s.split(' / ').map(x => `<span class="kbd">${esc(x)}</span>`).join(' ');
+const kRender = ctx => {
+  $('#k-body').innerHTML = K.filter(r => ctx === 'All' || r[0] === ctx).map(r => `<tr data-k="${K.indexOf(r)}"><td>${r[0]}</td><td>${r[1].startsWith('Palette') ? esc(r[1]) : kbd(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+};
+const ctxs = ['All', 'List', 'Miniature', 'Seam', 'Global'];
+$('#k-f').innerHTML = ctxs.map((c, i) => `<button type="button" data-v="${c}" aria-pressed="${i === 0}">${c}</button>`).join('');
+let kctx = 'All';
+seg($('#k-f'), v => { kctx = v; kRender(v); });
+kRender('All');
+$('#k-pad').addEventListener('keydown', e => {
+  if (['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+  e.preventDefault();
+  const combo = ((e.metaKey || e.ctrlKey) ? 'Mod+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + e.key;
+  const bare = combo.replace(/^(Mod\+)?(Alt\+)?(Shift\+)?/, '');
+  const hits = K.map((r, i) => [r, i]).filter(([r]) => r[3].includes(combo) || (!/^(Mod|Alt|Shift)\+/.test(combo) && r[3].includes(bare)));
+  $$('#k-body tr').forEach(tr => tr.classList.toggle('hit', hits.some(([, i]) => String(i) === tr.dataset.k)));
+  live('k-live', hits.length ? hits.map(([r]) => r[0] + ': ' + r[2]).join('; ') : 'No Rooms binding for ' + combo);
+});
+
+/* ---------- 4. data model ---------- */
+const M = {
+  state: ['RoomsState', 'interface RoomsState {\n  v: 1;\n  rooms: Room[];                         // max 24\n  seen: Record<string, ArrangementSeen>;   // arrangement signature -> sightings, max 30\n  dismissed: string[];                    // signatures the user said "Not now" to, max 30\n}\n// key: localStorage "mini.rooms.v1.<workspaceId>", debounced 600 ms, 200 KB cap.\n// current room is per window (memory + sessionStorage), never shared.'],
+  room: ['Room', 'interface Room {\n  id: string; name: string; color?: string;\n  layout: SavedLayout;                    // kind "bundle"\n  tabs: Partial<Record<PaneKey, PaneTabs>>;\n  stack?: string;                         // pile id g:<appId>:<groupId>\n  members: EntryRef[];                    // max 40\n  popped?: SavedPane[];\n  focus: PaneKey; zoom: PaneKey | null;\n  origin: "split"|"save"|"tidy"|"stack"|"layout"|"team";\n  pinned: boolean; order?: number;\n  visitedAt: number; visits: number[];    // last 30\n  createdAt: number; updatedAt: number;\n}\ntype PaneKey = "c0"|"c1"|"c2"|"dock"|"side";'],
+  layout: ['SavedLayout', '// existing: state/savedLayouts.ts. Rooms uses it as is.\ncaptureLayout(l, maxCols, { kind: "bundle", ... })   // room from the screen\nbundleLayout(l, room.layout, env)                    // room onto the screen\nmatchesSaved(l, room.layout, maxCols)                // is this room on screen?\n// Rooms ignores bundleLayout().closed: enterRoom calls\n//   replaceLayout(next, [], focus)\n// so old views are parked (frame LRU), not destroyed.'],
+  tabs: ['PaneTabs', 'interface PaneTabs {\n  active: EntryRef | null;\n  recent: EntryRef[];      // newest first, max 6\n  place?: unknown;         // app-owned JSON (url, doc id, scroll), max 4096 chars\n}\n// A private entry is never stored: its pane keeps app + view only.'],
+  ref: ['EntryRef', 'interface EntryRef {\n  appId: string;\n  id: string;              // SbEntry.id\n  title?: string;          // display cache, 120 chars\n  url?: string;            // origin + path, no query or fragment\n  from?: KinLink[];        // Kin: where it came from, max 3 (see Kin below)\n}\n// Tabs stay app-owned SbEntry rows. A ref is only a pointer.'],
+  pile: ['Pile', '// existing: pilesOf() in state/sidebarModel.ts\n// ids: g:<appId>:<groupId>, k:*, i:*\n// room.stack = pile id: that group\'s tabs are members with no copying.\n// "Make room" on a stack in the hallway sets origin "stack".'],
+  member: ['members', 'members: EntryRef[]   // non-pile entries: notes, files, runs, loose tabs moved in\n// One room per entry. moveMember() is explicit (drag a row onto a room).\n// Hallway = entries in no room and no stack.']
+};
+function mShow(k) {
+  $$('#md-dia [data-n]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.n === k)));
+  $('#md-code').textContent = M[k][1];
+}
+$('#md-dia').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) mShow(b.dataset.n); });
+mShow('room');
+
+/* ---------- 4b. kin ---------- */
+const KIN = [
+  ['Northwind pricing', 'Browser tab, Docs room', null, true],
+  ['Northwind homepage', 'Browser tab, Docs room', 'opened it', true],
+  ['Pricing notes', 'Notes, Docs room', 'cites it', true],
+  ['Run: compare vendors', 'Agent, Run room', 'found it', true],
+  ['Lunch menu', 'Browser tab, Hallway', '', false],
+  ['Standup notes', 'Notes, Planning room', '', false]
+];
+let knOn = false;
+function knDraw() {
+  $('#kn-list').innerHTML = KIN.map(k => `<div class="kr"${k[3] ? ' data-k="1"' : ''}${k[2] === null ? ' data-root="1"' : ''} aria-label="${esc(k[0] + (k[2] ? ', ' + k[2] : ''))}"><span>${esc(k[0])}</span><small>${esc(k[1])}${knOn && k[2] ? ' · ' + esc(k[2]) : ''}</small></div>`).join('');
+  $('#kn-list').dataset.lift = String(knOn);
+  $('#kn-btn').setAttribute('aria-pressed', String(knOn));
+}
+$('#kn-btn').addEventListener('click', () => { knOn = !knOn; knDraw(); live('kn-live', knOn ? 'Showing 3 related: 1 opened it, 1 cites it, 1 found it' : 'Kin hidden'); });
+$('#kin').addEventListener('keydown', e => { if (e.key === 'Escape' && knOn) { knOn = false; knDraw(); live('kn-live', 'Kin hidden'); } });
+knDraw();
+
+/* ---------- 5. build steps ---------- */
+const S = [
+  ['0', 'Pane-aware activate (separate track)', 'apps/browser/src/core/sidebar.ts, frame/sidebar/commands.ts', 'activate takes an optional instance; the browser app activates the tab in that pane; old callers unchanged. Without it, tab restore waits and rooms restore layout and params only.'],
+  ['1', 'Model, pure', 'state/rooms.ts, rooms.test.ts', 'Signature ignores titles and params; capture then apply is a no-op; narrow projection keeps hidden panes; private entries never stored; resize clamps and snaps; drop zones; one room per entry; parse drops a bad room only; caps; the suggestion rule.'],
+  ['2', 'Store and persistence', 'state/roomsStore.ts, roomsStore.test.ts', 'Debounced 600 ms writes; a second instance re-reads on storage events; stale write dropped; unfocused window does not write layout; storage blocked still works in memory; delete then restore.'],
+  ['3', 'enterRoom controller', 'state/roomsStore.ts, state/store.ts hooks', 'Passes [] as closed so framesClosed never sees the old views; saves the old room first; one undo step; shared views keep their id; skipped apps give the toast; second enter ignored; no autosave of the transition frame; never save zero panes.'],
+  ['4', 'Miniature component', 'frame/sidebar/Miniature.tsx, rooms.css', 'Roles and names; only the big one is interactive; 1, 2, 3 cells plus dock and notch; dimmed and missing-app states; reduced-motion CSS in the :root:not([data-motion="full"]) form. Thread CSS untouched.'],
+  ['5', 'The Rooms body', 'frame/sidebar/Rooms.tsx, state/sidebarModel.ts, frame/Sidebar.tsx, Appearance.tsx, QuickStyle.tsx', 'Empty, one and many states; row order; All rooms over eight; hallway; aria-selected for the room. Update threadModel.test.ts expected ids and add Rooms to the layouts.ui test loop. continuity.ui.test.ts passes unedited.'],
+  ['6', 'Interactions', 'Miniature.tsx, Rooms.tsx, frame/sidebar/dnd.ts', 'Seam drag calls resizePair per frame and records once; detents and the skip-snap modifier (⌘ or Ctrl); minimum stop; keyboard announces; drop zones give insert or swap:i; refused drop announces; moving a tab between rooms. dnd.ui.test.ts stays green.'],
+  ['7', 'Motion', 'ui/kit/src/flip.ts, tokens.css', 'flipRect gives translate and scale from rects; cancels a running flip; none under reducedMotion(); at most 8 keys animate. useFlip untouched. Adds --dur-room: 350ms.'],
+  ['8', 'Create, rename, reorder, delete', 'Rooms.tsx, roomsStore.ts, commands.ts, Overlays.tsx', 'Suggestion appears once and never after Not now; Save names via suggestName and opens edit; rename Enter and Escape; delete then Undo restores position; palette commands exist; chord-collision test passes.'],
+  ['9', 'Stacks, Tidy v1, migration chips', 'Rooms.tsx, rooms.ts', 'Pile membership is implicit; Tidy proposes only groups of 3 or more and creates nothing before Accept; pinned-layouts chip converts bundles only, once; Classic state untouched.'],
+  ['9b', 'Kin', 'rooms.ts, Rooms.tsx, commands.ts, apps/browser sidebar.ts, Agent entries', 'from is clamped to 3 and unknown rel dropped; private entries store and receive no link; kinOf gives opener, cites and run with their rooms; kinStack caps 3 up and 12 down; Show kin dims nothing permanently and Escape restores; Make a stack creates a stack, no room, moves no tab; lift is announced; a closed other side shows closed. Needs Browser and Agent to publish from; the shell half ships first with opened.'],
+  ['10', 'States polish and accessibility', 'Rooms.tsx, Miniature.tsx', 'Markup and ARIA names for every state; zoom round trip; narrow window dims cells and hides seams; announcement strings.'],
+  ['11', 'Ship', 'sidebar.ts, Sidebar.tsx, PRODUCT.md, FLOWS.md', 'New installs default to Rooms (if Vinny agrees); stored choice respected; Back to Classic round trip. Docs updated in the same PR.']
+];
+const KEY = 'mini-rooms-spec-steps';
+let done = {};
+try { done = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { done = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) { } };
+function bdDraw() {
+  $('#bd-list').innerHTML = S.map(s => `<li class="${done[s[0]] ? 'done' : ''}" data-s="${s[0]}"><div class="rs-sr"><input type="checkbox" id="bs-${s[0]}" data-tick="${s[0]}"${done[s[0]] ? ' checked' : ''}><label class="st-t" for="bs-${s[0]}">Step ${s[0]}: ${esc(s[1])}</label><button type="button" class="btn ghost" data-det="${s[0]}" aria-expanded="false">Details</button></div><div class="rs-det" hidden><p><b>Files:</b> ${esc(s[2])}</p><p><b>Tests assert:</b> ${esc(s[3])}</p></div></li>`).join('');
+  const n = S.filter(s => done[s[0]]).length;
+  $('#bd-bar').style.width = (n / S.length * 100) + '%';
+  $('#bd-text').textContent = n + ' of ' + S.length + ' steps done';
+}
+$('#bd-list').addEventListener('click', e => {
+  const d = e.target.closest('[data-det]'); if (!d) return;
+  const box = $('.rs-det', d.closest('li')); box.hidden = !box.hidden; d.setAttribute('aria-expanded', String(!box.hidden));
+});
+$('#bd-list').addEventListener('change', e => {
+  const t = e.target.closest('[data-tick]'); if (!t) return;
+  if (t.checked) done[t.dataset.tick] = true; else delete done[t.dataset.tick];
+  save(); const open = $$('.rs-det', document).map(x => x.hidden); bdDraw(); $$('.rs-det', document).forEach((x, i) => { x.hidden = open[i]; });
+});
+$('#bd-reset').addEventListener('click', () => { done = {}; save(); bdDraw(); });
+bdDraw();
+
+/* ---------- 6. beyond v1 ---------- */
+const GR = [['Docs and review', '--ab', 'last here 10 min ago', 1, 50], ['Mail triage', '--an', '3 need you', 5, 90], ['Run and watch', '--at', 'agent running', 3, 70], ['Planning', '--al', 'visited every morning', 2, 60]];
+let gro = 'recent';
+function grDraw(animate) {
+  const old = {}; $$('#gr-side [data-g]', document).forEach(el => { old[el.dataset.g] = el.getBoundingClientRect().top; });
+  const rows = GR.slice().sort((a, b) => gro === 'recent' ? a[3] - b[3] : b[4] - a[4]);
+  $('#gr-side').innerHTML = '<div class="rs-search">Search or run a command</div><div class="rs-lab">Rooms</div>' + rows.map(r => `<div class="rs-row" data-g="${esc(r[0])}"><span class="rs-mini sm" aria-hidden="true" style="--rc:var(${r[1]})"><span class="rs-cells">${cellsHtml([C('B', 1, 'x'), C('E', 1, 'y')], { focus: -1 })}</span></span><span><b>${esc(r[0])}</b><small>${gro === 'pull' ? 'Why here: ' + esc(r[2]) : esc(r[2])}</small></span></div>`).join('');
+  if (animate) $$('#gr-side [data-g]', document).forEach(el => { const o = old[el.dataset.g]; if (o != null) { const dy = o - el.getBoundingClientRect().top; if (dy) anim(el, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 350, easing: EASE }); } });
+}
+seg($('#gr-o'), v => { gro = v; grDraw(true); });
+grDraw(false);
+}
+</script>
+</body>
+</html>

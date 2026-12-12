@@ -411,6 +411,235 @@ fn invite_preview_accept_memberships() {
 }
 
 #[test]
+fn invite_operation_recovers_discarded_reply_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let operation = "create-recovery-operation-1";
+    let path = format!("/orgs/{}/invites", w.org);
+    let status = format!("{path}/operations/{operation}");
+    let payload = json!({
+        "operationId": operation, "email": "new-person@acme.test", "role": "guest",
+        "workspaceIds": [w.support], "message": "Reviewed note", "expiresInDays": 2
+    });
+    let (other_issuer, _) = p.join(&w.op, &w.org, "issuer@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "member@acme.test", "member", &[]);
+    assert_eq!(p.get(&status, &w.op).0, 404);
+    // Observe the commit through the successful HTTP response, but discard its unread body.
+    let response = p.agent.post(&format!("{}{path}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op))
+        .send_json(&payload).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let receipt = p.ok(p.get(&status, &w.op));
+    assert_eq!(receipt["recovered"], true);
+    let invite = &receipt["invite"];
+    assert_eq!(invite["status"], "pending");
+    assert_eq!(invite["role"], "guest");
+    assert_eq!(invite["workspaceIds"], json!([w.support]));
+    assert_eq!(invite["message"], "Reviewed note");
+    assert!(receipt.get("token").is_none());
+    assert!(receipt.get("url").is_none());
+    assert_eq!(p.ok(p.post(&path, &w.op, payload.clone())), receipt);
+    let mut changed = payload.clone();
+    changed["role"] = json!("member");
+    assert_eq!(p.post(&path, &w.op, changed).0, 409);
+    assert_eq!(p.get(&status, &other_issuer).0, 404);
+    assert_eq!(p.get(&status, &member).0, 403);
+    let other_org = p.ok(p.post("/orgs", &w.op, json!({"name": "Other team"})));
+    let other_id = other_org["org"]["id"].as_str().unwrap();
+    let other_status = format!("/orgs/{other_id}/invites/operations/{operation}");
+    assert_eq!(p.get(&other_status, &w.op).0, 404);
+    let list = p.ok(p.get(&path, &w.op));
+    assert_eq!(list["invites"].as_array().unwrap().iter()
+        .filter(|inv| inv["email"] == "new-person@acme.test").count(), 1);
+    // Recovery is issuer-scoped, but another admin still manages existing invitations.
+    let id = invite["id"].as_str().unwrap();
+    assert_eq!(p.ok(p.call("DELETE", &format!("{path}/{id}"), Some(&other_issuer), None))["invite"]["status"], "revoked");
+    let replay = p.ok(p.post(&path, &w.op, payload));
+    assert_eq!(replay["invite"]["id"], id);
+    assert_eq!(replay["invite"]["status"], "revoked");
+    assert!(replay.get("token").is_none());
+}
+
+#[test]
+fn invite_operation_concurrent_retries_issue_one_link() {
+    let p = start();
+    let w = world(&p);
+    let path = format!("/orgs/{}/invites", w.org);
+    let payload = json!({
+        "operationId": "one-reviewed-recipient-operation", "email": "ready@acme.test",
+        "role": "guest", "workspaceIds": [w.support]
+    });
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| p.post(&path, &w.op, payload.clone()));
+        let b = p.post(&path, &w.op, payload.clone());
+        (a.join().unwrap(), b)
+    });
+    let responses = [p.ok(a), p.ok(b)];
+    assert_eq!(responses[0]["invite"]["id"], responses[1]["invite"]["id"]);
+    let links: Vec<_> = responses.iter().filter_map(|r| r["token"].as_str()).collect();
+    assert_eq!(links.len(), 1);
+    let (recipient, _) = p.register("ready@acme.test", "Recipient", None);
+    let enrolled = p.ok(p.post("/invites/accept", &recipient, json!({"token": links[0]})));
+    assert_eq!(enrolled["membership"]["role"], "guest");
+    assert_eq!(enrolled["workspaces"].as_array().unwrap().len(), 1);
+    assert_eq!(enrolled["workspaces"][0]["id"], w.support);
+    let receipt = p.ok(p.post(&path, &w.op, payload));
+    assert_eq!(receipt["invite"]["status"], "accepted");
+    assert!(receipt.get("token").is_none());
+    assert_eq!(p.post(&path, &w.op, json!({"operationId": "short", "email": "other@acme.test"})).0, 400);
+}
+
+#[test]
+fn invite_replacement_retires_only_the_reviewed_invite_and_recovers_without_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (other_admin, _) = p.join(&w.op, &w.org, "other-admin@acme.test", "admin", &[]);
+    let create = format!("/orgs/{}/invites", w.org);
+    let payload = json!({"operationId": "reviewed-replacement-target", "email": "first@acme.test",
+        "role": "guest", "workspaceIds": [w.eng], "projectIds": [w.project], "expiresInDays": 2, "message": "For the first teammate"});
+    let initial = p.ok(p.post(&create, &w.op, payload));
+    let unrelated = p.ok(p.post(&create, &w.op, json!({"operationId": "unrelated-review-invite", "email": "other@acme.test"})));
+    let original_id = initial["invite"]["id"].as_str().unwrap();
+    let replace = format!("{create}/{original_id}/replacement");
+    assert_eq!(p.get(&replace, &w.op).0, 404);
+    assert_eq!(p.post(&replace, &other_admin, json!({})).0, 404);
+    let replaced = p.ok(p.post(&replace, &w.op, json!({})));
+    assert_ne!(replaced["invite"]["id"], original_id);
+    for field in ["email", "role", "workspaceIds", "projectIds", "message", "expiresAt"] {
+        assert_eq!(replaced["invite"][field], initial["invite"][field]);
+    }
+    let original = p.ok(p.get(&format!("{create}/operations/reviewed-replacement-target"), &w.op));
+    assert_eq!(original["invite"]["status"], "revoked");
+    let other = p.ok(p.get(&format!("{create}/operations/unrelated-review-invite"), &w.op));
+    assert_eq!(other["invite"]["id"], unrelated["invite"]["id"]);
+    assert_eq!(other["invite"]["status"], "pending");
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let status = p.ok(p.get(&replace, &w.op));
+    assert_eq!(status["invite"]["id"], replaced["invite"]["id"]);
+    assert!(status.get("token").is_none() && status.get("url").is_none());
+    assert_eq!(p.ok(p.post(&replace, &w.op, json!({}))), status);
+    let (recipient, _) = p.register("first@acme.test", "Teammate", None);
+    assert_eq!(p.post("/invites/accept", &recipient, json!({"token": initial["token"]})).0, 400);
+    let accepted = p.ok(p.post("/invites/accept", &recipient, json!({"token": replaced["token"]})));
+    assert_eq!(accepted["membership"]["role"], "guest");
+    assert_eq!(accepted["workspaces"].as_array().unwrap().len(), 1);
+    assert_eq!(accepted["workspaces"][0]["id"], w.eng);
+    assert_eq!(accepted["projects"][0]["id"], w.project);
+    assert_eq!(p.ok(p.get(&replace, &w.op))["invite"]["status"], "accepted");
+    let child = replaced["invite"]["id"].as_str().unwrap();
+    assert_eq!(p.post(&format!("{create}/{child}/replacement"), &w.op, json!({})).0, 409);
+
+    // A second lost replacement reply can be resolved by following that exact pending invite, not the original.
+    let parent = unrelated["invite"]["id"].as_str().unwrap();
+    let first_path = format!("{create}/{parent}/replacement");
+    let res = p.agent.post(&format!("{}{first_path}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(json!({})).unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    drop(res);
+    let first = p.ok(p.get(&first_path, &w.op));
+    let child2 = first["invite"]["id"].as_str().unwrap();
+    let final_link = p.ok(p.post(&format!("{create}/{child2}/replacement"), &w.op, json!({})));
+    assert_ne!(final_link["invite"]["id"], child2);
+    assert_eq!(p.ok(p.get(&first_path, &w.op))["invite"]["status"], "revoked");
+    assert!(final_link["token"].is_string());
+}
+
+#[test]
+fn invite_replacement_and_enrollment_are_serialized() {
+    let p = start();
+    let w = world(&p);
+    let invites = format!("/orgs/{}/invites", w.org);
+    let initial = p.ok(p.post(&invites, &w.op, json!({
+        "operationId": "replacement-race-operation", "email": "race@acme.test",
+        "role": "guest", "workspaceIds": [w.support]
+    })));
+    let id = initial["invite"]["id"].as_str().unwrap();
+    let replace = format!("{invites}/{id}/replacement");
+    let (recipient, _) = p.register("race@acme.test", "Teammate", None);
+    let (accepted, replacement) = std::thread::scope(|s| {
+        let a = s.spawn(|| p.post("/invites/accept", &recipient, json!({"token": initial["token"]})));
+        let r = p.post(&replace, &w.op, json!({}));
+        (a.join().unwrap(), r)
+    });
+    match (accepted.0, replacement.0) {
+        (200, 409) => {
+            assert_eq!(p.get(&replace, &w.op).0, 404);
+            assert_eq!(accepted.1["workspaces"][0]["id"], w.support);
+        }
+        (400, 200) => {
+            let status = p.ok(p.get(&replace, &w.op));
+            assert_eq!(status["invite"]["id"], replacement.1["invite"]["id"]);
+            assert!(status.get("token").is_none());
+            let a = p.ok(p.post("/invites/accept", &recipient, json!({"token": replacement.1["token"]})));
+            assert_eq!(a["workspaces"][0]["id"], w.support);
+        }
+        other => panic!("unexpected accept/replacement statuses: {other:?}"),
+    }
+    let me = p.ok(p.get("/me", &recipient));
+    assert_eq!(me["orgs"][0]["role"], "guest");
+    assert_eq!(me["orgs"][0]["workspaces"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore = "requires offline-installed Portal app dependencies and corepack"]
+fn rendered_portal_invite_recovery() {
+    let p = start();
+    let w = world(&p);
+    let me = p.ok(p.get("/me", &w.op));
+    let user = me["user"]["id"].as_str().unwrap();
+    let (recipient, _) = p.register("lost@acme.test", "Recipient", None);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/invite-recovery-ui.test.ts", "-t", "real disposable Portal"])
+        .current_dir(std::env::current_dir().unwrap().join("../.."))
+        .env("MINI_P112_ORIGIN", &p.base)
+        .env("MINI_P112_ADMIN", &w.op)
+        .env("MINI_P112_RECIPIENT", recipient)
+        .env("MINI_P112_ORG", &w.org)
+        .env("MINI_P112_WORKSPACE", &w.eng)
+        .env("MINI_P112_ISSUER", user)
+        .status().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+#[ignore = "requires a pinned provider-disabled Mini fixture and offline-installed Portal app dependencies"]
+fn rendered_invite_batch_after_private_host_restart() {
+    let p = start();
+    let w = world(&p);
+    let me = p.ok(p.get("/me", &w.op));
+    let owner = me["user"]["id"].as_str().unwrap();
+    let (_, other) = p.join(&w.op, &w.org, "other-issuer@acme.test", "admin", &[&w.eng]);
+    let fixture = std::env::var("MINI_P113_HOST").expect("pin the private test-only fixture");
+    let binary_digest = std::env::var("MINI_P113_HOST_SHA256").expect("pin the fixture digest");
+    let package_digest = std::env::var("MINI_P113_APP_SHA256").expect("pin the Portal package digest");
+    // Cargo starts integration tests in their package root, not an archive path embedded
+    // in a reused build artifact.
+    let root = std::env::current_dir().unwrap().join("../..");
+    assert!(root.join("apps/portal/src/invite-recovery-ui.test.ts").is_file());
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/invite-recovery-ui.test.ts", "-t", "private Mini host restart"])
+        .current_dir(root)
+        .env("MINI_P113_PORTAL", &p.base)
+        .env("MINI_P113_ORG", &w.org)
+        .env("MINI_P113_WORKSPACE", &w.eng)
+        .env("MINI_P113_OWNER", owner)
+        .env("MINI_P113_OTHER_ADMIN", other)
+        .env("MINI_P113_HOST", fixture)
+        .env("MINI_P113_HOST_SHA256", binary_digest)
+        .env("MINI_P113_APP_SHA256", package_digest)
+        .status().unwrap();
+    assert!(status.success());
+}
+
+#[test]
 fn user_scope_publish_is_private_and_downloads_are_gated() {
     let p = start();
     let (dev, _) = p.register("dev@x.test", "Dev", None);
@@ -612,6 +841,235 @@ fn org_required_listing_and_effective_template() {
     // the org's default template exists from org creation
     let ts = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &member));
     assert!(ts["templates"].as_array().unwrap().iter().any(|t| t["name"] == "Default apps"));
+}
+
+#[test]
+fn template_creation_receipt_survives_restart_without_recreating() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (second, second_id) = p.join(&w.op, &w.org, "receipt-admin@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "receipt-member@acme.test", "member", &[&w.eng]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
+    let base = format!("/orgs/{}/templates", w.org);
+    let first = format!("{base}/operations/template-operation-first");
+    let neighbor = format!("{base}/operations/template-operation-other");
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let body = json!({
+        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
+        "name": "Fixture defaults", "items": [{"packageId": "dev.fixture.notes", "required": true}]
+    });
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "not_recorded");
+    assert_eq!(p.get(&first, &member).0, 403);
+    assert_eq!(p.post(&first, &second, body.clone()).0, 403);
+    let response = p.agent.post(&format!("{}{first}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&body).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    let mut other = body.clone();
+    other["expectedActorId"] = json!(second_id);
+    other["items"][0]["required"] = json!(false);
+    let other = p.ok(p.post(&neighbor, &second, other));
+    assert_eq!(other["state"], "recorded");
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let receipt = p.ok(p.get(&first, &w.op));
+    assert_eq!(receipt["state"], "recorded");
+    assert_eq!(receipt["scopeId"], w.eng);
+    assert_ne!(receipt["templateId"], other["templateId"]);
+    assert!(receipt.get("template").is_none());
+    assert_eq!(p.ok(p.get(&first, &second))["state"], "not_recorded");
+    assert_eq!(p.ok(p.post(&first, &w.op, body.clone())), receipt);
+    let mut wrong = body.clone();
+    wrong["items"][0]["required"] = json!(false);
+    assert_eq!(p.post(&first, &w.op, wrong).0, 409);
+    let mut wrong_scope = body.clone();
+    wrong_scope["scopeId"] = json!(w.support);
+    assert_eq!(p.post(&first, &w.op, wrong_scope).0, 409);
+    let id = receipt["templateId"].as_str().unwrap();
+    let endpoint = format!("/templates/{id}");
+    p.ok(p.put(&endpoint, &second, json!({"name": "Changed defaults"})));
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "changed");
+    assert_eq!(p.ok(p.post(&first, &w.op, body.clone()))["state"], "changed");
+    p.ok(p.call("DELETE", &endpoint, Some(&second), None));
+    assert_eq!(p.ok(p.get(&first, &w.op))["state"], "removed");
+    assert_eq!(p.ok(p.post(&first, &w.op, body))["state"], "removed");
+    assert_eq!(p.ok(p.get(&neighbor, &second)), other);
+    let all = p.ok(p.get(&base, &second));
+    assert_eq!(all["templates"].as_array().unwrap().iter().filter(|t| t["name"] == "Fixture defaults").count(), 1);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
+    // world() creates the built-in org template in addition to the two deliberate writes.
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 3);
+}
+
+#[test]
+fn closing_absent_template_creation_fences_late_posts_and_leaves_saved_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (other, other_id) = p.join(&w.op, &w.org, "close-other@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].clone();
+    let list = format!("/orgs/{}/templates", w.org);
+    let absent = format!("{list}/operations/template-operation-absent");
+    let saved = format!("{list}/operations/template-operation-saved");
+    let close = format!("{absent}/close");
+    let close_body = json!({ "expectedActorId": actor, "expectedOrgId": w.org });
+    let body = json!({
+        "expectedActorId": actor, "expectedOrgId": w.org, "scopeKind": "workspace", "scopeId": w.eng,
+        "name": "Fixture defaults", "items": []
+    });
+    let saved_receipt = p.ok(p.post(&saved, &w.op, body.clone()));
+    assert_eq!(saved_receipt["state"], "recorded");
+    assert_eq!(p.ok(p.post(&format!("{saved}/close"), &w.op, close_body.clone())), saved_receipt);
+    assert_eq!(p.post(&close, &other, close_body.clone()).0, 403);
+    assert_eq!(p.ok(p.get(&absent, &w.op))["state"], "not_recorded");
+    let response = p.agent.post(&format!("{}{close}", p.base))
+        .header("Authorization", &format!("Bearer {}", w.op)).send_json(&close_body).unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    drop(response);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let closed = p.ok(p.get(&absent, &w.op));
+    assert_eq!(closed["state"], "closed");
+    assert!(closed.get("templateId").is_none());
+    assert_eq!(p.ok(p.get(&absent, &other))["state"], "not_recorded");
+    assert_eq!(p.ok(p.post(&close, &w.op, close_body)), closed);
+    assert_eq!(p.ok(p.post(&absent, &w.op, body.clone())), closed);
+    assert_eq!(p.ok(p.get(&saved, &w.op)), saved_receipt);
+    let mut other_body = body.clone();
+    other_body["expectedActorId"] = json!(other_id);
+    let other_receipt = p.ok(p.post(&absent, &other, other_body));
+    assert_eq!(other_receipt["state"], "recorded", "another actor's own creation is independent");
+    let fresh = format!("{list}/operations/template-operation-fresh");
+    let fresh_receipt = p.ok(p.post(&fresh, &w.op, body));
+    assert_eq!(fresh_receipt["state"], "recorded");
+    assert_ne!(fresh_receipt["templateId"], saved_receipt["templateId"]);
+    let all = p.ok(p.get(&list, &other));
+    let names = all["templates"].as_array().unwrap();
+    assert_eq!(names.iter().filter(|t| t["name"] == "Fixture defaults").count(), 3);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|a| a["action"] == "template.create").count(), 4);
+}
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_catalog_recovers_lost_template_create_and_close() {
+    let p = start();
+    let w = world(&p);
+    let (neighbor, _) = p.join(&w.op, &w.org, "template-neighbor@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/template-creation-live.test.tsx", "--maxWorkers=1", "--testTimeout=20000"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P347_BASE", &p.base)
+        .env("MINI_P347_ORG", &w.org)
+        .env("MINI_P347_ENGINEERING", &w.eng)
+        .env("MINI_P347_SUPPORT", &w.support)
+        .env("MINI_P347_ACTOR", actor)
+        .env("MINI_P347_FIRST", &w.op)
+        .env("MINI_P347_SECOND", &neighbor)
+        .status().expect("start rendered Catalog fixture");
+    assert!(status.success(), "rendered Catalog recovery over the real disposable Portal");
+    let data = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &neighbor));
+    let list = data["templates"].as_array().unwrap();
+    let in_workspace = |workspace: &str| list.iter().filter(|t| t["scopeId"] == workspace).count();
+    assert_eq!(in_workspace(&w.eng), 2, "one reviewed template and the separate same-name neighbor");
+    assert_eq!(in_workspace(&w.support), 1, "only the deliberate fresh save after closing");
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &neighbor));
+    let actions = audit["audit"].as_array().unwrap();
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.create").count(), 4, "default and three deliberate creates");
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.delete").count(), 0);
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.update").count(), 0);
+}
+
+#[test]
+fn reviewed_template_mutations_reject_stale_administrators() {
+    let p = start();
+    let w = world(&p);
+    let (second, _) = p.join(&w.op, &w.org, "second@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "reader@acme.test", "member", &[&w.eng]);
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let create = |workspace: &str, name: &str| {
+        p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
+            "scopeKind": "workspace", "scopeId": workspace, "name": name,
+            "items": [{"packageId": "dev.fixture.notes", "required": false}]
+        })))["template"].clone()
+    };
+    let t = create(&w.eng, "Default apps");
+    let neighbor = create(&w.support, "Default apps");
+    let list = || p.ok(p.get(&format!("/orgs/{}/templates", w.org), &second));
+    let id = t["id"].as_str().unwrap();
+    let endpoint = format!("/templates/{id}/reviewed");
+    let reviewed = |name: &str, required: bool, stamp: i64| json!({
+        "name": name, "items": [{"packageId": "dev.fixture.notes", "required": required}],
+        "expectedUpdatedAt": stamp
+    });
+    let opened = list()["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone();
+    let stamp = opened["updatedAt"].as_i64().unwrap();
+    let changed = p.ok(p.put(&endpoint, &w.op, reviewed("Updated by first admin", true, stamp)));
+    let next = changed["template"]["updatedAt"].as_i64().unwrap();
+    assert!(next > stamp, "the reviewed revision must advance");
+    assert_eq!(p.put(&endpoint, &second, reviewed("Stale edit", false, stamp)).0, 409);
+    let stale_delete = format!("{endpoint}?expectedUpdatedAt={stamp}");
+    assert_eq!(p.call("DELETE", &stale_delete, Some(&second), None).0, 409);
+    assert_eq!(p.put(&endpoint, &member, reviewed("Not authorised", false, next)).0, 403);
+    assert_eq!(p.call("DELETE", &endpoint, Some(&second), None).0, 400, "a reviewed delete requires its revision");
+    let all = list();
+    let all = all["templates"].as_array().unwrap();
+    assert_eq!(all.iter().find(|row| row["id"] == id).unwrap(), &changed["template"]);
+    assert_eq!(all.iter().find(|row| row["id"] == neighbor["id"]).unwrap(), &neighbor);
+    let effective = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
+    let notes = effective["items"].as_array().unwrap().iter().find(|item| item["packageId"] == "dev.fixture.notes").unwrap();
+    assert_eq!(notes["required"], true);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
+    let actions = audit["audit"].as_array().unwrap();
+    assert_eq!(actions.iter().filter(|row| row["action"] == "template.update").count(), 1);
+    assert_eq!(actions.iter().filter(|row| row["action"] == "template.delete").count(), 0);
+    let fresh_delete = format!("{endpoint}?expectedUpdatedAt={next}");
+    p.ok(p.call("DELETE", &fresh_delete, Some(&second), None));
+    assert!(list()["templates"].as_array().unwrap().iter().all(|row| row["id"] != id));
+}
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_catalog_reconciles_two_admin_template_conflict() {
+    let p = start();
+    let w = world(&p);
+    let (second, _) = p.join(&w.op, &w.org, "other-admin@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "new-member@acme.test", "member", &[&w.eng]);
+    for app in ["dev.fixture.notes", "dev.fixture.archive"] {
+        p.ok(p.upload(&w.op, &package(app, "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    }
+    let created = p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
+        "name": "Fixture onboarding", "items": [{"packageId": "dev.fixture.notes"}, {"packageId": "dev.fixture.archive"}]
+    })));
+    let id = created["template"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/template-conflict-live.test.tsx", "--maxWorkers=1", "--testTimeout=15000"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P342_BASE", &p.base)
+        .env("MINI_P342_ORG", &w.org)
+        .env("MINI_P342_TEMPLATE", id)
+        .env("MINI_P342_FIRST", &w.op)
+        .env("MINI_P342_SECOND", &second)
+        .status().expect("run offline rendered Catalog test");
+    assert!(status.success(), "rendered Catalog conflict check failed");
+    let all = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &member));
+    let saved = all["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
+    assert_eq!(saved["items"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["items"][0]["packageId"], "dev.fixture.notes");
+    assert_eq!(saved["items"][0]["required"], true);
+    let eff = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
+    let apps = eff["items"].as_array().unwrap();
+    assert!(apps.iter().any(|app| app["packageId"] == "dev.fixture.notes" && app["required"] == true));
+    assert!(!apps.iter().any(|app| app["packageId"] == "dev.fixture.archive"));
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &w.op));
+    let events = audit["audit"].as_array().unwrap();
+    assert_eq!(events.iter().filter(|row| row["action"] == "template.update").count(), 2);
+    assert_eq!(events.iter().filter(|row| row["action"] == "template.delete").count(), 0);
 }
 
 #[test]
@@ -1106,6 +1564,46 @@ fn scoped_block_affects_only_its_listing_and_global_block_is_operator_only() {
     assert_eq!(p.catalog_ids(&bea, &format!("?org={beta}")), vec![id.to_string()]);
 }
 
+/// The Library card marks an installed copy whose version the operator blocked: the catalogue entry offers the newest
+/// version still allowed and names the blocked ones with only `blockedAt` (never who blocked it, nor a note).
+#[test]
+fn catalog_entry_names_the_operator_blocked_versions_without_who_or_why() {
+    let p = start();
+    let w = world(&p);
+    let acme = w.org.clone();
+    let (vinny, _) = p.join(&w.op, &acme, "vinny@acme.test", "developer", &[]);
+    let (rahul, _) = p.join(&w.op, &acme, "rahul@acme.test", "member", &[]);
+    let id = "dev.vinny.term";
+    for v in ["0.9.2", "1.0.0"] {
+        let r = p.ok(p.upload(&vinny, &package(id, v, &[]), &[("scopeKind", "org"), ("scopeId", &acme)]));
+        let l = r["listing"]["id"].as_str().unwrap().to_string();
+        p.ok(p.post(&format!("/listings/{l}/decide"), &w.op, json!({"decision": "approve"})));
+    }
+    let entry = |tok: &str| p.ok(p.get(&format!("/catalog?org={acme}"), tok))["items"].as_array().unwrap().iter().find(|x| x["packageId"] == id).cloned();
+    let before = entry(&rahul).expect("listed");
+    assert_eq!(before["version"], "1.0.0");
+    assert!(before.get("blockedVersions").is_none(), "no field while nothing is blocked: {before}");
+
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/1.0.0/block"), &w.op, json!({"note": "security review SR-14"})));
+    let after = entry(&rahul).expect("still listed through 0.9.2");
+    assert_eq!(after["version"], "0.9.2", "the blocked version is not offered");
+    let blocked = after["blockedVersions"].as_array().expect("blockedVersions");
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0]["version"], "1.0.0");
+    assert!(blocked[0]["blockedAt"].is_number());
+    let keys: Vec<&String> = blocked[0].as_object().unwrap().keys().collect();
+    assert_eq!(keys, vec!["blockedAt", "version"], "only the version and when: {}", blocked[0]);
+    assert!(!after.to_string().contains("SR-14"), "the note is never in the catalogue");
+
+    // once every listed version is blocked the package leaves the catalogue, as before
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/0.9.2/block"), &w.op, json!({})));
+    assert!(entry(&rahul).is_none());
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/1.0.0/unblock"), &w.op, json!({})));
+    let back = entry(&rahul).expect("listed again");
+    assert_eq!(back["version"], "1.0.0");
+    assert_eq!(back["blockedVersions"][0]["version"], "0.9.2", "an older blocked version is still named");
+}
+
 /// "Also check": package ids belong to their first publisher; org-owned packages to the org.
 #[test]
 fn package_ids_cannot_be_taken_over_but_org_members_may_continue_org_packages() {
@@ -1550,4 +2048,241 @@ fn staged_rollout_approver_needs_org_policy_and_deleted_pilot_blocks_promotion()
     assert_eq!(refused.1["error"]["detail"]["waitingOn"], json!([w.support]));
     assert_eq!(p.post(&at("checks"), &raj, json!({"workspaceId": w.support, "ok": true})).0, 404);
     assert_eq!(p.ok(p.post(&at("stop"), &sara, json!({})))["rollout"]["stage"], "stopped");
+}
+
+#[test]
+fn staged_rollout_requires_the_named_portal_workflow_observation_before_promotion() {
+    portal_workflow_rollout(false, false);
+}
+
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_portal_workflow_rollout() {
+    portal_workflow_rollout(true, false);
+}
+
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_catalog_pauses_and_resumes_one_disposable_pilot() {
+    let p = start();
+    let w = world(&p);
+    let (dev, _) = p.join(&w.op, &w.org, "fixture-app-dev@acme.test", "developer", &[&w.eng]);
+    let (pilot, _) = p.join(&w.op, &w.org, "fixture-pilot@acme.test", "member", &[&w.eng]);
+    let (other, _) = p.join(&w.op, &w.org, "fixture-nonpilot@acme.test", "member", &[&w.support]);
+    let app = "dev.fixture.pausablepilot";
+    let scope = [("scopeKind", "org"), ("scopeId", w.org.as_str())];
+    let upload = |version: &str| p.ok(p.upload(&dev, &package(app, version, &[]), &scope))["listing"]["id"].as_str().unwrap().to_owned();
+    let approve = |listing: &str| p.ok(p.post(&format!("/listings/{listing}/decide"), &w.op, json!({"decision":"approve"})));
+    approve(&upload("1.0.0"));
+    let newer = upload("2.0.0");
+    let rollout = p.ok(p.post(&format!("/orgs/{}/rollouts", w.org), &w.op, json!({
+        "subject":{"kind":"app","id":app}, "fromVersion":"1.0.0", "toVersion":"2.0.0",
+        "pilotWorkspaces":[w.eng],
+    })));
+    let id = rollout["rollout"]["id"].as_str().unwrap();
+    approve(&newer);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/rollouts-ui.test.ts",
+            "-t", "pauses and resumes an exact pilot through real Portal Catalog"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P189_PORTAL", &p.base).env("MINI_P189_ORG", &w.org)
+        .env("MINI_P189_MANAGER", &w.op).env("MINI_P189_PILOT", &pilot)
+        .env("MINI_P189_OUTSIDE", &other).env("MINI_P189_PILOT_WS", &w.eng)
+        .env("MINI_P189_OUTSIDE_WS", &w.support).env("MINI_P189_ROLLOUT", id)
+        .env("MINI_P189_APP", app)
+        .status().unwrap();
+    assert!(status.success());
+    let state = p.ok(p.get(&format!("/rollouts/{id}"), &w.op));
+    assert_eq!(state["rollout"]["stage"], "pilot");
+    assert_eq!(state["rollout"]["history"].as_array().unwrap().len(), 3, "only create, pause and resume");
+    assert_eq!(catalog_entry(&p, &pilot, &format!("?workspace={}", w.eng), app).unwrap()["version"], "2.0.0");
+    assert_eq!(catalog_entry(&p, &other, &format!("?workspace={}", w.support), app).unwrap()["version"], "1.0.0");
+}
+
+#[test]
+fn closes_an_exact_reviewed_rollout_attempt_without_changing_the_offer() {
+    portal_workflow_rollout(false, true);
+}
+
+fn portal_workflow_rollout(render: bool, close_attempts: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let w = world(&p);
+    let (dev, _) = p.join(&w.op, &w.org, "pilot-dev@acme.test", "developer", &[&w.eng]);
+    let (pilot, _) = p.join(&w.op, &w.org, "pilot-reviewer@acme.test", "member", &[&w.eng]);
+    let (other, _) = p.join(&w.op, &w.org, "not-in-pilot@acme.test", "member", &[&w.support]);
+    let id = "dev.fixture.portalpilot";
+    let scope = [("scopeKind", "org"), ("scopeId", w.org.as_str())];
+    let publish = |version: &str| {
+        p.ok(p.upload(&dev, &package(id, version, &[]), &scope))["listing"]["id"].as_str().unwrap().to_owned()
+    };
+    let approve = |listing: &str| p.ok(p.post(&format!("/listings/{listing}/decide"), &w.op, json!({"decision":"approve"})));
+    approve(&publish("1.0.0"));
+    let new = publish("2.0.0");
+    let requirement = "canvasWorkshopPublicationV1";
+    let rollout = p.ok(p.post(&format!("/orgs/{}/rollouts", w.org), &w.op, json!({
+        "subject":{"kind":"app","id":id}, "fromVersion":"1.0.0", "toVersion":"2.0.0",
+        "pilotWorkspaces":[w.eng], "portalRequirement":requirement,
+    })))["rollout"].clone();
+    let route = format!("/rollouts/{}", rollout["id"].as_str().unwrap());
+    approve(&new);
+    let view = |supported: bool| {
+        if !render { return; }
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/rollouts-ui.test.ts", "-t", "real Portal workflow"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P89_ROLLOUT_PORTAL", &p.base)
+            .env("MINI_P89_ROLLOUT_ORG", &w.org)
+            .env("MINI_P89_ROLLOUT_TOKEN", &w.op)
+            .env("MINI_P89_ROLLOUT_SUPPORTED", if supported { "1" } else { "0" })
+            .status().unwrap();
+        assert!(status.success());
+    };
+    assert_eq!(rollout["portalRequirement"], requirement);
+    assert_eq!(rollout["portalWaitingOn"], json!([w.eng]));
+    let pilot_view = p.ok(p.get(&route, &pilot));
+    assert_eq!(pilot_view["rollout"]["pilots"][0]["canReport"], true);
+    let (viewer, viewer_id) = p.join(&w.op, &w.org, "pilot-viewer@acme.test", "member", &[&w.eng]);
+    p.ok(p.post(&format!("/workspaces/{}/members", w.eng), &w.op, json!({"userId":viewer_id,"role":"viewer"})));
+    assert_eq!(p.ok(p.get(&route, &viewer))["rollout"]["pilots"][0]["canReport"],false);
+    let report = |extra: Value, expected: u32| {
+        let mut data = json!({"workspaceId":w.eng,"ok":true,"expectedCheckRevision":expected});
+        if !extra.is_null() { data["portalObservation"] = extra; }
+        p.post(&format!("{route}/checks"), &pilot, data)
+    };
+    let promote = || p.post(&format!("{route}/promote"), &w.op, json!({}));
+    assert_eq!(report(Value::Null, 0).0, 200);
+    assert_eq!(promote().1["error"]["detail"]["portalWaitingOn"], json!([w.eng]));
+    let older = p.ok(report(json!({"capability":requirement,"status":"unsupported","portalVersion":"0.1.1-beta.1"}), 1));
+    assert_eq!(older["rollout"]["readyToPromote"], false);
+    assert_eq!(promote().0, 409);
+    view(false);
+    assert_eq!(report(json!({"capability":"browserPacketRevisionsV1","status":"supported","portalVersion":"0.1.1-beta.2"}), 2).0, 400);
+    assert_eq!(p.get(&route, &other).0, 404);
+    assert_eq!(p.post(&format!("{route}/checks"), &other, json!({"workspaceId":w.eng,"ok":true,
+        "portalObservation":{"capability":requirement,"status":"supported","portalVersion":"0.1.1-beta.2"}})).0, 404);
+    let outside = format!("?workspace={}", w.support);
+    assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+
+    let me = p.ok(p.get("/me", &pilot));
+    assert_eq!(me["workshopPublication"], 1);
+    assert_eq!(me["rolloutPortalChecks"], 2);
+    let observation = json!({"capability":requirement,"status":"supported","portalVersion":"0.1.1-beta.2"});
+    let supported = p.ok(report(observation.clone(), 2));
+    assert_eq!(supported["rollout"]["readyToPromote"], true);
+    assert_eq!(supported["rollout"]["portalWaitingOn"], json!([]));
+    view(true);
+    let withdrawn = json!({"capability":requirement,"status":"unsupported","portalVersion":"0.1.1-beta.1"});
+    assert_eq!(report(withdrawn, 3).0, 200);
+    assert_eq!(promote().0, 409, "a pilot withdrew support");
+    let delayed = report(observation.clone(), 3);
+    assert_eq!(delayed.0, 409, "delayed pass must not replace the newer withdrawal");
+    assert_eq!(delayed.1["error"]["detail"]["currentCheckRevision"], 4);
+    let missing = p.post(&format!("{route}/checks"), &pilot, json!({"workspaceId":w.eng,"ok":true,
+        "portalObservation":observation.clone()}));
+    assert_eq!(missing.0, 400, "a check without a basis revision must not restore readiness");
+    assert_eq!(promote().1["error"]["detail"]["portalWaitingOn"], json!([w.eng]));
+    assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+    view(false);
+    assert_eq!(report(Value::Null, 4).0, 200);
+    assert_eq!(promote().0, 409, "a later report without an observation still leaves the pilot waiting");
+    assert_eq!(report(observation.clone(), 5).0, 200);
+    let previous_review = p.ok(p.get(&route, &w.op))["rollout"]["promotionReview"].as_str().unwrap().to_owned();
+    assert!(p.ok(p.get(&route, &pilot))["rollout"]["promotionReview"].is_null());
+    assert_eq!(report(observation.clone(), 6).0, 200, "a second passing report needs a new review");
+    assert_eq!(p.post(&format!("{route}/promote"), &w.op, json!({"expectedReview":previous_review})).0, 409);
+    assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+
+    if render {
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/rollouts-ui.test.ts", "-t", "reports an unsupported workflow"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P89_REPORT_PORTAL", &p.base)
+            .env("MINI_P89_ROLLOUT_ORG", &w.org)
+            .env("MINI_P89_PILOT", &pilot)
+            .env("MINI_P89_WORKSPACE", &w.eng)
+            .status().unwrap();
+        assert!(status.success());
+        let checked = p.ok(p.get(&route, &w.op));
+        assert_eq!(checked["rollout"]["pilots"][0]["check"]["revision"], 8);
+        assert_eq!(checked["rollout"]["pilots"][0]["check"]["portalObservation"]["status"],"unsupported");
+        assert_eq!(promote().0, 409);
+        assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+        assert_eq!(report(observation, 8).0, 200);
+    }
+    assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+    if render {
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/rollouts-ui.test.ts", "-t", "promotes the reviewed checks"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P89_PROMOTE_PORTAL", &p.base)
+            .env("MINI_P89_ROLLOUT_ORG", &w.org)
+            .env("MINI_P89_ROLLOUT_TOKEN", &w.op)
+            .status().unwrap();
+        assert!(status.success());
+    } else {
+        let manager = p.join(&w.op, &w.org, "other-rollout-manager@acme.test", "admin", &[]).0;
+        let expected = p.ok(p.get(&route, &w.op))["rollout"]["promotionReview"].as_str().unwrap().to_owned();
+        let receipt = format!("{route}/promotion-receipt?expectedReview={expected}");
+        assert_eq!(p.get(&receipt, &w.op).0, 404, "an unrecorded review cannot be inferred");
+        if close_attempts {
+            let first = "4be6b57e-beb1-4cb7-855e-3754de3dc526";
+            let fresh = "2e191f5b-016c-4c94-9d60-cc28b439b124";
+            let endpoint = format!("{route}/promotion-attempt");
+            let target = |attempt: &str| json!({"attemptId":attempt,"expectedReview":expected,"toVersion":"2.0.0"});
+            let read = |attempt: &str| format!("{endpoint}?attemptId={attempt}&expectedReview={expected}&toVersion=2.0.0");
+            let send = |attempt: &str| json!({"attemptId":attempt,"expectedReview":expected});
+            assert_eq!(p.ok(p.get(&route, &w.op))["rollout"]["promotionAttemptClosureSupported"], true);
+            assert!(p.ok(p.get(&route, &pilot))["rollout"].get("promotionAttemptClosureSupported").is_none());
+            assert_eq!(p.ok(p.get(&read(first), &w.op))["attempt"]["state"], "unknown");
+            assert_eq!(p.get(&read(first), &pilot).0, 404);
+            assert_eq!(p.post(&endpoint, &w.op, target(first)).0, 200); // Ignore the close reply.
+            assert_eq!(p.ok(p.get(&read(first), &manager))["attempt"]["state"], "unknown");
+            drop(p);
+            let p = start_at(dir.path(), false, vec![]);
+            let closed = p.ok(p.get(&read(first), &w.op));
+            assert_eq!(closed["attempt"]["state"], "closed");
+            assert_eq!(p.ok(p.post(&endpoint, &w.op, target(first))), closed);
+            assert_eq!(p.get(&read(first).replace(&expected, &previous_review), &w.op).0, 404);
+            assert_eq!(p.post(&format!("{route}/promote"), &w.op, send(first)).0, 409);
+            assert_eq!(p.get(&receipt, &w.op).0, 404);
+            assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+
+            assert_eq!(p.post(&format!("{route}/promote"), &w.op, send(fresh)).0, 200); // Ignore the promotion reply.
+            let recorded = p.ok(p.post(&endpoint, &w.op, target(fresh)));
+            assert_eq!(recorded["attempt"]["state"], "recorded");
+            assert_eq!(p.ok(p.get(&read(first), &w.op)), closed);
+            assert_eq!(p.ok(p.get(&read(fresh), &manager))["attempt"]["state"], "unknown");
+            assert_eq!(p.ok(p.get(&receipt, &w.op))["promotionReceipt"]["expectedReview"], expected);
+            assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
+            drop(p);
+            let p = start_at(dir.path(), false, vec![]);
+            assert_eq!(p.ok(p.get(&read(fresh), &w.op)), recorded);
+            assert_eq!(p.ok(p.get(&read(first), &w.op)), closed);
+            let db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+            assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_reviewed_promotion_receipts", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+            assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_promotion_attempt_outcomes", [], |r| r.get::<_,i64>(0)).unwrap(), 2);
+            return;
+        }
+        // Lose the response from the exact reviewed write; every later check is only a read.
+        assert_eq!(p.post(&format!("{route}/promote"), &w.op, json!({"expectedReview":expected})).0, 200);
+        assert_eq!(p.ok(p.get(&route, &manager))["rollout"]["stage"], "broad");
+        assert_eq!(p.get(&receipt, &manager).0, 404);
+        assert_eq!(p.get(&receipt, &pilot).0, 404);
+        assert_eq!(p.get(&format!("{route}/promotion-receipt?expectedReview={previous_review}"), &w.op).0, 404);
+        let recovered = p.ok(p.get(&receipt, &w.op));
+        assert_eq!(recovered["promotionReceipt"]["toVersion"], "2.0.0");
+        assert_eq!(recovered["promotionReceipt"]["expectedReview"], expected);
+        assert_eq!(p.ok(p.get(&receipt, &w.op)), recovered);
+        assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
+        p.ok(p.post(&format!("{route}/rollback"), &w.op, json!({})));
+        drop(p);
+        let p = start_at(dir.path(), false, vec![]);
+        assert_eq!(p.ok(p.get(&receipt, &w.op)), recovered);
+        assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+        let db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_reviewed_promotion_receipts", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+        return;
+    }
+    assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
 }

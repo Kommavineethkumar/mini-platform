@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 46 Library</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Library is a core page: ui/shell/src/pages/library/index.tsx (LibraryPage, CatalogGrid, CatalogCard) and AppDetail.tsx, on Page/Body
+   (pages/common/ui.tsx) and kit pieces (PageHead, Pill, Segmented, Field, Select, Table .tbl, Toggle .mini-switch, Sheet, KV).
+   .lib-grid, .lib-card, .lib-open, .kind-chips … are in mini-ui.css (ui/shell/src/styles.css). Inline styles of the kit are classes here. */
+.lb-page { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--ground); }
+.lb-scroll { flex: 1; min-height: 0; overflow: auto; }
+.lb-body { max-width: 1180px; margin: 0 auto; padding: 22px 28px 32px; display: flex; flex-direction: column; gap: 16px; }
+.lb-head { display: flex; align-items: center; gap: 12px; }
+.lb-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.lb-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lb-field { position: relative; width: 240px; }
+.lb-field .ic { position: absolute; left: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.lb-sel { position: relative; width: 190px; }
+.lb-sel select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
+.lb-sel .ic { position: absolute; right: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill.warn { background: var(--warn-wash); color: var(--warn-ink); } .pill.progress { background: var(--progress-wash); color: var(--progress-ink); }
+.pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.lb-chip { font-size: var(--fs-meta); padding: 2px 7px; border-radius: 6px; background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+.lb-ai { display: inline-flex; align-items: center; justify-content: center; flex: none; color: #fff; font-weight: 650; }
+.lb-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--progress-wash); color: var(--ink); font-size: var(--fs-body); }
+.lb-kv { display: grid; grid-template-columns: 110px 1fr; row-gap: 8px; column-gap: 12px; font-size: calc(12.5px * var(--text-scale)); }
+.lb-sheet { display: flex; flex-direction: column; gap: 14px; }
+.lb-sheet ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: calc(12.5px * var(--text-scale)); }
+.lb-shots { display: flex; gap: 8px; }
+.lb-shots span { flex: 1; height: 96px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Catalog (fictional). Built-in apps have icons in icons/; portal apps get the AppIcon fallback tile (initial on a category colour).
+  const E = [
+    { id: "notes", name: "Notes", kind: "app", publisher: "Mini", src: "local", cat: "Productivity", v: "2.4.1", inst: true, slots: ["Pane", "Widget"], sum: "Quick notes in Markdown, with history and tags.", caps: [["fs.read:notes", "Reads its own notes folder"], ["clipboard.write", "Puts text on the clipboard when you copy"]] },
+    { id: "files", name: "Files", kind: "app", publisher: "Mini", src: "local", cat: "Utilities", v: "1.9.0", inst: true, slots: ["Pane"], sum: "Browse, preview and move your files.", caps: [["fs.read:home", "Reads files in your home folder"], ["fs.write:home", "Moves, renames and deletes files you choose"]] },
+    { id: "schedule", name: "Schedule", kind: "app", publisher: "Mini", src: "local", cat: "Productivity", v: "1.6.2", inst: true, slots: ["Pane", "Widget", "Menubar"], sum: "Your calendar and the day ahead, with free time found for you.", caps: [["calendar.read", "Reads your connected calendars"]] },
+    { id: "terminal", name: "Terminal", kind: "app", publisher: "Mini", src: "local", cat: "Developer", v: "3.0.4", inst: true, slots: ["Pane", "Dock"], sum: "A shell in a pane, with sessions that survive a restart.", caps: [["proc.spawn", "Starts programs you type"]] },
+    { id: "rota", name: "Rota", kind: "app", publisher: "Northwind Studio", src: "portal", cat: "Teams", v: "1.2.0", up: "1.3.0", inst: true, slots: ["Pane", "Widget"], sum: "Who is in, who is away, and who covers the front desk this week.", caps: [["net:rota.northwind.example", "Talks to rota.northwind.example"], ["notify", "Shows notifications"]], whatsNew: "Swap shifts by dragging.\nA week view for leads.", added: ["calendar.read"], c: "#2b8fbd" },
+    { id: "tide", name: "Tide Tables", kind: "app", publisher: "Coastline Labs", src: "portal", cat: "Reference", v: "0.9.3", inst: false, slots: ["Pane", "Widget"], sum: "High and low water for any harbour, a week ahead, offline.", caps: [["net:tides.coastline.example", "Downloads tide data from tides.coastline.example"], ["location.coarse", "Knows your town, not your street, if you allow it"]], c: "#2c9f6b" },
+    { id: "receipts", name: "Receipt Sorter", kind: "plugin", publisher: "Paper Owl", src: "portal", cat: "Finance", v: "2.1.0", inst: false, slots: ["Files add-on"], sum: "Reads receipts dropped in Files and fills a monthly expense sheet.", caps: [["fs.read:Receipts", "Reads the Receipts folder only"], ["fs.write:Receipts", "Writes the monthly sheet in that folder"]], needs: "Files", c: "#d9822b" },
+    { id: "translate", name: "Translate Here", kind: "service", publisher: "Lingo Works", src: "portal", cat: "Language", v: "4.0.1", inst: false, slots: ["Headless"], sum: "Translates the selection in any app, on this device.", caps: [["selection.read", "Reads text you select when you ask"]], c: "#8a5cd6" },
+    { id: "nightowl", name: "Night Owl", kind: "pack", pack: "Theme pack", publisher: "Studio Kiln", src: "portal", cat: "Appearance", v: "1.0.5", inst: false, slots: ["Theme"], sum: "A low-light theme with warm ink and quiet panes.", caps: [], c: "#5b6cf0" },
+    { id: "weather", name: "Weather Strip", kind: "extension", publisher: "Brightside", src: "portal", cat: "Browser", v: "2.2.0", up: "2.3.0", inst: true, slots: ["Browser toolbar"], sum: "The next six hours of weather in the Browser's toolbar.", caps: [["net:api.brightside.example", "Downloads forecasts"], ["location.coarse", "Knows your town"]], whatsNew: "Rain alerts for the next hour.", added: [], c: "#c2477d" },
+  ];
+  const KINDS = [["all", "All"], ["app", "Apps"], ["plugin", "Add-ons"], ["service", "Services"], ["pack", "Packs"], ["extension", "Extensions"]];
+  const KL = { app: "App", plugin: "Add-on", service: "Service", pack: "Pack", extension: "Extension" };
+  const kindLabel = (e) => e.pack || KL[e.kind];
+  const byline = (e) => `${e.publisher} · ${e.src === "local" ? "Built into Mini" : "Northwind Studio portal"}`;
+  const icon = (e, s) => e.src === "local" ? Mini.appIcon(e.id, s) : `<span class="lb-ai" aria-hidden="true" style="width:${s}px;height:${s}px;border-radius:${Math.round(s * 0.225)}px;background:${e.c};font-size:${Math.round(s * 0.42)}px">${esc(e.name[0])}</span>`;
+  const st = { tab: "apps", kind: "all", q: "", scope: "all", sel: null, enabled: { notes: true, files: true, schedule: true, terminal: true, rota: true, weather: false } };
+
+  const pageHtml = `<div class="mk-app"><div class="lb-page"><div class="lb-scroll"><div class="lb-body">
+  <div class="lb-head"><span class="lb-tile">${I("grid", 18)}</span><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Library</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Apps you can add to Mini</div></div>
+    <div style="display:flex;gap:8px"><button type="button" class="btn" id="lb-file">${I("upload", 14)}Install from file...</button><button type="button" class="btn" id="lb-pub">${I("send", 14)}Publish...</button><button type="button" class="btn" id="lb-dev">${I("code", 14)}Developer</button></div></div>
+  <div class="lb-row">
+    <div role="tablist" aria-label="Library sections" class="mini-seg" id="lb-tabs"></div>
+    <span style="flex:1"></span>
+    <div class="lb-sel" id="lb-scope-w"><select id="lb-scope" class="inp" aria-label="Where"><option value="all">Everywhere</option><option value="personal">Personal</option><option value="ws">Northwind Studio</option><option value="pj">Harbour site</option></select><span class="ic">${I("down", 13)}</span></div>
+    <div class="lb-field"><span class="ic">${I("search", 15)}</span><input id="lb-q" class="inp" type="text" placeholder="Search library" aria-label="Search library" style="padding-left:30px"></div>
+  </div>
+  <div class="kind-chips" role="group" aria-label="Kind" id="lb-kinds"></div>
+  <div id="lb-banner"></div>
+  <div id="lb-main"></div>
+  <span class="mk-sr" role="status" aria-live="polite" id="lb-live"></span>
+</div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Northwind Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [{ title: "Today", rows: [{ icon: "grid", title: "Library", sel: true }, { app: "notes", title: "Studio handbook" }, { app: "schedule", title: "Thursday" }] }] },
+    title: "Library",
+    panes: [{ icon: "grid", appName: "Library", app: "library", html: pageHtml }],
+  });
+  const B = f.bodies[0], $ = (s) => B.querySelector(s);
+  const say = (t) => { $("#lb-live").textContent = t; };
+  const installed = () => E.filter((e) => e.inst);
+  const updates = () => E.filter((e) => e.up);
+  const match = (e) => !st.q || [e.name, e.sum, e.publisher].some((x) => x.toLowerCase().includes(st.q.toLowerCase()));
+
+  function tabs() {
+    const items = [["apps", "Apps"], ["installed", `Installed · ${installed().length}`], ["updates", `Updates${updates().length ? " · " + updates().length : ""}`]];
+    $("#lb-tabs").innerHTML = items.map(([v, l]) => { const on = st.tab === v; return `<button type="button" role="tab" data-v="${v}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${on ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${esc(l)}</button>`; }).join("");
+    $("#lb-scope-w").hidden = st.tab === "installed";
+    const counts = {}; KINDS.forEach(([k]) => { counts[k] = k === "all" ? E.length : E.filter((e) => e.kind === k).length; });
+    $("#lb-kinds").hidden = st.tab === "installed";
+    $("#lb-kinds").innerHTML = KINDS.map(([v, l]) => `<button type="button" class="kind-chip" data-v="${v}" aria-pressed="${st.kind === v}">${l}<span class="num muted"> ${counts[v]}</span></button>`).join("");
+    const u = updates();
+    $("#lb-banner").innerHTML = st.tab === "apps" && u.length ? `<div role="status" class="lb-banner"><span style="color:var(--progress);display:flex">${I("refresh", 15)}</span><span><b style="font-weight:600">${u.length} ${u.length === 1 ? "update" : "updates"}.</b> <span class="muted">${u.slice(0, 2).map((x) => x.name).join(" and ")} can be updated. New permissions are shown first.</span></span><span style="flex:1"></span><button type="button" class="btn sm" id="lb-review">Review updates</button></div>` : "";
+    const r = $("#lb-review"); r && r.addEventListener("click", () => { st.tab = "updates"; draw(); });
+  }
+  function card(e, i) {
+    const right = e.up ? `<button type="button" class="btn sm primary" data-get="${e.id}" aria-label="Update ${esc(e.name)}" tabindex="${i === 0 ? 0 : -1}">Update</button>`
+      : e.inst ? `<span class="pill ok"><span class="dot"></span>Installed</span>` : `<button type="button" class="btn sm" data-get="${e.id}" aria-label="Get ${esc(e.name)}" tabindex="${i === 0 ? 0 : -1}">Get</button>`;
+    return `<div role="listitem" data-grid-cell class="card lib-card${st.sel === e.id ? " sel" : ""}" data-id="${e.id}"><div class="lib-top">${icon(e, 40)}<div class="lib-name"><button type="button" class="lib-open" data-grid-focus tabindex="${i === 0 ? 0 : -1}" title="${esc(e.name)}" aria-haspopup="dialog" aria-describedby="lb-by-${e.id} lb-sum-${e.id}">${esc(e.name)}</button><div id="lb-by-${e.id}" class="lib-by muted">${esc(byline(e))}</div></div>${right}</div><div id="lb-sum-${e.id}" class="lib-sum muted">${esc(e.sum)}</div><span style="flex:1"></span><div class="lib-tags"><span class="pill">${esc(kindLabel(e))}</span>${e.slots.map((s) => `<span class="lb-chip">${esc(s)}</span>`).join("")}</div></div>`;
+  }
+  function main(focusSel) {
+    const host = $("#lb-main");
+    if (st.tab === "installed") {
+      const rows = installed().filter(match);
+      host.innerHTML = rows.length ? `<table class="tbl" aria-label="Installed apps"><thead><tr><th>App</th><th style="width:190px">Installed for</th><th style="width:170px">Appears as</th><th style="width:120px">Status</th><th style="width:70px;text-align:center">Enabled</th></tr></thead><tbody>${rows.map((e) => `<tr data-id="${e.id}" tabindex="0" style="cursor:default"><td><span style="display:inline-flex;align-items:center;gap:10px">${icon(e, 28)}<span><b style="font-weight:600">${esc(e.name)}</b><span class="muted" style="display:block;font-size:var(--fs-sm)">${esc(e.publisher)} · ${esc(e.v)}</span></span></span></td><td><span class="pill ok">${e.src === "local" ? "Personal" : e.id === "rota" ? "Northwind Studio" : "Personal"}</span></td><td><span class="muted">${esc(e.slots.join(", "))}</span></td><td>${e.up ? `<span class="pill progress">Update ready</span>` : st.enabled[e.id] ? `<span class="pill ok">Running</span>` : `<span class="pill">Off</span>`}</td><td style="text-align:center"><button type="button" role="switch" class="mini-switch" aria-checked="${!!st.enabled[e.id]}" aria-label="Enable ${esc(e.name)}" data-sw="${e.id}"></button></td></tr>`).join("")}</tbody></table>`
+        : `<div class="mini-empty"><div class="et">No installed apps match</div><div class="es">Get an app from the Apps tab, or install one from a file.</div></div>`;
+    } else {
+      const list = (st.tab === "updates" ? updates() : E).filter((e) => (st.kind === "all" || e.kind === st.kind) && match(e) && (st.scope === "all" || (st.scope === "personal" ? e.src === "local" : e.src === "portal")));
+      host.innerHTML = list.length ? `<div class="lib-grid" role="list" aria-label="Apps" id="lb-grid">${list.map(card).join("")}</div>`
+        : st.tab === "updates" ? `<div class="mini-empty"><div class="et">Everything is up to date</div><div class="es">When an app has a new version, it shows here with any new permissions.</div></div>`
+        : `<div class="mini-empty"><div class="et">Nothing matches</div><div class="es">Try another search, scope or kind.</div><div class="ea"><button type="button" class="btn" id="lb-clear">Clear filters</button></div></div>`;
+      const c = $("#lb-clear"); c && c.addEventListener("click", () => { st.q = ""; st.kind = "all"; st.scope = "all"; $("#lb-q").value = ""; $("#lb-scope").value = "all"; draw(); });
+    }
+    say(`${host.querySelectorAll("[data-id]").length} shown`);
+    if (focusSel) { const t = B.querySelector(focusSel); t && t.focus(); }
+  }
+  function draw(focusSel) { tabs(); main(focusSel); }
+
+  // App detail sheet (AppDetail.tsx)
+  let sheet = null;
+  function openDetail(id) {
+    const e = E.find((x) => x.id === id); st.sel = id; main();
+    sheet && sheet.close();
+    sheet = Mini.sheet({ title: e.name, sub: byline(e), width: 440,
+      html: `<div class="lb-sheet"><div style="display:flex;gap:12px;align-items:center">${icon(e, 48)}<div style="flex:1"><div style="font-size:var(--fs-body);color:var(--muted)"><span class="pill">${esc(kindLabel(e))}</span> <span>Version ${esc(e.up || e.v)}</span></div>${e.inst ? `<div style="margin-top:4px">${e.up ? `<span class="pill progress">Update ready</span>` : `<span class="pill ok"><span class="dot"></span>Installed</span>`}</div>` : ""}</div></div>
+      <p style="margin:0;font-size:var(--fs-body)">${esc(e.sum)}</p>
+      <div class="lb-shots" role="img" aria-label="Screenshots of ${esc(e.name)}"><span style="background:linear-gradient(135deg,${e.c || "#cfe0d8"}33,var(--wash))"></span><span style="background:linear-gradient(200deg,${e.c || "#e9d8bf"}22,var(--wash))"></span></div>
+      ${e.up ? `<div><div class="cap">What is new in ${esc(e.up)}</div><div style="font-size:calc(12.5px * var(--text-scale));white-space:pre-wrap">${esc(e.whatsNew)}</div>${e.added && e.added.length ? `<div class="muted" style="font-size:calc(12.5px * var(--text-scale))">Asks for more: ${e.added.join(", ")}. You review it before it installs.</div>` : ""}</div>` : ""}
+      <div class="lb-kv"><span class="muted">Publisher</span><span>${esc(e.publisher)}</span><span class="muted">Category</span><span>${esc(e.cat)}</span><span class="muted">From</span><span>${e.src === "local" ? "Built into Mini" : "A connected portal"}</span><span class="muted">Where</span><span>${e.src === "local" ? "Everyone" : "Northwind Studio"}</span></div>
+      ${e.needs ? `<div><div class="cap">Works with</div><ul><li>Needs <b style="font-weight:600">${esc(e.needs)}</b><span class="muted"> · files add-on point · installed</span></li></ul></div>` : ""}
+      <div><div class="cap">Where it can appear</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${e.slots.map((s) => `<span class="lb-chip">${esc(s)}</span>`).join("")}</div></div>
+      <div><div class="cap">What it can do</div>${e.caps.length ? `<ul>${e.caps.map(([c, s]) => `<li><span class="mono" style="font-weight:600">${esc(c)}</span><span class="muted"> · ${esc(s)}</span></li>`).join("")}</ul>` : `<div class="muted" style="font-size:calc(12.5px * var(--text-scale))">It asks for no permissions.</div>`}</div>
+      <div><div class="cap">Versions</div><div style="display:flex;flex-direction:column;gap:4px;font-size:calc(12.5px * var(--text-scale))">${[e.up, e.v].filter(Boolean).map((v, i) => `<div style="display:flex;gap:8px"><span class="num" style="font-weight:600">${esc(v)}</span>${i === 0 ? `<span class="muted">latest</span>` : ""}<span class="muted" style="margin-left:auto">${i === 0 ? "28/11/2026" : "02/10/2026"}</span></div>`).join("")}</div></div></div>`,
+      footer: `${e.inst ? `<button type="button" class="btn" data-a="settings">Settings</button>` : ""}${e.up ? `<button type="button" class="btn primary" data-a="get">Update to ${esc(e.up)}</button>` : ""}${!e.inst ? `<button type="button" class="btn primary" data-a="get">Get</button>` : ""}`,
+      onClose: () => { st.sel = null; sheet = null; main(`[data-id="${id}"] .lib-open`); } });
+    const g = sheet.el.querySelector('[data-a="get"]'); g && g.addEventListener("click", () => get(e));
+    const s = sheet.el.querySelector('[data-a="settings"]'); s && s.addEventListener("click", () => { sheet.close(); Mini.toast({ text: `Opened ${e.name} settings`, sub: "Library › Installed" }); });
+  }
+  // Get and Update open the install flow (InstallFlow.tsx), shown full size on screen 47.
+  function get(e) { location.href = `47-install-flow.html?app=${encodeURIComponent(e.id)}${e.up ? "&update=1" : ""}`; }
+
+  // ---------------------------------------------------------------- events
+  $("#lb-tabs").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; st.tab = b.dataset.v; draw(); });
+  $("#lb-tabs").addEventListener("keydown", (ev) => {
+    const vs = ["apps", "installed", "updates"], i = vs.indexOf(st.tab);
+    const n = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : null; if (n === null) return;
+    ev.preventDefault(); st.tab = vs[(n + 3) % 3]; draw(`#lb-tabs [data-v="${st.tab}"]`);
+  });
+  $("#lb-kinds").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b) return; st.kind = b.dataset.v; draw(`#lb-kinds [data-v="${st.kind}"]`); });
+  $("#lb-q").addEventListener("input", (ev) => { st.q = ev.target.value; main(); });
+  $("#lb-scope").addEventListener("change", (ev) => { st.scope = ev.target.value; main(); });
+  $("#lb-main").addEventListener("click", (ev) => {
+    const sw = ev.target.closest("[data-sw]");
+    if (sw) { ev.stopPropagation(); const id = sw.dataset.sw, on = !st.enabled[id]; st.enabled[id] = on; main(`[data-sw="${id}"]`); Mini.toast({ text: `${E.find((x) => x.id === id).name} ${on ? "turned on" : "turned off"}` }); return; }
+    const g = ev.target.closest("[data-get]"); if (g) { get(E.find((x) => x.id === g.dataset.get)); return; }
+    const tr = ev.target.closest("tr[data-id]"); if (tr) { Mini.toast({ text: `Opened ${E.find((x) => x.id === tr.dataset.id).name} settings`, sub: "Library › Installed" }); return; }
+    const c = ev.target.closest(".lib-card"); if (c) openDetail(c.dataset.id);
+  });
+  // The grid is one Tab stop; arrows move over the cards as laid out (useRovingGrid), Enter opens the details.
+  $("#lb-main").addEventListener("keydown", (ev) => {
+    const cur = ev.target.closest && ev.target.closest(".lib-card"); if (!cur || !ev.target.classList.contains("lib-open")) return;
+    const cards = [...B.querySelectorAll(".lib-card")], i = cards.indexOf(cur), per = 3;
+    const n = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : ev.key === "ArrowDown" ? i + per : ev.key === "ArrowUp" ? i - per : ev.key === "Home" ? i - (i % per) : ev.key === "End" ? Math.min(cards.length - 1, i - (i % per) + per - 1) : null;
+    if (n === null || n < 0 || n >= cards.length) return; ev.preventDefault();
+    cards.forEach((c, k) => c.querySelectorAll("[tabindex]").forEach((t) => t.tabIndex = k === n ? 0 : -1));
+    cards[n].querySelector(".lib-open").focus();
+  });
+  $("#lb-file").addEventListener("click", () => {
+    const d = Mini.dialog({ title: "Install from file", sub: "A .minipkg package on this computer", width: 460,
+      html: `<label class="lbl" for="lb-path">Package</label><input id="lb-path" class="inp mono" type="text" value="~/Downloads/tide-tables-0.9.3.minipkg" aria-label="Package path"><div class="hint">You review what it can touch before it installs.</div>`,
+      footer: `<button type="button" class="btn" data-a="x">Cancel</button><button type="button" class="btn primary" data-a="go">Continue</button>` });
+    d.el.querySelector('[data-a="x"]').addEventListener("click", d.close);
+    d.el.querySelector('[data-a="go"]').addEventListener("click", () => { d.close(); get(E.find((x) => x.id === "tide")); });
+  });
+  $("#lb-pub").addEventListener("click", () => Mini.toast({ text: "Publish needs a portal account", sub: "Settings › Accounts › Northwind Studio portal" }));
+  $("#lb-dev").addEventListener("click", () => Mini.toast({ text: "Opened Settings › Developer" }));
+  draw();
+})();
+</script>
+</body>
+</html>

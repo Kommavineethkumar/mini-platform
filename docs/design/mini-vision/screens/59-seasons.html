@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 59 Seasons and the desk at this hour</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Seasons and The desk at this hour (hub: start.html#seasons, #desk). A season is a workspace: its own sidebar tint
+   (the real .sidebar[data-tint] values), apps, browser profile and agent memory. The new tab is the Browser's real
+   StartPage (apps/browser/src/ui/Pages.tsx; rules below verbatim from apps/browser/src/ui/styles.css), with one quiet
+   section added: the desk at this hour, a wash that follows the hour and qtiles for what is on your plate. */
+.bw .int { position: absolute; inset: 0; overflow: auto; background: var(--ground); }
+.bw .int-in { max-width: 820px; margin: 0 auto; padding: 28px 28px 48px; display: flex; flex-direction: column; gap: 16px; }
+.bw .int-in.start { max-width: 560px; padding: 9vh 24px 40px; gap: 22px; }
+.bw .start-hero { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.bw .start-search-wrap { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.bw .start-search { width: 100%; height: 38px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-radius: 9px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); color: var(--faint); transition: box-shadow var(--dur-fast) var(--ease); }
+.bw .start-search:focus-within { box-shadow: 0 0 0 1.5px var(--hair3), 0 2px 8px rgba(0, 0, 0, .08); color: var(--muted); }
+.bw .start-search-ic { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--faint); }
+.bw .start-search input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; padding: 0; background: transparent; font-size: 13.5px; letter-spacing: -0.005em; color: var(--ink); }
+.bw .start-scopes { display: flex; gap: 5px; flex-wrap: wrap; }
+.bw .start-scope { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--fill2); color: var(--muted); font-size: 12px; font-weight: 500; }
+.bw .start-scope[aria-checked="true"] { background: var(--sel); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--hair); }
+.bw .start-sec { font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em; color: var(--muted); }
+.bw .start-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.bw .qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); gap: 8px; }
+.bw .qtile { border: 0; padding: 8px 10px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: 13px; min-width: 0; color: var(--ink); text-align: left; }
+.bw .qtile:hover { background: var(--hover); box-shadow: 0 0 0 1px var(--hair2); }
+.bw .qtile .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bw .qtile span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.bw .qtile span.d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+.bw .site-badge { width: 26px; height: 26px; flex: none; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--fill2); }
+/* added: the desk at this hour */
+.bw .desk { border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--wash, var(--raised)); }
+@media (prefers-reduced-motion: no-preference) { .bw .desk { transition: background 600ms var(--ease); } }
+.bw .desk .qtile { background: var(--raised); }
+.bw .desk .qtile[data-lamp="1"] .site-badge { background: rgba(255, 196, 92, .35); color: #8a5a00; }
+.bw .desk-h { display: flex; align-items: center; gap: 8px; }
+.bw .desk-h input { flex: 1; accent-color: var(--accent); }
+.bw .desk-h .num { font-size: 12px; color: var(--muted); min-width: 56px; text-align: right; }
+/* season suggestion: an island card (Island.tsx IslandCard look) */
+.ss-row { display: flex; gap: 8px; align-items: center; }
+.ss-seg { display: flex; gap: 4px; }
+.ss-seg [role=radio] { height: 26px; padding: 0 10px; border-radius: 7px; border: 0; background: var(--fill2); color: var(--muted); font-size: 12px; font-weight: 500; }
+.ss-seg [role=radio][aria-checked="true"] { background: var(--sel); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--hair); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const SEASONS = [
+    { id: "work", name: "Work", tint: "blue", grad: "linear-gradient(135deg,#5e8ef0,#3a62c9)", pins: ["browser", "notes", "teamboard", "terminal", "schedule"], profile: "Work profile · sam@fieldwork.example", memory: "Work memory", org: "Fieldwork Studio › Atlas",
+      plate: [["mail", "Inbox", "3 waiting"], ["cal", "Standup", "9:30 AM"], ["note", "Talk outline", "edited yesterday"], ["kanban", "Atlas board", "2 cards yours"]],
+      tabs: [["Atlas sprint board", "board.fieldwork.example"], ["Bulk API", "docs.searchlight.example"]] },
+    { id: "side", name: "Side project", tint: "accent", grad: "linear-gradient(135deg,#a782f0,#6b52c9)", pins: ["editor", "terminal", "browser", "notes", "files"], profile: "Personal profile", memory: "Side project memory", org: "Tide charts app",
+      plate: [["code", "tide-charts", "1 branch open"], ["term", "Build", "passed 2 days ago"], ["note", "Ideas", "4 new"]],
+      tabs: [["Harbour tide tables", "tides.example"]] },
+    { id: "weekend", name: "Weekend", tint: "green", grad: "linear-gradient(135deg,#5cc98a,#2e9a63)", pins: ["browser", "notes", "schedule", "files", "reader"], profile: "Personal profile", memory: "No agent memory", org: "",
+      plate: [["map", "Coast walk", "Saturday, 10 AM"], ["book", "Reading", "2 chapters left"], ["note", "Groceries", "6 items"]],
+      tabs: [["Weekend markets near the river", "citywalks.example"]] },
+  ];
+  let si = 0, hour = 9, f;
+  const S = () => SEASONS[si];
+  const clockText = (h) => { const hh = Math.floor(h), mm = Math.round((h - hh) * 60); const ap = hh >= 12 ? "PM" : "AM"; return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${ap}`; };
+  const wash = (h) => {
+    // morning: pale gold; midday: clear; dusk: amber; night: deep blue with the lamp on.
+    if (h < 7) return "linear-gradient(180deg, rgba(40,60,120,.28), rgba(40,60,120,.10))";
+    if (h < 11) return "linear-gradient(180deg, rgba(255,214,140,.28), rgba(255,240,210,.10))";
+    if (h < 16) return "linear-gradient(180deg, rgba(160,205,255,.22), rgba(220,238,255,.08))";
+    if (h < 19) return "linear-gradient(180deg, rgba(255,160,90,.30), rgba(255,210,170,.10))";
+    return "linear-gradient(180deg, rgba(30,45,100,.34), rgba(30,45,100,.14))";
+  };
+  function startHtml() {
+    const s = S(), lamp = hour >= 18 || hour < 7;
+    return `<div class="mk-app bw"><div class="int int-start"><div class="int-in start">
+  <div class="start-hero"><div class="start-search-wrap"><form role="search" aria-label="Search or enter address" class="start-search" id="ss-form"><span class="start-search-ic" aria-hidden="true">${I("search", 16)}</span><input type="text" id="ss-q" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off"></form>
+  <div role="radiogroup" aria-label="Search with" class="start-scopes">${["Web", "Bookmarks", "History"].map((x, i) => `<button type="button" role="radio" aria-checked="${i === 0}" tabindex="${i === 0 ? 0 : -1}" class="start-scope">${x}</button>`).join("")}</div></div></div>
+  <section class="desk" aria-labelledby="ss-desk-cap" id="ss-desk" style="--wash:${wash(hour)}">
+    <div class="desk-h"><div class="start-sec" id="ss-desk-cap">The desk at ${esc(clockText(hour))}</div><span style="flex:1"></span><label for="ss-hour" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Hour</label><input type="range" id="ss-hour" min="5" max="23" step="0.16666667" value="${hour}" style="max-width:200px"><span class="num" id="ss-hv">${esc(clockText(hour))}</span></div>
+    <div class="qgrid">${s.plate.map(([ic, n, d]) => `<button type="button" class="qtile" data-open="${esc(n)}"><span class="site-badge">${I(ic, 15)}</span><span class="tx"><span class="n">${esc(n)}</span><span class="d">${esc(d)}</span></span></button>`).join("")}${lamp ? `<button type="button" class="qtile" data-lamp="1" data-open="Lamp"><span class="site-badge">${I("eye", 15)}</span><span class="tx"><span class="n">Lamp is on</span><span class="d">Dusk · screens warmer</span></span></button>` : ""}</div>
+  </section>
+  <section aria-label="Recently visited"><div class="start-sec" style="margin-bottom:8px">Recently visited</div><div class="qgrid">${s.tabs.map(([n, d]) => `<button type="button" class="qtile" data-open="${esc(n)}"><span class="site-badge">${esc(n[0])}</span><span class="tx"><span class="n">${esc(n)}</span><span class="d">${esc(d)}</span></span></button>`).join("")}</div></section>
+  <div class="start-sec" style="font-weight:500">${I("user", 12)} ${esc(s.profile)} · ${I("agent", 12)} ${esc(s.memory)}</div>
+</div></div></div>`;
+  }
+  function build() {
+    const s = S();
+    f = Mini.frame({
+      sidebar: { workspace: s.name, user: "Sam Rivera", pins: s.pins,
+        sections: [{ title: "Tabs", rows: [{ icon: "globe", title: "New tab", sel: true }].concat(s.tabs.map(([n, d]) => ({ icon: "globe", title: n, sub: d }))) }] },
+      band: { url: "New tab", secure: false, width: 300 },
+      bandRight: `<div class="ss-seg nodrag" role="radiogroup" aria-label="Season" id="ss-seasons">${SEASONS.map((x, i) => `<button type="button" role="radio" aria-checked="${i === si}" tabindex="${i === si ? 0 : -1}" data-s="${i}">${esc(x.name)}</button>`).join("")}</div>`,
+      panes: [{ app: "browser", title: "New tab", html: startHtml() }],
+    });
+    f.sidebar.setAttribute("data-tint", s.tint);
+    f.shell.setAttribute("data-tint", s.tint);
+    const mosaic = f.sidebar.querySelector(".ws-mosaic"); if (mosaic) mosaic.style.background = s.grad;
+    if (s.org) { const ctx = f.sidebar.querySelector(".ctx-btn"); ctx.title = s.org; }
+    wire();
+  }
+  function wire() {
+    const seg = f.band.querySelector("#ss-seasons");
+    seg.addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) change(+b.dataset.s); });
+    seg.addEventListener("keydown", (e) => { if (!/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault(); change((si + (e.key === "ArrowRight" ? 1 : SEASONS.length - 1)) % SEASONS.length, true); });
+    const body = f.bodies[0];
+    body.querySelector("#ss-form").addEventListener("submit", (e) => e.preventDefault());
+    body.querySelector("#ss-hour").addEventListener("input", (e) => {
+      const h = +e.target.value, wasLamp = hour >= 18 || hour < 7; hour = h;
+      const isLamp = hour >= 18 || hour < 7;
+      if (wasLamp !== isLamp) { f.bodies[0].innerHTML = startHtml(); wire(); f.bodies[0].querySelector("#ss-hour").focus(); }
+      else { body.querySelector("#ss-desk").style.setProperty("--wash", wash(h)); body.querySelector("#ss-hv").textContent = clockText(h); body.querySelector("#ss-desk-cap").textContent = "The desk at " + clockText(h); }
+      if (h >= 18 && h < 18.4 && si === 0 && !suggested) suggest();
+    });
+    body.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => Mini.toast({ text: `Opens ${b.dataset.open}`, sub: `In ${S().name}`, icon: "right", ms: 2500 })));
+  }
+  function change(i, keyboard) {
+    if (i === si) return;
+    const from = S().name; si = i; build();
+    if (keyboard) f.band.querySelector(`[data-s="${i}"]`).focus();
+    Mini.island.set({ kind: "plain", icon: "layers", text: `Now ${S().name}` });
+    Mini.toast({ text: `Changed to ${S().name}`, sub: `${from} is kept as you left it · its tabs, apps and agent memory wait there`, icon: "layers", undo: () => { si = SEASONS.findIndex((x) => x.name === from); build(); } });
+  }
+  let suggested = false;
+  function suggest() {
+    suggested = true;
+    Mini.island.set({ kind: "plain", icon: "clock", text: "It is Friday, 6:10 PM" });
+    const c = Mini.island.card(`<div style="display:flex;flex-direction:column;gap:10px">
+  <div style="font-size:calc(13.5px * var(--text-scale));font-weight:600">Change to Weekend?</div>
+  <div class="muted" style="font-size:var(--fs-sm)">You usually do at this hour. Work stays as you left it: 2 tabs, the Atlas board, Work memory. Nothing switches until you press.</div>
+  <div class="ss-row"><button type="button" class="btn primary sm" id="ss-yes">Change to Weekend</button><button type="button" class="btn sm" id="ss-later">In an hour</button><span style="flex:1"></span><button type="button" class="btn ghost sm" id="ss-no">Not on Fridays</button></div></div>`);
+    if (!c) return;
+    c.el.querySelector("#ss-yes").addEventListener("click", () => { c.close(); change(2); });
+    c.el.querySelector("#ss-later").addEventListener("click", () => { c.close(); Mini.island.set(null); Mini.toast({ text: "Asking again at 7:10 PM", icon: "clock" }); });
+    c.el.querySelector("#ss-no").addEventListener("click", () => { c.close(); Mini.island.set(null); Mini.toast({ text: "Won’t suggest Weekend on Fridays", sub: "Change it in Settings › Workspaces", icon: "check" }); });
+    c.el.querySelector("#ss-yes").focus();
+  }
+  build();
+  // Pretend it is 6:10 PM on Friday after a moment, unless the person is already changing things.
+  setTimeout(() => { if (si === 0 && !suggested) { hour = 18 + 1 / 6; f.bodies[0].innerHTML = startHtml(); wire(); suggest(); } }, Mini.reduced ? 1500 : 2500);
+})();
+</script>
+</body>
+</html>

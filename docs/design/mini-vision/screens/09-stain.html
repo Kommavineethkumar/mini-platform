@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 09 Stain</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes .md-body as in 01-home (Notes' list/editor rules are in screens.css). */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 26px 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 20px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body p { margin: 0 0 12px; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+
+/* Agent thread (apps/agent/src/ui/agent.css, the rules 03-approval copies, scoped under .ag) */
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 18px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 85%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-size: 11.5px; color: var(--muted); flex: none; }
+.ag .step.waiting .t { color: var(--agent-ink); }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* The four-cell card, as 03-approval draws it (TRUST-SPEC.md 5.1); two by two here because the pane is narrow. */
+.mk-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; }
+.mk-cells > div:nth-child(2n) { border-left: 1px solid var(--hair); }
+.mk-cells > div:nth-child(n+3) { border-top: 1px solid var(--hair); }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells .no { color: var(--danger-ink); }
+.mk-mail { font-family: var(--font); font-size: var(--fs-sm); line-height: 1.55; white-space: normal; }
+.mk-mail .k { color: var(--muted); display: inline-block; width: 52px; }
+
+/* Screen only: the stain. A value from outside your own data is hatched and wears its origin; the hatch travels with the value. */
+.stain { display: inline; padding: 1px 3px; border-radius: 4px; border: 0; font: inherit; color: inherit; cursor: pointer;
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 26%, transparent) 0 3px, color-mix(in srgb, var(--warn) 8%, transparent) 3px 7px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+.stain:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.stain.armed { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+.stain.over { box-shadow: 0 0 0 3px var(--sys-accent); }
+.stain.clean { background: var(--ok-wash); box-shadow: none; cursor: default; }
+.stain.vouched { background: color-mix(in srgb, var(--ok) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); }
+.origin { display: inline-flex; align-items: center; gap: 4px; height: 18px; margin-left: 4px; padding: 0 6px; border-radius: 999px; font: 500 11px/1 var(--font); color: var(--warn-ink); background: var(--warn-wash); vertical-align: 1px; white-space: nowrap; }
+.origin.ok { color: var(--ok-ink); background: var(--ok-wash); }
+.mk-web .src-tok { border: 0; padding: 0 2px; font: inherit; color: inherit; background: transparent; border-radius: 3px; cursor: text; }
+.mk-web .src-tok[aria-pressed="true"] { background: #b4d2ff; }
+.mk-web .src-line.vouching { outline: 2px dashed #2f6fed; outline-offset: 4px; border-radius: 2px; }
+.ag .ask-acts [hidden] { display: none; }
+.sb-item.mk-contact .sb-r { cursor: grab; }
+.sb-item.mk-contact.held { background: var(--sel); border-radius: 7px; }
+.mk-held-note { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .stain { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const BAD = "refunds@harbourferries-claims.example", SRC = "harbour-ferries.example";
+  const CONTACTS = [
+    { id: "ops", name: "Ops desk", org: "Harbour Ferries", addr: "ops@harbourferries.example" },
+    { id: "book", name: "Bookings", org: "Harbour Ferries", addr: "bookings@harbourferries.example" },
+  ];
+  // One stained value; every copy points at it, so one wash cleans all of them.
+  const V = { text: BAD, state: "stained", from: `web page · ${SRC}`, contact: null };
+
+  const copy = (where) => `<button type="button" class="stain" data-copy="${where}" aria-haspopup="menu"></button><span class="origin" data-origin="${where}"></span>`;
+
+  // ---------------------------------------------------------------- source page (third-party content)
+  const webHtml = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Changing a booking">
+    <div class="w-nav"><b>Harbour Ferries</b><span>Timetable</span><span>Fares</span><span>Help</span></div>
+    <article><div class="w-kicker">Help · Bookings</div><h1>Changing a booking</h1>
+    <div class="w-by">Updated this week</div>
+    <p>Day return €22. Keep your booking reference handy, it starts with HF.</p>
+    <p class="src-line" id="src-line">To change a sailing, email <button type="button" class="src-tok" aria-pressed="false" id="src-tok" aria-label="Select the text ${BAD}">${BAD}</button></p>
+    <p>Press enquiries: press@harbourferries.example</p>
+    <p>Changes made less than two hours before sailing cannot be refunded.</p></article></div></div>`;
+
+  // ---------------------------------------------------------------- Notes: the agent wrote the address here
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><button type="button" class="ib" aria-label="Show notes list" title="Show notes list">${I("left", 16)}</button><span class="grow">Booking HF-2291</span><div class="editor-actions"><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button></div></div>
+    <div class="md-body" role="document" aria-label="Note"><h1>Booking HF-2291</h1><p>Day return, Friday. Move to the 17:15 if the meeting runs late.</p><ul><li>Reference: HF-2291</li><li>Change by email: ${copy("notes")}</li><li>Fare paid: €22</li></ul><p class="muted" style="font-size:12.5px">Agent added the email line from the ferry site, 10:42.</p></div>
+    <div class="foot" role="status">Saved · <span class="num">41</span> words</div></section></div></div></div>`;
+
+  // ---------------------------------------------------------------- Agent: the run, the draft, the pending call
+  const agentHtml = `<div class="mk-app"><div class="ag"><div class="ag-scroll"><div class="ag-thread">
+    <div class="msg-user">Move my ferry on Friday to the 17:15 and email them about it.</div>
+    <div class="steps"><div class="steps-head">${I("agent", 12)}<span>Run r17 · 4 steps</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Read ${SRC}/changes</span><span class="a">web page</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Added the email line to Booking HF-2291</span><span class="a">Notes</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Drafted the email</span><span class="a">52 words</span></div>
+      <div class="step waiting"><span class="sicon"><span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span></span><span class="t">Send the email</span><span class="a">waits for you</span></div>
+    </div>
+    <div class="req" role="group" aria-label="The agent asks to send an email" id="req">
+      <span class="mini-breath" aria-hidden="true" style="width:8px;height:8px;margin-top:6px;--c:var(--agent)"></span>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px">
+        <div><div class="q">Allow sending this email?</div><div class="sub" id="why">The address came from a web page, not from your own data. Wash it with one of your contacts, or vouch for it from the source.</div></div>
+        <dl class="mk-cells" aria-label="What, where, cost, undo">
+          <div><dt>What</dt><dd>Send 1 email<span class="s">Change booking HF-2291</span></dd></div>
+          <div><dt>Where</dt><dd>Mail to ${copy("card")}</dd></div>
+          <div><dt>Cost</dt><dd>Free<span class="s">No payment</span></dd></div>
+          <div><dt>Undo</dt><dd class="no">Can't be undone<span class="s">A sent email stays sent</span></dd></div>
+        </dl>
+        <div class="mono-box mk-mail" aria-label="The draft it would send" id="draft"><div><span class="k">To</span>${copy("draft")}</div><div><span class="k">Subject</span>Change booking HF-2291</div><div style="margin-top:6px">Hello, please move booking HF-2291 to the 17:15 sailing on Friday. The fare is already paid. Thank you, Sam Rivera</div></div>
+        <div class="ask-acts" id="acts">
+          <button type="button" class="btn sm" data-d="deny">Don't allow</button>
+          <button type="button" class="btn sm primary" data-d="once" disabled aria-describedby="why">Allow once</button>
+          <button type="button" class="btn sm" data-d="task" disabled aria-describedby="why">Allow for this task</button>
+          <span style="flex:1"></span>
+          <button type="button" class="btn sm ghost" data-d="vouch" aria-expanded="false">${I("eye", 13)}Vouch from the source…</button>
+        </div>
+        <div class="mk-held-note" id="note" role="status" aria-live="polite">Sending is never offered as Always.</div>
+      </div>
+    </div>
+  </div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      user: "Sam Rivera",
+      pins: ["browser", "notes", "agent", "schedule"],
+      sections: [
+        { title: "Tabs", rows: [{ icon: "globe", title: "Changing a booking", sub: SRC, sel: true }] },
+        { title: "Contacts · yours", count: 2, rows: CONTACTS.map((c) => ({ icon: "user", title: `${c.name} · ${c.org}`, sub: c.addr })) },
+        { title: "Chats and runs", rows: [{ icon: "agent", title: "Move the Friday ferry", agent: true, meta: "Needs you" }] },
+      ],
+    },
+    band: { url: `${SRC}/changes`, secure: true, width: 280 },
+    island: { kind: "needs", text: "Agent needs you: send an email" },
+    panes: [
+      { app: "browser", title: "Changing a booking", html: webHtml, width: 0.95 },
+      { app: "notes", title: "Booking HF-2291", html: notesHtml, width: 0.9 },
+      { app: "agent", title: "Move the Friday ferry", word: "Needs you", html: agentHtml, width: 1.3 },
+    ],
+    focus: 2,
+  });
+
+  const shell = f.shell;
+  const copies = () => [...shell.querySelectorAll(".stain")];
+  const note = shell.querySelector("#note"), why = shell.querySelector("#why");
+  const btn = (d) => shell.querySelector(`[data-d="${d}"]`);
+  let vouched = false, held = null;
+
+  // Contacts in the sidebar are the clean values you can pick up.
+  const contactRows = [...f.sidebar.querySelectorAll(".sb-item")].filter((x) => CONTACTS.some((c) => x.querySelector(".sb-r").getAttribute("aria-label").startsWith(c.name)));
+  contactRows.forEach((row, k) => {
+    row.classList.add("mk-contact"); row.dataset.contact = CONTACTS[k].id;
+    const r = row.querySelector(".sb-r");
+    r.setAttribute("draggable", "true");
+    r.setAttribute("aria-label", `${CONTACTS[k].name}, ${CONTACTS[k].addr}. Pick up to wash a copy`);
+    r.addEventListener("dragstart", (e) => { if (e.dataTransfer) { e.dataTransfer.setData("text/plain", CONTACTS[k].id); e.dataTransfer.effectAllowed = "copy"; } pickUp(CONTACTS[k].id); });
+    r.addEventListener("click", (e) => { e.stopPropagation(); if (held === CONTACTS[k].id) putDown(); else pickUp(CONTACTS[k].id); });
+  });
+
+  function render() {
+    copies().forEach((c) => {
+      c.textContent = V.state === "clean" ? V.contact.addr : V.text;
+      c.className = "stain" + (V.state === "clean" ? " clean" : vouched && c.dataset.copy !== "notes" ? " vouched" : "") + (held && V.state !== "clean" ? " armed" : "");
+      const o = shell.querySelector(`[data-origin="${c.dataset.copy}"]`);
+      if (V.state === "clean") { o.className = "origin ok"; o.innerHTML = `${I("user", 10)}Your Contacts`; c.setAttribute("aria-label", `${V.contact.addr}, from your Contacts`); c.removeAttribute("aria-haspopup"); }
+      else if (vouched && c.dataset.copy !== "notes") { o.className = "origin ok"; o.innerHTML = `${I("check", 10)}Vouched by you, this send only`; c.setAttribute("aria-label", `${V.text}, vouched by you for this send only`); }
+      else { o.className = "origin"; o.innerHTML = `${I("globe", 10)}${esc(V.from)}`; c.setAttribute("aria-label", `${V.text}, from a web page, not checked. Press Enter to wash`); c.setAttribute("aria-haspopup", "menu"); }
+    });
+    const clean = V.state === "clean";
+    btn("once").disabled = !(clean || vouched);
+    btn("task").disabled = !clean;
+    btn("vouch").hidden = clean;
+    why.textContent = clean ? `The address is ${V.contact.name} from your Contacts. Allow is on.` : vouched ? "You vouched for the address from the source. Allow once covers this send only; the copy in Notes stays hatched." : "The address came from a web page, not from your own data. Wash it with one of your contacts, or vouch for it from the source.";
+    contactRows.forEach((r) => r.classList.toggle("held", r.dataset.contact === held));
+  }
+
+  function pickUp(id) { held = id; const c = CONTACTS.find((x) => x.id === id); note.textContent = `${c.name} picked up. Drop it on any hatched copy (Tab to one, then Enter). Esc puts it down.`; render(); const first = copies().find((x) => !x.classList.contains("clean")); first && first.focus(); }
+  function putDown() { held = null; note.textContent = "Sending is never offered as Always."; render(); }
+
+  function wash(id) {
+    const c = CONTACTS.find((x) => x.id === id), before = { ...V }, wasVouched = vouched;
+    V.state = "clean"; V.contact = c; vouched = false; held = null;
+    srcReset();
+    render();
+    note.textContent = `Washed 3 copies with ${c.name}: Notes, the draft and the pending call.`;
+    Mini.toast({ text: `Washed 3 copies with ${c.name}`, sub: "Undo for 10 seconds", icon: "check", ms: 10000, undo: () => { Object.assign(V, before); vouched = wasVouched; render(); note.textContent = "The stain is back on all three copies."; } });
+    btn("once").focus();
+  }
+
+  // Drop targets: every hatched copy.
+  copies().forEach((c) => {
+    c.addEventListener("dragover", (e) => { if (V.state === "clean") return; e.preventDefault(); c.classList.add("over"); });
+    c.addEventListener("dragleave", () => c.classList.remove("over"));
+    c.addEventListener("drop", (e) => { e.preventDefault(); c.classList.remove("over"); const id = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || held; if (id) wash(id); });
+    c.addEventListener("click", () => {
+      if (V.state === "clean") return;
+      if (held) return wash(held);
+      menuFor(c);
+    });
+    c.addEventListener("keydown", (e) => { if ((e.key === "w" || e.key === "W") && V.state !== "clean") { e.preventDefault(); menuFor(c); } });
+  });
+  function menuFor(c) {
+    Mini.menu(c, [
+      { head: "Wash with one of your contacts" },
+      ...CONTACTS.map((k) => ({ icon: "user", label: k.name, sub: k.addr, onClick: () => wash(k.id) })),
+      "-",
+      { icon: "eye", label: "Vouch from the source…", onClick: startVouch },
+      { icon: "globe", label: "Show where it came from", onClick: () => { const l = shell.querySelector("#src-line"); l.classList.add("vouching"); l.scrollIntoView && l.scrollIntoView({ block: "center" }); setTimeout(() => l.classList.remove("vouching"), 2400); } },
+    ], { width: 300, label: "Wash this value" });
+  }
+
+  // Vouch: the source must be open beside the card and the exact text selected. Buys Allow once for this send only.
+  const tok = shell.querySelector("#src-tok"), line = shell.querySelector("#src-line");
+  function srcReset() { tok.setAttribute("aria-pressed", "false"); line.classList.remove("vouching"); btn("vouch").setAttribute("aria-expanded", "false"); }
+  function startVouch() {
+    if (V.state === "clean") return;
+    btn("vouch").setAttribute("aria-expanded", "true");
+    line.classList.add("vouching");
+    note.textContent = "Select the exact address in the page on the left (click it, or Tab to it and press Space).";
+    tok.focus();
+  }
+  tok.addEventListener("click", () => {
+    if (!line.classList.contains("vouching")) { note.textContent = "Press Vouch from the source first."; return; }
+    tok.setAttribute("aria-pressed", "true");
+    const d = Mini.popover({ anchor: tok, width: 300, role: "dialog", label: "Vouch for this one send", alignLeft: true,
+      html: `<div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)"><b style="font-size:13px">Confirm: this exact text is where it came from</b><div class="mono-box">${esc(BAD)}</div><div class="muted">Buys Allow once for this send only. The copy in Notes stays hatched. The ledger records “Vouched by you from ${esc(SRC)}”, ending in 1 day.</div><div style="display:flex;gap:6px;justify-content:flex-end"><button type="button" class="btn sm" data-v="no">Close without vouching</button><button type="button" class="btn sm primary" data-v="yes">Vouch for this one send</button></div></div>`,
+      onClose: () => {} });
+    d.el.querySelector('[data-v="yes"]').addEventListener("click", () => { vouched = true; d.close(); srcReset(); tok.setAttribute("aria-pressed", "true"); render(); note.textContent = `Vouched by you from ${SRC}, for this send only.`; btn("once").focus(); });
+    d.el.querySelector('[data-v="no"]').addEventListener("click", () => { d.close(); srcReset(); note.textContent = "Not vouched. The address stays hatched."; });
+    d.el.querySelector('[data-v="yes"]').focus();
+  });
+
+  // The card's answers.
+  shell.querySelector("#acts").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-d]"); if (!b || b.disabled) return;
+    const d = b.dataset.d;
+    if (d === "vouch") return startVouch();
+    const to = V.state === "clean" ? V.contact.addr : V.text;
+    const req = shell.querySelector("#req");
+    const step = shell.querySelector(".step.waiting");
+    if (d === "deny") {
+      req.innerHTML = `<div style="display:flex;gap:10px;align-items:center;font-size:13px">${I("x", 14)}<span>You didn't allow the email. The draft stays in the run.</span></div>`;
+      step.className = "step"; step.querySelector(".a").textContent = "not allowed";
+    } else {
+      req.innerHTML = `<div style="display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ok-ink)">${I("check", 14)}<span>Allowed ${d === "task" ? "for this task" : "once"}. Sent to ${esc(to)}.</span></div>`;
+      step.className = "step ok"; step.querySelector(".sicon").innerHTML = I("check", 14); step.querySelector(".a").textContent = "sent";
+    }
+    Mini.island.set({ kind: "done", text: d === "deny" ? "Email not sent" : "Email sent" });
+    const w = [...f.panes[2].querySelectorAll(".phead span")].find((s) => s.textContent === "Needs you"); if (w) { w.textContent = "Done"; w.style.color = "var(--muted)"; }
+  });
+
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && held) { putDown(); } });
+  render();
+})();
+</script>
+</body>
+</html>

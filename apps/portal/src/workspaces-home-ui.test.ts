@@ -1,0 +1,406 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sections/WorkspacesHome";
+import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
+import { SessionProvider, useBoot } from "./session";
+import { ConfirmHost, ToastHost } from "./kitx";
+
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, offer: false, patchTeam: vi.fn(),
+  withdrawStatus: 200, withdrawMessage: "", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body?: unknown) {
+          state.requests.push(`${method} ${path}`);
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: state.meWorkspaces }] };
+          const u = new URL(path, "https://test.invalid").pathname;
+          if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
+          if (u === "/orgs/acme/workspace-access") {
+            await state.readHold;
+            if (state.accessStatus !== 200) throw { status: state.accessStatus, message: "fixture access read failed" };
+            return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }] };
+          }
+          if (method === "POST" && u === "/workspaces/platform/access-requests") {
+            await state.accessHold;
+            if (state.askFails) throw { status: 503, message: "down" };
+            state.asked = true;
+            return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
+          }
+          if (method === "POST" && u === "/workspaces/platform/access-requests/war_1/withdraw") {
+            if (state.withdrawStatus !== 200) throw { status: state.withdrawStatus, message: state.withdrawMessage };
+            state.asked = false;
+            return { withdrawn: true, id: "war_1" };
+          }
+          if (method === "PATCH" && u === "/workspaces/product") { state.patchTeam(body); return {}; }
+          if (u.endsWith("/members")) {
+            if (state.failCounts) throw { status: 503, message: "down" };
+            return { members: Array.from({ length: u.includes("product") ? 22 : 1 }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, role: "member" })) };
+          }
+          if (u.endsWith("/projects")) {
+            if (state.failCounts) throw { status: 503, message: "down" };
+            return { projects: [{ id: "p1", slug: "p1", name: "P1" }] };
+          }
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
+function Harness({ edit }: { edit?: boolean }) {
+  const { boot } = useBoot("acct", "acme", { section: "workspaces", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  const s = boot.session;
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
+beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0;
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const mount = () => act(() => render(h(Harness, { edit: false }), root));
+
+it("splits the member's workspaces into Mine and Available with people and project counts", async () => {
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform")];
+  mount();
+  await findText("Product");
+  await findText("22 people · 1 project");
+  expect(root.textContent).toContain("Mine");
+  expect(root.textContent).toContain("Available");
+  expect(root.textContent).toContain("Member");
+  expect(root.textContent).toContain("Needs access");
+  expect(root.textContent).toContain("Ask a workspace admin to add you");
+  expect(root.textContent).not.toContain("Request access");
+  expect(root.textContent).not.toContain("New workspace");
+  // only the workspace the member is in can be opened
+  expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()).filter((t) => t?.startsWith("Open"))).toEqual(["Open Product"]);
+});
+
+it("opens a workspace from its row and offers a way back", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  mount();
+  await findText("Product");
+  click("Open");
+  await findText("at:workspaces:product");
+  await findText("All your workspaces");
+  click("All your workspaces");
+  await findText("at:workspaces:");
+});
+
+it("still lists a workspace when its counts cannot be read, and omits Available when empty", async () => {
+  state.failCounts = true;
+  state.workspaces = [ws("product", "Product", "viewer")];
+  mount();
+  await findText("Product");
+  await findText("Viewer");
+  expect(root.textContent).not.toContain("people");
+  expect(root.textContent).not.toContain("Available");
+});
+
+it("says so when the member is in no workspace", async () => {
+  state.workspaces = [];
+  mount();
+  await findText("No workspaces yet");
+});
+
+it("keeps the working view for organisation admins", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  mount();
+  await findText("Product");
+  expect(root.textContent).not.toContain("Mine");
+  expect(root.textContent).toContain("New workspace");
+});
+
+it("helpers: role labels, sub line, split", () => {
+  expect(roleLabel("admin")).toBe("Admin");
+  expect(roleLabel("odd")).toBe("odd");
+  expect(workspaceSub({ ws: ws("a", "A", "member"), people: 1, projects: 0 })).toBe("1 person · 0 projects");
+  expect(workspaceSub({ ws: ws("a", "A", "member") })).toBe("");
+  const { mine, available } = splitWorkspaces([{ ws: ws("a", "A", "member") }, { ws: ws("b", "B") }]);
+  expect([mine.length, available.length]).toEqual([1, 1]);
+});
+
+it("offers Request access on a workspace the member is not in, names who it goes to, and shows it as pending afterwards", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  mount();
+  await findText("Available");
+  await findText("Request goes to Priya Nair");
+  expect(root.textContent).toContain("Needs access");
+  click("Request access");
+  await findText("Request sent to Priya Nair");
+  await findText("Pending with Priya Nair");
+  expect(root.textContent).not.toContain("Needs access");
+  expect([...root.querySelectorAll("button,a")].some((b) => b.textContent === "Request access")).toBe(false);
+  expect(state.requests).toContain("POST /workspaces/platform/access-requests");
+});
+
+it("still shows the request as pending after a reload, from the server's pending request", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.asked = true; state.offer = true;
+  mount();
+  await findText("Pending with Priya Nair");
+  expect(root.textContent).not.toContain("Request access");
+});
+
+it("keeps the button and says why when the request fails", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.askFails = true; state.offer = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  click("Request access");
+  await findText("down");
+  expect(root.textContent).toContain("Needs access");
+  expect(root.textContent).not.toContain("Pending");
+});
+
+it.each([false, true])("offers a read-only access-list retry after an outage (member: %s)", async (member) => {
+  state.workspaces = member ? [ws("product", "Product", "member")] : [];
+  state.accessStatus = 503;
+  state.offer = true;
+  mount();
+  await findText("Could not check which workspaces you can request access to.");
+  if (member) await findText("Product");
+  expect(root.textContent).not.toContain("No workspaces yet");
+  expect(root.textContent).not.toContain("Request access");
+  const from = state.requests.length;
+  state.accessStatus = 200;
+  click("Retry workspace access");
+  await findText("Request goes to Priya Nair");
+  expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);
+});
+
+it("keeps the existing empty view for an older Portal without access requests", async () => {
+  state.workspaces = [];
+  state.accessStatus = 404;
+  mount();
+  await findText("No workspaces yet");
+  expect(root.textContent).not.toContain("Retry workspace access");
+});
+
+it("sends one access request while pending and allows a separate retry after refusal", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  state.askFails = true;
+  let release!: () => void;
+  state.accessHold = new Promise<void>(resolve => { release = resolve; });
+  mount();
+  await findText("Request goes to Priya Nair");
+  const button = root.querySelector<HTMLButtonElement>('button[aria-label="Request access to Platform"]')!;
+  act(() => { button.click(); button.click(); });
+  const writes = () => state.requests.filter(s => s === "POST /workspaces/platform/access-requests");
+  expect(writes()).toHaveLength(1);
+  await vi.waitFor(() => expect(button.disabled).toBe(true));
+  release();
+  await findText("down");
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(writes()).toHaveLength(1);
+  state.askFails = false;
+  click("Request access");
+  await findText("Pending with Priya Nair");
+  expect(writes()).toHaveLength(2);
+});
+
+it.each(["success", "refusal"])("keeps a late workspace access %s off the workspace detail", async (outcome) => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  state.askFails = outcome === "refusal";
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  state.accessHold = waiting;
+  mount();
+  await findText("Request goes to Priya Nair");
+  act(() => { for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click(); });
+  expect(root.textContent).not.toContain("Request sent to Priya Nair");
+  expect(root.textContent).not.toContain("down");
+  click("Request access");
+  const writes = () => state.requests.filter(s => s === "POST /workspaces/platform/access-requests");
+  expect(writes()).toHaveLength(1);
+  click("Open");
+  await findText("at:workspaces:product");
+  const reads = () => state.requests.filter(s => s === "GET /orgs/acme/workspace-access");
+  const previousReads = reads().length;
+  await act(async () => { release(); await waiting; await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(root.textContent).not.toContain("Request sent to Priya Nair");
+  expect(root.textContent).not.toContain("down");
+  expect(reads()).toHaveLength(previousReads);
+  expect(writes()).toHaveLength(1);
+  click("All your workspaces");
+  await findText(outcome === "success" ? "Pending with Priya Nair" : "Needs access");
+  expect(writes()).toHaveLength(1);
+});
+
+it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team editor action before repaint", async action => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  if (!editor) throw new Error("Missing team editor");
+  const text = editor.querySelector("textarea");
+  if (!text) throw new Error("Missing team description");
+  await vi.waitFor(() => expect(editor.querySelector("select")).not.toBeNull());
+  const option = editor.querySelector("select");
+  const button = (label: string) => {
+    const found = [...editor.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const type = (value: string) => {
+    text.value = value;
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Earlier team description"));
+  await act(async () => {
+    type(action === "too long" ? "x".repeat(TEAM_DESCRIPTION_MAX + 1) : "Current team description");
+    if (option) { option.value = "u1"; option.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (action === "cancel") button("Cancel").click();
+    const save = button("Save team");
+    save.click(); save.click();
+  });
+  if (action === "latest") expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({
+    description: "Current team description", leadUserId: "u1",
+  });
+  else expect(state.patchTeam).not.toHaveBeenCalled();
+});
+
+const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
+const withdrawWrites = () => state.requests.filter((r) => r === "POST /workspaces/platform/access-requests/war_1/withdraw");
+
+it("withdraws a pending request after the member confirms, and lets them ask again", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true; state.asked = true;
+  mount();
+  await findText("Pending with Priya Nair");
+  expect(buttons().find((b) => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeTruthy();
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  expect(withdrawWrites()).toHaveLength(0);
+  click("Withdraw request");
+  await findText("Request withdrawn");
+  await findText("Needs access");
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(root.textContent).toContain("Request goes to Priya Nair");
+  expect(buttons().some((b) => b.textContent === "Request access")).toBe(true);
+});
+
+it("leaves the request pending when the member cancels the withdrawal", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true; state.asked = true;
+  mount();
+  await findText("Pending with Priya Nair");
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  click("Cancel");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Withdraw your request to join Platform?"));
+  expect(withdrawWrites()).toHaveLength(0);
+  expect(root.textContent).toContain("Pending with Priya Nair");
+});
+
+it("withdraws a request it just sent, using the id the Portal returned", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  click("Request access");
+  await findText("Pending with Priya Nair");
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  click("Withdraw request");
+  await findText("Request withdrawn");
+  expect(withdrawWrites()).toHaveLength(1);
+  await findText("Needs access");
+});
+
+it("says why a withdrawal failed and rereads both lists when the request was already decided", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true; state.asked = true;
+  state.withdrawStatus = 409; state.withdrawMessage = "This request was already approved.";
+  mount();
+  await findText("Pending with Priya Nair");
+  const reads = (path: string) => state.requests.filter((r) => r === `GET ${path}`).length;
+  const [accessBefore, listBefore] = [reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")];
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  click("Withdraw request");
+  await findText("This request was already approved.");
+  await vi.waitFor(() => expect([reads("/orgs/acme/workspace-access"), reads("/orgs/acme/workspaces")]).toEqual([accessBefore + 1, listBefore + 1]));
+  // The fixture Portal still holds the request, so the reread keeps it pending; Withdraw was sent once.
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(root.textContent).toContain("Pending with Priya Nair");
+});
+
+it("shows what each workspace is for, how many people are in it and who leads it", async () => {
+  state.workspaces = [ws("product", "Product", "member", { description: "Builds the desktop app", leadUserId: "me" })];
+  mount();
+  await findText("Builds the desktop app · 22 people · 1 project · Lead Me");
+});
+
+it("puts Request access on a listed workspace the member is not in, without listing it twice", async () => {
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform", undefined, { description: "Runs the build farm" })];
+  state.offer = true;
+  mount();
+  await findText("Runs the build farm · 1 person · 1 project · Request goes to Priya Nair");
+  expect(buttons().filter((b) => b.getAttribute("aria-label") === "Request access to Platform")).toHaveLength(1);
+  expect(root.querySelector('[aria-label="Workspaces you can ask to join"]')).toBeNull();
+  expect(root.textContent).not.toContain("Ask a workspace admin to add you");
+  click("Request access");
+  await findText("Pending with Priya Nair");
+  expect(root.textContent).toContain("Runs the build farm");
+});
+
+it("names its lists and buttons for screen readers and keeps every control a real button", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  expect(root.querySelector('ul[aria-label="Workspaces you are in"]')).not.toBeNull();
+  expect(root.querySelector('ul[aria-label="Workspaces you can ask to join"]')).not.toBeNull();
+  const labels = buttons().map((b) => b.getAttribute("aria-label")).filter(Boolean);
+  expect(labels).toEqual(expect.arrayContaining(["Open Product", "Request access to Platform"]));
+  for (const b of buttons()) expect(b.getAttribute("type")).toBe("button");
+});
+
+it("says it is still checking access while the access list loads", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  let release!: () => void;
+  state.readHold = new Promise<void>((resolve) => { release = resolve; });
+  mount();
+  await findText("Checking workspace access…");
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Checking workspace access…");
+  expect(root.textContent).not.toContain("Request access");
+  await act(async () => { release(); await state.readHold; });
+  await findText("Request goes to Priya Nair");
+  expect(root.textContent).not.toContain("Checking workspace access…");
+});
+
+it("never shows admin controls to a member who opens a workspace", async () => {
+  state.meWorkspaces = [{ id: "product", name: "Product", role: "member" }];
+  state.workspaces = [ws("product", "Product", "member")];
+  mount();
+  await findText("Product");
+  click("Open");
+  await findText("You are a member");
+  await findText("All your workspaces");
+  const texts = buttons().map((b) => b.textContent?.trim());
+  for (const admin of ["New workspace", "Edit team", "Rename", "Delete", "New project"]) expect(texts).not.toContain(admin);
+  expect(buttons().some((b) => /^(Rename|Delete) /.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
+});

@@ -3,8 +3,8 @@
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useState } from "preact/hooks";
-import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { ACCEPTS_FROM, MAX_AT_ONCE_LIMIT, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, normTag, resolveRules, taskHasTag, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
 import type { ScheduledRun } from "../core/schedule-queue";
@@ -49,28 +49,66 @@ function RuleCells({ id, rule, disabled, onChange }: { id: string; rule: WorkRul
  * A change that would let mail from other organizations or portals run the bot with its answers going out asks first, and
  * says why. The portal's own notices are never work. Every run is held to Ask for actions that change things, whatever this says.
  */
-export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation }) {
+type WorkRulesEditorProps = { c: Controller; conv: Conversation };
+type RuleReview = { next: ResolvedRules; risk: string };
+
+export function WorkRulesEditor(props: WorkRulesEditorProps) {
+  return <ScopedWorkRulesEditor key={props.conv.id} {...props} />;
+}
+
+function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
   const [draft, setDraft] = useState<ResolvedRules>(() => resolveRules(conv));
-  const [pending, setPending] = useState<{ next: ResolvedRules; risk: string } | null>(null);
+  const [pending, setPending] = useState<RuleReview | null>(null);
+  const review = useRef<RuleReview | null>(null);
+  const saving = useRef(false);
+  const live = useRef(true);
+  const revision = useRef(0);
+  const updateReview = (next: RuleReview | null) => { review.current = next; setPending(next); };
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [newApp, setNewApp] = useState("");
-  useEffect(() => { setDraft(resolveRules(conv)); setPending(null); }, [conv.id, conv.botWorkRules, conv.botAcceptsFrom]);
+  useLayoutEffect(() => {
+    revision.current++;
+    setDraft(resolveRules(conv));
+    updateReview(null);
+  }, [conv.botWorkRules, conv.botAcceptsFrom]);
   const save = async (next: ResolvedRules, confirm = false) => {
+    if (!live.current || saving.current || (confirm ? review.current?.next !== next : !!review.current)) return;
+    saving.current = true;
+    const openedRevision = revision.current;
     setBusy(true);
     setNote("");
     setDraft(next);
     try {
-      await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps }, { confirm });
-      setPending(null);
-      setNote("Saved.");
+      await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps, ...(next.tag ? { tag: next.tag } : {}), ...(next.maxAtOnce ? { maxAtOnce: next.maxAtOnce } : {}) }, { confirm });
+      if (live.current) { updateReview(null); setNote("Saved."); }
     } catch (e) {
-      if (errCode(e) === "confirm_required") setPending({ next, risk: e instanceof Error ? e.message : String(e) });
+      if (!live.current || revision.current !== openedRevision) return;
+      if (errCode(e) === "confirm_required") updateReview({ next, risk: e instanceof Error ? e.message : String(e) });
       else { setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`); setDraft(resolveRules(conv)); }
-    } finally { setBusy(false); }
+    } finally {
+      saving.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
   const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
+  const [tagText, setTagText] = useState(() => (draft.tag ? `#${draft.tag}` : ""));
+  useLayoutEffect(() => { setTagText(conv.botWorkRules?.tag ? `#${normTag(conv.botWorkRules.tag) ?? ""}` : ""); }, [conv.botWorkRules?.tag]);
+  const tagTyped = tagText.trim();
+  const tagNext = tagTyped ? normTag(tagTyped) : null;
+  const tagBad = !!tagTyped && !tagNext;
+  const saveTag = () => {
+    if (tagBad || (tagNext ?? undefined) === draft.tag) return;
+    const { tag: _old, ...rest } = draft;
+    void save(tagNext ? { ...rest, tag: tagNext } : rest);
+  };
+  const setAtOnce = (v: string) => {
+    const { maxAtOnce: _old, ...rest } = draft;
+    const n = Number(v);
+    void save(n ? { ...rest, maxAtOnce: n } : rest);
+  };
   const app = appIdOf(newApp.trim());
   const addApp = () => { if (app && !draft.apps.some((a) => a.app === app)) { setNewApp(""); void save({ ...draft, apps: [...draft.apps, { app, ...draft.rows.app }] }); } };
   return (
@@ -97,6 +135,22 @@ export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation
           ))}
         </tbody>
       </table>
+      <fieldset class="ag-board-limits" aria-describedby={`board-limits-${conv.id}`}>
+        <legend class="lbl">Tasks from boards</legend>
+        <div class="hint" id={`board-limits-${conv.id}`}>Limits that only hold work back: a task outside them waits for your Start on the Work page. Your own Start is never held.</div>
+        <div class="bs-row">
+          <label class="lbl" for={`board-tag-${conv.id}`}>Only tasks tagged</label>
+          <input id={`board-tag-${conv.id}`} class="inp" style={{ width: 160 }} placeholder="#invoice" value={tagText} disabled={busy || !!pending} aria-invalid={tagBad || undefined}
+            onInput={(e) => setTagText((e.target as HTMLInputElement).value)} onBlur={saveTag} onKeyDown={(e) => { if (e.key === "Enter") saveTag(); }} />
+          <label class="lbl" for={`board-max-${conv.id}`}>At most</label>
+          <select id={`board-max-${conv.id}`} class="inp" value={String(draft.maxAtOnce ?? 0)} disabled={busy || !!pending} onChange={(e) => setAtOnce((e.target as HTMLSelectElement).value)}>
+            <option value="0">Any number</option>
+            {Array.from({ length: MAX_AT_ONCE_LIMIT }, (_, i) => i + 1).map((n) => <option value={String(n)} key={n}>{n} at once</option>)}
+          </select>
+        </div>
+        {tagBad ? <div class="bs-error" role="alert">A tag is one word of letters, digits, _ or -, such as #invoice.</div>
+          : <div class="hint">{draft.tag ? `Only a task with #${draft.tag} in its title or notes starts on its own; others wait for you.` : "Leave the tag empty to take any task."}{draft.maxAtOnce ? ` One more than ${draft.maxAtOnce} running goes back to the queue and is tried again a minute later.` : ""}</div>}
+      </fieldset>
       <div class="bs-row">
         <input class="inp mono" aria-label="An app's id, such as dev.mini.capital" placeholder="dev.mini.capital" value={newApp} disabled={busy || !!pending} onInput={(e) => setNewApp((e.target as HTMLInputElement).value)} />
         <Button size="sm" disabled={busy || !!pending || !app} onClick={addApp}>Add a row for this app</Button>
@@ -106,7 +160,7 @@ export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation
           {pending.risk}
           <div class="bs-row">
             <Button size="sm" kind="primary" disabled={busy} onClick={() => void save(pending.next, true)}>Allow anyway</Button>
-            <Button size="sm" disabled={busy} onClick={() => { setPending(null); setDraft(resolveRules(conv)); }}>Keep it waiting</Button>
+            <Button size="sm" disabled={busy} onClick={() => { if (!saving.current) { updateReview(null); setDraft(resolveRules(conv)); } }}>Keep it waiting</Button>
           </div>
         </div>
       )}
@@ -116,34 +170,40 @@ export function WorkRulesEditor({ c, conv }: { c: Controller; conv: Conversation
 }
 
 /** Whether a bot takes team work, from whom it starts at once, and whether it may split work among my other bots. */
-export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation }) {
+type BotWorkSettingsProps = { c: Controller; conv: Conversation };
+
+export function BotWorkSettings(props: BotWorkSettingsProps) {
+  return <ScopedBotWorkSettings key={props.conv.id} {...props} />;
+}
+
+function ScopedBotWorkSettings({ c, conv }: BotWorkSettingsProps) {
   const team = c.workTeam();
-  const [accepts, setAccepts] = useState<AcceptsFrom>(conv.botAcceptsFrom ?? "owner");
+  const accepts = conv.botAcceptsFrom ?? "owner";
+  const on = !!conv.botTakesWork;
+  const mayAssign = !!conv.botMayAssign;
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [assignError, setAssignError] = useState("");
-  useEffect(() => { setAccepts(conv.botAcceptsFrom ?? "owner"); }, [conv.botAcceptsFrom]);
-  const save = async (on: boolean, from: AcceptsFrom) => {
+  const save = async (change: () => Promise<void>, reportError: (message: string) => void) => {
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setNote("");
-    try {
-      await c.setBotTakesWork(conv.id, on, from);
-      setNote(on ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
-    } catch (e) {
-      setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { setBusy(false); }
-  };
-  // The switch shows what is saved: a failed save is said next to it and the box goes back to the saved state.
-  const assign = async (want: boolean) => {
-    setBusy(true);
     setAssignError("");
     try {
-      await c.setBotMayAssign(conv.id, want);
+      await change();
     } catch (e) {
-      setAssignError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { setBusy(false); }
+      reportError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   };
-  const on = !!conv.botTakesWork;
+  const register = (next: boolean, from: AcceptsFrom) => save(async () => {
+    await c.setBotTakesWork(conv.id, next, from);
+    setNote(next ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
+  }, setNote);
   const id = `work-accepts-${conv.id}`;
   return (
     <section class="bs-card" aria-label="Work">
@@ -151,16 +211,16 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
       {!team ? <div class="hint" role="status">Bots take tasks on team boards only in a team workspace you are signed in to.</div> : (
         <>
           <label class="bs-row">
-            <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void save((e.target as HTMLInputElement).checked, accepts)} />
+            <input type="checkbox" checked={on} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = on; void register(next, accepts); }} />
             <span>Can take work</span>
           </label>
           <div class="hint">You can assign tasks to {conv.title} on the team's boards; so can colleagues, if your organization shares bots. It runs them in the background, even with this window closed, in a chat of its own, held to Ask, and reports back on the task. Its work rules below say which start on their own; the rest wait for you on the Work page.</div>
           <label class="lbl" for={id}>Colleagues who can see it and give it work (while your organization shares bots)</label>
-          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={(e) => { const v = (e.target as HTMLSelectElement).value as AcceptsFrom; setAccepts(v); void save(true, v); }}>
+          <select id={id} class="inp" value={accepts} disabled={busy || !on} onChange={({ currentTarget }) => { const next = ACCEPTS_FROM.find(value => value === currentTarget.value); currentTarget.value = accepts; if (next && next !== accepts) void register(true, next); }}>
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
           <label class="bs-row">
-            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void assign((e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={mayAssign} disabled={busy} onChange={({ currentTarget }) => { const next = currentTarget.checked; currentTarget.checked = mayAssign; void save(async () => { await c.setBotMayAssign(conv.id, next); }, setAssignError); }} />
             <span>May assign work</span>
           </label>
           <div class="hint">A lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep.</div>
@@ -188,36 +248,60 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
  */
 function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [draft, setDraft] = useState(held ?? "");
-  useEffect(() => { setDraft(held ?? ""); }, [held]);
+  const [note, setNote] = useState<{ report?: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
+  const [priorDraft, setPriorDraft] = useState("");
+  const running = useRef(false);
+  const revision = t.work?.held;
+  const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
+  const previousEdit = editing && editing.key !== key ? editing.text : "";
+  const draft = editing?.key === key ? editing.text : held ?? "";
+  const heldDecision = t.work?.wait === "result";
+  const cannotDecline = heldDecision && (!revision || held === undefined || !!previousEdit);
   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
+    if (running.current || (op === "post" && (!revision || previousEdit)) || (op === "decline" && cannotDecline)) return;
+    running.current = true;
     setBusy(true);
-    setNote("");
+    setNote(null);
+    const report = op === "post" || (op === "decline" && heldDecision) ? key : undefined;
     try {
-      const out = await c.workAct(op, t.id, text);
-      if (out.outcome === "skipped") setNote(out.reason);
-      if (out.outcome === "failed") setNote(out.error);
+      const out = await (report && revision
+        ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
+        : c.workAct(op, t.id, text));
+      if (out.outcome === "skipped") setNote({ report, text: out.reason });
+      if (out.outcome === "failed") setNote({ report, text: out.error });
     } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
+      setNote({ report, text: e instanceof Error ? e.message : String(e) });
+    } finally { running.current = false; setBusy(false); }
   };
   const w = t.work;
   const id = `work-report-${t.id}`;
-  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined;
+  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
   return (
     <span class="ag-mail-acts">
       {showReport && (
         <span class="ag-work-report">
           <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
-          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)} />
+          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit} onInput={(e) => {
+            const text = (e.target as HTMLTextAreaElement).value;
+            setEditing(text === held ? null : { key, text });
+          }} />
         </span>
       )}
+      {(previousEdit || priorDraft) && <span class="ag-work-report">
+        <label for={id + "-private"}>Your unsent edits to an earlier report</label>
+        <textarea id={id + "-private"} class="inp" rows={3} readOnly value={previousEdit || priorDraft} />
+      </span>}
+      {showReport && previousEdit && <Button size="sm" disabled={busy} onClick={() => {
+        setPriorDraft(previousEdit);
+        setEditing(null);
+      }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
-      {showReport && <Button size="sm" kind="primary" disabled={busy || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
-      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
+      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
+      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
+      {w?.state === "waiting_owner" && heldDecision && !showReport && <span class="muted">Review the current report before turning it down.</span>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
-      {note && <span class="muted" role="status">{note}</span>}
+      {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
     </span>
   );
 }
@@ -229,51 +313,100 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
  * firing (its results rule applies); Dismiss drops it. Shown in any workspace, team or personal.
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
-  const [runs, setRuns] = useState<ScheduledRun[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
-  const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
-  useEffect(() => { void load(); }, [bots]);
-  if (!runs.length) return null;
+  const [{ runs, loadedRevision }, setQueue] = useState<{ runs: ScheduledRun[]; loadedRevision: number }>({ runs: [], loadedRevision: 0 });
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const [failure, setFailure] = useState<string>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const readRevision = useRef(0);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const load = async () => {
+    if (!live.current) return;
+    const revision = ++readRevision.current;
+    setChecking(true);
+    try {
+      const latest = await c.scheduledRuns();
+      if (!live.current || revision !== readRevision.current) return;
+      setQueue({ runs: latest, loadedRevision: revision });
+      setLoadFailed(false);
+    } catch {
+      if (!live.current || revision !== readRevision.current) return;
+      setQueue({ runs: [], loadedRevision: revision });
+      setLoadFailed(true);
+    } finally {
+      if (live.current && revision === readRevision.current) setChecking(false);
+    }
+  };
+  useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+  const check = () => {
+    if (acting.current || loadedRevision !== readRevision.current) return;
+    void load();
+  };
+  if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    setBusy(r.id);
+    if (!live.current || acting.current || loadFailed || checking || loadedRevision !== readRevision.current) return;
+    acting.current = true;
+    setBusy(true);
     setFailure(undefined);
     try {
-      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      const confirmed = await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      if (live.current && !confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
     } catch (e) {
-      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
-    } finally { setBusy(null); void load(); }
+      setFailure(`${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { await load(); acting.current = false; if (live.current) setBusy(false); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
-      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
-      <ul class="ag-mail-list">
+      <header>
+        <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
+        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
+      </header>
+      {checking && <p role="status">Checking scheduled runs…</p>}
+      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
+      {failure && <p class="bs-error" role="alert">{failure}</p>}
+      {loadFailed && <div class="bs-row">
+        <p class="bs-error" role="alert">Could not load scheduled runs.</p>
+        <Button size="sm" disabled={busy || checking} onClick={check}>Retry scheduled runs</Button>
+      </div>}
+      {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
           <li key={`${r.botId}:${r.id}`}>
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
-            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
+            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
           </li>
         ))}
-      </ul>
+      </ul>}
     </section>
   );
 }
 
+/** AGT-50 · The bot's tag, when this task waits for the owner's Start without it (the reason the rules held it). */
+function untagged(tag: string | undefined, t: WorkTask): string | null {
+  if (t.work?.state !== "waiting_owner" || t.work.wait !== "start") return null;
+  return tag && !taskHasTag(t, tag) ? tag : null;
+}
+
 export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
-  useEffect(() => { void c.loadWork().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
+  const roster = s.convs.filter(x => x.bot);
+  const botIds = roster.map(x => x.id).sort();
+  const rosterKey = JSON.stringify(roster.map(b => [b.id, b.title]).sort());
+  useEffect(() => { void c.loadWork().catch(() => undefined); }, [c, rosterKey]);
   const work = s.work;
-  const scheduled = <ScheduledRunsList c={c} bots={s.convs.filter((x) => x.bot).length} />;
+  const rows = work?.bots.filter(b => botIds.includes(b.id)) ?? [];
+  const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
-  if (!work || (work.loading && !work.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." action={noBots ? make : undefined} /></div>;
-  if (!work.bots.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
+  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
+  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -283,7 +416,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
           <Button size="sm" icon="refresh" disabled={work.loading} onClick={() => void c.loadWork().catch(() => undefined)}>{work.loading ? "Checking…" : "Check now"}</Button>
         </div>
         {work.error && <div class="hint" role="alert">{work.error}</div>}
-        {work.bots.map((b) => {
+        {rows.map((b) => {
           const waiting = b.tasks.filter((t) => t.work?.state === "waiting_owner").length;
           return (
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: work`}>
@@ -301,6 +434,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
                       {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
+                      {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
                       <TaskActions c={c} t={t} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}

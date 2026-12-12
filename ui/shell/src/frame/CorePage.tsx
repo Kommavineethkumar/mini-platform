@@ -10,7 +10,7 @@ class Boundary extends Component<{ id: string; children: any }, { error: string 
   render() {
     if (this.state.error === null) return this.props.children;
     return (
-      <div style={{ padding: 24 }}>
+      <div style={{ padding: "var(--sp-6)" }}>
         <Empty icon="warn" title="This page ran into a problem" sub={this.state.error} action={<Button size="sm" onClick={() => this.setState({ error: null })}>Try again</Button>} />
       </div>
     );

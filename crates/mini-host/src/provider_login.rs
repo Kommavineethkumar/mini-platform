@@ -28,6 +28,13 @@ pub(crate) fn for_registration<'a>(
             Some("CLAUDE_CONFIG_DIR"),
             None,
         ),
+        // Claude Code itself, which Mini drives over its stream-JSON transport.
+        "claude" if args.is_empty() => (
+            command,
+            &["auth", "login"],
+            Some("CLAUDE_CONFIG_DIR"),
+            None,
+        ),
         "agy" | "antigravity" if args == ["acp"] => {
             (command, &["acp", "--login"], Some("GEMINI_HOME"), None)
         }

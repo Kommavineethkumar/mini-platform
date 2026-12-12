@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromHost, mergeHistory, toHostBody } from "./hostHistory";
+import { fromHost, mergeByTime, mergeHistory, toHostBody } from "./hostHistory";
 import type { HistoryEntry } from "./types";
 
 const T0 = Date.parse("2026-11-07T10:00:00Z");
@@ -46,5 +46,15 @@ describe("the list the History page shows", () => {
     const local = [e("https://a.example/", T0 - 3 * 86_400_000)];
     const remote = [e("https://a.example/", T0, "you", { id: "h1" })];
     expect(mergeHistory(local, remote)).toHaveLength(2);
+  });
+
+  it("merges two ordered lists like the stable sort did, local first on ties, and sorts lists that are out of order", () => {
+    const sorted = (a: HistoryEntry[], b: HistoryEntry[]) => [...a, ...b].sort((x, y) => x.visitedAt - y.visitedAt);
+    const a = [e("https://a1.example/", 1), e("https://a2.example/", 3), e("https://a3.example/", 3), e("https://a4.example/", 9)];
+    const b = [e("https://b1.example/", 0), e("https://b2.example/", 3), e("https://b3.example/", 10)];
+    expect(mergeByTime(a, b)).toEqual(sorted(a, b));
+    expect(mergeByTime([], b)).toEqual(b);
+    const shuffled = [e("https://c.example/", 5), e("https://d.example/", 2)];
+    expect(mergeByTime(shuffled, b)).toEqual(sorted(shuffled, b));
   });
 });

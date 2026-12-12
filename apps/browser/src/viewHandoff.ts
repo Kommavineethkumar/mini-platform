@@ -5,6 +5,7 @@ import { isWebUrl } from "./core/url";
 import { ownerOf } from "./core/ownership";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+import { elementView, validSelector } from "./elementView";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -69,9 +70,57 @@ async function applyOnce(params: Record<string, unknown>, opts: HandoffMeta) {
   await recordHandoff(opts.id);
 }
 
+/**
+ * A window opened to show one element of a page (elementPop.ts). It always gets a tab of its own, even though the tab
+ * it was picked from has the same address. A later document of the view finds that tab again by owner and address.
+ *
+ * The element code loads only here, before a tab is opened, so a load that fails opens nothing and a redelivery
+ * starts clean. From the moment there is an element to show, the bars are hidden (only a pop-out sends these
+ * params, so showing them would just flash); if it cannot be shown, they come back rather than leaving a bare window.
+ */
+async function applyElementPop(url: string, selector: string, opts: HandoffMeta) {
+  let tabId: string | undefined;
+  if (opts.resume) {
+    const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+    tabId = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent && ownerOf(owners.value, t.id, Date.now()) === me)?.id;
+    if (!tabId) return;
+  }
+  const wasElementView = elementView.peek();
+  elementView.value = true;
+  try {
+    const { showElementOnly } = await import("./elementPop");
+    if (tabId) await activate(tabId); else tabId = await openTab(url);
+    showElementOnly(tabId, selector);
+  } catch (e) {
+    if (!wasElementView) elementView.value = false;
+    throw e;
+  }
+}
+
+/**
+ * `fresh: true` with a `url` (and no `tabId`): this view shows its own copy of that address in a new tab, even when a tab
+ * elsewhere already has it, so that tab is never taken, focused or routed to. The shell's Fork the moment (labs.fork)
+ * sends it when it reopens a page of an earlier desk. A later document of this view finds its tab again by owner and
+ * address, as a pop-out's element view does, and opens nothing a second time.
+ */
+async function applyFresh(url: string, opts: HandoffMeta) {
+  if (!opts.resume) { await openTab(url); return; }
+  const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+  const mine = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent && ownerOf(owners.value, t.id, Date.now()) === me);
+  if (!mine) return;
+  await activate(mine.id);
+  if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
+}
+
 async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
-  const tab = typeof params.tabId === "string"
+  if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
+    return applyElementPop(params.url, params.popElement, opts);
+  }
+  if (params.fresh === true && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
+    return applyFresh(params.url, opts);
+  }
+  const tab =typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.private && !t.agent);
   if (!tab) {

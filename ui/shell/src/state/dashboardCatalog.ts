@@ -4,9 +4,9 @@
 // takes its `widget.place {target, app, widget, size}`: "sidebar" adds an installed app's widget to the sidebar (the same rules as the
 // Widget Gallery: its placements, at most six), "gallery" opens the Widget Gallery so the person can install the app first.
 import type { CatalogEntry } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
-import { apps as appsSignal, openCore, toast } from "./store";
+import { apps as appsSignal, openCore, failToast, toast } from "./store";
 import { DASHBOARD_APP, placeWidget } from "./widgets";
 import { galleryWidgets, type GalleryWidget } from "./widgetsModel";
 
@@ -38,5 +38,5 @@ export async function placeFromDashboard(m: { target: "sidebar" | "gallery"; app
     const w = galleryWidgets(appsSignal.peek() ?? [], listed, []).find((x) => x.appId === m.app && x.widget === m.widget && x.availability === "installed");
     if (!w) { toast("That widget is not available any more."); return; }
     toast(await placeWidget({ widget: w, target: "sidebar", size: m.size === "s" ? "s" : "m" }));
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }

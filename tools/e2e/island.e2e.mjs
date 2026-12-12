@@ -20,13 +20,17 @@ const waitUntil = async (fn, what, ms = 15000) => {
 };
 const pillText = async (page) => renderedText((await bar(page)).locator(".pill .d-title").first());
 // The island bar's iframe is resized by the shell (island.dock) after the card is drawn; a click during that lands on the page underneath.
-// So click only once the target's box has stopped moving (same box, within half a pixel, two animation frames apart) and the page shows the bar frame, and the
-// frame shows the target (or something inside it), at the target's centre.
+// So click only once (1) the app's own finite animations are over (the card's 180 ms fade-and-drop, the row-bar width transition: nothing
+// else in the bar moves, measured: the pill and the frame never move at all, idle or open), (2) the target's box is identical two animation
+// frames apart (0.01 px: float noise only), and (3) the page shows the bar frame, and the frame shows the target (or something inside it),
+// at the target's centre.
 const settledClick = async (page, loc) => {
   await waitUntil(async () => {
+    const ended = await loc.evaluate((el) => el.ownerDocument.getAnimations().every((an) => !Number.isFinite(an.effect?.getTiming().iterations) || an.playState === "finished"));
+    if (!ended) return false;
     const a = await loc.boundingBox(); if (!a) return false;
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const b = await loc.boundingBox(); if (!b || ["x", "y", "width", "height"].some((k) => Math.abs(a[k] - b[k]) > 0.5)) return false;
+    const b = await loc.boundingBox(); if (!b || ["x", "y", "width", "height"].some((k) => Math.abs(a[k] - b[k]) > 0.01)) return false;
     const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
     if (!(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === "IFRAME", [x, y]))) return false;
     return loc.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = el.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === el || el.contains(hit)); });

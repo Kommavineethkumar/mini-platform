@@ -6,10 +6,11 @@
     "material": "solid",
     "radius": 0,
     "layout": {
-      "sidebar": "full",
-      "working": "banner"
+      "sidebar": "full"
     },
-    "style": "/* Swiss type: heavy, upper case, square. */\n[data-part=\"pane-head\"] { font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }\n[data-part=\"item\"][data-state~=\"current\"] { font-weight: 800; border-bottom: 2px solid var(--ink); }",
+    "frame": "poster",
+    "backdrop": {"particles": "embers", "density": 0.4, "light": "bottom-left", "glow": 0.65, "shade": 0.2, "grain": 0.1},
+    "wipe": {"from": "top", "line": "x-c1", "handle": "square"},
     "tokens": {
       "light": {
         "ground": "#ffffff",
@@ -17,17 +18,51 @@
         "ink": "#0a0a0a",
         "muted": "#3d3d42",
         "faint": "#5f5f66",
+        "field": "#f1f1ee",
+        "wash": "#f1f1ee",
         "accent": "#0a0a0a",
-        "on-accent": "#ffffff"
+        "on-accent": "#ffffff",
+        "hair": "#d9d9d4",
+        "find": "#ffd60a",
+        "on-find": "#0a0a0a",
+        "x-c1": "#1f3dff",
+        "x-k1": "#ffffff",
+        "x-c2": "#ff4a2b",
+        "x-k2": "#0a0a0a",
+        "x-c3": "#ffd60a",
+        "x-k3": "#0a0a0a",
+        "x-c4": "#12c46f",
+        "x-k4": "#0a0a0a",
+        "x-c5": "#7b2dff",
+        "x-k5": "#ffffff",
+        "x-c6": "#ff6bb8",
+        "x-k6": "#0a0a0a"
       },
       "dark": {
         "ground": "#0a0a0a",
-        "raised": "#171717",
+        "raised": "#0a0a0a",
         "ink": "#f4f4f0",
         "muted": "#c4c4c0",
         "faint": "#a0a09c",
+        "field": "#171717",
+        "wash": "#171717",
         "accent": "#f4f4f0",
-        "on-accent": "#0a0a0a"
+        "on-accent": "#0a0a0a",
+        "hair": "#2e2e2e",
+        "find": "#ffd60a",
+        "on-find": "#0a0a0a",
+        "x-c1": "#1a2fb8",
+        "x-k1": "#ffffff",
+        "x-c2": "#b8230c",
+        "x-k2": "#ffffff",
+        "x-c3": "#7a6200",
+        "x-k3": "#ffffff",
+        "x-c4": "#00753f",
+        "x-k4": "#ffffff",
+        "x-c5": "#5a1fc4",
+        "x-k5": "#ffffff",
+        "x-c6": "#a8236c",
+        "x-k6": "#ffffff"
       }
     }
   }

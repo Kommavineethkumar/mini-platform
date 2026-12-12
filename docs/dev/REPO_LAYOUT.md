@@ -58,7 +58,6 @@ Each app is a Vite project with `manifest.json`, `icon.svg`, `src/`, optional `s
 | `terminal` | `dev.mini.terminal` | Real shells | sdk-apps |
 | `island` | `dev.mini.island` | The top bar: every island activity, and the voice surface | island |
 | `voice` | `dev.mini.voice` | Talk to Mini (the microphone and the session; provider of `voice.session`) | island |
-| `voice-island` | `dev.mini.voice-island` | Deprecated: replaced by Voice + Island, migrated by the shell | island |
 
 ## Tools and scripts
 

@@ -6,10 +6,13 @@
 //      `browser.read/snapshot/console/network`, see apps/browser/src/core/injection.ts); a flagged result drops the run to
 //      Ask for the rest of the task, even from Full, through the host's mode downgrade (`mode` on invoke, CR A4);
 //   3. a sensitive action (submit, buy, send, delete, credentials) on a site other than the one the task began on asks the
-//      person first, once per site.
+//      person first, once per site;
+//   4. Labs, off by default (`labsStain`): text read from web pages keeps the site it came from, and a call that would send
+//      it out of Mini gets a "stained" flag naming both ends (./stain.ts).
 //
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
-import type { ActionInfo, Mode } from "./types";
+import { StainTable, recordHistory, stainFlag, type StainFlag } from "./stain";
+import type { ActionInfo, Mode, RiskClass } from "./types";
 
 /** The stricter of the current mode and a requested mode; callers cannot make a run less restrictive. */
 export function stricterMode(current: Mode, requested: unknown): Mode {
@@ -37,6 +40,13 @@ export interface WebCheck {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Kin: actions whose `kinFrom` names the chat a run belongs to (`RunGuard.scope` fills it in, never the model). The Browser
+ * publishes a tab it opens as `found` by that chat; Notes publishes a note it creates as `made` by it, and the Editor a file
+ * `editor.write.v1` creates.
+ */
+export const KIN_FROM_ACTIONS: ReadonlySet<string> = new Set(["browser.navigate.v1", "notes.create.v1", "editor.write.v1"]);
 
 /** Actions whose results are the web (or a search of it), even when they carry no envelope. */
 export const WEB_ACTION = /^(browser|web|search|net|research)\./;
@@ -235,6 +245,8 @@ interface Shared {
   downgradedFrom?: Mode;
   sites: Sites;
   listeners: Set<() => void>;
+  /** Labs: the task's stained text (Stain), when the switch is on. Shared with every guard of the task. */
+  stains?: StainTable;
   /** For a stricter sub-agent: the guard it was forked from. Its mode caps this one and a flag here reaches it too. */
   parent?: RunGuard;
 }
@@ -275,6 +287,7 @@ export class RunGuard {
       reasons: [],
       sites: this.s.sites,
       listeners: new Set(),
+      ...(this.s.stains ? { stains: this.s.stains } : {}),
       parent: this,
     });
   }
@@ -366,6 +379,44 @@ export class RunGuard {
     }
   }
 
+  /** Labs (Stain): start keeping the task's stained text. One table for the whole task, a stricter sub-agent's included. */
+  enableStain(): void {
+    if (this.s.stains) return;
+    const up = this.s.parent;
+    if (up) {
+      up.enableStain();
+      this.s.stains = up.s.stains;
+    } else this.s.stains = new StainTable();
+  }
+  get stainOn(): boolean {
+    return !!this.s.stains;
+  }
+  /** Labs (Stain): the task's table, for the values it carries into Mini's own apps (./stain-carry.ts). */
+  get stainTable(): StainTable | undefined {
+    return this.s.stains;
+  }
+
+  /** Labs (Stain): remember the text of a web result and the site it came from. Does nothing with the switch off. */
+  recordStain(source: string, content: unknown): number {
+    return this.s.stains?.record(source, content) ?? 0;
+  }
+
+  /**
+   * Labs (Stain): read the page text still in the chat's history (earlier turns, or the part of a resumed run already done)
+   * into the task's table, so text the model copies from it is found too. Does nothing with the switch off.
+   */
+  seedStain(history: Parameters<typeof recordHistory>[1]): number {
+    return this.s.stains ? recordHistory(this.s.stains, history) : 0;
+  }
+
+  /**
+   * Labs (Stain): the "stained" flag for a call that would send text read from a web page out of Mini, or undefined.
+   * Always undefined with the switch off.
+   */
+  stainFor(actionId: string, input: unknown, risk: RiskClass | undefined): StainFlag | undefined {
+    return this.s.stains ? stainFlag(this.s.stains, actionId, input, risk, this.current) : undefined;
+  }
+
   /** A navigate to `url` is about to happen: before the page loads it defines the site when the task has none yet. */
   noteTarget(actionId: string, input: unknown): void {
     if (actionId !== "browser.navigate.v1" || !isRecord(input)) return;
@@ -375,12 +426,16 @@ export class RunGuard {
 
   /**
    * The input with the keys that keep parallel runs apart: `runId` where the action takes one, and, for the Browser,
-   * this run's own tab (a new one for its first page). Only keys the action's schema declares are added.
+   * this run's own tab (a new one for its first page). Only keys the action's schema declares are added. Kin: `kinFrom` on
+   * `browser.navigate.v1`, `notes.create.v1` and `editor.write.v1` (`KIN_FROM_ACTIONS`) is always the chat this run may
+   * name (`chatKinOfRun`), never what the model wrote, and none for an Incognito page, so a tab the Agent opens says which
+   * chat it came from and a note or file it creates says which chat made it.
    */
-  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string): unknown {
+  scope(action: Pick<ActionInfo, "id" | "input">, input: unknown, runId: string, runName?: string, kinFrom?: string): unknown {
     const props = isRecord(action.input) && isRecord((action.input as Record<string, unknown>).properties) ? ((action.input as Record<string, unknown>).properties as Record<string, unknown>) : {};
     const browser = /^browser\./.test(action.id);
-    if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props))) return input;
+    const kin = KIN_FROM_ACTIONS.has(action.id) && "kinFrom" in props;
+    if (!("runId" in props) && !(browser && ("tabId" in props || "newTab" in props)) && !kin) return input;
     const out: Record<string, unknown> = isRecord(input) ? { ...input } : {};
     if ("runId" in props) out.runId = runId;
     // The task's name goes with a prompt action so the person sees whose question it is when a prompt is handed to them.
@@ -390,6 +445,10 @@ export class RunGuard {
       const seen = typeof out.promptId === "string" ? this.prompts.get(out.promptId) : undefined;
       if (seen && seen.message) out.dialogText = seen.message;
       else delete out.dialogText;
+    }
+    if (kin) {
+      delete out.kinFrom;
+      if (kinFrom && out.incognito !== true) out.kinFrom = kinFrom;
     }
     if (browser) {
       if (this.tabId && "tabId" in props && out.tabId === undefined) out.tabId = this.tabId;

@@ -158,7 +158,7 @@ try {
     await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
     await api("editor.write.v1", { path: "src/main.rs", content: "fn main() {}\n" });
     await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
-    await frame.waitForSelector('[role="alert"]:has-text("changed on disk")');
+    await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');
     assert.match(await text(frame), /mine/);
     await frame.click('button:has-text("Keep mine")');
   });

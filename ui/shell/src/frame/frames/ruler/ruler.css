@@ -1,0 +1,200 @@
+/* Ruler, the frame of the Spine pack (frames/ruler/RulerFrame.tsx). Every size, colour and timing is the mock's
+   (ui/mock/designs/spine.css, ui/mock/core/core.css); the mock's names map to the pack's tokens:
+     --m-bg → --ground, --m-fill → --field, --m-line → --hair, --m-ink → --ink, --m-ink2 → --muted, --m-ink3 → --faint,
+     --m-accent → --sys-accent, --pale → --x-pale.
+   Each control is a hit box with a drawn shape (frames.css .frame-hit). */
+
+:root[data-frame="ruler"] {
+  /* The frame options (state/frameOptions.ts) arrive as --fo-width and --fo-open. */
+  --ruler-w: var(--fo-width, 56px); --ruler-open: var(--fo-open, 300px);
+  --ruler-row: 28px; --ruler-pale: var(--x-pale, var(--faint)); --ruler-tick: var(--x-tick, var(--faint)); --ruler-head-h: 56px;
+  /* The column's top drags the window like the band and pane head beside it: the disclosure starts below them. */
+  --ruler-grip: calc(var(--frame-top, 0px) + var(--ruler-head-h));
+  --ruler-ease: cubic-bezier(.2, .8, .2, 1);
+  /* The mock's open-ruler shadow is black at 20% in light and dark alike (no kit shadow colour is that); and its size is the mock's, 15px, for the address. */
+  --ruler-shade: rgba(0, 0, 0, .2); /* style-ok: the mock's open-ruler shadow is black in light and dark; no kit shadow colour */ --ruler-field-fs: calc(15px * var(--text-scale, 1));
+  /* frames.css: the stage starts after the closed ruler (the open one goes over the page); the seam is the mock's line. */
+  --frame-left: var(--ruler-w); --frame-top: 0px;
+  --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
+  /* Empty pane slots (styles.css .slot-empty) are the page like every Spine pane: square, ringless, on the ground; the seam's line divides them. */
+  --pane-r: 0px; --slot-r: 0px; --slot-ring-w: 0px;
+}
+:root[data-frame="ruler"] .panes > .slot-empty { background: var(--ground); }
+/* A finger needs more room than a pointer: rows and the buttons in them grow; the drawn marks do not. */
+:root[data-frame="ruler"][data-pointer="coarse"] { --ruler-row: 44px; }
+
+:root[data-frame="ruler"] .shell { background: var(--ground); }
+
+/* ───────────── the ruler ───────────── */
+:root[data-frame="ruler"] .ruler {
+  position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
+  display: flex; flex-direction: column; width: var(--ruler-w); overflow: hidden; background: var(--ground);
+  transition: width .28s var(--ruler-ease) .06s, box-shadow .28s, background .3s;
+  letter-spacing: normal; /* the mock sets no tracking on its chrome */
+}
+:root[data-frame="ruler"] .ruler[data-open] {
+  width: var(--ruler-open);
+  box-shadow: 1px 0 0 var(--hair, var(--line)), 40px 0 80px -40px var(--ruler-shade);
+}
+/* The disclosure: a button over the closed ruler below its grip (bare ground that drags the window); behind the rows once it
+   is open, still the place focus returns to. */
+:root[data-frame="ruler"] .ruler-cover {
+  position: absolute; z-index: 1; inset: var(--ruler-grip) auto 0 0; width: var(--ruler-w); padding: 0; border: 0; background: none; cursor: default;
+}
+:root[data-frame="ruler"] .ruler[data-open] .ruler-cover { z-index: 0; cursor: default; }
+:root[data-frame="ruler"] .ruler-cover:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
+:root[data-frame="ruler"] .ruler-in, :root[data-frame="ruler"] .ruler-foot { position: relative; z-index: 2; flex: none; width: var(--ruler-open); }
+:root[data-frame="ruler"] .ruler-in { flex: 1; display: flex; flex-direction: column; min-height: 0; pointer-events: none; }
+:root[data-frame="ruler"] .ruler[data-open] .ruler-in { pointer-events: auto; }
+:root[data-frame="ruler"] .ruler-run { flex: 1; min-height: 0; margin-top: calc(6px + var(--frame-traffic-top, 0px)); overflow-y: auto; /* clipped below the window buttons, so a scrolled row never slides under them */ scrollbar-width: none; }
+:root[data-frame="ruler"] .ruler-run::-webkit-scrollbar { display: none; }
+/* Rows hidden below the end fade out, so a list that scrolls says so (the mask is alpha only) */
+:root[data-frame="ruler"] .ruler-run[data-more] { -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, currentColor calc(100% - 28px), transparent); }
+:root[data-frame="ruler"] .ruler-base { padding-bottom: 0; }
+:root[data-frame="ruler"] .ruler-sec ul { margin: 0; padding: 0; list-style: none; }
+
+:root[data-frame="ruler"] .ruler-h {
+  display: flex; align-items: center; justify-content: space-between; height: 28px; margin: var(--sp-2) 0 0; padding: 0 var(--sp-2) 0 var(--ruler-w);
+  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: normal; color: var(--faint); opacity: 0; transition: opacity .2s;
+}
+:root[data-frame="ruler"] .ruler-add { --hit: 28px; --draw: 28px; flex: none; color: var(--faint); transition: color var(--t-swap); }
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler-add { --hit: 44px; }
+
+/* A row: a mark and its name. --w is the mark's length, --m how near the pointer is (0 to 1, written by the lens). */
+:root[data-frame="ruler"] .ruler-row { --w: 16px; position: relative; display: flex; align-items: center; height: var(--ruler-row); }
+:root[data-frame="ruler"] .ruler-base .ruler-row { --w: 9px; }
+:root[data-frame="ruler"] .ruler-hit {
+  flex: 1; display: flex; align-items: center; min-width: 0; height: 100%; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: default;
+}
+:root[data-frame="ruler"] .ruler-mark { position: relative; flex: none; align-self: stretch; width: var(--ruler-w); }
+:root[data-frame="ruler"] .ruler-mark::before {
+  content: ""; position: absolute; left: 18px; top: calc(50% - 1px); width: calc(var(--w) + 12px * var(--m, 0)); height: 2px;
+  border-radius: 1px; background: var(--ruler-tick); transition: background var(--t-swap);
+}
+:root[data-frame="ruler"] .ruler-lb {
+  flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: calc((13px + 4px * var(--m, 0)) * var(--text-scale, 1)); font-weight: calc(400 + 200 * var(--m, 0)); letter-spacing: -.01em; color: var(--muted);
+  opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s .2s, color var(--t-swap);
+}
+:root[data-frame="ruler"] .ruler-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
+:root[data-frame="ruler"] .ruler-x { --hit: 28px; --draw: 28px; display: none; flex: none; margin-right: var(--sp-2); color: var(--faint); }
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler-x { --hit: 44px; margin-right: 0; }
+:root[data-frame="ruler"] .ruler-upd { flex: none; margin-right: var(--sp-2); }
+
+/* The foot: the person (the account menu) and the palette's key. */
+:root[data-frame="ruler"] .ruler-foot { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; height: 44px; margin: var(--sp-15) 0 var(--sp-2); padding-right: var(--sp-35); }
+:root[data-frame="ruler"] .ruler-me { --hit: 44px; display: flex; align-items: center; width: auto; min-width: 0; text-align: left; }
+:root[data-frame="ruler"] .ruler-av {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 calc((var(--ruler-w) - 28px) / 2);
+  border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ruler-pale); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); font-style: normal; line-height: 1;
+  transition: box-shadow var(--t-swap);
+}
+:root[data-frame="ruler"] .ruler-me .ruler-lb { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: inherit; color: var(--ink); }
+:root[data-frame="ruler"] .ruler:not([data-open]) .ruler-me { max-width: var(--ruler-w); overflow: hidden; } /* the closed button is the rail wide, not as wide as its hidden name: its ring sat inside 56px of a 79px box */
+:root[data-frame="ruler"] .ruler-me:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; border-radius: var(--r-round); }
+:root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color var(--t-swap); }
+:root[data-frame="ruler"] .ruler-key > svg { display: none; }
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="ruler"] .ruler-key { padding-inline: var(--sp-15); margin-inline: calc(var(--sp-15) * -1); } /* room inside the focus ring: it sat 3px from the word, so the ring read as a box clipped to the text */
+:root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
+
+/* ───────────── open: the names show ───────────── */
+:root[data-frame="ruler"] .ruler[data-open] .ruler-h { opacity: 1; }
+:root[data-frame="ruler"] .ruler[data-open] .ruler-lb { opacity: 1; visibility: visible; transition: opacity .2s, visibility 0s, color var(--t-swap); }
+
+/* ───────────── what a row says ───────────── */
+:root[data-frame="ruler"] .ruler-add:is(:hover, :focus-visible), :root[data-frame="ruler"] .ruler-x:is(:hover, :focus-visible),
+:root[data-frame="ruler"] .ruler-key:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="ruler"] .ruler-me:is(:hover, :focus-visible) .ruler-av { box-shadow: inset 0 0 0 1.5px var(--ink); }
+:root[data-frame="ruler"] .ruler-row:hover .ruler-lb, :root[data-frame="ruler"] .ruler-hit:focus-visible .ruler-lb { color: var(--ink); }
+:root[data-frame="ruler"] .ruler-row:hover .ruler-mark::before,
+:root[data-frame="ruler"] .ruler-row:is([data-st="new"], [data-st="open"]) .ruler-mark::before,
+:root[data-frame="ruler"] .ruler-hit[data-open] .ruler-mark::before { background: var(--ink); }
+:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--sys-accent); }
+:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-lb { color: var(--accent-text); font-weight: var(--fw-semibold); }
+:root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before { background: var(--sys-accent); animation: ruler-blink 1.1s steps(1) infinite; }
+:root[data-frame="ruler"] .ruler[data-open] .ruler-row:is(:hover, :focus-within) .ruler-x,
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler[data-open] .ruler-row .ruler-x { display: block; }
+@keyframes ruler-blink { 50% { opacity: 0; } }
+
+/* ───────────── a pane head: title, the field's line, tools ───────────── */
+:root[data-frame="ruler"] .ruler-head {
+  container: ruler-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-4);
+  min-width: 0; min-height: var(--ruler-head-h); background: var(--ground); letter-spacing: normal;
+}
+:root[data-frame="ruler"] .ruler-ttl {
+  flex: 1 1 0; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; height: var(--ruler-head-h); margin: 0 0 0 var(--sp-6);
+  /* The line is the head's height, so the title sits on the head's middle with the crumb on its baseline. */
+  font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: var(--ruler-head-h); letter-spacing: normal; white-space: nowrap; color: var(--ink);
+}
+:root[data-frame="ruler"] .ruler-lb > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-frame="ruler"] .ruler-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The app name is never cut for the sake of the title, but a very long one keeps to half the line (all of it when it
+   is the title itself, below) and ends in an ellipsis instead of running out of the pane. */
+:root[data-frame="ruler"] .ruler-ttl > [data-crumb] { flex: none; max-width: 50%; font-weight: var(--fw-regular); color: var(--faint); }
+:root[data-frame="ruler"] .ruler-sl { flex: none; font-weight: var(--fw-regular); color: var(--ruler-pale); }
+:root[data-frame="ruler"] .ruler-ttl > [data-crumb]:only-child { max-width: 100%; font-weight: inherit; color: var(--ink); } /* an app with no view title: its name is the title (SPINE-4) */
+/* The Browser's address replaces its title, but only when the address is hosted here; without it the head keeps the title. */
+:root[data-frame="ruler"] .ruler-head[data-app="browser"]:has(.ruler-field) .ruler-ttl { display: none; }
+/* The one place you type: a line, not a box, at most 420px beside a title and 620px in the Browser. */
+:root[data-frame="ruler"] .ruler-field {
+  box-sizing: border-box; flex: 0 1 420px; display: flex; font-size: var(--ruler-field-fs); align-items: center; gap: var(--sp-05); min-width: 0; height: 36px;
+  border-bottom: 1px solid var(--hair, var(--line)); transition: border-color var(--t-swap), box-shadow var(--t-swap);
+}
+:root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
+:root[data-frame="ruler"] .ruler-field:hover { border-color: var(--ruler-pale); }
+:root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: var(--sys-accent); box-shadow: 0 1px 0 var(--sys-accent); }
+:root[data-frame="ruler"] .ruler-tools { flex: none; display: flex; align-items: center; height: 56px; margin-left: auto; margin-right: var(--sp-3); }
+:root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color var(--t-swap); }
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
+:root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* A tool that is on has the hovered tool's ink already, so the pointer over it lays a wash under the icon. */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background: var(--hover); }
+/* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
+:root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
+:root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
+/* Pressed on the parts with no icon to shrink: a row's tick thickens and its name settles, the text keys (Search, Layout) settle. Without this a press looked the same as a hover. */
+:root[data-frame="ruler"] .ruler-hit:active .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--ink); }
+:root[data-frame="ruler"] .ruler-hit:active .ruler-lb, :root[data-frame="ruler"] .ruler-key:active .ruler-lb { transform: scale(.94); transform-origin: left center; }
+:root[data-frame="ruler"] .ruler-status {
+  --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; margin-right: var(--sp-25);
+  font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--ink);
+}
+:root[data-frame="ruler"][data-pointer="coarse"] .ruler-status { --hit: 44px; }
+:root[data-frame="ruler"] .ruler-status:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 4px; }
+:root[data-frame="ruler"] .ruler-caret { flex: none; width: 7px; height: 15px; background: var(--sys-accent); animation: ruler-blink 1.1s steps(1) infinite; }
+/* A narrow pane: the status goes, the buttons keep the first row and the Browser's address takes the next, at full width. */
+@container ruler-head (max-width: 540px) {
+  :root[data-frame="ruler"] .ruler-ttl:has([data-ttl]) > [data-crumb], :root[data-frame="ruler"] .ruler-sl { display: none; }
+  :root[data-frame="ruler"] .ruler-status { display: none; }
+  :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { order: 1; flex: 1 0 100%; max-width: none; margin: 0 var(--sp-4) var(--sp-2); }
+  :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-tools { margin-left: auto; }
+}
+
+/* ───────────── reduced motion: a steady mark instead of a blink, the ruler snaps open ───────────── */
+:root[data-frame="ruler"][data-motion="reduced"] .ruler { transition: none; }
+:root[data-frame="ruler"][data-motion="reduced"] .ruler-row[data-st="working"] .ruler-mark::before,
+:root[data-frame="ruler"][data-motion="reduced"] .ruler-caret { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="ruler"]:not([data-motion="full"]) .ruler { transition: none; }
+  :root[data-frame="ruler"]:not([data-motion="full"]) .ruler-row[data-st="working"] .ruler-mark::before,
+  :root[data-frame="ruler"]:not([data-motion="full"]) .ruler-caret { animation: none; }
+}
+
+/* ───────────── forced colours: marks in system colours, the current one also thicker and longer ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="ruler"] .ruler-mark::before { background: CanvasText; forced-color-adjust: none; }
+  :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { width: calc(var(--w) + 12px); background: Highlight; }
+  :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before, :root[data-frame="ruler"] .ruler-caret { background: Highlight; forced-color-adjust: none; }
+  :root[data-frame="ruler"] .ruler-field:has(.bb-text:focus-visible, .bb-pill.open) { border-color: Highlight; }
+  :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
+}
+
+/* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own ruler, not the whole window. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }

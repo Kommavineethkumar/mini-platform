@@ -140,6 +140,17 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
     assert_eq!(v["body"]["via"], "dev.acme.chat", "{v}");
     let (_, v) = call("GET", u("/messages/conversations/cnv_1/messages?since=4&limit=2&org=org_1"), chat, None).await;
     assert_eq!(v["path"], "/portal/v1/orgs/org_1/conversations/cnv_1/messages?since=4&limit=2");
+    let receipt = "/messages/conversations/cnv_1/messages/receipts/canvas-draft-attempt-1";
+    let (st, v) = call("GET", u(&format!("{receipt}?account={account}&org=org_1&body=unused")), chat, None).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["path"], "/portal/v1/orgs/org_1/conversations/cnv_1/messages/receipts/canvas-draft-attempt-1");
+    assert_eq!(v["method"], "GET");
+    assert_eq!(v["auth"], "Bearer ptok");
+    assert!(v["body"].is_null());
+    assert_eq!(call("GET", u(receipt), asked, None).await.0, 403);
+    assert_eq!(call("POST", u(receipt), chat, Some(json!({"body":"must not be forwarded"}))).await.0, 405);
+    assert_eq!(call("GET", u("/messages/conversations/cnv_1/messages/receipts/a%2Fb"), chat, None).await.0, 400);
+
     // Only an id the portal could have made goes on, so it is always one path segment of the conversation.
     for bad in ["..x", "cnv%2F..%2Fx", "cnv.1", "cnv%201"] {
         for path in [format!("/messages/conversations/{bad}"), format!("/messages/conversations/{bad}/messages")] {
@@ -208,6 +219,11 @@ async fn only_first_party_apps_reach_messages_of_an_org_other_than_the_one_they_
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
     let (st, r) = call("POST", u("/messages/conversations/cnv_1/messages?org=org_2"), chat, Some(json!({"body": "hi"}))).await;
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    let receipt = "/messages/conversations/cnv_1/messages/receipts/canvas-attempt?org=org_2";
+    assert_eq!(call("GET", u(receipt), chat, None).await.0, 403);
+    let (st, v) = call("GET", u(receipt), portal, None).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["path"], "/portal/v1/orgs/org_2/conversations/cnv_1/messages/receipts/canvas-attempt");
     // Portal and the person reach either
     for token in [portal, &sh] {
         let (st, v) = call("GET", u(&format!("/messages/conversations?account={account}&org=org_2")), token, None).await;

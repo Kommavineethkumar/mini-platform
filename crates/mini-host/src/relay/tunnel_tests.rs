@@ -14,6 +14,7 @@ fn state() -> State {
         logs: VecDeque::new(),
         secret: Zeroizing::new("secret-value".into()),
         origin: "http://127.0.0.1:17411".into(),
+        wake: Arc::default(),
     }
 }
 
@@ -137,9 +138,13 @@ fn tokens_use_only_environment_and_protocol_is_explicit() {
         .iter()
         .any(|arg| arg.contains("credential-secret") || arg == "--token"));
     assert!(args.windows(2).any(|args| args == ["--protocol", "http2"]));
-    assert!(args.windows(2).any(|args| args == ["--max-edge-addr-retries", "1"]));
-    assert!(command.get_envs().any(|(key, value)| key == "TUNNEL_NO_PRECHECKS"
-        && value == Some(std::ffi::OsStr::new("true"))));
+    assert!(args
+        .windows(2)
+        .any(|args| args == ["--max-edge-addr-retries", "1"]));
+    assert!(command
+        .get_envs()
+        .any(|(key, value)| key == "TUNNEL_NO_PRECHECKS"
+            && value == Some(std::ffi::OsStr::new("true"))));
     assert!(args
         .windows(2)
         .any(|args| args == ["--edge", "198.41.192.167:7844"]));
@@ -208,4 +213,106 @@ async fn unexpected_exit_retries_then_reports_failed() {
     .await
     .unwrap();
     assert!(manager.snapshot().pid.is_none());
+}
+
+fn supervisor_wakes(manager: &TunnelManager) -> u64 {
+    manager
+        .state
+        .lock()
+        .unwrap()
+        .wake
+        .wakes
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
+async fn until(what: &str, deadline: Duration, mut done: impl FnMut() -> bool) {
+    tokio::time::timeout(deadline, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} within {deadline:?}"));
+}
+
+/// Before: the supervisor woke every 50 ms (17.6/s measured) holding both locks, and spawned under them.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_running_supervisor_sleeps_until_the_connector_exits_then_wakes_at_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = TunnelManager::start(config(temp.path(), mock(temp.path(), true)))
+        .await
+        .unwrap();
+    let status = Arc::new(tokio::sync::Notify::new());
+    manager.notify_status(status.clone());
+    let pid = manager.state.lock().unwrap().view.pid.unwrap();
+    until("running", Duration::from_secs(3), || {
+        manager.state.lock().unwrap().view.phase == TunnelPhase::Running
+    })
+    .await;
+    let before = supervisor_wakes(&manager);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let idle = supervisor_wakes(&manager) - before;
+    println!("running supervisor: {idle} wakeups in 2 s (was ~35)");
+    assert!(
+        idle <= 1,
+        "an idle supervisor sleeps: {idle} wakeups in 2 s"
+    );
+    // Read the phase without `observed()`, which would notice the exit itself: only the supervisor may react here.
+    let _ = tokio::time::timeout(Duration::from_millis(10), status.notified()).await;
+    let killed = std::time::Instant::now();
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    until("the exit is seen", Duration::from_millis(500), || {
+        manager.state.lock().unwrap().view.phase == TunnelPhase::Reconnecting
+    })
+    .await;
+    println!("exit noticed after {:?}", killed.elapsed());
+    tokio::time::timeout(Duration::from_millis(100), status.notified())
+        .await
+        .expect("the relay hears the phase change");
+    until("restarted", Duration::from_secs(3), || {
+        manager
+            .state
+            .lock()
+            .unwrap()
+            .view
+            .pid
+            .is_some_and(|p| p != pid)
+    })
+    .await;
+}
+
+/// A remote configuration routing elsewhere fails the tunnel; the supervisor must kill the connector at once.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_refused_remote_configuration_kills_the_connector_promptly() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("mock-cloudflared");
+    let line = r#"{"message":"Updated to new configuration","config":"{\"ingress\":[{\"service\":\"http://127.0.0.1:1\"}]}"}"#;
+    std::fs::write(
+        &file,
+        format!("#!/bin/sh\nsleep 0.3\nprintf '%s\\n' '{line}'\nexec /bin/sleep 120\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let manager = TunnelManager::start(config(temp.path(), file))
+        .await
+        .unwrap();
+    let pid = manager.state.lock().unwrap().view.pid.unwrap();
+    until("failed", Duration::from_secs(3), || {
+        manager.state.lock().unwrap().view.phase == TunnelPhase::Failed
+    })
+    .await;
+    let failed = std::time::Instant::now();
+    until(
+        "the connector is killed and reaped",
+        Duration::from_millis(500),
+        || unsafe { libc::kill(pid as i32, 0) } == -1,
+    )
+    .await;
+    println!(
+        "refused connector gone {:?} after failing",
+        failed.elapsed()
+    );
 }

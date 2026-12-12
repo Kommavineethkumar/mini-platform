@@ -287,8 +287,17 @@ describe("BotAvatar: the stylesheet", () => {
   });
 
   it("stops every loop while the frame is hidden", () => {
-    const stop = botRules.find((r) => r.selector.includes(':root[data-frame="hidden"] .mini-bot *') && r.selector.includes(':root[data-frame="hidden"] .mini-bot *::after'));
+    const stop = botRules.find((r) => r.selector.includes(':root[data-frame-hidden] .mini-bot *') && r.selector.includes(':root[data-frame-hidden] .mini-bot *::after') && r.selector.includes(':root[data-frame="hidden"] .mini-bot *'));
     expect(stop?.body).toMatch(/animation\s*:\s*none/);
+  });
+
+  it("pauses every animation in a hidden frame, not just the bot's, and overrides an app's shorthand", () => {
+    const start = css.indexOf(":root[data-frame-hidden] *,");
+    expect(start, "global hidden-frame rule").toBeGreaterThan(-1);
+    const selector = css.slice(start, css.indexOf("{", start));
+    const body = css.slice(css.indexOf("{", start), css.indexOf("}", start));
+    for (const sel of [':root[data-frame-hidden] *', ':root[data-frame-hidden] *::before', ':root[data-frame-hidden] *::after', ':root[data-frame="hidden"] *', ':root[data-frame="hidden"] *::before', ':root[data-frame="hidden"] *::after']) expect(selector).toContain(sel);
+    expect(body).toMatch(/animation-play-state\s*:\s*paused\s*!important/);
   });
 
   it("keeps a glyph readable on its disc at every hue, light and dark", () => {
@@ -305,9 +314,9 @@ describe("BotAvatar: the stylesheet", () => {
 describe("a hidden frame", () => {
   it("is marked on the document, and unmarked when it is shown again", () => {
     applyFrameHidden(true);
-    expect(document.documentElement.getAttribute("data-frame")).toBe("hidden");
+    expect(document.documentElement.hasAttribute("data-frame-hidden")).toBe(true);
     applyFrameHidden(false);
-    expect(document.documentElement.hasAttribute("data-frame")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-frame-hidden")).toBe(false);
   });
 
   it("does nothing where there is no document", () => {

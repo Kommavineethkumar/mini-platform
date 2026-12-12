@@ -35,6 +35,9 @@ function mockApi(list: EngineInfo[], extra: Partial<Record<string, unknown>> = {
   vi.spyOn(api, "coreSettings").mockResolvedValue((extra.core as Record<string, unknown>) ?? {});
   vi.spyOn(api, "settings").mockResolvedValue((extra.browser as Record<string, unknown>) ?? {});
   vi.spyOn(api, "saveSettings").mockResolvedValue(undefined as never);
+  // The Engine per site list reads the Browser's own site rules (none here).
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "browser-token" });
+  vi.spyOn(api, "capAs").mockResolvedValue({ value: null } as never);
 }
 
 describe("Settings › Browser engine", () => {
@@ -127,8 +130,24 @@ describe("Settings › Browser engine", () => {
     await click(confirm);
     await settle();
     expect(sw).toHaveBeenCalledWith("dev.mini.engine.chromium", true);
-    expect(toast).toHaveBeenCalledWith("Moved 214 cookies · some sites may ask you to sign in again");
+    expect(toast).toHaveBeenCalledWith("Default engine is now Chromium. Open tabs keep their engine.");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // ENG-03: one line on the page names what moved and what was skipped, from the host's counts.
+    const line = root.querySelector('[data-testid="engine-switch-result"]');
+    expect(line?.getAttribute("role")).toBe("status");
+    expect(line?.textContent).toBe("Switched to Chromium. Moved 214 cookies; none skipped. Not moved: local storage.");
+  });
+
+  it("says the result also when no cookie moved, with the host's skipped count (ENG-03)", async () => {
+    mockApi([system(), chromium({ downloaded: true })]);
+    vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 12 }, notMoved: [], warnings: [] });
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-switch-result"]')).toBeNull();
+    await click(button("Switch to Chromium"));
+    await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Switch to Chromium"));
+    await settle();
+    expect(root.querySelector('[data-testid="engine-switch-result"]')?.textContent).toBe("Switched to Chromium. No cookies moved; 12 skipped.");
   });
 
   it("keeps the sheet open and says what went wrong when the switch fails", async () => {

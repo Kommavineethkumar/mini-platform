@@ -19,9 +19,26 @@ function host(over: Partial<Host> = {}): Host {
   return { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, ...over };
 }
 
-async function open(over: Partial<Host> = {}) {
+/** Open the studio on one tool of the side nav (Compose is where it lands). */
+async function open(over: Partial<Host> = {}, tool = "Compose") {
   await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(over) }), root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="radiogroup"]')).toBeTruthy());
+  if (tool !== "Compose") await go(tool);
   await settle();
+}
+const TOOLS = ["Compose", "Code", "Widget", "Visual", "Problems", "Readiness", "Bot", "Ship"];
+/** Press a tool in the side nav. */
+async function go(tool: string) {
+  const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith(tool));
+  if (!b) throw new Error(`no ${tool} in the side nav`);
+  await act(async () => { (b as HTMLElement).click(); });
+  await settle();
+}
+/** Collect something from every tool in turn: the studio shows one at a time. */
+async function sweep<T>(pick: () => T[]): Promise<T[]> {
+  const all: T[] = [];
+  for (const t of TOOLS) { await go(t); await vi.waitFor(() => expect(root.querySelector(".bd-body")).toBeTruthy()); await settle(); all.push(...pick()); }
+  return all;
 }
 
 const name = (el: Element): string =>
@@ -39,38 +56,47 @@ describe("first open", () => {
     expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
     expect(root.querySelectorAll('[role="radio"]').length).toBe(6);
     expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Focus timer and notes");
+    await go("Code");
+    await vi.waitFor(() => { expect(root.querySelector("textarea.code")).toBeTruthy(); expect(root.querySelector("iframe")).toBeTruthy(); });
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("mini.ready()");
     const frame = root.querySelector("iframe")!;
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts"); // opaque origin: the code cannot reach Builder
     expect(frame.getAttribute("srcdoc")).toContain("com.acme.focus");
-    expect(root.textContent).toContain("Valid manifest");
     expect(root.querySelector(".mini-empty")).toBeNull();
+    await go("Problems");
+    expect(root.textContent).toContain("Valid manifest");
   });
 });
 
 describe("accessibility", () => {
   it("every button, field, switch, frame and meter has a name", async () => {
     await open();
-    const controls = root.querySelectorAll("button, input, textarea, select, iframe, progress, [role='switch'], [role='tab'], [role='radio']");
-    expect(controls.length).toBeGreaterThan(30);
-    const unnamed = [...controls].filter((el) => !name(el) && !(el.tagName === "IFRAME" && el.getAttribute("title"))).map((el) => el.outerHTML.slice(0, 120));
+    const seen = { n: 0 };
+    const unnamed = await sweep(() => {
+      const controls = [...root.querySelectorAll("button, input, textarea, select, iframe, progress, [role='switch'], [role='tab'], [role='radio']")];
+      seen.n += controls.length;
+      return controls.filter((el) => !name(el) && !(el.tagName === "IFRAME" && el.getAttribute("title"))).map((el) => el.outerHTML.slice(0, 120));
+    });
+    expect(seen.n).toBeGreaterThan(30);
     expect(unnamed).toEqual([]);
   });
   it("an icon-only button always says what it does", async () => {
     await open();
-    const iconOnly = [...root.querySelectorAll("button")].filter((b) => !(b.textContent ?? "").trim());
-    expect(iconOnly.length).toBeGreaterThan(0);
-    for (const b of iconOnly) expect(b.getAttribute("aria-label"), b.outerHTML.slice(0, 100)).toBeTruthy();
+    const found = await sweep(() => [...root.querySelectorAll("button")].filter((b) => !(b.textContent ?? "").trim()).map((b) => b.getAttribute("aria-label") ?? `UNNAMED ${b.outerHTML.slice(0, 100)}`));
+    expect(found.length).toBeGreaterThan(0);
+    for (const label of found) expect(label).not.toMatch(/^UNNAMED/);
   });
   it("the problems and copy results are announced politely", async () => {
-    await open();
+    await open(undefined, "Problems");
     expect(root.querySelector('.pb-sum[aria-live="polite"]')).toBeTruthy();
-    expect(root.querySelector('.sr[role="status"][aria-live="polite"]')).toBeTruthy();
+    const copies = await sweep(() => [...root.querySelectorAll('.sr[role="status"][aria-live="polite"]')]);
+    expect(copies.length).toBeGreaterThan(0);
   });
   it("switches and radios are real controls with a state", async () => {
     await open();
-    for (const s of root.querySelectorAll('[role="switch"]')) expect(["true", "false"]).toContain(s.getAttribute("aria-checked"));
-    for (const r of root.querySelectorAll('[role="radio"]')) expect(["true", "false"]).toContain(r.getAttribute("aria-checked"));
+    const states = await sweep(() => [...root.querySelectorAll('[role="switch"], [role="radio"]')].map((c) => c.getAttribute("aria-checked")));
+    expect(states.length).toBeGreaterThan(6);
+    for (const st of states) expect(["true", "false"]).toContain(st);
   });
   it("arrow keys move between blueprints", async () => {
     await open();
@@ -78,6 +104,8 @@ describe("accessibility", () => {
     await act(async () => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     await settle();
     expect(root.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toContain("Quick command");
+    await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("quick.copy.v1");
   });
 });
@@ -89,12 +117,12 @@ describe("the studio at work", () => {
     expect(field).toBeTruthy();
     await act(async () => { field.value = "dev.mini.focus"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
-    expect(root.querySelector(".note.warn")!.textContent).toContain("dev.mini.* belongs to Mini");
+    expect(root.querySelector('[data-tone="warn"]')!.textContent).toContain("dev.mini.* belongs to Mini");
     expect(root.textContent).toContain("Reserved");
     const use = [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Use com.acme.focus as the app id")!;
     await act(async () => { use.click(); });
     await settle();
-    expect(root.querySelector(".note.warn")).toBeNull();
+    expect(root.querySelector('[data-tone="warn"]')).toBeNull();
     expect([...root.querySelectorAll("input")].some((i) => i.value === "com.acme.focus")).toBe(true);
   });
 
@@ -106,6 +134,7 @@ describe("the studio at work", () => {
     await settle();
     expect(root.querySelector(".review")!.textContent).toContain("Read files in ${workspace}");
     // and the problems list notices the new request is unused
+    await go("Problems");
     expect(root.querySelector(".problems")!.textContent).toContain("host.fs is asked for but the code never uses it");
   });
 
@@ -114,17 +143,23 @@ describe("the studio at work", () => {
     const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for notify")!;
     await act(async () => { (sw as HTMLElement).click(); });
     await settle();
+    await go("Ship");
+    const dl = () => [...root.querySelectorAll(".ship button")].find((b) => b.textContent?.includes("Download .zip")) as HTMLButtonElement;
+    await vi.waitFor(() => expect(dl()).toBeTruthy());
+    expect(dl().disabled).toBe(true);
+    await go("Problems");
     expect(root.querySelector(".pb-sum")!.textContent).toContain("to fix");
-    const dl = [...root.querySelectorAll(".ship button")].find((b) => b.textContent?.includes("Download .zip"))!;
-    expect((dl as HTMLButtonElement).disabled).toBe(true);
     const fix = [...root.querySelectorAll(".issue button")].find((b) => b.getAttribute("aria-label") === "Fix: Ask for notify")!;
     await act(async () => { (fix as HTMLElement).click(); });
     await settle();
-    expect((dl as HTMLButtonElement).disabled).toBe(false);
+    await go("Ship");
+    await vi.waitFor(() => expect(dl()).toBeTruthy());
+    expect(dl().disabled).toBe(false);
   });
 
   it("keeps the person's edits in the draft and resets a file in two presses", async () => {
-    await open();
+    await open(undefined, "Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     const ta = root.querySelector("textarea.code") as HTMLTextAreaElement;
     await act(async () => { ta.value = "// changed"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
@@ -158,26 +193,26 @@ describe("export", () => {
 
   it("writes the whole folder with host.fs when it is granted", async () => {
     const { api, written } = fakeFs();
-    await open({ fs: api, fsState: Promise.resolve("ready") });
+    await open({ fs: api, fsState: Promise.resolve("ready") }, "Ship");
     expect(root.querySelector("#folder")).toBeTruthy();
     await press("Write to workspace");
     expect([...written.keys()].sort()).toEqual(["exports/focus/README.md", "exports/focus/icon.svg", "exports/focus/index.html", "exports/focus/manifest.json", "exports/focus/package.json", "exports/focus/src/main.tsx", "exports/focus/src/styles.css", "exports/focus/src/worker.ts", "exports/focus/tsconfig.json", "exports/focus/vite.config.ts"]);
     expect(JSON.parse(written.get("exports/focus/manifest.json")!).id).toBe("com.acme.focus");
-    expect(root.querySelector(".ship .ok")!.textContent).toContain("Wrote 10 files to exports/focus/");
+    expect(root.querySelector(".ship [data-tone=\"ok\"]")!.textContent).toContain("Wrote 10 files to exports/focus/");
   });
 
   it("asks before it replaces a folder that already has an app", async () => {
     const { api, written } = fakeFs(true);
-    await open({ fs: api, fsState: Promise.resolve("ready") });
+    await open({ fs: api, fsState: Promise.resolve("ready") }, "Ship");
     await press("Write to workspace");
     expect(written.size).toBe(0);
-    expect(root.querySelector(".ship .note.warn")!.textContent).toContain("already has a manifest.json");
+    expect(root.querySelector('.ship [data-tone="warn"]')!.textContent).toContain("already has a manifest.json");
     await press("Replace the files");
     expect(written.size).toBe(10);
   });
 
   it("offers a download and a copy of every file when files are not granted", async () => {
-    await open({ fsState: Promise.resolve("denied") });
+    await open({ fsState: Promise.resolve("denied") }, "Ship");
     expect(root.querySelector("#folder")).toBeNull();
     expect(root.querySelector(".ship")!.textContent).toContain("not given access to your files");
     const create = vi.fn(() => "blob:x");
@@ -218,16 +253,69 @@ describe("Copy and Copied", () => {
   });
 });
 
+describe("the side nav", () => {
+  it("names the app and its package, and lists every tool as a button that says which one is open", async () => {
+    await open();
+    const nav = root.querySelector('nav[aria-label="Builder tools"]')!;
+    expect(nav).toBeTruthy();
+    expect(nav.querySelector(".bd-org")!.textContent).toContain(draftOf("focus").name);
+    expect(nav.querySelector(".bd-me")!.textContent).toBe(`Draft${draftOf("focus").id} ${draftOf("focus").version}`);
+    const items = [...nav.querySelectorAll("button")].map((b) => b.textContent?.trim().replace(/\d+$/, ""));
+    expect(items).toEqual(["Compose", "Code", "Widget", "Visual", "Problems", "Readiness", "Bot", "Ship"]);
+    expect([...nav.querySelectorAll("[aria-current]")].map((b) => b.textContent?.trim())).toEqual(["Compose"]);
+    expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Compose");
+    await go("Ship");
+    expect([...nav.querySelectorAll("[aria-current]")].map((b) => b.textContent?.trim())).toEqual(["Ship"]);
+    expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Ship");
+    expect(root.querySelector(".bd-title")!.textContent).toBe("Ship");
+  });
+  it("shows the number of problems on Problems and says it to a screen reader", async () => {
+    await open();
+    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for notify")!;
+    await act(async () => { (sw as HTMLElement).click(); });
+    await settle();
+    const problems = [...root.querySelectorAll(".bd-side button")].find((b) => b.textContent?.startsWith("Problems"))!;
+    expect(problems.querySelector(".badge-n")!.textContent).toMatch(/^\d+$/);
+    expect(problems.getAttribute("aria-label")).toMatch(/^Problems, \d+ open$/);
+  });
+  it("has no top section switcher and no columns any more", async () => {
+    await open();
+    expect(root.querySelector(".panes, .bd-top, .cols")).toBeNull();
+  });
+  it("puts the code beside its preview on the Code tool", async () => {
+    await open(undefined, "Code");
+    await vi.waitFor(() => { expect(root.querySelector(".bd-split textarea.code")).toBeTruthy(); expect(root.querySelector(".bd-split iframe")).toBeTruthy(); });
+  });
+});
+
 describe("in Mini's shell", () => {
-  it("drops the Builder brand the shell already shows and reports the app being built as the title", async () => {
+  it("reports the app being built as the title and marks the window as embedded", async () => {
     const setTitle = vi.fn();
     await open({ embedded: true, setTitle });
-    expect(root.querySelector(".brand")).toBeNull();
     expect(root.querySelector(".bd.embedded")).toBeTruthy();
     expect(setTitle).toHaveBeenLastCalledWith(draftOf("focus").name || expect.any(String), "Builder");
   });
-  it("keeps the brand in a standalone tab", async () => {
+});
+
+
+describe("Compose layout (screens/38-builder.html)", () => {
+  it("is three columns: choices, the live preview, what it will be able to touch, then Publish…", async () => {
     await open();
-    expect(root.querySelector(".brand h1")?.textContent).toBe("Builder");
+    const cols = [...root.querySelectorAll('section[aria-label="Compose"] > .bd-col')];
+    expect(cols).toHaveLength(3);
+    const caps = (c: Element) => [...c.querySelectorAll(":scope > .panel > h2.cap-t, :scope > .panel > .ph > h2.cap-t")].map((x) => x.textContent);
+    expect(caps(cols[0]!)).toEqual(["Blueprint", "App", "Surfaces"]);
+    expect(caps(cols[1]!)).toEqual(["Preview"]);
+    expect(caps(cols[2]!)).toEqual(["What it will be able to touch"]);
+    await vi.waitFor(() => expect(cols[1]!.querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
+    expect(cols[1]!.querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
+  });
+  it("Publish… leads to Ship", async () => {
+    await open();
+    const pub = [...root.querySelectorAll('section[aria-label="Compose"] .bd-col:last-child button')].find((b) => b.textContent === "Publish…") as HTMLElement;
+    expect(pub).toBeTruthy();
+    await act(async () => { pub.click(); });
+    await settle();
+    expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Ship");
   });
 });

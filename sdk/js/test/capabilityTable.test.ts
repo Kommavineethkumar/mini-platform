@@ -1,0 +1,109 @@
+// The one table of what each capability means to a person (sdk/types/capabilities.ts), shared by the shell and Builder.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { CAPABILITY_IDS, CAPABILITY_REACH, capabilityInfo, capabilitySummary, constraintsOf } from "@mini/types";
+
+const rust = readFileSync(new URL("../../../crates/mini-contract/src/lib.rs", import.meta.url), "utf8");
+const NOT_RECOGNISED = "Not recognised by this version of Mini, so it cannot say what this reaches";
+
+describe("the capability list", () => {
+  it("is the host's list, in the host's order", () => {
+    const block = /pub const CAPABILITIES: &\[&str\] = &\[([\s\S]*?)\];/.exec(rust)?.[1] ?? "";
+    expect([...CAPABILITY_IDS]).toEqual([...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  });
+  it("has no id twice", () => {
+    expect(new Set(CAPABILITY_IDS).size).toBe(CAPABILITY_IDS.length);
+  });
+});
+
+describe("capabilityInfo", () => {
+  it("has its own words for every id the platform knows", () => {
+    const seen = new Set<string>();
+    for (const id of CAPABILITY_IDS) {
+      const info = capabilityInfo(id);
+      expect(info.id).toBe(id);
+      expect(info.sentence, id).not.toContain(NOT_RECOGNISED);
+      expect(info.title, id).not.toBe(id);
+      expect(seen.has(`${info.title}|${info.sentence}`), `${id} repeats another id's words`).toBe(false);
+      seen.add(`${info.title}|${info.sentence}`);
+    }
+  });
+  it("lights the careful ones and not the ordinary ones", () => {
+    for (const id of ["host.pty", "host.process", "host.service", "vault", "portal.api", "activity.read", "browser.data", "device.microphone", "collab.messages", "storage.person", "channels.send", "skills.write"]) {
+      expect(capabilityInfo(id).sensitive, id).toBe(true);
+    }
+    for (const id of ["storage.kv", "storage.docs", "notify", "schedule", "model", "condense", "shell.sidebar", "host.metrics", "channels.read"]) {
+      expect(capabilityInfo(id).sensitive, id).toBe(false);
+    }
+  });
+  it("reads host.service as sensitive, naming the programs when it has them", () => {
+    expect(capabilityInfo("host.service")).toMatchObject({ title: "Helper program", sensitive: true });
+    expect(capabilityInfo("host.service", { commands: ["a", "b"] }).sentence).toBe("Keep a helper program running on this Mac while you use it: a, b");
+  });
+  it("shows an id it does not recognise as sensitive, with the reason when there is one", () => {
+    expect(capabilityInfo("future.thing")).toEqual({ id: "future.thing", title: "future.thing", sentence: NOT_RECOGNISED, sensitive: true });
+    expect(capabilityInfo("future.thing", { reason: "to sync" }).sentence).toBe(`${NOT_RECOGNISED}. The app says: to sync`);
+    for (const odd of ["", "storage.*", "host.fs.read", " host.fs", "HOST.FS", "__proto__", "toString"]) {
+      const info = capabilityInfo(odd);
+      expect(info, JSON.stringify(odd)).toMatchObject({ id: odd, sensitive: true });
+      expect(info.sentence).toContain(NOT_RECOGNISED);
+    }
+  });
+  it("describes the network and files from the request", () => {
+    expect(capabilityInfo("net.fetch", { hosts: [] })).toMatchObject({ sentence: "Send and receive data over the internet", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
+    expect(capabilityInfo("host.fs", { roots: ["/work"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sensitive: true });
+    expect(capabilityInfo("host.fs").sentence).toBe("Read files in folders you pick");
+  });
+  it("does not throw on odd constraints", () => {
+    const odd: Record<string, unknown> = { hosts: "a.com", roots: null, commands: 7, fields: { cpu: 1 }, mode: 5, constraints: "x" };
+    for (const id of [...CAPABILITY_IDS, "", "nope"]) expect(() => capabilityInfo(id, odd)).not.toThrow();
+    expect(() => capabilityInfo("net.fetch", { hosts: ["a.com", "a.com"] })).not.toThrow();
+  });
+});
+
+describe("constraintsOf", () => {
+  it("drops the id and the reason", () => {
+    expect(constraintsOf({ id: "net.fetch", reason: "r", hosts: ["a.com"] })).toEqual({ hosts: ["a.com"] });
+  });
+});
+
+describe("capabilitySummary", () => {
+  it("says what an app uses and rules out network and programs when nothing reaches them", () => {
+    expect(capabilitySummary([{ id: "host.fs", reason: "r", mode: "r" }, { id: "notify", reason: "r" }]))
+      .toBe("Uses files (read), notifications. No network, no terminal or programs.");
+  });
+  it("does not rule out the network for an app that fetches, asks a model or runs a program", () => {
+    expect(capabilitySummary([{ id: "net.fetch", reason: "r", hosts: ["a.com"] }])).toBe("Uses network. No terminal or programs.");
+    expect(capabilitySummary([{ id: "model", reason: "r" }])).not.toMatch(/no network/i);
+    const pty = capabilitySummary([{ id: "host.pty", reason: "r" }]);
+    expect(pty).not.toMatch(/no terminal/i);
+    expect(pty).not.toMatch(/no network/i);
+  });
+  it("does not say 'no programs' for anything that can lead to one", () => {
+    const programs = (r: object) => capabilitySummary([r as { id: string }]);
+    for (const id of ["host.pty", "host.process", "host.service", "host.git", "actions.invoke"]) {
+      expect(programs({ id, reason: "r" }), id).not.toMatch(/no terminal/i);
+    }
+    expect(programs({ id: "host.fs", reason: "r", mode: "rw" })).not.toMatch(/no terminal/i);
+    expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/no terminal or programs/i);
+    expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/no terminal or programs/i);
+  });
+  it("classifies every id the platform knows, and reads as a sentence", () => {
+    expect(Object.keys(CAPABILITY_REACH).sort()).toEqual([...CAPABILITY_IDS].sort());
+    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).toMatch(/^Uses [a-zA-Z]/);
+    expect(capabilitySummary([{ id: "model", reason: "r" }])).toMatch(/^Uses AI models\./);
+    expect(capabilitySummary([{ id: "storage.person", reason: "r" }])).toMatch(/^Uses your own data, across workspaces\./);
+    // A title is never left capitalised in the middle of the sentence.
+    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).not.toMatch(/^Uses (Its|Your|This|Other|Run|Web|Team|Helper|Connected|Messages|Shorten|Speech|Activity|Browser)/);
+  });
+  it("makes no claim for an id this version does not know", () => {
+    const s = capabilitySummary([{ id: "host.fs", reason: "r" }, { id: "future.thing", reason: "r" }]);
+    expect(s).toBe("Uses files (read), future.thing.");
+  });
+  it("says so when it asks for nothing, and names each title once", () => {
+    expect(capabilitySummary([])).toBe("It asks for no permissions.");
+    expect(capabilitySummary([{ id: "storage.kv", reason: "a" }, { id: "storage.kv", reason: "b" }])).toBe("Uses its own storage. No network, no terminal or programs.");
+  });
+});

@@ -20,6 +20,19 @@ describe("PtyLink protocol", () => {
     ws.onopen?.();
     await expect(link.ready).resolves.toBeUndefined();
   });
+  it("rejects readiness if the caller closes a connecting link", async () => {
+    const { ws, link } = make();
+    ws.readyState = 0;
+    const reject = vi.fn();
+    const closed = vi.fn();
+    void link.ready.catch(reject);
+    link.onClose(closed);
+    link.close();
+    ws.onclose?.();
+    await Promise.resolve();
+    expect(reject).toHaveBeenCalledWith(new Error("The terminal connection closed."));
+    expect(closed).toHaveBeenCalledExactlyOnceWith("lost");
+  });
   it("delivers binary output, replaying what arrived before the first listener", () => {
     const { ws, link } = make();
     ws.recv(bytes(5)); ws.recv(bytes(3));
@@ -125,3 +138,97 @@ describe("PtyLink flow control", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("PtyLink stream positions", () => {
+  const marks = (link: PtyLink) => {
+    const got: { text: string; fresh: boolean; end: number | null }[] = [];
+    link.onData((d, info) => got.push({ text: new TextDecoder().decode(d), ...info }));
+    return got;
+  };
+
+  it("reports stream positions after a hello that offers resume", () => {
+    const { ws, link } = make();
+    const got = marks(link);
+    ws.recv('{"type":"hello","protocol":2,"resume":{"start":100,"delta":false}}');
+    ws.recv(bytes(5));
+    ws.recv(bytes(7));
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: true, end: 105 }, { fresh: false, end: 112 }]);
+    expect(ws.sent).toEqual([]); // resume alone is not an offer of flow control
+  });
+
+  it("a delta hello marks nothing as fresh", () => {
+    const { ws, link } = make();
+    const got = marks(link);
+    ws.recv('{"type":"hello","flow":{"high":1,"step":1},"resume":{"start":40,"delta":true}}');
+    ws.recv(bytes(2));
+    const text = "a text frame counts by its bytes: é";
+    ws.recv(text);
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: false, end: 42 }, { fresh: false, end: 42 + new TextEncoder().encode(text).length }]);
+    expect(ws.texts()).toEqual([{ type: "flow" }]);
+  });
+
+  it("a reset frame marks the next chunk as a new screen at the new position", () => {
+    const { ws, link } = make();
+    const got = marks(link);
+    ws.recv('{"type":"hello","resume":{"start":0,"delta":false}}');
+    ws.recv(bytes(4));
+    ws.recv('{"type":"reset","start":9000}');
+    ws.recv(bytes(3));
+    ws.recv(bytes(1));
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: true, end: 4 }, { fresh: true, end: 9003 }, { fresh: false, end: 9004 }]);
+    expect(got.map((g) => g.text).join("")).not.toContain("reset"); // the frame itself is never output
+  });
+
+  it("without resume in the hello, positions are null and nothing is fresh", () => {
+    const { ws, link } = make();
+    const got = marks(link);
+    ws.recv('{"type":"hello","flow":{"high":1,"step":1}}');
+    ws.recv(bytes(5));
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: false, end: null }]);
+    const none = make();
+    const plain = marks(none.link);
+    none.ws.recv(bytes(5)); // a host that sends no hello at all
+    expect(plain.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: false, end: null }]);
+  });
+
+  it("malformed resume or reset values are ignored", () => {
+    for (const resume of ['{"start":-1,"delta":true}', '{"start":1.5,"delta":true}', '{"start":"7","delta":true}', '{"start":7}', '{"start":7,"delta":"yes"}', '{"start":9007199254740992,"delta":false}', "7", "null", "[]"]) {
+      const { ws, link } = make();
+      const got = marks(link);
+      ws.recv(`{"type":"hello","resume":${resume}}`);
+      ws.recv(bytes(3));
+      expect(got.map(({ fresh, end }) => ({ fresh, end })), resume).toEqual([{ fresh: false, end: null }]);
+    }
+    for (const reset of ['{"type":"reset"}', '{"type":"reset","start":-4}', '{"type":"reset","start":"12"}', '{"type":"reset","start":0.5}']) {
+      const { ws, link } = make();
+      const got = marks(link);
+      ws.recv('{"type":"hello","resume":{"start":10,"delta":true}}');
+      ws.recv(reset);
+      ws.recv(bytes(3));
+      expect(got, reset).toHaveLength(1); // not passed on as output either
+      expect(got.map(({ fresh, end }) => ({ fresh, end })), reset).toEqual([{ fresh: false, end: 13 }]);
+    }
+  });
+
+  it("a reset from a host that gave no positions still starts a new screen at its position", () => {
+    const { ws, link } = make();
+    const got = marks(link);
+    ws.recv('{"type":"reset","start":20}');
+    ws.recv(bytes(2));
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: true, end: 22 }]);
+  });
+
+  it("chunks that arrived before the first listener keep their marks", () => {
+    const { ws, link } = make();
+    ws.recv('{"type":"hello","resume":{"start":50,"delta":false}}');
+    ws.recv(bytes(10));
+    ws.recv(bytes(1));
+    ws.recv('{"type":"reset","start":200}');
+    ws.recv(bytes(4));
+    const got = marks(link);
+    expect(got.map(({ fresh, end }) => ({ fresh, end }))).toEqual([{ fresh: true, end: 60 }, { fresh: false, end: 61 }, { fresh: true, end: 204 }]);
+    ws.recv(bytes(1));
+    expect(got.at(-1)).toMatchObject({ fresh: false, end: 205 });
+  });
+});
+

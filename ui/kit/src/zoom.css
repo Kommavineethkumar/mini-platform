@@ -1,0 +1,22 @@
+/* Semantic zoom (zoom.tsx): an item shows its shortened words, the kept ones in place and the new ones fading in.
+   Colour comes from tokens only. Motion is opacity and transform only, and stops under reduced motion. */
+.zoom-item { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.zoom-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.zoom-new { display: inline; animation: zoom-word-in var(--dur-enter, 170ms) var(--ease, ease-out) both; }
+/* New words arrive in the theme's accent and settle into the text colour, so a custom theme (or a pack's --zoom-tint) colours the morph. */
+@keyframes zoom-word-in { from { opacity: 0; color: var(--zoom-tint, var(--accent)); } 60% { opacity: 1; color: var(--zoom-tint, var(--accent)); } to { opacity: 1; } }
+/* A passage kept word for word (a highlight, a code block) stays marked in the short version. */
+.zoom-keep { background: var(--zoom-keep, var(--mark-wash)); border-radius: var(--r-xs); }
+.zoom-pending > :first-child { opacity: .55; transition: opacity var(--dur-layout, 280ms) var(--ease, ease-out); }
+.zoom-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
+.zoom-busy { animation: zoom-breathe 1.4s ease-in-out infinite; }
+@keyframes zoom-breathe { 50% { opacity: .45; } }
+.zoom-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--link); cursor: pointer; text-decoration: underline transparent; transition: text-decoration-color var(--dur-fast) var(--ease); }
+.zoom-link:hover { text-decoration-color: currentColor; }
+/* Forced colours paint every decoration, so the link is underlined only under the pointer there, as before. */
+@media (forced-colors: active) { .zoom-link { text-decoration-line: none; } .zoom-link:hover { text-decoration-line: underline; } }
+.zoom-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm, 4px); }
+.zoom-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.zoom-control { display: inline-flex; }
+:root[data-motion="reduced"] .zoom-new, :root[data-motion="reduced"] .zoom-busy { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .zoom-new, :root:not([data-motion="full"]) .zoom-busy { animation: none; } }

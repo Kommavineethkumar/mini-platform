@@ -1,7 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { capRoute, fakeKv, fulfillJson } from "./fake-host.mjs";
+import { capRoute, fakeFsWatch, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -29,6 +29,7 @@ try {
       if (!["getGuarded", "setGuarded", "deleteGuarded"].includes(op)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
       return fulfillJson(route, kv.call(op, route.request().postDataJSON()));
     }
+    if (capability === "host.fs" && fakeFsWatch(op)) return fulfillJson(route, fakeFsWatch(op));
     if (capability !== "host.fs" || !["list", "stat", "read", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");

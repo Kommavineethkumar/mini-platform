@@ -34,6 +34,8 @@ export interface PortfolioData {
   view: "lead" | "limited";
   risks?: PortfolioRisk[];
   review?: PortfolioReview | null;
+  /** Lead only. The Portal records a review only for this version of the visible portfolio. */
+  reviewVersion?: string;
   removedSince?: { items: RemovedItem[]; dependencies: string[] };
   withdrawn?: unknown[];
 }
@@ -46,7 +48,7 @@ export const portfolioApi = (c: PortalClient, ctx: Ctx) => {
   return {
     list: () => c.request<{ portfolios: PortfolioListing[] }>("GET", `/orgs/${enc(org)}/portfolios`).then((r) => r.portfolios),
     read: (id: string) => c.request<PortfolioData>("GET", `/portfolios/${enc(id)}`),
-    review: (id: string) => c.request<{ review: PortfolioReview }>("POST", `/portfolios/${enc(id)}/reviews`, {}).then((r) => r.review),
+    review: (id: string, reviewVersion: string) => c.request<{ review: PortfolioReview }>("POST", `/portfolios/${enc(id)}/reviews`, { reviewVersion }).then((r) => r.review),
   };
 };
 

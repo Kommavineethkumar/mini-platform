@@ -9,6 +9,13 @@ export const isDay = (s: string | null | undefined): s is string => !!s && DATE_
 
 // ---------------------------------------------------------------- days
 
+/** Whole days a timeline bar moved when dragged `dx` pixels on a grid `dayPx` wide per day (a small wobble is no move). */
+export function dragDays(dx: number, dayPx: number): number {
+  if (!(dayPx > 0) || !Number.isFinite(dx)) return 0;
+  const n = Math.round(dx / dayPx);
+  return n === 0 ? 0 : n; // never -0
+}
+
 /** The day `n` days after `day` (`YYYY-MM-DD`), counted on the calendar, so daylight saving never shifts it. */
 export function addDays(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number);
@@ -94,13 +101,29 @@ export function leavesFirstColumnBlocked(task: Pick<Task, "column" | "blocked" |
   return task.blocked === true || openBlockers(task).length > 0;
 }
 
-/** Tasks that can be added as a blocker of `task`: not itself, not already one, and not one that already waits on it. Matches `query`. */
+/** Match tasks which do not already depend on this task, directly or through visible board links. */
 export function blockerCandidates(tasks: Task[], task: Pick<Task, "id" | "blockedBy">, query: string): Task[] {
   const have = new Set((task.blockedBy ?? []).map((b) => b.id));
+  // Walk the visible graph backwards from this task. Completed blockers still have a dependency link.
+  const dependents = new Map<string, string[]>();
+  for (const t of tasks) for (const b of t.blockedBy ?? []) {
+    const waiting = dependents.get(b.id);
+    if (waiting) waiting.push(t.id); else dependents.set(b.id, [t.id]);
+  }
+  const wouldLoop = new Set([task.id]);
+  const next = [task.id];
+  while (next.length) {
+    const current = next.pop();
+    if (current === undefined) break;
+    for (const id of dependents.get(current) ?? []) if (!wouldLoop.has(id)) {
+      wouldLoop.add(id);
+      next.push(id);
+    }
+  }
+  // Portal still checks paths through unseen tasks, milestones and other projects when the change is saved.
   const ws = query.toLowerCase().split(/\s+/).filter(Boolean);
   return tasks.filter((t) => {
-    if (t.id === task.id || have.has(t.id)) return false;
-    if ((t.blockedBy ?? []).some((b) => b.id === task.id)) return false; // it waits on this task already: a loop
+    if (have.has(t.id) || wouldLoop.has(t.id)) return false;
     const hay = t.title.toLowerCase();
     return ws.every((w) => hay.includes(w));
   });

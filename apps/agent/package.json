@@ -11,10 +11,13 @@
     "eval": "EVAL_REPORT=1 vitest run test/memory-eval",
     "eval:harness": "EVAL_REPORT=1 vitest run test/harness-eval",
     "eval:harness:live": "HARNESS_EVAL_LIVE=1 HARNESS_EVAL_BACKEND=anthropic EVAL_REPORT=1 vitest run test/harness-eval/live.test.ts",
-    "eval:harness:codex": "HARNESS_EVAL_LIVE=1 HARNESS_EVAL_BACKEND=codex EVAL_REPORT=1 vitest run test/harness-eval/live.test.ts"
+    "eval:harness:codex": "HARNESS_EVAL_LIVE=1 HARNESS_EVAL_BACKEND=codex EVAL_REPORT=1 vitest run test/harness-eval/live.test.ts",
+    "eval:stellar": "node test/e2e/host-stellar.e2e.mjs",
+    "eval:stellar:direct": "STELLAR_EVAL=1 vitest run test/harness-eval/stellar-live.test.ts"
   },
   "dependencies": {
     "preact": "10.29.8",
+    "@mini/genui": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*"

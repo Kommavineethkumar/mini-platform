@@ -1,13 +1,18 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
 import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
+import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
-import { commentsContext, prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
+import { seedNote } from "../core/worktree-config";
+import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
 import { openInEditor } from "./common";
+import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { ReviewNotes } from "./ReviewNotesList";
+import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
 const LETTER_KIND: Record<string, "ok" | "danger" | "agent" | "neutral" | "warn"> = { A: "ok", "?": "ok", D: "danger", U: "warn", R: "agent", M: "neutral", C: "agent", T: "neutral" };
 const LETTER_WORD: Record<string, string> = { A: "added", "?": "new, not tracked", D: "deleted", U: "conflict", R: "renamed", M: "modified", C: "copied", T: "type changed" };
@@ -60,21 +65,54 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
 function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const wt = conv?.worktree;
-  const [comments, setComments] = useState<LineComment[]>([]);
+  // The chat's review notes live in the session's queues, so they outlast this pane. A chat not saved yet has no id to
+  // keep them under: its notes are this pane's alone and go with it.
+  const queueKey = useRef(conv?.id ? reviewNoteQueues.key(conv.id, c.gitRepo(conv).repo) : `draft:${crypto.randomUUID()}`).current;
+  const [notes, setNotes] = useState<ReviewNote[]>(() => reviewNoteQueues.get(queueKey));
+  useEffect(() => {
+    setNotes(reviewNoteQueues.get(queueKey));
+    const off = reviewNoteQueues.subscribe(queueKey, setNotes);
+    return () => { off(); if (queueKey.startsWith("draft:")) reviewNoteQueues.drop(queueKey); };
+  }, []);
+  const editNotes = (fn: (all: ReviewNote[]) => ReviewNote[]) => reviewNoteQueues.update(queueKey, fn);
   const [visible, setVisible] = useState(50);
   const [committed, setCommitted] = useState(false);
   const [prUrl, setPrUrl] = useState("");
-  const commentScopes = useRef(new Map<string, ChangeScope>());
   const patches = useRef(new Map<string, Promise<GitDiff>>());
-  const [scope, setScope] = useState<ChangeScope>("unstaged");
+  const [scope, paintScope] = useState<ChangeScope>("unstaged");
+  const currentScope = useRef<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
-  const [commitAll, setCommitAll] = useState(false);
-  const [discard, setDiscard] = useState<ChangeFile | null>(null);
-  const [removing, setRemoving] = useState<{ deleteBranch: boolean } | null>(null);
+  const latestMessage = useRef("");
+  const composing = useRef(false);
+  const committing = useRef(false);
+  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
+  const [commitAll, paintCommitAll] = useState(false);
+  const latestCommitAll = useRef(false);
+  const setCommitAll = (value: boolean) => { latestCommitAll.current = value; paintCommitAll(value); };
+  type DiscardReview = { file: ChangeFile; repo: string; generation: number };
+  const [discard, paintDiscard] = useState<DiscardReview | null>(null);
+  const activeDiscard = useRef<DiscardReview | null>(null);
+  const setDiscard = (review: DiscardReview | null) => {
+    activeDiscard.current = review;
+    paintDiscard(review);
+  };
+  const setScope = (next: ChangeScope) => {
+    if (currentScope.current === next) return;
+    currentScope.current = next;
+    setDiscard(null);
+    paintScope(next);
+  };
+  type WorktreeReview = { token: symbol; chat: string; path: string; branch: string; deleteBranch: boolean };
+  const [removing, paintRemoving] = useState<WorktreeReview | null>(null);
+  const activeRemoval = useRef<WorktreeReview | null>(null);
+  const setRemoving = (review: WorktreeReview | null) => {
+    activeRemoval.current = review;
+    paintRemoving(review);
+  };
   const [note, setNote] = useState("");
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
@@ -82,7 +120,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
   const generation = useRef(0);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; generation.current++; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; activeDiscard.current = null; activeRemoval.current = null; generation.current++; }, []);
   const load = async () => {
     const request = ++generation.current;
     patches.current.clear();
@@ -91,43 +129,109 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       const result = await c.gitChanges(scope, target);
       if (request !== generation.current) return;
       setData(result); setError("");
-      const reviewed = await Promise.all(comments.map(async (comment) => {
-        try { const d = await c.gitPatch(commentScopes.current.get(JSON.stringify([comment.path, comment.patchHash])) ?? scope, comment.path, {repo: comment.repo, base: target.base}); return {...comment, stale: d.patchHash !== comment.patchHash}; }
-        catch { return {...comment, stale: true}; }
-      }));
+      // One patch per file and scope with notes, however many notes it has.
+      const noted = new Map(reviewNoteQueues.get(queueKey).map((n) => [patchKey(n), n]));
+      const hashes = new Map(await Promise.all([...noted].map(async ([key, n]): Promise<[string, string | null]> => {
+        try { return [key, (await c.gitPatch(n.scope, n.path, {repo: n.repo, base: target.base})).patchHash ?? null]; }
+        catch { return [key, null]; }
+      })));
       if (request !== generation.current) return;
-      setComments((current) => current.map((comment) => { const i = comments.indexOf(comment); return i < 0 ? comment : reviewed[i]!; }));
+      editNotes((all) => applyStale(all, hashes));
     } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
   useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
-  useEffect(() => { setScope("unstaged"); setOpen(new Set()); setMessage(""); setNote(""); }, [conv?.id]);
+  useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
   const totals = changeTotals(files);
   const counts = scopeCounts(data?.status);
   const st = data?.status;
+  const renderedGeneration = generation.current;
+  const acting = useRef(false);
   const act = async (fn: () => Promise<unknown>, done?: string) => {
+    if (acting.current || !mounted.current) return;
+    acting.current = true;
     const request = generation.current;
     setBusy(true);
     try {
-      await fn();
-      if (request !== generation.current) return;
-      if (done) setNote(done);
-    } catch (e) { if (request !== generation.current) return; setNote(gitError(e)); }
-    setBusy(false);
-    await load();
+      try {
+        await fn();
+        if (request === generation.current && done) setNote(done);
+      } catch (e) {
+        if (request === generation.current) setNote(gitError(e));
+      }
+      if (request === generation.current) await load();
+    } finally {
+      acting.current = false;
+    }
   };
-  const commit = () => act(async () => {
-    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st!.repo });
-    if (!mounted.current) return;
-    setCommitted(true);
-    setMessage("");
-    setNote(`Committed ${r.short}: ${r.subject}`);
-  });
+  const stageReviewed = (fn: () => Promise<unknown>) => {
+    if (!mounted.current || scope !== currentScope.current || renderedGeneration !== generation.current || busy || running) return;
+    void act(fn);
+  };
+  /**
+   * Pins the unsent notes (of one file, when given) to the chat, in as many pinned texts as it takes for each to reach
+   * the model whole. Only what the chat's pinned context still has room for is sent; the rest stays queued and says so.
+   */
+  const sendNotes = async (path?: string) => {
+    // One send per queue at a time, whichever pane started it: a pane closed and reopened mid-send is a new instance
+    // whose `busy` knows nothing of the send still going, and would pin the same notes again.
+    if (!reviewNoteQueues.beginSend(queueKey)) throw new Error("These comments are already being sent.");
+    try {
+      const pins = notePins(unsentNotes(reviewNoteQueues.get(queueKey), path));
+      const fit = pinsThatFit(c.state.conv?.pinnedContext ?? [], pins.map((p) => p.content));
+      for (let i = 0; i < fit; i++) {
+        // Pins go to the open chat: stop if the person moved to another one part-way.
+        if (c.state.conv?.id !== conv?.id) return;
+        const pin = pins[i]!;
+        const delivered = snapshotOf(pin.notes);
+        // Editing and deleting stay on during a send. A chunk whose notes changed since it was built would pin text
+        // the queue no longer holds (and pin it again on the next send), so it waits for that next send instead.
+        if (!stillPending(reviewNoteQueues.get(queueKey), delivered)) continue;
+        await c.pinContext({kind: "text", label: pinLabel(i + 1, pins.length, path), content: pin.content});
+        editNotes((all) => markSent(all, delivered, Date.now()));
+      }
+      if (fit < pins.length) {
+        const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
+        throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+      }
+    } finally { reviewNoteQueues.endSend(queueKey); }
+  };
+  const discardReviewed = (review: DiscardReview) => {
+    if (!mounted.current || activeDiscard.current !== review) return;
+    setDiscard(null);
+    if (running || busy || currentScope.current !== "unstaged" || review.generation !== generation.current) return;
+    const { file, repo } = review;
+    void act(() => c.gitDiscard([file.path], file.state === "untracked", { repo }), `Discarded ${file.path}.`);
+  };
+  const confirmRemoval = (token: symbol) => {
+    const reviewed = activeRemoval.current;
+    if (!mounted.current || !reviewed || reviewed.token !== token || running ||
+        conv?.id !== reviewed.chat || wt?.path !== reviewed.path || wt.branch !== reviewed.branch) return;
+    setRemoving(null);
+    void c.removeWorktree(reviewed.chat, { deleteBranch: reviewed.deleteBranch, force: true });
+  };
+  const commit = async () => {
+    const all = latestCommitAll.current;
+    if (!mounted.current || currentScope.current !== scope || !st || !canCommitWith(all) ||
+        busy || running || committing.current || composing.current) return;
+    const draft = latestMessage.current;
+    committing.current = true;
+    try {
+      await act(async () => {
+        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all }, { repo: st.repo });
+        if (!mounted.current) return;
+        setCommitted(true);
+        if (latestMessage.current === draft) updateMessage("");
+        setNote(`Committed ${r.short}: ${r.subject}`);
+      });
+    } finally { committing.current = false; }
+  };
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  const canCommit = (scope === "staged" && files.length > 0) || (commitAll && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
+  const canCommit = canCommitWith(commitAll);
 
   return (
     <div class="ag-changes" aria-label="Changes in the repository">
@@ -153,8 +257,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-changes-sum" role="status">
             {files.length ? <><b>{totals.files} file{totals.files === 1 ? "" : "s"}</b> <span class="add">+{totals.additions}</span> <span class="del">−{totals.deletions}</span></> : <span class="muted">{scope === "staged" ? "Nothing staged." : scope === "base" ? "No changes against the base." : "No changes. The work tree is clean."}</span>}
             <span style={{ flex: 1 }} />
-            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
-            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => void act(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
+            {scope === "unstaged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], true, { repo: st!.repo }))}>Stage all</Button>}
+            {scope === "staged" && files.length > 0 && <Button size="sm" kind="ghost" disabled={busy || running} onClick={() => stageReviewed(() => c.gitStage([], false, { repo: st!.repo }))}>Unstage all</Button>}
             {files.length > 1 && <Button size="sm" kind="ghost" onClick={() => { setVisible(files.length); setOpen(open.size === files.length ? new Set() : new Set(files.map((f) => f.path))); }}>{open.size === files.length ? "Collapse" : "Expand all"}</Button>}
           </div>
           {data.diff.truncated && <div class="muted ag-change-none">The diff is long; some of it is not shown. Open the files to see all of it.</div>}
@@ -167,28 +271,39 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                   if (!pending) { pending = c.gitPatch(scope, f.path, {repo: st!.repo, base: target.base}); patches.current.set(key, pending); }
                   return pending;
                 }}
-                onComment={(comment) => { commentScopes.current.set(JSON.stringify([comment.path, comment.patchHash]), scope); setComments((all) => [...all, comment]); }}
-                onStageHunk={(header, hash) => void act(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
+                onComment={(comment) => { editNotes((all) => addNote(all, comment, scope, Date.now(), crypto.randomUUID())); }}
+                onStageHunk={(header, hash) => stageReviewed(() => c.gitStageHunk({repo: st!.repo, path: f.path, hunkHeader: header, patchHash: hash}, scope === "staged"))} f={f} scope={scope} open={open.has(f.path)} busy={busy || running}
                 onToggle={() => toggle(f.path)}
-                onStage={(on) => void act(() => c.gitStage([f.path], on, { repo: st!.repo }))}
-                onDiscard={() => setDiscard(f)}
-                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`)} />
+                onStage={(on) => stageReviewed(() => c.gitStage([f.path], on, { repo: st!.repo }))}
+                onDiscard={() => {
+                  if (st && currentScope.current === "unstaged" && scope === currentScope.current && renderedGeneration === generation.current) {
+                    setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
+                  }
+                }}
+                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.path}`}>
-              <span>{discard.state === "untracked" ? `Delete the new file ${discard.path}?` : `Throw away the changes to ${discard.path}?`} This cannot be undone.</span>
+            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${discard.file.path}`}>
+              <span>{discard.file.state === "untracked" ? `Delete the new file ${discard.file.path}?` : `Throw away the changes to ${discard.file.path}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
-              <Button size="sm" onClick={() => setDiscard(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const f = discard; setDiscard(null); void act(() => c.gitDiscard([f.path], f.state === "untracked", { repo: st!.repo }), `Discarded ${f.path}.`); }}>Discard</Button>
+              <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={busy || running} onClick={() => discardReviewed(discard)}>Discard</Button>
             </div>
           )}
           {scope !== "base" && (counts.staged > 0 || counts.unstaged > 0) && (
-            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); if (canCommit) void commit(); }}>
+            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); void commit(); }}>
               <textarea class="inp" rows={2} aria-label="Commit message" placeholder={suggestCommitMessage(scope === "staged" ? files : [], conv?.titleSet ? conv.title : "") || "Commit message"}
-                value={message} onInput={(e) => setMessage(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (canCommit) void commit(); } }} />
+                value={message} onInput={(e) => updateMessage(e.currentTarget.value)}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={() => { composing.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.defaultPrevented || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) ||
+                      composing.current || e.isComposing || e.keyCode === 229) return;
+                  e.preventDefault();
+                  if (!e.repeat) void commit();
+                }} />
               <div class="ag-commit-acts">
                 <Checkbox checked={commitAll} onChange={setCommitAll} label="Include unstaged changes" />
                 <span style={{ flex: 1 }} />
@@ -199,14 +314,12 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           )}
         </>
       )}
-      {comments.length > 0 && <div>
-        <span>{comments.length} pending comments{comments.some((x) => x.stale) ? ` · ${comments.filter((x) => x.stale).length} stale` : ""}</span>
-        <Button disabled={busy || running} onClick={() => { void act(async () => {
-          await c.pinContext({kind: "text", label: "Diff review comments", content: commentsContext(comments)});
-          if (mounted.current) setComments([]);
-        }); }}>Send {comments.length} comments to agent</Button>
-        <Button onClick={() => setComments([])}>Cancel comments</Button>
-      </div>}
+      <ReviewNotes notes={notes} sendDisabled={busy || running} running={running}
+        onEdit={(id, text) => { editNotes((all) => editNote(all, id, text, Date.now())); }}
+        onRemove={(id) => { editNotes((all) => removeNote(all, id)); }}
+        onClearSent={() => { editNotes(clearSent); }}
+        onClearUnsent={() => { editNotes(clearUnsent); }}
+        onSend={(path) => void act(() => sendNotes(path))} />
       {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
         const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
         const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";
@@ -218,18 +331,92 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       {wt && (
         <div class="ag-worktree-box">
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
+          {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
+          {wt.setup && conv && <WorktreeSetup c={c} convId={conv.id} setup={wt.setup} />}
           {!removing ? (
-            <Button size="sm" kind="ghost" disabled={running} onClick={() => setRemoving({ deleteBranch: false })}>Remove worktree…</Button>
+            <Button size="sm" kind="ghost" disabled={running} onClick={() => {
+              if (mounted.current && conv && !running && !activeRemoval.current) {
+                setRemoving({ token: Symbol(), chat: conv.id, path: wt.path, branch: wt.branch, deleteBranch: false });
+              }
+            }}>Remove worktree…</Button>
           ) : (
             <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
-              <Checkbox checked={removing.deleteBranch} onChange={(on) => setRemoving({ deleteBranch: on })} label={`Also delete the branch ${wt.branch}`} />
-              <Button size="sm" onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button size="sm" kind="danger" onClick={() => { const o = removing; setRemoving(null); void c.removeWorktree(conv!.id, { deleteBranch: o.deleteBranch, force: true }); }}>Remove</Button>
+              <Checkbox checked={removing.deleteBranch} onChange={(on) => {
+                const review = activeRemoval.current;
+                if (review?.token === removing.token) setRemoving({ ...review, deleteBranch: on });
+              }} label={`Also delete the branch ${removing.branch}`} />
+              <Button size="sm" onClick={() => { if (activeRemoval.current?.token === removing.token) setRemoving(null); }}>Cancel</Button>
+              <Button size="sm" kind="danger" disabled={running} onClick={() => confirmRemoval(removing.token)}>Remove</Button>
             </div>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const SETUP_SKIPPED: Record<NonNullable<NonNullable<WorktreeInfo["setup"]>["skipped"]>, string> = {
+  changed: "Setup was not run: the script on this branch is not the one you approved.",
+  unavailable: "Setup could not be started here.",
+  blocked: "Setup was not run: a permission rule blocks shell commands.",
+};
+const SETUP_POLL_MS = 2000;
+type SetupStatus = Awaited<ReturnType<Controller["worktreeSetupStatus"]>>;
+
+function setupLine(status: SetupStatus): string {
+  switch (status.state) {
+    case "running": return "Setup is running…";
+    case "exited": return status.exitCode === 0 ? "Setup finished." : `Setup failed (exit ${status.exitCode ?? "unknown"}).`;
+    case "killed": return "Setup was stopped.";
+    case "timed_out": return "Setup ran out of time and was stopped.";
+    case "gone": return "Setup status is no longer available.";
+  }
+}
+
+/** The setup script the person approved for this worktree: why it did not run, or how it is going, with its output on request. */
+function WorktreeSetup({ c, convId, setup }: {
+  c: Pick<Controller, "worktreeSetupStatus" | "worktreeSetupOutput" | "stopWorktreeSetup">; convId: string; setup: NonNullable<WorktreeInfo["setup"]>;
+}) {
+  const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [output, setOutput] = useState<string | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const active = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const poll = useRef<() => Promise<void>>(async () => {});
+  poll.current = async () => {
+    clearTimeout(timer.current);
+    let next: SetupStatus;
+    try { next = await c.worktreeSetupStatus(convId); } catch { next = { state: "gone" }; }
+    if (!active.current) return;
+    setStatus(next);
+    if (next.state === "running") timer.current = setTimeout(() => void poll.current(), SETUP_POLL_MS);
+  };
+  useEffect(() => {
+    active.current = true;
+    if (setup.taskId) void poll.current();
+    return () => { active.current = false; clearTimeout(timer.current); };
+  }, [c, convId, setup.taskId]);
+  if (setup.skipped) return <div class="muted" role="status">{SETUP_SKIPPED[setup.skipped]}</div>;
+  if (!setup.taskId || !status) return null;
+  return (
+    <div class="ag-wt-setup">
+      <div class="ag-commit-acts">
+        <span role="status">{setupLine(status)}</span>
+        {status.state === "running" && <Button size="sm" disabled={stopping} onClick={() => {
+          setStopping(true);
+          void c.stopWorktreeSetup(convId).catch(() => {}).then(() => poll.current()).finally(() => { if (active.current) setStopping(false); });
+        }}>Stop</Button>}
+        {status.state !== "gone" && <Button size="sm" kind="ghost" onClick={() => {
+          if (output !== null) { setOutput(null); return; }
+          void c.worktreeSetupOutput(convId).catch(() => "").then((text) => { if (active.current) setOutput(text); });
+        }}>{output === null ? "Show output" : "Hide output"}</Button>}
+      </div>
+      {output !== null && <>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
+        <pre class="ag-wt-script" tabIndex={0} aria-label="Setup output">{output || "No output yet."}</pre>
+      </>}
     </div>
   );
 }

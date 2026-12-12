@@ -24,7 +24,8 @@ export interface Plan {
   source: "agent" | "template";
 }
 
-const SIGNALS: { id: string; words: RegExp; why: string }[] = [
+/** The words that pick each blueprint, strongest first. Exported so "From sentence to app" can light the words that chose it. */
+export const SIGNALS: readonly { id: string; words: RegExp; why: string }[] = [
   { id: "botpack", words: /\b(bots?|persona|hand-?offs?|skill pack|assistant|agent that|autonomous)\b/gi, why: "it describes a bot or a skill for the agent" },
   { id: "watch", words: /\b(monitor(s|ing)?|uptime|endpoints?|ping|watchdog|health ?checks?|is (down|up)|goes down|outage)\b/gi, why: "it checks something on a schedule" },
   { id: "quick", words: /\b(snippets?|command palette|palette|clipboard|shortcuts?|copy (a|the|my))\b/gi, why: "it is a quick command" },
@@ -60,7 +61,7 @@ export function nsFromName(name: string, fallback: string): string {
   return w ?? fallback;
 }
 
-function widgetTitlesFor(bp: string, name: string): Record<string, string> {
+export function widgetTitlesFor(bp: string, name: string): Record<string, string> {
   if (bp === "live") return { open: `${name}: open`.slice(0, 60), done: `${name}: done`.slice(0, 60) };
   if (bp === "focus") return { today: `${name} today`.slice(0, 60) };
   return {};
@@ -69,20 +70,28 @@ function widgetTitlesFor(bp: string, name: string): Record<string, string> {
 const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (titleCase(t) + ".").slice(0, 300) : ""; };
 const hostsIn = (text: string) => parseHosts((text.match(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[\s/,.;:)]|$)/gi) ?? []).map((h) => h.replace(/^https?:\/\//i, "")).join(" "));
 
-/** Builder's own plan for a sentence. The same sentence always gives the same plan. */
-export function planFromPrompt(prompt: string): Plan {
+/** How many of each blueprint's words the sentence uses, in the order of SIGNALS. */
+export const blueprintScores = (prompt: string): { id: string; n: number; why: string }[] =>
+  SIGNALS.map((s) => ({ id: s.id, why: s.why, n: (prompt.match(s.words) ?? []).length }));
+
+/**
+ * Builder's own plan for a sentence. The same sentence always gives the same plan. `on` plans the same sentence on that blueprint
+ * instead of the one its words pick (Rapid shows several takes on one sentence); an id that is not a blueprint is left out.
+ */
+export function planFromPrompt(prompt: string, on?: string): Plan {
   const text = prompt.trim();
-  const scored = SIGNALS.map((s) => ({ ...s, n: (text.match(s.words) ?? []).length }));
+  const scored = blueprintScores(text);
   const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]!);
   const pick = best.n > 0 ? best : scored.find((s) => s.id === "live")!;
-  const b = blueprint(pick.id);
+  const other = on !== undefined && on !== pick.id && BLUEPRINTS.some((x) => x.id === on) ? on : null;
+  const b = blueprint(other ?? pick.id);
   const name = nameFromPrompt(text);
   const surfaces = b.offers.filter((s) => b.surfaces.includes(s) || wants(text, s));
   return {
     blueprint: b.id, name, description: sentence(text) || b.draft.description, ns: nsFromName(name, b.ns), surfaces,
     widgetTitles: surfaces.includes("widget") ? widgetTitlesFor(b.id, name) : {},
     hosts: b.draft.capabilities.some((c) => c.id === "net.fetch") ? hostsIn(text) : [],
-    why: best.n > 0 ? pick.why : "nothing more specific matched, so it starts as a tracker with widgets",
+    why: other ? "another way to build the same sentence" : best.n > 0 ? pick.why : "nothing more specific matched, so it starts as a tracker with widgets",
     source: "template",
   };
 }

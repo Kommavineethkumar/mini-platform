@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { AppIcon, Button, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { AppIcon, Button, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
 import { applyMap, arrayPaths, getPath, listPaths, suggestMap, type PathInfo } from "../core/mapping";
@@ -53,6 +53,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const [ask, setAsk] = useState(false);
   const [desc, setDesc] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const askingNow = useRef(false);
 
   useEffect(() => { store.host.actions().then((a) => { setActions(a); const want = edit?.custom.source.action ?? seedAction; if (want) { const f = a.find((x) => x.id === want); if (f) pick(f, edit?.custom.source.input); } }).catch((e) => setLoadErr(asDashError(e).message)); }, []);
 
@@ -61,19 +63,30 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const fields = useMemo(() => fieldsOf(sel?.input), [sel?.id]);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
 
+  const readVersion = useRef(0);
+  useEffect(() => () => { readVersion.current++; }, []);
+  const resetPreview = () => {
+    readVersion.current++;
+    setSample(undefined); setRun("idle"); setRunErr(null);
+  };
   function pick(a: ActionDef, input?: Record<string, unknown>) {
-    setSel(a); setSample(undefined); setRun("idle"); setRunErr(null);
+    resetPreview();
+    setSel(a);
     setRaw(initialValues(fieldsOf(a.input), input));
     if (!edit) setTitle((t) => t || a.title);
   }
   const runIt = async () => {
     if (!sel || Object.keys(built.errors).length) return;
+    const version = ++readVersion.current;
     setRun("running"); setRunErr(null);
     try {
       const out = await store.host.invokeRead(sel.id, built.value);
+      if (readVersion.current !== version) return;
       setSample(out); setRun("ok");
-      if (!edit && !Object.keys(map).length) setMap(suggestMap(template, out));
-    } catch (e) { setRun("error"); setRunErr(asDashError(e).message); }
+      if (!edit) setMap(current => Object.keys(current).length ? current : suggestMap(template, out));
+    } catch (e) {
+      if (readVersion.current === version) { setRun("error"); setRunErr(asDashError(e).message); }
+    }
   };
   useEffect(() => { if (edit && sel && run === "idle") void runIt(); }, [sel?.id]);
 
@@ -98,12 +111,17 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
     modal.value = null;
   };
   const sendAsk = async () => {
+    if (askingNow.current) return;
+    askingNow.current = true;
+    setAsking(true);
+    setAsked("Asking the Agent…");
     const { prompt, actionsText } = buildWidgetRequest(desc, actions ?? []);
     try {
       const how = await store.host.askAgent(prompt, [{ kind: "text", title: "Actions a widget can read", label: "Actions a widget can read", text: actionsText }]);
       if (how !== "cancelled") store.noteSetup("asked");
       setAsked(how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : how === "intent" ? "Sent to the Agent. When it finishes, the widget appears on your dashboard." : "Opened the Agent with your request. When it finishes, the widget appears on your dashboard.");
     } catch (e) { setAsked(asDashError(e).message); }
+    finally { askingNow.current = false; setAsking(false); }
   };
 
   const prevInst: Instance = { id: "preview", ref: { t: "custom", id: "preview" }, size };
@@ -121,12 +139,12 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
         <div class="bd-steps" data-mini-region="builder/steps" data-mini-region-label="Builder steps">
           {!edit && (
             <section class="bd-ask">
-              <button type="button" class="link bd-ask-t" aria-expanded={ask} onClick={() => setAsk(!ask)}><Icon name="agent" size={14} />Ask the agent to build this widget<Icon name={ask ? "up" : "down"} size={12} /></button>
+              <LinkButton tone="inherit" size="md" icon="agent" trailingIcon={ask ? "up" : "down"} expanded={ask} onClick={() => setAsk(!ask)}>Ask the agent to build this widget</LinkButton>
               {ask && (
                 <div class="bd-ask-b">
                   <TextArea label="What should it show?" rows={3} value={desc} onInput={setDesc} placeholder="e.g. my pinned notes, newest first, with when they changed" />
                   <p class="muted">The Agent gets the list of read-only actions below and finishes by adding the widget to this dashboard (it asks you first, as it does for any change). Prefer to do it yourself? Use the steps here.</p>
-                  <div class="row-r"><Button kind="primary" icon="send" onClick={sendAsk}>Ask the agent</Button></div>
+                  <div class="row-r"><Button kind="primary" icon="send" disabled={asking} onClick={sendAsk}>Ask the agent</Button></div>
                   {asked && <p role="status" class="bd-asked">{asked}</p>}
                 </div>
               )}
@@ -153,7 +171,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
             <section>
               <h4><span class="n">2</span>Fill in its input</h4>
               {sel.description && <p class="muted">{sel.description}</p>}
-              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />
+              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={next => { resetPreview(); setRaw(next); }} />
               <div class="row-r"><Button icon="play" disabled={run === "running" || Object.keys(built.errors).length > 0} onClick={runIt}>{run === "running" ? "Running…" : sample === undefined ? "Run and see the output" : "Run again"}</Button></div>
               {runErr && <p class="bad-t" role="alert">{runErr}</p>}
               {sample !== undefined && (
@@ -226,7 +244,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
           <div class="pv-head"><b>Preview</b><span class="muted">{sample === undefined ? "Appears after you run the action" : "Updates as you type"}</span></div>
           <div class="pv-stage">
             {sample === undefined
-              ? <div class="empty"><span class="e-ic"><Icon name="eye" size={16} /></span><div class="e-tx">{run === "running" ? "Running…" : "Run the action to see your widget here."}</div></div>
+              ? <EmptyPanel size="compact" fill icon="eye" title={run === "running" ? "Running…" : "Run the action to see your widget here."} />
               : <PreviewCard inst={prevInst} st={prevState} title={title || "Untitled"} width={380} act={noActions} />}
           </div>
           {sample !== undefined && <div class="row-c"><Segmented<Size> label="Preview size" items={(["s", "m", "l", "xl"] as Size[]).map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} /></div>}

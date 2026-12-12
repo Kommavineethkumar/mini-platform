@@ -21,9 +21,11 @@
 // rejected whole there, so everything is checked here first.
 import { computed, effect, signal } from "@preact/signals";
 import type { GlassPanelReport } from "./bridgeMsg";
-import { effectiveLook, glassClarity, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { effectiveLook, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassTint, glassTintStrength, glassWallpaper, lookPref, liquidBlocked, setGlassSupported, type GlassReflection, type GlassStyle, type GlassTint } from "./glass";
+import { probeGlassMachine, setLowPowerMode } from "./glassCapability";
+import { chromeRatio, foggedAlpha, hostility, parseBackdrop, regionTone, withTint, type Backdrop, type Size } from "./glassFog";
 import { isDesktop, postDesktop } from "./occlusion";
-import { shellZoom, toWindowRect, type Rect } from "../frame/rect";
+import { sameRect, shellZoom, toWindowRect, type Rect } from "../frame/rect";
 
 // ───────────────────────────── limits (glass.rs) ─────────────────────────────
 
@@ -74,8 +76,13 @@ type Rgb = [number, number, number];
 /** One glass element, measured, before ids are namespaced and the look applied. `rect` is in window CSS pixels. */
 export interface Measured { id: string; rect: Rect; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean }
 
-/** The look applied to every panel: `style` unless it picks its own, and the tint for each kind of panel. */
-export interface PanelLook { style: GlassStyle; tint: Record<PanelKind, Rgba> }
+/**
+ * The look applied to every panel: `style` unless it picks its own, and the tint for each kind of panel. With `fog`
+ * (glassFog.ts), each chrome panel's floor follows what is behind its own patch of the window instead.
+ */
+export interface PanelLook { style: GlassStyle; tint: Record<PanelKind, Rgba>; fog?: PanelFog }
+/** What fog needs: the sampled wallpaper, the person's own tint and the floor's options. */
+export interface PanelFog { backdrop: Backdrop; user: Rgba | null; floor: FloorOptions }
 
 // ───────────────────────────── pure parts ─────────────────────────────
 
@@ -120,7 +127,7 @@ export function depthOf(raw: string | number | undefined): number {
  * element that cannot be drawn is dropped, and a group id that is not valid is dropped from its panel, rather than
  * failing the whole sync natively.
  */
-export function buildPanels(items: readonly Measured[], look: PanelLook): GlassPanel[] {
+export function buildPanels(items: readonly Measured[], look: PanelLook, win?: Size): GlassPanel[] {
   const seen = new Set<string>();
   const out: GlassPanel[] = [];
   for (const m of items) {
@@ -130,7 +137,9 @@ export function buildPanels(items: readonly Measured[], look: PanelLook): GlassP
     seen.add(m.id);
     const r = Number.isFinite(m.radius) ? Math.min(Math.max(0, m.radius), w / 2, h / 2, MAX_RADIUS) : 0;
     const group = m.group !== undefined && isPanelId(m.group) ? m.group : undefined;
-    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint: look.tint[m.content ? "content" : "chrome"], depth: depthOf(m.depth), ...(group ? { group } : {}) });
+    const kind: PanelKind = m.content ? "content" : "chrome";
+    const tint = kind === "chrome" && look.fog && win ? fogTint(m.rect, look.fog, win) : look.tint[kind];
+    out.push({ id: m.id, x, y, w, h, radius: Math.round(r * 2) / 2, style: m.style ?? look.style, tint, depth: depthOf(m.depth), ...(group ? { group } : {}) });
   }
   return out;
 }
@@ -151,8 +160,11 @@ export function tintRgba(tint: GlassTint, strength: number, o: { contrast: boole
   return [r3(rgb[0]), r3(rgb[1]), r3(rgb[2]), r3(alpha)];
 }
 
-/** What the floor under a panel depends on: Increase Contrast, the theme and the clarity setting (0–100). */
-export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number }
+/**
+ * What the floor under a panel depends on: Increase Contrast, the theme and the clarity setting (0–100). `hostile` is
+ * fog's measure of what is behind the panel (glassFog.ts `hostility`, 1 or absent: the worst wallpaper).
+ */
+export interface FloorOptions { contrast: boolean; dark: boolean; clarity: number; hostile?: number }
 
 const density = (alpha: number) => -Math.log(1 - alpha);
 /**
@@ -168,7 +180,33 @@ export function floorAlpha(kind: PanelKind, o: FloorOptions): number {
   const least = TINT_FLOOR[kind][theme];
   const t = Number.isFinite(o.clarity) ? Math.min(Math.max(o.clarity, 0), 100) / 100 : 0;
   const alpha = Math.max(least, r3(1 - Math.exp(-(density(TINT_FLOOR_DENSE[kind][theme]) * (1 - t) + density(least) * t))));
-  return o.contrast ? Math.max(alpha, TINT_FLOOR_CONTRAST[kind][theme]) : alpha;
+  // Fog thins the floor only where what is behind the panel is kinder than the worst wallpaper, and never under Increase Contrast.
+  if (o.contrast) return Math.max(alpha, TINT_FLOOR_CONTRAST[kind][theme]);
+  return o.hostile === undefined ? alpha : foggedAlpha(alpha, o.hostile);
+}
+
+/**
+ * The tint of a chrome panel at `area` under fog: the floor set for the brightest (dark theme) or darkest (light) part
+ * of the wallpaper behind that patch, with the person's tint under it counted in. Outside the picture: the full floor.
+ */
+export function fogTint(area: Rect, fog: PanelFog, win: Size): Rgba {
+  return floorTint(fog.user, "chrome", { ...fog.floor, hostile: fogHostile(area, fog, win) });
+}
+function fogHostile(area: Rect, fog: PanelFog, win: Size): number {
+  return withTint(hostility(regionTone(fog.backdrop, area, win), fog.floor.dark), fog.user, fog.floor.dark);
+}
+
+/**
+ * The contrast of the faintest chrome text over the hardest of `areas` (the meter in Settings): measured against the
+ * wallpaper when fog has it, otherwise against the worst wallpaper.
+ */
+export function chromeContrast(look: PanelLook, areas: readonly Rect[], win: Size | null, dark: boolean): number {
+  const fog = look.fog;
+  if (!fog || !win || !areas.length) return chromeRatio(look.tint.chrome, 1, dark);
+  let min = Infinity;
+  // The panel's tint already holds the person's tint and the floor: lay it over the worst grey behind that patch.
+  for (const a of areas) min = Math.min(min, chromeRatio(fogTint(a, fog, win), hostility(regionTone(fog.backdrop, a, win), dark), dark));
+  return min;
 }
 
 /**
@@ -223,15 +261,19 @@ export function configMessage(p: { look: "classic" | "liquid"; reduceTransparenc
 }
 
 /**
- * The desktop's answer to `config`: `{supported, enabled, increaseContrast?}`. `increaseContrast` is the system
- * setting as AppKit reports it (absent from older hosts: false).
+ * The desktop's answer to `config`: `{supported, enabled, increaseContrast?, lowPower?}`. `increaseContrast` is the
+ * system setting as AppKit reports it (absent from older hosts: false). `lowPower` is macOS Low Power Mode, kept only
+ * when the host sent it, so an answer without it leaves what is known alone.
  */
-export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean } | null {
+export function parseGlassState(raw: unknown): { supported: boolean; enabled: boolean; increaseContrast: boolean; lowPower?: boolean; backdrop?: Backdrop } | null {
   if (!raw || typeof raw !== "object") return null;
   const m = raw as Record<string, unknown>;
   if (typeof m.supported !== "boolean" || typeof m.enabled !== "boolean") return null;
   if (m.increaseContrast !== undefined && typeof m.increaseContrast !== "boolean") return null;
-  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true };
+  if (m.lowPower !== undefined && typeof m.lowPower !== "boolean") return null;
+  // `backdrop` (glassFog.ts): the wallpaper the desktop draws, sampled. A malformed one is left out, not the answer.
+  const backdrop = parseBackdrop(m.backdrop);
+  return { supported: m.supported, enabled: m.enabled, increaseContrast: m.increaseContrast === true, ...(typeof m.lowPower === "boolean" ? { lowPower: m.lowPower } : {}), ...(backdrop ? { backdrop } : {}) };
 }
 
 // ───────────────────────────── live state ─────────────────────────────
@@ -255,19 +297,41 @@ export const increaseContrast = computed(() => contrastMedia.value || contrastNa
 /** Whether the native layer last said it is drawing glass (the `enabled` of `__MINI_SHELL__.glass`). */
 export const glassNativeEnabled = signal(false);
 
-/** Called by the desktop with `{supported, enabled, increaseContrast}`. Exposed as `window.__MINI_SHELL__.glass`. */
+/**
+ * The wallpaper behind the glass as the desktop last sampled it (glassFog.ts), or null when Mini does not know what is
+ * behind the glass: no wallpaper (the desktop shows through), a host that does not sample, or a wallpaper changed since.
+ */
+export const glassBackdrop = computed<Backdrop | null>(() => {
+  const s = sampled.value;
+  return s && s.wallpaper === glassWallpaper.value ? s.backdrop : null;
+});
+/** The last backdrop and the wallpaper it was sampled from: a backdrop for another picture is never used. */
+const sampled = signal<{ wallpaper: string; backdrop: Backdrop } | null>(null);
+
+/** Called by the desktop with `{supported, enabled, increaseContrast, backdrop?}`. Exposed as `window.__MINI_SHELL__.glass`. */
 export function receiveGlassState(raw: unknown): boolean {
   const s = parseGlassState(raw);
   if (!s) return false;
   setGlassSupported(s.supported);
   contrastNative.value = s.increaseContrast;
-  if (s.enabled && !glassNativeEnabled.value) lastSent = null; // freshly on: send the whole list again
+  if (s.lowPower !== undefined) setLowPowerMode(s.lowPower);
+  const wallpaper = glassWallpaper.peek();
+  sampled.value = s.backdrop && wallpaper ? { wallpaper, backdrop: s.backdrop } : null;
+  if (s.enabled && !glassNativeEnabled.value) forgetSent(); // freshly on: send the whole list again
   glassNativeEnabled.value = s.enabled;
   scheduleGlass();
   return true;
 }
 
-interface FrameEntry { prefix: string; el: Element; visible: () => boolean; panels: readonly GlassPanelReport[] }
+/**
+ * `painted` is what the last full collection found (see `painted()`), reused while only a scroll moves the frame.
+ * `rect` and `placed` are the frame's window rect and its panels placed in it, as the last collection left them; `dirty`
+ * is set when the app reported new panels since, so only this frame is placed again (`placeDirtyFrames`).
+ */
+interface FrameEntry {
+  prefix: string; el: Element; visible: () => boolean; panels: readonly GlassPanelReport[];
+  painted?: boolean; rect?: Rect; placed?: Measured[]; dirty?: boolean;
+}
 const frames = new Map<number, FrameEntry>();
 let nextFrame = 1;
 
@@ -284,7 +348,8 @@ export function registerGlassFrame(el: Element, visible: () => boolean): GlassFr
   frames.set(key, entry);
   observe(el);
   return {
-    report(panels) { entry.panels = panels; scheduleGlass(); },
+    // New panels, same frame geometry: only this frame is placed again, from its cached rect.
+    report(panels) { entry.panels = panels; entry.dirty = true; request(PASS_FRAMES); },
     changed: scheduleGlass,
     dispose() { if (frames.delete(key)) { unobserve(el); scheduleGlass(); } },
   };
@@ -293,23 +358,75 @@ export function registerGlassFrame(el: Element, visible: () => boolean): GlassFr
 const autoIds = new WeakMap<Element, string>();
 let nextShellId = 1;
 
-/** The shell document's own `[data-glass]` elements, measured in window CSS pixels. */
+/**
+ * One shell glass element as the last full collection read it: everything but where it is (`radius` unzoomed).
+ * `cssRadius`: the radius comes from the computed border radius (no `data-glass-radius`), so it can animate.
+ * `empty`: it had no size then (nothing else was read): it is placed once a rect shows it has one, by a full collection.
+ */
+interface ShellGlass {
+  el: HTMLElement; id: string; radius: number; depth: number; style?: GlassStyle; group?: string; content?: boolean;
+  cssRadius?: boolean; empty?: boolean;
+}
+/** Null until the first full collection. */
+let shellGlass: ShellGlass[] | null = null;
+/** The elements of `shellGlass`, to tell a resize of a known panel from one of an element the collection left out. */
+let shellKnown = new Set<Element>();
+/** The window rect each observed element had when last measured: what a ResizeObserver's first report is compared to. */
+const rectOf = new WeakMap<Element, Rect>();
+
+const placeShellGlass = (g: ShellGlass, rect: Rect, zoom: number): Measured =>
+  ({ id: g.id, rect, radius: g.radius * zoom, depth: g.depth, ...(g.style ? { style: g.style } : {}), ...(g.group ? { group: g.group } : {}), ...(g.content ? { content: g.content } : {}) });
+
+/** The shell document's own `[data-glass]` elements, measured in window CSS pixels. Remembered for `remeasureShell`. */
 export function measureShell(doc: Document, zoom: number): Measured[] {
   const out: Measured[] = [];
+  const found: ShellGlass[] = [];
+  shellGlass = found;
+  for (const el of observed) if (!el.isConnected) unobserve(el);
   for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-glass]"))) {
+    // Observed even while it has no size or is hidden: the resize that gives it one is then reported.
+    observe(el);
     const rect = toWindowRect(el.getBoundingClientRect(), zoom);
-    if (rect.w <= 0 || rect.h <= 0) continue;
+    rectOf.set(el, rect);
+    if (rect.w <= 0 || rect.h <= 0) { found.push({ el, id: "", radius: 0, depth: 0, empty: true }); continue; }
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden") continue;
-    observe(el);
     const given = el.dataset.glassId;
     let id = given && isPanelId(given) ? given : autoIds.get(el);
-    if (!id) autoIds.set(el, (id = `g${nextShellId++}`));
+    if (!id) {
+      id = `g${nextShellId++}`;
+      autoIds.set(el, id);
+    }
     const radius = Number(el.dataset.glassRadius ?? parseFloat(cs.borderTopLeftRadius));
     const style = el.dataset.glass === "clear" ? "clear" : el.dataset.glass === "regular" ? "regular" : undefined;
     const group = el.dataset.glassGroup;
     const content = el.dataset.glassTint === "content";
-    out.push({ id: `s.${id}`, rect, radius: (Number.isFinite(radius) ? radius : 0) * zoom, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}), ...(content ? { content } : {}) });
+    const g: ShellGlass = { el, id: `s.${id}`, radius: Number.isFinite(radius) ? radius : 0, depth: depthOf(el.dataset.glassDepth), ...(style ? { style } : {}), ...(group ? { group: `s.${group}` } : {}), ...(content ? { content } : {}), ...(el.dataset.glassRadius === undefined ? { cssRadius: true } : {}) };
+    found.push(g);
+    out.push(placeShellGlass(g, rect, zoom));
+  }
+  shellKnown = new Set(found.map((g) => g.el));
+  return out;
+}
+
+/**
+ * The shell glass the last `measureShell` found, at its current place: a scroll moves elements but adds, removes and
+ * restyles none, so only their rects are read again. Null before any full collection, or when one has left the
+ * document, or one that had no size has one now: collect in full instead.
+ * All reads, rects first and in one go: a single layout, no write between them. `restyle` also reads again the radius of
+ * the elements that take it from their computed style, which a transition can animate (the follow frames).
+ */
+function remeasureShell(zoom: number, restyle = false): Measured[] | null {
+  if (!shellGlass) return null;
+  const out: Measured[] = [];
+  for (const g of shellGlass) {
+    if (!g.el.isConnected) return null;
+    const rect = toWindowRect(g.el.getBoundingClientRect(), zoom);
+    rectOf.set(g.el, rect);
+    const sized = rect.w > 0 && rect.h > 0;
+    if (g.empty) { if (sized) return null; continue; }
+    if (restyle && g.cssRadius) { const r = parseFloat(getComputedStyle(g.el).borderTopLeftRadius); g.radius = Number.isFinite(r) ? r : 0; }
+    if (sized) out.push(placeShellGlass(g, rect, zoom));
   }
   return out;
 }
@@ -325,13 +442,47 @@ function painted(el: Element): boolean {
   return true;
 }
 
-/** Every app frame's panels, placed in the window. A frame that is hidden, detached or not painted contributes none. */
-export function measureFrames(zoom: number): Measured[] {
+/**
+ * Every app frame's panels, placed in the window. A frame that is hidden, detached or not painted contributes none.
+ * `scrolled`: only a scroll happened since the last call, so a frame's painted check (a style read up its ancestors) is
+ * reused rather than read again.
+ */
+export function measureFrames(zoom: number, scrolled = false): Measured[] {
   const out: Measured[] = [];
   for (const f of frames.values()) {
-    if (!f.panels.length || !f.visible() || !f.el.isConnected || !painted(f.el)) continue;
+    f.rect = f.placed = undefined;
+    f.dirty = false;
+    if (!f.panels.length || !f.visible() || !f.el.isConnected) continue;
+    // A frame found not painted is looked at again: it is the one that can have become painted since.
+    if (!scrolled || f.painted === undefined || !f.painted) f.painted = painted(f.el);
+    if (!f.painted) continue;
     const rect = toWindowRect(f.el.getBoundingClientRect(), zoom);
-    if (rect.w > 0 && rect.h > 0) out.push(...placeFramePanels(f.panels, rect, zoom, f.prefix));
+    rectOf.set(f.el, rect);
+    if (rect.w > 0 && rect.h > 0) {
+      f.rect = rect;
+      f.placed = placeFramePanels(f.panels, rect, zoom, f.prefix);
+      out.push(...f.placed);
+    }
+  }
+  return out;
+}
+
+/**
+ * The frames' panels when only some app reported new ones: those frames are placed again from their cached rect, the
+ * rest reuse what the last collection placed. No DOM read. Null when a frame has nothing cached to go by (it was
+ * hidden, unpainted or empty then): collect in full instead.
+ */
+function placeDirtyFrames(zoom: number): Measured[] | null {
+  const out: Measured[] = [];
+  for (const f of frames.values()) {
+    const dirty = f.dirty;
+    f.dirty = false;
+    if (!f.panels.length || !f.visible() || !f.el.isConnected) continue;
+    if (dirty) {
+      if (!f.rect || !f.painted) return null;
+      f.placed = placeFramePanels(f.panels, f.rect, zoom, f.prefix);
+    } else if (!f.placed) return null;
+    out.push(...f.placed);
   }
   return out;
 }
@@ -351,8 +502,28 @@ const panelLook = computed<PanelLook>(() => {
   const o = { contrast: increaseContrast.value, dark: darkTheme() };
   const user = tintRgba(glassTint.value, glassTintStrength.value, { ...o, accent: glassTint.value === "accent" ? accentRgb() : null });
   const f = { ...o, clarity: glassClarity.value };
-  return { style: glassStyle.value, tint: { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) } };
+  const backdrop = glassFog.value === "auto" ? glassBackdrop.value : null;
+  return {
+    style: glassStyle.value, tint: { chrome: floorTint(user, "chrome", f), content: floorTint(user, "content", f) },
+    ...(backdrop && !o.contrast ? { fog: { backdrop, user, floor: f } } : {}),
+  };
 });
+
+/** The window's size in window CSS pixels (the unit of every measured rect). */
+function windowSize(): Size | null {
+  if (typeof window === "undefined" || !(window.innerWidth > 0)) return null;
+  const z = shellZoom();
+  return { w: window.innerWidth * z, h: window.innerHeight * z };
+}
+/** The chrome panels the last sync drew, for the meter. */
+const chromeAreas = signal<readonly Rect[]>([]);
+/**
+ * The meter in Settings: the contrast of the faintest chrome text over the hardest patch of what is behind the glass,
+ * live. Against the worst wallpaper while Mini does not know what is behind it.
+ */
+export const glassContrast = computed(() => chromeContrast(panelLook.value, chromeAreas.value, glassBackdrop.value ? windowSize() : null, darkTheme()));
+/** Whether the meter measured the real wallpaper (true) or the worst case (false). */
+export const glassContrastMeasured = computed(() => !!panelLook.value.fog && chromeAreas.value.length > 0);
 
 /** Glass is synced only while it is the look actually shown. */
 const active = computed(() => effectiveLook.value === "liquid");
@@ -360,41 +531,163 @@ const active = computed(() => effectiveLook.value === "liquid");
 let raf = 0;
 let followUntil = 0;
 let lastSent: string | null = null;
+/** What the last collection measured, to tell a frame that changed nothing from one that must post. */
+let lastMeasured: readonly Measured[] | null = null;
+let lastLook: PanelLook | null = null;
+let lastWin: Size | null = null;
+/** The shell's part of the last collection, reused while only an app's panels changed. */
+let shellPart: Measured[] | null = null;
+
+/**
+ * How much the next flush has to read. The strongest request since the last flush wins:
+ * - `PASS_FRAMES`: only an app reported new panels: place that frame again from its cached rect, read nothing.
+ * - `PASS_RECTS`: things only moved or resized (a scroll, a resize report, an animation frame): read every rect again
+ *   in one go, reuse the elements and styles the last full collection read.
+ * - `PASS_FULL`: anything else (an element added, removed or restyled, a frame registered): read everything.
+ */
+const PASS_FRAMES = 1, PASS_RECTS = 2, PASS_FULL = 3;
+let need = 0;
+/** The zoom the last full collection read (a zoom change resizes, which collects in full). */
+let lastZoom = 1;
+/** A follow frame (animation, drag) was scheduled as rects only, so one full collection must close it. */
+let followedRects = false;
+/** The next flush is a follow frame: it also reads the radii a transition can animate. */
+let followFrame = false;
+/** How long after the last scroll event every element and style is read again, in case a scroll restyled something. */
+export const SCROLL_SETTLE_MS = 150;
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Collect and post on the next animation frame (coalesced: one sync per frame at most). */
-export function scheduleGlass(): void {
+export function scheduleGlass(): void { request(PASS_FULL); }
+
+/** A scroll moved glass: collect on the next frame reading only rects, then in full once scrolling has settled. */
+function scheduleScroll(): void {
+  request(PASS_RECTS);
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(scheduleGlass, SCROLL_SETTLE_MS);
+}
+
+function request(pass: number) {
+  need = Math.max(need, pass);
   if (raf || typeof requestAnimationFrame === "undefined") return;
   raf = requestAnimationFrame(flush);
 }
 
-function flush() {
-  raf = 0;
-  if (!active.value || typeof document === "undefined") return;
-  const zoom = shellZoom();
-  // App glass first, shell glass after it: later panels draw on top, so shell popovers sit above app panels.
-  const panels = buildPanels([...measureFrames(zoom), ...measureShell(document, zoom)], panelLook.value);
-  const key = JSON.stringify(panels);
-  if (key !== lastSent) {
-    lastSent = key;
-    postDesktop({ type: "glass", op: "sync", panels });
+/** Every field the desktop is told about, compared one by one: cheaper than serialising both lists. */
+const sameSize = (a: Size | null, b: Size | null) => a === b || (!!a && !!b && a.w === b.w && a.h === b.h);
+function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
+  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
+}
+function sameMeasured(a: readonly Measured[], b: readonly Measured[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x === y) continue;
+    if (x.id !== y.id || x.radius !== y.radius || x.depth !== y.depth || x.style !== y.style || x.group !== y.group || x.content !== y.content || !sameRect(x.rect, y.rect)) return false;
   }
-  // A CSS transition or animation moves elements without resizing them: follow it frame by frame (design § 9,
-  // "sync in the same frame, no implicit animations"). So does a live pane drag or sidebar resize.
-  if (performance.now() < followUntil || document.querySelector(".shell.is-resizing, .shell.is-dragging")) scheduleGlass();
+  return true;
 }
 
-function follow(ms = 1000) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
+/** Forget what was sent, so the next collection posts even if nothing moved (glass was off, or just came on). */
+function forgetSent() { lastSent = null; lastMeasured = null; }
+
+/** Read what `pass` asks for. App glass first, shell glass after it: later panels draw on top, so shell popovers sit above app panels. */
+function collect(pass: number, restyle: boolean): { frames: Measured[]; shell: Measured[] } {
+  if (pass === PASS_FRAMES && shellPart) {
+    const frames = placeDirtyFrames(lastZoom);
+    if (frames) return { frames, shell: shellPart };
+  } else if (pass === PASS_RECTS) {
+    const shell = remeasureShell(lastZoom, restyle);
+    if (shell) return { frames: measureFrames(lastZoom, true), shell };
+  }
+  lastZoom = shellZoom();
+  return { frames: measureFrames(lastZoom), shell: measureShell(document, lastZoom) };
+}
+
+function flush() {
+  raf = 0;
+  const pass = need;
+  need = 0;
+  const restyle = followFrame;
+  followFrame = false;
+  if (!active.value || typeof document === "undefined") return;
+  const { frames: appPanels, shell } = collect(pass, restyle);
+  shellPart = shell;
+  const measured = [...appPanels, ...shell];
+  const look = panelLook.value;
+  // Nothing moved, resized or restyled since the last post: no panel list to build, nothing to serialise or send.
+  // Under fog the window's size matters too: the wallpaper is laid over the whole window, so a resize moves what is behind a panel.
+  const win = look.fog ? windowSize() : null;
+  if (!(lastMeasured && look === lastLook && sameSize(win, lastWin) && sameMeasured(measured, lastMeasured))) {
+    lastMeasured = measured;
+    lastLook = look;
+    lastWin = win;
+    const panels = buildPanels(measured, look, win ?? undefined);
+    if (look.fog) {
+      const areas = measured.filter((m) => !m.content).map((m) => m.rect);
+      if (!sameRects(areas, chromeAreas.peek())) chromeAreas.value = areas;
+    }
+    const key = JSON.stringify(panels);
+    if (key !== lastSent) {
+      lastSent = key;
+      postDesktop({ type: "glass", op: "sync", panels });
+    }
+  }
+  // A CSS transition or animation moves elements without resizing them: follow it frame by frame (design § 9,
+  // "sync in the same frame, no implicit animations"). So does a live pane drag or sidebar resize. Those frames read
+  // rects only (the start and the end of the follow collect in full); without ResizeObserver, whose reports are what
+  // tells a frame from a resize, every frame collects in full as before.
+  if (performance.now() < followUntil || document.querySelector(".shell.is-resizing, .shell.is-dragging")) {
+    if (typeof ResizeObserver === "undefined") scheduleGlass();
+    else { followedRects = followFrame = true; request(PASS_RECTS); }
+  } else if (followedRects) {
+    followedRects = false;
+    scheduleGlass();
+  }
+}
+
+function follow(ms = 240) { followUntil = Math.max(followUntil, performance.now() + ms); scheduleGlass(); }
 
 // Resize observation: shell glass elements and app iframes. Created on first use (not in tests without a DOM).
 let ro: ResizeObserver | null = null;
 const observed = new Set<Element>();
 function observe(el: Element) {
   if (observed.has(el) || typeof ResizeObserver === "undefined") return;
-  ro ??= new ResizeObserver(() => scheduleGlass());
+  ro ??= new ResizeObserver(onResized);
   ro.observe(el);
   observed.add(el);
 }
-function unobserve(el: Element) { if (observed.delete(el)) ro?.unobserve(el); }
+function unobserve(el: Element) { if (observed.delete(el)) { ro?.unobserve(el); sizes.delete(el); } }
+
+/** The size each observed element last reported. */
+const sizes = new WeakMap<Element, { w: number; h: number }>();
+/**
+ * Resize reports. Observing an element reports its size at once: that is a change only if it differs from the rect the
+ * last collection measured, so a report that says nothing new asks for nothing. A real resize asks for a rects-only
+ * collection (any other glass may have moved with it, which only a rect read can tell); one of an element the last
+ * collection left out (hidden then) asks for a full one.
+ */
+function onResized(entries: readonly ResizeObserverEntry[]) {
+  let changed = false;
+  let unknown = false;
+  for (const e of entries) {
+    const box = e.borderBoxSize?.[0];
+    const w = box ? box.inlineSize : e.contentRect.width;
+    const h = box ? box.blockSize : e.contentRect.height;
+    const prev = sizes.get(e.target);
+    sizes.set(e.target, { w, h });
+    const at = rectOf.get(e.target);
+    if (prev ? prev.w === w && prev.h === h : !!at && Math.abs(at.w - w * lastZoom) <= 1 && Math.abs(at.h - h * lastZoom) <= 1) continue;
+    changed = true;
+    if (!shellKnown.has(e.target)) {
+      const frame = [...frames.values()].find((f) => f.el === e.target);
+      if (!frame) unknown = true;
+      else frame.painted = undefined; // a frame that grows may have just become painted: look at it again
+    }
+  }
+  if (unknown) scheduleGlass();
+  else if (changed) request(PASS_RECTS);
+}
 
 let installed = false;
 
@@ -402,6 +695,42 @@ let installed = false;
  * Wire the bridge to the desktop. Idempotent; call once at startup. `dark` reads the resolved theme (a signal read, so
  * the tint follows it); passed in because store.ts must not be imported from state modules it imports.
  */
+/**
+ * The window's key state on the root as `data-glass-key="on" | "off"`. macOS draws native glass without its tint while
+ * the window is not key (the owner sees this as the sidebar going pale and hard to read when coming back from another
+ * app), so liquid.css puts a scheme-matched scrim of the same alpha as the floor under glass panels while it is "off":
+ * the text targets then hold whether or not the native tint is drawn. Its own attribute, not `data-frame`.
+ */
+export const GLASS_KEY_ATTR = "data-glass-key";
+export function syncGlassKey(doc: Document, key: boolean): void {
+  const v = key ? "on" : "off";
+  if (doc.documentElement.getAttribute(GLASS_KEY_ATTR) !== v) doc.documentElement.setAttribute(GLASS_KEY_ATTR, v);
+}
+const KEY_ACTIVITY = ["pointermove", "pointerdown", "keydown", "mouseenter"] as const;
+/** Follow the window's key state on the root. Returns a teardown that removes every listener, the tick and the observer. */
+export function trackGlassKey(w: Window): () => void {
+  const doc = w.document;
+  const sync = () => syncGlassKey(doc, doc.hasFocus());
+  w.addEventListener("focus", sync); w.addEventListener("blur", sync);
+  doc.addEventListener("visibilitychange", sync);
+  // WKWebView sends no blur/focus event to a window when another window of the same app becomes key (measured on
+  // macOS 26: hasFocus() went false with no event), so the scrim would stay "on" over a dimmed material. Also check
+  // on any pointer or key activity and on a slow tick: one attribute read, a write only when it changed. A hidden
+  // document has nothing to show, so the tick skips it (visibilitychange covers the return).
+  for (const ev of KEY_ACTIVITY) doc.addEventListener(ev, sync, { passive: true, capture: true });
+  const tick = w.setInterval(() => { if (doc.visibilityState !== "hidden") sync(); }, 500);
+  // Hiding then showing the window can drop root attributes: restore this one on every pass of the observer below.
+  const mo = new MutationObserver(() => { if (!doc.documentElement.hasAttribute(GLASS_KEY_ATTR)) sync(); });
+  mo.observe(doc.documentElement, { attributes: true, attributeFilter: [GLASS_KEY_ATTR] });
+  sync();
+  return () => {
+    w.removeEventListener("focus", sync); w.removeEventListener("blur", sync);
+    doc.removeEventListener("visibilitychange", sync);
+    for (const ev of KEY_ACTIVITY) doc.removeEventListener(ev, sync, { capture: true });
+    w.clearInterval(tick); mo.disconnect();
+  };
+}
+
 export function installGlassBridge(opts: { dark: () => boolean }): void {
   darkTheme = opts.dark;
   const w = typeof window === "undefined" ? undefined : (window as Window & { __MINI_SHELL__?: Record<string, unknown> });
@@ -412,59 +741,80 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
   // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
   queueMicrotask(hook);
   setTimeout(hook, 0);
+  trackGlassKey(w);
   if (!isDesktop()) return;
+  probeGlassMachine();
 
   effect(() => {
     postDesktop(configMessage({
-      look: lookPref.value, reduceTransparency: reduceTransparency.value, wallpaper: glassWallpaper.value,
+      look: lookPref.value, reduceTransparency: liquidBlocked.value, wallpaper: glassWallpaper.value,
       reflection: glassReflection.value, motionFull: glassMotion.value === "full", reduceMotion: reduceMotion.value,
     }));
   });
 
   // Anything that can move, add or restyle a glass element schedules a collection; only while glass is shown.
   const IGNORED_PROPS = new Set(["color", "background-color", "border-color", "fill", "stroke", "box-shadow", "outline-color", "text-decoration-color", "opacity"]);
-  const onScroll = () => scheduleGlass();
+  const onResize = () => scheduleGlass();
+  const onScroll = () => scheduleScroll();
   const onAnim = (e: Event) => {
     if ("propertyName" in e && IGNORED_PROPS.has((e as TransitionEvent).propertyName)) return;
     const t = e.target;
     if (t instanceof Element) {
       if (t.classList.contains("mini-spin") || t.classList.contains("mini-skel")) return;
-      if (!t.closest("[data-glass]") && !t.querySelector("[data-glass]")) return;
+      // Only transitions on a glass element itself or an ancestor containing one can move glass geometry;
+      // buttons/rows inside `.sidebar` or `#main` must not trigger a 1s rAF DOM-read storm.
+      if (!t.hasAttribute("data-glass") && !t.querySelector("[data-glass]")) return;
     }
     follow();
+  };
+  const onAnimEnd = (e: Event) => {
+    if ("propertyName" in e && IGNORED_PROPS.has((e as TransitionEvent).propertyName)) return;
+    const t = e.target;
+    if (t instanceof Element) {
+      if (t.classList.contains("mini-spin") || t.classList.contains("mini-skel")) return;
+      if (!t.hasAttribute("data-glass") && !t.querySelector("[data-glass]")) return;
+    }
+    scheduleGlass();
   };
   const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => scheduleGlass());
   let pointerRaf = 0;
   let pointer: { x: number; y: number } | null = null;
+  let lastPtrSent: { x: number; y: number; at: number } | null = null;
   const onPointer = (e: PointerEvent) => {
     pointer = { x: e.clientX, y: e.clientY };
     if (pointerRaf) return;
     pointerRaf = requestAnimationFrame(() => {
       pointerRaf = 0;
       if (!pointer) return;
+      const now = performance.now();
       const z = shellZoom();
-      postDesktop({ type: "glass", op: "pointer", x: Math.round(pointer.x * z), y: Math.round(pointer.y * z) });
+      const x = Math.round(pointer.x * z);
+      const y = Math.round(pointer.y * z);
+      if (lastPtrSent && now - lastPtrSent.at < 32 && Math.abs(x - lastPtrSent.x) < 3 && Math.abs(y - lastPtrSent.y) < 3) return;
+      lastPtrSent = { x, y, at: now };
+      postDesktop({ type: "glass", op: "pointer", x, y });
     });
   };
   const following = computed(() => active.value && glassReflection.value.follow && glassMotion.value === "full" && !reduceMotion.value);
 
   effect(() => {
-    if (!active.value) { lastSent = null; return; }
+    if (!active.value) { forgetSent(); return; }
     // Read the look here too, so a settings change re-syncs.
     void panelLook.value;
-    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "data-glass-tint", "class", "style", "hidden"] });
-    w.addEventListener("resize", onScroll);
+    mo?.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "data-glass-tint", "data-stage", "data-skin", "data-layout-mode", "hidden"] });
+    w.addEventListener("resize", onResize);
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     for (const t of ["transitionrun", "animationstart"]) document.addEventListener(t, onAnim, true);
-    for (const t of ["transitionend", "transitioncancel", "animationend"]) document.addEventListener(t, onScroll, true);
-    lastSent = null;
+    for (const t of ["transitionend", "transitioncancel", "animationend"]) document.addEventListener(t, onAnimEnd, true);
+    forgetSent();
     scheduleGlass();
     return () => {
       mo?.disconnect();
-      w.removeEventListener("resize", onScroll);
+      clearTimeout(settleTimer);
+      w.removeEventListener("resize", onResize);
       document.removeEventListener("scroll", onScroll, { capture: true });
       for (const t of ["transitionrun", "animationstart"]) document.removeEventListener(t, onAnim, true);
-      for (const t of ["transitionend", "transitioncancel", "animationend"]) document.removeEventListener(t, onScroll, true);
+      for (const t of ["transitionend", "transitioncancel", "animationend"]) document.removeEventListener(t, onAnimEnd, true);
     };
   });
 

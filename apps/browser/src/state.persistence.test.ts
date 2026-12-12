@@ -1,5 +1,5 @@
 import { effect } from "@preact/signals";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KV, type TabsState } from "./core/types";
 import { asHostRead } from "./test-support/hostJson";
 
@@ -97,7 +97,7 @@ it("retries the private part of a mixed batch without restoring a closed tab or 
   expect(publicWrites).toBe(1);
 });
 
-it("saves a close before a replacement open dispatched by a synchronous effect", async () => {
+it("saves a close and the replacement open a synchronous effect dispatches, in order, in one write", async () => {
   const source = await frame("source");
   await open(source, "a", 1);
   const snapshots: string[][] = [];
@@ -114,7 +114,9 @@ it("saves a close before a replacement open dispatched by a synchronous effect",
     await closed;
     expect(ids(source)).toEqual(["home"]);
     await replacement;
-    expect(snapshots).toEqual([["a"], []]);
+    // The open joined the close's batch (its save had not started): one write, from ["a"] straight to ["home"].
+    expect(snapshots).toEqual([["a"]]);
+    expect((storage.get(KV.tabs) as TabsState).tabs.map((t) => t.id)).toEqual(["home"]);
     expect(source.tabs.value.activeId).toBe("home");
   } finally { stop(); }
 });
@@ -138,4 +140,74 @@ it("keeps CAS enabled after a transient save failure", async () => {
   };
   await open(source, "a", 3);
   expect(ids(source)).toEqual(["a", "b"]);
+});
+
+describe("debounced cosmetic saves (perf #9)", () => {
+  let writes = 0;
+  const title = (view: View, id: string, t: string) => view.dispatch({ type: "update", id, patch: { title: t } });
+  const storedTitle = (id: string) => (storage.get(KV.tabs) as TabsState).tabs.find((t) => t.id === id)?.title;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    writes = 0;
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const counting = () => { beforeWrite = async (_view, key) => { if (key === KV.tabs) writes++; }; };
+
+  it("a burst of title patches nobody waits on is one write, after the debounce", async () => {
+    const source = await frame("source");
+    await open(source, "a", 1);
+    counting();
+    for (let i = 0; i < 20; i++) void title(source, "a", `Title ${i}`);
+    expect(source.tabs.value.tabs[0]?.title).toBe("Title 19");
+    await vi.advanceTimersByTimeAsync(source.TAB_SAVE_DEBOUNCE_MS - 1);
+    expect(writes).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await source.flushTabs();
+    expect(writes).toBe(1);
+    expect(storedTitle("a")).toBe("Title 19");
+  });
+
+  it("awaiting a cosmetic dispatch stores it at once", async () => {
+    const source = await frame("source");
+    await open(source, "a", 1);
+    await title(source, "a", "Now");
+    expect(storedTitle("a")).toBe("Now");
+  });
+
+  it("an urgent dispatch carries the waiting cosmetic ones in the same write", async () => {
+    const source = await frame("source");
+    await open(source, "a", 1);
+    counting();
+    void title(source, "a", "Late");
+    void source.dispatch({ type: "activate", id: "a", now: 2 });
+    await open(source, "b", 3);
+    expect(writes).toBe(1);
+    expect(storedTitle("a")).toBe("Late");
+  });
+
+  it("pagehide, a hidden page and flushTabs store what still waits", async () => {
+    const source = await frame("source");
+    await open(source, "a", 1);
+    void title(source, "a", "Before quit");
+    window.dispatchEvent(new Event("pagehide"));
+    await source.flushTabs();
+    expect(storedTitle("a")).toBe("Before quit");
+
+    void title(source, "a", "Hidden");
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await source.flushTabs();
+    expect(storedTitle("a")).toBe("Hidden");
+  });
+
+  it("a deferred change survives another view's write in between", async () => {
+    const source = await frame("source");
+    const destination = await frame("destination");
+    await open(source, "a", 1);
+    void title(source, "a", "Mine");
+    await open(destination, "b", 2);
+    await source.flushTabs();
+    expect((storage.get(KV.tabs) as TabsState).tabs.map((t) => t.id).sort()).toEqual(["a", "b"]);
+    expect(storedTitle("a")).toBe("Mine");
+  });
 });

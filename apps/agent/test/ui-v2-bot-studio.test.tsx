@@ -94,6 +94,16 @@ const panel = (t: string) => root.querySelector<HTMLElement>(`.bs-panel[data-tab
 const stored = (data: Map<string, unknown>, id: string) => data.get(`conv:${id}`) as any;
 
 describe("Bot Studio v2: master-detail shell", () => {
+  it("does not create a bot if the view closes while the actions are loading", async () => {
+    const { mini, data } = stub();
+    const c = new Controller(mini as never, init);
+    await c.load();
+    const result = expect(c.createBot("Late bot", "Researcher")).rejects.toThrow("This Agent view has closed.");
+    await c.dispose();
+    await result;
+    expect([...data.keys()].some((key) => key.startsWith("conv:"))).toBe(false);
+  });
+
   it("lists every bot with a health dot, the eight templates, and five accessible tabs", async () => {
     const { c, id } = await setup();
     await act(() => { c.openBotStudio(id); });
@@ -105,7 +115,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(root.querySelectorAll(".bs-bot .bs-dot.ok")).toHaveLength(2);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
-    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
     // Profile is who the bot is; its numbers are under Activity.
@@ -144,7 +154,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(made).toEqual({ ...identity, look: { seed: expect.any(String) } });
     // the face in the preview is the one the bot is saved with
     expect(previewHue).toBe(String(botLook(made?.look?.seed ?? "").hue));
-    expect(tabs()).toHaveLength(5);
+    expect(tabs()).toHaveLength(6);
   });
 
   it("The bot's header opens Bot Studio from its menu; Edit profile opens the same Studio on the Builder", async () => {
@@ -476,7 +486,9 @@ describe("agent.css", () => {
     const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
     // A property the sheet declares for itself (the hero card's glass, the artwork palette) is as defined as the kit's.
     const own = (v: string) => new RegExp(`${v}\\s*:`).test(css);
-    expect(used.filter((v) => !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
+    // A look variable (--c-*) is emitted by the shell and the SDK, not declared in the kit; each is read with a fallback (tools/check-look-adoption.mjs).
+    const look = (v: string) => v.startsWith("--c-");
+    expect(used.filter((v) => !look(v) && !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
   });
 });
 
@@ -507,7 +519,8 @@ describe("Bot Studio dead-letter retries are fenced", () => {
     const { c, data, id } = await setup();
     data.set("bot-dlq:v2", [dl(id)]);
     // The run seam: admitted under its claim, then it ends stopped (a budget or a stop ended it before it finished).
-    const h = (c as unknown as { bots: { h: { runBotTurn: (...a: any[]) => Promise<unknown> } } }).bots.h;
+    // The bot actions load on first use: load them, then reach their host.
+    const h = (await (c as unknown as { loadBots: () => Promise<{ h: { runBotTurn: (...a: any[]) => Promise<unknown> } }> }).loadBots()).h;
     h.runBotTurn = async (_conv: string, _text: string, extra: { admission: { admit: (runId: string) => Promise<void> } }) => {
       await extra.admission.admit("run_s");
       return { run: { id: "run_s", status: "stopped", steps: [] }, conversation: {} };
@@ -518,17 +531,85 @@ describe("Bot Studio dead-letter retries are fenced", () => {
     expect(entry).not.toHaveProperty("retryAttempt");
   });
 
-  it("a retry left stuck with an unknown outcome is shown for the person to decide, and settled by their choice", async () => {
-    const { c, data, id } = await setup();
-    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: { id: "try_1", at: 1, runId: "run_gone" }, outcomeUnknown: { at: 2, runId: "run_gone", error: "An action's outcome is unknown." } })]);
+  it("reviews and opens only the exact uncertain retry trace, then lets a person confirm its outcome", async () => {
+    const { c, data, id, views, invoked, mini } = await setup();
+    const attempt = { id: "try_1", at: 1, runId: "run_gone" };
+    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: 2, runId: attempt.runId, error: "An action's outcome is unknown." } })]);
+    data.set("run:run_gone", { id: attempt.runId, conversationId: id, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
     await act(() => { c.openBotStudio(id, "runs"); });
     await show(c);
     await settle();
     const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const baselineInvocations = invoked.length;
+    const model = vi.spyOn(mini, "capStream");
     expect(row.textContent).toContain("retry outcome unknown");
     expect(btn("Retry now", row)).toBeUndefined();
-    await act(async () => { btn("Retry later", row)!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "pending", lastRunId: "run_gone" });
+    expect(btn("Allow retry later…", row)).toBeUndefined();
+    await act(async () => { btn("Review retry outcome", row)!.click(); });
+    await settle();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: attempt });
+    await act(async () => { btn("Inspect retry trace", row)!.click(); });
+    await settle();
+    expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: attempt.runId } });
+    await act(() => { btn("Allow retry later…", row)!.click(); });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0].status).toBe("retrying");
+    await act(async () => { btn("Allow retry later")!.click(); });
+    await settle();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "pending", lastRunId: attempt.runId });
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).not.toHaveProperty("outcomeUnknown");
+    expect(invoked).toHaveLength(baselineInvocations);
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("won’t record a reviewed result after another pane replaces the attempt", async () => {
+    const { c, data, id, mini } = await setup();
+    const first = { id: "try_1", at: 1, runId: "run_a" };
+    const second = { id: "try_2", at: 3, runId: "run_b" };
+    const pending = (attempt: typeof first) => dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: attempt.at + 1, runId: attempt.runId, error: "Unknown." } });
+    data.set("bot-dlq:v2", [pending(first)]);
+    data.set("run:run_a", { id: first.runId, conversationId: id, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const model = vi.spyOn(mini, "capStream");
+    await act(async () => { btn("Review retry outcome", row)!.click(); });
+    await settle();
+    await act(() => { btn("Mark work done…", row)!.click(); });
+    data.set("bot-dlq:v2", [pending(second)]);
+    await act(async () => { btn("Mark work done")!.click(); });
+    await settle();
+    expect(root.textContent).toContain("This retry changed");
+    expect(c.state.deadLetters[0]?.retryAttempt).toEqual(second);
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: second });
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute another bot's trace or permit an unverified retry", async () => {
+    const { c, data, id, relay, views, invoked, mini } = await setup();
+    const attempt = { id: "try_1", at: 1, runId: "run_gone" };
+    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: 2, runId: attempt.runId, error: "Unknown." } })]);
+    data.set("run:run_gone", { id: attempt.runId, conversationId: relay, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const baselineInvocations = invoked.length;
+    const model = vi.spyOn(mini, "capStream");
+    for (const missing of [false, true]) {
+      if (missing) data.delete("run:run_gone");
+      await act(async () => { btn("Review retry outcome", row)!.click(); });
+      await settle();
+      expect(row.textContent).toContain("can’t verify a trace");
+      expect(btn("Inspect retry trace", row)).toBeUndefined();
+      expect(btn("Allow retry later…", row)).toBeUndefined();
+    }
+    expect(views).toHaveLength(0);
+    expect(invoked).toHaveLength(baselineInvocations);
+    expect(model).not.toHaveBeenCalled();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: attempt });
   });
 });

@@ -1,12 +1,12 @@
 // Typed helpers over `mini.cap(...)`: storage.kv, host.fs, host.pty, net.fetch, model, vault, activity, portal.
-import type { ActivityEvent, FsByteRange, FsReadRange, FsReadRangeOptions } from "@mini/types";
+import type { ActivityEvent, FsByteRange, FsReadRange, FsReadRangeOptions, MiniEvent } from "@mini/types";
 import { MiniApiError } from "./errors";
 
 export type { FsByteRange, FsReadRange, FsReadRangeOptions } from "@mini/types";
 
 export interface CapCaller {
   cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
-  capStream<T = any>(capability: string, op: string, args?: unknown): AsyncIterable<T>;
+  capStream<T = any>(capability: string, op: string, args?: unknown, options?: { signal?: AbortSignal }): AsyncIterable<T>;
   request<T = any>(method: string, path: string, body?: unknown): Promise<T>;
   fetch(path: string, init?: RequestInit): Promise<Response>;
 }
@@ -15,8 +15,16 @@ export interface CapCaller {
 export interface Kv {
   /** Value stored under `key`, or `undefined` when missing. */
   get<T = unknown>(key: string, expectedWorkspace?: string): Promise<T | undefined>;
+  /** Fetch up to 500 keys in a single round-trip. Missing keys are omitted. With `expectedWorkspace` the host refuses the read once the workspace changed, as `get` does. */
+  getMany?<T = unknown>(keys: string[], expectedWorkspace?: string): Promise<Record<string, T>>;
+  /** Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
+  getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  /** Atomically write multiple key-value pairs in a single round-trip. */
+  setMany?(entries: Record<string, unknown>): Promise<void>;
   delete(key: string, expectedWorkspace?: string): Promise<void>;
+  /** Atomically delete multiple keys in a single round-trip. */
+  deleteMany?(keys: string[]): Promise<void>;
   /** Keys starting with `prefix` (all keys when omitted). */
   list(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
   /** Atomically replace the expected value. Undefined denotes an absent key or an unsupported result. */
@@ -24,8 +32,25 @@ export interface Kv {
 }
 export const makeKv = (c: CapCaller): Kv => ({
   async get(key, expectedWorkspace) { const r = await c.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key, expectedWorkspace }); return (r?.value ?? undefined) as any; },
+  async getMany<T>(keys: string[], expectedWorkspace?: string) {
+    if (!keys.length) return {};
+    const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+    return r?.values ?? {};
+  },
+  async getPrefix<T>(prefix = "", limit?: number, expectedWorkspace?: string) {
+    const r = await c.cap<{ entries?: Array<{ key: string; value: T }> }>("storage.kv", "getPrefix", { prefix, ...(limit !== undefined ? { limit } : {}), ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+    return r?.entries ?? [];
+  },
   async set(key, value, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace }); },
+  async setMany(entries) {
+    if (!Object.keys(entries).length) return;
+    await c.cap("storage.kv", "setMany", { entries });
+  },
   async delete(key, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace }); },
+  async deleteMany(keys) {
+    if (!keys.length) return;
+    await c.cap("storage.kv", "deleteMany", { keys });
+  },
   async list(prefix = "", expectedWorkspace) { const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace }); return r?.keys ?? []; },
   async compareExchange(key, expected, replacement, expectedWorkspace) {
     const wrap = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
@@ -42,7 +67,16 @@ export const makeKv = (c: CapCaller): Kv => ({
 // ------------------------------------------------------------------ host.fs
 export interface FsEntry { name: string; kind: "file" | "dir" | "symlink" | "other"; size: number; mtime: number }
 export interface FsStat { kind: FsEntry["kind"]; size: number; mtime: number; [k: string]: unknown }
+/** One entry the host saw change in a watched folder (`name` is absent when the watched path is a file). */
+export interface FsChange { name?: string; kind: "created" | "modified" | "removed" }
+/** Listens for host events by type; `mini.on` is the real one. */
+export type FsEventSource = (type: "fs.changed", cb: (e: MiniEvent) => void) => () => void;
 export interface Fs {
+  /**
+   * Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen.
+   * Resolves once the watch is live, with the function that ends it. An app may hold 16 watches.
+   */
+  watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>;
   read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>;
   fetchBlobRange(path: string, range: FsByteRange): Promise<Response>;
@@ -53,7 +87,13 @@ export interface Fs {
   remove(path: string, opts?: { recursive?: boolean }): Promise<void>;
 }
 const normKind = (k: unknown): FsEntry["kind"] => (k === "dir" || k === "directory" ? "dir" : k === "file" ? "file" : k === "symlink" ? "symlink" : "other");
-export const makeFs = (c: CapCaller): Fs => {
+const changesOf = (raw: unknown): FsChange[] => (Array.isArray(raw) ? raw : []).flatMap((r) => {
+  const kind = (r as { kind?: unknown } | null)?.kind;
+  if (kind !== "created" && kind !== "modified" && kind !== "removed") return [];
+  const name = (r as { name?: unknown }).name;
+  return [typeof name === "string" ? { name, kind } : { kind }];
+});
+export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
   function read(path: string, opts?: { encoding?: "utf8" | "base64" }): Promise<string>;
   function read(path: string, opts: { offset: number; length: number; encoding?: "utf8" | "base64" }): Promise<FsReadRange>;
   async function read(path: string, opts?: { encoding?: "utf8" | "base64"; offset?: number; length?: number }): Promise<string | FsReadRange> {
@@ -65,8 +105,28 @@ export const makeFs = (c: CapCaller): Fs => {
     }
     return (r as { content: string }).content;
   }
+  async function watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void> {
+    // The host starts reporting the moment it answers, so listen first and hold what arrives before the id is known.
+    let id: string | null = null;
+    const early: MiniEvent[] = [];
+    const deliver = (e: MiniEvent) => { const changes = changesOf(e.changes); if (changes.length) onChange(changes); };
+    const off = events("fs.changed", (e) => { if (id === null) early.push(e); else if (e.watchId === id) deliver(e); });
+    try {
+      const r = await c.cap<{ watchId: string }>("host.fs", "watch", { path });
+      id = r.watchId;
+    } catch (e) { off(); throw e; }
+    for (const e of early) if (e.watchId === id) deliver(e);
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      off();
+      void c.cap("host.fs", "unwatch", { watchId: id }).catch(() => {});
+    };
+  }
   return {
     read,
+    watch,
     fetchBlobRange: (path, range) => c.fetch(`/api/v1/fs/blob?path=${encodeURIComponent(path)}`, { headers: { Range: `bytes=${range.start}-${range.end}` } }),
     async write(path, content, opts) { await c.cap("host.fs", "write", { path, content, ...opts }); },
     async list(path) {
@@ -103,7 +163,7 @@ export const makeNet = (c: CapCaller) => ({
 
 // ------------------------------------------------------------------ model
 export interface ModelMessage { role: "user" | "assistant" | "system" | "tool"; content: unknown }
-export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: unknown[]; maxTokens?: number }
+export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: unknown[]; maxTokens?: number; textOnly?: boolean }
 export type ModelChunk =
   | { type: "text"; text: string }
   | { type: "tool_use"; id?: string; name: string; input: unknown }
@@ -117,10 +177,14 @@ export const makeModel = (c: CapCaller) => ({
    * The models plus the providers they come from, for a picker that groups by provider. `providers` also lists
    * the ones that cannot be used right now (`available: false`) with a `reason`; an older host sends none.
    */
-  catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[] }>("model", "models", {})
-    .then((r) => (Array.isArray(r) ? { models: r, providers: [] } : { models: r?.models ?? [], providers: r?.providers ?? [] })),
-  /** Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. */
-  complete(req: ModelRequest): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }); },
+  catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[]; textOnlyOnce?: boolean }>("model", "models", {})
+    .then((r) => (Array.isArray(r) ? { models: r, providers: [], textOnlyOnce: false } : { models: r?.models ?? [], providers: r?.providers ?? [], textOnlyOnce: r?.textOnlyOnce === true })),
+  /**
+   * Streaming completion. Iterate the chunks; stop iterating to cancel, or abort `signal` to cancel while a chunk is
+   * still awaited (the iteration then rejects with the abort). Either way the request is dropped and the host stops
+   * the provider call. Provider keys never reach the app.
+   */
+  complete(req: ModelRequest, opts: { signal?: AbortSignal } = {}): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }, { signal: opts.signal }); },
   /** Convenience: collect the text of a completion. */
   async completeText(req: ModelRequest): Promise<string> {
     let out = "";

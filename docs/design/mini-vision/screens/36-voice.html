@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 36 Voice: say it, see it</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Voice, verbatim from apps/voice/src/styles.css (.voice, .vbody, .cap, .caprow, .vcard, .title, .state-line, .sub, .quote, .said, .hints, .btns, .orb, .bars, .note, .history) */
+.voice { display: flex; flex-direction: column; height: 100%; min-width: 0; background-color: var(--ground); background-image: none; }
+.voice .vbody { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+.voice .cap { padding: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.voice .caprow { display: flex; align-items: center; justify-content: space-between; min-height: 26px; gap: 8px; }
+.voice .grow { flex: 1 1 96px; min-width: 0; }
+.voice .rowflex { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-width: 0; }
+.voice .vcard { background: var(--raised); border: 0; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.voice .vcard.live { box-shadow: 0 0 0 1px var(--hair2); }
+.voice .title { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+.voice .state-line { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.voice .vcard.live .state-line::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); flex: none; }
+.voice .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+.voice .quote { margin: 0; font-size: 16px; line-height: 1.44; font-weight: 500; letter-spacing: -.01em; min-height: 24px; color: var(--ink); }
+.voice .quote.faint { color: var(--muted); font-weight: 400; }
+.voice .said { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.voice .hints { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); align-items: center; }
+.voice .hints kbd { padding: 1px 6px; border-radius: var(--r-xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: 11px; }
+.voice .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.voice .orb { width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; position: relative; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; transition: background var(--dur-fast, 120ms) var(--ease, ease), box-shadow var(--dur-fast, 120ms) var(--ease, ease); }
+.voice .orb:hover:not(.on):not(.busy) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+.voice .orb.on { color: #fff; background: radial-gradient(circle at 36% 30%, #fff 0, #fc9e3d 30%, #6b4cf5 82%, #2a1f6e 100%); box-shadow: 0 0 0 calc(2px + var(--lvl, 0) * 10px) color-mix(in srgb, #fc9e3d 22%, transparent), 0 0 calc(14px + var(--lvl, 0) * 22px) color-mix(in srgb, #6b4cf5 45%, transparent); transition: box-shadow 70ms linear; }
+.voice .bars { display: flex; align-items: center; gap: 2px; height: 28px; margin-top: 2px; min-width: 0; overflow: hidden; }
+.voice .bars span { width: 2px; border-radius: 1px; background: linear-gradient(180deg, #fc9e3d, #6b4cf5); flex: none; }
+.voice .note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
+.voice .note strong { color: var(--ink); font-weight: 600; }
+.voice .note > span { flex: 1 1 140px; min-width: 0; }
+.voice .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.voice .history li { background: var(--raised); border: 0; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); padding: 10px 12px; font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
+.voice .history li .when { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* Command chips: the kit's .chip, one per slot (verb, object, target, time). A low-confidence guess gets a wavy underline. */
+.vc-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.vc-slot { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vc-slot .k { font-size: var(--fs-meta); color: var(--faint); padding-left: 2px; }
+.vc-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: 500 13px var(--font); cursor: pointer; max-width: 100%; }
+.vc-chip:hover { background: var(--sel); }
+.vc-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.vc-chip.low span.v { text-decoration: underline wavy var(--warn-ink); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.vc-chip.target { background: var(--sel); }
+.vc-chip svg:last-child { color: var(--faint); }
+.vc-run { display: flex; align-items: center; gap: 8px; }
+.vc-run .grow { flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+/* Notes editor body (apps/notes rules are in screens.css) */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 640px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 0; list-style: none; }
+.notes .md-body li { display: flex; gap: 8px; align-items: baseline; }
+.notes .md-body li .bx { width: 13px; height: 13px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--hair3); transform: translateY(2px); }
+.notes .md-body li.new { background: var(--agent-wash); border-radius: 4px; margin: 0 -6px; padding: 0 6px; }
+.notes .md-body li .rm { font-size: 12px; color: var(--muted); }
+.notes .md-body p { margin: 0 0 12px; }
+@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on { transition: none; } }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><span class="grow">Weekly plan</span></div>
+    <div class="md-body" role="document" tabindex="0" aria-label="Note"><h1>Weekly plan</h1><p>Week of 30 November.</p><ul id="vn-list"><li><span class="bx"></span><span>Read the harbour survey before Thursday's review</span></li><li><span class="bx"></span><span>Book the room for the walk-through</span></li></ul><p>Questions for the survey: tide data source, the north quay estimate.</p></div>
+    <div class="foot" role="status">Saved</div></section></div></div></div>`;
+
+  const voiceHtml = `<div class="mk-app"><div class="voice"><div class="vbody">
+    <div class="caprow"><span class="cap">Say a command</span><span class="hints"><span><kbd>⌥ Space</kbd> hold to talk</span></span></div>
+    <div class="vcard" id="vc-card">
+      <div class="rowflex"><button type="button" class="orb" id="vc-orb" aria-label="Hold to talk" aria-pressed="false">${I("mic", 18)}</button><div class="grow"><div class="state-line" id="vc-state">Ready</div><div class="sub" id="vc-sub">Hold the button, or hold ⌥ Space, and say what you want. Nothing runs until you press Run.</div></div></div>
+      <div class="bars" id="vc-bars" aria-hidden="true"></div>
+      <p class="quote faint" id="vc-quote">Try: "Remind me to send Noor the pairing copy tomorrow at nine."</p>
+    </div>
+    <div class="vcard" id="vc-cmd" hidden>
+      <div class="caprow"><span class="title">What Mini heard</span><span class="cap">Tap a chip to change it</span></div>
+      <div class="vc-chips" id="vc-chips" role="group" aria-label="Command"></div>
+      <div class="note" id="vc-low"><span>${I("info", 12)} <strong>Wavy chips</strong> are guesses. Check them before you run.</span></div>
+      <div class="vc-run"><span class="grow" id="vc-what"></span><button type="button" class="btn sm ghost" id="vc-clear">Clear</button><button type="button" class="btn sm primary" id="vc-run">Run</button></div>
+    </div>
+    <div class="caprow"><span class="cap">Earlier</span></div>
+    <ul class="history" id="vc-hist"><li>${I("check", 12)}<span>Open Teamboard beside this note</span><span class="when">09:12</span></li><li>${I("x", 12)}<span>Cleared without running: "email the quay team"</span><span class="when">Yesterday</span></li></ul>
+    <div class="note"><span>Auto-run is off. Every command waits for Run.</span><button type="button" class="btn sm ghost" id="vc-auto">Voice settings</button></div>
+  </div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "voice", "schedule"],
+      sections: [{ title: "Notes", count: 3, rows: [{ app: "notes", title: "Weekly plan", sel: true }, { app: "notes", title: "Reading list" }] }, { title: "Open", rows: [{ app: "voice", title: "Voice" }, { app: "teamboard", title: "Harbour release" }] }] },
+    title: "Weekly plan", island: null,
+    panes: [{ app: "notes", title: "Weekly plan", html: notesHtml, width: 1.1 }, { app: "voice", title: "Voice", html: voiceHtml, width: 0.9 }],
+    focus: 0,
+  });
+  const v = f.bodies[1], $ = (s) => v.querySelector(s);
+  const SAY = "Remind me to send Noor the pairing copy tomorrow at nine";
+  const SLOTS = [
+    { k: "Do", v: "Add a to-do with a reminder", alts: ["Add a to-do with a reminder", "Add a to-do", "Add to Schedule"] },
+    { k: "What", v: "Send Noor the pairing copy", low: true, alts: ["Send Noor the pairing copy", "Send Nora the pairing copy", "Send Noor the parent copy"] },
+    { k: "Where", v: "Weekly plan", target: true, alts: ["Weekly plan", "Reading list", "Teamboard · Harbour release"] },
+    { k: "When", v: "Tomorrow 9:00 AM", low: true, alts: ["Tomorrow 9:00 AM", "Tomorrow 9:00 PM", "No reminder"] },
+  ];
+  let slots = null, holding = false, timer = null, words = 0, bars = [];
+
+  function setBars(level) { bars.push(level); if (bars.length > 90) bars.shift(); $("#vc-bars").innerHTML = bars.map((l) => `<span style="height:${Math.max(2, Math.round(l * 26))}px"></span>`).join(""); $("#vc-orb").style.setProperty("--lvl", level.toFixed(2)); }
+  function down() {
+    if (holding) return; holding = true; words = 0; bars = [];
+    const o = $("#vc-orb"); o.classList.add("on"); o.setAttribute("aria-pressed", "true");
+    $("#vc-card").classList.add("live"); $("#vc-state").textContent = "Listening"; $("#vc-sub").textContent = "Let go when you're done.";
+    const q = $("#vc-quote"); q.classList.remove("faint"); q.textContent = "";
+    const w = SAY.split(" ");
+    timer = setInterval(() => {
+      if (words < w.length) { words++; q.textContent = w.slice(0, words).join(" ") + "…"; }
+      setBars(Mini.reduced ? 0.4 : 0.2 + Math.random() * 0.7);
+    }, Mini.reduced ? 220 : 140);
+  }
+  function up() {
+    if (!holding) return; holding = false; clearInterval(timer);
+    const o = $("#vc-orb"); o.classList.remove("on"); o.setAttribute("aria-pressed", "false"); o.style.removeProperty("--lvl");
+    $("#vc-card").classList.remove("live"); $("#vc-state").textContent = "Heard you";
+    $("#vc-quote").textContent = `"${SAY}."`; // a short hold still yields the whole sentence in this mock
+    $("#vc-sub").textContent = "Chips below. Change any of them, then Run.";
+    slots = SLOTS.map((s) => Object.assign({}, s));
+    drawChips(); $("#vc-cmd").hidden = false; $("#vc-run").focus();
+  }
+  function drawChips() {
+    $("#vc-chips").innerHTML = slots.map((s, i) => `<div class="vc-slot"><span class="k" id="vc-k${i}">${s.k}</span><button type="button" class="vc-chip${s.low ? " low" : ""}${s.target ? " target" : ""}" data-slot="${i}" aria-haspopup="menu" aria-labelledby="vc-k${i} vc-v${i}">${s.target ? Mini.appIcon(s.v.startsWith("Teamboard") ? "teamboard" : "notes", 14) : ""}<span class="v" id="vc-v${i}">${esc(s.v)}${s.target && s.v === "Weekly plan" ? " · this note" : ""}</span>${I("down", 11)}</button></div>`).join("");
+    const lows = slots.filter((s) => s.low).length;
+    $("#vc-low").hidden = !lows;
+    const when = slots[3].v === "No reminder" ? "" : `, reminder ${slots[3].v.toLowerCase()}`;
+    $("#vc-what").textContent = `${slots[0].v.startsWith("Add to Schedule") ? "Adds an event" : "Adds a to-do"} to ${slots[2].v}${slots[0].v === "Add a to-do" ? "" : when}. Undo for 10 minutes.`;
+  }
+  const orb = $("#vc-orb");
+  orb.addEventListener("pointerdown", (e) => { e.preventDefault(); down(); });
+  orb.addEventListener("pointerup", up); orb.addEventListener("pointerleave", up);
+  orb.addEventListener("click", () => { if (!holding && !slots) { down(); setTimeout(up, Mini.reduced ? 2600 : 1700); } }); // a click is a short "say it for me" demo
+  orb.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); down(); } });
+  orb.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") up(); });
+  document.addEventListener("keydown", (e) => { if (e.altKey && e.code === "Space" && !e.repeat) { e.preventDefault(); down(); } });
+  document.addEventListener("keyup", (e) => { if (e.code === "Space" || e.key === "Alt") up(); });
+
+  $("#vc-chips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-slot]"); if (!b) return;
+    const s = slots[+b.dataset.slot];
+    Mini.menu(b, s.alts.map((a) => ({ label: a, check: a === s.v, onClick: () => { s.v = a; s.low = false; drawChips(); v.querySelector(`[data-slot="${b.dataset.slot}"]`).focus(); } })), { width: 260, label: s.k });
+  });
+  $("#vc-clear").addEventListener("click", () => { if (!slots) return; $("#vc-hist").insertAdjacentHTML("afterbegin", `<li>${I("x", 12)}<span>Cleared without running: "${esc(SAY)}"</span><span class="when">Now</span></li>`); reset(); });
+  $("#vc-run").addEventListener("click", () => {
+    if (!slots) return;
+    const text = slots[1].v.replace(/^Send/, "Send"), when = slots[3].v === "No reminder" || slots[0].v === "Add a to-do" ? "" : slots[3].v;
+    const target = slots[2].v;
+    let li = null;
+    if (target === "Weekly plan") { li = document.createElement("li"); li.className = "new"; li.innerHTML = `<span class="bx"></span><span>${esc(text)}${when ? ` <span class="rm">${I("bell", 11)} ${esc(when)}</span>` : ""}</span>`; f.bodies[0].querySelector("#vn-list").appendChild(li); }
+    $("#vc-hist").insertAdjacentHTML("afterbegin", `<li>${I("check", 12)}<span>${esc(text)} · ${esc(target)}</span><span class="when">Now</span></li>`);
+    Mini.toast({ text: `Added to ${target}`, sub: when ? `Reminder ${when}` : "No reminder", icon: "check", undo: () => { li && li.remove(); } });
+    reset();
+  });
+  $("#vc-auto").addEventListener("click", () => Mini.toast({ text: "Settings › Voice", sub: "Auto-run is only offered for low-risk, high-confidence commands.", icon: "gear", ms: 3000 }));
+  function reset() { slots = null; $("#vc-cmd").hidden = true; $("#vc-state").textContent = "Ready"; $("#vc-sub").textContent = "Hold the button, or hold ⌥ Space, and say what you want. Nothing runs until you press Run."; const q = $("#vc-quote"); q.className = "quote faint"; q.textContent = `Try: "${SAY}."`; bars = []; $("#vc-bars").innerHTML = ""; orb.focus(); }
+})();
+</script>
+</body>
+</html>

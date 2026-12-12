@@ -3,6 +3,9 @@
 //! Every action an actor may invoke (from [`ActionGateway::list_actions`]) becomes an MCP tool named
 //! after the action id with `.` replaced by `__` (`notes.create.v1` → `notes__create__v1`), plus the
 //! core tools `mini_list_apps`, `mini_list_actions`, `mini_recent_activity` and `mini_wait_request`.
+//! In compact mode ([`McpServer::with_compact`], `mini mcp --compact`) the per-action tools are not
+//! advertised: the list holds the core tools and `mini_call`, and an agent finds an action with
+//! `mini_list_actions` (`query`) and runs it with `mini_call`. The same gateway checks apply.
 //! Calls go through [`ActionGateway::invoke`], so grants, rules and approval requests apply exactly
 //! as for any other caller.
 //!
@@ -27,6 +30,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The protocol revision this server implements.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -36,6 +40,9 @@ pub const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-0
 pub const DEFAULT_WAIT_MS: u64 = 120_000;
 const MAX_WAIT_MS: u64 = 600_000;
 const MAX_TOOL_NAME: usize = 64;
+/// Actions a `mini_list_actions` search returns when it gives no `limit`, and the most it ever returns.
+const DEFAULT_SEARCH_LIMIT: usize = 10;
+const MAX_SEARCH_LIMIT: usize = 25;
 
 // JSON-RPC error codes.
 pub const PARSE_ERROR: i64 = -32700;
@@ -67,10 +74,114 @@ struct ToolTarget {
     wrapped: bool,
 }
 
+/// A call waiting on a person, kept so `mini_wait_request` can run it once allowed.
 #[derive(Clone)]
 struct PendingCall {
     actor: Actor,
     request: InvokeRequest,
+    /// When the host said the request expires (unix ms); 0 when the host did not say.
+    expires_at: i64,
+}
+
+/// How long a pending call is kept past the host's expiry, for clock drift between host and server.
+const PENDING_EXPIRY_GRACE_MS: i64 = 60_000;
+
+impl PendingCall {
+    /// Past expiry the host can no longer approve it, so the kept input is dead weight.
+    /// An unknown expiry (0, an older host) never lapses here; only a terminal wait clears it.
+    fn lapsed(&self, now: i64) -> bool {
+        self.expires_at > 0 && now > self.expires_at.saturating_add(PENDING_EXPIRY_GRACE_MS)
+    }
+}
+
+/// The longest reason (`_meta.reason`) a `tools/call` may give, in characters.
+pub const MAX_CLAIM_CHARS: usize = 300;
+
+/// What the agent says a call is for: `params._meta.reason` of a `tools/call` (TRUST-HOST.md Part 5), trimmed, one line,
+/// at most [`MAX_CLAIM_CHARS`]. Mini quotes it on the approval card as the agent's words; it decides nothing.
+fn claim_of(params: &Value) -> Option<String> {
+    let text = params.get("_meta")?.get("reason")?.as_str()?;
+    let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = one_line.chars().take(MAX_CLAIM_CHARS).collect();
+    (!cut.is_empty()).then_some(cut)
+}
+
+/// The longest retry key (`_meta.idempotencyKey`) a `tools/call` may give, in bytes: the host's own limit, so a key
+/// kept here is never one the host would refuse the call for.
+pub const MAX_KEY_BYTES: usize = 200;
+
+/// The retry key of a `tools/call`: `params._meta.idempotencyKey`, trimmed. With it, calling the same tool again after
+/// a lost response does not run a side-effecting action twice. A key that is empty, too long or carries a control
+/// character is ignored, so the call runs as it would without one.
+fn key_of(params: &Value) -> Option<String> {
+    let key = params.get("_meta")?.get("idempotencyKey")?.as_str()?.trim();
+    (!key.is_empty() && key.len() <= MAX_KEY_BYTES && !key.chars().any(char::is_control)).then(|| key.to_string())
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Drop calls whose request the host can no longer approve.
+fn prune_pending(m: &mut HashMap<String, PendingCall>, now: i64) {
+    m.retain(|_, c| !c.lapsed(now));
+}
+
+/// A gateway that can tell cheaply whether its action list changed, so a poll skips parsing an unchanged one.
+pub trait ListChanges: Send + Sync {
+    /// The list's current revision and, unless it equals `known`, the actions.
+    fn list_if_changed(&self, actor: Actor, known: Option<u64>) -> BoxFuture<'static, MiniResult<(u64, Option<Vec<ActionInfo>>)>>;
+}
+
+/// How many agents keep a tool map; beyond this the least recently used one is dropped (and refetched on demand).
+const MAX_TOOL_MAPS: usize = 256;
+/// After an unknown tool name caused a refetch, further unknown names from that agent wait this long before the next one.
+const MISS_REFETCH_EVERY: Duration = Duration::from_secs(2);
+
+/// One agent's tools, as last listed for it.
+struct ToolMap {
+    targets: HashMap<String, ToolTarget>,
+    /// Recency stamp, for eviction.
+    used: u64,
+    /// When an unknown name last made the server refetch the list.
+    missed: Option<Instant>,
+}
+
+/// Tool maps by agent: what one agent may call never resolves for another.
+#[derive(Default)]
+struct ToolMaps {
+    by_actor: HashMap<Actor, ToolMap>,
+    clock: u64,
+}
+
+impl ToolMaps {
+    fn target(&mut self, actor: &Actor, name: &str) -> Option<ToolTarget> {
+        self.clock += 1;
+        let map = self.by_actor.get_mut(actor)?;
+        map.used = self.clock;
+        map.targets.get(name).cloned()
+    }
+
+    fn missed_recently(&self, actor: &Actor) -> bool {
+        self.by_actor.get(actor).and_then(|m| m.missed).is_some_and(|at| at.elapsed() < MISS_REFETCH_EVERY)
+    }
+
+    fn replace(&mut self, actor: &Actor, targets: HashMap<String, ToolTarget>, after_miss: bool) {
+        self.clock += 1;
+        let missed = after_miss.then(Instant::now);
+        if let Some(map) = self.by_actor.get_mut(actor) {
+            map.targets = targets;
+            map.used = self.clock;
+            map.missed = missed.or(map.missed);
+            return;
+        }
+        if self.by_actor.len() >= MAX_TOOL_MAPS {
+            if let Some(oldest) = self.by_actor.iter().min_by_key(|(_, m)| m.used).map(|(a, _)| a.clone()) {
+                self.by_actor.remove(&oldest);
+            }
+        }
+        self.by_actor.insert(actor.clone(), ToolMap { targets, used: self.clock, missed });
+    }
 }
 
 /// The transport-independent MCP server.
@@ -78,7 +189,11 @@ pub struct McpServer {
     gateway: Arc<dyn ActionGateway>,
     waiter: Option<Arc<dyn RequestWaiter>>,
     wait_ms: u64,
-    tools: Mutex<HashMap<String, ToolTarget>>,
+    compact: bool,
+    changes: Option<Arc<dyn ListChanges>>,
+    tools: Mutex<ToolMaps>,
+    /// Serializes refetches after an unknown tool name, so concurrent misses share one.
+    refetch: tokio::sync::Mutex<()>,
     pending: Mutex<HashMap<String, PendingCall>>,
     initialized: AtomicBool,
     changed: tokio::sync::Notify,
@@ -210,11 +325,12 @@ fn pretty(v: &Value) -> String {
 }
 
 fn tool_ok(v: Value) -> Value {
-    let mut r = json!({ "content": text_content(pretty(&v)), "isError": false });
     if v.is_object() {
-        r["structuredContent"] = v;
+        // Clients that read `structuredContent` ignore the text, so it stays valid JSON but compact.
+        json!({ "content": text_content(v.to_string()), "structuredContent": v, "isError": false })
+    } else {
+        json!({ "content": text_content(pretty(&v)), "isError": false })
     }
-    r
 }
 
 fn code_str(c: ErrorCode) -> String {
@@ -251,8 +367,15 @@ fn core_tools() -> &'static [Value] {
             json!({
                 "name": "mini_list_actions",
                 "title": "List Mini actions",
-                "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id.",
-                "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" } } },
+                "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id. With `query` it returns only the best matches, each with its description and input schema.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" },
+                        "query": { "type": "string", "description": "Words to look for in the action id, title, description and app name, e.g. \"create note\"" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT, "default": DEFAULT_SEARCH_LIMIT, "description": "Most matches to return for a query" }
+                    }
+                },
                 "annotations": ro,
             }),
             json!({
@@ -280,13 +403,68 @@ fn core_tools() -> &'static [Value] {
     })
 }
 
+/// The tool that runs any action by id in compact mode.
+fn call_tool() -> &'static Value {
+    static CALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    CALL.get_or_init(|| {
+        json!({
+            "name": "mini_call",
+            "title": "Call a Mini action",
+            "description": "Runs one action in Mini by its action id (find it with mini_list_actions and a query, which also gives the input schema). Mini applies the person's rules: some calls ask them first in Mini.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "description": "Action id, e.g. notes.create.v1" },
+                    "arguments": { "type": "object", "description": "The action's input, as its schema says. For a schema that is not an object, {\"input\": <value>}." }
+                },
+                "required": ["action"]
+            },
+            "annotations": { "title": "Call a Mini action", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true },
+        })
+    })
+}
+
+/// What an action search matches against, lowercase.
+fn search_text(a: &ActionInfo) -> String {
+    format!("{} {} {} {} {}", a.def.id, a.def.title, a.def.description, a.app_name, a.app_id).to_lowercase()
+}
+
+/// Words that carry no meaning in a search such as "create a new note please".
+const FILLER_WORDS: [&str; 12] = ["a", "an", "the", "to", "of", "for", "and", "me", "my", "please", "i", "want"];
+
+/// Rank the actions by how many words of `query` they contain (filler words are ignored), so a
+/// sentence still finds its action. Actions that contain every word come first, then more hits in the
+/// id and title, then the id. An action with no matching word is left out.
+fn search_actions<'a>(actions: &'a [ActionInfo], query: &str, limit: usize) -> Vec<&'a ActionInfo> {
+    let all: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let meaningful: Vec<&String> = all.iter().filter(|w| !FILLER_WORDS.contains(&w.as_str())).collect();
+    let words: Vec<&String> = if meaningful.is_empty() { all.iter().collect() } else { meaningful };
+    let mut hits: Vec<(usize, usize, &ActionInfo)> = actions
+        .iter()
+        .filter_map(|a| {
+            let text = search_text(a);
+            let anywhere = words.iter().filter(|w| text.contains(w.as_str())).count();
+            if anywhere == 0 {
+                return None;
+            }
+            let head = format!("{} {}", a.def.id, a.def.title).to_lowercase();
+            Some((anywhere, words.iter().filter(|w| head.contains(w.as_str())).count(), a))
+        })
+        .collect();
+    hits.sort_by(|(x, hx, a), (y, hy, b)| y.cmp(x).then_with(|| hy.cmp(hx)).then_with(|| a.def.id.cmp(&b.def.id)));
+    hits.into_iter().take(limit).map(|(_, _, a)| a).collect()
+}
+
 impl McpServer {
     pub fn new(gateway: Arc<dyn ActionGateway>) -> Self {
         Self {
             gateway,
             waiter: None,
             wait_ms: DEFAULT_WAIT_MS,
-            tools: Mutex::new(HashMap::new()),
+            compact: false,
+            changes: None,
+            tools: Mutex::new(ToolMaps::default()),
+            refetch: tokio::sync::Mutex::new(()),
             pending: Mutex::new(HashMap::new()),
             initialized: AtomicBool::new(false),
             changed: tokio::sync::Notify::new(),
@@ -305,6 +483,20 @@ impl McpServer {
     /// Lets `mini_wait_request` long-poll approval requests.
     pub fn with_waiter(mut self, waiter: Arc<dyn RequestWaiter>) -> Self {
         self.waiter = Some(waiter);
+        self
+    }
+
+    /// Let list polling ask the gateway for a revision instead of parsing the whole list each time.
+    pub fn with_list_changes(mut self, changes: Arc<dyn ListChanges>) -> Self {
+        self.changes = Some(changes);
+        self
+    }
+
+    /// Advertise the core tools and `mini_call` instead of one tool per action, so a client with many
+    /// apps installed does not pay for every action's schema in its context. Direct calls to an
+    /// action's own tool name keep working.
+    pub fn with_compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
         self
     }
 
@@ -355,7 +547,7 @@ impl McpServer {
 
     /// Handle a single JSON-RPC message.
     pub async fn handle_message(&self, actor: &Actor, session: Option<&str>, msg: Value) -> Option<Value> {
-        let Value::Object(obj) = msg else {
+        let Value::Object(mut obj) = msg else {
             return Some(rpc_error(Value::Null, RpcError::new(INVALID_REQUEST, "Invalid request: expected an object")));
         };
         let id = obj.get("id").cloned();
@@ -367,6 +559,7 @@ impl McpServer {
         if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return Some(rpc_error(id.unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "Invalid request: jsonrpc must be \"2.0\"")));
         }
+        let params = obj.remove("params").unwrap_or(Value::Null);
         let Some(method) = obj.get("method").and_then(Value::as_str) else {
             if obj.contains_key("result") || obj.contains_key("error") {
                 // A response to a server request; we never send any.
@@ -374,7 +567,6 @@ impl McpServer {
             }
             return Some(rpc_error(id.unwrap_or(Value::Null), RpcError::new(INVALID_REQUEST, "Invalid request: missing method")));
         };
-        let params = obj.get("params").cloned().unwrap_or(Value::Null);
         let Some(id) = id else {
             self.notification(method, &params);
             return None;
@@ -428,49 +620,90 @@ impl McpServer {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": true }, "resources": {} },
             "serverInfo": { "name": "mini", "title": "Mini", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available.",
+            "instructions": if self.compact {
+                "The apps installed in Mini have actions. Find one with mini_list_actions {query}, then run it with mini_call {action, arguments}. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps to see the installed apps."
+            } else {
+                "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available."
+            },
         })
     }
 
-    async fn actions(&self, actor: &Actor) -> Result<Vec<ActionInfo>, RpcError> {
-        let actions = self.gateway.list_actions(actor.clone()).await.map_err(|e| {
+    /// The actions `actor` may call, straight from the gateway.
+    async fn fetch_actions(&self, actor: &Actor) -> Result<Vec<ActionInfo>, RpcError> {
+        self.gateway.list_actions(actor.clone()).await.map_err(|e| {
             let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
             r.data = Some(json!({ "code": e.code }));
             r
-        })?;
-        let mut map = HashMap::new();
+        })
+    }
+
+    fn remember(&self, actor: &Actor, targets: HashMap<String, ToolTarget>, after_miss: bool) {
+        if let Ok(mut t) = self.tools.lock() {
+            t.replace(actor, targets, after_miss);
+        }
+    }
+
+    /// Fetch the actions and remember `actor`'s tool map from them.
+    async fn actions(&self, actor: &Actor, after_miss: bool) -> Result<Vec<ActionInfo>, RpcError> {
+        let actions = self.fetch_actions(actor).await?;
+        let mut map = HashMap::with_capacity(actions.len());
         for a in &actions {
             let (_, wrapped) = input_schema(&a.def.input);
             map.insert(tool_name(&a.def.id), ToolTarget { action: a.def.id.clone(), wrapped });
         }
-        if let Ok(mut t) = self.tools.lock() {
-            *t = map;
-        }
+        self.remember(actor, map, after_miss);
         Ok(actions)
+    }
+
+    fn compact_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = core_tools().iter().chain(std::iter::once(call_tool())).filter_map(|t| t["name"].as_str().map(String::from)).collect();
+        names.sort();
+        names
     }
 
     /// Sorted tool names an actor sees (used to detect list changes).
     pub async fn tool_names(&self, actor: &Actor) -> MiniResult<Vec<String>> {
+        if self.compact {
+            return Ok(self.compact_names());
+        }
         let actions = self.gateway.list_actions(actor.clone()).await?;
         let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.def.id)).collect();
         names.sort();
         Ok(names)
     }
 
+    /// For polling: the list's revision (when the gateway has one) and the sorted tool names, or no names
+    /// when the revision still equals `known`.
+    pub async fn tool_names_if_changed(&self, actor: &Actor, known: Option<u64>) -> MiniResult<(Option<u64>, Option<Vec<String>>)> {
+        if self.compact {
+            // The advertised list does not depend on the actions, so it never changes.
+            return Ok((None, Some(self.compact_names())));
+        }
+        let Some(changes) = &self.changes else {
+            return Ok((None, Some(self.tool_names(actor).await?)));
+        };
+        let (revision, actions) = changes.list_if_changed(actor.clone(), known).await?;
+        let names = actions.map(|actions| {
+            let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.def.id)).collect();
+            names.sort();
+            names
+        });
+        Ok((Some(revision), names))
+    }
+
     async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
-        let actions = self.gateway.list_actions(actor.clone()).await.map_err(|e| {
-            let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
-            r.data = Some(json!({ "code": e.code }));
-            r
-        })?;
+        let actions = self.fetch_actions(actor).await?;
         let core = core_tools();
-        let mut tools = Vec::with_capacity(core.len() + actions.len());
+        let mut tools = Vec::with_capacity(core.len() + actions.len() + 1);
         tools.extend_from_slice(core);
         let mut map = HashMap::with_capacity(actions.len());
         for a in &actions {
             let name = tool_name(&a.def.id);
             let (schema, wrapped) = input_schema(&a.def.input);
             map.insert(name.clone(), ToolTarget { action: a.def.id.clone(), wrapped });
+            if self.compact {
+                continue;
+            }
             tools.push(json!({
                 "name": name,
                 "title": format!("{}: {}", a.app_name, a.def.title),
@@ -485,25 +718,39 @@ impl McpServer {
                 },
             }));
         }
-        if let Ok(mut t) = self.tools.lock() {
-            *t = map;
+        if self.compact {
+            tools.push(call_tool().clone());
         }
+        self.remember(actor, map, false);
         Ok(json!({ "tools": tools }))
     }
 
-    fn lookup(&self, name: &str) -> Option<ToolTarget> {
-        self.tools.lock().ok()?.get(name).cloned()
+    fn lookup(&self, actor: &Actor, name: &str) -> Option<ToolTarget> {
+        self.tools.lock().ok()?.target(actor, name)
     }
 
-    async fn tools_call(&self, actor: &Actor, session: Option<&str>, params: Value) -> Result<Value, RpcError> {
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "tools/call needs a tool name"))?
-            .to_string();
-        let args = match params.get("arguments") {
+    /// `name` is not in `actor`'s map: the list may have changed since the client last asked, or the map
+    /// was never built or was dropped. Refetch once for all callers waiting here, and not again while this
+    /// agent's last such refetch is recent.
+    async fn lookup_after_refetch(&self, actor: &Actor, name: &str) -> Result<Option<ToolTarget>, RpcError> {
+        let _one_at_a_time = self.refetch.lock().await;
+        if let Some(t) = self.lookup(actor, name) {
+            return Ok(Some(t));
+        }
+        if self.tools.lock().is_ok_and(|t| t.missed_recently(actor)) {
+            return Ok(None);
+        }
+        self.actions(actor, true).await?;
+        Ok(self.lookup(actor, name))
+    }
+
+    async fn tools_call(&self, actor: &Actor, session: Option<&str>, mut params: Value) -> Result<Value, RpcError> {
+        let Some(Value::String(name)) = params.get_mut("name").map(Value::take) else {
+            return Err(RpcError::new(INVALID_PARAMS, "tools/call needs a tool name"));
+        };
+        let mut args = match params.get_mut("arguments").map(Value::take) {
             None | Some(Value::Null) => Value::Object(Map::new()),
-            Some(Value::Object(m)) => Value::Object(m.clone()),
+            Some(args @ Value::Object(_)) => args,
             Some(_) => return Err(RpcError::new(INVALID_PARAMS, "tool arguments must be an object")),
         };
         match name.as_str() {
@@ -511,34 +758,59 @@ impl McpServer {
             "mini_list_actions" => return Ok(self.list_actions(actor, &args).await),
             "mini_recent_activity" => return Ok(self.recent_activity(actor, &args).await),
             "mini_wait_request" => return self.wait_request(actor, &args).await,
+            "mini_call" if self.compact => {
+                let Some(action_id) = args.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()).map(String::from) else {
+                    return Err(RpcError::new(INVALID_PARAMS, "mini_call needs an action id, e.g. notes.create.v1"));
+                };
+                let inner = match args.get_mut("arguments").map(Value::take) {
+                    None | Some(Value::Null) => Value::Object(Map::new()),
+                    Some(v @ Value::Object(_)) => v,
+                    Some(_) => return Err(RpcError::new(INVALID_PARAMS, "arguments must be an object")),
+                };
+                let tool = tool_name(&action_id);
+                return self.call_action(actor, session, &tool, inner, &params, Some(&action_id)).await;
+            }
             _ => {}
         }
-        let target = match self.lookup(&name) {
+        self.call_action(actor, session, &name, args, &params, None).await
+    }
+
+    /// Run the action behind tool `name` with `args`. `by_action` is the action id the caller passed; an unknown one is worded as that id,
+    /// with a pointer to the search.
+    async fn call_action(&self, actor: &Actor, session: Option<&str>, name: &str, mut args: Value, params: &Value, by_action: Option<&str>) -> Result<Value, RpcError> {
+        let target = match self.lookup(actor, name) {
             Some(t) => t,
-            None => {
-                // The list may have changed since the client last asked.
-                self.actions(actor).await?;
-                self.lookup(&name).ok_or_else(|| {
-                    let mut e = RpcError::new(INVALID_PARAMS, format!("Unknown tool: {name}"));
-                    e.data = Some(json!({ "name": name }));
-                    e
-                })?
-            }
+            None => self.lookup_after_refetch(actor, name).await?.ok_or_else(|| {
+                let shown = by_action.unwrap_or(name);
+                let message = if by_action.is_some() {
+                    format!("Unknown action: {shown}. Use mini_list_actions with a query to find the action id.")
+                } else {
+                    format!("Unknown tool: {name}")
+                };
+                let mut e = RpcError::new(INVALID_PARAMS, message);
+                e.data = Some(json!({ "name": shown }));
+                e
+            })?,
         };
-        let input = if target.wrapped { args.get("input").cloned().unwrap_or(Value::Null) } else { args };
+        let input = if target.wrapped { args.get_mut("input").map(Value::take).unwrap_or(Value::Null) } else { args };
         let request = InvokeRequest {
             action: target.action,
             input,
             context: None,
             task: session.map(String::from),
             wait_ms: self.wait_ms,
+            stain: None,
+            claim: claim_of(params),
+            idempotency_key: key_of(params),
         };
         Ok(self.invoke(actor, request).await)
     }
 
     async fn invoke(&self, actor: &Actor, request: InvokeRequest) -> Value {
-        match self.gateway.invoke(actor.clone(), request.clone()).await {
-            Ok(resp) => self.map_response(actor, Some(request), resp),
+        // The request is kept only to run it again once the person allows it, which needs a waiter.
+        let kept = self.waiter.is_some().then(|| request.clone());
+        match self.gateway.invoke(actor.clone(), request).await {
+            Ok(resp) => self.map_response(actor, kept, resp),
             Err(e) => tool_error(&e),
         }
     }
@@ -548,7 +820,12 @@ impl McpServer {
             InvokeResponse::Ok { output, .. } => tool_ok(output),
             InvokeResponse::Pending { request: request_id, expires_at, .. } => {
                 if let (Some(r), Ok(mut p)) = (request, self.pending.lock()) {
-                    p.insert(request_id.clone(), PendingCall { actor: actor.clone(), request: r });
+                    let now = now_ms();
+                    prune_pending(&mut p, now);
+                    let call = PendingCall { actor: actor.clone(), request: r, expires_at };
+                    if !call.lapsed(now) {
+                        p.insert(request_id.clone(), call);
+                    }
                 }
                 json!({
                     "content": text_content(format!(
@@ -576,11 +853,13 @@ impl McpServer {
             .ok_or_else(|| RpcError::new(INVALID_PARAMS, "mini_wait_request needs requestId"))?
             .to_string();
         let timeout = args.get("timeoutMs").and_then(Value::as_u64).unwrap_or(self.wait_ms).min(MAX_WAIT_MS);
-        let stored = self.pending.lock().ok().and_then(|p| p.get(&id).cloned());
-        if let Some(s) = &stored {
-            if &s.actor != actor {
-                return Ok(tool_error(&MiniError::not_found("No such request for this agent")));
-            }
+        // Authorize against the kept call without copying it: its input is not held across the wait.
+        let foreign = self.pending.lock().is_ok_and(|mut p| {
+            prune_pending(&mut p, now_ms());
+            p.get(&id).is_some_and(|c| &c.actor != actor)
+        });
+        if foreign {
+            return Ok(tool_error(&MiniError::not_found("No such request for this agent")));
         }
         let Some(waiter) = &self.waiter else {
             return Ok(json!({
@@ -590,17 +869,38 @@ impl McpServer {
                 "isError": false,
             }));
         };
-        let outcome = match waiter.wait_request(actor.clone(), id.clone(), timeout).await {
-            Ok(o) => o,
-            Err(e) => return Ok(tool_error(&e)),
+        // Takes this caller's own kept call out, atomically: of concurrent waiters, only one gets it.
+        let take = |p: &Self| -> Option<PendingCall> {
+            let mut m = p.pending.lock().ok()?;
+            if m.get(&id).is_some_and(|c| &c.actor == actor) {
+                m.remove(&id)
+            } else {
+                None
+            }
         };
         let finished = |p: &Self| {
-            if let Ok(mut m) = p.pending.lock() {
-                m.remove(&id);
+            take(p);
+        };
+        let outcome = match waiter.wait_request(actor.clone(), id.clone(), timeout).await {
+            Ok(o) => o,
+            Err(e) => {
+                // The host has no such request for this agent, or it expired: it can never be allowed, so
+                // the kept input goes. Anything else (network, timeout, upstream) may pass: keep it for a retry.
+                if matches!(e.code, ErrorCode::NotFound | ErrorCode::RequestExpired) {
+                    finished(self);
+                }
+                return Ok(tool_error(&e));
             }
         };
         match outcome {
             WaitOutcome::Finished(InvokeResponse::Pending { request, expires_at, invocation }) => {
+                if expires_at > 0 {
+                    if let Ok(mut m) = self.pending.lock() {
+                        if let Some(c) = m.get_mut(&id).filter(|c| &c.actor == actor) {
+                            c.expires_at = expires_at;
+                        }
+                    }
+                }
                 Ok(self.map_response(actor, None, InvokeResponse::Pending { request, expires_at, invocation }))
             }
             WaitOutcome::Finished(resp) => {
@@ -608,8 +908,8 @@ impl McpServer {
                 Ok(self.map_response(actor, None, resp))
             }
             WaitOutcome::Allowed => {
-                finished(self);
-                match stored {
+                // Only the waiter that takes the kept call reruns it; any other is told to call again.
+                match take(self) {
                     Some(s) => Ok(self.invoke(actor, s.request).await),
                     None => Ok(json!({
                         "content": text_content("The person allowed it. Call the original tool again to run it."),
@@ -654,27 +954,41 @@ impl McpServer {
     }
 
     async fn list_actions(&self, actor: &Actor, args: &Value) -> Value {
-        let actions = match self.actions(actor).await {
+        let actions = match self.actions(actor, false).await {
             Ok(a) => a,
             Err(e) => return tool_error(&MiniError::new(ErrorCode::UpstreamError, e.message)),
         };
         let filter = args.get("app").and_then(Value::as_str);
-        let list: Vec<Value> = actions
+        let in_app: Vec<ActionInfo> = actions.into_iter().filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true)).collect();
+        let query = args.get("query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty());
+        let summary = |a: &ActionInfo| {
+            json!({
+                "tool": tool_name(&a.def.id),
+                "action": a.def.id,
+                "app": a.app_id,
+                "appName": a.app_name,
+                "title": a.def.title,
+                "sideEffect": side_effect_str(a.def.side_effect),
+                "mayAsk": may_ask(a.def.side_effect),
+            })
+        };
+        let Some(query) = query else {
+            return tool_ok(json!({ "actions": in_app.iter().map(summary).collect::<Vec<_>>() }));
+        };
+        let limit = args.get("limit").and_then(Value::as_u64).map_or(DEFAULT_SEARCH_LIMIT, |n| n.clamp(1, MAX_SEARCH_LIMIT as u64) as usize);
+        let found = search_actions(&in_app, query, limit);
+        let list: Vec<Value> = found
             .iter()
-            .filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true))
             .map(|a| {
-                json!({
-                    "tool": tool_name(&a.def.id),
-                    "action": a.def.id,
-                    "app": a.app_id,
-                    "appName": a.app_name,
-                    "title": a.def.title,
-                    "sideEffect": side_effect_str(a.def.side_effect),
-                    "mayAsk": may_ask(a.def.side_effect),
-                })
+                let (schema, wrapped) = input_schema(&a.def.input);
+                let mut v = summary(a);
+                v["description"] = json!(a.def.description.trim());
+                v["inputSchema"] = schema;
+                v["wrapped"] = json!(wrapped);
+                v
             })
             .collect();
-        tool_ok(json!({ "actions": list }))
+        tool_ok(json!({ "actions": list, "matches": list.len(), "of": in_app.len() }))
     }
 
     async fn recent_activity(&self, actor: &Actor, args: &Value) -> Value {
@@ -718,5 +1032,27 @@ mod tests {
         let (s, w) = input_schema(&json!({"type": "string"}));
         assert!(w);
         assert_eq!(s["properties"]["input"]["type"], "string");
+    }
+
+    #[test]
+    fn pruning_keeps_only_approvable_calls() {
+        let now = 2_000_000_000_000;
+        let call = |expires_at: i64| PendingCall {
+            actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None },
+            expires_at,
+        };
+        let mut m = HashMap::new();
+        for i in 0..1000 {
+            m.insert(format!("req_old{i}"), call(now - PENDING_EXPIRY_GRACE_MS - 1 - i));
+        }
+        m.insert("req_live".into(), call(now + 1));
+        m.insert("req_just_past".into(), call(now - 1)); // inside the drift grace: the host may still take it
+        m.insert("req_legacy".into(), call(0)); // no expiry reported: kept until a terminal wait
+        assert_eq!(m.len(), 1003);
+        prune_pending(&mut m, now);
+        let mut left: Vec<_> = m.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["req_just_past", "req_legacy", "req_live"]);
     }
 }

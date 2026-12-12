@@ -55,6 +55,11 @@ export interface MemoryConfig {
   dreamMaxOps: number;
   /** Tokens for the one-pager every run reads beside the core block (what is known, what was worked on lately). 0 turns it off. */
   onePagerTokens: number;
+  /**
+   * Notebook (labs, `labsNotebook`): a note whose words came from outside the person (a page, a file, another tool) or
+   * that reads like an instruction waits for the person and is not used until they keep it. Absent: off.
+   */
+  hold?: boolean;
 }
 
 export type DreamMode = "apply" | "propose" | "off";
@@ -113,6 +118,7 @@ export function readMemoryConfig(raw: Record<string, unknown> | undefined | null
     onePagerTokens: num(s.memoryOnePagerTokens, d.onePagerTokens, 0, 8_000),
     digests: bool(s.memoryDigests, d.digests),
     digestWeeklyDays: num(s.memoryDigestWeeklyDays, d.digestWeeklyDays, 7, 3650),
+    ...(s.labsNotebook === true ? { hold: true } : {}),
   };
 }
 

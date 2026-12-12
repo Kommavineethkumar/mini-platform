@@ -22,7 +22,7 @@
 
 use super::boundary_release::{order_scene, Scene, Side};
 use super::work_orders::{in_ws, person};
-use super::{audit, conflict, hash_token};
+use super::{audit, conflict, evidence_grant, hash_token, p107_fixture_dispatch::result as fixture_result};
 use crate::model::*;
 use crate::perm::Perm;
 use crate::redact;
@@ -48,6 +48,8 @@ const MAX_ARTIFACT_BYTES: usize = 64 * 1024;
 const MAX_REASONS: usize = 5;
 const MAX_REASON_CHARS: usize = 500;
 const MAX_REVISIONS: usize = 50;
+const MAX_COMPARISON_DECISIONS: usize = 100;
+const MAX_VERIFICATION_CHECKPOINTS: usize = 32;
 const MAX_EVENTS: usize = 200;
 /// How many evidence links the closed work order carries as its result.
 const MAX_RESULT_LINKS: usize = 10;
@@ -155,6 +157,12 @@ struct Artifact {
     sections: Vec<Section>,
     evidence: Vec<Evidence>,
     checklist: Vec<Item>,
+    /// Explicit metadata-only declarations; an empty list preserves historical artifact hashes.
+    #[serde(default, rename = "evidenceGrantIds", skip_serializing_if = "Vec::is_empty")]
+    evidence_grant_ids: Vec<String>,
+    /// A typed reference to this order's already published, checked test fixture.
+    #[serde(default, rename = "fixturePublicationId", skip_serializing_if = "Option::is_none")]
+    fixture_publication_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,7 +173,7 @@ pub enum RunStatus {
 }
 
 /// What the providing team says its run did. A statement, not something the Portal observed.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunReport {
     pub id: String,
     pub status: RunStatus,
@@ -232,6 +240,8 @@ struct Revision {
     submitted_at: i64,
     #[serde(default)]
     run: Option<RunReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    submission_review_binding: Option<String>,
     /// The contract version these checks ran against.
     contract_version: u32,
     checks: Vec<CheckResult>,
@@ -265,6 +275,42 @@ struct Deliverable {
     revisions: Vec<Revision>,
     #[serde(default)]
     events: Vec<Event>,
+    /// Only returned by the joint comparison after checking access to both reports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comparison_decisions: Vec<ComparisonDecision>,
+    /// One publication per destination revision. The preview key is never returned to providers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    provider_summaries: Vec<PublishedProviderSummary>,
+    /// A later provider report is not a change to any already-reviewed revision.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    verification_checkpoints: Vec<VerificationCheckpoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum VerificationOutcome {
+    Passed,
+    Failed,
+    Unconfirmed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct VerificationCheckpoint {
+    id: String,
+    request_id: String,
+    binding: String,
+    revision: u32,
+    outcome: VerificationOutcome,
+    reported_by: String,
+    reported_at: i64,
+    review: Option<VerificationReview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct VerificationReview {
+    by: String,
+    at: i64,
+    stood_in: bool,
 }
 
 impl Deliverable {
@@ -316,6 +362,11 @@ pub struct StepIn {
     pub sections: Vec<Section>,
     #[serde(default)]
     pub evidence: Vec<Evidence>,
+    /// submit: previously read grants explicitly used by this report's named run.
+    #[serde(default)]
+    pub evidence_grant_ids: Vec<String>,
+    #[serde(default)]
+    pub fixture_publication_id: Option<String>,
     #[serde(default)]
     pub checklist: Vec<Item>,
     /// submit: what the run reported, if a run produced this
@@ -429,7 +480,23 @@ fn clean_artifact(input: &StepIn) -> MiniResult<Artifact> {
         }
         checklist.push(Item { item, done: i.done });
     }
-    let a = Artifact { title, sections, evidence, checklist };
+    let mut evidence_grant_ids = input.evidence_grant_ids.clone();
+    if evidence_grant_ids.len() > MAX_EVIDENCE || evidence_grant_ids.iter().any(|id| {
+        !id.starts_with("eg_") || !(16..=80).contains(&id.len())
+            || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    }) {
+        return Err(MiniError::invalid("Choose valid evidence grants for this delivery."));
+    }
+    evidence_grant_ids.sort_unstable();
+    if evidence_grant_ids.windows(2).any(|ids| ids[0] == ids[1]) {
+        return Err(MiniError::invalid("List an evidence grant only once."));
+    }
+    let fixture_publication_id = input.fixture_publication_id.clone();
+    if fixture_publication_id.as_deref().is_some_and(|id|
+        !id.strip_prefix("fr_").is_some_and(valid_submission_binding)) {
+        return Err(MiniError::invalid("Choose a published test result for this delivery."));
+    }
+    let a = Artifact { title, sections, evidence, checklist, evidence_grant_ids, fixture_publication_id };
     no_secrets(
         "The delivery",
         std::iter::once(a.title.as_str())
@@ -441,6 +508,26 @@ fn clean_artifact(input: &StepIn) -> MiniResult<Artifact> {
         return Err(MiniError::invalid(format!("A delivery is limited to {} KB.", MAX_ARTIFACT_BYTES / 1024)));
     }
     Ok(a)
+}
+
+fn validate_evidence_references(
+    tx: &mut dyn Tx, user: &User, s: &Scene, artifact: &Artifact, run: Option<&RunReport>, now: i64,
+) -> MiniResult<()> {
+    if artifact.evidence_grant_ids.is_empty() { return Ok(()); }
+    let run = run.ok_or_else(|| MiniError::invalid("A delivery that cites an evidence grant must name its run."))?;
+    for id in &artifact.evidence_grant_ids {
+        evidence_grant::validate_report_reference(tx, user, &s.order.id, &s.producing.id, id, &run.id, now)?;
+    }
+    Ok(())
+}
+
+/// Independent from a provider's self-reported run or granted evidence.
+fn fixture_reference(tx: &mut dyn Tx, order: &str, artifact: &Artifact) -> MiniResult<Option<Value>> {
+    let Some(id) = artifact.fixture_publication_id.as_deref() else { return Ok(None) };
+    let shared = fixture_result::published_for_order(tx, order)?
+        .filter(|result| result["publicationId"] == id)
+        .ok_or_else(|| conflict("The selected test result is not published on this work order."))?;
+    Ok(Some(shared))
 }
 
 fn clean_run(raw: Option<&RunReport>) -> MiniResult<Option<RunReport>> {
@@ -503,6 +590,21 @@ fn encode<T: Serialize>(v: &T) -> MiniResult<String> {
 
 fn decode(row: &DeliverableRow) -> MiniResult<Deliverable> {
     serde_json::from_str(&row.body).map_err(|e| MiniError::internal(format!("deliverable {} is unreadable: {e}", row.id)))
+}
+
+pub(super) struct AcceptedEvidenceReferences {
+    pub id: String,
+    pub revision: u32,
+    pub grant_ids: Vec<String>,
+}
+
+/// Metadata of the accepted revision only. The caller must already hold work-order access.
+pub(super) fn accepted_evidence_references(tx: &mut dyn Tx, order: &str) -> MiniResult<Option<AcceptedEvidenceReferences>> {
+    let Some(row) = tx.deliverable_for_work_order(order)? else { return Ok(None); };
+    let d = decode(&row)?;
+    Ok(d.revisions.into_iter().rev().find(|r| r.verdict.as_ref().is_some_and(|v| v.decision == Decision::Accepted))
+        .filter(|r| !r.artifact.evidence_grant_ids.is_empty())
+        .map(|r| AcceptedEvidenceReferences { id:d.id, revision:r.number, grant_ids:r.artifact.evidence_grant_ids }))
 }
 
 fn save(tx: &mut dyn Tx, org_id: &str, d: &Deliverable, created_at: i64, now: i64) -> MiniResult<()> {
@@ -675,14 +777,612 @@ fn answer(tx: &mut dyn Tx, user: &User, s: &Scene, d: &Deliverable, created_at: 
     Ok(json!({ "deliverable": view(tx, user, s, d, created_at, updated_at)?, "repeated": repeated }))
 }
 
+/// Historical facts people may see from either team; never the artifact, contract text, or private run id.
+pub(super) fn append_timeline(
+    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+) -> MiniResult<bool> {
+    use super::work_orders::timeline::{Event, Source};
+    let scene = order_scene(tx, user, work_order_id)?;
+    let Some((delivery, _)) = load(tx, &scene)? else { return Ok(false); };
+    let may_see_summary = !delivery.provider_summaries.is_empty()
+        && can_read_provider_summary(tx, user, &scene, &delivery.contract.reviewer)?;
+    let contract = delivery.contract;
+    let mut record = |at, step, actor, revision: u32, phase, certainty, state| events.push(Event {
+        at, source: Source::Deliverable, record: delivery.id.clone(), actor, step,
+        sequence: revision as usize, revision: Some(revision), phase, certainty, state,
+    });
+    record(contract.proposed_at, "contract_proposed", Some(contract.proposed_by), contract.version, 0, "recorded", None);
+    if let Some(agreement) = contract.agreed {
+        record(agreement.at, "contract_agreed", Some(agreement.by), contract.version, 1, "recorded", None);
+    }
+    for revision in delivery.revisions {
+        let author = Some(revision.submitted_by);
+        if let Some(run) = revision.run {
+            let status = match run.status { RunStatus::Succeeded => "succeeded", RunStatus::Failed => "failed" };
+            record(revision.submitted_at, "run_outcome", author.clone(), revision.number, 2, "reported", Some(status));
+        } else {
+            record(revision.submitted_at, "run_outcome", None, revision.number, 2, "unknown", None);
+        }
+        record(revision.submitted_at, "delivery_submitted", author, revision.number, 3, "recorded", None);
+        if let Some(verdict) = revision.verdict {
+            record(verdict.at, "delivery_reviewed", Some(verdict.by), revision.number, 4, "recorded", Some(verdict.decision.as_str()));
+        }
+    }
+    for item in delivery.verification_checkpoints {
+        let Some(review) = item.review else { continue; };
+        let state = match item.outcome {
+            VerificationOutcome::Passed => "passed",
+            VerificationOutcome::Failed => "failed",
+            VerificationOutcome::Unconfirmed => "unconfirmed",
+        };
+        events.push(Event { at: item.reported_at, source: Source::VerificationCheckpoint, record: item.id.clone(),
+            actor: Some(item.reported_by), step: "verification_reported", sequence: 0, revision: Some(item.revision),
+            phase: 0, certainty: "reported", state: Some(state) });
+        events.push(Event { at: review.at.max(item.reported_at), source: Source::VerificationCheckpoint, record: item.id,
+            actor: Some(review.by), step: "verification_reviewed", sequence: 0, revision: Some(item.revision),
+            phase: 1, certainty: "recorded", state: None });
+    }
+    if may_see_summary {
+        // Only this already-published projection belongs in history. Do not surface the
+        // comparison binding, reviewer, other provider, private decision or preview key.
+        for summary in delivery.provider_summaries {
+            events.push(Event { at: summary.published_at, source: Source::RecommendationSummary,
+                record: delivery.id.clone(), actor: None, step: "recommendation_summary_published",
+                sequence: summary.revision as usize, revision: Some(summary.revision), phase: 0, certainty: "recorded",
+                state: Some(summary.outcome.as_str()) });
+        }
+    }
+    Ok(true)
+}
+
 /// `GET /work-orders/{id}/deliverable` - the contract, every revision sent and every verdict, the same for both
 /// teams. `deliverable` is null until a contract is proposed.
+/// Open one immutable delivery revision without returning any other report or order history.
+pub fn get_revision(tx: &mut dyn Tx, user: &User, work_order_id: &str, number: u32) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, work_order_id)?;
+    let missing = || MiniError::not_found("Delivery revision not found.");
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(missing)?;
+    let revision = delivery.revisions.iter().find(|r| r.number == number).ok_or_else(missing)?;
+    let (may_review, _) = reviews(tx, &scene, user, &delivery)?;
+    let can_review = scene.order.status == WorkOrderStatus::Accepted && delivery.state == State::Submitted &&
+        delivery.stands(revision) && revision.verdict.is_none() && revision.submitted_by != user.id && may_review;
+    let declared = evidence_grant::report_reference_status(
+        tx, user, &scene.order.id, &revision.artifact.evidence_grant_ids, now_ms(),
+    )?;
+    let mut out = json!({
+        "workOrderId":scene.order.id, "deliverableId":delivery.id,
+        "currentRevision":delivery.revisions.last().map(|r| r.number), "canReview":can_review,
+        "declaredEvidence":declared, "revision":revision_view(tx, &delivery, revision)?
+    });
+    if let Some(fixture) = fixture_reference(tx, &scene.order.id, &revision.artifact)? {
+        out["fixtureEvidence"] = fixture;
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevisionDecisionIn {
+    binding: String,
+    decision: Decision,
+    #[serde(default)]
+    reasons: Vec<String>,
+}
+
+/// Same transactional contract-review gates as the original decision path. A
+/// stale selected revision cannot decide a newly submitted report.
+pub fn review_revision(
+    tx: &mut dyn Tx, user: &User, order: &str, number: u32, input: RevisionDecisionIn,
+) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
+    if delivery.revisions.last().is_none_or(|revision| revision.number != number) {
+        return Err(conflict("A different revision is current now. Open it before reviewing."));
+    }
+    if input.decision == Decision::Accepted && !input.reasons.is_empty() {
+        return Err(MiniError::invalid("An acceptance does not include rejection or revision reasons."));
+    }
+    decide(tx, user, scene, input.decision, StepIn {
+        binding: Some(input.binding), reasons: input.reasons, ..Default::default()
+    }, now_ms())?;
+    get_revision(tx, user, order, number)
+}
+
 pub fn get(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
     Ok(match load(tx, &s)? {
         Some((d, row)) => json!({ "deliverable": view(tx, user, &s, &d, row.created_at, row.updated_at)? }),
         None => json!({ "deliverable": null, "outputTypes": OUTPUT_TYPES }),
     })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VerificationProposalIn {
+    binding: String,
+    request_id: String,
+    outcome: VerificationOutcome,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerificationApprovalIn {
+    binding: String,
+}
+
+fn accepted_verification_target(d: &Deliverable) -> Option<(u32, String)> {
+    let r = d.revisions.last()?;
+    if d.state != State::Accepted || !d.stands(r) || !r.verdict.as_ref().is_some_and(|v| v.decision == Decision::Accepted) {
+        return None;
+    }
+    Some((r.number, d.binding(r)))
+}
+
+fn verification_target(d: &Deliverable, expected: &str) -> MiniResult<(u32, String)> {
+    accepted_verification_target(d).filter(|(_, binding)| binding == expected)
+        .ok_or_else(|| conflict("Review the exact accepted revision before recording a separate verification.")
+            .with_detail(json!({"code":"verification_revision_changed"})))
+}
+
+fn verification_view(tx: &mut dyn Tx, item: &VerificationCheckpoint) -> MiniResult<Value> {
+    let review = match &item.review {
+        Some(r) => Some(json!({"by":person(tx, &r.by)?, "at":r.at, "stoodIn":r.stood_in})),
+        None => None,
+    };
+    Ok(json!({"id":item.id, "revision":item.revision, "outcome":item.outcome,
+        "reportedBy":person(tx, &item.reported_by)?, "reportedAt":item.reported_at,
+        "state":if review.is_some() { "reviewed" } else { "awaiting_review" }, "review":review,
+        "scope":"not_reported", "portalObservedRun":false}))
+}
+
+fn may_see_verification(item: &VerificationCheckpoint, user: &User, can_review: bool) -> bool {
+    item.review.is_some() || item.reported_by == user.id || can_review
+}
+
+fn missing_verification() -> MiniError {
+    MiniError::not_found("Verification checkpoint not found.")
+}
+
+/// Look up a review receipt by checkpoint, applying the same visibility as the overview.
+pub fn verification_checkpoint(tx: &mut dyn Tx, user: &User, order: &str, id: &str) -> MiniResult<Value> {
+    let s = order_scene(tx, user, order)?;
+    let (d, _) = load(tx, &s)?.ok_or_else(missing_verification)?;
+    let (can_review, _) = reviews(tx, &s, user, &d)?;
+    let item = d.verification_checkpoints.iter().find(|item| item.id == id && may_see_verification(item,user,can_review))
+        .ok_or_else(missing_verification)?;
+    Ok(json!({"workOrderId":order,"binding":item.binding,"checkpoint":verification_view(tx,item)?}))
+}
+
+/// A check by request identity is only for that proposal's original author, even after publication.
+pub fn verification_proposal_receipt(tx: &mut dyn Tx, user: &User, order: &str, request: &str) -> MiniResult<Value> {
+    let s = order_scene(tx, user, order)?;
+    let (d, _) = load(tx, &s)?.ok_or_else(missing_verification)?;
+    let item = d.verification_checkpoints.iter().find(|item| item.request_id == request && item.reported_by == user.id)
+        .ok_or_else(missing_verification)?;
+    Ok(json!({"workOrderId":order,"binding":item.binding,"requestId":request,"checkpoint":verification_view(tx,item)?}))
+}
+
+/// A read never launches a run and never equates a later report with the original verdict.
+pub fn verification_checkpoints(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+    let s = order_scene(tx, user, order)?;
+    let Some((d, _)) = load(tx, &s)? else {
+        return Ok(json!({"acceptedRevision":null,"canPropose":false,"canReview":false,"checkpoints":[]}));
+    };
+    let (can_review, _) = reviews(tx, &s, user, &d)?;
+    let target = accepted_verification_target(&d);
+    let mut items = Vec::new();
+    for item in &d.verification_checkpoints {
+        if may_see_verification(item, user, can_review) {
+            items.push(verification_view(tx, item)?);
+        }
+    }
+    Ok(json!({
+        "canPropose":target.is_some() && speaks_for(&s,user,Side::Producing),
+        "canReview":target.is_some() && can_review,
+        "acceptedRevision":target.map(|(number,binding)| json!({"number":number,"binding":binding})),
+        "checkpoints":items
+    }))
+}
+
+pub fn propose_verification(tx: &mut dyn Tx, user: &User, order: &str, input: VerificationProposalIn) -> MiniResult<Value> {
+    let s = order_scene(tx, user, order)?;
+    if !speaks_for(&s, user, Side::Producing) {
+        return Err(MiniError::forbidden("Only the accountable person or a lead of the providing team can report a verification."));
+    }
+    let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
+    let (revision, binding) = verification_target(&d, &input.binding)?;
+    let request = input.request_id;
+    if request.is_empty() || request.len() > 128 || !request.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err(MiniError::invalid("requestId must contain 1–128 letters, digits, hyphens, or underscores."));
+    }
+    no_secrets("requestId", [request.as_str()])?;
+    if let Some(previous) = d.verification_checkpoints.iter().find(|p| p.reported_by == user.id && p.request_id == request) {
+        if previous.binding != binding || previous.outcome != input.outcome {
+            return Err(conflict("This request ID already names a different verification report."));
+        }
+        return Ok(json!({"checkpoint":verification_view(tx,previous)?,"repeated":true}));
+    }
+    if d.verification_checkpoints.len() >= MAX_VERIFICATION_CHECKPOINTS {
+        return Err(conflict("This work order has reached its verification checkpoint limit."));
+    }
+    let item = VerificationCheckpoint { id:new_id("vcp"), request_id:request, binding, revision, outcome:input.outcome,
+        reported_by:user.id.clone(), reported_at:now_ms(), review:None };
+    let view = verification_view(tx,&item)?;
+    audit(tx,Some(&s.order.org_id),Some(user),"deliverable.verification_propose","deliverable",&d.id,
+        json!({"workOrderId":order,"checkpointId":item.id,"revision":revision}))?;
+    d.verification_checkpoints.push(item);
+    // A pending report is not a change to the original delivery or a published milestone.
+    save(tx,&s.order.org_id,&d,row.created_at,row.updated_at)?;
+    Ok(json!({"checkpoint":view,"repeated":false}))
+}
+
+pub fn approve_verification(tx: &mut dyn Tx, user: &User, order: &str, id: &str, input: VerificationApprovalIn) -> MiniResult<Value> {
+    let s = order_scene(tx, user, order)?;
+    let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
+    let (can_review, stood_in) = reviews(tx, &s, user, &d)?;
+    if !can_review {
+        return Err(MiniError::forbidden("Only the work order's eligible reviewer can review a verification."));
+    }
+    let (revision, binding) = verification_target(&d, &input.binding)?;
+    let item = d.verification_checkpoints.iter_mut().find(|p| p.id == id && p.binding == binding)
+        .ok_or_else(|| MiniError::not_found("Verification checkpoint not found."))?;
+    if item.reported_by == user.id {
+        return Err(MiniError::forbidden("You cannot review your own verification report."));
+    }
+    if item.review.is_some() {
+        return Ok(json!({"checkpoint":verification_view(tx,item)?,"repeated":true}));
+    }
+    item.review = Some(VerificationReview { by:user.id.clone(), at:now_ms(), stood_in });
+    let view = verification_view(tx,item)?;
+    audit(tx,Some(&s.order.org_id),Some(user),"deliverable.verification_review","deliverable",&d.id,
+        json!({"workOrderId":order,"checkpointId":id,"revision":revision}))?;
+    save(tx,&s.order.org_id,&d,row.created_at,row.updated_at)?;
+    Ok(json!({"checkpoint":view,"repeated":false}))
+}
+
+/// Both revisions are explicit: "latest" cannot silently change either side of a review.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ComparisonIn {
+    other_order: String,
+    left_revision: u32,
+    right_revision: u32,
+}
+
+fn comparison_revision(delivery: &Deliverable, number: u32) -> MiniResult<&Revision> {
+    delivery.revisions.iter().find(|revision| revision.number == number)
+        .ok_or_else(|| MiniError::not_found("Recommendation comparison not found."))
+}
+
+fn comparison_source(scene: &Scene, delivery: &Deliverable, revision: &Revision) -> Value {
+    json!({
+        "workOrderId": scene.order.id,
+        "provider": team_view(Side::Producing, scene),
+        "revision": revision.number,
+        "contractVersion": revision.contract_version,
+        "isCurrent": delivery.contract.agreed.is_some() && delivery.contract.version == revision.contract_version
+            && delivery.revisions.last().is_some_and(|latest| latest.number == revision.number),
+        "title": revision.artifact.title,
+        "evidenceCount": revision.artifact.evidence.len(),
+    })
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ComparisonOutcome {
+    Preferred { #[serde(rename = "workOrderId")] work_order_id: String },
+    Combine,
+    Defer,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ComparisonDecision {
+    id: String,
+    binding: String,
+    outcome: ComparisonOutcome,
+    reason: String,
+    reviewer_id: String,
+    at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ComparisonChoice { Left, Right, Combine, Defer }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ComparisonDecisionIn {
+    other_order: String,
+    left_revision: u32,
+    right_revision: u32,
+    binding: String,
+    choice: ComparisonChoice,
+    reason: String,
+}
+
+struct ComparisonSide {
+    scene: Scene,
+    delivery: Deliverable,
+    row: DeliverableRow,
+    number: u32,
+}
+
+impl ComparisonSide {
+    fn revision(&self) -> MiniResult<&Revision> {
+        comparison_revision(&self.delivery, self.number)
+    }
+}
+
+fn open_comparison(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<(ComparisonSide, ComparisonSide)> {
+    let missing = || MiniError::not_found("Recommendation comparison not found.");
+    let left = order_scene(tx, user, left_order)?;
+    let right = order_scene(tx, user, &input.other_order)?;
+    if left.consuming.id != right.consuming.id || left.producing.id == right.producing.id
+        || !left.writes_consuming || !right.writes_consuming {
+        return Err(missing());
+    }
+    let (ld, lrow) = load(tx, &left)?.ok_or_else(missing)?;
+    let (rd, rrow) = load(tx, &right)?.ok_or_else(missing)?;
+    if ld.contract.reviewer != user.id || rd.contract.reviewer != user.id {
+        return Err(missing());
+    }
+    Ok((
+        ComparisonSide { scene: left, delivery: ld, row: lrow, number: input.left_revision },
+        ComparisonSide { scene: right, delivery: rd, row: rrow, number: input.right_revision },
+    ))
+}
+
+// The same two reviewed reports have one decision irrespective of display order.
+fn comparison_binding(left: &ComparisonSide, l: &Revision, right: &ComparisonSide, r: &Revision) -> String {
+    let mut bindings = [left.delivery.binding(l), right.delivery.binding(r)];
+    bindings.sort();
+    hash_token(&json!(["recommendation_comparison", bindings]).to_string())
+}
+
+fn canonical_side<'a>(left: &'a ComparisonSide, right: &'a ComparisonSide) -> &'a ComparisonSide {
+    if left.scene.order.id < right.scene.order.id { left } else { right }
+}
+
+/// Read the two reports as submitted, without opening cited sources or deciding which text is true.
+/// This never creates a decision or grants either provider access to the other's report.
+pub fn compare(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
+    let (left, right) = open_comparison(tx, user, left_order, input)?;
+    let l = left.revision()?;
+    let r = right.revision()?;
+    let binding = comparison_binding(&left, l, &right, r);
+    let decision = canonical_side(&left, &right).delivery.comparison_decisions.iter().find(|d| d.binding == binding);
+    let mut sections = Vec::new();
+    for section in &l.artifact.sections {
+        let other = r.artifact.sections.iter().find(|other| same(&section.heading, &other.heading));
+        let relation = match other {
+            Some(other) if other.body == section.body => "same_text",
+            Some(_) => "different_text",
+            None => "left_only",
+        };
+        sections.push(json!({
+            "heading": section.heading, "relation": relation,
+            "left": section.body, "right": other.map(|section| section.body.as_str()),
+        }));
+    }
+    for section in &r.artifact.sections {
+        if !l.artifact.sections.iter().any(|other| same(&section.heading, &other.heading)) {
+            sections.push(json!({"heading":section.heading,"relation":"right_only","left":null,"right":section.body}));
+        }
+    }
+    Ok(json!({"comparison":{
+        "left": comparison_source(&left.scene, &left.delivery, l),
+        "right": comparison_source(&right.scene, &right.delivery, r),
+        "binding": binding,
+        "comparisonDecision": decision,
+        "sections": sections,
+        "evidenceStatus": "not_rechecked",
+    }}))
+}
+
+/// Read-only availability of grants already cited by the exact reports. Do not open excerpts,
+/// return source metadata, or infer whether a statement in either report is correct.
+pub fn comparison_evidence(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonIn) -> MiniResult<Value> {
+    let (left, right) = open_comparison(tx, user, left_order, input)?;
+    let l = left.revision()?;
+    let r = right.revision()?;
+    let now = now_ms();
+    let mut availability = |side: &ComparisonSide, revision: &Revision| -> MiniResult<&'static str> {
+        let ids = &revision.artifact.evidence_grant_ids;
+        if ids.is_empty() {
+            return Ok("none_declared");
+        }
+        let statuses = evidence_grant::report_reference_status(tx, user, &side.scene.order.id, ids, now)?;
+        Ok(if statuses.iter().all(|status| status["excerptRead"] == "grant_scoped") {
+            "grant_scoped"
+        } else {
+            "unavailable"
+        })
+    };
+    Ok(json!({
+        "binding": comparison_binding(&left, l, &right, r),
+        "left": {"workOrderId": left.scene.order.id, "revision": l.number, "status": availability(&left, l)?},
+        "right": {"workOrderId": right.scene.order.id, "revision": r.number, "status": availability(&right, r)?},
+    }))
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ProviderOutcome { Preferred, NotPreferred, Combine, Defer }
+
+impl ProviderOutcome {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Preferred => "preferred",
+            Self::NotPreferred => "not_preferred",
+            Self::Combine => "combine",
+            Self::Defer => "defer",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PublishedProviderSummary {
+    revision: u32,
+    outcome: ProviderOutcome,
+    preview_key: String,
+    published_at: i64,
+}
+
+impl PublishedProviderSummary {
+    fn view(&self, order: &str) -> Value {
+        json!({"workOrderId":order,"revision":self.revision,"outcome":self.outcome,"publishedAt":self.published_at})
+    }
+}
+
+fn provider_projection(left: &ComparisonSide, l: &Revision, right: &ComparisonSide, r: &Revision, user: &User)
+    -> MiniResult<(String, ProviderOutcome, String)>
+{
+    let binding = comparison_binding(left, l, right, r);
+    let decision = canonical_side(left, right).delivery.comparison_decisions.iter()
+        .find(|d| d.binding == binding && d.reviewer_id == user.id)
+        .ok_or_else(|| conflict("Record your decision on these report revisions before preparing a summary."))?;
+    let outcome = match &decision.outcome {
+        ComparisonOutcome::Preferred { work_order_id } if work_order_id == &left.scene.order.id => ProviderOutcome::Preferred,
+        ComparisonOutcome::Preferred { .. } => ProviderOutcome::NotPreferred,
+        ComparisonOutcome::Combine => ProviderOutcome::Combine,
+        ComparisonOutcome::Defer => ProviderOutcome::Defer,
+    };
+    let key = hash_token(&json!(["provider-summary-v1", binding, decision.id, left.scene.order.id, l.number, outcome]).to_string());
+    Ok((binding, outcome, key))
+}
+
+/// Preview the minimum decision status for the provider of this order. Only the joint reviewer can
+/// do this, and it does not give that provider access to the private decision or publish anything.
+pub fn comparison_summary_preview(tx: &mut dyn Tx, user: &User, order_id: &str, input: ComparisonIn) -> MiniResult<Value> {
+    let (left, right) = open_comparison(tx, user, order_id, input)?;
+    let l = left.revision()?;
+    let r = right.revision()?;
+    let (binding, outcome, key) = provider_projection(&left, l, &right, r, user)?;
+    let prior = left.delivery.provider_summaries.iter().find(|summary| summary.revision == l.number);
+    let matching = prior.filter(|summary| summary.preview_key == key);
+    if matching.is_none() && !comparison_is_current(&left, l, &right, r) {
+        return Err(conflict("At least one report or its terms changed. Review current revisions before preparing a summary."));
+    }
+    let publication = if let Some(saved) = matching {
+        json!({"state":"published","receipt":saved.view(order_id)})
+    } else if prior.is_some() {
+        json!({"state":"different_review"})
+    } else {
+        json!({"state":"ready"})
+    };
+    Ok(json!({"comparisonBinding":binding,"previewKey":key,"publication":publication,"summaryPreview":{
+        "workOrderId":left.scene.order.id, "revision":l.number, "outcome":outcome, "state":"preview_only"
+    }}))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublishProviderSummaryIn {
+    other_order: String,
+    left_revision: u32,
+    right_revision: u32,
+    preview_key: String,
+}
+
+pub fn publish_provider_summary(tx: &mut dyn Tx, user: &User, order_id: &str, input: PublishProviderSummaryIn) -> MiniResult<Value> {
+    let (mut left, right) = open_comparison(tx, user, order_id, ComparisonIn {
+        other_order: input.other_order, left_revision: input.left_revision, right_revision: input.right_revision,
+    })?;
+    let l = left.revision()?;
+    let r = right.revision()?;
+    let (_, outcome, key) = provider_projection(&left, l, &right, r, user)?;
+    if input.preview_key != key {
+        return Err(conflict("Open the current preview for this provider before publishing."));
+    }
+    if let Some(saved) = left.delivery.provider_summaries.iter().find(|s| s.revision == l.number) {
+        return if saved.preview_key == key {
+            Ok(json!({"summary":saved.view(order_id),"repeated":true}))
+        } else {
+            Err(conflict("A comparison summary was already published for this report revision."))
+        };
+    }
+    if !comparison_is_current(&left, l, &right, r) {
+        return Err(conflict("At least one report or its terms changed. Review current revisions before publishing."));
+    }
+    let summary = PublishedProviderSummary { revision: l.number, outcome, preview_key: key, published_at: now_ms() };
+    let receipt = summary.view(order_id);
+    left.delivery.provider_summaries.push(summary);
+    // No ordinary deliverable event or report acceptance. Only the destination gets this projection.
+    save(tx, &left.row.org_id, &left.delivery, left.row.created_at, left.row.updated_at)?;
+    Ok(json!({"summary":receipt,"repeated":false}))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderSummaryQuery {
+    revision: u32,
+}
+
+fn can_read_provider_summary(tx: &mut dyn Tx, user: &User, scene: &Scene, reviewer: &str) -> MiniResult<bool> {
+    Ok(in_ws(tx, user, Perm::ViewWorkspace, &scene.producing.id)?
+        || (scene.writes_consuming && reviewer == user.id))
+}
+
+pub fn published_provider_summary(tx: &mut dyn Tx, user: &User, order_id: &str, query: ProviderSummaryQuery) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order_id)?;
+    let gone = || MiniError::not_found("Recommendation summary not found.");
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(gone)?;
+    if !can_read_provider_summary(tx, user, &scene, &delivery.contract.reviewer)? {
+        return Err(gone());
+    }
+    comparison_revision(&delivery, query.revision)?;
+    Ok(json!({"summary":delivery.provider_summaries.iter()
+        .find(|s| s.revision == query.revision).map(|s| s.view(order_id))}))
+}
+
+fn comparison_is_current(left: &ComparisonSide, l: &Revision, right: &ComparisonSide, r: &Revision) -> bool {
+    left.delivery.stands(l) && right.delivery.stands(r)
+        && !matches!(left.scene.order.status, WorkOrderStatus::Declined | WorkOrderStatus::Withdrawn)
+        && !matches!(right.scene.order.status, WorkOrderStatus::Declined | WorkOrderStatus::Withdrawn)
+}
+
+/// Record only the requester's shared comparison verdict, not either delivery's acceptance.
+pub fn decide_comparison(tx: &mut dyn Tx, user: &User, left_order: &str, input: ComparisonDecisionIn) -> MiniResult<Value> {
+    let (left, right) = open_comparison(tx, user, left_order, ComparisonIn {
+        other_order: input.other_order, left_revision: input.left_revision, right_revision: input.right_revision,
+    })?;
+    let l = left.revision()?;
+    let r = right.revision()?;
+    let binding = comparison_binding(&left, l, &right, r);
+    if input.binding != binding {
+        return Err(conflict("Open both report revisions again before recording a decision."));
+    }
+    let outcome = match input.choice {
+        ComparisonChoice::Left => ComparisonOutcome::Preferred { work_order_id: left.scene.order.id.clone() },
+        ComparisonChoice::Right => ComparisonOutcome::Preferred { work_order_id: right.scene.order.id.clone() },
+        ComparisonChoice::Combine => ComparisonOutcome::Combine,
+        ComparisonChoice::Defer => ComparisonOutcome::Defer,
+    };
+    let reason = prose("A decision rationale", &input.reason, MAX_REASON_CHARS)?;
+    no_secrets("The decision rationale", [reason.as_str()])?;
+    let store = canonical_side(&left, &right);
+    if let Some(saved) = store.delivery.comparison_decisions.iter().find(|d| d.binding == binding) {
+        return if saved.reviewer_id == user.id && saved.outcome == outcome && saved.reason == reason {
+            Ok(json!({"decision": saved, "repeated": true}))
+        } else {
+            Err(conflict("A decision already stands for these report revisions."))
+        };
+    }
+    if !comparison_is_current(&left, l, &right, r) {
+        return Err(conflict("At least one report or its terms changed. Review current revisions."));
+    }
+    if l.submitted_by == user.id || r.submitted_by == user.id {
+        return Err(MiniError::forbidden("The reviewer must not be the author of either report."));
+    }
+    if store.delivery.comparison_decisions.len() >= MAX_COMPARISON_DECISIONS {
+        return Err(conflict("This work order has reached its comparison decision limit."));
+    }
+    let decision = ComparisonDecision { id: new_id("cmp"), binding, outcome, reason, reviewer_id: user.id.clone(), at: now_ms() };
+    let mut delivery = store.delivery.clone();
+    delivery.comparison_decisions.push(decision.clone());
+    save(tx, &store.row.org_id, &delivery, store.row.created_at, store.row.updated_at)?;
+    Ok(json!({"decision": decision, "repeated": false}))
 }
 
 /// `POST /work-orders/{id}/deliverable/{step}` - propose, agree (the contract), submit (a delivery), accept,
@@ -752,6 +1452,9 @@ fn propose(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> M
                 },
                 revisions: Vec::new(),
                 events: Vec::new(),
+                comparison_decisions: Vec::new(),
+                provider_summaries: Vec::new(),
+                verification_checkpoints: Vec::new(),
             },
             now,
         ),
@@ -829,16 +1532,194 @@ fn agree(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> Min
     answer(tx, user, &s, &d, row.created_at, now, false)
 }
 
-fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
-    let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
-    if !speaks_for(&s, user, Side::Producing) {
-        return Err(MiniError::forbidden("Only the accountable person or a lead of the providing team can submit this delivery."));
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeliveryDraft {
+    title: String,
+    sections: Vec<Section>,
+    #[serde(default)]
+    evidence: Vec<Evidence>,
+    #[serde(default)]
+    checklist: Vec<Item>,
+    #[serde(default)]
+    run: Option<RunReport>,
+    #[serde(default)]
+    evidence_grant_ids: Vec<String>,
+    #[serde(default)]
+    fixture_publication_id: Option<String>,
+}
+impl From<DeliveryDraft> for StepIn {
+    fn from(d: DeliveryDraft) -> StepIn {
+        StepIn { title:Some(d.title), sections:d.sections, evidence:d.evidence, checklist:d.checklist,
+            run:d.run, evidence_grant_ids:d.evidence_grant_ids, fixture_publication_id:d.fixture_publication_id,
+            ..Default::default() }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewedDeliveryIn {
+    review_binding: String,
+    draft: DeliveryDraft,
+}
+
+struct PreparedSubmission {
+    artifact: Artifact,
+    run: Option<RunReport>,
+    hash: String,
+    review_binding: Option<String>,
+}
+fn prepared(input: StepIn) -> MiniResult<PreparedSubmission> {
     let artifact = clean_artifact(&input)?;
     let run = clean_run(input.run.as_ref())?;
     let hash = hash_token(&encode(&artifact)?);
+    Ok(PreparedSubmission { artifact, run, hash, review_binding:None })
+}
+
+fn require_provider(s: &Scene, user: &User) -> MiniResult<()> {
+    if !speaks_for(s, user, Side::Producing) {
+        return Err(MiniError::forbidden("Only the accountable person or a lead of the providing team can submit this delivery."));
+    }
+    Ok(())
+}
+
+fn require_open_submission(s: &Scene, d: &Deliverable) -> MiniResult<()> {
+    if s.order.status != WorkOrderStatus::Accepted {
+        return Err(conflict(format!("This work order is {}; only accepted work can be delivered.", s.order.status)));
+    }
+    if d.contract.agreed.is_none() {
+        return Err(conflict("The contract is not agreed yet, so there is nothing to deliver against."));
+    }
+    if d.revisions.len() >= MAX_REVISIONS {
+        return Err(conflict(format!("This work order already has {MAX_REVISIONS} revisions.")));
+    }
+    Ok(())
+}
+
+/// The next submission is tied to the report, run, agreed terms, submitting actor,
+/// and the exact latest state the provider was working from, including review feedback.
+fn submit_preview_binding(d: &Deliverable, user: &User, draft: &PreparedSubmission) -> String {
+    let base = d.revisions.last().map(|r| json!([d.binding(r), r.verdict]));
+    hash_token(&json!(["mini.delivery.submit-preview.v1", d.work_order_id, d.id, user.id,
+        d.contract.version, base, draft.hash, draft.run]).to_string())
+}
+
+pub fn submission_context(tx: &mut dyn Tx, user: &User, order: &str) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    require_provider(&scene, user)?;
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
+    require_open_submission(&scene, &delivery)?;
+    let mut out = json!({"workOrderId":order,"deliverableId":delivery.id,
+        "contractVersion":delivery.contract.version, "checks":delivery.contract.checks,
+        "latestRevision":delivery.revisions.last().map(|r| r.number), "evidenceReferenceOptions":true
+    });
+    if let Some(fixture) = fixture_result::published_for_order(tx, order)? {
+        out["availableFixtureEvidence"] = fixture;
+    }
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReferenceOptionsQuery {
+    run_id: String,
+}
+
+pub fn evidence_reference_options(tx: &mut dyn Tx, user: &User, order: &str, query: ReferenceOptionsQuery) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    require_provider(&scene, user)?;
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
+    require_open_submission(&scene, &delivery)?;
+    let requested = RunReport { id:query.run_id, status:RunStatus::Succeeded };
+    let run = clean_run(Some(&requested))?.ok_or_else(|| MiniError::invalid("Choose a named run."))?;
+    let choices = evidence_grant::report_reference_choices(tx, user, &scene.order, &scene.producing.id, &run.id, now_ms())?;
+    Ok(json!({"workOrderId":order,"deliverableId":delivery.id,"runId":run.id,"options":choices}))
+}
+
+pub fn preview_submission(tx: &mut dyn Tx, user: &User, order: &str, input: DeliveryDraft) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    require_provider(&scene, user)?;
+    let (delivery, _) = load(tx, &scene)?.ok_or_else(none_yet)?;
+    require_open_submission(&scene, &delivery)?;
+    let draft = prepared(input.into())?;
+    validate_evidence_references(tx, user, &scene, &draft.artifact, draft.run.as_ref(), now_ms())?;
+    let checks = run_checks(&delivery.contract, &draft.artifact);
+    let fixture = fixture_reference(tx, order, &draft.artifact)?;
+    let mut out = json!({"workOrderId":order,"deliverableId":delivery.id,"contractVersion":delivery.contract.version,
+        "baseRevision":delivery.revisions.last().map(|r| r.number),
+        "candidateRevision":delivery.revisions.last().map_or(1, |r| r.number + 1),
+        "reviewBinding":submit_preview_binding(&delivery, user, &draft),
+        "artifactDigest":draft.hash,"artifact":draft.artifact,"run":draft.run,
+        "checks":{"passed":checks.iter().all(|c| c.passed),"results":checks},"submitted":false
+    });
+    if let Some(fixture) = fixture { out["fixtureEvidence"] = fixture; }
+    Ok(out)
+}
+
+fn valid_submission_binding(binding: &str) -> bool {
+    binding.len() == 64 && binding.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub fn submission_receipt(tx: &mut dyn Tx, user: &User, order: &str, binding: &str) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    let missing = || MiniError::not_found("Reviewed delivery submission not found.");
+    let (d, _) = load(tx, &scene)?.ok_or_else(missing)?;
+    if !valid_submission_binding(binding) { return Err(missing()); }
+    let receipt = d.revisions.iter().find(|r| r.submitted_by == user.id &&
+        r.submission_review_binding.as_deref() == Some(binding)).ok_or_else(missing)?;
+    Ok(json!({"workOrderId":order,"deliverableId":d.id,"reviewBinding":binding,
+        "revision":receipt.number,"artifactDigest":receipt.hash,"run":receipt.run
+    }))
+}
+
+pub fn submit_reviewed(tx: &mut dyn Tx, user: &User, order: &str, input: ReviewedDeliveryIn) -> MiniResult<Value> {
+    let scene = order_scene(tx, user, order)?;
+    require_provider(&scene, user)?;
+    let (mut delivery, row) = load(tx, &scene)?.ok_or_else(none_yet)?;
+    let mut draft = prepared(input.draft.into())?;
+    if !valid_submission_binding(&input.review_binding) {
+        return Err(MiniError::invalid("Review this exact delivery before submitting it."));
+    }
+    if let Some(saved) = delivery.revisions.iter().find(|r| r.submitted_by == user.id &&
+        r.submission_review_binding.as_deref() == Some(&input.review_binding)) {
+        if saved.hash != draft.hash || saved.run != draft.run {
+            return Err(conflict("That preview already belongs to a different submitted report."));
+        }
+        return Ok(json!({"workOrderId":order,"deliverableId":delivery.id,
+            "reviewBinding":input.review_binding,"revision":saved.number,"artifactDigest":saved.hash,"run":saved.run,"repeated":true
+        }));
+    }
+    require_open_submission(&scene, &delivery)?;
+    if input.review_binding != submit_preview_binding(&delivery, user, &draft) {
+        return Err(conflict("The report, contract or latest review changed. Preview the exact report again."));
+    }
+    if delivery.revisions.last().is_some_and(|r| r.hash == draft.hash && r.contract_version == delivery.contract.version) {
+        return Err(conflict("That artifact already has a revision under this contract. Open its report before submitting again."));
+    }
+    let now = now_ms();
+    validate_evidence_references(tx, user, &scene, &draft.artifact, draft.run.as_ref(), now)?;
+    fixture_reference(tx, order, &draft.artifact)?;
+    draft.review_binding = Some(input.review_binding.clone());
+    persist_submission(tx, user, &scene, &mut delivery, &row, draft, now)?;
+    let saved = delivery.revisions.last().expect("persisted revision");
+    Ok(json!({"workOrderId":order,"deliverableId":delivery.id,
+        "reviewBinding":input.review_binding,"revision":saved.number,"artifactDigest":saved.hash,"run":saved.run,"repeated":false
+    }))
+}
+
+fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> MiniResult<Value> {
+    let (mut d, row) = load(tx, &s)?.ok_or_else(none_yet)?;
+    require_provider(&s, user)?;
+    if input.fixture_publication_id.is_some() {
+        return Err(MiniError::invalid("Preview this delivery before attaching a checked test result."));
+    }
+    let draft = prepared(input)?;
     if let Some(last) = d.revisions.last() {
-        if last.hash == hash && last.contract_version == d.contract.version {
+        if last.hash == draft.hash && last.contract_version == d.contract.version {
+            if draft.run.is_some() && draft.run != last.run {
+                return Err(conflict("This report is already saved with a different run record. Read that revision before submitting again.")
+                    .with_detail(json!({"code":"run_report_changed","revision":last.number})));
+            }
             return match &last.verdict {
                 // The same delivery sent twice is one delivery, whoever sends it and whatever state it is in.
                 None | Some(Verdict { decision: Decision::Accepted, .. }) => answer(tx, user, &s, &d, row.created_at, row.updated_at, true),
@@ -850,15 +1731,17 @@ fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> Mi
             };
         }
     }
-    if s.order.status != WorkOrderStatus::Accepted {
-        return Err(conflict(format!("This work order is {}; only accepted work can be delivered.", s.order.status)));
-    }
-    if d.contract.agreed.is_none() {
-        return Err(conflict("The contract is not agreed yet, so there is nothing to deliver against."));
-    }
-    if d.revisions.len() >= MAX_REVISIONS {
-        return Err(conflict(format!("This work order already has {MAX_REVISIONS} revisions.")));
-    }
+    require_open_submission(&s, &d)?;
+    validate_evidence_references(tx, user, &s, &draft.artifact, draft.run.as_ref(), now)?;
+    persist_submission(tx, user, &s, &mut d, &row, draft, now)?;
+    answer(tx, user, &s, &d, row.created_at, now, false)
+}
+
+fn persist_submission(
+    tx: &mut dyn Tx, user: &User, s: &Scene, d: &mut Deliverable, row: &DeliverableRow,
+    draft: PreparedSubmission, now: i64,
+) -> MiniResult<()> {
+    let PreparedSubmission { artifact, run, hash, review_binding } = draft;
     let number = d.revisions.last().map_or(1, |r| r.number + 1);
     let checks = run_checks(&d.contract, &artifact);
     d.revisions.push(Revision {
@@ -868,13 +1751,14 @@ fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> Mi
         submitted_by: user.id.clone(),
         submitted_at: now,
         run,
+        submission_review_binding: review_binding,
         contract_version: d.contract.version,
         checks,
         verdict: None,
     });
     d.state = State::Submitted;
     d.note(now, user, "submit", Some(format!("Revision {number}")));
-    save(tx, &s.order.org_id, &d, row.created_at, now)?;
+    save(tx, &s.order.org_id, d, row.created_at, now)?;
     let r = &d.revisions[d.revisions.len() - 1];
     audit(
         tx,
@@ -889,7 +1773,7 @@ fn submit(tx: &mut dyn Tx, user: &User, s: Scene, input: StepIn, now: i64) -> Mi
             "checksFailed": r.failed(),
         }),
     )?;
-    answer(tx, user, &s, &d, row.created_at, now, false)
+    Ok(())
 }
 
 fn decide(tx: &mut dyn Tx, user: &User, s: Scene, decision: Decision, input: StepIn, now: i64) -> MiniResult<Value> {
@@ -946,6 +1830,9 @@ fn decide(tx: &mut dyn Tx, user: &User, s: Scene, decision: Decision, input: Ste
     let number = last.number;
     let hash = last.hash.clone();
     if decision == Decision::Accepted {
+        // Recheck the original terms in the same transaction as acceptance. A withdrawn
+        // source cannot be made durable by a review opened before the withdrawal.
+        validate_evidence_references(tx, user, &s, &last.artifact, last.run.as_ref(), now)?;
         // Acceptance is what closes the order: the work order becomes delivered here and nowhere else.
         let mut w = s.order.clone();
         let was = w.status;

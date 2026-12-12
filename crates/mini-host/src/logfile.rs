@@ -39,24 +39,7 @@ impl Kind {
 
 const STEMS: [&str; 2] = ["mini", "portal"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    Mac,
-    Windows,
-    Linux,
-}
-
-impl Os {
-    pub fn current() -> Os {
-        if cfg!(target_os = "macos") {
-            Os::Mac
-        } else if cfg!(windows) {
-            Os::Windows
-        } else {
-            Os::Linux
-        }
-    }
-}
+pub use crate::os::Os;
 
 /// The log folder for `os`, reading the environment through `var` (so every OS can be tested anywhere).
 pub fn log_dir_for(os: Os, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
@@ -174,7 +157,13 @@ struct Inner {
     clock: Box<dyn Fn() -> u64 + Send>,
     file: Option<File>,
     day: i64,
+    /// Bytes in `file` at the last stat plus what this process wrote since. Another Mini process may append to the same
+    /// file, so it is stat'ed again every [`RESTAT_EVERY`] writes and before rotating for size.
+    size: u64,
+    unstated: u32,
 }
+
+const RESTAT_EVERY: u32 = 64;
 
 impl Inner {
     fn active(&self) -> PathBuf {
@@ -212,7 +201,10 @@ impl Inner {
             use std::os::unix::fs::OpenOptionsExt;
             o.mode(0o600);
         }
-        self.file = Some(o.open(&active)?);
+        let f = o.open(&active)?;
+        self.size = f.metadata().map(|m| m.len()).unwrap_or(0);
+        self.unstated = 0;
+        self.file = Some(f);
         self.day = now_day;
         self.prune();
         Ok(())
@@ -253,8 +245,13 @@ impl Inner {
     fn write(&mut self, buf: &[u8]) -> io::Result<()> {
         let now_day = ((self.clock)() / 86_400) as i64;
         if let Some(f) = &self.file {
-            let size = f.metadata().map(|m| m.len()).unwrap_or(0);
-            if self.day != now_day || (size > 0 && size + buf.len() as u64 > self.limits.max_file) {
+            let (max, len) = (self.limits.max_file, buf.len() as u64);
+            let over = |size: u64| size > 0 && size + len > max;
+            if self.unstated >= RESTAT_EVERY || over(self.size) {
+                self.size = f.metadata().map(|m| m.len()).unwrap_or(0);
+                self.unstated = 0;
+            }
+            if self.day != now_day || over(self.size) {
                 self.rotate();
                 self.prune();
             }
@@ -263,7 +260,12 @@ impl Inner {
             self.open(now_day)?;
         }
         match self.file.as_mut() {
-            Some(f) => f.write_all(buf),
+            Some(f) => {
+                f.write_all(buf)?;
+                self.size += buf.len() as u64;
+                self.unstated += 1;
+                Ok(())
+            }
             None => Ok(()),
         }
     }
@@ -281,7 +283,7 @@ impl RollingFile {
 
     /// With a clock in unix seconds (tests move it across midnight).
     pub fn with_clock(dir: &Path, stem: &str, limits: Limits, clock: Box<dyn Fn() -> u64 + Send>) -> RollingFile {
-        RollingFile(Arc::new(Mutex::new(Inner { dir: dir.to_path_buf(), stem: stem.to_string(), limits, clock, file: None, day: 0 })))
+        RollingFile(Arc::new(Mutex::new(Inner { dir: dir.to_path_buf(), stem: stem.to_string(), limits, clock, file: None, day: 0, size: 0, unstated: 0 })))
     }
 
     /// Open the file now (and prune), so a bad folder shows up at start. Returns the error without keeping it.
@@ -633,6 +635,29 @@ mod tests {
         }
         assert!(names(t.path()).iter().any(|n| n.starts_with("mini.2025-11-08.")), "{:?}", names(t.path()));
         assert!(t.path().join("mini.log").exists());
+    }
+
+    /// The size is tracked, not stat'ed per write: a file rotates at exactly the write that would pass the cap, and what
+    /// another process appends is seen within `RESTAT_EVERY` writes.
+    #[test]
+    fn the_tracked_size_rotates_at_the_cap_and_notices_other_writers() {
+        let t = tempfile::tempdir().unwrap();
+        let limits = Limits { max_files: 100, max_total: 1_000_000, max_file: 1_000 };
+        let (mut f, _now) = clocked(t.path(), "mini", limits);
+        let line = format!("{}\n", "x".repeat(99));
+        for _ in 0..10 {
+            f.write_all(line.as_bytes()).unwrap();
+        }
+        assert_eq!((list_files(t.path()).len(), fs::metadata(t.path().join("mini.log")).unwrap().len()), (1, 1_000), "full, not rotated");
+        f.write_all(line.as_bytes()).unwrap();
+        assert_eq!((list_files(t.path()).len(), fs::metadata(t.path().join("mini.log")).unwrap().len()), (2, 100), "the 11th write starts a new file");
+        // Another Mini process appends to the same active file.
+        let mut other = OpenOptions::new().append(true).open(t.path().join("mini.log")).unwrap();
+        other.write_all(&[b'y'; 5_000]).unwrap();
+        for _ in 0..RESTAT_EVERY {
+            f.write_all(b"z\n").unwrap();
+        }
+        assert_eq!(list_files(t.path()).len(), 3, "rotated once the other writer's bytes were seen");
     }
 
     #[test]

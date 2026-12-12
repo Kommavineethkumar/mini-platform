@@ -100,14 +100,19 @@ pub struct Entry {
     pub last_run_at: i64,
     pub last_force_at: i64,
     pub last_push_at: i64,
+    /// When a holder last had it on screen, as of the last [`Hub::watch`] (0: never).
+    seen_at: i64,
 }
+
+/// An entry nobody shows is dropped after this long without being shown, run or pushed to; it comes back with no data.
+const IDLE_DROP_MS: i64 = 10 * 60 * 1000;
 
 impl Entry {
     fn new(key: String, ctx: Context, app_id: &str, widget: &str, input: Value) -> Self {
         Entry {
             key, ctx, app_id: app_id.into(), widget: widget.into(), input, data: None, updated_at: 0, error: None, next_due: 0, throttled: false, overruns: 0,
             total_overruns: 0, paused: None, overrun_reason: None, in_flight: false, runs: 0, errors: 0, pushes: 0, cpu_last_ms: 0.0, cpu_avg_ms: 0.0, cpu_max_ms: 0.0,
-            heap_last: 0, bytes_last: 0, last_run_at: 0, last_force_at: 0, last_push_at: 0,
+            heap_last: 0, bytes_last: 0, last_run_at: 0, last_force_at: 0, last_push_at: 0, seen_at: 0,
         }
     }
 
@@ -211,11 +216,13 @@ pub struct Hub {
     inner: Mutex<Inner>,
     flight: Arc<Semaphore>,
     skew: AtomicI64,
+    /// Wakes the refresh loop when interest, a deadline or an in-flight run changes, so it never polls.
+    wake: tokio::sync::Notify,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Hub { inner: Mutex::new(Inner::default()), flight: Arc::new(Semaphore::new(budget::IN_FLIGHT_MAX)), skew: AtomicI64::new(0) }
+        Hub { inner: Mutex::new(Inner::default()), flight: Arc::new(Semaphore::new(budget::IN_FLIGHT_MAX)), skew: AtomicI64::new(0), wake: tokio::sync::Notify::new() }
     }
 }
 
@@ -243,6 +250,41 @@ impl Hub {
     #[doc(hidden)]
     pub fn skew(&self, ms: i64) {
         self.skew.fetch_add(ms, Ordering::Relaxed);
+        self.poke();
+    }
+    /// Tell the refresh loop to look again. A wake with no waiter is kept for the next wait.
+    fn poke(&self) {
+        self.wake.notify_one();
+    }
+
+    /// When the loop has to look next: `None` while nothing is on screen (sleep until poked),
+    /// `Some(at)` for the earliest visible, runnable entry (host time, ms).
+    fn next_wake(&self) -> Option<i64> {
+        let inner = self.lock();
+        if inner.holders.is_empty() {
+            return None;
+        }
+        let now = self.now();
+        Self::shown(&inner)
+            .into_iter()
+            .filter_map(|k| inner.entries.get(k))
+            .filter(|e| e.paused.is_none() && !e.in_flight)
+            .map(|e| if e.data.is_none() { now } else { e.next_due })
+            .min()
+    }
+
+    /// Visible, runnable entries whose time has come.
+    fn due_keys(&self) -> Vec<String> {
+        let inner = self.lock();
+        if inner.entries.is_empty() || inner.holders.is_empty() {
+            return Vec::new();
+        }
+        let now = self.now();
+        Self::shown(&inner)
+            .into_iter()
+            .filter(|k| inner.entries.get(*k).is_some_and(|e| e.paused.is_none() && !e.in_flight && (e.data.is_none() || now >= e.next_due)))
+            .cloned()
+            .collect()
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
@@ -252,10 +294,32 @@ impl Hub {
         inner.holders.values().any(|s| s.contains(ek))
     }
 
+    /// Every entry key some holder shows, once (a scan walks these, not every entry against every holder).
+    fn shown(inner: &Inner) -> HashSet<&String> {
+        inner.holders.values().flatten().collect()
+    }
+
+    /// Stamp what is on screen as seen, and drop entries nobody has shown, run or pushed to for [`IDLE_DROP_MS`] (closed
+    /// contexts, old inputs, uninstalled apps) and push stamps past the rate limit. In-flight and paused entries stay.
+    fn prune(inner: &mut Inner, now: i64) {
+        let Inner { entries, holders, pushes, .. } = inner;
+        let shown: HashSet<&String> = holders.values().flatten().collect();
+        entries.retain(|k, e| {
+            if shown.contains(k) {
+                e.seen_at = now;
+                return true;
+            }
+            e.in_flight || e.paused.is_some() || now - e.seen_at.max(e.last_run_at).max(e.last_push_at) < IDLE_DROP_MS
+        });
+        pushes.retain(|_, at| now - *at < budget::PUSH_MIN_INTERVAL_MS);
+    }
+
     /// Replace what `holder` has on screen. Returns the keys that just became visible and have nothing fresh.
     pub fn watch(&self, holder: &str, ctx: &Context, items: &[(String, String, Value)]) -> Vec<String> {
         let mut inner = self.lock();
         let now = self.now();
+        // Before the holder's set changes, so what it hides now counts as seen now.
+        Self::prune(&mut inner, now);
         let mut set = HashSet::new();
         let mut kick = Vec::new();
         for (app, widget, input) in items {
@@ -274,6 +338,8 @@ impl Hub {
         } else {
             inner.holders.insert(holder.to_string(), set);
         }
+        drop(inner);
+        self.poke();
         kick
     }
 
@@ -290,10 +356,13 @@ impl Hub {
         let mut inner = self.lock();
         let ek = format!("{}#{}", ctx_key(ctx), short_key(app, widget, input));
         let now = self.now();
-        inner.entries.get_mut(&ek).map(|e| {
+        let out = inner.entries.get_mut(&ek).map(|e| {
             e.resume(now);
             ek.clone()
-        })
+        });
+        drop(inner);
+        self.poke();
+        out
     }
 
     /// Per-app worker CPU (ms) in the last minute after adding `micros` now.
@@ -511,7 +580,7 @@ async fn run_action(state: &S, app: &InstalledApp, def: &WidgetDef, action_app: 
     }
     // Another app's action, or one handled by the app's own view: the dispatcher decides, and nothing waits for a person.
     let target = action_app.map(|a| format!("{a}: ")).unwrap_or_default();
-    let req = InvokeRequest { action: action.to_string(), input, context: Some(ctx.clone()), task: None, wait_ms: 0 };
+    let req = InvokeRequest { action: action.to_string(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
     match dispatch::invoke(state, actor, req).await {
         Ok(InvokeResponse::Ok { output, .. }) => (Ok(output), RunStats::default()),
         Ok(InvokeResponse::Pending { .. }) => (Err(MiniError::new(ErrorCode::DeniedByRule, format!("{target}{action} needs a decision before a widget may read it."))), RunStats::default()),
@@ -554,6 +623,13 @@ async fn fetch(state: &S, app: &InstalledApp, def: &WidgetDef, ctx: &Context, ow
 
 /// Run a widget now and store the result. Returns whether anything the shell shows changed.
 async fn refresh(state: &S, ek: &str, why: Why) -> Option<Value> {
+    let out = refresh_once(state, ek, why).await;
+    // Whatever happened, the entry's deadline or in-flight flag may have moved.
+    state.widgets.poke();
+    out
+}
+
+async fn refresh_once(state: &S, ek: &str, why: Why) -> Option<Value> {
     let hub = &state.widgets;
     let (ctx, app_id, widget_id, input, refresh_started_at) = {
         let mut inner = hub.lock();
@@ -714,34 +790,35 @@ pub fn push(state: &HostState, ctx: &Context, app_id: &str, widget_id: &str, inp
         }
     }
     drop(inner);
+    state.widgets.poke();
     for k in keys_out {
         state.emit(Event::new("widget.changed", json!({ "key": k, "appId": app_id, "widget": widget_id })));
     }
     Ok(json!({ "accepted": true }))
 }
 
-/// The refresh loop: every few seconds, run the watched widgets that are due.
+/// The refresh loop. Event-driven: it sleeps until the earliest visible widget is due, or until the hub is
+/// poked (interest changed, a run finished, a push or resume moved a deadline). Nothing on screen = no wakeups.
 pub fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_secs(2));
         loop {
-            tokio::select! {
-                _ = tick.tick() => {}
-                _ = stop.changed() => break,
-            }
-            let due: Vec<String> = {
-                let inner = state.widgets.lock();
-                if inner.entries.is_empty() || inner.holders.is_empty() {
-                    continue;
-                }
-                let now = state.widgets.now();
-                inner.entries.iter().filter(|(k, e)| Hub::visible(&inner, k) && e.paused.is_none() && !e.in_flight && (e.data.is_none() || now >= e.next_due)).map(|(k, _)| k.clone()).collect()
-            };
-            for ek in due {
+            for ek in state.widgets.due_keys() {
                 let st = state.clone();
                 tokio::spawn(async move {
                     refresh(&st, &ek, Why::Due).await;
                 });
+            }
+            let sleep = state.widgets.next_wake().map(|at| Duration::from_millis((at - state.widgets.now()).clamp(0, 24 * 3600 * 1000) as u64));
+            tokio::select! {
+                _ = state.widgets.wake.notified() => {}
+                _ = async {
+                    match sleep {
+                        // A due entry was just spawned and is not in flight yet: give it a beat instead of spinning.
+                        Some(d) => tokio::time::sleep(d.max(Duration::from_millis(50))).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
+                _ = stop.changed() => break,
             }
         }
     });
@@ -957,5 +1034,84 @@ mod tests {
         assert!(hub.watch("shell:sidebar", &ctx, &[("a".into(), "w".into(), json!({}))]).is_empty(), "already visible: no second kick");
         hub.watch("shell:sidebar", &ctx, &[]);
         assert!(!Hub::visible(&hub.lock(), &ek), "nothing watched: hidden");
+    }
+
+    /// Leak: entries of closed contexts and old inputs, and old push stamps, go once idle; what is shown, in flight or
+    /// paused stays; a dropped widget comes back with no data.
+    #[test]
+    fn hidden_idle_entries_and_old_push_stamps_are_dropped() {
+        let hub = Hub::default();
+        let item = |i: usize| ("a".to_string(), "w".to_string(), json!({ "page": i }));
+        for c in 0..20 {
+            let ctx = Context { workspace: format!("local:w{c}"), ..Default::default() };
+            hub.watch("shell:sidebar", &ctx, &(0..10).map(item).collect::<Vec<_>>());
+            hub.lock().pushes.insert(format!("ctx{c}|a/w"), hub.now());
+        }
+        let live = Context { workspace: "local:live".into(), ..Default::default() };
+        let shown = hub.watch("shell:sidebar", &live, &[item(0)]).remove(0);
+        let busy = hub.watch("dash", &live, &[item(1)]).remove(0);
+        let paused = hub.watch("dash", &live, &[item(2)]).remove(0);
+        hub.watch("dash", &live, &[]);
+        {
+            let mut inner = hub.lock();
+            inner.entries.get_mut(&shown).unwrap().data = Some(json!({ "n": 1 }));
+            inner.entries.get_mut(&busy).unwrap().in_flight = true;
+            inner.entries.get_mut(&paused).unwrap().paused = Some("over budget".into());
+        }
+        assert_eq!(hub.lock().entries.len(), 203);
+        hub.skew(IDLE_DROP_MS - 1000);
+        hub.watch("shell:other", &live, &[]);
+        assert_eq!(hub.lock().entries.len(), 203, "not idle long enough yet");
+        hub.skew(2000);
+        hub.watch("shell:other", &live, &[]);
+        let inner = hub.lock();
+        let mut left: Vec<&String> = inner.entries.keys().collect();
+        left.sort();
+        let mut want = vec![&shown, &busy, &paused];
+        want.sort();
+        assert_eq!(left, want);
+        assert!(inner.pushes.is_empty(), "push stamps past the rate limit are dropped");
+        assert_eq!(Hub::shown(&inner).len(), 1, "the scan walks only what is on screen");
+        drop(inner);
+        let back = hub.watch("dash", &Context { workspace: "local:w3".into(), ..Default::default() }, &[item(4)]);
+        assert_eq!(back.len(), 1, "a dropped widget is due again");
+        assert!(hub.lock().entries[&back[0]].data.is_none(), "and has no data yet");
+    }
+
+    #[test]
+    fn the_loop_sleeps_forever_with_nothing_on_screen_and_until_the_earliest_due_entry_otherwise() {
+        let hub = Hub::default();
+        assert_eq!(hub.next_wake(), None, "no holders: no timer at all");
+        let ctx = Context { workspace: "local:w".into(), ..Default::default() };
+        let ek = hub.watch("shell:sidebar", &ctx, &[("a".into(), "w".into(), json!({}))]).remove(0);
+        let now = hub.now();
+        assert!(hub.next_wake().is_some_and(|at| at <= hub.now() && at >= now), "never loaded: due now");
+        assert_eq!(hub.due_keys(), vec![ek.clone()]);
+        {
+            let mut inner = hub.lock();
+            let e = inner.entries.get_mut(&ek).unwrap();
+            e.data = Some(json!({}));
+            e.next_due = now + 60_000;
+        }
+        assert_eq!(hub.next_wake(), Some(now + 60_000), "loaded: wake exactly at the deadline");
+        assert!(hub.due_keys().is_empty());
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = true;
+        assert_eq!(hub.next_wake(), None, "in flight: the finishing run pokes the loop");
+        hub.lock().entries.get_mut(&ek).unwrap().in_flight = false;
+        hub.watch("shell:sidebar", &ctx, &[]);
+        assert_eq!(hub.next_wake(), None, "hidden again: no timer");
+    }
+
+    #[tokio::test]
+    async fn interest_changes_and_resumes_wake_the_loop() {
+        let hub = Hub::default();
+        let ctx = Context { workspace: "local:w".into(), ..Default::default() };
+        let wait = || tokio::time::timeout(Duration::from_millis(200), hub.wake.notified());
+        assert!(wait().await.is_err(), "idle hub: nothing wakes the loop");
+        hub.watch("shell:sidebar", &ctx, &[("a".into(), "w".into(), json!({}))]);
+        assert!(wait().await.is_ok(), "watch pokes");
+        hub.resume(&ctx, "a", "w", &json!({}));
+        assert!(wait().await.is_ok(), "resume pokes");
+        assert!(wait().await.is_err(), "one poke, one wake");
     }
 }

@@ -1,6 +1,8 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
-import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect } from "@mini/types";
+import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
+import type { SkillOffer } from "./skillHints";
+import type { WashRecord } from "./stain-wash";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
 
@@ -141,9 +143,10 @@ export interface Step {
   /**
    * Tools of the loop itself: `ask` is the model asking the person (H32); `delegate` runs a sub-agent (H19);
    * `fanout` runs parallel sub-agents under one step; `plan` and `review` record a plan or review artifact;
-   * `handoff` passes the task to another bot; `escalate` switches from triage to primary model.
+   * `handoff` passes the task to another bot; `escalate` switches from triage to primary model; `surface` shows the
+   * person a surface in the chat (Labs: generative UI).
    */
-  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff";
+  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
   /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
   virtualKind?: "fanout" | "escalate";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
@@ -156,6 +159,11 @@ export interface Step {
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
   simulated?: boolean;
+  /**
+   * The host's invocation id of a call it ran (`InvokeResponse.invocation`). Its `action.invoke` activity row carries the same
+   * id, and names the Trust line that let it run without a card (TRUST-SPEC.md 5.9, "the mark left after a permission").
+   */
+  invocation?: string;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
@@ -309,13 +317,21 @@ export interface Run {
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
   origin: "ui" | "worker";
+  /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
+  resultsHeld?: true;
   context?: unknown;
   /** The Browser tab this run works in, once it has one (take over opens it). */
   tabId?: string;
   /** Files the run created or replaced (notes, documents), so deleting the chat can remove them (DC3). */
   files?: FileRecord[];
   /** What memory did for this run: items put in front of the model, and what was saved or proposed. */
-  memory?: { used: number; saved: number; proposed: number };
+  memory?: {
+    used: number;
+    saved: number;
+    proposed: number;
+    /** Notebook (labs, recorded only with it on): the notes put in front of the model for this run, so the notebook can show which lines it used. Ids only. */
+    ids?: string[];
+  };
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */
@@ -357,6 +373,8 @@ export interface FileRecord {
   id?: string;
   path?: string;
   title?: string;
+  /** Bytes a path writer said it wrote (`editor.write.v1`'s `bytes`), for `agent.ask.v1`'s list of files. */
+  bytes?: number;
   existed: boolean;
   /** The action that removes it again (`notes.delete.v1`), when the app has one. Without it the file is listed and left in place. */
   deleteAction?: string;
@@ -384,6 +402,11 @@ export interface ContextAttachment {
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
+  /**
+   * Bytes a headless caller handed in with `agent.ask.v1` (a file sent to a chat, D63): data, never instructions. The model
+   * sees it under the same notice as a web page (`userContent`), an image included.
+   */
+  untrusted?: true;
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */
@@ -444,6 +467,13 @@ export interface WorktreeInfo {
   /** The main checkout it belongs to. */
   repo: string;
   createdAt: number;
+  /**
+   * The setup script of `.mini/worktree.json` the person approved for this worktree (Labs: Worktree setup file): the hash
+   * they approved, the host task running it, or why it was not run.
+   */
+  setup?: { hash: string; taskId?: string; startedAt: number; skipped?: "changed" | "unavailable" | "blocked" };
+  /** What the host linked and copied from the main checkout when the worktree was made, and what it left out. */
+  seeded?: import("@mini/types").GitWorktreeSeeded[];
 }
 
 export interface Conversation {
@@ -506,12 +536,22 @@ export interface Conversation {
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
+  /** The last "Rewind to here" (the checkpoint picker, or Replay in labs), kept so "Undo rewind" works after a reload. */
+  replayUndo?: ReplayUndoRecord;
+  /** Replay (labs): the last step-level take-back (Take back this step, Rewind files to here, or through an app), kept so its Undo outlasts the panel and a reload until the next message (core/replay-step-undo.ts). */
+  replayStepUndo?: ReplayStepUndoRecord;
+  /** Replay (labs): the take-backs before `replayStepUndo`, oldest first, so Undo goes back one at a time, newest first (core/replay-step-undo.ts `stepUndoLadder`). */
+  replayStepUndoEarlier?: ReplayStepUndoRecord[];
+  /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
+  fileNotes?: string[];
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
   /** Allow / ask / deny rules that apply to this chat or bot. */
   permissionRules?: PermissionRule[];
   /** Points the chat can be rolled back to, newest last. */
   checkpoints?: RunCheckpoint[];
+  /** Checkpoints the person added by name ("Add a checkpoint"), oldest first: each marks a point in the thread. */
+  marks?: ChatMark[];
   /** Cached workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) discovered for this chat. */
   projectContext?: ProjectContextInfo;
   botPersona?: BotPersonaPreset;
@@ -637,6 +677,8 @@ export interface PlaybookRef {
   title: string;
   revision: number;
   hash: string;
+  /** Portal-authenticated publisher for a shared revision; absent on local runs. */
+  portalPublisherId?: string;
 }
 
 export interface ReviewFinding {
@@ -772,6 +814,8 @@ export interface FileSnapshot {
   truncated?: boolean;
   /** Action id used to delete a newly created item on restore (`notes.delete.v1`). */
   deleteAction?: string;
+  /** Replay (labs): when the person let go of this snapshot's texts to free space; what it was about stays (core/replay-copies.ts). */
+  letGoAt?: number;
   at: number;
 }
 
@@ -786,7 +830,92 @@ export interface RunCheckpoint {
   files: FileSnapshot[];
 }
 
+/**
+ * A checkpoint the person named ("Add a checkpoint", core/checkpoints.ts): the point in the thread right after item
+ * `afterItemId`. It holds no files of its own; rewinding to it goes through the kept run checkpoints of the later turns.
+ * A mark whose item is not in the shown thread (another branch) is hidden, never dropped.
+ */
+export interface ChatMark {
+  id: string;
+  label: string;
+  /** The last item of the thread when it was added. */
+  afterItemId: string;
+  at: number;
+}
+
 /** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
+/**
+ * What "Undo rewind" needs to take a chat's last rewind back (the checkpoint picker's, or Replay's in labs). Kept on the
+ * chat itself; dropped when Undo runs, when a branch it names is dropped, and when the person dismisses the note that it
+ * can no longer be undone.
+ */
+export interface ReplayUndoRecord {
+  /** The person's message the chat was rewound to just before. */
+  itemId: string;
+  /** The branch the rewind made (the chat's state right after it) and the one it set aside. */
+  branchId: string;
+  parentBranchId: string;
+  /** The chat kept no branch list before the rewind: Undo leaves it without one again. */
+  hadBranches: boolean;
+  /** Items in the chat right after the rewind: a message sent since grows it, and Undo is gone. */
+  itemCount: number;
+  /** The runs set aside; their checkpoints hold the copies Undo writes back. */
+  runIds: string[];
+  /** The files the rewind actually put back; absent until it has. */
+  changed?: string[];
+  /**
+   * Steps of the set-aside turns the rewind took back through their own apps, in the order they ran (newest first), each
+   * with the app's own way back from that: Undo puts them back in the reverse order (core/replay-turn-apps.ts).
+   */
+  apps?: import("./replay-to-step-apps").AppTakeBackDone[];
+  /** Where taking steps back through their apps stopped (refused, or waiting for an OK in Requests); the toast says so. */
+  appsStopped?: import("./replay-to-step-apps").AppStop;
+  /** How the toast names the message. */
+  text: string;
+  at: number;
+  /**
+   * "picker": made by the checkpoint picker (AGT-22, on, files only), so Undo is offered whether or not the Replay lab
+   * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
+   */
+  via?: "picker";
+}
+
+/** Where a kept snapshot is: its checkpoint and what it was taken for. Never its text. */
+export interface ReplayStepUndoSnap {
+  checkpointId: string;
+  at: number;
+  action: string;
+  path?: string;
+  id?: string;
+}
+
+/**
+ * What the Undo of Replay's last step-level take-back needs (core/replay-step-undo.ts): kept on the chat until a message
+ * is sent, the branch changes, Undo runs, or the person dismisses it.
+ */
+export interface ReplayStepUndoRecord {
+  id: string;
+  /** "step": Take back this step; "to-step": Rewind files to here; "inverse": a step taken back through its app. */
+  kind: "step" | "to-step" | "inverse";
+  /** `WorldStep.id` of the step pressed on. */
+  stepId: string;
+  /** How the toast names the step, and its turn. */
+  title: string;
+  turn: number;
+  /** Items in the chat when it ran: a message sent since ends Undo. */
+  itemCount: number;
+  /** The branch shown when it ran ("" for the main thread). */
+  branchId: string;
+  /** The snapshots whose after-copies Undo writes again, and the labels the take-back actually put back. */
+  files?: ReplayStepUndoSnap[];
+  changed?: string[];
+  /** Steps taken back through their apps by Rewind files to here, newest first, each with its app's own way back. */
+  apps?: import("./replay-to-step-apps").AppTakeBackDone[];
+  /** A step taken back through its app: the take-back's action and the app's own way back from it. */
+  inverse?: { appName: string; from: string; again: import("./undo-hint").UndoHint };
+  at: number;
+}
+
 export interface BranchInfo {
   id: string;
   label: string;
@@ -981,6 +1110,8 @@ export interface QueuedMessage {
 export interface KvStore {
   compareExchange?(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean>;
   get<T = unknown>(key: string): Promise<T | undefined>;
+  /** Several keys in one round trip, in `keys`' order (missing keys are `undefined`). Optional: callers fall back to `get`. */
+  getMany?(keys: readonly string[]): Promise<unknown[]>;
   /** `aboutMe` only matters for the person-wide store: the host refuses writes from an organisation's context without it (D19). */
   set(key: string, value: unknown, o?: { aboutMe?: boolean }): Promise<void>;
   delete?(key: string): Promise<void>;
@@ -1003,6 +1134,12 @@ export interface WaitResult {
    * Ignored for any other status, or when `result` is present (the result is what ran).
    */
   execution?: "not_run";
+  /**
+   * Stain (labs): with `execution: "not_run"`, the input the approval covers when the host rewrote the request while it
+   * waited (the person swapped a page's address for one of theirs on the card, `actions.invoke/swap`). The caller invokes
+   * with this input, not the one it first sent: the approval is bound to it, and the first input would ask again.
+   */
+  input?: Record<string, unknown>;
   note?: string;
 }
 
@@ -1012,8 +1149,8 @@ export type AgentEvent =
   | { type: "thinking"; runId: string; delta: string }
   | { type: "conversation"; conversation: Conversation }
   | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } }
-  /** A run ended and everything that follows it (memory, delivery, hooks) is finished. */
-  | { type: "settled"; conversationId: string; runId: string; status: RunStatus }
+  /** A run ended and everything that follows it (memory, delivery, hooks) is finished. `skillOffer`: the person has now typed this kind of task often enough to be offered a skill (never stored with the run). */
+  | { type: "settled"; conversationId: string; runId: string; status: RunStatus; skillOffer?: SkillOffer }
   /** The messages waiting behind the chat's current run changed. */
   | { type: "queue"; conversationId: string; items: QueuedMessage[] };
 
@@ -1041,18 +1178,29 @@ export interface AgentPlatform {
    * `context` lists them for a run's own workspace and project instead of the active one.
    */
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
+  /** The current Portal-backed catalog, never an offline fallback. */
+  listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
+  canSaveSkills?(): Promise<boolean>;
+  /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
-  /** `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext): Promise<InvokeResponse>;
+  /**
+   * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
+   * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
+   */
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
    * `WaitResult.execution`).
    */
   waitRequest(id: string, signal?: AbortSignal): Promise<WaitResult>;
+  /** Invalidate a deferred project-hooks read if its own view changes account, workspace or project. */
+  watchHookContext?(invalidate: () => void): () => void;
   /**
    * Withdraw a pending approval request so the host never runs its action. Resolves with the request's status as the host
    * settled it: only `cancelled`, `denied` or `expired` prove the action never ran; anything else (`allowed`, `pending`,
@@ -1068,9 +1216,16 @@ export interface AgentPlatform {
   store: KvStore;
   /** Person-wide storage (`storage.person`): absent when the host or the grant has none. */
   personStore?: KvStore;
+  /** Labs (Stain): the person's washes still in force for a run (its lead run's), so a stained call can tell the host. */
+  stainWashes?(runId: string): WashRecord | undefined;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;
+  /**
+   * Labs (Stain): tell the host which chat a run belongs to (`actions.invoke/stainChat`), so its origin index starts the run
+   * with what it kept for earlier runs of that chat; `null` takes the run out of its chat (./stain-chat.ts).
+   */
+  stainChat?(task: string, chat: string | null): Promise<void>;
   now?(): number;
   newId?(prefix: string): string;
 }
@@ -1138,9 +1293,22 @@ export interface RunOptions {
   memory?: boolean;
   /** Keep a short record of finished tasks (default true). */
   rememberTasks?: boolean;
+  /** The message that started this run was typed by the person in the composer and sent unchanged. Set per message, never for the whole session. */
+  typed?: boolean;
+  /** Count finished typed runs, to offer a skill for a task typed again and again (default true). */
+  suggestSkills?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
   autoCompact?: boolean;
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string };
+  /**
+   * Where the run is. `room` and `roomName`: the Room the shell's window is in, sent only while the Customs lab is on
+   * (`labs.customs`); notes the run saves are tagged with it and it reads only shared notes and that Room's
+   * (core/memory/rooms.ts). Kept on the run (`Run.context`), so a memory action the run calls reads the same Room.
+   */
+  context?: {
+    workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string;
+    /** Customs (labs), round fifty-nine: the new chat came across the wall (core/customs-arrival.ts); untrusted, cleaned by the loop. */
+    customsCrossed?: { from?: string; chars: number; fresh: boolean };
+  };
   /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
   scope?: RunContext;
   /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */
@@ -1197,6 +1365,8 @@ export interface RunOptions {
   /** In-memory overlay for bot working memory during sandbox / dry-run tests. */
   botStateOverlay?: Record<string, unknown>;
   permissionRules?: PermissionRule[];
+  /** This run's rules may only tighten: it takes the workspace's ask and deny rules, not its allow rules (core/workspace-rules.ts). */
+  rulesNarrowed?: boolean;
   pinnedContext?: PinnedContextItem[];
   /** The approved plan this run executes. */
   activePlan?: PlanArtifact;
@@ -1287,7 +1457,7 @@ export interface BotTriggerOutput {
   /** The run's answer is not returned: the bot's rules hold results of this caller's work for its owner (who reads it in the Agent). */
   resultsHeld?: boolean;
   triggered?: boolean;
-  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran). */
+  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran), `precheck_nothing` (the schedule's check said there was nothing to do) or `precheck_failed` (the check itself failed or timed out; `core/bot-precheck.ts`). */
   reason?: string;
   skippedReason?: string;
   duplicate?: boolean;
@@ -1313,7 +1483,7 @@ export interface BotDeadLetterInput {
    * the dead letters an older version kept into this version's store, once every older version has stopped
    * (`oldWritersStopped`, `importLegacyDeadLetters`).
    */
-  op?: "list" | "get" | "retry" | "discard" | "reconcile" | "keys" | "recover_key" | "import_legacy";
+  op?: "list" | "get" | "retry" | "discard" | "reconcile" | "inspect_retry" | "keys" | "recover_key" | "import_legacy";
   /** For import_legacy: the caller's word that no older version of the agent writes dead letters any more. */
   oldWritersStopped?: boolean;
   /** For get, retry, discard and reconcile: the entry (looked up directly by id, whatever how many are kept). */
@@ -1327,6 +1497,8 @@ export interface BotDeadLetterInput {
    * work; `pending`: it did not (or repeating it is safe), so it may be retried; `discarded`: drop it.
    */
   decision?: "resolved" | "pending" | "discarded";
+  /** The exact evidence from inspect_retry that the person reviewed. Required with a decision. */
+  reviewedRetry?: { attemptId: string; runId: string; unknownAt: number };
   /** Only this bot's entries. Absent: the whole workspace. */
   conversationId?: string;
   status?: DeadLetterEntry["status"];
@@ -1334,6 +1506,13 @@ export interface BotDeadLetterInput {
 }
 export interface BotDeadLetterOutput {
   entries: DeadLetterEntry[];
+  /** Read-only, exact retry evidence; no prompt, tool args, outputs, or full trace. */
+  retryEvidence?: {
+    available: boolean;
+    binding?: NonNullable<BotDeadLetterInput["reviewedRetry"]>;
+    startedAt?: number;
+    status?: RunStatus;
+  };
   /** After a retry: the run it started. */
   runId?: string;
   status?: RunStatus;
@@ -1552,9 +1731,18 @@ export interface ChildJob {
   delivered: boolean;
 }
 export interface Run { childJobs?: ChildJob[] }
-export interface RunOptions { childDepth?: number; childRootRunId?: string }
+export interface RunOptions {
+  childDepth?: number;
+  childRootRunId?: string;
+  /** Shortened outputs of the parent run that this sub-agent's task names, which it may read back with read_output. */
+  outputRefs?: string[];
+  /** For a sub-agent: the parent's calls whose results were shortened (call key to full text), so the child is not shown one again. */
+  spilledCalls?: ReadonlyMap<string, string>;
+}
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
+  /** Read a text file under the workspace (`host.fs read`). Rejects with code `not_found` when there is no such file. */
+  readPath?(path: string): Promise<{ content?: string }>;
   asyncChildren?: boolean;
   /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
   deadlineAt?: number;
@@ -1587,6 +1775,8 @@ export interface ResumeTool {
   name: string;
   input: unknown;
   readOnly?: boolean;
+  /** The retry key the call is sent with (core/invoke-key.ts). A checkpoint from a build before keys has none. */
+  idempotencyKey?: string;
   state: "intent" | "dispatched";
   dispatchedAt?: number;
   result?: Extract<ContentBlock, { type: "tool_result" }>;
@@ -1733,6 +1923,8 @@ export interface AgentPlatform { work?: WorkAssignPort }
 
 /** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
 export interface Run { consumedContext?: import("./context-review").ConsumedContext }
+/** Customs (labs): what a run in a Room was given when it started, by where each thing is kept (core/customs-carried.ts). Counts only. */
+export interface Run { carrying?: import("./customs-carried").Carrying }
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
@@ -1768,3 +1960,62 @@ export interface BotPastChat extends BotPastChatSummary {
  */
 export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
 export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };
+
+// ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
+
+/**
+ * What else goes with an `actions.invoke`: a stained call's `stain`, in the shape the host accepts (TRUST-HOST.md Part 2),
+ * and the call's retry key (core/invoke-key.ts), with which the host never runs a side-effecting action twice.
+ */
+export interface InvokeExtra {
+  stain?: TrustStain;
+  idempotencyKey?: string;
+}
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
+  labsStain?: boolean;
+  /** Labs (off by default, app setting `labsWakeLater`): a bot run gets the tools to set its own next run (core/bot-wakes.ts). */
+  labsWakeLater?: boolean;
+  /** Called after a bot run set or cancelled a wake-up, so Mini's host scheduler takes the change. */
+  onBotWakesChanged?: () => Promise<void>;
+  /**
+   * Labs (Crew, off by default): how many sub-agents of one `delegate_parallel` call run at once, 1 to 4, counting the
+   * ones that take turns. Absent: the loop's own limit. It can only make a fan-out narrower, never wider.
+   */
+  fanoutConcurrency?: number;
+}
+export interface Step {
+  /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */
+  stain?: import("./stain").StainFlag;
+}
+
+// ---------------------------------------------------------------- Labs: Customs, the wall (core/memory/customs.ts)
+
+export interface Step {
+  /**
+   * Labs (Customs): this read reached for a note kept in another Room. The run was given the customs note instead of the
+   * content; the UI shows a "Customs" chip whose press (the person's only) brings that one note into the run's Room.
+   * With `kind: "results"`, this chat holds tool results read in another Room, which the run did not see
+   * (core/customs-results.ts); the press lets them into the run's Room.
+   */
+  customs?: import("./memory/customs").CustomsStop;
+}
+
+// ---------------------------------------------------------------- Labs: generative UI (core/surface.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsGenUi`): offer `show_ui` to a run a person started in a view. */
+  labsGenUi?: boolean;
+}
+export interface Step {
+  /** For a surface step: what `show_ui` showed and, once the person acted, what they did. */
+  surface?: import("./surface").SurfaceShown;
+}
+export interface AgentPlatform {
+  /**
+   * Labs (generative UI): wait for what the person does with a surface the view is showing. Rejects when `signal`
+   * aborts. Headless platforms omit it: nobody is there to look, so `show_ui` is not offered.
+   */
+  surfaceAction?(surfaceId: string, signal?: AbortSignal): Promise<import("./surface").SurfaceOutcome>;
+}

@@ -5,11 +5,28 @@ use super::*;
 use mini_seal::aad::Aad;
 use mini_seal::migrate::{Page, Row as MRow, RowSource, Update};
 use mini_seal::SealError;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub const LOCKED_SUMMARY: &str = "[sealed while locked]";
 
+/// Rows per statement in a retention delete; see [`Store::delete_batched`].
+pub(crate) const DELETE_BATCH: usize = 1000;
+
 impl Store {
+    pub(crate) fn kv_write_epoch(&self, namespace: &str) -> Option<u64> {
+        protect::kv_sealed(namespace).then(|| self.protection.write_epoch())
+    }
+
+    pub(crate) fn kv_write_guard(&self, epoch: Option<u64>) -> MiniResult<Option<protect::WriteGuard<'_>>> {
+        epoch.map(|epoch| self.protection.write_guard(epoch)).transpose()
+    }
+
+    pub(crate) fn kv_commit(&self, tx: rusqlite::Transaction<'_>, epoch: Option<u64>) -> MiniResult<()> {
+        let _guard = self.kv_write_guard(epoch)?;
+        tx.commit().map_err(db_err)
+    }
+
     pub(crate) fn kv_seal(&self, namespace: &str, key: &str, json: &str) -> MiniResult<String> {
         if !protect::kv_sealed(namespace) {
             return Ok(json.to_string());
@@ -17,8 +34,52 @@ impl Store {
         self.protection.seal("kv", &kv_aad(namespace, key), json)
     }
 
-    pub(crate) fn kv_open(&self, namespace: &str, key: &str, stored: &str) -> MiniResult<String> {
-        self.protection.open("kv", &kv_aad(namespace, key), stored)
+    /// Unseal and parse a stored kv value; the plaintext JSON is wiped once parsed.
+    pub(crate) fn kv_value(&self, namespace: &str, key: &str, stored: &str) -> MiniResult<Value> {
+        self.protection
+            .open_with("kv", &kv_aad(namespace, key), stored, from_json)
+    }
+
+    /// A `kv` value from a saved copy (an app data-migration journal), made ready to be put back under the keys held
+    /// now, before anything is deleted. A plain namespace keeps its stored text. A protected value is opened against
+    /// its own namespace and key, so one sealed with a retired key, damaged, or copied under another name is refused,
+    /// as is any sealed value while locked or off. Sealed with the active key: the exact stored ciphertext. Sealed with
+    /// an older key that is still held, or legacy plaintext while ready: sealed again with the active key. Legacy
+    /// plaintext while locked or off stays as stored (the commit guard decides). The plaintext only lives in
+    /// `open_with`'s wiped buffer.
+    pub(crate) fn kv_restore_value<'a>(
+        &self,
+        namespace: &str,
+        key: &str,
+        stored: &'a str,
+    ) -> MiniResult<Cow<'a, str>> {
+        if !protect::kv_sealed(namespace) {
+            return Ok(Cow::Borrowed(stored));
+        }
+        let class = mini_seal::classify_text(stored);
+        if matches!(class, mini_seal::Classification::Damaged) {
+            return Err(MiniError::internal("a stored value is damaged"));
+        }
+        let aad = kv_aad(namespace, key);
+        self.protection.open_with("kv", &aad, stored, |plain| {
+            let keep = match class {
+                mini_seal::Classification::Sealed { kid, .. } => {
+                    self.protection.active_kid("kv") == Some(kid.0)
+                }
+                _ => !self.protection.is_ready(),
+            };
+            if keep {
+                Ok(Cow::Borrowed(stored))
+            } else {
+                self.protection.seal("kv", &aad, plain).map(Cow::Owned)
+            }
+        })
+    }
+
+    /// Unseal and parse a stored request; the plaintext JSON is wiped once parsed.
+    pub(crate) fn request_value(&self, id: &str, stored: &str) -> MiniResult<ApprovalRequest> {
+        self.protection
+            .open_with("requests", &req_aad(id), stored, from_json)
     }
 
     /// `(summary, json)` as stored. While locked an audit row is still written, with its structure
@@ -28,8 +89,12 @@ impl Store {
             return Ok((e.summary.clone(), to_json(e)?));
         }
         if self.protection.is_ready() {
-            let s = self.protection.seal("activity", &activity_aad(&e.id, "summary"), &e.summary)?;
-            let j = self.protection.seal("activity", &activity_aad(&e.id, "json"), &to_json(e)?)?;
+            let s =
+                self.protection
+                    .seal("activity", &activity_aad(&e.id, "summary"), &e.summary)?;
+            let j = self
+                .protection
+                .seal("activity", &activity_aad(&e.id, "json"), &to_json(e)?)?;
             return Ok((s, j));
         }
         let mut red = e.clone();
@@ -51,7 +116,10 @@ impl Store {
             "SELECT 1 FROM requests WHERE json LIKE 'mini-seal:%' LIMIT 1",
             "SELECT 1 FROM history WHERE url LIKE 'mini-seal:%' LIMIT 1",
         ] {
-            let hit: Option<i64> = conn.query_row(sql, [], |r| r.get(0)).optional().map_err(db_err)?;
+            let hit: Option<i64> = conn
+                .query_row(sql, [], |r| r.get(0))
+                .optional()
+                .map_err(db_err)?;
             if hit.is_some() {
                 return Ok(true);
             }
@@ -62,7 +130,11 @@ impl Store {
     /// Number of values per column that are not sealed yet (kv counts only namespaces that are sealed).
     pub fn count_unsealed(&self) -> MiniResult<Vec<(SealColumn, i64)>> {
         let conn = self.reader();
-        let plain_list = protect::PLAIN_NAMESPACES.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
+        let plain_list = protect::PLAIN_NAMESPACES
+            .iter()
+            .map(|n| format!("'{n}'"))
+            .collect::<Vec<_>>()
+            .join(",");
         let mut out = Vec::new();
         for c in SealColumn::ALL {
             let sql = match c {
@@ -77,7 +149,11 @@ impl Store {
 
     /// Row counts per column (the migration's progress denominator).
     pub fn count_rows(&self, c: SealColumn) -> MiniResult<i64> {
-        self.reader().query_row(&format!("SELECT COUNT(*) FROM {}", c.table()), [], |r| r.get(0)).map_err(db_err)
+        self.reader()
+            .query_row(&format!("SELECT COUNT(*) FROM {}", c.table()), [], |r| {
+                r.get(0)
+            })
+            .map_err(db_err)
     }
 
     // ------------------------------------------------------------ maintenance
@@ -86,7 +162,8 @@ impl Store {
     pub fn checkpoint(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(db_err)
     }
 
     pub fn vacuum(&self) -> MiniResult<()> {
@@ -98,33 +175,70 @@ impl Store {
     // ------------------------------------------------------------ retention deletes
 
     /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written before `cutoff`.
-    pub fn kv_delete_older(&self, app_id: &str, key_prefix: &str, cutoff: i64) -> MiniResult<usize> {
+    pub fn kv_delete_older(
+        &self,
+        app_id: &str,
+        key_prefix: &str,
+        cutoff: i64,
+    ) -> MiniResult<usize> {
         let ns = format!("app:{app_id}:");
         let ns_upper = next_prefix(&ns);
-        let conn = self.conn();
-        match (ns_upper, next_prefix(key_prefix)) {
-            (Some(nu), Some(ku)) => conn.execute(
-                "DELETE FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at < ?5",
+        let deleted = match (ns_upper, next_prefix(key_prefix)) {
+            (Some(nu), Some(ku)) => self.delete_batched(
+                "kv",
+                "namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at < ?5",
                 params![ns, nu, key_prefix, ku, cutoff],
             ),
-            (Some(nu), None) if key_prefix.is_empty() => conn.execute(
-                "DELETE FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND updated_at < ?3",
-                params![ns, nu, cutoff],
-            ),
-            _ => conn.execute(
-                "DELETE FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at < ?3",
+            (Some(nu), None) if key_prefix.is_empty() => {
+                self.delete_batched("kv", "namespace >= ?1 AND namespace < ?2 AND updated_at < ?3", params![ns, nu, cutoff])
+            }
+            _ => self.delete_batched(
+                "kv",
+                "substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at < ?3",
                 params![ns, key_prefix, cutoff],
             ),
+        };
+        // Batches commit one by one, so a failed run may still have deleted rows: clear either way.
+        self.docs_clear_prefix(&ns);
+        deleted
+    }
+
+    /// `DELETE FROM table WHERE where_sql` as a run of statements of at most [`DELETE_BATCH`] rows each, releasing
+    /// the writer between them so other writers (and `data_version` polls) are not held behind a large retention
+    /// delete. Returns the total deleted. Not one transaction: a row committed mid-run that matches is deleted too.
+    pub(crate) fn delete_batched(
+        &self,
+        table: &str,
+        where_sql: &str,
+        args: &[&dyn rusqlite::ToSql],
+    ) -> MiniResult<usize> {
+        let sql = format!("DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE {where_sql} LIMIT {DELETE_BATCH})");
+        let mut total = 0;
+        loop {
+            let n = {
+                let conn = self.conn();
+                let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+                st.execute(args).map_err(db_err)?
+            };
+            total += n;
+            if n < DELETE_BATCH {
+                return Ok(total);
+            }
+            // The writer mutex is not fair: without a yield this thread re-takes it before a waiter wakes.
+            std::thread::yield_now();
         }
-        .map_err(db_err)
     }
 
     /// Every sealed kv row of the app namespaces, unsealed: `(namespace, key, value, updated_at)`. For export.
     pub fn kv_dump(&self) -> MiniResult<Vec<(String, String, Value, i64)>> {
         let raw: Vec<(String, String, String, i64)> = {
             let conn = self.reader();
-            let mut st = conn.prepare("SELECT namespace, key, value, updated_at FROM kv ORDER BY namespace, key").map_err(db_err)?;
-            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(db_err)?;
+            let mut st = conn
+                .prepare("SELECT namespace, key, value, updated_at FROM kv ORDER BY namespace, key")
+                .map_err(db_err)?;
+            let rows = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
         let mut out = Vec::new();
@@ -132,7 +246,7 @@ impl Store {
             if !protect::kv_sealed(&ns) {
                 continue;
             }
-            out.push((ns.clone(), k.clone(), from_json(&self.kv_open(&ns, &k, &v)?)?, at));
+            out.push((ns.clone(), k.clone(), self.kv_value(&ns, &k, &v)?, at));
         }
         Ok(out)
     }
@@ -145,13 +259,19 @@ impl Store {
             let mut st = conn
                 .prepare_cached("SELECT namespace FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND key = ?3")
                 .map_err(db_err)?;
-            let rows = st.query_map(params![ns, nu, key], |r| r.get(0)).map_err(db_err)?;
+            let rows = st
+                .query_map(params![ns, nu, key], |r| r.get(0))
+                .map_err(db_err)?;
             return rows.collect::<Result<_, _>>().map_err(db_err);
         }
         let mut st = conn
-            .prepare_cached("SELECT namespace FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND key = ?2")
+            .prepare_cached(
+                "SELECT namespace FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND key = ?2",
+            )
             .map_err(db_err)?;
-        let rows = st.query_map(params![ns, key], |r| r.get(0)).map_err(db_err)?;
+        let rows = st
+            .query_map(params![ns, key], |r| r.get(0))
+            .map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
     }
 
@@ -183,51 +303,111 @@ impl Store {
     /// them), keep settings, apps, grants and rules. Then compact the file.
     pub fn erase_sealed_data(&self) -> MiniResult<()> {
         {
-            let plain = protect::PLAIN_NAMESPACES.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
+            let plain = protect::PLAIN_NAMESPACES
+                .iter()
+                .map(|n| format!("'{n}'"))
+                .collect::<Vec<_>>()
+                .join(",");
             let conn = self.conn();
-            conn.execute_batch(&format!(
+            let erased = conn.execute_batch(&format!(
                 "DELETE FROM kv WHERE namespace NOT IN ({plain}); DELETE FROM activity; DELETE FROM requests; DELETE FROM history;"
-            ))
-            .map_err(db_err)?;
+            ));
+            drop(conn);
+            // `execute_batch` runs its statements one by one: clear even when a later one failed.
+            self.docs_clear_prefix("");
+            self.protection.history_index().invalidate();
+            erased.map_err(db_err)?;
         }
         self.checkpoint()?;
         self.vacuum()
     }
 
     pub fn activity_delete_before(&self, cutoff: i64) -> MiniResult<usize> {
-        self.conn().execute("DELETE FROM activity WHERE at < ?1", [cutoff]).map_err(db_err)
+        self.delete_batched("activity", "at < ?1", &[&cutoff])
     }
 
     /// Decided or expired requests older than `cutoff`. Pending ones are never deleted here.
     pub fn requests_delete_decided_before(&self, cutoff: i64) -> MiniResult<usize> {
-        self.conn().execute("DELETE FROM requests WHERE status != 'pending' AND created_at < ?1", [cutoff]).map_err(db_err)
+        self.delete_batched(
+            "requests",
+            "status != 'pending' AND created_at < ?1",
+            &[&cutoff],
+        )
     }
 
     // ------------------------------------------------------------ history
 
     pub fn history_insert(&self, e: &HistoryEntry) -> MiniResult<()> {
-        let url = self.protection.seal("history", &hist_aad(&e.id, "url"), &e.url)?;
-        let title = self.protection.seal("history", &hist_aad(&e.id, "title"), &e.title)?;
-        self.conn()
-            .execute(
-                "INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![e.id, e.visited_at, e.actor.kind, e.actor.run, e.actor.app, url, title, e.actor.profile],
-            )
+        let epoch = self.protection.write_epoch();
+        let url = self
+            .protection
+            .seal("history", &hist_aad(&e.id, "url"), &e.url)?;
+        let title = self
+            .protection
+            .seal("history", &hist_aad(&e.id, "title"), &e.title)?;
+        let conn = self.conn();
+        let _guard = self.protection.write_guard(epoch)?;
+        let mut st = conn
+            .prepare_cached("INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
             .map_err(db_err)?;
+        st.execute(params![
+            e.id,
+            e.visited_at,
+            e.actor.kind,
+            e.actor.run,
+            e.actor.app,
+            url,
+            title,
+            e.actor.profile
+        ])
+        .map_err(db_err)?;
+        self.protection.history_index().inserted(e);
         Ok(())
     }
 
     pub fn history_update_title(&self, id: &str, title: &str) -> MiniResult<bool> {
-        let t = self.protection.seal("history", &hist_aad(id, "title"), title)?;
-        Ok(self.conn().execute("UPDATE history SET title = ?2 WHERE id = ?1", params![id, t]).map_err(db_err)? > 0)
+        let epoch = self.protection.write_epoch();
+        let t = self
+            .protection
+            .seal("history", &hist_aad(id, "title"), title)?;
+        let conn = self.conn();
+        let _guard = self.protection.write_guard(epoch)?;
+        let changed = conn
+            .execute(
+                "UPDATE history SET title = ?2 WHERE id = ?1",
+                params![id, t],
+            )
+            .map_err(db_err)?
+            > 0;
+        if changed {
+            self.protection.history_index().titled(id, title);
+        }
+        Ok(changed)
     }
 
     pub fn history_query(&self, q: &HistoryQuery) -> MiniResult<Vec<HistoryEntry>> {
         self.history_query_page(q, None)
     }
 
-    /// Continue the descending `(visited_at, id)` order after the last row of a previous page.
-    pub fn history_query_page(&self, q: &HistoryQuery, before_row: Option<(i64, &str)>) -> MiniResult<Vec<HistoryEntry>> {
+    /// Continue the descending `(visited_at, id)` order after the last row of a previous page. Served from the
+    /// in-memory decrypted index once a search has built it (see `history_index`), else by the scan below.
+    pub fn history_query_page(
+        &self,
+        q: &HistoryQuery,
+        before_row: Option<(i64, &str)>,
+    ) -> MiniResult<Vec<HistoryEntry>> {
+        if let Some(out) = self.history_from_index(q, before_row)? {
+            return Ok(out);
+        }
+        self.history_query_page_scan(q, before_row)
+    }
+
+    /// The scan: page through rows newest first and unseal each one until the limit is met.
+    pub(crate) fn history_query_page_scan(
+        &self,
+        q: &HistoryQuery,
+        before_row: Option<(i64, &str)>,
+    ) -> MiniResult<Vec<HistoryEntry>> {
         let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history WHERE 1 = 1");
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         for (v, col) in [(&q.actor_kind, "actor_kind"), (&q.run, "run_id")] {
@@ -252,66 +432,125 @@ impl Store {
             p.push(Box::new(b));
             sql.push_str(&format!(" AND visited_at < ?{}", p.len()));
         }
-        if let Some((at, id)) = before_row {
-            let at_param = p.len() + 1;
-            p.push(Box::new(at));
-            p.push(Box::new(id.to_owned()));
-            sql.push_str(&format!(" AND (visited_at, id) < (?{at_param}, ?{})", p.len()));
-        }
         let limit = if q.limit == 0 { 50 } else { q.limit.min(1000) };
-        let tokens: Vec<String> = q.q.as_deref().unwrap_or("").to_lowercase().split_whitespace().map(String::from).collect();
+        let tokens: Vec<String> =
+            q.q.as_deref()
+                .unwrap_or("")
+                .to_lowercase()
+                .split_whitespace()
+                .map(String::from)
+                .collect();
         let page = if tokens.is_empty() { limit } else { 500 };
         let mut out = Vec::new();
-        let mut offset = 0usize;
+        // Keyset paging on `(visited_at DESC, id DESC)` (index `history_at_id`): each page seeks past the last row
+        // instead of re-reading every earlier row with OFFSET.
+        let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
+        let mut scanned = 0usize;
         loop {
             let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
-            let (l, o) = (page as i64, offset as i64);
-            pp.push(&l);
-            pp.push(&o);
-            let full = format!("{sql} ORDER BY visited_at DESC, id DESC LIMIT ?{} OFFSET ?{}", p.len() + 1, p.len() + 2);
+            let l = page as i64;
+            let full = if let Some((c_at, c_id)) = &cursor {
+                pp.push(c_at);
+                pp.push(c_id);
+                pp.push(&l);
+                let n = p.len();
+                format!("{sql} AND (visited_at, id) < (?{}, ?{}) ORDER BY visited_at DESC, id DESC LIMIT ?{}", n + 1, n + 2, n + 3)
+            } else {
+                pp.push(&l);
+                format!(
+                    "{sql} ORDER BY visited_at DESC, id DESC LIMIT ?{}",
+                    p.len() + 1
+                )
+            };
             #[allow(clippy::type_complexity)]
-            let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String, Option<String>)> = {
+            let raw: Vec<(
+                String,
+                i64,
+                String,
+                Option<String>,
+                Option<String>,
+                String,
+                String,
+                Option<String>,
+            )> = {
                 let conn = self.reader();
-                let mut st = conn.prepare(&full).map_err(db_err)?;
+                let mut st = conn.prepare_cached(&full).map_err(db_err)?;
                 let rows = st
-                    .query_map(pp.as_slice(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
+                    .query_map(pp.as_slice(), |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
+                        ))
+                    })
                     .map_err(db_err)?;
                 rows.collect::<Result<_, _>>().map_err(db_err)?
             };
             let n = raw.len();
+            if let Some((id, at, ..)) = raw.last() {
+                cursor = Some((*at, id.clone()));
+            }
             for (id, at, kind, run, app, url, title, profile) in raw {
-                let url = self.protection.open("history", &hist_aad(&id, "url"), &url)?;
-                let title = self.protection.open("history", &hist_aad(&id, "title"), &title)?;
-                if !tokens.is_empty() {
-                    let hay = format!("{title} {url}").to_lowercase();
-                    if !tokens.iter().all(|t| hay.contains(t)) {
-                        continue;
-                    }
+                let url = self
+                    .protection
+                    .open("history", &hist_aad(&id, "url"), &url)?;
+                let title = self
+                    .protection
+                    .open("history", &hist_aad(&id, "title"), &title)?;
+                // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
+                if !tokens
+                    .iter()
+                    .all(|t| contains_folded(&title, t) || contains_folded(&url, t))
+                {
+                    continue;
                 }
-                out.push(HistoryEntry { id, url, title, visited_at: at, actor: HistoryActor { kind, run, app, profile } });
+                out.push(HistoryEntry {
+                    id,
+                    url,
+                    title,
+                    visited_at: at,
+                    actor: HistoryActor {
+                        kind,
+                        run,
+                        app,
+                        profile,
+                    },
+                });
                 if out.len() >= limit {
                     return Ok(out);
                 }
             }
-            if tokens.is_empty() || n < page || offset > 100_000 {
+            scanned += n;
+            if tokens.is_empty() || n < page || scanned > 100_000 {
                 return Ok(out);
             }
-            offset += page;
         }
     }
 
     pub fn history_count(&self) -> MiniResult<i64> {
-        self.reader().query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0)).map_err(db_err)
+        self.reader()
+            .query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0))
+            .map_err(db_err)
     }
 
     /// `where_sql` is one of the fixed clauses below; values are bound.
-    fn history_delete_where(&self, clause: &str, arg: Option<Box<dyn rusqlite::ToSql>>) -> MiniResult<usize> {
-        let sql = format!("DELETE FROM history WHERE {clause}");
-        match arg {
-            Some(a) => self.conn().execute(&sql, [a.as_ref()]),
-            None => self.conn().execute(&sql, []),
-        }
-        .map_err(db_err)
+    fn history_delete_where(
+        &self,
+        clause: &str,
+        arg: Option<Box<dyn rusqlite::ToSql>>,
+    ) -> MiniResult<usize> {
+        let deleted = match arg {
+            Some(a) => self.delete_batched("history", clause, &[a.as_ref()]),
+            None => self.delete_batched("history", clause, &[]),
+        };
+        // Batched deletes commit piecemeal: drop the index afterwards, whatever the outcome.
+        self.protection.history_index().invalidate();
+        deleted
     }
     pub fn history_delete_all(&self) -> MiniResult<usize> {
         self.history_delete_where("1 = 1", None)
@@ -466,7 +705,9 @@ impl Store {
 
     /// The sealer for a column's key domain; refuses while locked.
     pub fn sealer_for(&self, col: SealColumn) -> MiniResult<Arc<mini_seal::XChaChaSealer>> {
-        self.protection.sealer(col.store())?.ok_or_else(|| protect::locked_error("off"))
+        self.protection
+            .sealer(col.store())?
+            .ok_or_else(|| protect::locked_error("off"))
     }
 }
 
@@ -481,7 +722,9 @@ impl RowSource for SealSource<'_> {
         let limit_i = limit as i64;
         let mut rows: Vec<(String, String)> = Vec::new();
         if c == SealColumn::KvValue {
-            let (ns, k) = after.map(|a| a.split_once('\0').unwrap_or((a, ""))).unwrap_or(("", ""));
+            let (ns, k) = after
+                .map(|a| a.split_once('\0').unwrap_or((a, "")))
+                .unwrap_or(("", ""));
             let sql = if after.is_some() {
                 "SELECT namespace, key, value FROM kv WHERE (namespace, key) > (?1, ?2) ORDER BY namespace, key LIMIT ?3"
             } else {
@@ -489,27 +732,49 @@ impl RowSource for SealSource<'_> {
             };
             let mut st = conn.prepare(sql).map_err(src_err)?;
             let it = st
-                .query_map(params![ns, k, limit_i], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+                .query_map(params![ns, k, limit_i], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
                 .map_err(src_err)?;
             for r in it {
                 let (n, k, v) = r.map_err(src_err)?;
                 rows.push((format!("{n}\0{k}"), v));
             }
         } else {
-            let sql = format!("SELECT id, {} FROM {} WHERE id > ?1 ORDER BY id LIMIT ?2", c.column(), c.table());
+            let sql = format!(
+                "SELECT id, {} FROM {} WHERE id > ?1 ORDER BY id LIMIT ?2",
+                c.column(),
+                c.table()
+            );
             let mut st = conn.prepare(&sql).map_err(src_err)?;
             let it = st
-                .query_map(params![after.unwrap_or(""), limit_i], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .query_map(params![after.unwrap_or(""), limit_i], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
                 .map_err(src_err)?;
             for r in it {
                 rows.push(r.map_err(src_err)?);
             }
         }
-        let next = if rows.len() == limit { rows.last().map(|r| r.0.clone()) } else { None };
+        let next = if rows.len() == limit {
+            rows.last().map(|r| r.0.clone())
+        } else {
+            None
+        };
         let out = rows
             .into_iter()
-            .filter(|(id, _)| c != SealColumn::KvValue || protect::kv_sealed(id.split('\0').next().unwrap_or("")))
-            .map(|(id, value)| MRow { aad: c.aad(&id), id, value })
+            .filter(|(id, _)| {
+                c != SealColumn::KvValue || protect::kv_sealed(id.split('\0').next().unwrap_or(""))
+            })
+            .map(|(id, value)| MRow {
+                aad: c.aad(&id),
+                id,
+                value,
+            })
             .collect();
         Ok(Page { rows: out, next })
     }
@@ -522,9 +787,17 @@ impl RowSource for SealSource<'_> {
         for u in updates {
             let n = if c == SealColumn::KvValue {
                 let (ns, k) = u.id.split_once('\0').unwrap_or((&u.id, ""));
-                tx.execute("UPDATE kv SET value = ?3 WHERE namespace = ?1 AND key = ?2 AND value = ?4", params![ns, k, u.value, u.expected])
+                // No docs hook: sealing (or re-sealing) keeps the plaintext, so a cached index stays exact.
+                tx.execute(
+                    "UPDATE kv SET value = ?3 WHERE namespace = ?1 AND key = ?2 AND value = ?4",
+                    params![ns, k, u.value, u.expected],
+                )
             } else {
-                let sql = format!("UPDATE {} SET {col} = ?2 WHERE id = ?1 AND {col} = ?3", c.table(), col = c.column());
+                let sql = format!(
+                    "UPDATE {} SET {col} = ?2 WHERE id = ?1 AND {col} = ?3",
+                    c.table(),
+                    col = c.column()
+                );
                 tx.execute(&sql, params![u.id, u.value, u.expected])
             }
             .map_err(src_err)?;
@@ -532,5 +805,193 @@ impl RowSource for SealSource<'_> {
         }
         tx.commit().map_err(src_err)?;
         Ok(flags)
+    }
+}
+
+/// `kv_restore_namespace_prefix` against the keys held now: stale, current, still-held old key, legacy plaintext,
+/// atomicity, prefix scope and the commit guard.
+#[cfg(test)]
+mod kv_restore_tests {
+    use crate::{protect, KvRow, Store};
+    use mini_contract::MiniError;
+    use mini_seal::{classify_text, Classification, KeyId, Unlocked};
+    use serde_json::json;
+    use std::{cell::RefCell, rc::Rc};
+
+    const PRE: &str = "app:dev.test.notes:";
+    const NS: &str = "app:dev.test.notes:ws";
+
+    fn ready() -> (tempfile::TempDir, Store, Unlocked) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("mini.db")).unwrap();
+        let os = mini_seal::osstore::MemoryKeyStore::new();
+        let keys = mini_seal::Keyring::create(
+            &dir.path().join("keys"),
+            &mini_seal::CreateOptions::new(&protect::STORES),
+            &os,
+        )
+        .unwrap()
+        .unlocked;
+        s.protection().install(&keys).unwrap();
+        (dir, s, keys)
+    }
+
+    fn kid(stored: &str) -> u32 {
+        match classify_text(stored) {
+            Classification::Sealed { kid, .. } => kid.0,
+            _ => panic!("not a sealed value"),
+        }
+    }
+
+    fn row(namespace: &str, key: &str, value: &str, updated_at: i64) -> KvRow {
+        KvRow { namespace: namespace.into(), key: key.into(), value: value.into(), updated_at }
+    }
+
+    fn reason(e: MiniError) -> String {
+        e.detail.unwrap()["reason"].as_str().unwrap().to_string()
+    }
+
+    /// Rotate `kv`, install, and return the kid that sealed before.
+    fn rotate(s: &Store, keys: &mut Unlocked, sealed_before: &str) -> u32 {
+        let old = kid(sealed_before);
+        keys.rotate_data_key("kv").unwrap();
+        s.protection().install(keys).unwrap();
+        old
+    }
+
+    #[test]
+    fn active_key_rows_and_plain_namespaces_come_back_byte_exact() {
+        let (_dir, s, _keys) = ready();
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        s.kv_set(NS, "b", &json!({ "t": "x" })).unwrap();
+        let before = s.kv_export_namespace_prefix(PRE).unwrap();
+        s.kv_set(NS, "a", &json!(2)).unwrap();
+        s.kv_set(NS, "c", &json!(3)).unwrap();
+        s.kv_restore_namespace_prefix(PRE, &before).unwrap();
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+
+        let plain = "core:app-settings";
+        let raw = vec![row(plain, "odd", "mini-seal:not-an-envelope", 7), row(plain, "v", "\"keep\"", 8)];
+        s.kv_restore_namespace_prefix(plain, &raw).unwrap();
+        assert_eq!(s.kv_export_namespace_prefix(plain).unwrap(), raw);
+    }
+
+    #[test]
+    fn old_key_and_legacy_rows_are_sealed_again_with_the_active_key() {
+        let (_dir, s, mut keys) = ready();
+        s.kv_set(NS, "old", &json!("o")).unwrap();
+        let mut stale = s.kv_export_namespace_prefix(PRE).unwrap();
+        stale[0].updated_at = 41;
+        let old = rotate(&s, &mut keys, &stale[0].value);
+        let active = s.protection().active_kid("kv").unwrap();
+        assert_ne!(old, active);
+        let rows = vec![row(NS, "legacy", "\"p\"", 42), stale[0].clone()];
+        s.kv_restore_namespace_prefix(PRE, &rows).unwrap();
+
+        let after = s.kv_export_namespace_prefix(PRE).unwrap();
+        assert_eq!(after.iter().map(|r| (r.key.as_str(), r.updated_at)).collect::<Vec<_>>(), [("legacy", 42), ("old", 41)]);
+        assert!(after.iter().all(|r| kid(&r.value) == active));
+        keys.retire_data_key("kv", KeyId(old)).unwrap();
+        s.protection().install(&keys).unwrap();
+        assert_eq!(s.kv_get(NS, "legacy").unwrap(), Some(json!("p")));
+        assert_eq!(s.kv_get(NS, "old").unwrap(), Some(json!("o")));
+    }
+
+    #[test]
+    fn a_row_sealed_with_a_retired_key_fails_the_whole_restore() {
+        let (_dir, s, mut keys) = ready();
+        s.kv_set(NS, "stale", &json!("gone")).unwrap();
+        let stale = s.kv_export_namespace_prefix(PRE).unwrap().remove(0);
+        let old = rotate(&s, &mut keys, &stale.value);
+        keys.retire_data_key("kv", KeyId(old)).unwrap();
+        s.protection().install(&keys).unwrap();
+        s.kv_set(NS, "a", &json!("current")).unwrap();
+        s.kv_set(NS, "stale", &json!("live")).unwrap();
+        let current = s.kv_export_namespace_prefix(PRE).unwrap();
+        let before = current.clone();
+
+        let rows = vec![current[0].clone(), stale];
+        assert!(s.kv_restore_namespace_prefix(PRE, &rows).is_err());
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+        assert_eq!(s.kv_get(NS, "stale").unwrap(), Some(json!("live")));
+    }
+
+    #[test]
+    fn a_value_under_another_name_or_damaged_is_refused() {
+        let (_dir, s, _keys) = ready();
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        let before = s.kv_export_namespace_prefix(PRE).unwrap();
+        let moved = row(NS, "b", &before[0].value, 1);
+        let other_ns = row("app:dev.test.notes:other", "a", &before[0].value, 1);
+        let damaged = row(NS, "d", "mini-seal:not-an-envelope", 1);
+        for bad in [moved, other_ns, damaged] {
+            assert!(s.kv_restore_namespace_prefix(PRE, &[before[0].clone(), bad]).is_err());
+            assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn only_the_prefix_is_replaced() {
+        let (_dir, s, _keys) = ready();
+        let neighbour = "app:dev.test.notes2:ws";
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        s.kv_set(neighbour, "a", &json!(2)).unwrap();
+        let theirs = s.kv_export_namespace_prefix("app:dev.test.notes2:").unwrap();
+        let outside = row(neighbour, "x", "\"y\"", 1);
+        assert!(s.kv_restore_namespace_prefix(PRE, &[outside]).is_err());
+        s.kv_restore_namespace_prefix(PRE, &[]).unwrap();
+        assert!(s.kv_export_namespace_prefix(PRE).unwrap().is_empty());
+        assert_eq!(s.kv_export_namespace_prefix("app:dev.test.notes2:").unwrap(), theirs);
+    }
+
+    #[test]
+    fn locked_changes_nothing_even_with_no_rows() {
+        let (_dir, s, keys) = ready();
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        let before = s.kv_export_namespace_prefix(PRE).unwrap();
+        s.protection().lock();
+        assert_eq!(reason(s.kv_restore_namespace_prefix(PRE, &[]).unwrap_err()), "sealed_locked");
+        let legacy = row(NS, "legacy", "\"p\"", 1);
+        assert_eq!(reason(s.kv_restore_namespace_prefix(PRE, &[legacy]).unwrap_err()), "sealed_locked");
+        assert!(s.kv_restore_namespace_prefix(PRE, &before).is_err());
+        s.protection().install(&keys).unwrap();
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+    }
+
+    #[test]
+    fn a_key_change_or_lock_while_preparing_is_refused() {
+        let (_dir, s, keys) = ready();
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        let before = s.kv_export_namespace_prefix(PRE).unwrap();
+        let keys = Rc::new(RefCell::new(keys));
+        let rows = vec![before[0].clone(), row(NS, "legacy", "\"p\"", 1)];
+
+        let k = keys.clone();
+        protect::AFTER_SEAL.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |p: &protect::Protection| {
+                let mut k = k.borrow_mut();
+                k.rotate_data_key("kv").unwrap();
+                p.install(&k).unwrap();
+            }))
+        });
+        assert_eq!(reason(s.kv_restore_namespace_prefix(PRE, &rows).unwrap_err()), "protection_changed");
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+
+        protect::AFTER_SEAL.with(|h| *h.borrow_mut() = Some(Box::new(|p: &protect::Protection| p.lock())));
+        assert_eq!(reason(s.kv_restore_namespace_prefix(PRE, &rows).unwrap_err()), "sealed_locked");
+        s.protection().install(&keys.borrow()).unwrap();
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
+        protect::AFTER_SEAL.with(|h| assert!(h.borrow().is_none()));
+    }
+
+    #[test]
+    fn without_protection_plain_rows_go_back_as_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(&dir.path().join("mini.db")).unwrap();
+        s.kv_set(NS, "a", &json!(1)).unwrap();
+        let before = s.kv_export_namespace_prefix(PRE).unwrap();
+        s.kv_set(NS, "a", &json!(2)).unwrap();
+        s.kv_restore_namespace_prefix(PRE, &before).unwrap();
+        assert_eq!(s.kv_export_namespace_prefix(PRE).unwrap(), before);
     }
 }

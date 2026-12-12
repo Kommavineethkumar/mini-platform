@@ -1,3 +1,5 @@
+> Retired and removed on 2026-11-26: the source folder `apps/voice-island` no longer exists; the Switch migration for installed copies remains. This report is history.
+
 # Voice Island: maturity research
 
 Date: 2026-11-07. Scope: `apps/voice-island` (manifest, `src/`, `test/`), plus the shell and desktop items it depends on (CHANGE_REQUESTS VI1 to VI5). Research and documentation only; no code was changed. The speech path is shared with the Voice app and is covered in `voice.md`; this file covers what is different.

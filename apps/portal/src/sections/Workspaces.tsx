@@ -1,11 +1,19 @@
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { NameDialog } from "./dialogs";
+import { AgentServicesDirectory } from "./AgentServicesDirectory";
+import { GoalReviews } from "./GoalReviews";
+import { SharedActionFixtures } from "./SharedActionFixtures";
+import { AgentRehearsalReview } from "./AgentRehearsalReview";
+import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
+import { PilotChecks } from "./PilotChecks";
+import { WorkOrderHistory } from "./WorkOrderHistory";
 import { MembershipEditor } from "./Memberships";
 import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
@@ -15,11 +23,18 @@ type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "te
 export const TEAM_DESCRIPTION_MAX = 2000;
 
 /** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
-export function Workspaces({ manage }: { manage: boolean }) {
+export function Workspaces({ manage, back }: { manage: boolean; back?: ComponentChildren }) {
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
   const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
+  type WorkspaceView = { account: string; person: string; org: string; workspace: string };
+  const [directory, setDirectory] = useState<WorkspaceView>();
+  const [goalReviews, setGoalReviews] = useState<WorkspaceView>();
+  const [sharedActions, setSharedActions] = useState<WorkspaceView>();
+  const [rehearsals, setRehearsals] = useState<WorkspaceView>();
+  const [orders, setOrders] = useState<WorkspaceView>();
+  const [pilotChecks, setPilotChecks] = useState<WorkspaceView>();
   const [dlg, setDlg] = useState<Dlg>(null);
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
 
@@ -32,6 +47,11 @@ export function Workspaces({ manage }: { manage: boolean }) {
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
+  const canManageSharedActions = !!ws && (wsAdmin || (s.role !== "guest" && myRole(ws.id) === "member" &&
+    bare(ws.leadUserId ?? "") === bare(s.me.user.id)));
+  const canReceiveRehearsal = !!ws && (myRole(ws.id) === "admin"
+    || (bare(ws.leadUserId ?? "") === bare(s.me.user.id) && (s.isAdmin || myRole(ws.id) === "member"))
+    || (s.isAdmin && !!myRole(ws.id)));
   const editable = manage && wsAdmin;
   // A workspace is the team: its admins describe it, pick its lead and staff it from either page.
   const staffs = wsAdmin;
@@ -39,6 +59,7 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
   return (
     <Page>
+      {back}
       <PageHead title={manage ? "Workspaces & projects" : "Workspaces"} sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
@@ -49,9 +70,9 @@ export function Workspaces({ manage }: { manage: boolean }) {
               {items.map((w) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))}
-                    style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: 11 }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
                   </button>
                 </li>
               ))}
@@ -59,11 +80,24 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
             {ws && (
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
-                    <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
+                  {(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))) &&
+                    <Button icon="agent" onClick={() => setDirectory({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Agent services</Button>}
+                  {canManageSharedActions &&
+                    <Button onClick={() => setGoalReviews({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Goal reviews</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button onClick={() => setSharedActions({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Shared Agent actions</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button onClick={() => setRehearsals({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Rehearsal reviews</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button icon="history" onClick={() => setOrders({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Work orders</Button>}
+                  {(s.isAdmin || myRole(ws.id)) && <Button onClick={() => setPilotChecks({
+                    account: s.account, person: s.me.user.id, org, workspace: bare(ws.id),
+                  })}>Pilot checks</Button>}
                   {staffs && <Button icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
                   {editable && <>
                     <Button icon="edit" onClick={() => setDlg({ kind: "renameWs", ws })}>Rename</Button>
@@ -75,9 +109,9 @@ export function Workspaces({ manage }: { manage: boolean }) {
                 </div>
 
                 {(ws.description || ws.leadUserId) && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: -10 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: -10 }}>
                     {ws.description && <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>}
-                    {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
+                    {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
                   </div>
                 )}
 
@@ -93,6 +127,40 @@ export function Workspaces({ manage }: { manage: boolean }) {
           </div>
         )}
       </Async>
+
+      {ws && directory?.account === s.account && directory.person === s.me.user.id && directory.org === org && directory.workspace === bare(ws.id) &&
+        <AgentServicesDirectory key={JSON.stringify(directory)} account={s.account} person={directory.person} workspace={directory.workspace} workspaceName={ws.name}
+          onClose={() => setDirectory(undefined)} />}
+
+      {ws && canManageSharedActions && goalReviews?.account === s.account && goalReviews.person === s.me.user.id &&
+        goalReviews.org === org && goalReviews.workspace === bare(ws.id) &&
+        <GoalReviews key={JSON.stringify(goalReviews)} account={goalReviews.account} workspace={goalReviews.workspace}
+          workspaceName={ws.name} onClose={() => setGoalReviews(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && sharedActions?.account === s.account && sharedActions.person === s.me.user.id &&
+        sharedActions.org === org && sharedActions.workspace === bare(ws.id) &&
+        <SharedActionFixtures key={JSON.stringify([sharedActions, canManageSharedActions])} account={s.account} workspace={sharedActions.workspace}
+          canManage={canManageSharedActions}
+          workspaceName={ws.name} onClose={() => setSharedActions(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && rehearsals?.account === s.account && rehearsals.person === s.me.user.id &&
+        rehearsals.org === org && rehearsals.workspace === bare(ws.id) &&
+        <AgentRehearsalReview key={JSON.stringify([rehearsals, canReceiveRehearsal])} account={s.account} person={rehearsals.person}
+          workspace={rehearsals.workspace} workspaceName={ws.name} canReceive={canReceiveRehearsal}
+          renderFollowUp={({ service, teams, followUp }, back) =>
+            <PrepareRehearsalShare key={JSON.stringify([rehearsals, service.id, service.revision, followUp.previous.publicationId])}
+              account={s.account} person={rehearsals.person} workspace={rehearsals.workspace}
+              service={service} teams={teams} followUp={followUp} onClose={back} />}
+          onClose={() => setRehearsals(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && orders?.account === s.account && orders.person === s.me.user.id && orders.org === org && orders.workspace === bare(ws.id) &&
+        <WorkOrderHistory key={JSON.stringify(orders)} account={orders.account} workspace={orders.workspace} workspaceName={ws.name} person={orders.person}
+          onClose={() => setOrders(undefined)} />}
+
+      {ws && pilotChecks?.account === s.account && pilotChecks.person === s.me.user.id && pilotChecks.org === org
+        && pilotChecks.workspace === bare(ws.id) && <PilotChecks key={JSON.stringify(pilotChecks)}
+          account={s.account} org={org} workspace={pilotChecks.workspace} workspaceName={ws.name}
+          onClose={() => setPilotChecks(undefined)} />}
 
       {dlg?.kind === "newWs" && <NameDialog title="New workspace" sub="A place for a team to work, with its own projects and members." confirmLabel="Create workspace" onClose={() => setDlg(null)}
         onSubmit={async (v) => { let made = ""; const ok = await run<any>({ done: `${v.name} created` }, async () => { const w = await api.createWorkspace(org, v); made = w?.id ? bare(w.id) : ""; return w; }, async () => { if (made) setSel(made); await refresh(); }); return ok; }} />}
@@ -116,22 +184,48 @@ export function Workspaces({ manage }: { manage: boolean }) {
 /** What the team does and who leads it. The lead is one of the workspace's members. */
 function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: () => Promise<void> }) {
   const members = useResource(() => api.scopeMembers("workspace", bare(ws.id)), [ws.id]);
-  const [description, setDescription] = useState(ws.description ?? "");
-  const [lead, setLead] = useState(ws.leadUserId ?? "");
-  const [busy, wrap] = useBusy();
-  const body: { description?: string; leadUserId?: string | null } = {};
-  if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
-  if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
-  const tooLong = description.trim().length > TEAM_DESCRIPTION_MAX;
-  const save = () => wrap(async () => { if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) onClose(); });
+  const [form, showForm] = useState({ description: ws.description ?? "", lead: ws.leadUserId ?? "" });
+  const currentForm = useRef(form);
+  const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const update = (change: Partial<typeof form>) => {
+    if (!active.current || writing.current) return;
+    currentForm.current = { ...currentForm.current, ...change };
+    showForm(currentForm.current);
+  };
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
+  const cancel = () => { if (!writing.current) close(); };
+  const bodyOf = ({ description, lead }: typeof form) => {
+    const body: { description?: string; leadUserId?: string | null } = {};
+    if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
+    if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
+    return body;
+  };
+  const tooLong = form.description.trim().length > TEAM_DESCRIPTION_MAX;
+  const save = async () => {
+    if (!active.current || writing.current || currentForm.current.description.trim().length > TEAM_DESCRIPTION_MAX) return;
+    const body = bodyOf(currentForm.current);
+    if (!Object.keys(body).length) return;
+    writing.current = true;
+    setBusy(true);
+    try {
+      if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) close();
+    } finally { writing.current = false; if (active.current) setBusy(false); }
+  };
   return (
-    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(body).length} onClick={save}>Save team</Button></>}>
-      <TextArea label="What this team does" rows={4} value={description} onInput={setDescription} placeholder="For example: builds and ships the desktop app"
+    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={cancel}
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(bodyOf(form)).length} onClick={() => void save()}>Save team</Button></>}>
+      <TextArea label="What this team does" rows={4} value={form.description} disabled={busy} onInput={description => update({ description })} placeholder="For example: builds and ships the desktop app"
         hint={tooLong ? <span role="alert" style={{ color: "var(--danger-ink)" }}>At most {TEAM_DESCRIPTION_MAX} characters.</span> : undefined} />
       <Async res={members} rows={1}>
         {(list) => (
-          <Select label="Lead" value={lead} onChange={setLead} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
+          <Select label="Lead" value={form.lead} disabled={busy} onChange={lead => update({ lead })} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
             options={[{ value: "", label: "No lead" }, ...list.map((m) => ({ value: m.userId, label: m.name || m.email }))]} />
         )}
       </Async>
@@ -147,9 +241,9 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
       {(items) => (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
-            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
-              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: 11 }}>{p.slug}</div></div>
+              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div></div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <Button size="sm" onClick={() => onOpen(p)}>Members</Button>
               {editable && <>

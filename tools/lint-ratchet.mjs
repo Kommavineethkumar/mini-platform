@@ -3,6 +3,7 @@
 // and no new rule may appear. A fall is locked in at once, so freed room cannot be refilled.
 //
 //   node tools/lint-ratchet.mjs [--update]      (pnpm lint [--update])
+//   node tools/lint-ratchet.mjs --biome-only    (pnpm lint:biome)
 //
 // Without --update: run both tools, compare with tools/lint-baseline.json, exit
 // non-zero on any difference. A rise or new rule is a failure to fix; a fall (or a rule
@@ -15,6 +16,9 @@
 // is recorded on macOS. Off macOS clippy still runs and must exit 0 with a real build
 // stream, but its per-lint comparison is skipped and --update leaves the clippy section
 // alone. The Biome comparison runs everywhere.
+//
+// --biome-only: Biome alone, in seconds, with no cargo build; the clippy section is left as
+// recorded. For a quick check before a merge; CI and the gate run both tools.
 //
 // CARGO_TARGET_DIR is respected from the environment and never set here.
 
@@ -221,7 +225,8 @@ export function main({
   out = { log: console.log, error: console.error },
 } = {}) {
   const update = argv.includes('--update');
-  const unknown = argv.filter((a) => a !== '--update');
+  const biomeOnly = argv.includes('--biome-only');
+  const unknown = argv.filter((a) => a !== '--update' && a !== '--biome-only');
   if (unknown.length > 0) {
     out.error(`lint-ratchet: unknown argument: ${unknown[0]}`);
     return 2;
@@ -231,8 +236,8 @@ export function main({
     out.error('lint-ratchet: tools/lint-baseline.json is missing; run `pnpm lint --update` on macOS to create it');
     return 1;
   }
-  const compareClippy = platform === 'darwin';
-  if (update && !exists && !compareClippy) {
+  const compareClippy = platform === 'darwin' && !biomeOnly;
+  if (update && !exists && (platform !== 'darwin' || biomeOnly)) {
     out.error('lint-ratchet: the baseline must be created on macOS (the clippy section is recorded there)');
     return 1;
   }
@@ -249,7 +254,7 @@ export function main({
   let clippy;
   try {
     biome = collectBiome();
-    clippy = collectClippy();
+    clippy = biomeOnly ? (baseline.clippy ?? {}) : collectClippy();
   } catch (e) {
     out.error(`lint-ratchet: ${e.message}`);
     return 1;
@@ -257,9 +262,11 @@ export function main({
   const current = { biome, clippy: compareClippy ? clippy : (baseline.clippy ?? {}) };
   out.log(
     `lint-ratchet: biome ${total(biome)} diagnostics in ${Object.keys(biome).length} rules; ` +
-      `clippy ${total(clippy)} in ${Object.keys(clippy).length} lints`,
+      (biomeOnly ? 'clippy not run' : `clippy ${total(clippy)} in ${Object.keys(clippy).length} lints`),
   );
-  if (!compareClippy) {
+  if (biomeOnly) {
+    out.log('lint-ratchet: --biome-only: clippy not run, its section left as recorded');
+  } else if (!compareClippy) {
     out.log(`lint-ratchet: clippy comparison skipped on ${platform}: the baseline is recorded on macOS`);
   }
 

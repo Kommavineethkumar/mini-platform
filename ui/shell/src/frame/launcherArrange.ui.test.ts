@@ -105,3 +105,16 @@ it("a drag released nowhere cancels and opens nothing", () => {
   act(() => t.click());
   expect(layout.value.items).toEqual([]); expect(launcher.open.value).toBe(true); expect(document.querySelector(".lc-drop")).toBeNull();
 });
+
+it("gives focus back to what opened it when it closes", () => {
+  act(() => render(null, root));
+  const opener = document.createElement("button");
+  document.body.appendChild(opener);
+  opener.focus();
+  launcher.show();
+  act(() => render(h(Launcher, {}), root));
+  expect(root.contains(document.activeElement)).toBe(true);
+  act(() => render(null, root));
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
+});

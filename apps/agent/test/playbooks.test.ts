@@ -7,7 +7,10 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import {
+  attachSharedAction,
   capturePlaybook,
+  decodePublishedMethod,
+  projectPlaybookMethod,
   describeUpgrade,
   editDraftParams,
   listPlaybooks,
@@ -20,6 +23,7 @@ import {
   PlaybookError,
 } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
+import { previewServiceFixtureAction } from "../src/core/shared-action-fixture";
 import {
   AUTHOR_BRIEF_A,
   AUTHOR_BRIEF_B,
@@ -279,3 +283,40 @@ describe("Prompt 42: review the new result, version used and upgrade", () => {
     expect(describeUpgrade(rev, rev)).toEqual(["r1: no change to the method."]);
   });
 });
+
+describe("Prompt 66: freeze one reviewed shared action in a playbook", () => {
+  it("keeps version 1 intact, hashes the exact reference in version 2, and blocks execution until supported", async () => {
+    const { store, draft, rev } = await published();
+    const preview = (revision: number) => ({
+      ...need(previewServiceFixtureAction({ actionId: "mini.fixture.service-record", ownerTeamId: "platform", revision }, "platform"), "fixture action preview"),
+      grantsAccess: false as const,
+    });
+    const first = projectPlaybookMethod(rev);
+    expect(first.version).toBe(1);
+    expect(first.method).not.toHaveProperty("sharedAction");
+    expect(decodePublishedMethod(first.method)).toEqual(first.method);
+
+    const v1 = await publishPlaybook(store, attachSharedAction(draft, preview(1)), { projectId: PROJECT, role: "member" });
+    const v2 = await publishPlaybook(store, attachSharedAction(draft, preview(2)), { projectId: PROJECT, role: "member" });
+    const pinned = projectPlaybookMethod(v1);
+    expect(pinned.version).toBe(2);
+    expect(decodePublishedMethod(pinned.method).sharedAction).toEqual(v1.sharedAction);
+    expect(pinned.methodHash).toBe(schemaHash(pinned.method));
+    expect(pinned.methodHash).not.toBe(v2.hash);
+    expect(pinned.method.tools).toEqual(first.method.tools);
+    expect(describeUpgrade(v1, v2).join(" ")).toMatch(/platform · revision 1.*platform · revision 2/);
+
+    const inputs = { brief_a: TEAM_BRIEF_A, brief_b: TEAM_BRIEF_B };
+    expect(preparePlaybookRun(v1, teammate({ mode: "full" }), inputs)).toMatchObject({
+      ok: false, problems: [{ kind: "blocked_tool", action: "Shared action" }],
+    });
+    expect(() => projectPlaybookMethod({ ...v1, sharedAction: v2.sharedAction })).toThrow(/differs from the reviewed revision/);
+    expect(() => decodePublishedMethod({ ...pinned.method, sharedAction: { ...v1.sharedAction, grant: "run" } })).toThrow(/invalid shared action/);
+    expect(() => attachSharedAction(draft, { ...preview(1), contract: { description: "Rewrites something" } })).toThrow(/differs from the built-in/);
+  });
+});
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

@@ -4,6 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": false,
   "main": "src/index.ts",
   "types": "src/index.ts",
   "scripts": {
@@ -43,13 +44,33 @@
       "types": "./src/activities.ts",
       "default": "./src/activities.ts"
     },
+    "./conversations": {
+      "types": "./src/conversations.ts",
+      "default": "./src/conversations.ts"
+    },
     "./link": {
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./seam": {
+      "types": "./src/seam.ts",
+      "default": "./src/seam.ts"
+    },
+    "./theme-look": {
+      "types": "./src/themeLook.ts",
+      "default": "./src/themeLook.ts"
+    },
     "./island": {
       "types": "./src/island.ts",
       "default": "./src/island.ts"
+    },
+    "./helper": {
+      "types": "./src/helper.ts",
+      "default": "./src/helper.ts"
+    },
+    "./tail": {
+      "types": "./src/tail.ts",
+      "default": "./src/tail.ts"
     },
     "./shortcut": {
       "types": "./src/shortcut.ts",
@@ -58,6 +79,10 @@
     "./voice-session": {
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
+    },
+    "./relay-rpc": {
+      "types": "./src/relayRpc.ts",
+      "default": "./src/relayRpc.ts"
     },
     "./layout-edit.iife": "./dist/layout-edit.iife.js"
   },

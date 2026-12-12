@@ -2,12 +2,14 @@
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ErrorNote, Icon } from "@mini/kit";
+import { Banner, Checkbox, Chip, ErrorNote, Field, Icon, Select } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
-import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
+import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type IntroReview, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
 import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
 import { runFixtureInFrame } from "./usePreview";
+import { FirstLookEditor } from "./FirstLook";
+import type { Draft, IntroDraft } from "../core/types";
 
 const ROLE_WORDS = { maintainer: "Maintainer", member: "Member", viewer: "Viewer" } as const;
 const short = (sha: string) => sha.slice(0, 12);
@@ -26,8 +28,16 @@ function Steps({ run, label }: { run: FixtureRun; label: string }) {
   );
 }
 
+/** A review status or a change kind as a chip: done and unchanged read green, rejected and removed red, waiting and new amber. */
+function changeTone(word: string): "ok" | "danger" | "warn" | "neutral" {
+  if (word === "approved" || word === "unchanged") return "ok";
+  if (word === "rejected" || word === "removed") return "danger";
+  if (word === "pending" || word === "new" || word === "changed") return "warn";
+  return "neutral";
+}
+
 function Status({ row }: { row: SubmissionRow }) {
-  return <span class={`ws-chip ws-${row.status}`}>{row.status}</span>;
+  return <Chip tone={changeTone(row.status)}>{row.status}</Chip>;
 }
 
 function useFixtureSession(store: WorkshopStore) {
@@ -45,7 +55,8 @@ function useFixtureSession(store: WorkshopStore) {
   };
 }
 
-export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void }) {
+/** `firstLook`: Builder's Labs switch First look is on, so an author can add the note members see the first time they open the app. */
+export function Workshop({ store, onInstall, firstLook = false }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void; firstLook?: boolean }) {
   const me = store.me();
   const canAuthor = me.role !== "viewer";
   const [mine, setMine] = useState<SubmissionRow[]>([]);
@@ -99,17 +110,18 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
         <span class="muted">{me.name} · {ROLE_WORDS[me.role]}{store.kind === "local" ? " · kept in this profile" : " · shared through the project"}</span>
       </header>
       {me.role === "viewer" && (
-        <p class="note" role="note">
+        <Banner class="note" role="note">
           You can look at the team's catalog and see where each submission stands. Submitting, reviewing and installing need the Member or Maintainer role on this project: ask a project manager if you need it.
-        </p>
+        </Banner>
       )}
       <ErrorNote error={error} />
-      {notice && <p class="ok" role="status">{notice}</p>}
+      {notice && <Banner tone="ok">{notice}</Banner>}
 
       {canAuthor && (
         <Author
           store={store}
           busy={busy}
+          firstLook={firstLook}
           onSubmit={(frozen) => run(async () => { const r = await store.submit(frozen); setNotice(`${r.name} ${r.version} is waiting for review.`); })}
         />
       )}
@@ -121,7 +133,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
           {mine.map((r) => (
             <li key={r.id} data-submission={r.id}>
               <span><strong>{r.name}</strong> <span class="mono">{r.version}</span></span> <Status row={r} />
-              {r.status === "rejected" && <p class="note warn" role="note">Rejected: {r.reason || "no reason was given"}</p>}
+              {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
                 <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
               )}
@@ -197,12 +209,13 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
 
 // ---------------------------------------------------------------- author
 
-function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void }) {
+function Author({ store, busy, onSubmit, firstLook = false }: { store: WorkshopStore; busy: boolean; onSubmit: (f: FrozenDraft) => void; firstLook?: boolean }) {
   const me = store.me();
   const [templateId, setTemplateId] = useState(WORKSHOP_TEMPLATES[0]!.appId);
   const [version, setVersion] = useState("1.0.0");
   const [site, setSite] = useState(false);
   const [host, setHost] = useState("tickets.example.internal");
+  const [intro, setIntro] = useState<IntroDraft | undefined>(undefined);
   const [run, setRun] = useState<FixtureRun | null>(null);
   const [frozen, setFrozen] = useState<FrozenDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -213,8 +226,9 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
   const draft = useMemo(() => {
     let d = draftFromWorkshopTemplate(template, version.trim() || "1.0.0");
     if (site) d = patchCapability(toggleCapability(d, "net.fetch", true), "net.fetch", { hosts: [host.trim()], reason: `Read this week's tickets from ${host.trim()}` });
-    return d;
-  }, [template, version, site, host]);
+    // First look goes in only while the lab is on, so turning it off never submits a note the author can no longer see.
+    return firstLook && intro ? { ...d, intro } : d;
+  }, [template, version, site, host, firstLook, intro]);
   const reset = () => { fixtureSession.cancel(); setWorking(false); setRun(null); setFrozen(null); setError(null); };
 
   const go = async () => {
@@ -237,17 +251,14 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
     <section class="ws-block" aria-label="Build from a template">
       <h3 class="cap-t">Build from a template</h3>
       <div class="row-gap">
-        <label class="lbl" for="ws-template">Template</label>
-        <select id="ws-template" class="inp" value={templateId} onChange={(e) => { setTemplateId((e.target as HTMLSelectElement).value); reset(); }}>
-          {WORKSHOP_TEMPLATES.map((t) => <option key={t.appId} value={t.appId}>{t.title}</option>)}
-        </select>
-        <label class="lbl" for="ws-version">Version</label>
-        <input id="ws-version" class="inp mono" value={version} onInput={(e) => { setVersion((e.target as HTMLInputElement).value); reset(); }} />
+        <Select label="Template" width={280} value={templateId} options={WORKSHOP_TEMPLATES.map((t) => ({ value: t.appId, label: t.title }))} onChange={(v) => { setTemplateId(v); reset(); }} />
+        <Field label="Version" mono width={140} value={version} onInput={(v) => { setVersion(v); reset(); }} />
       </div>
       <div class="row-gap">
-        <label><input type="checkbox" checked={site} aria-label="Also read tickets from another site" onChange={(e) => { setSite((e.target as HTMLInputElement).checked); reset(); }} /> Also read tickets from another site</label>
+        <Checkbox checked={site} label="Also read tickets from another site" onChange={(v) => { setSite(v); reset(); }} />
         {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
       </div>
+      {firstLook && <FirstLookEditor draft={draft} set={(next: Draft) => { setIntro(next.intro); reset(); }} />}
       <div class="row-gap">
         <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
         <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
@@ -305,17 +316,18 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
           <li key={c.id} data-change={c.change}>
             {c.change === "unchanged"
               ? <span class="mono">{c.id}</span>
-              : <label><input type="checkbox" checked={acked.has(c.id)} aria-label={`Acknowledge ${c.id}`} onChange={(e) => {
-                  const next = new Set(acked); (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id); setAcked(next);
-                }} /> <span class="mono">{c.id}</span></label>}
-            <span class={`ws-chip ws-${c.change}`}>{c.change}</span> <span class="muted">{c.reason}</span>
+              : <Checkbox checked={acked.has(c.id)} label={<><span class="sr-only">Acknowledge </span><span class="mono">{c.id}</span></>} onChange={(on) => {
+                  const next = new Set(acked); on ? next.add(c.id) : next.delete(c.id); setAcked(next);
+                }} />}
+            <Chip tone={changeTone(c.change)}>{c.change}</Chip> <span class="muted">{c.reason}</span>
           </li>
         ))}
-        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <span class="ws-chip ws-removed">removed</span></li>)}
+        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <Chip tone="danger">removed</Chip></li>)}
       </ul>
+      {view.intro && <IntroLines intro={view.intro} />}
       <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
       <Steps run={view.fixtureRun} label="Fixture result" />
-      {own && <p class="note warn" role="note">This is your own submission. Another maintainer has to review it.</p>}
+      {own && <Banner class="note" tone="warn" role="note">This is your own submission. Another maintainer has to review it.</Banner>}
       {!own && must.length > 0 && !allAcked && <p class="muted">Tick every new or changed permission to say you have read it.</p>}
       <div class="stack">
         <label class="lbl" for="ws-reason">Reason for rejecting</label>
@@ -325,6 +337,29 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
           <button class="btn" disabled={own || busy || !reason.trim()} onClick={() => decide({ decision: "reject", reason }, `${view.name} ${view.version} was rejected.`)}>Reject</button>
         </div>
       </div>
+    </section>
+  );
+}
+
+/** The First look note the build shows the first time someone opens it, marked against the approved version. It is plain text and grants nothing. */
+function IntroLines({ intro }: { intro: IntroReview }) {
+  const gone = intro.change === "removed";
+  return (
+    <section class="ws-intro" aria-label="First look note" data-change={intro.change}>
+      <div class="row-gap">
+        <strong>What people see the first time they open it</strong>
+        <Chip tone={changeTone(intro.change)}>{intro.change}</Chip>
+        {intro.badge && !gone && <span class="muted small">Badge: {intro.badge}</span>}
+      </div>
+      {gone
+        ? <p class="muted small">The approved version showed a First look note; this one shows none.</p>
+        : (
+          <ol class="ws-intro-notes">
+            {intro.notes.map((n, i) => (
+              <li key={i}><b>{n.title}</b> <span>{n.body}</span>{n.view && <span class="muted small"> · only on the view {n.view}</span>}</li>
+            ))}
+          </ol>
+        )}
     </section>
   );
 }

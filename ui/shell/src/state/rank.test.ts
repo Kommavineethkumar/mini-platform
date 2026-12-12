@@ -69,4 +69,93 @@ describe("palette ranking", () => {
     const other = groupByKind(rankItems(items, "agent"));
     expect(pinCommandTitleMatch(other, "agent")).toBe(other);
   });
+
+  it("leads with a command named by its object (\"inbox\" opens the inbox)", () => {
+    const items: PaletteItem[] = [
+      { id: "action:agent.bot.test.v1", kind: "action", title: "Test a bot in a sandbox", sub: "agent.bot.test.v1" },
+      { id: "command:openInbox", kind: "view", title: "Open inbox", sub: "Mentions, assignments and requests", keywords: ["inbox"] },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    expect(first("inbox")).toBe("command:openInbox");
+    expect(first("Inbox")).toBe("command:openInbox");
+    // a fragment of the word is not the object
+    const part = groupByKind(rankItems(items, "box"));
+    expect(pinCommandTitleMatch(part, "box")).toBe(part);
+  });
+
+  describe("opens the app or command the query names (C-17)", () => {
+    // Shaped like the audit's running app: actions whose titles start with or contain the app's name.
+    const items: PaletteItem[] = [
+      { id: "action:vault.status.widget", kind: "action", title: "Vault status widget", sub: "vault.status.widget" },
+      { id: "action:notes.list.v1", kind: "action", title: "List notes", sub: "notes.list.v1", keywords: ["notes"] },
+      { id: "action:agent.memory.files.v1", kind: "action", title: "Read memory as files", sub: "agent.memory.files.v1" },
+      { id: "action:terminal.session.open.v1", kind: "action", title: "Open a terminal session", sub: "terminal.session.open.v1" },
+      { id: "action:recipes.list.v1", kind: "action", title: "List recipes", sub: "recipes.list.v1" },
+      { id: "action:teamboard.theme.toggle.v1", kind: "action", title: "Toggle board theme colours", sub: "teamboard.theme.v1" },
+      { id: "action:browser.theme.v1", kind: "action", title: "Toggle page dark theme", sub: "browser.theme.v1" },
+      { id: "app:dev.mini.vault", kind: "app", title: "Vault", keywords: ["dev.mini.vault"] },
+      { id: "app:dev.mini.notes", kind: "app", title: "Notes", keywords: ["dev.mini.notes"] },
+      { id: "app:dev.mini.files", kind: "app", title: "Files", keywords: ["dev.mini.files"] },
+      { id: "app:dev.mini.terminal", kind: "app", title: "Terminal", keywords: ["dev.mini.terminal"] },
+      { id: "app:dev.mini.recipes", kind: "app", title: "Recipes", keywords: ["dev.mini.recipes"] },
+      { id: "system:toggleTheme", kind: "system", title: "Toggle Light / Dark Appearance", keywords: ["system", "theme", "dark", "light", "appearance"] },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    it.each([
+      ["Vault", "app:dev.mini.vault"], ["Notes", "app:dev.mini.notes"], ["Files", "app:dev.mini.files"],
+      ["Terminal", "app:dev.mini.terminal"], ["Recipes", "app:dev.mini.recipes"], ["vault", "app:dev.mini.vault"], ["Term", "app:dev.mini.terminal"],
+    ])("%s opens %s", (q, id) => { expect(first(q)).toBe(id); });
+    it.each([["toggle theme"], ["theme toggle"], ["Toggle Light"], ["toggle dark"]])("%s leads with the Toggle theme command", (q) => {
+      expect(first(q)).toBe("system:toggleTheme");
+    });
+    it("leaves a query that names no app or command alone", () => {
+      const plain = groupByKind(rankItems(items, "status widget"));
+      expect(pinCommandTitleMatch(plain, "status widget")).toBe(plain);
+    });
+  });
+
+  describe("puts a Mini page whose name the query spells out first", () => {
+    // Shaped like the running app: agent actions whose descriptions mention the page, app views, and the pages themselves.
+    const items: PaletteItem[] = [
+      { id: "action:agent.bot.export.v1", kind: "action", title: "Export bots as a pack", sub: "agent.bot.export.v1", keywords: ["settings", "library"] },
+      { id: "action:browser.network.v1", kind: "action", title: "Read the page network log", sub: "browser.network.v1", keywords: ["requests"] },
+      { id: "action:browser.read.v1", kind: "action", title: "Read the page", sub: "browser.read.v1", keywords: ["library", "activity"] },
+      { id: "action:system.settings.v1", kind: "action", title: "Settings of the system monitor", sub: "system.settings.v1" },
+      { id: "app:dev.mini.dashboard", kind: "app", title: "Dashboard", keywords: ["activity"] },
+      { id: "view:dev.mini.dashboard/activity", kind: "view", title: "Recent activity widget", sub: "dashboard.widget.activity" },
+      { id: "page:settings/appearance", kind: "setting", title: "Settings · Appearance", sub: "settings › appearance" },
+      { id: "page:settings/privacy", kind: "setting", title: "Settings · Privacy and data", sub: "settings › privacy" },
+      { id: "page:requests", kind: "view", title: "Requests" },
+      { id: "page:library", kind: "view", title: "Library", keywords: ["apps", "install", "catalog"] },
+      { id: "page:activity", kind: "view", title: "Activity" },
+      { id: "page:settings", kind: "setting", title: "Settings", keywords: ["preferences"] },
+    ];
+    const flat = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items).map((i) => i.id);
+    it.each([
+      ["Settings", "page:settings"], ["settings", "page:settings"], ["Requests", "page:requests"], ["Library", "page:library"],
+      ["Activity", "page:activity"], ["  library ", "page:library"],
+    ])("exact: %s leads with %s", (q, id) => {
+      // (without the pin an action leads)
+      expect(groupByKind(rankItems(items, q)).flatMap((g) => g.items)[0]?.kind).toBe("action");
+      expect(flat(q)[0]).toBe(id);
+    });
+    it.each([["Sett", "page:settings"], ["Requ", "page:requests"], ["Libr", "page:library"], ["Activ", "page:activity"]])("prefix: %s leads with %s", (q, id) => {
+      expect(flat(q)[0]).toBe(id);
+    });
+    it("prefers the page whose whole name matches over a longer title with the same start", () => {
+      expect(flat("Settings · Privacy")[0]).toBe("page:settings/privacy");
+      expect(flat("Settings").slice(0, 1)).toEqual(["page:settings"]);
+    });
+    it("keeps every match and only moves the page up", () => {
+      expect([...flat("Settings")].sort()).toEqual(groupByKind(rankItems(items, "Settings")).flatMap((g) => g.items).map((i) => i.id).sort());
+    });
+    it("does not pin on a short beginning", () => {
+      const plain = groupByKind(rankItems(items, "set"));
+      expect(pinCommandTitleMatch(plain, "set")).toBe(plain);
+    });
+    it("a command spelled out exactly still beats a page", () => {
+      const withCmd = [...items, { id: "command:settings.open", kind: "view" as const, title: "Settings" }];
+      expect(pinCommandTitleMatch(groupByKind(rankItems(withCmd, "Settings")), "Settings").flatMap((g) => g.items)[0]?.id).toBe("command:settings.open");
+    });
+  });
 });

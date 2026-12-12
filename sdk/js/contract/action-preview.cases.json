@@ -1,0 +1,37 @@
+{
+  "about": "An action's optional preview hint (CONTRACT § 3 'Action previews'). check: checkActionPreview(preview, input) -> ok and keys, or not ok. fill: fillPreview(preview, values).text and .complete. Shared so a host that keeps the field can run the same table.",
+  "check": [
+    { "name": "a template with one key of the input", "preview": { "kind": "text", "template": "Creates a note titled “{text}”" }, "input": { "type": "object", "properties": { "text": { "type": "string" } } }, "expect": { "ok": true, "keys": ["text"] } },
+    { "name": "a template with no placeholders", "preview": { "kind": "text", "template": "Lists your notes, pinned first" }, "input": { "type": "object" }, "expect": { "ok": true, "keys": [] } },
+    { "name": "a key used twice is one key", "preview": { "kind": "text", "template": "{q} and {q}" }, "input": { "type": "object", "properties": { "q": {} } }, "expect": { "ok": true, "keys": ["q"] } },
+    { "name": "doubled braces are literal", "preview": { "kind": "text", "template": "Writes {{ {text} }}" }, "input": { "type": "object", "properties": { "text": {} } }, "expect": { "ok": true, "keys": ["text"] } },
+    { "name": "missing preview object", "preview": null, "input": {}, "expect": { "ok": false } },
+    { "name": "an array is not a preview", "preview": [], "input": {}, "expect": { "ok": false } },
+    { "name": "an unknown kind", "preview": { "kind": "image", "template": "x" }, "input": {}, "expect": { "ok": false } },
+    { "name": "no kind", "preview": { "template": "x" }, "input": {}, "expect": { "ok": false } },
+    { "name": "template not a string", "preview": { "kind": "text", "template": 3 }, "input": {}, "expect": { "ok": false } },
+    { "name": "empty template", "preview": { "kind": "text", "template": "   " }, "input": {}, "expect": { "ok": false } },
+    { "name": "a line break", "preview": { "kind": "text", "template": "one\ntwo" }, "input": {}, "expect": { "ok": false } },
+    { "name": "a bidirectional override", "preview": { "kind": "text", "template": "Deletes ‮nothing" }, "input": {}, "expect": { "ok": false } },
+    { "name": "too long", "preview": { "kind": "text", "template": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }, "input": {}, "expect": { "ok": false } },
+    { "name": "an unmatched open brace", "preview": { "kind": "text", "template": "Runs {cmd" }, "input": { "properties": { "cmd": {} } }, "expect": { "ok": false } },
+    { "name": "an unmatched close brace", "preview": { "kind": "text", "template": "Runs cmd}" }, "input": { "properties": { "cmd": {} } }, "expect": { "ok": false } },
+    { "name": "a placeholder with a dot", "preview": { "kind": "text", "template": "{a.b}" }, "input": { "properties": { "a": {} } }, "expect": { "ok": false } },
+    { "name": "an empty placeholder", "preview": { "kind": "text", "template": "{}" }, "input": { "properties": {} }, "expect": { "ok": false } },
+    { "name": "a key the input does not declare", "preview": { "kind": "text", "template": "Creates “{title}”" }, "input": { "type": "object", "properties": { "text": {} } }, "expect": { "ok": false } },
+    { "name": "a key with no input schema at all", "preview": { "kind": "text", "template": "Opens {id}" }, "expect": { "ok": false } },
+    { "name": "more than four placeholders", "preview": { "kind": "text", "template": "{a}{b}{c}{d}{e}" }, "input": { "properties": { "a": {}, "b": {}, "c": {}, "d": {}, "e": {} } }, "expect": { "ok": false } }
+  ],
+  "fill": [
+    { "name": "a typed string", "template": "Creates a note titled “{text}”", "values": { "text": "Groceries" }, "expect": { "text": "Creates a note titled “Groceries”", "complete": true } },
+    { "name": "nothing typed reads as the key", "template": "Creates a note titled “{text}”", "values": {}, "expect": { "text": "Creates a note titled “‹text›”", "complete": false } },
+    { "name": "blank text is not typed", "template": "Finds “{query}”", "values": { "query": "  \n " }, "expect": { "text": "Finds “‹query›”", "complete": false } },
+    { "name": "only the first line, spaces collapsed", "template": "Creates “{text}”", "values": { "text": "\n  Plan   for\tMonday \nsecond line" }, "expect": { "text": "Creates “Plan for Monday”", "complete": true } },
+    { "name": "long values are cut", "template": "{text}", "values": { "text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz" }, "expect": { "text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg…", "complete": true } },
+    { "name": "control and bidi characters are removed from values", "template": "{text}", "values": { "text": "a‮b\u0007c" }, "expect": { "text": "abc", "complete": true } },
+    { "name": "numbers and booleans as written", "template": "{n} {b}", "values": { "n": 3, "b": false }, "expect": { "text": "3 false", "complete": true } },
+    { "name": "objects and arrays are never printed", "template": "{o}{a}", "values": { "o": { "secret": 1 }, "a": [1] }, "expect": { "text": "‹o›‹a›", "complete": false } },
+    { "name": "literal braces stay", "template": "Writes {{ {text} }}", "values": { "text": "x" }, "expect": { "text": "Writes { x }", "complete": true } },
+    { "name": "inherited keys are not values", "template": "{toString}", "values": {}, "expect": { "text": "‹toString›", "complete": false } }
+  ]
+}

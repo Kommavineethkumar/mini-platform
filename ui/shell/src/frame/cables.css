@@ -1,0 +1,41 @@
+/* Patch cables (labs.cables): the ports in a pane's header (CablePorts.tsx) and the drawn cables over the panes
+   (CableLayer.tsx). An output is a filled dot, an input a ring; an input that can take the picked-up cable lights. A cable
+   hangs between its two ports; each landing runs a bead along it (under reduced motion the cable glows once instead). */
+.cable-ports { display: inline-flex; align-items: center; gap: var(--sp-05); margin-left: var(--sp-1); }
+.cable-port { display: inline-flex; align-items: center; gap: var(--sp-1); height: 20px; min-width: 20px; padding: 0 var(--sp-1); border: var(--bw) solid transparent;
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: 1; cursor: default; white-space: nowrap; touch-action: none; }
+.cable-port .dot { width: 8px; height: 8px; border-radius: var(--r-round); box-sizing: border-box; flex: none; }
+.cable-port.out .dot { background: var(--sys-accent); }
+.cable-port.in .dot { border: var(--bw-strong) solid var(--sys-accent); background: transparent; }
+.cable-port .lbl { display: none; }
+.cable-port:hover .lbl, .cable-port:focus-visible .lbl, .cable-port[data-picked] .lbl, .cable-port[data-ready] .lbl { display: inline; }
+.cable-port:hover, .cable-port:focus-visible { color: var(--ink); border-color: var(--hair); background: var(--raised); }
+.cable-port:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.cable-port[data-picked] { color: var(--ink); border-color: var(--sys-accent); background: var(--raised); }
+.cable-port[data-ready] { color: var(--ink); border-color: var(--sys-accent); background: color-mix(in srgb, var(--sys-accent) 14%, var(--raised)); }
+.cable-port[data-ready] .dot { background: color-mix(in srgb, var(--sys-accent) 40%, transparent); }
+.cable-port[aria-disabled="true"] { opacity: var(--op-disabled); }
+
+/* The layer covers the panes and lets every press through, except on a cable's count. */
+.cable-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; /* style-ok: one above the seam mark (z 7, seam.css) so a cable's count shows over a divider */ }
+.cable-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cable-line { fill: none; stroke: color-mix(in srgb, var(--sys-accent) 70%, var(--line)); stroke-width: 2; stroke-linecap: round; }
+.cable[data-held] .cable-line { stroke-dasharray: 2 5; stroke: var(--muted); }
+.cable-line.dragging { stroke-dasharray: 5 4; stroke: var(--sys-accent); }
+.cable-glow { fill: none; stroke: var(--sys-accent); stroke-width: 4; stroke-linecap: round; opacity: 0; animation: cable-glow var(--dur-loop-fast) var(--ease) 1; }
+@keyframes cable-glow { from { opacity: var(--op-soft); } to { opacity: 0; } }
+.cable-bead { fill: var(--sys-accent); stroke: var(--ground); stroke-width: 1.5; offset-distance: 0%; opacity: 0; animation: cable-bead var(--dur-loop-fast) var(--ease) 1; }
+@keyframes cable-bead { 0% { offset-distance: 0%; opacity: 1; } 90% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+:root[data-motion="reduced"] .cable-bead { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cable-bead { display: none; } }
+.cable-fo { overflow: visible; }
+.cable-count { pointer-events: auto; display: block; margin: 0 auto; min-width: 24px; height: 22px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: var(--bw) solid var(--sys-accent);
+  background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-micro); font-variant-numeric: tabular-nums; line-height: 1; cursor: default; }
+.cable-count:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.cable[data-held] .cable-count { border-color: var(--hair); color: var(--ink2); }
+
+.cable-menu-head { padding: var(--sp-1) var(--sp-2); }
+.cable-menu-head .t { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; }
+.cable-menu-head .s { color: var(--muted); font-size: var(--fs-micro); margin-top: var(--sp-05); }
+
+@media (forced-colors: active) { .cable-line { stroke: Highlight; } .cable-port .dot, .cable-bead { background: Highlight; fill: Highlight; } }

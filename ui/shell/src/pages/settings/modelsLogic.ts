@@ -11,7 +11,22 @@ export const PROVIDER_KINDS: { value: ProviderKind; label: string; keyed: boolea
 ];
 export const kindLabel = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)?.label ?? k;
 
-export interface ProviderForm { kind: ProviderKind; baseUrl: string; apiKey: string; models: string }
+export interface ProviderForm { kind: ProviderKind; baseUrl: string; apiKey: string; models: string; transcribe?: string; speak?: string; voice?: string }
+
+/** Only OpenAI-style providers have speech endpoints (`/audio/transcriptions`, `/audio/speech`). */
+export const hasSpeech = (k: ProviderKind) => k === "openai" || k === "openai_compatible";
+const SPEECH_FIELDS = ["transcribe", "speak", "voice"] as const;
+export type ProviderSpeech = Partial<Record<(typeof SPEECH_FIELDS)[number], string>>;
+/** The speech models the form declares, blanks dropped; undefined when there are none. */
+export function formSpeech(f: ProviderForm): ProviderSpeech | undefined {
+  if (!hasSpeech(f.kind)) return undefined;
+  const out: ProviderSpeech = {};
+  for (const k of SPEECH_FIELDS) {
+    const v = f[k]?.trim();
+    if (v) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 export const parseModels = (s: string): string[] => [...new Set(s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean))];
 
@@ -27,16 +42,22 @@ export function validateProvider(f: ProviderForm): Partial<Record<keyof Provider
     } catch { e.baseUrl = "Enter a full address like http://localhost:11434."; }
   }
   const models = parseModels(f.models);
-  if (!models.length) e.models = "Name at least one model.";
+  const speech = formSpeech(f);
+  // A server that only does speech (a local Whisper, say) has no chat models to name.
+  if (!models.length && !(f.kind === "openai_compatible" && (speech?.transcribe || speech?.speak))) e.models = "Name at least one model.";
   else if (models.some((m) => /\s/.test(m) || m.length > 100)) e.models = "Model names have no spaces.";
+  for (const k of SPEECH_FIELDS) if ((f[k]?.trim().length ?? 0) > 100) e[k] = "At most 100 characters.";
+  if (speech?.voice && !speech.speak && f.kind !== "openai") e.voice = "Name the text-to-speech model this voice belongs to.";
   return e;
 }
 
 export function providerBody(f: ProviderForm) {
   const models = parseModels(f.models);
-  const body: { kind: ProviderKind; baseUrl?: string; apiKey?: string; models: string[]; default?: string } = { kind: f.kind, models, default: models[0] };
+  const body: { kind: ProviderKind; baseUrl?: string; apiKey?: string; models: string[]; default?: string; speech?: ProviderSpeech } = { kind: f.kind, models, default: models[0] };
   if (f.baseUrl.trim()) body.baseUrl = f.baseUrl.trim().replace(/\/+$/, "");
   if (f.apiKey.trim()) body.apiKey = f.apiKey.trim();
+  const speech = formSpeech(f);
+  if (speech) body.speech = speech;
   return body;
 }
 

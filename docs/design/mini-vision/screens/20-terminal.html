@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 20 Terminal</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/terminal/src/styles.css, every rule scoped under .mk-app .term (the xterm import and forced-colors block left out).
+   The xterm canvas is drawn here as a <pre> in the light ANSI palette of apps/terminal/src/theme.ts. */
+.mk-app .term { display: flex; height: 100%; min-width: 0; gap: 0; padding: 0; background: var(--term-bg); }
+.mk-app .term .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.mk-app .term .phead, .mk-app .term .tabs { flex: none; display: flex; align-items: center; height: 34px; background: var(--side); border-bottom: 1px solid var(--hair); }
+.mk-app .term .phead { gap: 7px; padding: 0 6px 0 12px; font-size: 12.5px; color: var(--muted); }
+.mk-app .term .phead .crumb { color: var(--muted); }
+.mk-app .term .phead .name { font-weight: 500; color: var(--ink); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .term .phead .grow { flex: 1; }
+.mk-app .term .session { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--ink); }
+.mk-app .term .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+.mk-app .term :is(.session, .tab, .srow).ended .dot { background: var(--faint); }
+.mk-app .term .acts { display: inline-flex; align-items: center; gap: 2px; }
+.mk-app .term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: 6px; }
+.mk-app .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mk-app .term .tabs { gap: 2px; padding: 0 6px; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; }
+.mk-app .term .tabs::-webkit-scrollbar { display: none; }
+.mk-app .term .tab { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; font: 12px var(--mono); color: var(--muted); white-space: nowrap; position: relative; flex: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.mk-app .term .tab:hover { background: var(--hover); color: var(--ink2); }
+.mk-app .term .tab[aria-selected="true"] { color: var(--ink); font-weight: 500; background: var(--sel); }
+.mk-app .term .tab:focus-visible, .mk-app .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mk-app .term .screen { position: relative; flex: 1; min-height: 0; margin: 0; border-radius: 0; overflow: hidden; background: var(--term-bg); }
+.mk-app .term .pane-term { position: absolute; inset: 0; padding: 8px 0 4px 12px; box-sizing: border-box; }
+.mk-app .term .xterm { height: 100%; }
+.mk-app .term .xterm-viewport { background-color: transparent !important; }
+.mk-app .term .side { width: 240px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
+.mk-app .term .side .head { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--hair); font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
+.mk-app .term .side .head .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: 6px; }
+.mk-app .term .side .head .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font: 500 11px/1 var(--mono); color: var(--muted); background: var(--fill2); }
+.mk-app .term .side .list { flex: 1; overflow: auto; padding: 6px; }
+.mk-app .term .srow { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 7px 8px; margin-bottom: 1px; color: var(--ink); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.mk-app .term .srow:hover { background: var(--hover); }
+.mk-app .term .srow[aria-current="true"] { background: var(--sel); }
+.mk-app .term .srow .t { flex: 1; min-width: 0; }
+.mk-app .term .srow .t b { display: block; font-weight: 500; font-size: 12.5px; font-family: var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .term .srow .t span { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .term .srow-state { flex: none; font-size: 11px; color: var(--faint); }
+.mk-app .term .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--term-bg); }
+.mk-app .term .banner { margin: 8px 10px 0; }
+.mk-app .term .banner > * { border-radius: 8px; }
+.mk-app .term .studio-empty { width: 100%; max-width: 360px; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px 20px; }
+.mk-app .term .se-icon { color: var(--faint); display: inline-flex; margin-bottom: 10px; }
+.mk-app .term .se-title { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; color: var(--ink); }
+.mk-app .term .se-sub { margin: 6px 0 0; max-width: 300px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.mk-app .term .se-actions { margin-top: 16px; display: flex; gap: 8px; }
+.mk-app .term .se-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 0; border-radius: 7px; font-family: var(--font); font-size: 12.5px; font-weight: 500; cursor: pointer; background: var(--fill2); color: var(--ink); transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.mk-app .term .se-btn.primary { background: var(--ink-fill); color: var(--on-ink); }
+.mk-app .term .se-btn.primary:hover:not(:disabled) { opacity: .88; }
+.mk-app .term .se-btn:disabled { opacity: .5; cursor: default; }
+.mk-app .term .se-keys { margin: 14px 0 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px 6px; font-size: 11.5px; color: var(--faint); }
+.mk-app .term .se-keys .kbd { margin-left: 6px; }
+.mk-app .term .se-keys .kbd:first-child { margin-left: 0; }
+.mk-app .term .xterm { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; text-rendering: optimizeSpeed; }
+.mk-app .term .xterm canvas { image-rendering: auto; }
+.mk-app .term .pane-term.boot { visibility: hidden; }
+.mk-app .term .pane-term.hidden { display: none; }
+.mk-app .term .findbar { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100% - 16px); box-sizing: border-box; padding: 4px 6px; border-radius: 8px; background: var(--pop); box-shadow: var(--pop-shadow); }
+.mk-app .term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: 6px; font-size: 12.5px; }
+.mk-app .term .findbar .findn { min-width: 56px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-app .term .findbar .findn[data-empty="true"] { color: var(--danger-ink, var(--muted)); }
+.mk-app .term .findbar .fbtn { height: 24px; min-width: 24px; padding: 0 5px; border-radius: 5px; border: 0; background: transparent; color: var(--muted); font: 600 11.5px var(--mono); cursor: pointer; }
+.mk-app .term .findbar .fbtn:hover { background: var(--hover); }
+.mk-app .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.mk-app .term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: 5px; }
+.mk-app .term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; background: var(--sheet); border: 1px solid var(--hair); box-shadow: var(--pop-shadow); }
+.mk-app .term .histpick .histq { width: 100%; height: 28px; font-size: 12.5px; flex: none; }
+.mk-app .term .histpick .histn { font-size: 11.5px; color: var(--muted); padding: 0 4px; flex: none; }
+.mk-app .term .histpick .histlist { overflow: auto; min-height: 0; }
+.mk-app .term .histpick .hrow { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-radius: 8px; cursor: default; }
+.mk-app .term .histpick .hrow[aria-selected="true"] { background: var(--sel); }
+.mk-app .term .histpick .hrow[aria-disabled="true"] { color: var(--muted); }
+.mk-app .term .histpick .hrow .cmd { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
+.mk-app .term .histpick .hrow .cmd b { font-weight: 700; color: var(--agent-ink); }
+.mk-app .term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 2px 4px 0; border-top: 1px solid var(--hair); flex: none; }
+.mk-app .term .pastepre { margin: 0; max-height: 240px; overflow: auto; padding: 10px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
+@media (prefers-contrast: more) {
+.mk-app .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
+}
+.mk-app .term .tabs .tab { cursor: default; user-select: none; padding: 0 4px 0 9px; max-width: 220px; }
+.mk-app .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mk-app .term .tabs .tab .tcount { font: 500 10.5px/1 var(--mono); color: var(--faint); padding: 2px 4px; border-radius: 4px; background: var(--fill2); }
+.mk-app .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
+.mk-app .term .tabs .tab:hover .tclose, .mk-app .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
+.mk-app .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
+.mk-app .term .tabs .tab .tabname { font: 12px var(--mono); width: 130px; height: 18px; padding: 0 4px; border: 1px solid var(--focus-ring); border-radius: 4px; background: var(--term-bg); color: var(--ink); }
+.mk-app .term .tabs .tab.bc { box-shadow: inset 0 -2px 0 var(--warn, #e5a00d); }
+.mk-app .term :is(.tab, .srow).failed .dot { background: var(--bad, #e5484d); }
+.mk-app .term :is(.tab, .srow).busy .dot { background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }
+.mk-app .term .tab.bell .dot { background: var(--warn, #e5a00d); }
+.mk-app .term :is(.tab, .srow).ended .dot { background: var(--faint); animation: none; }
+@keyframes term-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+.mk-app .term :is(.tab, .srow).busy .dot { animation: none; }
+}
+.mk-app .term .bcast { font-size: 11px; font-weight: 600; color: var(--warn, #b07a00); padding: 2px 6px; border-radius: 5px; background: var(--fill2); margin-right: 4px; }
+.mk-app .term .pane-term.split { outline: 1px solid var(--hair); outline-offset: -1px; }
+.mk-app .term .pane-term.split.focused { outline-color: var(--focus-ring); }
+.mk-app .term .screen.broadcasting .pane-term.split { outline-color: var(--warn, #e5a00d); }
+.mk-app .term .pane-term.bell { animation: term-bell .4s ease-out; }
+@keyframes term-bell { from { box-shadow: inset 0 0 0 2px var(--warn, #e5a00d); } to { box-shadow: none; } }
+.mk-app .term .divider { position: absolute; z-index: 3; touch-action: none; }
+.mk-app .term .divider.row { width: 5px; cursor: col-resize; }
+.mk-app .term .divider.col { height: 5px; cursor: row-resize; }
+.mk-app .term .divider:hover, .mk-app .term .divider:active { background: var(--focus-ring); opacity: .5; }
+.mk-app .term .xterm .cmd-fail { background: var(--bad, #e5484d); width: 3px !important; }
+.mk-app .term .snippick .snipbar { display: flex; gap: 6px; align-items: center; }
+.mk-app .term .snippick .snipbar .histq { flex: 1; }
+.mk-app .term .snippick .sniprow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name edit" "cmd edit"; gap: 2px 8px; align-items: center; }
+.mk-app .term .snippick .snipname { grid-area: name; font-size: 12.5px; font-weight: 500; color: var(--ink); display: inline-flex; gap: 6px; align-items: center; }
+.mk-app .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: 6px; opacity: 0; }
+.mk-app .term .snippick .sniprow:hover .snipedit, .mk-app .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
+.mk-app .term .snippick .snipbadge { font-size: 10px; font-weight: 600; color: var(--muted); background: var(--fill2); padding: 1px 5px; border-radius: 4px; }
+.mk-app .term .snipform { display: flex; flex-direction: column; gap: 8px; }
+.mk-app .term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.mk-app .term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: 12.5px; }
+.mk-app .term .snipcheck { font-size: 12.5px; color: var(--ink2); display: inline-flex; gap: 6px; align-items: center; }
+.mk-app .term .snipacts { display: flex; justify-content: flex-end; gap: 8px; }
+.mk-app .term .linkbtn { border: 0; background: transparent; color: var(--accent, #3b82f6); font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.mk-app .term .linkbtn:hover { background: var(--hover); }
+.mk-app .term .pform { display: flex; flex-direction: column; gap: 10px; }
+.mk-app .term .pform .pfield { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.mk-app .term .pform .inp { font-family: var(--mono); font-size: 12.5px; }
+.mk-app .term .plist { display: flex; flex-direction: column; gap: 2px; }
+.mk-app .term .plist .prow { display: flex; align-items: baseline; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.mk-app .term .plist .prow .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Light ANSI palette from apps/terminal/src/theme.ts (ANSI.light).
+  const C = { g: "#13763a", b: "#1b55c2", y: "#8a5a00", r: "#c4262b", m: "#6a3fd0", c: "#0a6676", d: "#6a6a73" };
+  const sp = (k, t) => `<span style="color:${C[k]}">${esc(t)}</span>`;
+  const SESS = [
+    { id: "s1", title: "atlas-site", cwd: "~/work/atlas-site", state: "idle", sub: "zsh · ~/work/atlas-site", branch: "release/2.3" },
+    { id: "s2", title: "dev server", cwd: "~/work/atlas-site", state: "busy", sub: "npm run dev · 4m" },
+    { id: "s3", title: "notes-sync", cwd: "~/work/notes-sync", state: "ended", sub: "Exited 0 · yesterday", ended: true },
+  ];
+  const prompt = (s) => `${sp("g", "sam")}${sp("d", "@")}${sp("g", "mini")} ${sp("b", s.cwd)}${s.branch ? " " + sp("m", "(" + s.branch + ")") : ""} ${sp("d", "%")} `;
+  const OUT = {
+    s1: [
+      prompt(SESS[0]) + "git status",
+      "On branch release/2.3",
+      "Your branch is up to date with 'origin/release/2.3'.",
+      "",
+      "Changes not staged for commit:",
+      `        ${sp("r", "modified:   src/pages/launch.tsx")}`,
+      `        ${sp("r", "modified:   src/styles.css")}`,
+      "",
+      prompt(SESS[0]) + "npm test",
+      "",
+      `${sp("d", ">")} atlas-site@2.3.0 test`,
+      `${sp("d", ">")} vitest run`,
+      "",
+      ` ${sp("g", "✓")} src/pages/launch.test.tsx ${sp("d", "(12 tests) 184ms")}`,
+      ` ${sp("g", "✓")} src/lib/dates.test.ts ${sp("d", "(8 tests) 22ms")}`,
+      ` ${sp("r", "✗")} src/lib/pricing.test.ts ${sp("d", "(5 tests | 1 failed) 31ms")}`,
+      `   ${sp("r", "AssertionError: expected 1180 to be 1200")} ${sp("d", "// rounds the venue fee")}`,
+      "",
+      ` Test Files  ${sp("r", "1 failed")} | ${sp("g", "2 passed")} (3)`,
+      `      Tests  ${sp("r", "1 failed")} | ${sp("g", "24 passed")} (25)`,
+      "",
+    ],
+    s2: [
+      prompt(SESS[1]) + "npm run dev",
+      "",
+      `  ${sp("g", "VITE v6.2.0")}  ready in 412 ms`,
+      "",
+      `  ${sp("g", "➜")}  Local:   ${sp("c", "http://localhost:5173/")}`,
+      `  ${sp("d", "➜  Network: use --host to expose")}`,
+      "",
+      `${sp("d", "10:41:07")} ${sp("c", "[vite]")} hmr update /src/pages/launch.tsx`,
+      `${sp("d", "10:42:30")} ${sp("c", "[vite]")} hmr update /src/styles.css`,
+    ],
+    s3: [prompt(SESS[2]) + "./sync.sh --once", "Synced 14 notes.", sp("d", "[Process completed]")],
+  };
+  const TABS = [{ key: "t1", label: "atlas-site", ids: ["s1"] }, { key: "t2", label: "dev server", ids: ["s2"] }, { key: "t3", label: "notes-sync", ids: ["s3"] }];
+  const SNIPS = [
+    { name: "Run the failing test", text: "npx vitest run src/lib/pricing.test.ts" },
+    { name: "Fresh install", text: "rm -rf node_modules\nnpm ci\nnpm test" },
+    { name: "Tag the release", text: "git tag v2.3.0\ngit push origin v2.3.0" },
+  ];
+
+  const ib = (icon, label, id, dis) => `<button type="button" class="ib" aria-label="${esc(label)}" title="${esc(label)}" id="${id}"${dis ? " disabled" : ""}>${I(icon, 16)}</button>`;
+  const html = `<div class="mk-app"><div class="term mini-root" style="gap:0">
+  <div class="main">
+    <div class="tabs" role="tablist" aria-label="Terminal tabs" id="tm-tabs"></div>
+    <div class="screen" id="tm-screen"><div class="pane-term" id="tm-pane" tabindex="0" role="textbox" aria-label="Terminal: atlas-site" aria-multiline="true"><pre id="tm-out" style="margin:0;height:100%;overflow:auto;font:13px/1.35 var(--mono);color:var(--term-ink);white-space:pre-wrap;user-select:text"></pre></div></div>
+  </div>
+  <aside class="side" aria-label="Sessions">
+    <div class="head"><span>Sessions</span><span class="count">${SESS.length}</span><span style="flex:1"></span>${ib("plus", "New terminal session", "tm-new2")}</div>
+    <div class="list" id="tm-list"></div>
+  </aside>
+</div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Atlas team",
+      pins: ["terminal", "editor", "files", "browser", "notes"],
+      sections: [
+        { title: "Terminal", count: 3, rows: [{ app: "terminal", title: "atlas-site", sel: true }, { app: "terminal", title: "dev server", meta: "Running" }, { app: "terminal", title: "notes-sync", dim: true }] },
+        { title: "Tabs", rows: [{ icon: "globe", title: "localhost:5173", sub: "Atlas 2.3 preview" }] },
+      ],
+    },
+    panes: [{ app: "terminal", title: "atlas-site", html }],
+    focus: 0,
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  let active = "s1", line = "", selection = "";
+  const cur = () => SESS.find((s) => s.id === active);
+
+  function renderTabs() {
+    const tk = TABS.find((t) => t.ids.includes(active)).key;
+    $("#tm-tabs").innerHTML = TABS.map((t) => { const s = SESS.find((x) => x.id === t.ids[0]); return `<div role="tab" tabindex="0" aria-selected="${t.key === tk}" class="tab ${s.state}" data-tab="${t.key}" title="${esc(t.label)}"><span class="dot" aria-hidden="true"></span><span class="tlabel">${esc(t.label)}</span><button type="button" class="tclose" aria-label="Close ${esc(t.label)}" data-close="${t.key}">${I("x", 11)}</button></div>`; }).join("")
+      + ib("plus", "New tab (⌘T)", "tm-newtab") + ib("down", "New tab from a profile", "tm-prof") + `<span style="flex:1"></span><span class="acts">`
+      + `<button type="button" class="ib" aria-label="Ask the agent about the selection" title="Ask the agent about the selection" id="tm-ask"${selection ? ' style="color:var(--agent)"' : " disabled"}>${I("agent", 16)}</button>`
+      + ib("search", "Find in this session (⌘F)", "tm-find") + ib("history", "Command history (Ctrl+Alt+R)", "tm-hist") + ib("zap", "Snippets (⌘;)", "tm-snip") + ib("columns", "Split right (⌘D)", "tm-split") + `</span>`;
+  }
+  function renderList() {
+    $("#tm-list").innerHTML = SESS.map((s) => `<button type="button" class="srow ${s.state}" aria-current="${s.id === active}" data-s="${s.id}"><span class="dot" aria-hidden="true"></span><span class="t"><b>${esc(s.title)}</b><span>${esc(s.sub)}</span></span>${s.ended ? `<span class="srow-state">Ended</span>` : ""}</button>`).join("");
+  }
+  function renderOut() {
+    const s = cur();
+    const body = OUT[active].join("\n") + (s.ended ? "" : "\n" + (s.state === "busy" ? "" : prompt(s) + esc(line)) + `<span aria-hidden="true" style="display:inline-block;width:.6em;height:1.2em;vertical-align:text-bottom;background:var(--ink);opacity:${document.activeElement === $("#tm-pane") ? 1 : .35}"></span>`);
+    $("#tm-out").innerHTML = body;
+    $("#tm-out").scrollTop = 1e6;
+    $("#tm-pane").setAttribute("aria-label", "Terminal: " + s.title);
+    f.panes[0].querySelector(".phead .ttl").textContent = s.title;
+  }
+  const all = () => { renderTabs(); renderList(); renderOut(); };
+  function select(id) { active = id; selection = ""; all(); $("#tm-pane").focus(); }
+
+  // A tiny pretend shell so typing works.
+  function run(cmd) {
+    const s = cur(), o = OUT[active];
+    o.push(prompt(s) + esc(cmd));
+    const c = cmd.trim();
+    if (c === "clear") { o.length = 0; return; }
+    if (c === "ls") o.push(`${sp("b", "src")}  ${sp("b", "public")}  index.html  package.json  deploy.sh  README.md`);
+    else if (c === "pwd") o.push(s.cwd.replace("~", "/Users/sam"));
+    else if (c.startsWith("echo ")) o.push(esc(c.slice(5)));
+    else if (c === "git log --oneline" || c === "git log") o.push(`${sp("y", "4f1c2ab")} Fix launch date copy\n${sp("y", "9d03e11")} Venue fee rounding\n${sp("y", "1a7b5c0")} Release notes draft`);
+    else if (c) o.push(`zsh: command not found: ${esc(c.split(" ")[0])}  ${sp("d", "(this is a mock shell: try ls, pwd, git log, echo, clear)")}`);
+  }
+  const pane = $("#tm-pane");
+  pane.addEventListener("keydown", (e) => {
+    if (cur().ended || cur().state === "busy") return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Enter") { run(line); line = ""; }
+    else if (e.key === "Backspace") line = line.slice(0, -1);
+    else if (e.key.length === 1) line += e.key;
+    else return;
+    e.preventDefault(); renderOut();
+  });
+  pane.addEventListener("focus", renderOut); pane.addEventListener("blur", renderOut);
+  $("#tm-screen").addEventListener("mouseup", () => {
+    const t = (window.getSelection && String(window.getSelection())) || "";
+    if (t.trim() !== selection) { selection = t.trim(); renderTabs(); }
+  });
+
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const cl = t.closest("[data-close]");
+    if (cl) {
+      const tab = TABS.find((x) => x.key === cl.dataset.close), s = SESS.find((x) => x.id === tab.ids[0]);
+      if (TABS.length < 2) return;
+      const at = TABS.indexOf(tab); TABS.splice(at, 1);
+      if (tab.ids.includes(active)) active = TABS[Math.max(0, at - 1)].ids[0];
+      all();
+      Mini.toast({ text: `Closed tab “${tab.label}”`, sub: s.ended ? "The session had ended" : "The shell keeps running in Sessions", icon: "term", ms: 6000, undo: () => { TABS.splice(at, 0, tab); all(); } });
+      return;
+    }
+    const tb = t.closest("[data-tab]"); if (tb) return select(TABS.find((x) => x.key === tb.dataset.tab).ids[0]);
+    const sr = t.closest("[data-s]"); if (sr) return select(sr.dataset.s);
+    if (t.closest("#tm-ask")) {
+      Mini.toast({ kind: "agent", icon: "agent", text: "Asked the agent about the selection", sub: `“${selection.slice(0, 60)}${selection.length > 60 ? "…" : ""}”, from atlas-site`, ms: 5000 });
+      Mini.island.set({ kind: "agent", text: "Reading the failing test" });
+      setTimeout(() => Mini.island.set({ kind: "done", text: "Venue fee rounds to the nearest 10, the test expects 100" }), Mini.reduced ? 2500 : 4000);
+      return;
+    }
+    if (t.closest("#tm-snip")) {
+      Mini.menu(t.closest("#tm-snip"), SNIPS.map((s) => ({ icon: "zap", label: s.name, sub: s.text.split("\n")[0] + (s.text.includes("\n") ? " …" : ""), onClick: () => paste(s.text) })), { width: 300, label: "Snippets" });
+      return;
+    }
+    if (t.closest("#tm-prof")) { Mini.menu(t.closest("#tm-prof"), [{ icon: "term", label: "zsh (default)" }, { icon: "term", label: "Node REPL" }, { icon: "server", label: "ssh staging" }, "-", { icon: "gear", label: "Edit profiles…" }], { width: 240, label: "New tab from a profile" }); return; }
+    if (t.closest("#tm-newtab, #tm-new2, #tm-split, #tm-find, #tm-hist")) { Mini.toast({ text: "Not part of this mock", sub: "Tabs, split, find and history work in Terminal itself", icon: "info", ms: 2500 }); return; }
+    if (t.closest(".session-ended-new")) return;
+  });
+  $("#tm-tabs").addEventListener("keydown", (e) => { const tb = e.target.closest("[data-tab]"); if (tb && e.key === "Enter") select(TABS.find((x) => x.key === tb.dataset.tab).ids[0]); });
+
+  // The real paste guard (App.tsx: "Paste N lines?" dialog with the kit's Dialog and Checkbox).
+  function paste(text) {
+    if (!text.includes("\n")) { line += text; renderOut(); pane.focus(); return; }
+    const n = text.split("\n").length;
+    const d = Mini.dialog({ title: `Paste ${n} lines?`, sub: "This shell runs each line as soon as it arrives. Check it first.", width: 520,
+      html: `<div class="mk-app" style="position:static;background:transparent"><div class="term" style="display:block;height:auto;background:transparent"><pre class="pastepre">${esc(text)}</pre></div></div>`,
+      footer: `<label style="display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-sm)"><input type="checkbox" class="mini-check" id="tm-never"> Don't ask again</label><span style="flex:1"></span><button type="button" class="btn" data-no="1">Cancel</button><button type="button" class="btn primary" data-yes="1">Paste</button>` });
+    d.el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-no]")) { d.close(); pane.focus(); }
+      if (e.target.closest("[data-yes]")) { d.close(); text.split("\n").forEach(run); renderOut(); pane.focus(); }
+    });
+  }
+
+  all();
+  // Show the cursor in the terminal at load, as the app focuses the active session.
+  pane.focus();
+})();
+</script>
+</body>
+</html>

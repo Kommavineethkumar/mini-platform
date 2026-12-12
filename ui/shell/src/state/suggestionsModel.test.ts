@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  appCandidate, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, usageCandidates,
+  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, usageCandidates,
   type AppInfo, type Candidate, type Gate, type SuggestionState,
 } from "./suggestionsModel";
 
@@ -71,6 +71,19 @@ describe("limits shared by both sources", () => {
     const never = neverForApp(offer(emptyState(), c, T0, open).state, "dev.mini.notes");
     expect(never.visible).toEqual([]);
     expect(why(offer(never, fromApp("dev.mini.notes", "pinned"), T0 + 30 * H, open))).toBe("never");
+  });
+  it("'Don't suggest' › 'This one' (LIB-21) drops that one suggestion for good and leaves the app's others", () => {
+    const c = fromApp("dev.mini.notes", "recent");
+    const st = neverThis(offer(emptyState(), c, T0, open).state, c.id);
+    expect(st.visible).toEqual([]);
+    expect(st.ledger.refused).toEqual([c.id]);
+    expect(neverThis(st, c.id).ledger.refused).toEqual([c.id]); // twice is still once
+    expect(why(offer(st, c, T0 + 30 * 24 * H, open))).toBe("refused");
+    expect(ok(offer(st, fromApp("dev.mini.notes", "pinned"), T0 + 30 * H, open))).toBe(true);
+    expect(st.ledger.neverApps).toEqual([]);
+    expect(parseState(JSON.parse(JSON.stringify(st))).ledger.refused).toEqual([c.id]);
+    expect(parseState({ ledger: { refused: [1, "x"] } }).ledger.refused).toEqual(["x"]);
+    expect("refused" in parseState({ ledger: {} }).ledger).toBe(false); // an older ledger reads as before
   });
   it("expires at until", () => {
     const a = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), until: T0 + H }, T0, open);
@@ -189,5 +202,137 @@ describe("cards and storage", () => {
   it("the ledger leaves the page's own words out: ids, apps and times only", () => {
     const st = offer(emptyState(), fromApp("dev.mini.notes", "recent"), T0, open).state;
     expect(Object.keys(st.ledger.shown[0]!).sort()).toEqual(["app", "at", "id", "source"]);
+  });
+});
+
+describe("apps to build", () => {
+  const BUILDER = "dev.mini.builder";
+  const act = (id: string, title: string, sideEffect = "none") => ({ id, title, sideEffect });
+  const apps = new Map<string, AppInfo>([
+    [BUILDER, app(BUILDER, { name: "Builder", widgets: [], actions: [act("builder.draft.new.v1", "New draft")] })],
+    ["dev.mini.notes", app("dev.mini.notes", { widgets: [{ id: "recent", title: "Recent", action: "notes.recent.v1" }], actions: [act("notes.search.v1", "Search notes"), act("notes.new.v1", "New note", "local"), act("notes.recent.v1", "Recent notes")] })],
+    ["dev.mini.schedule", app("dev.mini.schedule", { widgets: [], actions: [act("schedule.add.v1", "New event", "local")] })],
+    ["dev.mini.timer", app("dev.mini.timer", { widgets: [], actions: [act("timer.start.v1", "Start timer", "local")] })],
+  ]);
+  const use = (a: string, ...actions: [string, number][]) => ({ app: a, opens: 1, actions: actions.map(([action, count]) => ({ action, count })) });
+  const three = [use("dev.mini.notes", ["notes.search.v1", 9]), use("dev.mini.schedule", ["schedule.add.v1", 6]), use("dev.mini.timer", ["timer.start.v1", 5])];
+  const steps = [{ app: "dev.mini.notes", action: "notes.search.v1" }, { app: "dev.mini.schedule", action: "schedule.add.v1" }, { app: "dev.mini.timer", action: "timer.start.v1" }];
+
+  const build = (usage = three, among = apps) => {
+    const c = appToBuild(usage, among, BUILDER);
+    if (!c) throw new Error("no app to build");
+    return c;
+  };
+
+  it("suggests one app for three actions of different apps pressed often, held under the Builder", () => {
+    const c = build(three);
+    expect(c).toMatchObject({ source: "usage", kind: "build", app: BUILDER, steps, reason: "You use these 3 actions often" });
+    expect(c.id).toMatch(/^usage:app:[0-9a-z]+$/);
+  });
+  it("gives the same suggestion whichever of the actions was pressed most, and another for another set", () => {
+    const a = build(three);
+    const b = build([use("dev.mini.timer", ["timer.start.v1", 40]), use("dev.mini.schedule", ["schedule.add.v1", 7]), use("dev.mini.notes", ["notes.search.v1", 5])]);
+    expect(b).toEqual(a);
+    const other = build([use("dev.mini.notes", ["notes.search.v1", 9], ["notes.new.v1", 8]), use("dev.mini.schedule", ["schedule.add.v1", 6])]);
+    expect(other.id).not.toBe(a.id);
+  });
+  it("suggests nothing for fewer than three such actions, or below five presses each", () => {
+    expect(appToBuild(three.slice(0, 2), apps, BUILDER)).toBeNull();
+    expect(appToBuild([...three.slice(0, 2), use("dev.mini.timer", ["timer.start.v1", 4])], apps, BUILDER)).toBeNull();
+    expect(appToBuild([], apps, BUILDER)).toBeNull();
+  });
+  it("suggests nothing when one app already holds them all, and swaps the last for another app's when one does not", () => {
+    const one = app("dev.mini.notes", { widgets: [], actions: [act("a.v1", "A"), act("b.v1", "B"), act("c.v1", "C")] });
+    const all = new Map(apps).set("dev.mini.notes", one);
+    expect(appToBuild([use("dev.mini.notes", ["a.v1", 9], ["b.v1", 8], ["c.v1", 7])], all, BUILDER)).toBeNull();
+    const c = build([use("dev.mini.notes", ["a.v1", 9], ["b.v1", 8], ["c.v1", 7]), use("dev.mini.timer", ["timer.start.v1", 5])], all);
+    expect(c.steps).toEqual([{ app: "dev.mini.notes", action: "a.v1" }, { app: "dev.mini.notes", action: "b.v1" }, { app: "dev.mini.timer", action: "timer.start.v1" }]);
+  });
+  it("leaves out an action a widget already shows, an unknown action, a switched-off app and the Builder's own", () => {
+    const usage = [
+      use("dev.mini.notes", ["notes.recent.v1", 50], ["notes.gone.v1", 50], ["notes.search.v1", 9]),
+      use("dev.mini.schedule", ["schedule.add.v1", 6]),
+      use(BUILDER, ["builder.draft.new.v1", 50]),
+      use("dev.gone", ["gone.v1", 50]),
+    ];
+    expect(appToBuild(usage, apps, BUILDER)).toBeNull();
+    expect(build([...usage, ...three.slice(2)]).steps).toEqual(steps);
+    const off = new Map(apps).set("dev.mini.timer", app("dev.mini.timer", { enabled: false, widgets: [], actions: [act("timer.start.v1", "Start timer")] }));
+    expect(appToBuild([...usage, ...three.slice(2)], off, BUILDER)).toBeNull();
+  });
+  it("suggests nothing without the Builder installed and switched on", () => {
+    const without = new Map(apps); without.delete(BUILDER);
+    expect(appToBuild(three, without, BUILDER)).toBeNull();
+    expect(appToBuild(three, new Map(apps).set(BUILDER, app(BUILDER, { enabled: false })), BUILDER)).toBeNull();
+  });
+
+  it("counts against the day's six like any other suggestion", () => {
+    let st: SuggestionState = emptyState();
+    for (let i = 0; i < 6; i++) st = offer(st, fromUsage(`dev.mini.a${i}`), T0 + i * 60_000, open).state;
+    expect(why(offer(st, build(three), T0 + H, open))).toBe("day");
+    expect(ok(offer(st, build(three), T0 + 25 * H, open))).toBe(true);
+  });
+  it("shows one app to build at a time, and is refreshed, not counted again, when offered again", () => {
+    const a = offer(emptyState(), build(three), T0, open);
+    const again = offer(a.state, build(three), T0 + H, open);
+    expect(again.outcome).toEqual({ accepted: true, refreshed: true });
+    expect(again.state.ledger.shown).toHaveLength(1);
+    const other = build([use("dev.mini.notes", ["notes.search.v1", 9], ["notes.new.v1", 8]), use("dev.mini.schedule", ["schedule.add.v1", 6])]);
+    expect(why(offer(a.state, other, T0 + H, open))).toBe("one_visible");
+  });
+  it("'Not now' hides every app to build for 7 days, and the same one dismissed twice is dropped for good", () => {
+    const c = build(three);
+    const other = build([use("dev.mini.notes", ["notes.search.v1", 9], ["notes.new.v1", 8]), use("dev.mini.schedule", ["schedule.add.v1", 6])]);
+    let st = notNow(offer(emptyState(), c, T0, open).state, c.id, T0);
+    expect(st.visible).toEqual([]);
+    expect(why(offer(st, c, T0 + 6 * 24 * H, open))).toBe("snoozed");
+    expect(why(offer(st, other, T0 + 6 * 24 * H, open))).toBe("snoozed");
+    // A widget suggestion is not held back by it.
+    expect(ok(offer(st, fromUsage("dev.mini.notes"), T0 + H, open))).toBe(true);
+    const back = offer(st, c, T0 + 8 * 24 * H, open);
+    expect(ok(back)).toBe(true);
+    st = notNow(back.state, c.id, T0 + 8 * 24 * H);
+    expect(why(offer(st, c, T0 + 30 * 24 * H, open))).toBe("dismissed");
+    expect(ok(offer(st, other, T0 + 30 * 24 * H, open))).toBe(true);
+  });
+  it("is dropped with usage suggestions off or refused, while locked, Presenting, in Do Not Disturb or against policy", () => {
+    const c = build(three);
+    expect(why(offer(emptyState(), c, T0, { ...open, usageOn: false }))).toBe("usage_off");
+    expect(why(offer(neverUsage(emptyState()), c, T0, open))).toBe("never");
+    expect(neverUsage(offer(emptyState(), c, T0, open).state).visible).toEqual([]);
+    expect(why(offer(emptyState(), c, T0, { ...open, locked: true }))).toBe("locked");
+    expect(why(offer(emptyState(), c, T0, { ...open, presenting: true }))).toBe("presenting");
+    expect(why(offer(emptyState(), c, T0, { ...open, focus: true }))).toBe("focus");
+    expect(why(offer(emptyState(), c, T0, { ...open, proactive: false }))).toBe("policy");
+    expect(why(offer(markAdded(emptyState(), c.id), c, T0, open))).toBe("added");
+  });
+
+  it("the card names the actions and their apps, and is not drawn once one of them is gone", () => {
+    const s = offer(emptyState(), build(three), T0, open).state.visible.find((v) => v.steps) ?? { ...build(), createdAt: 0, until: 0 };
+    expect(cardOf(s, apps)).toEqual({
+      id: s.id, source: "usage", kind: "build", app: BUILDER, appName: "Builder", reason: "You use these 3 actions often", createdAt: T0,
+      steps: [{ appName: "Notes", actionTitle: "Search notes" }, { appName: "Schedule", actionTitle: "New event" }, { appName: "Timer", actionTitle: "Start timer" }],
+    });
+    const gone = new Map(apps); gone.delete("dev.mini.timer");
+    expect(cardOf(s, gone)).toBeNull();
+    expect(buildSentence(s.steps ?? [], gone)).toBeNull();
+    expect(parseState(JSON.parse(JSON.stringify({ ledger: emptyState().ledger, visible: [s] }))).visible[0]).toEqual(s);
+  });
+  it("the sentence holds fixed words and titles only: no ids, no counts", () => {
+    const sentence = buildSentence(steps, apps) ?? "";
+    expect(sentence).toBe("A small app with a button for each of these: Search notes (Notes), New event (Schedule) and Start timer (Timer)");
+    // Whatever the counters say, the words are the same; and nothing in them is a number or an id.
+    const loud = three.map((u) => ({ ...u, opens: 777, actions: u.actions.map((a) => ({ ...a, count: 4242 })) }));
+    expect(buildSentence(build(loud).steps ?? [], apps)).toBe(sentence);
+    expect(sentence).not.toMatch(/\d|dev\.mini|\.v1/);
+    const titles = new Set(["Search notes", "Notes", "New event", "Schedule", "Start timer", "Timer"]);
+    const rest = [...titles].reduce((t, w) => t.split(w).join(""), sentence.replace("A small app with a button for each of these: ", ""));
+    expect(rest.replace(/[\s(),]|and/g, "")).toBe("");
+  });
+  it("a title is cut to one short line before it goes into the sentence", () => {
+    const long = new Map(apps).set("dev.mini.timer", app("dev.mini.timer", { name: "Timer", widgets: [], actions: [act("timer.start.v1", `Start\n\u0007 ${"x".repeat(80)}`)] }));
+    const sentence = buildSentence(steps, long) ?? "";
+    expect(sentence.endsWith(`Start ${"x".repeat(26)} (Timer)`)).toBe(true);
+    expect(sentence).not.toMatch(/\p{Cc}/u);
   });
 });

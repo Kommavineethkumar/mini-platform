@@ -8,8 +8,9 @@
 
 use crate::state::HostState;
 use mini_contract::{now_ms, Actor, MiniResult};
-use mini_store::HistoryQuery;
+use mini_store::{HistoryQuery, Store};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, Weak};
 
 pub const DAY_MS: i64 = 86_400_000;
 pub const CLASSES: [(&str, i64); 3] = [("transcripts", 30), ("audit", 90), ("history", 0)];
@@ -175,12 +176,13 @@ fn skip_moving(r: MiniResult<usize>) -> MiniResult<usize> {
 /// Run the sweep. `now` is injected so tests control the clock. Writes one `retention.sweep` activity row
 /// with counts only.
 pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
+    let _claim = Claimed(state);
     let mut doc = preview_doc(state);
     if !doc.is_object() {
         doc = json!({ "firstSeenAt": now });
         state.store.kv_set(NS, "preview", &doc)?;
     }
-    let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "heldBackTranscripts": 0 });
+    let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "receipts": 0, "heldBackTranscripts": 0 });
     let eff = effective(state);
     let decls = declared(state);
     // Transcripts: the upgrade question and the "keep what exists" answer cover every transcript prefix, built in or declared.
@@ -235,7 +237,9 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     } else if app_history > 0 {
         report["history"] = json!(app_history);
     }
-    let total: i64 = ["transcripts", "audit", "requests", "history"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
+    // Invoke receipts (receipts.rs) have their own fixed limits; a retry of a call this old runs as a new call.
+    report["receipts"] = json!(crate::receipts::prune(state, now)?);
+    let total: i64 = ["transcripts", "audit", "requests", "history", "receipts"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
     if total > 0 {
         let _ = state.store.checkpoint();
     }
@@ -267,6 +271,21 @@ fn prune_browser_kv(state: &HostState, drop: impl Fn(i64) -> bool) -> MiniResult
 /// Delete Browsing Data for history, across every store that holds it: the host's history table and the
 /// Browser app's list. `since` limits it to recent visits; `agent_only` to visits marked as the agent's.
 pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
+    // Its callers are async handlers: the deletes and the WAL checkpoint (which waits for every reader) must not hold a worker.
+    off_worker(|| clear_history_now(state, since, agent_only, run))
+}
+
+/// Run `f`, which blocks on the database, without stalling the async runtime: on a multi-thread runtime's worker the runtime
+/// first hands that worker's other tasks on (`block_in_place`); on a blocking thread, a current-thread runtime or outside
+/// any runtime it simply runs. Either way `f` has finished when this returns.
+fn off_worker<T>(f: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
+        _ => f(),
+    }
+}
+
+fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
     let mut host = 0usize;
     let mut app = 0usize;
     if let Some(r) = run {
@@ -333,9 +352,36 @@ pub fn history_count(state: &HostState) -> i64 {
     state.store.history_query(&HistoryQuery { limit: 1, ..Default::default() }).map(|_| state.store.history_count().unwrap_or(0)).unwrap_or(0)
 }
 
-/// The daily job: sweep when more than a day has passed since the last one.
+/// Hosts (by store) whose daily sweep [`due`] has handed out and when; one ends with that sweep, or after [`CLAIM_MS`] if the
+/// caller never ran it.
+static CLAIMS: Mutex<Vec<(Weak<Store>, i64)>> = Mutex::new(Vec::new());
+const CLAIM_MS: i64 = 10 * 60_000;
+
+/// The daily job: sweep when more than a day has passed since the last one. A yes is given once: it claims the sweep
+/// for this host until that sweep ends, so two callers asking together (the start-up sweep and the hourly check) start
+/// one sweep, not two. A caller told yes must run [`sweep`].
 pub fn due(state: &HostState, now_ms_: i64) -> bool {
-    last_sweep(state).is_none_or(|t| now_ms_ - t >= DAY_MS)
+    // Read the last sweep under the lock: a sweep records itself before it lets go of its claim.
+    let mut claims = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+    if !last_sweep(state).is_none_or(|t| now_ms_ - t >= DAY_MS) {
+        return false;
+    }
+    claims.retain(|(w, at)| w.strong_count() > 0 && now_ms_ - at < CLAIM_MS);
+    if claims.iter().any(|(w, _)| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&state.store))) {
+        return false;
+    }
+    claims.push((Arc::downgrade(&state.store), now_ms_));
+    true
+}
+
+/// Ends this host's claim (if any) when a sweep returns, whether it finished or failed.
+struct Claimed<'a>(&'a HostState);
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        let mut claims = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+        claims.retain(|(w, _)| !std::ptr::eq(w.as_ptr(), Arc::as_ptr(&self.0.store)));
+    }
 }
 
 #[allow(dead_code)]
@@ -370,5 +416,81 @@ mod tests {
         let cap = json!({ "days": 10, "source": "org_max", "orgMax": 10 });
         assert_eq!(declared_days(&cap, Some(60)), 10);
         assert_eq!(declared_days(&cap, Some(3)), 3);
+    }
+
+    fn host() -> (tempfile::TempDir, crate::state::S) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        (dir, state)
+    }
+
+    fn sweeps(state: &super::HostState) -> usize {
+        let q = mini_store::ActivityQuery { limit: 100, ..Default::default() };
+        state.store.activity_query(&q).unwrap().iter().filter(|e| e.kind == "retention.sweep").count()
+    }
+
+    /// The start-up sweep and the hourly check asking at once (Item 8): one sweep, however the two interleave.
+    #[test]
+    fn two_callers_asking_together_start_one_sweep() {
+        let (_dir, state) = host();
+        let now = super::now_ms();
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    barrier.wait();
+                    if super::due(&state, now) {
+                        super::sweep(&state, now).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(sweeps(&state), 1);
+        assert!(!super::due(&state, now + 1), "recorded: not due again for a day");
+        assert!(super::due(&state, now + super::DAY_MS), "a day later it is");
+    }
+
+    #[test]
+    fn a_claim_ends_with_its_sweep_or_expires() {
+        let (_dir, state) = host();
+        let (_dir2, other) = host();
+        let now = super::now_ms();
+        assert!(super::due(&state, now));
+        assert!(!super::due(&state, now), "claimed");
+        assert!(super::due(&other, now), "per host");
+        // a sweep that ends without recording (it failed) lets the next check try again
+        drop(super::Claimed(&state));
+        assert!(super::due(&state, now));
+        // a yes nobody acted on does not stop the job for good
+        assert!(!super::due(&state, now + super::CLAIM_MS - 1));
+        assert!(super::due(&state, now + super::CLAIM_MS));
+        // an explicit sweep (Settings, "Run now") is never held back by a claim
+        super::sweep(&other, now).unwrap();
+        assert_eq!(sweeps(&other), 1);
+    }
+
+    /// `clear_history` runs from async handlers: on a multi-thread worker it gets out of the runtime's way, and it neither
+    /// panics on a current-thread runtime, on a blocking thread nor outside any runtime.
+    #[test]
+    fn clear_history_runs_from_every_kind_of_thread() {
+        let (_dir, state) = host();
+        assert!(super::clear_history(&state, None, false, None).is_ok(), "no runtime");
+        let st = state.clone();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            assert!(super::clear_history(&st, None, false, None).is_ok(), "current-thread runtime");
+        });
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let st = state.clone();
+        rt.block_on(async move {
+            let on_worker = tokio::spawn({
+                let st = st.clone();
+                async move { super::clear_history(&st, None, true, None).map(|_| ()) }
+            });
+            // the other worker keeps serving tasks meanwhile
+            assert!(tokio::spawn(async { 1 }).await.is_ok());
+            assert!(on_worker.await.unwrap().is_ok(), "multi-thread worker");
+            let blocking = tokio::task::spawn_blocking(move || super::clear_history(&st, None, false, Some("run_1")).map(|_| ()));
+            assert!(blocking.await.unwrap().is_ok(), "blocking thread");
+        });
     }
 }

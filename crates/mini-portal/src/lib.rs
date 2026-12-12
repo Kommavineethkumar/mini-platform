@@ -23,6 +23,8 @@
 extern crate self as mini_portal;
 #[cfg(test)]
 mod collaboration_tests;
+#[cfg(test)]
+mod perf_bench;
 
 pub mod appconfig;
 pub mod boardcfg;
@@ -43,15 +45,18 @@ pub mod perm;
 pub mod policy_preview;
 pub mod ratelimit;
 pub mod redact;
+pub mod recovery;
 pub mod release_decision;
 pub mod release_decision_http;
 pub mod relay;
+mod invite_page;
 pub mod review_page;
 pub mod scan;
 pub mod seed;
 pub mod service;
 pub mod setup_code;
 pub mod store;
+pub mod sweep;
 pub mod tasks;
 
 pub use http::{router, PortalState};
@@ -129,6 +134,43 @@ impl RunningPortal {
     }
 }
 
+/// The desktop invite parser derives an origin, not an API subpath. Keep the configured public
+/// address for its other uses, but only advertise links that the desktop can consume.
+fn invite_public_origin(url: &str) -> Option<&str> {
+    let origin = url.trim_end_matches('/');
+    // The HTTP URI parser can discard a fragment. Check the original spelling too.
+    if origin.contains(['@', '?', '#']) {
+        return None;
+    }
+    let uri = origin.parse::<ureq::http::Uri>().ok()?;
+    if !matches!(uri.scheme_str(), Some("https" | "http")) || uri.path() != "/" {
+        return None;
+    }
+    let authority = uri.authority()?;
+    let host = authority.host();
+    let remainder = authority.as_str().strip_prefix(host)?;
+    // A malformed port must not be mistaken for an omitted port.
+    if host.is_empty() || (!remainder.is_empty() && (authority.port_u16().is_none() || authority.port_u16() == Some(0))) {
+        return None;
+    }
+    Some(origin)
+}
+
+#[cfg(test)]
+#[test]
+fn invite_links_need_an_http_origin() {
+    for valid in ["https://portal.example.test", "https://portal.example.test:8443/", "http://127.0.0.1:7420", "http://[::1]:7420/"] {
+        assert_eq!(invite_public_origin(valid), Some(valid.trim_end_matches('/')), "{valid}");
+    }
+    for invalid in [
+        "https://portal.example.test/team/", "https://portal.example.test/?", "https://portal.example.test/#",
+        "https://user@portal.example.test", "portal.example.test", "ftp://portal.example.test", "https://",
+        "https://portal.example.test:no", "https://portal.example.test:65536", "https://portal.example.test:0",
+    ] {
+        assert_eq!(invite_public_origin(invalid), None, "{invalid}");
+    }
+}
+
 /// Opens the store and blob dir under `data_dir`.
 pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed: Option<bool>) -> anyhow::Result<PortalState> {
     std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
@@ -190,6 +232,9 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             .with_context(|| format!("cannot listen on {}", cfg.listen))?
     };
     let addr = listener.local_addr()?;
+    if state.public_url.as_deref().is_some_and(|url| invite_public_origin(url).is_none()) {
+        tracing::warn!("Invite links are disabled: set --public-url to the Portal's dedicated HTTPS origin, with no path, query or fragment. Invite codes remain available.");
+    }
     let url = state.public_url.clone().unwrap_or_else(|| format!("http://{addr}"));
     if fed.enabled {
         start_federation(&state, &cfg.data_dir, &fed, &url, state.public_url.is_some())?;
@@ -220,37 +265,8 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
         jobs.ensure_timer(state.store.clone(), stop.subscribe(), Duration::from_secs(knowledge::FETCH_INTERVAL_SECS));
     }
 
-    // offboarding sweeper
-    let sweep_state = state.clone();
-    let mut sweep_stop = stop.subscribe();
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
-                _ = sweep_stop.changed() => break,
-            }
-            let now = mini_contract::now_ms();
-            if let Err(e) = sweep_state.store.write(move |tx| service::orgs::process_due_offboarding(tx, now)).await {
-                tracing::warn!(error = %e.message, "offboarding sweep failed");
-            }
-            // snapshots stay (as "expired") for a week after their link stopped working, then go
-            if let Err(e) = sweep_state.store.write(move |tx| tx.delete_expired_snapshots(now - 7 * 24 * 3600 * 1000)).await {
-                tracing::warn!(error = %e.message, "snapshot sweep failed");
-            }
-            // a lease nobody renewed lapses: the job goes back to its team's queue, or fails after its last attempt
-            if let Err(e) = sweep_state.store.write(move |tx| compute_pool::service::expire_leases(tx, now)).await {
-                tracing::warn!(error = %e.message, "compute lease sweep failed");
-            }
-            // a report that waited a week for its owner goes, and its task's work fails as `report_expired`
-            if let Err(e) = sweep_state.store.write(move |tx| tasks::work::expire_held_reports(tx, now)).await {
-                tracing::warn!(error = %e.message, "held report sweep failed");
-            }
-            // a pending decision past its deadline gets its one escalation (never resolved by time)
-            if let Err(e) = sweep_state.store.write(move |tx| service::blocked_escalation::wake_all(tx, now)).await {
-                tracing::warn!(error = %e.message, "blocked escalation sweep failed");
-            }
-        }
-    });
+    // offboarding, expired snapshots, lapsed compute leases, held reports and blocked decisions: see `sweep`
+    tokio::spawn(sweep::run(state.store.clone(), stop.subscribe()));
 
     tokio::spawn(federation::outbox::run(state.clone(), stop.subscribe()));
 
@@ -315,6 +331,15 @@ pub fn rotate_federation_key(data_dir: &std::path::Path) -> anyhow::Result<Strin
 /// key, whose id is returned). Restart the portal; peers stop accepting the key within the hour.
 pub fn revoke_federation_key(data_dir: &std::path::Path, id: &str) -> anyhow::Result<Option<String>> {
     federation::keys::revoke(data_dir, id, mini_contract::now_ms())
+}
+
+/// Issue a local-password recovery credential after console operator verification.
+pub fn issue_recovery_code(data_dir: &std::path::Path, email: &str) -> anyhow::Result<String> {
+    if !data_dir.join("portal.db").exists() { anyhow::bail!("no portal data found"); }
+    let state = open_state(data_dir, None, None)?;
+    let email = email.to_owned();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    rt.block_on(state.store.write(move |tx| recovery::issue(tx, &email))).map_err(|e| anyhow::anyhow!(e.message))
 }
 
 /// `mini portal setup-code --rotate`: opens the data directory locally, replaces the pending code and

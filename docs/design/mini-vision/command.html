@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Command, notifications and voice · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+/* ===== Shared "rim and tide" language: used by the concepts and by every flow screen ===== */
+:root{
+  --c-notes:light-dark(#0b7a86,#4cd6e3);--c-agent:light-dark(#b4480a,#ffa766);--c-guest:light-dark(#6a45e8,#a995ff);--c-term:light-dark(#0e7f58,#4fdba5);
+  --c-web:light-dark(#2f6fe4,#6ea0ff);--c-hot:light-dark(#c92f2a,#ff7b72);--c-voice:light-dark(#c42b68,#ff86b4);
+  --isl:#050506;--isl-ink:#f5f5f7;--isl-mut:#a1a1aa;--ok:light-dark(#146c37,#6fd9a0);--warn:light-dark(#8f5400,#ffc24d);--bad:light-dark(#b3261e,#ff8a80);
+}
+.btn.sm{min-height:28px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn.danger{background:var(--bad);color:var(--bg)}
+.cm-sc{position:relative;display:flex;flex-direction:column;min-height:470px;background:var(--win-bg);font-size:13px;color:var(--ink);overflow:hidden}
+.cm-sc::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:30;box-shadow:inset 0 0 0 0 transparent;transition:box-shadow .5s}
+.cm-sc[data-rim]::after{box-shadow:inset 0 0 0 2px var(--rim),inset 0 0 38px -8px var(--rim);animation:cm-breathe 4.6s ease-in-out infinite}
+.cm-sc[data-rim=agent]{--rim:var(--c-agent)}.cm-sc[data-rim=hot]{--rim:var(--c-hot)}.cm-sc[data-rim=voice]{--rim:var(--c-voice)}.cm-sc[data-rim=notes]{--rim:var(--c-notes)}.cm-sc[data-rim=term]{--rim:var(--c-term)}
+@keyframes cm-breathe{50%{opacity:.4}}
+.cm-top{position:relative;z-index:7;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;height:42px;padding:0 10px;border-bottom:1px solid var(--hair);background:var(--surface-2)}
+.cm-tabs{display:flex;gap:4px;overflow:hidden}.cm-tab{padding:4px 10px;border-radius:7px;font-size:12px;color:var(--muted);white-space:nowrap}
+.cm-tab.on{background:var(--surface);color:var(--ink);box-shadow:0 0 0 .5px var(--hair-2)}
+.cm-isw{position:relative;display:flex;justify-content:center;gap:6px;min-width:40px}
+.cm-tr{display:flex;gap:8px;align-items:center;justify-self:end;min-width:0}
+.cm-bell{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;color:var(--ink-2)}
+.cm-bell b{position:absolute;top:-3px;right:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--c-hot);color:var(--bg);font:700 10px/15px var(--font);text-align:center}
+.btn-like{border:0;background:transparent;cursor:pointer;border-radius:7px}.btn-like:hover{background:var(--hair)}
+.cm-av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent-wash);color:var(--accent);font:700 11px/1 var(--font)}.cm-av.s{width:22px;height:22px;flex:none}
+.cm-avs{display:inline-flex}.cm-avs i{width:22px;height:22px;margin-left:-6px;border-radius:50%;display:grid;place-items:center;font:700 10px/1 var(--font);font-style:normal;background:var(--accent-wash);color:var(--accent);box-shadow:0 0 0 2px var(--surface-2)}.cm-avs i.more{background:var(--surface);color:var(--muted)}
+.cm-main{flex:1;display:flex;min-height:0}
+.cm-rail{width:46px;flex:none;display:flex;flex-direction:column;gap:4px;align-items:center;padding:10px 0;border-right:1px solid var(--hair);background:var(--surface-2)}
+.cm-ri{position:relative;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--muted)}.cm-ri.on{background:var(--accent-wash);color:var(--accent)}
+.cm-ri[data-dot]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--c-hot)}
+.cm-body{flex:1;padding:16px;display:grid;gap:10px;align-content:start;min-width:0}
+.cm-doc h4,.cm-web h4,.cm-vapp h4{margin:0 0 4px;font-size:15px}.cm-doc p,.cm-web p{margin:4px 0;max-width:62ch}
+.mut{color:var(--muted)}.cm-hint{color:var(--ink-2);font-size:13px;margin:4px 0}.cm-hint.pad{padding:12px 14px;margin:0}
+.cm-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.cm-actions.pad{padding:0 14px 12px}.cm-actions.c{justify-content:center}
+.cm-pasted{margin:6px 0;padding:6px 10px;border-radius:8px;background:var(--accent-wash)}
+.cm-list{margin:6px 0;padding-left:18px}.cm-note{font-size:12px;color:var(--muted)}
+.cm-live{margin:8px 0 0;padding:8px 12px;border-radius:9px;background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
+.cm-url{display:inline-block;padding:3px 10px;border-radius:7px;background:var(--surface-2);font:12px var(--mono);color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{background:var(--accent-wash)}
+.cm-term{margin:0;padding:12px;border-radius:9px;background:var(--surface-2);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-x:auto}.cm-term.s{padding:8px 10px}
+.cm-split{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cm-pane{padding:10px;border:1px dashed var(--hair-2);border-radius:10px}.cm-pane.new{border-color:var(--ground-ink)}.cm-ph{display:flex;gap:8px;align-items:center}
+.cm-strip{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}.cm-sp{padding:3px 10px;border-radius:999px;background:var(--surface-2)}.cm-sp.ghost{border:1px dashed var(--hair-2);background:transparent}
+.cm-pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--hair);font-size:11px;color:var(--ink-2);white-space:nowrap}
+.cm-pill.ok{background:var(--ground-wash);color:var(--ground-ink);border-color:transparent}.cm-pill.warn{background:var(--wild-wash);color:var(--warn);border-color:transparent}.cm-pill.err{background:light-dark(rgba(179,38,30,.1),rgba(255,138,128,.14));color:var(--bad);border-color:transparent}
+/* palette */
+.cm-scrim{position:absolute;inset:0;z-index:8;background:rgba(0,0,0,.2)}
+.cm-pal{position:absolute;z-index:9;left:50%;top:50px;transform:translateX(-50%);width:min(560px,94%);background:var(--surface);border:1px solid var(--hair-2);border-radius:14px;box-shadow:0 26px 60px -14px rgba(0,0,0,.5);overflow:hidden}
+.cm-pal.float{top:58px}.cm-pal.focus .cm-pi{box-shadow:inset 0 -2px 0 var(--accent)}.cm-pal.ghosted{opacity:.15;transform:translateX(-50%) scale(.97)}
+.cm-pi{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--hair)}
+.cm-anc{flex:none;padding:3px 9px;border-radius:7px;background:var(--accent-wash);color:var(--accent);font-size:12px;font-weight:600;white-space:nowrap}
+.cm-att{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 9px;border-radius:7px;background:var(--surface-2);font-size:12px;color:var(--ink-2)}.cm-bot{color:var(--c-agent);font-weight:600}
+.cm-inp{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:15px;padding:4px 0}.cm-inp.s{border:1px solid var(--hair-2);border-radius:9px;padding:6px 10px;font-size:13px;width:100%}
+.cm-chips{display:flex;gap:6px;padding:8px 14px;overflow-x:auto;border-bottom:1px solid var(--hair)}
+.cm-sch{flex:none;border:1px solid var(--hair);background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;color:var(--ink-2)}.cm-sch[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.cm-pl{max-height:290px;overflow-y:auto}.cm-pal.tall .cm-pl{max-height:330px}
+.cm-sec{padding:8px 14px 2px;font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.pr{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:6px 14px;border:0;background:transparent;text-align:left;cursor:pointer}
+.pr:hover,.pr.sel{background:var(--accent-wash)}.pr.dim{opacity:.5;text-decoration:line-through}
+.ic{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--surface-2);color:var(--ink-2);font-size:12px;font-weight:700}.ic.big{font-size:15px}
+.pr .tx{flex:1;min-width:0;display:grid}.pr .tx b{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr .tx small{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr .rk{flex:none;font-size:11px;color:var(--muted);display:inline-flex;gap:4px;align-items:center}
+.cm-ans{font-size:20px;font-weight:650}.cm-freq{display:block;width:60px;height:5px;border-radius:3px;background:var(--hair)}.cm-freq::after{content:"";display:block;height:100%;width:var(--w);border-radius:3px;background:var(--accent)}
+.cm-pf{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;border-top:1px solid var(--hair);font-size:12px;background:var(--surface-2)}
+.cm-warnbar{margin:8px 14px;padding:8px 10px;border-radius:9px;background:var(--wild-wash);color:var(--ink);font-size:12.5px}
+.cm-load{padding:10px 14px;color:var(--muted);font-size:12.5px}
+.cm-empty{padding:16px 14px;text-align:center}.cm-empty p{color:var(--muted);margin:4px 0 0}
+.cm-optin{padding:16px 14px;display:grid;gap:8px;justify-items:start}.cm-optin p{margin:0;color:var(--ink-2)}
+.cm-form{display:grid;gap:8px;padding:12px 14px}.cm-f{display:grid;gap:3px;font-size:12px;color:var(--muted)}.cm-f input:not([type=checkbox]),.cm-ta{min-height:32px;padding:4px 10px;border:1px solid var(--hair-2);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;width:100%}.cm-ta{resize:vertical}.vh{position:absolute;left:-9999px}
+.cm-kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--hair);font-size:13px}.cm-kv span{color:var(--muted)}
+.cm-kvs{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}.cm-kvs>span:nth-child(odd){color:var(--muted)}
+.cm-menu{position:absolute;z-index:25;left:50%;top:150px;transform:translateX(150px);min-width:230px;padding:5px;border-radius:10px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 14px 34px rgba(0,0,0,.3);display:grid}.cm-menu.tr{left:auto;right:12px;top:44px;transform:none}
+.cm-menu button{border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:13px}.cm-menu button.on,.cm-menu button:hover{background:var(--accent);color:var(--on-accent)}
+.cm-disp{position:absolute;right:14px;bottom:50px;width:120px;height:72px;border:2px solid var(--ink-2);border-radius:6px;background:var(--surface);overflow:hidden}.cm-w{position:absolute;top:0;bottom:0;background:var(--accent-wash);border-right:1px solid var(--accent)}
+.cm-bars{display:flex;gap:10px;align-items:flex-end;height:90px;margin:8px 0}.cm-bars span{display:grid;justify-items:center;gap:4px;font-size:10px;color:var(--muted);height:100%;align-content:end}.cm-bars i{display:block;width:22px;height:var(--h);border-radius:5px 5px 2px 2px;background:var(--accent)}
+.cm-chat{display:grid;gap:8px}.cm-msg{max-width:78%;padding:8px 12px;border-radius:12px;background:var(--surface-2);font-size:13px}.cm-msg.me{justify-self:end;background:var(--accent);color:var(--on-accent)}
+.cm-dots i{display:inline-block;width:5px;height:5px;margin-left:3px;border-radius:50%;background:var(--muted);animation:cm-wv 1s infinite}.cm-dots i:nth-child(2){animation-delay:.15s}.cm-dots i:nth-child(3){animation-delay:.3s}
+.cm-set{display:grid;grid-template-columns:150px 1fr;min-height:330px}.cm-side{display:grid;gap:2px;align-content:start;padding:12px 8px;background:var(--surface-2);border-right:1px solid var(--hair)}.cm-side b{padding:2px 8px 8px}.cm-side span{padding:6px 10px;border-radius:7px;color:var(--muted)}.cm-side span.on{background:var(--accent-wash);color:var(--accent)}
+.cm-sm,.cm-vapp{padding:16px;display:grid;gap:8px;align-content:start}
+.cm-rowset{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}.cm-rowset div{display:grid}.cm-rowset span{color:var(--muted);font-size:12px}.cm-rowset.hit{outline:2px solid var(--accent);background:var(--accent-wash)}
+.tg{position:relative;flex:none;width:36px;height:22px;border-radius:11px;border:0;background:var(--hair-2);padding:0;cursor:pointer;display:inline-block}.tg::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}.tg.on{background:var(--accent)}.tg.on::after{transform:translateX(14px)}
+.cm-chk{display:flex;gap:8px;align-items:center}
+.cm-card2{padding:12px 14px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);display:grid;gap:6px;align-content:start}.cm-card2 p{margin:0}.cm-card2.err{border-color:var(--bad)}.cm-card2.ok2{background:var(--ground-wash);border-color:transparent}.cm-card2 blockquote{margin:0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--surface-2);border-radius:0 8px 8px 0}
+.cm-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* toasts and sheets */
+.cm-toast{position:absolute;z-index:26;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;max-width:94%;padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--bg);box-shadow:0 12px 30px rgba(0,0,0,.35);font-size:13px;overflow:hidden}
+.cm-toast.err{background:var(--bad);color:var(--bg)}.tb{border:0;background:transparent;color:inherit;font:inherit;font-weight:650;cursor:pointer;text-decoration:underline;padding:2px 4px}
+.tbar{position:absolute;left:0;bottom:0;height:3px;width:100%;background:currentColor;opacity:.4;transform-origin:left;animation:cm-shrink var(--d,6s) linear forwards}@keyframes cm-shrink{to{transform:scaleX(0)}}
+.cm-ptr{position:absolute;z-index:27;left:50%;bottom:70px;transform:translateX(-50%);font-size:11px;padding:2px 8px;border-radius:6px;background:var(--surface);border:1px solid var(--hair-2)}
+.cm-sheet{position:absolute;z-index:15;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,92%);padding:18px;border-radius:14px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 26px 60px -14px rgba(0,0,0,.5);display:grid;gap:10px}
+.cm-sheet h3{font-size:15px}.cm-sheet p{margin:0;color:var(--ink-2)}.cm-sheet.use{z-index:5}.cm-sheet.req{width:min(500px,94%)}.cm-sheet.os{width:min(400px,92%)}
+.cm-sa{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center}
+.cm-rsh{display:flex;gap:10px;align-items:center}.cm-rsh>div{flex:1;display:grid}.cm-chain{font-size:11.5px;color:var(--muted)}
+.cm-cd{position:relative;height:22px;border-radius:7px;background:var(--surface-2);overflow:hidden}.cm-cd i{position:absolute;inset:0 auto 0 0;background:var(--wild-wash);border-right:2px solid var(--c-hot)}.cm-cd span{position:relative;display:block;padding:3px 10px;font-size:12px}
+.cm-bar15{position:relative;height:22px;min-width:200px;border-radius:7px;background:var(--surface-2);overflow:hidden}.cm-bar15 i{position:absolute;inset:0 auto 0 0;width:100%;background:var(--accent-wash);animation:cm-shrink 15s linear forwards}.cm-bar15 span{position:relative;padding:3px 10px;font-size:12px;display:block}
+/* requests, inbox, widgets */
+.cm-req{display:grid;gap:8px}.cm-rh{display:flex;gap:10px;align-items:baseline}.cm-rh b{font-size:15px}.cm-req .cm-chips{padding:0;border:0}
+.cm-rtab{display:grid;border:1px solid var(--hair);border-radius:10px;overflow:hidden}
+.cm-rr{display:grid;grid-template-columns:150px 1fr auto auto;gap:10px;align-items:center;padding:8px 12px;border:0;border-bottom:1px solid var(--hair);background:var(--surface);text-align:left;cursor:pointer}.cm-rr:last-child{border-bottom:0}.cm-rr.sel,.cm-rr:hover{background:var(--accent-wash)}
+.cm-rr .who{display:flex;gap:8px;align-items:center}.cm-rr .what{display:grid}.cm-rr .what small{color:var(--muted)}.cm-rr.hw .who{outline:2px solid var(--accent);border-radius:8px}.cm-rr.ha .who b{color:var(--c-agent)}
+.cm-inbox{position:absolute;z-index:14;right:10px;top:46px;width:min(330px,92%);padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 20px 44px -10px rgba(0,0,0,.4);display:grid}
+.cm-ih{display:flex;justify-content:space-between;align-items:center;padding:6px 8px}.cm-in{display:flex;gap:10px;align-items:center;padding:8px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer}.cm-in:hover{background:var(--accent-wash)}.cm-in span:last-child{display:grid}.cm-in small{color:var(--muted)}.cm-in.un b::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--accent)}
+.cm-wg{display:grid;gap:6px;padding:12px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);align-content:start}.cm-wgh{display:flex;gap:8px;align-items:center}.cm-wgr{display:flex;gap:8px;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--hair)}.cm-wgr>div{display:grid}.cm-wgr small{color:var(--muted)}.cm-wgr.hl{background:var(--accent-wash);border-radius:8px;padding:6px}
+.isb{border:0;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;background:var(--surface-2);color:var(--ink)}.isb.hot{background:var(--accent);color:var(--on-accent)}.isb:disabled,.isb[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+.cm-wchip{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:7px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2);font-size:12px;white-space:nowrap}.cm-wchip.on{background:var(--accent-wash)}
+.cm-os{position:absolute;z-index:20;top:36px;right:14px;width:min(300px,86%);padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(12px);box-shadow:0 12px 32px rgba(0,0,0,.35);display:grid;gap:2px;text-align:left;border:1px solid var(--hair);cursor:pointer;color:var(--ink);font:inherit}.cm-os span{font-size:12px;color:var(--ink-2)}.cm-os.win{top:auto;bottom:48px;border-radius:6px}.cm-os.linux{border-radius:6px;top:34px}
+.cm-pw{display:grid;gap:10px}.cm-plat{justify-self:start}
+/* island */
+.isl{display:inline-flex;align-items:center;gap:8px;height:28px;max-width:100%;padding:0 12px;border:0;border-radius:999px;background:var(--isl);color:var(--isl-ink);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25);white-space:nowrap;overflow:hidden}
+.isl b{font-weight:600;overflow:hidden;text-overflow:ellipsis}.isl em{font-style:normal;color:var(--isl-mut)}.isl .mo{font-size:11px;color:var(--isl-mut)}
+.isl .d,.ir .d{flex:none;width:8px;height:8px;border-radius:50%;background:var(--t,#fff)}
+.ln{display:inline-block;width:34px;height:3px;border-radius:2px;background:rgba(255,255,255,.2);overflow:hidden;vertical-align:middle}.ln u{display:block;height:100%;background:var(--isl-ink)}.ln.w{display:block;width:100%;margin-top:6px}
+.orb2{flex:none;width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.7),transparent 42%),conic-gradient(var(--c-voice),var(--c-agent),var(--c-web),var(--c-voice))}.orb2.live{animation:cm-orb 1.1s ease-in-out infinite}
+@keyframes cm-orb{50%{transform:scale(1.25)}}@keyframes cm-wv{50%{transform:scaleY(2.4);opacity:.7}}@keyframes cm-spin{to{transform:rotate(360deg)}}
+.wv{display:inline-flex;gap:2px;align-items:center;height:14px}.wv i{width:2px;height:6px;border-radius:2px;background:var(--c-voice);animation:cm-wv .9s ease-in-out infinite}.wv i:nth-child(2){animation-delay:.12s}.wv i:nth-child(3){animation-delay:.24s}.wv i:nth-child(4){animation-delay:.36s}.wv i:nth-child(5){animation-delay:.48s}
+.spin{width:12px;height:12px;border:2px solid var(--isl-mut);border-top-color:#fff;border-radius:50%;animation:cm-spin .8s linear infinite}
+.isl-card{position:absolute;z-index:12;top:6px;left:50%;transform:translateX(-50%);width:min(370px,94%);padding:8px;border-radius:20px;background:var(--isl);color:var(--isl-ink);box-shadow:0 18px 44px rgba(0,0,0,.45);display:grid;gap:2px}
+.isl-card .ir{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:12px}.isl-card .ir>div:nth-child(2){flex:1;min-width:0;display:grid}.isl-card .ir span{color:var(--isl-mut);font-size:11.5px}
+.isl-card .ib{display:flex;gap:6px}.isl-card .ib.b2{justify-content:flex-end;padding:4px 8px}.isl-card .isb{background:rgba(255,255,255,.14);color:var(--isl-ink)}.isl-card .isb.hot{background:#fff;color:#000}
+.isl-card.alert .ir{background:rgba(255,255,255,.06)}
+.cm-fl .isl-card{position:static;transform:none;width:min(370px,84vw)}
+.vi.listening{min-width:150px}.isl.notchp{height:28px}.cm-vbtn{width:28px;padding:0;justify-content:center}
+/* desktop, menu bar, tray, popover */
+.cm-dk{position:relative;min-height:450px;display:flex;flex-direction:column;background:linear-gradient(135deg,var(--stage-a),var(--stage-b));overflow:hidden;color:var(--ink);font-size:13px}
+.cm-mb{display:flex;justify-content:space-between;align-items:center;height:26px;padding:0 12px;font-size:12px;background:color-mix(in srgb,var(--surface) 55%,transparent);backdrop-filter:blur(12px);position:relative;z-index:6}
+.cm-mb.lx{background:var(--isl);color:var(--isl-ink)}.cm-trayr{display:inline-flex;gap:10px;align-items:center}
+.cm-mi{position:relative;border:0;background:transparent;font-size:13px;cursor:pointer;padding:0 4px;color:inherit}.cm-mi.dot::after{content:"";position:absolute;top:-1px;right:-1px;width:7px;height:7px;border-radius:50%;background:var(--c-hot)}
+.cm-notch{position:absolute;top:0;left:50%;transform:translateX(-50%);width:140px;height:26px;background:#000;border-radius:0 0 14px 14px;z-index:5}
+.cm-dkwin{flex:1;display:grid;place-items:center;padding:70px 24px 60px}
+.cm-fake{width:min(480px,70%);height:200px;border-radius:10px;background:var(--win-bg);box-shadow:var(--win-shadow);display:grid;gap:8px;align-content:start;padding:14px;color:var(--muted)}.cm-fake i{display:block;height:10px;border-radius:4px;background:var(--hair)}.cm-fake.fnd b{color:var(--ink)}.cm-fake.wide{width:86%}.cm-fake.half{width:44%;justify-self:start}
+.cm-fl{position:absolute;left:50%;transform:translateX(-50%);z-index:9;display:flex;gap:6px}[data-plat=mac] .cm-fl{top:0}[data-plat=macnn] .cm-fl{top:32px}[data-plat=linux] .cm-fl{top:34px}[data-plat=win] .cm-fl{top:12px}
+[data-plat=mac] .isl.notchp{border-radius:0 0 16px 16px;height:30px;box-shadow:none}
+.cm-popw{position:absolute;z-index:10}[data-plat=mac] .cm-popw,[data-plat=macnn] .cm-popw{top:30px;right:56px}[data-plat=linux] .cm-popw{top:30px;right:8px}[data-plat=win] .cm-popw{bottom:46px;right:8px}
+.cm-pop{width:min(310px,88vw);max-height:420px;overflow:auto;padding:10px;border-radius:14px;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(16px);border:1px solid var(--hair-2);box-shadow:0 22px 50px -10px rgba(0,0,0,.45)}
+.cm-pop[data-plat=win],.cm-pop[data-plat=linux]{border-radius:8px}
+.cm-tb{position:absolute;left:0;right:0;bottom:0;height:38px;display:flex;justify-content:space-between;align-items:center;padding:0 12px;font-size:12px;background:color-mix(in srgb,var(--surface) 75%,transparent);backdrop-filter:blur(12px);z-index:6}
+.cm-dock{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--accent);color:var(--on-accent);font-size:10px;animation:cm-orb .6s 3}
+.cm-capd{position:absolute;z-index:11;left:50%;bottom:48px;transform:translateX(-50%);max-width:92%;padding:6px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair-2);font-size:12px;box-shadow:0 8px 22px rgba(0,0,0,.2);display:flex;gap:8px;align-items:center;margin:0}.cm-capd.s{position:static;transform:none;box-shadow:none;justify-content:center}
+.pad2{position:absolute;bottom:50px;left:50%;transform:translateX(-50%);z-index:11}
+.gp{display:grid;gap:8px}.gp-s{display:grid;gap:4px;padding:6px;border-radius:10px}.gp-s[data-hl]{background:var(--accent-wash)}.gp h5{margin:0;font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.gp-r{display:flex;gap:8px;align-items:center;justify-content:space-between}.gp-r>div{display:grid;min-width:0}.gp-r small{color:var(--muted);font-size:11.5px}.gp-b{display:flex;gap:4px;flex:none}.gp .ln{background:var(--hair)}.gp .ln u{background:var(--accent)}
+.gp-w{display:flex;gap:8px;flex-wrap:wrap;font-size:12px}.gp-w span{padding:4px 8px;border-radius:8px;background:var(--surface-2)}.gp-q,.gp-f{display:flex;gap:6px;flex-wrap:wrap}.gp-f{justify-content:space-between;border-top:1px solid var(--hair);padding-top:8px}
+.gp-h{display:flex;gap:6px;align-items:center;font-weight:600}.gp-c{display:flex;gap:8px;align-items:baseline;font-size:13px}.gp-c b{font-size:22px}.gp-a{display:flex;gap:6px}
+.cm-phw{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.cm-phone{width:220px;flex:none;border:6px solid #111;border-radius:30px;background:var(--surface);padding:16px 12px;min-height:300px}.cm-pn{width:70px;height:6px;margin:-8px auto 10px;border-radius:3px;background:#111}.cm-ps h4{margin:0 0 8px}.cm-ph-n{display:grid;gap:8px}.cm-ph-n.ok{color:var(--ok)}
+.cm-vstage{display:grid;gap:14px;justify-items:center;align-content:center;min-height:380px;padding:20px;text-align:center}.bigorb{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.7),transparent 40%),conic-gradient(var(--c-voice),var(--c-agent),var(--c-web),var(--c-voice))}.bigorb.live{animation:cm-orb 1.4s ease-in-out infinite}.cm-cap{font-size:18px;max-width:30ch}
+.cm-seg3{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:var(--surface-2);justify-self:start}.cm-seg3 span{padding:4px 12px;border-radius:7px;font-size:12px;color:var(--muted)}.cm-seg3 .on{background:var(--surface);color:var(--ink)}
+.cm-rec{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:10px;background:var(--bad);color:var(--bg);font-weight:600}.cm-rec i{width:9px;height:9px;border-radius:50%;background:#fff;animation:cm-orb 1s infinite}.cm-rec span{font-weight:400;font-size:12px;flex:1}.cm-rec .tb{color:var(--bg)}.cm-wave{display:flex;gap:8px;justify-content:center;padding:18px}
+.cm-lock{display:grid;gap:18px;justify-items:center;padding:26px 16px;min-height:420px;align-content:start;background:linear-gradient(160deg,var(--stage-a),var(--stage-b))}.cm-lt{display:grid;justify-items:center;gap:2px}.cm-lt b{font-size:56px;font-weight:300;letter-spacing:-.03em}.cm-lk{display:inline-flex;gap:6px;align-items:center;margin-top:6px;font-size:12px;color:var(--ink-2)}
+.cm-lw{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;width:min(560px,100%)}.cm-lwi{display:grid;gap:4px;padding:12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 70%,transparent);backdrop-filter:blur(12px);cursor:not-allowed}.cm-lwi.hl{outline:2px solid var(--accent)}.lbar{display:block;height:5px;border-radius:3px;background:var(--hair)}.lbar.red{background:linear-gradient(90deg,var(--c-hot) 30%,var(--hair) 30%)}.lockd .ln{background:var(--hair)}.lockd .ln u{background:var(--accent)}
+.cm-tide{position:relative;display:flex;gap:2px;align-items:flex-end;height:calc(4px + var(--lvl,1)*5px);transition:height .5s cubic-bezier(.3,.7,.2,1);z-index:6}.cm-tide i{border-radius:3px 3px 0 0;opacity:.85}.cm-tide span{position:absolute;right:10px;bottom:calc(100% + 4px);font-size:11px;color:var(--muted)}
+@media (max-width:720px){[data-plat] .cm-popw{left:8px;right:8px}[data-plat] .cm-pop{width:auto}.cm-split,.cm-grid2{grid-template-columns:1fr}.cm-rr{grid-template-columns:1fr auto}.cm-rr .mut{display:none}.cm-set{grid-template-columns:100px 1fr}.cm-rail{width:38px}.cm-sc,.cm-dk{min-height:420px}.cm-menu{left:12px;transform:none}.cm-top{grid-template-columns:auto 1fr auto}.cm-tabs{display:none}}
+/* ===== Concept visuals ===== */
+.cx-bar{max-width:880px;margin:0 auto}.bp-wrap{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--hair);min-height:330px}
+.bp-pane{position:relative;background:var(--win-bg);padding:12px;cursor:pointer;outline-offset:-3px;display:grid;align-content:start;gap:6px;font-size:12.5px}.bp-pane[aria-current=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.bp-h{display:flex;justify-content:space-between;align-items:center;gap:6px;color:var(--muted);font-size:11.5px}.bp-h b{color:var(--ink)}
+.bp-b p{margin:3px 0}.bp-pane.pv .bp-b{background:var(--wild-wash);border-radius:8px;padding:6px 8px;outline:1px dashed var(--wild)}.bp-pv{display:none;font:600 10.5px/1 var(--mono);color:var(--wild);text-transform:uppercase;letter-spacing:.06em}.bp-pane.pv .bp-pv{display:block}
+.bp-bar{position:absolute;z-index:6;left:8px;right:8px;top:36px;background:var(--surface);border:1px solid var(--hair-2);border-radius:12px;box-shadow:0 20px 44px -10px rgba(0,0,0,.45);overflow:hidden}
+.bp-bar .cm-pi{padding:8px 10px}.bp-bar .cm-inp{font-size:13px}.bp-bar .pr{min-height:32px;padding:4px 10px;font-size:12.5px}
+.bp-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--hair);font-size:12.5px;color:var(--ink-2)}
+.tide-wrap{position:relative;max-width:760px;margin:0 auto}.tide-btns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tide-work{position:relative;min-height:360px;display:flex;flex-direction:column;background:var(--win-bg)}.tide-work .tw-body{flex:1;padding:18px;display:grid;gap:8px;align-content:start}
+.tide-line{position:relative;display:flex;align-items:flex-end;gap:2px;width:100%;padding:0;border:0;background:transparent;cursor:pointer;height:calc(5px + var(--lv,0)*6px);transition:height .55s cubic-bezier(.3,.7,.2,1)}
+.tide-line i{flex:1;border-radius:4px 4px 0 0;transition:flex .4s}.tide-line .tl{position:absolute;left:12px;bottom:calc(100% + 5px);font-size:12px;color:var(--ink-2);background:var(--surface);padding:2px 9px;border-radius:999px;border:1px solid var(--hair-2)}
+.tide-tri{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--surface);border-top:1px solid var(--hair-2);border-radius:16px 16px 0 0;box-shadow:0 -18px 44px -12px rgba(0,0,0,.4);padding:12px 14px;display:grid;gap:8px}
+.tide-card{position:relative;display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface-2);border-left:4px solid var(--u);touch-action:pan-y;cursor:grab;user-select:none;transition:transform .2s}.tide-card b{display:block}.tide-card small{color:var(--muted)}.tide-card.drag{transition:none;cursor:grabbing}
+.tide-hints{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
+.is-wrap{display:grid;gap:12px;max-width:880px;margin:0 auto}.is-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.is-hint{font-size:12.5px;color:var(--ink-2)}
+.isl.morph{animation:cm-morph .35s cubic-bezier(.3,.8,.3,1)}@keyframes cm-morph{from{transform:scale(.75);opacity:.4}}
+.cc-tog{display:flex;gap:6px;padding:6px 8px 2px;flex-wrap:wrap}.cc-tog button{border:0;border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer;background:rgba(255,255,255,.1);color:var(--isl-ink)}.cc-tog button[aria-pressed=true]{background:#fff;color:#000}
+.sy-win{max-width:760px;margin:0 auto}.sy-body{padding:16px;display:grid;gap:12px;min-height:300px;align-content:start}
+.sy-talk{justify-self:start;display:inline-flex;gap:8px;align-items:center;padding:8px 16px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-weight:600;touch-action:none}.sy-talk[aria-pressed=true]{background:var(--c-voice);color:var(--bg);border-color:transparent}
+.sy-live{min-height:44px;padding:10px 14px;border-radius:12px;background:var(--surface-2);font-size:15px;color:var(--ink-2)}
+.sy-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;border-radius:12px;border:1px dashed var(--hair-2);min-height:54px}
+.sy-chip{position:relative;display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:14px}
+.sy-chip small{font:600 9.5px/1 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.06em}.sy-chip.verb{background:var(--accent-wash);color:var(--accent);border-color:transparent;font-weight:600}.sy-chip.unsure{border-color:var(--wild);background:var(--wild-wash);text-decoration:underline wavy var(--wild);text-underline-offset:4px}
+.sy-alts{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 10px 26px rgba(0,0,0,.18)}
+.sy-res{padding:10px 14px;border-radius:12px;background:var(--ground-wash);color:var(--ground-ink);font-weight:550;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.am-wrap{max-width:820px;margin:0 auto;display:grid;gap:12px}.am-win{position:relative;border-radius:14px;overflow:hidden;background:var(--win-bg);box-shadow:var(--win-shadow);min-height:340px}
+.am-rim{position:absolute;inset:0;z-index:5;pointer-events:none;padding:var(--w,4px);border-radius:inherit;background:var(--rimbg,transparent);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:cm-breathe 4.2s ease-in-out infinite}
+.am-grid{position:relative;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:1px;background:var(--hair);height:100%;min-height:340px;transition:filter .4s}.am-win.peek .am-grid{filter:blur(9px) saturate(.6)}
+.am-p{background:var(--win-bg);padding:12px;font-size:12.5px;display:grid;gap:4px;align-content:start}.am-p b{font-size:13px}.am-glyph{position:absolute;z-index:6;width:20px;height:20px;border-radius:50%;display:none;place-items:center;font:700 10px/1 var(--font);color:var(--bg);pointer-events:none}.am-glyph[data-on]{display:grid}
+.am-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px}.am-legend span{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:999px;border:1px solid var(--hair)}.am-legend i{width:9px;height:9px;border-radius:50%}
+.gl-wrap{display:grid;gap:12px}.gl-sur{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;align-items:start}.gl-sur .cm-dk{min-height:400px}.gl-cap{font-size:12px;color:var(--muted);margin:6px 0 0}.gl-lock .cm-lock{min-height:400px;padding:16px 10px;border-radius:12px}.gl-lock .cm-lt b{font-size:36px}
+@media (max-width:720px){.bp-wrap{grid-template-columns:1fr}.bp-pane{min-height:90px}.gl-sur{grid-template-columns:1fr}.am-grid{min-height:420px}}
+/* tide: needs-OK card */
+.tide-4{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin-top:8px;border-radius:8px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px}
+.tide-4>div{background:var(--surface);padding:5px 8px}.tide-4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+/* pointer tail */
+.pt-wrap{display:grid;gap:10px}
+.pt-ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pt-ctl label{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink-2)}
+.pt-stage{position:relative;height:300px;overflow:hidden;background:var(--win-bg);touch-action:pan-y;cursor:default;outline:none}
+.pt-doc{position:absolute;left:18px;top:56px;right:18px;display:grid;gap:8px;max-width:420px;font-size:13px}
+.pt-doc input{min-height:34px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);padding:0 10px;font:inherit}
+.pt-doc label{font-size:12px;color:var(--muted)}
+.pt-isl{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6}
+.pt-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;background:var(--isl);color:var(--isl-ink);font-size:12px;white-space:nowrap;border:0;box-shadow:0 2px 8px rgba(0,0,0,.3);max-width:100%}
+.pt-pill em{font-style:normal;color:var(--isl-mut)}
+.pt-braid{display:inline-flex;gap:2px;align-items:center}.pt-braid i{width:5px;height:12px;border-radius:3px;background:var(--c)}.pt-braid i:nth-child(2){height:9px}.pt-braid i:nth-child(3){height:6px}
+.pt-tail{position:absolute;left:0;top:0;z-index:8;pointer-events:none;max-width:calc(100% - 8px)}
+.pt-tail .pt-pill{pointer-events:auto;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}.pt-tail.parked .pt-pill em{display:none}.pt-tail.holding .pt-pill{outline:2px solid var(--isl-ink);outline-offset:2px}
+.pt-tail.card{pointer-events:auto}
+.pt-card{width:min(280px,calc(100vw - 48px));display:grid;gap:8px;padding:12px;border-radius:16px;background:var(--isl);color:var(--isl-ink);box-shadow:0 10px 28px -8px rgba(0,0,0,.5);font-size:12.5px}
+.pt-card b{font-size:13px}.pt-card .m{color:var(--isl-mut)}
+.pt-card .btn{background:#26262b;color:var(--isl-ink);border-color:transparent}.pt-card .btn.primary{background:#fff;color:#000}.pt-card .btn.danger{background:#ff6b6b;color:#1a0000}
+.pt-card input{min-height:30px;border-radius:8px;border:1px solid #3a3a42;background:#17171b;color:var(--isl-ink);padding:0 8px;font:inherit}
+.pt-4{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:8px;overflow:hidden;background:#33333a;font-size:11.5px}.pt-4>div{background:#17171b;padding:4px 7px}.pt-4 small{display:block;font:600 9px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--isl-mut);margin-bottom:2px}
+.pt-rows{display:grid;gap:3px;color:var(--isl-mut);font-size:12px}
+.pt-ln{min-height:22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-2)}
+/* half-remembered */
+.rc-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;padding:14px;background:var(--win-bg)}
+.rc-row{display:grid;gap:5px;padding:8px 0;border-bottom:1px solid var(--hair)}
+.rc-row:last-child{border-bottom:0}
+.rc-h{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12.5px;font-weight:600}
+.rc-h span{font-weight:400;color:var(--muted)}
+.rc-ch{display:flex;gap:4px;flex-wrap:wrap}
+.rc-ch button{border:1px solid var(--hair-2);background:var(--surface);color:var(--ink-2);border-radius:8px;min-height:28px;padding:0 9px;font-size:12px;cursor:pointer}
+.rc-ch button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent);border-color:var(--accent)}
+.rc-fm button{font-size:11.5px;min-height:24px}
+.rc-out{display:grid;gap:10px;align-content:start}
+.rc-cand{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1.5px var(--accent)}
+.rc-cand .why{font-size:12.5px;color:var(--ink-2)}
+.rc-bar{height:6px;border-radius:4px;background:var(--hair);overflow:hidden}.rc-bar i{display:block;height:100%;background:var(--accent)}
+.rc-list{display:grid;gap:4px}.rc-list button{display:grid;grid-template-columns:1fr auto;gap:8px;text-align:left;border:1px solid var(--hair);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:12.5px;cursor:pointer}
+.rc-count{font:600 12px var(--mono);color:var(--muted)}
+.rc-store{display:grid;gap:8px;justify-items:start;padding:10px 14px 14px;background:var(--win-bg);border-top:1px solid var(--hair)}.rc-store .s-note{margin:0;font-size:12px;color:var(--muted)}
+.rc-main{border-bottom:1px solid var(--hair-2)}.rc-hint{font-size:12px;color:var(--muted);margin:0}.rc-tok{display:flex;gap:4px;flex-wrap:wrap}.rc-tok button{border:1px solid var(--hair-2);background:var(--surface);color:var(--ink-2);border-radius:8px;min-height:28px;padding:0 9px;font-size:12px;cursor:grab}.rc-tok button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent);border-color:var(--accent)}
+.rc-cv{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;border-radius:10px;background:var(--surface-2);border:1px solid var(--hair-2);max-width:340px}.rc-cv button{min-height:44px;border-radius:7px;border:1.5px dashed var(--hair-2);background:var(--surface);color:var(--muted);font-size:12px;cursor:pointer;padding:2px 6px}.rc-cv button.nb{border-style:solid;border-color:var(--hair-2);color:var(--ink)}.rc-cv button.it{border:2px solid var(--accent);background:var(--accent-wash);color:var(--accent);font-weight:700;font-size:15px}
+@media (max-width:720px){.rc-wrap{grid-template-columns:1fr}.pt-stage{height:340px}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Search, notifications, voice, island</div>
+    <h1>Command and attention</h1>
+    <p class="lede">Everything that asks for you, and everything you ask of Mini, as one calm system: a bar that knows which pane you are in, notifications that settle into a tide instead of stacking, a status tail that lives at your pointer (parking at the pane edge when you stop, with the island only for an unfocused window), a rim that glows for whatever is waiting, and a way to find what you only half remember.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <section class="concept" id="bar">
+    <div class="concept-head"><h2>The bar knows the pane</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Click a pane, then press <span class="kbd">&#8984;K</span> (or Ctrl+K) or the button. The bar opens anchored to that pane and its first suggestions are verbs for that app. Arrow through them: the result is previewed in the pane before you commit. Type plain words such as &ldquo;make this shorter&rdquo;.</p>
+    <div class="stage"><div class="win cx-bar">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="bp-title">Harbour &middot; Notes focused</span></div>
+      <div class="bp-wrap" id="bp">
+        <div class="bp-pane" data-app="notes" role="button" tabindex="0" aria-current="true" aria-label="Notes pane"><div class="bp-h"><b>Notes</b><span>Standup &middot; Q3</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p>Release train slips to Thursday if the migration review lands late.</p><p class="mut">Priya: pricing page copy. Marco: staging env. Jun: on call this week.</p></div></div>
+        <div class="bp-pane" data-app="web" role="button" tabindex="0" aria-label="Browser pane"><div class="bp-h"><b>Browser</b><span>harbour.dev/blog/launch</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p><b>Launch week: what we learned</b></p><p>We cut onboarding from nine screens to four and activation rose by a third.</p></div></div>
+        <div class="bp-pane" data-app="term" role="button" tabindex="0" aria-label="Terminal pane"><div class="bp-h"><b>Terminal</b><span>harbour/api</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p class="mono">$ pnpm test pricing<br>FAIL snapshot mismatch<br>1 failed, 41 passed</p></div></div>
+        <div class="bp-bar" id="bp-bar" hidden role="dialog" aria-label="Command bar">
+          <div class="cm-pi"><span class="cm-anc" id="bp-anc">in Notes</span><input class="cm-inp" id="bp-in" placeholder="Say what you want to do here" aria-label="Command bar" autocomplete="off"><span class="kbd">esc</span></div>
+          <div id="bp-list" role="listbox" aria-label="Suggestions"></div>
+        </div>
+      </div>
+      <div class="bp-foot"><button type="button" class="btn sm primary" id="bp-open">Open the bar &#8984;K</button><span id="bp-status" role="status">Pick a pane first.</span></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has five apps open and forgets which command lives where. New users learn the verbs by seeing them.</p></div>
+      <div><h4>Why it surprises</h4><p>Today the palette is global and you hunt. Here it is a lens on the focused pane, and plain words are previewed in place, so one undo (&#8984;Z, for 10 minutes) is the safety net instead of a confirm dialog.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The bar docks to the focused pane's header and names it. Apps contribute verbs through the same action catalog the palette already reads (SRC-05, SRC-06). The global hotkey keeps the old, unanchored palette.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Preview needs every app to render a dry run</li><li>Anchored bars are smaller than today's palette</li><li>Verb ranking must stay explainable</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Shell anchor and focus tracking, plus a preview contract per app. Start with Notes and Terminal.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux are identical (Ctrl+K); the global hotkey floats the unanchored palette over any app on all three.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="tide">
+    <div class="concept-head"><h2>Tide</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Notifications do not stack. They gather into one line at the window's bottom edge that rises with urgency. Fire some events, then open the tide and triage like sorting mail: swipe (or press the arrows) right to Done, left to Later, or open it. A request that needs your OK is different: it can never be swiped away. It shows the four-cell card and can only be answered or snoozed, with its wait shown.</p>
+    <div class="stage"><div class="tide-wrap">
+      <div class="tide-btns" role="group" aria-label="Fire an event">
+        <button type="button" class="btn sm" data-ev="0">Build passed</button><button type="button" class="btn sm" data-ev="1">Marco mentioned you</button><button type="button" class="btn sm" data-ev="2">Release bot needs OK</button><button type="button" class="btn sm" data-ev="3">Staging is down</button>
+      </div>
+      <div class="win"><div class="tide-work" id="tw">
+        <div class="tw-body"><b>Pricing page copy</b><p>Three tiers, one decision per screen. Draft two is below the fold.</p><p class="mut">Nothing interrupts this page. The tide at the bottom edge is the only thing that moves.</p><p class="mono" id="tw-status" role="status">Quiet.</p></div>
+        <div class="tide-tri" id="tw-tri" hidden></div>
+        <button type="button" class="tide-line" id="tw-line" aria-label="Notifications: none" style="--lv:0"></button>
+      </div></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who mute everything because banners break flow, then miss the one thing that mattered.</p></div>
+      <div><h4>Why it surprises</h4><p>No banners, no counts. Urgency is height, source is colour plus a word, and clearing the tide is a ten-second ritual you can do with one hand.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The tide spans the window, not a pane. Items from the focused app sit first; an item opens in the pane that owns it, or splits beside the focused pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Critical items need a break-through (OS notification, NTF-07)</li><li>Swipe must have button and key equivalents</li><li>Less glanceable than a number</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A new shell layer on top of the existing toast queue and inbox model; no new data.</p></div>
+      <div><h4>Platforms</h4><p>Trackpad swipe on macOS and Windows precision touchpads; Linux uses arrow keys and buttons. Toasts with Undo (NTF-01) stay as they are.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="pointer-tail">
+    <div class="concept-head"><h2>Pointer tail</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Status lives where you are looking while you are moving: a small tail follows the pointer (or the text caret while you type), braids when several things run, and unfurls into Stop and Steer when you press and hold the tail itself (from the keyboard, Shift+Esc). After 3 seconds of stillness it parks at the pane edge nearest your work, still a tail, still one hold away. The island at the top is used only when the window is not focused.</p>
+    <div class="stage"><div class="pt-wrap">
+      <div class="pt-ctl"><div class="seg" id="pt-src" role="group" aria-label="What is running"></div><label><input type="checkbox" id="pt-away"> Window is not focused</label><button type="button" class="btn sm" id="pt-hold">Unfurl the status</button></div>
+      <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Harbour &middot; Notes</span></div>
+      <div class="pt-stage" id="pt-stage" role="group" aria-label="Notes window. Move the pointer in it, stop, then press and hold the tail for 0.5 seconds.">
+        <div class="pt-isl" id="pt-isl"></div>
+        <div class="pt-doc" id="pt-doc"><b>Standup &middot; Q3</b><label for="pt-note">Note (type here to move the tail to the caret; press Shift+Esc to unfurl it)</label><input id="pt-note" value="Release train slips to Thursday if" autocomplete="off"><span id="pt-mes" aria-hidden="true" style="position:absolute;visibility:hidden;white-space:pre;font:inherit;padding:0"></span></div>
+        <div class="pt-tail" id="pt-tail" hidden></div>
+      </div></div>
+      <div class="pt-ln" id="pt-ln" role="status" aria-live="polite">Move the pointer into the window. Until you do, the tail rests at the pane edge nearest your work.</div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who runs an agent, a download and a timer at once and keeps glancing at a corner to find out which one finished.</p></div>
+      <div><h4>Why it surprises</h4><p>The status is not a place you go to; it is a thing that is already at your hand, and it is a control: hold it and the card for the thing at its tip opens under your pointer, with Stop one move away.</p></div>
+      <div><h4>Why nobody has this</h4><p>The nearest thing is the Dynamic Island and the macOS menu bar, which are fixed corners; Figma&rsquo;s multiplayer cursors sit at the pointer but only show other people and cannot be held to control anything.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: an overlay that tracks the pointer and, in native text fields, the caret rectangle from the accessibility API, without taking focus. Where the caret is unavailable it stays on the pointer. When you stop, the same overlay parks at the pane edge nearest your work; the island is only the surface for an unfocused window, so nothing new is needed there.</p></div>
+      <div><h4>Flows it changes</h4><p>VOI-01 and VOI-02 (voice session), VOI-14 (notch island), NTF-10 (dock and notch), AGT-04 and AGT-09 (steer, pause, cancel). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The tail names the pane it belongs to and Open lands in that pane. In a split it follows the pointer across both, so the agent that is working in the left pane is still one hold away from the right.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Anything that follows the pointer can annoy: it keeps 16 px away, never covers the click target, and parks at the pane edge nearest your work after 3 s of stillness</li><li>Touch has no pointer, so the island stays the default there</li><li>A hold is hidden, so the visible Unfurl button and Shift+Esc cover it. Holding &#8997; is never used: it belongs to Copy as call</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> The island and its ranking rule exist; the overlay, caret tracking and the hold are new.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="island">
+    <div class="concept-head"><h2>One island (for an unfocused window)</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The default is now the <a href="#pointer-tail">Pointer tail</a>; this island is what the status becomes when the window is not focused, and the only surface on touch. One shape morphs between voice, a running agent, a timer, a download and an approval. Click it for the card with every entry; press and hold it (or hold Enter) for the mini control centre. Switch platform to see where it lives without a notch.</p>
+    <div class="stage"><div class="is-wrap">
+      <div class="is-ctl"><div class="seg" id="is-state" role="group" aria-label="Island state"></div><div id="is-plat"></div></div>
+      <div class="win" style="overflow:visible" id="is-desk"></div>
+      <p class="is-hint" id="is-hint" role="status">Click for the card. Press and hold for the control centre.</p>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who runs agents, downloads and timers at once and wants one place to look, not five.</p></div>
+      <div><h4>Why it surprises</h4><p>The island is a controller, not a status light: long-press turns it into a control centre with mic, Do Not Disturb, Presenting and Pause all.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Entries name their app; Open lands in the pane that owns the run, or splits beside the focused one. The island never covers pane headers.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Long-press is hidden; Enter-hold and a visible hint cover it</li><li>The notch differs per Mac model</li><li>One slot means a ranking rule people must trust</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> The dock and notch surfaces exist (NTF-10, VOI-14); the morph, long-press and control centre are new.</p></div>
+      <div><h4>Platforms</h4><p>macOS with a notch: flush to it. Without one: a pill under the menu bar. Windows: floats at the top centre of the screen with the tray icon in the taskbar. Linux: the same float, tray via StatusNotifier.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="chips">
+    <div class="concept-head"><h2>Say it, see it</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Voice transcripts become editable command chips before they run. Press Hold to talk. Wavy chips are Mini's low-confidence guesses: tap one to swap it. Nothing runs until you press Run.</p>
+    <div class="stage"><div class="win sy-win">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Voice &middot; stage</span></div>
+      <div class="sy-body">
+        <div class="seg" id="sy-pick" role="group" aria-label="Example"></div>
+        <button type="button" class="sy-talk" id="sy-talk" aria-pressed="false">Hold to talk</button>
+        <div class="sy-live" id="sy-live" role="status">Say something, or press the button.</div>
+        <div class="sy-chips" id="sy-chips" aria-label="Command chips"></div>
+        <div class="sy-alts" id="sy-alts" hidden></div>
+        <div class="cm-actions"><button type="button" class="btn primary sm" id="sy-run" disabled>Run</button><span class="mut" id="sy-hint">Chips appear when you let go.</span></div>
+        <div class="sy-res" id="sy-res" hidden></div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Voice users who do not trust a transcript to act, and anyone in a noisy room.</p></div>
+      <div><h4>Why it surprises</h4><p>Speech becomes a sentence you can edit by tapping words. It is closer to a form than a chat: verb, object, target, time.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Chips resolve against the focused pane first (&ldquo;this note&rdquo;), then the workspace. The target chip shows which pane it picked.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>One extra tap before a command runs</li><li>Hands-free users need an auto-run setting for high-confidence, low-risk chips</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A parser from transcript to action schema (the palette's forms already have one) plus chip UI in the Voice stage.</p></div>
+      <div><h4>Platforms</h4><p>Identical everywhere; the hold key differs (Option+Space on Mac, Alt+Space on Windows and Linux).</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="ambient">
+    <div class="concept-head"><h2>Ambient rim</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The window's rim breathes in the colour of whatever needs you, nearest the pane that is waiting, so you know without looking which app wants you. Turn some on, then press &ldquo;Look away&rdquo; to blur the content and see what peripheral vision gets.</p>
+    <div class="stage"><div class="am-wrap">
+      <div class="is-ctl"><div class="cm-actions" id="am-btns" role="group" aria-label="What is waiting"></div><div class="seg" id="am-level" role="group" aria-label="Rim strength"><button type="button" data-l="0" aria-pressed="false">Off</button><button type="button" data-l="1" aria-pressed="false">Whisper</button><button type="button" data-l="2" aria-pressed="true">Clear</button></div><button type="button" class="btn sm" id="am-peek" aria-pressed="false">Look away</button></div>
+      <div class="am-win" id="am-win"><div class="am-rim" id="am-rim"></div><div class="am-grid" id="am-grid"></div></div>
+      <div class="am-legend" id="am-legend" role="status"></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with a big window of panes who currently check badges. Great beside the Tide for the low-urgency tail.</p></div>
+      <div><h4>Why it surprises</h4><p>The window itself is the notification. There is no icon to find: the edge nearest the pane lights, and each colour carries a letter so it never depends on hue alone.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Each pane colours its own stretch of the rim. Click the glow to jump to that pane. Focusing the pane dims its glow.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Can feel like a siren: strength is a setting, default Whisper</li><li>Reduced motion: static rim, no breathing</li><li>Fullscreen and Presenting suppress it</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> One overlay that reads the same glance model as the menu bar (VOI-12).</p></div>
+      <div><h4>Platforms</h4><p>Pure CSS: same on all three. Forced-colors mode draws a solid system-colour rim with the letters.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="glance">
+    <div class="concept-head"><h2>One glance, four audiences</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Notch island, menu-bar popover and lock-screen widgets all draw one already-redacted glance model. Change who is looking and watch the same model get quieter, never louder.</p>
+    <div class="stage"><div class="gl-wrap">
+      <div class="seg" id="gl-aud" role="group" aria-label="Audience"></div>
+      <div class="gl-sur"><div><div class="win" style="overflow:visible" id="gl-desk"></div><p class="gl-cap" id="gl-cap" role="status"></p></div><div class="gl-lock"><div class="win" id="gl-lock"></div><p class="gl-cap">Lock-screen widgets: counts and bars where private; nothing clickable.</p></div></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who presents, shares a desk, or leaves a laptop open in a cafe.</p></div>
+      <div><h4>Why it surprises</h4><p>It makes the privacy model visible. You can see what a colleague would see, and the buttons really go dead.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Redaction is decided once, in the main shell; surfaces only draw. A press is re-checked against the last published model before anything happens.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Presenting detection is OS-specific</li><li>Do Not Disturb changes only the mark, not the content</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> The model, popover, notch and lock widgets exist; this adds a preview in Settings and an audience switcher.</p></div>
+      <div><h4>Platforms</h4><p>Tray popover on Windows and Linux uses the same model; lock screen is Mini's own lock, not the OS's.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="recall">
+    <div class="concept-head"><h2>Half-remembered</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Search by how you remember it, not by what it was called. The main clue is the screen itself: sketch what was around it (place <b>?</b> where it was and the panes beside it) and Mini matches your sketch against the pane layouts it recorded. Then add the day, its shape and who, each with how sure you are. The best match is restored in place with a sentence saying why, and &ldquo;Not it&rdquo; loosens your weakest clue instead of starting over.</p>
+    <div class="stage"><div class="win">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Find &middot; what I half remember</span></div>
+      <div class="rc-wrap">
+        <div id="rc-clues"></div>
+        <div class="rc-out" id="rc-out" role="region" aria-label="Candidates" aria-live="polite"></div>
+      </div>
+      <div class="rc-store"><p class="s-note" id="rc-store">Kept on this Mac only: page text for 30 days (Look again: one readable-text baseline per page you visit, never private windows, the Vault or your never-store list) and a history of what each pane showed for 90 days (Half-remembered: title, kind, shape, author, time, and which panes were beside it and on which side; no page text). To forget: this page&rsquo;s Forget button, or Settings &rsaquo; Privacy &rsaquo; Clear history for both. Forgetting can&rsquo;t be undone.</p><button type="button" class="btn sm" id="rc-forget">Forget the layout history</button></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who remember &ldquo;the table, Tuesday, next to the Atlas notes&rdquo; and never the title, which is how most of us remember things.</p></div>
+      <div><h4>Why it surprises</h4><p>The search field is replaced by a sketch of the memory: you place the thing and its neighbours on a miniature screen. Each clue carries how sure you are, so a wrong guess teaches Mini which clue to relax, and the answer reopens in the pane you are in.</p></div>
+      <div><h4>Why nobody has this</h4><p>Windows Recall and Spotlight search the words in what you saw, and browser history searches titles and URLs; none takes uncertain, non-text clues such as &ldquo;Tuesday, I think, beside the Atlas notes&rdquo;, and none lets you draw where it was: the sketch works because only a split-pane product records which panes shared the screen.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: a metadata-only history of what each pane showed: title, kind, shape (table, chart, image, page, code), who made or sent it, time, and which panes were beside it and on which side. Replay and workspace sessions already hold part of it; the side of each neighbour is new, and only a split-pane product records it. It keeps no page text of its own (Look again keeps page text, for 30 days, for its own use; see the statement under the mock), which is why it works where Tape was cut. Restoring uses the URL, document id or file path.</p></div>
+      <div><h4>Flows it changes</h4><p>SRC-03 (omni-search), SRC-04 (stale source), SRC-15 (frecency), SRC-18 (no results) and SRC-20 (search this workspace). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>&ldquo;Beside&rdquo; is a clue only because Mini knows the split: it remembers which panes shared your screen. The result opens in the focused pane, or splits beside it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>It only knows what Mini showed, so the history needs a visible switch and a clear-all (the Forget button under the mock)</li><li>Fuzzy scoring must stay explainable: every result says which clues matched</li><li>The text search stays one keystroke away for when you do remember a word</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> One local table of views, a scoring function and the restore call each app already has.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">47 flows across search and the palette, notifications and requests, voice, the island, the menu bar and the lock screen. Each step shows the screen it describes in the rim-and-island language; the tray, notch and notification flows have platform switches.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Build &ldquo;The bar knows the pane&rdquo; with Notes and Terminal verbs first: it reuses the palette, action catalog and focus tracking that already exist, it fixes the most common complaint (hunting for a command), and the preview contract it needs is the same one the Tide, the chips and the Pointer tail will want for Undo.</p>
+    <p style="margin-top:8px">Then the <a href="#pointer-tail">Pointer tail</a>, with the island built first as the surface for an unfocused window (so the island is the first half of the work, not a competing idea), and <a href="#recall">Half-remembered</a> once Replay&rsquo;s history table exists.</p>
+    <p style="margin-top:8px">Cut: the Ambient rim ships as a Whisper-only option after the Tide, because it only works once the glance model feeds both.</p>
+  </div>
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="command-flows.js"></script>
+<script>
+{
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
+/* ---------- 1. The bar knows the pane ---------- */
+{
+  const V = {
+    notes: [['Summarise this note', 'summarise summary sum short', '<p><b>Summary</b></p><p>Release may slip to Thursday. Marco: staging. Jun: on call.</p>'], ['Make it shorter', 'shorter shorten trim tighten short concise', '<p>Release may slip to Thu if migration review is late.</p>'], ['Turn into tasks', 'tasks todo checklist list action', '<p>&#9744; Migration review<br>&#9744; Staging env (Marco)<br>&#9744; On-call rota (Jun)</p>'], ['Move to Archive', 'archive move file away', '<p class="mut">Moved to Archive. &#8984;Z to undo.</p>']],
+    web: [['Save page to Notes', 'save notes keep clip', '<p>Saved to Notes &rsaquo; Reading list: &ldquo;Launch week&rdquo;.</p>'], ['Read it to me', 'read aloud listen speak', '<p>&#9654; Reading aloud, 3 min&hellip;</p>'], ['Open in reader', 'reader clean simple article', '<p><b>Launch week</b></p><p>Clean reader view, no sidebar.</p>'], ['Block this tracker', 'block tracker privacy', '<p>Blocked 3 trackers on this page.</p>']],
+    term: [['Explain the last error', 'explain error why fail snapshot', '<p>Snapshot for pricing/Tier.tsx changed. Update with <code>-u</code> if intended.</p>'], ['Re-run last command', 'rerun again retry run test', '<p class="mono">$ pnpm test pricing<br>PASS 42 passed</p>'], ['Copy last output', 'copy output clipboard', '<p>Copied 3 lines.</p>'], ['Clear', 'clear clean wipe', '<p class="mut">&nbsp;</p>']]
+  };
+  const NAME = { notes: 'Notes', web: 'Browser', term: 'Terminal' }, G = [['Open app…', 'open app'], ['Tile Window Left Half', 'tile left half'], ['Lock Mini', 'lock']];
+  const wrap = $('#bp'), bar = $('#bp-bar'), inp = $('#bp-in'), list = $('#bp-list'), st = $('#bp-status');
+  let cur = 'notes', sel = 0, open = false, shown = [];
+  const pane = a => $(`.bp-pane[data-app="${a}"]`, wrap);
+  const restore = () => $$('.bp-pane', wrap).forEach(p => { p.classList.remove('pv'); const b = $('.bp-b', p); if (p.dataset.orig) b.innerHTML = p.dataset.orig; });
+  const match = q => {
+    const w = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const sc = v => w.reduce((n, x) => n + (v[1].includes(x) || v[0].toLowerCase().includes(x) ? 1 : 0), 0);
+    return V[cur].map(v => [sc(v), v]).filter(x => !w.length || x[0] > 0).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+  };
+  const draw = () => {
+    const q = inp.value.trim(); shown = match(q); sel = Math.min(sel, Math.max(shown.length - 1, 0));
+    const verbs = shown.map((v, i) => `<button type="button" class="pr${i === sel ? ' sel' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}"><span class="ic">${E(NAME[cur][0])}</span><span class="tx"><b>${E(v[0])}</b></span><span class="rk">${i === sel ? '<span class="kbd">&#8629;</span>' : ''}</span></button>`).join('');
+    const ask = q && !shown.length ? `<button type="button" class="pr sel" role="option" aria-selected="true" data-ask="1"><span class="ic">A</span><span class="tx"><b>Ask Mini: &ldquo;${E(q)}&rdquo;</b><small>No verb for ${E(NAME[cur])} matched</small></span></button>` : '';
+    list.innerHTML = `<div class="cm-sec">${q ? 'Matches' : 'Do in ' + E(NAME[cur])}</div>${verbs}${ask}<div class="cm-sec">Anywhere</div>${G.map(g => `<button type="button" class="pr" role="option" aria-selected="false"><span class="ic">&#9656;</span><span class="tx"><b>${E(g[0])}</b></span></button>`).join('')}`;
+    preview();
+  };
+  const preview = () => {
+    restore(); const v = shown[sel], p = pane(cur); if (!open || !v) return;
+    if (!p.dataset.orig) p.dataset.orig = $('.bp-b', p).innerHTML; else $('.bp-b', p).innerHTML = p.dataset.orig;
+    $('.bp-b', p).innerHTML = v[2]; p.classList.add('pv'); st.textContent = 'Previewing “' + v[0] + '” in ' + NAME[cur] + '. Enter commits, Esc cancels the preview (nothing has changed yet).';
+  };
+  const focusPane = a => { cur = a; $$('.bp-pane', wrap).forEach(p => p.setAttribute('aria-current', String(p.dataset.app === a))); $('#bp-title').textContent = 'Harbour · ' + NAME[a] + ' focused'; if (open) { place(); sel = 0; inp.value = ''; draw(); } else st.textContent = NAME[a] + ' is focused. Press ⌘K.'; };
+  const place = () => { const p = pane(cur); bar.style.left = (p.offsetLeft + 8) + 'px'; bar.style.top = (p.offsetTop + 34) + 'px'; bar.style.width = Math.max(p.offsetWidth - 16, 220) + 'px'; bar.style.right = 'auto'; if (window.innerWidth <= 720) { bar.style.width = (p.offsetWidth - 16) + 'px'; } $('#bp-anc').textContent = 'in ' + NAME[cur]; };
+  const show = () => { open = true; bar.hidden = false; sel = 0; inp.value = ''; place(); draw(); inp.focus(); };
+  const hide = (commit) => { const v = shown[sel], p = pane(cur); if (commit && !v && inp.value.trim()) { restore(); delete p.dataset.orig; st.textContent = 'Sent to the Agent: “' + inp.value.trim() + '”. The bar closed.'; open = false; bar.hidden = true; return; } if (commit && v) { p.dataset.orig = $('.bp-b', p).innerHTML; p.classList.remove('pv'); st.textContent = '“' + v[0] + '” done in ' + NAME[cur] + '. Undo for 10 minutes: ⌘Z.'; } else { restore(); delete p.dataset.orig; st.textContent = 'Cancelled. Nothing changed.'; } open = false; bar.hidden = true; if (commit) delete p.dataset.orig; };
+  $$('.bp-pane', wrap).forEach(p => { p.addEventListener('click', () => focusPane(p.dataset.app)); p.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusPane(p.dataset.app); } }); });
+  $('#bp-open').addEventListener('click', show);
+  $('.cx-bar').addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); show(); } });
+  inp.addEventListener('input', () => { sel = 0; draw(); });
+  inp.addEventListener('keydown', e => {
+    const n = shown.length || 1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % n; draw(); } else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + n - 1) % n; draw(); }
+    else if (e.key === 'Enter') { e.preventDefault(); hide(true); } else if (e.key === 'Escape') { e.preventDefault(); if (inp.value) { inp.value = ''; sel = 0; draw(); } else hide(false); }
+  });
+  list.addEventListener('mousemove', e => { const b = e.target.closest('[data-i]'); if (b && +b.dataset.i !== sel) { sel = +b.dataset.i; draw(); } });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { sel = +b.dataset.i; hide(true); } });
+}
+/* ---------- 2. Tide ---------- */
+{
+  const EV = [['Build passed', 'Terminal', 1, '--c-term', 'term'], ['Marco mentioned you', 'Portal', 2, '--c-notes', 'portal'], ['Release bot needs OK', 'Agent', 3, '--warn', 'agent', 1], ['Staging is down', 'Schedule', 4, '--c-hot', 'sched']];
+  const WORD = ['', 'FYI', 'Soon', 'Needs you', 'Now'];
+  let q = [], done = 0, later = 0, tri = false;
+  const line = $('#tw-line'), pnl = $('#tw-tri'), stt = $('#tw-status');
+  const sorted = () => q.slice().sort((a, b) => (a[6] ? 1 : 0) - (b[6] ? 1 : 0) || b[2] - a[2]);
+  const paint = () => {
+    const s = sorted(), top = s[0], lv = s.length ? top[2] + Math.min(s.length, 4) : 0;
+    line.style.setProperty('--lv', lv);
+    line.innerHTML = s.map(x => `<i style="flex:${x[2]};background:var(${x[3]})"></i>`).join('') + (s.length ? `<span class="tl">${s.length} waiting · ${E(top[0])} (${top[6] ? 'snoozed 1 h, still waiting' : WORD[top[2]]})</span>` : '');
+    line.setAttribute('aria-label', s.length ? `Notifications: ${s.length}. Most urgent: ${top[0]}. Open to triage.` : 'Notifications: none');
+    line.hidden = tri;
+    if (!s.length) { tri = false; pnl.hidden = true; line.hidden = false; }
+    if (tri) drawTri();
+  };
+  const drawTri = () => {
+    const s = sorted(); const t = s[0]; pnl.hidden = false;
+    if (!t) { pnl.hidden = true; return; }
+    if (t[5]) {
+      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, needs your OK" style="--u:var(${t[3]})"><div style="flex:1"><b>Release bot wants to run a command</b><small>${E(t[1])} &middot; Needs your OK${t[6] ? ' &middot; snoozed 1 h, still waiting' : ''}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small><div class="tide-4"><div><small>What</small>git push --force-with-lease</div><div><small>Where</small>Terminal &middot; harbour/api</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 minutes</div></div></div></div>
+      <div class="tide-hints"><span>It can’t be swiped to Later or Done. Answer it, or snooze it: the wait stays on the tide.</span></div>
+      <div class="cm-actions"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="task">Allow for this task</button><button type="button" class="btn sm" data-a="no">Don’t allow</button><button type="button" class="btn sm" data-a="snooze">Snooze 1 h</button><button type="button" class="btn sm ghost" data-a="close">Close tide</button></div>`;
+    } else {
+      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, ${WORD[t[2]]}" style="--u:var(${t[3]})"><div style="flex:1"><b>${E(t[0])}</b><small>${E(t[1])} &middot; ${WORD[t[2]]}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small></div></div>
+    <div class="tide-hints"><span>&larr; Later</span><span>drag, or use the buttons and arrow keys</span><span>Done &rarr;</span></div>
+    <div class="cm-actions" style="justify-content:space-between"><button type="button" class="btn sm" data-a="later">&larr; Later</button><button type="button" class="btn sm" data-a="open">Open in ${E(t[1])}</button><button type="button" class="btn sm primary" data-a="done">Done &rarr;</button><button type="button" class="btn sm ghost" data-a="close">Close tide</button></div>`;
+    }
+    wire();
+  };
+  const act = a => {
+    const s = sorted(), t = s[0]; if (!t) return;
+    if (a === 'close') { tri = false; pnl.hidden = true; paint(); return; }
+    if (t[5] && (a === 'later' || a === 'done')) { stt.textContent = `“${t[0]}” needs your OK, so it can’t go to ${a === 'done' ? 'Done' : 'Later'}. Allow it, refuse it, or snooze it with its wait shown.`; return; }
+    if (a === 'snooze') { t[6] = 1; stt.textContent = 'Snoozed 1 h. It is still waiting: the tide keeps it, marked “snoozed 1 h, still waiting”. Nothing runs meanwhile.'; paint(); return; }
+    if (a === 'once' || a === 'task' || a === 'no') { q.splice(q.indexOf(t), 1); done++; stt.textContent = a === 'no' ? 'Not allowed. The bot is told no and carries on without it.' : `${a === 'once' ? 'Allowed once' : 'Allowed for this task'}: the bot is pushing. Undo for 10 minutes: ⌘Z.`; paint(); return; }
+    if (a === 'open') { stt.textContent = `Opened “${t[0]}” in ${t[1]}: it takes the pane that owns it.`; }
+    else { q.splice(q.indexOf(t), 1); a === 'done' ? done++ : later++; stt.textContent = `${a === 'done' ? 'Done' : 'Later (back tonight, wait shown)'}: ${t[0]}. Triaged ${done + later}, ${q.length} left.`; }
+    paint();
+  };
+  const wire = () => {
+    $$('[data-a]', pnl).forEach(b => b.addEventListener('click', () => act(b.dataset.a)));
+    const c = $('.tide-card', pnl); if (!c) return; let x0 = null;
+    c.addEventListener('pointerdown', e => { x0 = e.clientX; c.classList.add('drag'); try { c.setPointerCapture(e.pointerId); } catch (_) {} });
+    c.addEventListener('pointermove', e => { if (x0 != null) c.style.transform = `translateX(${e.clientX - x0}px)`; });
+    const end = e => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; c.classList.remove('drag'); c.style.transform = ''; if (dx > 80) act('done'); else if (dx < -80) act('later'); };
+    c.addEventListener('pointerup', end); c.addEventListener('pointercancel', () => { x0 = null; c.style.transform = ''; c.classList.remove('drag'); });
+    c.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); act('done'); } else if (e.key === 'ArrowLeft') { e.preventDefault(); act('later'); } else if (e.key === 'Enter') { e.preventDefault(); act('open'); } else if (e.key === 'Escape') act('close'); });
+    c.focus();
+  };
+  $$('[data-ev]').forEach(b => b.addEventListener('click', () => { const ev = EV[+b.dataset.ev]; q.push(ev.slice(0, 5).concat([ev[5] || 0, 0])); stt.textContent = `${ev[0]} gathered into the tide (${WORD[ev[2]]}). No banner.`; paint(); }));
+  line.addEventListener('click', () => { tri = true; pnl.hidden = false; line.hidden = true; drawTri(); });
+  paint();
+}
+/* ---------- 2b. Pointer tail ---------- */
+{
+  const SRC = { agent: { l: 'Agent', c: '--c-agent', r: 3 }, ok: { l: 'Needs OK', c: '--warn', r: 4 }, dl: { l: 'Download', c: '--c-term', r: 2 }, timer: { l: 'Timer', c: '--c-web', r: 1 } };
+  const KEYS = ['agent', 'ok', 'dl', 'timer'], LAB = { agent: 'Agent run', ok: 'Needs OK', dl: 'Download', timer: 'Timer' };
+  const on = { agent: 1, ok: 0, dl: 0, timer: 1 }, paused = {};
+  let tm = 18, agentLine = 'Tidying launch folder · 4 of 9';
+  const stage = $('#pt-stage'), tail = $('#pt-tail'), isl = $('#pt-isl'), ln = $('#pt-ln'), doc = $('#pt-doc'), note = $('#pt-note'), mes = $('#pt-mes'), srcSeg = $('#pt-src'), awayCb = $('#pt-away');
+  let px = 140, py = 120, tx = 140, ty = 120, seen = false, idle = true, away = false, card = false, cardAt = 'tail', steer = false, running = false, idleT = 0, holdT = 0, holding = false, hx = 0, hy = 0, undoT = 0, lastStop = false;
+  const raf = window.requestAnimationFrame ? f => window.requestAnimationFrame(f) : f => setTimeout(f, 16);
+  const line = k => k === 'agent' ? agentLine : k === 'timer' ? (paused.timer ? 'paused at ' + tm + ':42' : tm + ':42 left') : k === 'dl' ? 'invoice.pdf · ' + (paused.dl ? 'paused at 72%' : '72%') : 'Send 1 email to Maya';
+  const active = () => KEYS.filter(k => on[k]).sort((a, b) => SRC[b].r - SRC[a].r);
+  const pill = (act, tag) => { const t = tag || 'span', k = act[0]; if (!k) return `<${t} class="pt-pill"${t === 'button' ? ' type="button" aria-label="Status: nothing running"' : ''}><b>Mini</b><em>Quiet</em></${t}>`; return `<${t} class="pt-pill"${t === 'button' ? ` type="button" aria-label="Status: ${E(SRC[k].l)}, ${E(line(k))}${act.length > 1 ? ', and ' + (act.length - 1) + ' more' : ''}. Press for the card."` : ''}><span class="pt-braid">${act.slice(0, 3).map(x => `<i style="background:var(${SRC[x].c})"></i>`).join('')}</span><b>${E(SRC[k].l)}</b><em>${E(line(k))}</em>${act.length > 1 ? `<em>+${act.length - 1}</em>` : ''}</${t}>`; };
+  const cardHTML = act => {
+    if (!act.length) return '<div class="pt-card" role="dialog" aria-label="Status"><b>Quiet</b><span class="m">Nothing is running or waiting.</span><div><button type="button" class="btn sm" data-a="close">Close</button></div></div>';
+    const k = act[0], S = SRC[k]; let b = '';
+    if (k === 'agent') b = `<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm danger" data-a="stop">Stop</button><button type="button" class="btn sm" data-a="steer">Steer…</button></div>${steer ? '<label for="pt-steer" class="m">Tell it</label><div style="display:flex;gap:6px"><input id="pt-steer" placeholder="e.g. skip the archive folder" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="btn sm primary" data-a="send">Send</button></div>' : ''}`;
+    else if (k === 'ok') b = '<div class="pt-4"><div><small>What</small>Send 1 email</div><div><small>Where</small>Mail · Maya</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 seconds</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="no">Don’t allow</button></div><span class="m">Sending never offers Always.</span>';
+    else if (k === 'dl') b = `<div style="display:flex;gap:6px"><button type="button" class="btn sm" data-a="pause">${paused.dl ? 'Resume' : 'Pause'}</button><button type="button" class="btn sm" data-a="show">Show in Files</button></div>`;
+    else b = `<div style="display:flex;gap:6px"><button type="button" class="btn sm" data-a="pause">${paused.timer ? 'Resume' : 'Pause'}</button><button type="button" class="btn sm" data-a="plus">+5 min</button></div>`;
+    const rest = act.slice(1).map(x => `<span>${E(SRC[x].l)}: ${E(line(x))}</span>`).join('');
+    return `<div class="pt-card" role="dialog" aria-label="${E(S.l)}: ${E(line(k))}"><div style="display:flex;gap:8px;align-items:center"><span class="pt-braid">${act.slice(0, 3).map(x => `<i style="background:var(${SRC[x].c})"></i>`).join('')}</span><b>${E(S.l)}</b><span class="m">${E(line(k))}</span></div>${b}${rest ? `<div class="pt-rows">${rest}</div>` : ''}<div><button type="button" class="btn sm" data-a="close">Close</button></div></div>`;
+  };
+  const work = () => seen ? [px, py] : [(doc.offsetLeft || 18) + 120, (doc.offsetTop || 56) + 60];
+  const park = (W, H, w, h) => { const [wx, wy] = work(), d = [['l', wx], ['r', W - wx], ['t', wy], ['b', H - wy]].sort((a, b) => a[1] - b[1])[0][0]; const cl = (v, lo, hi) => Math.max(lo, Math.min(v, hi)); return d === 't' ? [cl(wx - w / 2, 4, W - w - 4), 4] : d === 'b' ? [cl(wx - w / 2, 4, W - w - 4), H - h - 4] : d === 'l' ? [4, cl(wy + 36, 4, H - h - 4)] : [W - w - 4, cl(wy + 36, 4, H - h - 4)]; };
+  const place = () => { if (tail.hidden) return; const W = stage.clientWidth || 600, H = stage.clientHeight || 300, w = tail.offsetWidth || (card ? 280 : idle ? 90 : 200), h = tail.offsetHeight || (card ? 150 : 28); const parked = idle && !holding; const [x, y] = parked ? park(W, H, w, h) : [Math.max(4, Math.min(tx + 16, W - w - 4)), Math.max(4, Math.min(ty + 18, H - h - 4))]; if (parked) { tx = x - 16; ty = y - 18; } tail.style.transform = `translate(${x}px,${y}px)`; };
+  const draw = () => {
+    const act = active();
+    const islOn = card ? cardAt === 'island' : away, tailOn = card ? cardAt === 'tail' : !away;
+    isl.hidden = !islOn; tail.hidden = !tailOn;
+    if (islOn) isl.innerHTML = pill(act, 'button') + (card ? `<div style="position:absolute;left:50%;top:36px;transform:translateX(-50%)">${cardHTML(act)}</div>` : '');
+    if (tailOn) { tail.innerHTML = card ? cardHTML(act) : pill(act); tail.classList.toggle('card', card); tail.classList.toggle('parked', idle && !card); tail.classList.toggle('holding', holding); }
+    place();
+  };
+  const loop = () => { if (card) { running = false; return; } const k = red() ? 1 : .2; tx += (px - tx) * k; ty += (py - ty) * k; place(); if (Math.abs(px - tx) + Math.abs(py - ty) > .5) raf(loop); else { tx = px; ty = py; place(); running = false; } };
+  const kick = () => { if (card) return; if (red()) { tx = px; ty = py; place(); } else if (!running) { running = true; raf(loop); } };
+  const setLn = (t, btn) => { ln.textContent = t; if (btn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = btn[0]; b.addEventListener('click', btn[1]); ln.append(b); } };
+  const syncSeg = () => $$('button', srcSeg).forEach(b => b.setAttribute('aria-pressed', String(!!on[b.dataset.k])));
+  const wake = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (card || holding) { wake(); return; } idle = true; draw(); setLn('Still for 3 s, so the tail parked at the pane edge nearest your work. It is still one hold away. Move and it follows again.'); }, 3000); };
+  const openCard = at => { clearTimeout(holdT); holdT = 0; holding = false; card = true; cardAt = at; steer = false; draw(); const f = (at === 'tail' ? tail : isl).querySelector('.pt-card button'); if (f && f.focus) f.focus(); setLn(at === 'tail' ? (idle ? 'Unfurled from where the tail was parked. Esc closes it.' : 'Unfurled at the pointer. Esc closes it.') : 'Unfurled from the island (the window is not focused). Esc closes it.'); };
+  const closeCard = () => { card = false; steer = false; draw(); kick(); };
+  const undoStop = () => { on.agent = 1; lastStop = false; syncSeg(); setLn('Restored. The run picks up at step 4 of 9.'); draw(); };
+  const caret = () => { mes.textContent = note.value.slice(0, note.selectionStart == null ? note.value.length : note.selectionStart); px = (doc.offsetLeft || 0) + (note.offsetLeft || 0) + 10 + (mes.offsetWidth || 0) - (note.scrollLeft || 0); py = (doc.offsetTop || 0) + (note.offsetTop || 0) + (note.offsetHeight || 34) / 2; if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); };
+  const rel = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  srcSeg.innerHTML = KEYS.map(k => `<button type="button" data-k="${k}" aria-pressed="${!!on[k]}">${LAB[k]}</button>`).join('');
+  srcSeg.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; on[b.dataset.k] = on[b.dataset.k] ? 0 : 1; syncSeg(); setLn(`${LAB[b.dataset.k]} ${on[b.dataset.k] ? 'started' : 'ended'}. The tail ${active().length > 1 ? 'braids ' + active().length + ' strands and shows the top one.' : 'shows one strand.'}`); draw(); });
+  awayCb.addEventListener('change', () => { away = awayCb.checked; if (card && away) { card = false; } draw(); setLn(away ? 'Window not focused: the status moves to the island.' : 'Window focused again: the tail is back at the pane edge or at your pointer.'); });
+  stage.addEventListener('pointermove', e => { if (card) return; if (holding) { const [mx, my] = rel(e); if (Math.hypot(mx - hx, my - hy) > 8) { clearTimeout(holdT); holdT = 0; holding = false; draw(); } return; } [px, py] = rel(e); if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); if (holdT && Math.hypot(px - hx, py - hy) > 8) { clearTimeout(holdT); holdT = 0; } });
+  stage.addEventListener('pointerleave', () => { clearTimeout(holdT); holdT = 0; if (holding) { holding = false; draw(); } if (!card && !idle) { idle = true; draw(); setLn('The pointer left the window, so the tail parked at the pane edge nearest your work.'); } });
+  stage.addEventListener('pointerdown', e => { const onTail = e.target.closest && e.target.closest('.pt-tail'); if (e.target.closest && e.target.closest('.pt-tail.card, .pt-isl')) return; if (card) { closeCard(); return; } if (!onTail) return; [hx, hy] = rel(e); holding = true; draw(); setLn('Holding the tail. Keep still for half a second to unfurl it.'); holdT = setTimeout(() => { holdT = 0; openCard('tail'); }, 450); });
+  ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { clearTimeout(holdT); holdT = 0; if (holding) { holding = false; draw(); } }));
+  ['focus', 'input', 'keyup', 'click', 'select'].forEach(t => note.addEventListener(t, caret));
+  note.addEventListener('blur', () => { wake(); });
+  stage.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && e.shiftKey && !card) { e.preventDefault(); if (!seen) { tx = px; ty = py; } openCard(away ? 'island' : 'tail'); }
+    else if (e.key === 'Escape' && card) { e.preventDefault(); closeCard(); }
+    else if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'z' && lastStop) { e.preventDefault(); undoStop(); }
+  });
+  $('#pt-hold').addEventListener('click', () => { if (!seen) { tx = px; ty = py; } openCard(away ? 'island' : 'tail'); });
+  const onClick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('pt-pill')) { if (card) closeCard(); else openCard('island'); return; }
+    const a = b.dataset.a; if (!a) return;
+    if (a === 'close') { closeCard(); setLn('Closed.'); }
+    else if (a === 'stop') { on.agent = 0; lastStop = true; syncSeg(); card = false; draw(); setLn('Stopped at step 4 of 9. ', ['Undo for 10 minutes', undoStop]); const u = ln.querySelector('button'); if (u) u.setAttribute('aria-label', 'Undo the stop, for 10 minutes (Command Z)'); }
+    else if (a === 'steer') { steer = true; draw(); const f = $('#pt-steer'); if (f && f.focus) f.focus(); }
+    else if (a === 'send') { const f = $('#pt-steer'), v = f && f.value.trim(); if (v) { agentLine = 'Steered: “' + v + '” · 4 of 9'; setLn(`Steered: “${v}”. The run continues with it, and Stop is still one hold away.`); } else setLn('Nothing to send yet.'); card = false; steer = false; draw(); }
+    else if (a === 'once') { on.ok = 0; syncSeg(); card = false; draw(); clearTimeout(undoT); setLn('Allowed once: the email to Maya was sent. ', ['Undo for 10 seconds', () => { clearTimeout(undoT); setLn('Unsent. Nothing reached Maya.'); }]); undoT = setTimeout(() => setLn('The 10 seconds are over: that send can’t be undone now.'), 10000); }
+    else if (a === 'no') { on.ok = 0; syncSeg(); card = false; draw(); setLn('Not allowed. Nothing was sent, and it can ask again.'); }
+    else if (a === 'pause') { const k = active()[0]; paused[k] = !paused[k]; draw(); setLn(`${SRC[k].l} ${paused[k] ? 'paused' : 'resumed'}.`); }
+    else if (a === 'plus') { tm += 5; draw(); setLn(`Five minutes added: ${tm}:42 left.`); }
+    else if (a === 'show') { card = false; draw(); setLn('Opened invoice.pdf in Files, in the pane beside this one.'); }
+  };
+  tail.addEventListener('click', onClick); isl.addEventListener('click', onClick);
+  draw();
+}
+/* ---------- 3. One island ---------- */
+{
+  const M = window.CM, KEYS = ['voice', 'agent', 'timer', 'dl', 'appr'], LB = { voice: 'Voice', agent: 'Agent run', timer: 'Timer', dl: 'Download', appr: 'Approval' };
+  let k = 'agent', plat = 'mac', mode = 'pill', held = 0, timer = null;
+  const tg = { mic: 1, dnd: 0, pres: 0, pause: 0 };
+  const seg = $('#is-state'), ps = $('#is-plat'), deskEl = $('#is-desk'), hint = $('#is-hint');
+  seg.innerHTML = KEYS.map(x => `<button type="button" data-k="${x}" aria-pressed="${x === k}">${LB[x]}</button>`).join('');
+  const cc = () => `<div class="cc-tog" role="group" aria-label="Control centre">${[['mic', 'Mic'], ['dnd', 'Do Not Disturb'], ['pres', 'Presenting'], ['pause', 'Pause all']].map(([a, l]) => `<button type="button" data-t="${a}" aria-pressed="${!!tg[a]}">${l}</button>`).join('')}</div>`;
+  const render = (morph) => {
+    ps.innerHTML = M.platSeg(plat);
+    const pill = M.islPill(k, { cls: 'notchp' + (morph ? ' morph' : ''), more: 4 });
+    const card = mode === 'card' ? M.islCard(KEYS.filter(x => x !== k).length ? [k, ...KEYS.filter(x => x !== k)] : [k], { label: 'Activities' }) : mode === 'cc' ? M.islCard([k, ...KEYS.filter(x => x !== k).slice(0, 2)], { label: 'Control centre', foot: cc() }) : '';
+    deskEl.innerHTML = M.desk(plat, { dot: 1, island: mode === 'pill' ? pill : card || pill, noNotch: plat === 'macnn', win: '<div class="cm-fake"><i></i><i></i><i></i></div>' });
+    $$('[data-k]', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+    const isl = $('.isl', deskEl); if (isl && mode === 'pill') { isl.addEventListener('pointerdown', down); isl.addEventListener('pointerup', up); isl.addEventListener('pointerleave', cancel); isl.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !held) { held = Date.now(); timer = setTimeout(() => { mode = 'cc'; hint.textContent = 'Control centre (held Enter or long-press). Esc closes.'; held = -1; render(); }, 500); e.preventDefault(); } }); isl.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { clearTimeout(timer); if (held > 0) { mode = 'card'; hint.textContent = 'Card with every entry. Esc closes.'; render(); } held = 0; } }); }
+  };
+  const down = () => { held = Date.now(); timer = setTimeout(() => { mode = 'cc'; held = -1; hint.textContent = 'Control centre (long-press). Click outside or press Esc to close.'; render(); }, 500); };
+  const up = () => { clearTimeout(timer); if (held > 0) { mode = 'card'; hint.textContent = 'Card with every entry. Click elsewhere to close; long-press for the control centre.'; render(); } held = 0; };
+  const cancel = () => { clearTimeout(timer); held = 0; };
+  seg.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; k = b.dataset.k; mode = 'pill'; hint.textContent = LB[k] + ': the same shape, new content. Click for the card.'; render(!red()); });
+  ps.addEventListener('click', e => { const b = e.target.closest('[data-plat]'); if (b) { plat = b.dataset.plat; mode = 'pill'; render(); } });
+  deskEl.addEventListener('click', e => { const t = e.target.closest('[data-t]'); if (t) { tg[t.dataset.t] = tg[t.dataset.t] ? 0 : 1; t.setAttribute('aria-pressed', String(!!tg[t.dataset.t])); hint.textContent = t.textContent + (tg[t.dataset.t] ? ' on' : ' off'); return; } if (mode !== 'pill' && !e.target.closest('.isl-card')) { mode = 'pill'; render(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'pill' && deskEl.isConnected) { mode = 'pill'; render(); } });
+  render();
+}
+/* ---------- 4. Say it, see it ---------- */
+{
+  const U = [
+    { say: 'move the standup note to Friday’s folder', chips: [['verb', 'Move'], ['obj', 'Standup · Q3'], ['to', 'to'], ['tgt', 'Notes › Fri 5 Dec', ['Notes › Fri 5 Dec', 'Notes › Fri 12 Dec', 'Files › Friday']]], res: 'Moved “Standup · Q3”', unsure: 3 },
+    { say: 'remind me to call Marco tomorrow at nine', chips: [['verb', 'Remind'], ['obj', 'call Marco'], ['at', 'Fri 5 Dec, 9:00', ['Fri 5 Dec, 9:00', 'Fri 5 Dec, 21:00', 'Sat 6 Dec, 9:00']]], res: 'Reminder set', unsure: 2 },
+    { say: 'open the release dashboard on the right', chips: [['verb', 'Open'], ['obj', 'Release dashboard'], ['tgt', 'in the right pane']], res: 'Opened Release dashboard in the right pane', unsure: -1 }
+  ];
+  let u = 0, chips = [], timer = null;
+  const pick = $('#sy-pick'), talk = $('#sy-talk'), live = $('#sy-live'), cw = $('#sy-chips'), alts = $('#sy-alts'), run = $('#sy-run'), hint = $('#sy-hint'), res = $('#sy-res');
+  pick.innerHTML = U.map((x, i) => `<button type="button" data-u="${i}" aria-pressed="${i === 0}">${['Move a note', 'Reminder', 'Open a view'][i]}</button>`).join('');
+  const reset = () => { chips = []; cw.innerHTML = ''; alts.hidden = true; res.hidden = true; run.disabled = true; live.textContent = 'Say something, or press the button.'; hint.textContent = 'Chips appear when you let go.'; clearInterval(timer); talk.setAttribute('aria-pressed', 'false'); talk.textContent = 'Hold to talk'; };
+  const draw = () => { cw.innerHTML = chips.map((c, i) => `<button type="button" class="sy-chip ${c[0] === 'verb' ? 'verb' : ''}${c.unsure ? ' unsure' : ''}" data-c="${i}" aria-label="${E(c[1])}${c.unsure ? ', low confidence, press to change' : ''}"><small>${E(c[0])}</small>${E(c[1])}</button>`).join(''); const bad = chips.some(c => c.unsure); run.disabled = bad || !chips.length; hint.textContent = bad ? 'One guess is wavy. Tap it to confirm or change.' : 'Looks right. Press Run.'; };
+  const finish = () => { clearInterval(timer); talk.setAttribute('aria-pressed', 'false'); talk.textContent = 'Hold to talk'; const d = U[u]; chips = d.chips.map((c, i) => { const x = c.slice(); x.unsure = i === d.unsure; return x; }); live.textContent = '“' + d.say + '”'; draw(); };
+  const start = () => { reset(); talk.setAttribute('aria-pressed', 'true'); talk.textContent = 'Listening… let go'; const w = U[u].say.split(' '); if (red()) { live.textContent = w.join(' '); setTimeout(finish, 50); return; } let i = 0; timer = setInterval(() => { i++; live.textContent = w.slice(0, i).join(' ') + '…'; if (i >= w.length) finish(); }, 260); };
+  talk.addEventListener('click', () => { talk.getAttribute('aria-pressed') === 'true' ? finish() : start(); });
+  talk.addEventListener('keydown', e => { if (e.key === ' ') e.preventDefault(); });
+  pick.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (!b) return; u = +b.dataset.u; $$('[data-u]', pick).forEach(x => x.setAttribute('aria-pressed', String(x === b))); reset(); });
+  cw.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = chips[+b.dataset.c]; if (c[2] && typeof c[2] === 'object') { alts.hidden = false; alts.innerHTML = c[2].map(a => `<button type="button" class="btn sm${a === c[1] ? ' primary' : ''}" data-alt="${E(a)}" data-ci="${b.dataset.c}">${E(a)}</button>`).join(''); const f = $('button', alts); f && f.focus(); } else { c.unsure = false; draw(); } });
+  alts.addEventListener('click', e => { const b = e.target.closest('[data-alt]'); if (!b) return; const c = chips[+b.dataset.ci]; c[1] = b.dataset.alt; c.unsure = false; alts.hidden = true; draw(); });
+  run.addEventListener('click', () => { res.hidden = false; res.innerHTML = E(U[u].res) + ' <button type="button" class="btn sm" id="sy-undo">Undo for 10 minutes</button>'; run.disabled = true; $('#sy-undo').addEventListener('click', () => { res.textContent = 'Undone. Nothing changed.'; }); });
+  reset();
+}
+/* ---------- 5. Ambient rim ---------- */
+{
+  const A = [['notes', 'Notes', 'N', '--c-notes', 'Teal', 'tl', 'Marco commented on Standup · Q3'], ['agent', 'Agent', 'A', '--c-agent', 'Orange', 'tr', 'Release bot asks to push'], ['term', 'Terminal', 'T', '--c-term', 'Green', 'bl', 'Tests finished: 42 passed'], ['web', 'Browser', 'B', '--c-web', 'Blue', 'br', 'Download finished']];
+  const POS = { tl: 'radial-gradient(60% 60% at 0% 0%,CC,transparent 70%)', tr: 'radial-gradient(60% 60% at 100% 0%,CC,transparent 70%)', bl: 'radial-gradient(60% 60% at 0% 100%,CC,transparent 70%)', br: 'radial-gradient(60% 60% at 100% 100%,CC,transparent 70%)' };
+  const on = {}, lvl = { v: 2 };
+  const btns = $('#am-btns'), grid = $('#am-grid'), rim = $('#am-rim'), leg = $('#am-legend'), win = $('#am-win');
+  btns.innerHTML = A.map(a => `<button type="button" class="btn sm" data-a="${a[0]}" aria-pressed="false">${a[1]} waits</button>`).join('');
+  grid.innerHTML = A.map(a => `<div class="am-p" data-p="${a[0]}"><b>${a[1]}</b><span class="mut" data-s>Quiet</span></div>`).join('');
+  const glyphs = A.map(a => { const g = document.createElement('i'); g.className = 'am-glyph'; g.textContent = a[2]; g.style.background = `var(${a[3]})`; const p = a[5]; g.style.cssText += `;${p[0] === 't' ? 'top' : 'bottom'}:8px;${p[1] === 'l' ? 'left' : 'right'}:8px`; win.appendChild(g); return g; });
+  const draw = () => {
+    const act = A.filter(a => on[a[0]]);
+    rim.style.setProperty('--w', lvl.v === 2 ? '5px' : '2px'); rim.style.opacity = lvl.v === 0 ? 0 : 1;
+    rim.style.setProperty('--rimbg', act.length ? act.map(a => POS[a[5]].replace('CC', `var(${a[3]})`)).join(',') : 'transparent');
+    rim.style.animationPlayState = red() ? 'paused' : 'running';
+    A.forEach((a, i) => { glyphs[i].toggleAttribute('data-on', !!on[a[0]] && lvl.v > 0); const s = $(`[data-p="${a[0]}"] [data-s]`, grid); s.textContent = on[a[0]] ? a[6] : 'Quiet'; $(`[data-p="${a[0]}"]`, grid).style.background = on[a[0]] ? `color-mix(in srgb,var(${a[3]}) 8%,var(--win-bg))` : ''; });
+    leg.innerHTML = act.length ? act.map(a => `<span><i style="background:var(${a[3]})"></i><b>${a[2]}</b> ${a[1]}: ${E(a[6])}</span>`).join('') : '<span>Nothing waiting. The rim is a plain hairline.</span>';
+  };
+  btns.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; on[b.dataset.a] = !on[b.dataset.a]; b.setAttribute('aria-pressed', String(!!on[b.dataset.a])); draw(); });
+  $('#am-level').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (!b) return; lvl.v = +b.dataset.l; $$('#am-level button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); });
+  $('#am-peek').addEventListener('click', e => { const p = win.classList.toggle('peek'); e.currentTarget.setAttribute('aria-pressed', String(p)); e.currentTarget.textContent = p ? 'Look back' : 'Look away'; });
+  grid.addEventListener('click', e => { const p = e.target.closest('[data-p]'); if (p && on[p.dataset.p]) { on[p.dataset.p] = false; $(`[data-a="${p.dataset.p}"]`, btns).setAttribute('aria-pressed', 'false'); draw(); } });
+  draw();
+}
+/* ---------- 6. One glance, four audiences ---------- */
+{
+  const M = window.CM, AUD = [['open', 'Open'], ['locked', 'Locked'], ['presenting', 'Presenting'], ['dnd', 'Do Not Disturb']];
+  const CAP = { open: 'Open: names, buttons, details. The island acts in place.', locked: 'Locked: counts only. Buttons are dead; Unlock Mini first.', presenting: 'Presenting: counts only so nothing leaks onto a shared screen.', dnd: 'Do Not Disturb: same content, but the tray mark and the island stay quiet.' };
+  let a = 'open'; const seg = $('#gl-aud'), dk = $('#gl-desk'), lk = $('#gl-lock'), cap = $('#gl-cap');
+  seg.innerHTML = AUD.map(x => `<button type="button" data-a="${x[0]}" aria-pressed="${x[0] === 'open'}">${x[1]}</button>`).join('');
+  const draw = () => {
+    const red2 = a === 'locked' || a === 'presenting';
+    const isl = red2 ? '<button type="button" class="isl notchp" aria-disabled="true"><i class="d" style="--t:var(--c-hot)"></i><b>2 need you</b><em>3 running</em></button>' : a === 'dnd' ? '<button type="button" class="isl notchp" style="opacity:.55"><i class="d" style="--t:var(--muted)"></i><b>Quiet</b></button>' : M.islPill('appr', { cls: 'notchp', t: 'Release bot', n: 'git push' });
+    dk.innerHTML = M.desk('mac', { dot: a !== 'dnd', island: isl, pop: `<div class="cm-pop" data-plat="mac">${M.popBody({ locked: red2, presenting: a === 'presenting' })}</div>` });
+    lk.innerHTML = `<div class="cm-lock lockd" style="min-height:400px"><div class="cm-lt"><b>9:41</b><span>Thursday 4 December</span></div><div class="cm-lw" style="grid-template-columns:1fr">${a === 'open' ? `<div class="cm-lwi"><b>Calendar</b><span>Design crit 3:00 · Studio B</span></div><div class="cm-lwi"><b>Focus</b><span>18:42 left</span><s class="ln w"><u style="width:38%"></u></s></div>` : `<div class="cm-lwi"><b>Calendar</b><span class="mut">1 event · hidden</span><i class="lbar red"></i></div><div class="cm-lwi"><b>Focus</b><span class="mut">timer running</span><s class="ln w"><u style="width:38%"></u></s></div>`}</div></div>`;
+    $$('[data-a]', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.a === a))); cap.textContent = CAP[a];
+  };
+  seg.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { a = b.dataset.a; draw(); } });
+  draw();
+}
+/* ---------- 7. Half-remembered ---------- */
+{
+  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], DN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const IT = [
+    { id: 1, t: 'Pricing tiers table', k: 'table', d: 1, lay: [['Atlas notes', 'right']], by: 'Maya' },
+    { id: 2, t: 'Q3 revenue chart', k: 'chart', d: 0, lay: [['Mail', 'left']], by: 'me' },
+    { id: 3, t: 'Launch checklist', k: 'page', d: 1, lay: [['Terminal', 'below']], by: 'me' },
+    { id: 4, t: 'Invoice INV-2340', k: 'page', d: 3, lay: [['Atlas notes', 'left']], by: 'Marco' },
+    { id: 5, t: 'Hero mock v3', k: 'image', d: 1, lay: [['Maya chat', 'right']], by: 'Maya' },
+    { id: 6, t: 'Vendor spend chart', k: 'chart', d: 2, lay: [['Atlas notes', 'above']], by: 'Agent' },
+    { id: 7, t: 'api/pricing.test.js', k: 'code', d: 1, lay: [['Terminal', 'right']], by: 'me' },
+    { id: 8, t: 'Competitor pricing table', k: 'table', d: 4, lay: [['Mail', 'right']], by: 'Marco' },
+    { id: 9, t: 'Pricing page copy', k: 'page', d: 1, lay: [['Atlas notes', 'left']], by: 'Marco' }
+  ];
+  const NB = ['Atlas notes', 'Mail', 'Terminal', 'Maya chat'], CELL = ['top left', 'top right', 'bottom left', 'bottom right'];
+  const layTxt = it => it.lay.map(l => l[0] + ' on its ' + l[1] + (l[1] === 'above' || l[1] === 'below' ? '' : ' side')).join(', ');
+  const CL = [
+    ['beside', 'Around it', []], ['when', 'When', DAYS.map((x, i) => [i, x])],
+    ['shape', 'Shape', [['table', 'Table'], ['chart', 'Chart'], ['image', 'Image'], ['page', 'Page'], ['code', 'Code']]], ['by', 'Who', [['me', 'Me'], ['Maya', 'Maya'], ['Marco', 'Marco'], ['Agent', 'Agent']]]
+  ];
+  const FM = [['v', 'vague', .4], ['t', 'think so', .7], ['s', 'sure', 1]], W = { v: .4, t: .7, s: 1 }, FN = { v: 'vague', t: 'you thought so', s: 'you were sure' };
+  const fresh = () => ({ when: { v: 1, f: 't' }, beside: { v: null, f: 't' }, shape: { v: 'table', f: 's' }, by: { v: null, f: 't' } });
+  let forgotAll = false, cl = fresh(), gone = new Set(), pick = null, opened = null, note = '', cv = ['?', 'Atlas notes', null, null], selTok = null, dragTok = null;
+  const dirOf = (a, b) => (a >> 1) === (b >> 1) ? (b > a ? 'right' : 'left') : (a & 1) === (b & 1) ? (b > a ? 'below' : 'above') : null;
+  const sync = () => { const q = cv.indexOf('?'); const ns = q < 0 ? [] : cv.map((n, i) => n && n !== '?' ? { n, d: dirOf(q, i) } : null).filter(Boolean); cl.beside.v = ns.length ? ns : null; };
+  sync();
+  const box = $('#rc-clues'), out = $('#rc-out');
+  const match = (name, it) => { const c = cl[name]; if (c.v == null) return null; if (name === 'when') return it.d === c.v ? 1 : (c.f === 'v' && Math.abs(it.d - c.v) === 1 ? .5 : 0); if (name === 'beside') { const r = c.v.map(n => { const l = it.lay.find(x => x[0] === n.n); return !l ? 0 : (!n.d || c.f === 'v' || l[1] === n.d) ? 1 : .6; }); return r.reduce((a, b) => a + b, 0) / r.length; } if (name === 'shape') return it.k === c.v ? 1 : 0; return it.by === c.v ? 1 : 0; };
+  const score = it => { let n = 0, d = 0; CL.forEach(([name]) => { const m = match(name, it); if (m == null) return; const w = W[cl[name].f]; n += w * m; d += w; }); return d ? n / d : 0; };
+  const phrase = (name, it) => name === 'when' ? 'on ' + DN[it.d] : name === 'beside' ? 'with ' + layTxt(it) : name === 'shape' ? 'as a ' + it.k : 'from ' + (it.by === 'me' ? 'you' : it.by);
+  const drawClues = () => {
+    const canvas = () => { const c = cl.beside, q = cv.indexOf('?'); return `<div class="rc-row rc-main"><div class="rc-h">Around it: sketch the screen<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><p class="rc-hint">Place <b>?</b> where the thing was, then what was beside it. Mini matches your sketch against the pane layouts it recorded.</p><div class="rc-tok" role="group" aria-label="Pieces to place">${['?'].concat(NB).map(t => `<button type="button" draggable="true" data-tok="${E(t)}" aria-pressed="${selTok === t}" aria-label="${t === '?' ? 'The thing you are looking for' : E(t)}${selTok === t ? ', selected' : ''}">${E(t)}</button>`).join('')}</div><div class="rc-cv" role="group" aria-label="Screen sketch, two columns by two rows">${cv.map((v, i) => `<button type="button" data-cell="${i}" class="${v === '?' ? 'it' : v ? 'nb' : ''}" aria-label="Cell ${CELL[i]}: ${v ? (v === '?' ? 'the thing you want' : E(v)) : 'empty'}. ${selTok ? 'Press to place ' + (selTok === '?' ? 'the thing' : E(selTok)) + ' here.' : v ? 'Press to clear.' : 'Select a piece first.'}">${v ? E(v) : '+'}</button>`).join('')}</div>${q < 0 ? '<span class="rc-hint">Place ? to use this clue.</span>' : ''}${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: around it">${FM.map(([f, t]) => `<button type="button" data-c="beside" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>${c.f === 'v' ? '<span class="rc-hint">Vague: the side is ignored, only who was around it counts.</span>' : ''}`}<div><button type="button" class="btn sm" data-cvclear="1">Clear sketch</button></div></div>`; };
+    box.innerHTML = CL.map(([name, lab, opts]) => { if (name === 'beside') return canvas(); const c = cl[name]; return `<div class="rc-row"><div class="rc-h">${lab}<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><div class="rc-ch" role="group" aria-label="${lab}">${opts.map(([v, t]) => `<button type="button" data-c="${name}" data-v="${E(String(v))}" aria-pressed="${c.v === v}">${E(t)}</button>`).join('')}</div>${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: ${lab}">${FM.map(([f, t]) => `<button type="button" data-c="${name}" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>`}</div>`; }).join('') + '<div class="rc-row"><button type="button" class="btn sm" id="rc-reset">Start over</button></div>';
+  };
+  const draw = () => {
+    const have = CL.some(([n]) => cl[n].v != null), total = forgotAll ? 0 : IT.length - gone.size;
+    const cands = have && !forgotAll ? IT.filter(i => !gone.has(i.id)).map(i => [i, score(i)]).filter(x => x[1] >= .5).sort((a, b) => b[1] - a[1]) : [];
+    let top = cands[0]; if (pick != null) { const p = cands.find(x => x[0].id === pick); if (p) top = p; }
+    let h = `<div class="rc-count">Still possible: ${cands.length} of ${total}</div>`;
+    if (note) h += `<p class="why" style="margin:0;font-size:12.5px;color:var(--ink-2)">${E(note)}</p>`;
+    if (forgotAll) h += '<div class="rc-cand"><b>No layout history</b><span class="why">Mini forgot it, for good. Half-remembered has nothing to search until Mini has watched you work for a while. Start over restores the demo history.</span></div>';
+    else if (opened != null) { const o = IT.find(i => i.id === opened); h += `<div class="rc-cand"><b>Restored here: ${E(o.t)}</b><span class="why">It reopened in this pane, with ${E(layTxt(o))}. This is the view itself, not a copy, and nothing was changed.</span><div><button type="button" class="btn sm" data-r="close">Close it</button></div></div>`; }
+    else if (!have) h += '<p class="why" style="margin:0;color:var(--muted)">Pick any clue on the left. One is enough.</p>';
+    else if (!top) h += '<div class="rc-cand"><b>Nothing fits yet</b><span class="why">Loosen a clue (press vague), remove one, or ask Mini in words. The text search is still one keystroke away.</span></div>';
+    else { const it = top[0], pc = Math.round(top[1] * 100); const ok = [], no = []; CL.forEach(([n]) => { const m = match(n, it); if (m == null) return; (m >= 1 ? ok : no).push(m >= 1 ? `${phrase(n, it)} (${FN[cl[n].f]})` : (n === 'beside' ? 'what was around it (' + layTxt(it) + ')' : phrase(n, it))); });
+      h += `<div class="rc-cand"><div><b>${E(it.t)}</b><div class="why">${E(it.k)} · ${DN[it.d]} · with ${E(layTxt(it))}</div></div><div class="rc-bar" role="img" aria-label="${pc} percent fit"><i style="width:${pc}%"></i></div><span class="why">Because you saw it ${E(ok.join(', ') || 'somewhere in the week')}.${no.length ? ' It does not match: ' + E(no.join(', ')) + '.' : ''}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-r="open" data-id="${it.id}">Bring it back here</button><button type="button" class="btn sm" data-r="not" data-id="${it.id}">Not it</button></div></div>`;
+      const rest = cands.filter(x => x[0].id !== it.id); if (rest.length) h += `<div class="rc-list" role="group" aria-label="Other candidates">${rest.map(x => `<button type="button" data-r="pick" data-id="${x[0].id}"><span>${E(x[0].t)}</span><span class="rc-count">${Math.round(x[1] * 100)}%</span></button>`).join('')}</div>`; }
+    out.innerHTML = h;
+  };
+  const place = (i, tok) => { if (tok === '?') cv = cv.map(x => x === '?' ? null : x); cv[i] = tok; selTok = null; sync(); pick = null; opened = null; note = tok === '?' ? 'Placed ? in the ' + CELL[i] + ' cell.' : tok + ' placed in the ' + CELL[i] + ' cell.'; drawClues(); draw(); const f = box.querySelector('[data-cell="' + i + '"]'); if (f && f.focus) f.focus(); };
+  box.addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('[data-tok]'); if (!t) return; dragTok = t.dataset.tok; try { e.dataTransfer.setData('text/plain', dragTok); e.dataTransfer.effectAllowed = 'copy'; } catch (x) { } });
+  box.addEventListener('dragend', () => { dragTok = null; });
+  box.addEventListener('dragover', e => { const c = dragTok && e.target.closest && e.target.closest('[data-cell]'); if (c) e.preventDefault(); });
+  box.addEventListener('drop', e => { const c = dragTok && e.target.closest && e.target.closest('[data-cell]'); if (!c) return; e.preventDefault(); const t = dragTok; dragTok = null; place(+c.dataset.cell, t); });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tok) { selTok = selTok === b.dataset.tok ? null : b.dataset.tok; drawClues(); const f = box.querySelector('[data-tok="' + selTok + '"]') || box.querySelector('[data-tok]'); if (f && f.focus) f.focus(); return; }
+    if (b.dataset.cell != null) { const i = +b.dataset.cell; if (selTok) place(i, selTok); else if (cv[i]) { cv[i] = null; sync(); pick = null; opened = null; note = 'Cleared the ' + CELL[i] + ' cell.'; drawClues(); draw(); const f = box.querySelector('[data-cell="' + i + '"]'); if (f && f.focus) f.focus(); } return; }
+    if (b.dataset.cvclear) { cv = [null, null, null, null]; selTok = null; sync(); pick = null; opened = null; note = 'Sketch cleared.'; drawClues(); draw(); return; }
+    if (b.id === 'rc-reset') { forgotAll = false; cl = fresh(); cv = ['?', 'Atlas notes', null, null]; selTok = null; sync(); gone = new Set(); pick = null; opened = null; note = 'Back to the first guess.'; drawClues(); draw(); return; }
+    const name = b.dataset.c; if (!name) return; const c = cl[name];
+    if (b.dataset.f) c.f = b.dataset.f; else { const raw = b.dataset.v, opts = CL.find(x => x[0] === name)[2], v = opts.find(o => String(o[0]) === raw)[0]; c.v = c.v === v ? null : v; }
+    pick = null; opened = null; note = ''; drawClues(); draw();
+  });
+  $('#rc-forget').addEventListener('click', () => { forgotAll = true; opened = null; pick = null; note = 'Forgot the layout history. This can’t be undone.'; draw(); });
+  out.addEventListener('click', e => {
+    const b = e.target.closest('button[data-r]'); if (!b) return; const r = b.dataset.r, id = +b.dataset.id;
+    if (r === 'open') { opened = id; note = ''; }
+    else if (r === 'close') { opened = null; note = 'Closed. The clues are still set.'; }
+    else if (r === 'pick') { pick = id; note = ''; }
+    else if (r === 'not') {
+      gone.add(id); pick = null;
+      const act = CL.map(x => x[0]).filter(n => cl[n].v != null && cl[n].f !== 'v');
+      if (act.length) { act.sort((a, b2) => W[cl[a].f] - W[cl[b2].f]); const n = act[0], lab = CL.find(x => x[0] === n)[1], from = FN[cl[n].f]; cl[n].f = cl[n].f === 's' ? 't' : 'v'; note = `Not it, noted. I loosened “${lab}” from ${from} to ${FN[cl[n].f]}.`; drawClues(); }
+      else note = 'Not it, noted. Every clue is already vague, so there is nothing left to loosen.';
+    }
+    draw();
+  });
+  drawClues(); draw();
+}
+/* ---------- every flow ---------- */
+{
+  const m = document.getElementById('flows-mount');
+  if (m && window.hub && window.hub.flows) window.hub.flows.mount(m, { page: 'command.html', renderers: window.COMMAND_RENDERERS });
+}
+}
+</script>
+</body>
+</html>

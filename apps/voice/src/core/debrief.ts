@@ -155,7 +155,14 @@ function reassign(d: Draft): Draft {
 }
 
 export function setProject(d: Draft, project: Project | null, members: Member[]): Draft {
-  return reassign({ ...d, project, members });
+  const sameProject = d.project?.id === project?.id;
+  const tasks = d.tasks.map((task) => {
+    const picked = task.assignee;
+    if (!picked.manual || !picked.member) return task;
+    const member = sameProject ? (members.find((candidate) => candidate.id === picked.member?.id) ?? null) : null;
+    return { ...task, assignee: { ...picked, member } };
+  });
+  return reassign({ ...d, project, members, tasks });
 }
 
 export function setExcerptRemoved(d: Draft, id: string, removed: boolean): Draft {

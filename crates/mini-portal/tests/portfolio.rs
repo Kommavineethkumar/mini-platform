@@ -67,6 +67,9 @@ impl Fx {
     fn lead(&self) -> Value {
         self.p.ok(self.p.get(&format!("/portfolios/{}", self.pf), &self.c.w.op))
     }
+    fn record_current_review(&self) -> Resp {
+        self.p.post(&format!("/portfolios/{}/reviews", self.pf), &self.c.w.op, json!({"reviewVersion": self.lead()["reviewVersion"]}))
+    }
     fn viewer(&self) -> Value {
         self.p.ok(self.p.get(&format!("/portfolios/{}", self.pf), &self.c.outsider))
     }
@@ -246,7 +249,7 @@ fn the_read_path_marks_what_changed_since_the_last_review() {
     f.share("milestone", &m1);
     let s2 = f.share("milestone", &m2);
     f.share("milestone", &m3);
-    let before = f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    let before = f.p.ok(f.record_current_review());
     assert!(before["review"]["id"].as_str().unwrap().starts_with("pfr_"));
     let quiet = f.lead();
     assert!(quiet["review"]["reviewedAt"].is_number());
@@ -269,7 +272,7 @@ fn the_read_path_marks_what_changed_since_the_last_review() {
     f.p.ok(f.p.patch(&format!("/milestones/{m3}"), &f.c.w.op, json!({"status": "open"})));
     assert!(changes(&f.lead(), &m3).is_empty());
     // A new review resets the marks.
-    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    f.p.ok(f.record_current_review());
     assert!(changes(&f.lead(), &m1).is_empty());
 }
 
@@ -283,7 +286,7 @@ fn a_reopened_blocker_is_at_risk_and_names_who_decides() {
     let sa = f.share("milestone", &ma);
     f.share("milestone", &mb);
     assert_eq!(f.depend("milestone", &mb, &sa).0, 200);
-    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    f.p.ok(f.record_current_review());
     assert!(f.lead()["risks"].as_array().unwrap().is_empty());
     // The blocker was done at the review and is open again: at risk, owned by the blocker project's lead.
     f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"status": "open"})));
@@ -326,7 +329,7 @@ fn the_viewer_gets_no_review_marker_risk_or_counts_after_a_review_and_changes() 
     let sa = f.share("milestone", &ma);
     f.share("milestone", &mb);
     f.depend("milestone", &mb, &sa);
-    f.p.ok(f.p.post(&format!("/portfolios/{}/reviews", f.pf), &f.c.w.op, json!({})));
+    f.p.ok(f.record_current_review());
     f.p.ok(f.p.patch(&format!("/milestones/{ma}"), &f.c.w.op, json!({"dueDate": "2020-01-01"})));
     let viewer = f.viewer();
     for key in ["review", "risks", "atRisk", "removedSince", "withdrawn"] {
@@ -354,4 +357,43 @@ fn a_person_lists_only_the_portfolios_they_lead_or_may_view() {
     assert_eq!(viewer["portfolios"][0].as_object().unwrap().len(), 3);
     // Lena was never listed: she sees an empty list, not a refusal that hints the portfolio exists.
     assert!(f.p.ok(f.p.get(&url, &f.c.lena))["portfolios"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn portfolio_review_does_not_mark_a_newer_unseen_commitment_as_reviewed() {
+    let f = fx();
+    let m = f.milestone(&f.a, "Ship API", "2030-01-01");
+    f.share("milestone", &m);
+    let path = format!("/portfolios/{}/reviews", f.pf);
+    let earlier = f.p.ok(f.record_current_review());
+    let seen = f.lead();
+    let second_session = f.p.ok(f.p.call("POST", "/auth/login", None, Some(json!({"email": "admin@acme.test", "password": "correct horse"}))));
+    let second_token = second_session["token"].as_str().unwrap();
+    f.p.ok(f.p.call("PATCH", &format!("/milestones/{m}"), Some(second_token), Some(json!({"dueDate": "2030-02-01"}))));
+    let (status, refusal) = f.p.post(&path, &f.c.w.op, json!({"reviewVersion": seen["reviewVersion"]}));
+    assert_eq!(status, 409, "{refusal}");
+    assert_eq!(refusal["error"]["detail"]["reason"], "portfolio_review_stale");
+    let current = f.lead();
+    assert_ne!(current["reviewVersion"], seen["reviewVersion"]);
+    assert_eq!(current["review"], earlier["review"]);
+    assert_eq!(current["items"][0]["due"], "2030-02-01");
+    assert_eq!(current["items"][0]["changes"], json!(["due_changed"]));
+    assert!(f.viewer().get("reviewVersion").is_none());
+    for body in [json!({}), json!({"reviewVersion": null})] {
+        let (status, refusal) = f.p.post(&path, &f.c.w.op, body);
+        assert_eq!(status, 409, "{refusal}");
+        assert_eq!(refusal["error"]["detail"]["reason"], "portfolio_review_version_required");
+        assert_eq!(refusal["error"]["message"], "Update Team Board before marking this portfolio reviewed.");
+    }
+    let unchanged = f.lead();
+    assert_eq!(unchanged["review"], earlier["review"]);
+    assert_eq!(unchanged["items"][0]["changes"], json!(["due_changed"]));
+
+    let recorded = f.p.ok(f.p.post(&path, second_token, json!({"reviewVersion": current["reviewVersion"]})));
+    assert_ne!(recorded["review"], earlier["review"]);
+    let confirmed = f.lead();
+    assert_eq!(confirmed["review"], recorded["review"]);
+    assert_eq!(confirmed["items"][0]["changes"], json!([]));
+    // Another session's review advances the baseline even without a further milestone edit.
+    assert_eq!(f.p.post(&path, &f.c.w.op, json!({"reviewVersion": current["reviewVersion"]})).0, 409);
 }

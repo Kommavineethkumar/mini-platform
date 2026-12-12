@@ -43,9 +43,8 @@ describe("the Look panel's Auto section", () => {
     expect(q('[role="status"]').textContent).toBe("Auto is off.");
     click(btn("Add rule"));
     const form = q<HTMLFormElement>('form[aria-label="New rule"]');
-    expect(form.querySelector('label[for="qs-auto-new-from"]')?.textContent).toBe("From");
-    input(q<HTMLInputElement>("#qs-auto-new-from"), "20:30");
-    input(q<HTMLInputElement>("#qs-auto-new-to"), "06:00");
+    input(q<HTMLInputElement>('input[aria-label="From"]'), "20:30");
+    input(q<HTMLInputElement>('input[aria-label="To"]'), "06:00");
     expect(form.textContent).toContain("Ends the next morning.");
     click(btn("Saturday")); click(btn("Sunday"));
     expect(btn("Sunday").getAttribute("aria-pressed")).toBe("false");

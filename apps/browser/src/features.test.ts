@@ -38,13 +38,17 @@ const P = await import("./pages");
 const S = await import("./state");
 const T = await import("./tabActions");
 const Live = await import("./live");
+const { profiles } = await import("./profileState");
 const Reg = await import("./engines/registry");
 const { KV } = await import("./core/types");
+const { closedIds } = await import("./core/closed");
+const { buildEntries } = await import("./core/sidebar");
+const { citedTabOf } = await import("./core/kinCited");
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 let wid = "wv1";
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: wid, ...e });
-const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let stop: (() => void)[] = [];
@@ -66,6 +70,39 @@ beforeEach(async () => {
   const el = document.createElement("div");
   (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
   P.setContainer(el);
+});
+
+describe("legacy permission migration", () => {
+  it("migrates only denials to personal without leaking across profiles", async () => {
+    store.set("browser.sitePerms", {
+      "https://a.example": { camera: "allow", geolocation: "deny" },
+      "https://b.example": { microphone: "deny" },
+      '["project-ac2","https://a.example"]': { camera: "deny" },
+    });
+    await Live.loadSitePerms();
+    expect(store.get(KV.sitePerms)).toEqual({
+      "https://a.example": { geolocation: "deny" },
+      "https://b.example": { microphone: "deny" },
+    });
+    expect(Live.rememberedAnswer("https://a.example", "camera")).toBeNull();
+    expect(Live.rememberedAnswer("https://a.example", "geolocation")).toBe("deny");
+    expect(Live.rememberedAnswer("https://a.example", "geolocation", "project-ac2")).toBeNull();
+    Live.forgetAnswer("https://a.example", "geolocation");
+    Live.sitePerms.value = {};
+    await Live.loadSitePerms();
+    expect(Live.rememberedAnswer("https://a.example", "geolocation")).toBeNull();
+  });
+
+  it("never overwrites existing v2 decisions, including an empty store", async () => {
+    store.set("browser.sitePerms", { "https://a.example": { camera: "deny" } });
+    for (const existing of [{}, { "https://a.example": { camera: "allow" } }]) {
+      store.set(KV.sitePerms, existing);
+      Live.sitePerms.value = {};
+      await Live.loadSitePerms();
+      expect(Live.sitePerms.value).toEqual(existing);
+      expect(store.get(KV.sitePerms)).toEqual(existing);
+    }
+  });
 });
 
 describe("third-party cookie setting", () => {
@@ -169,6 +206,140 @@ describe("Reopen closed tab", () => {
   });
 });
 
+describe("Reopen from the core sidebar (TAB-33, TAB-11)", () => {
+  it("keeps when a closed tab was opened, so the sidebar can say it was open at an hour", async () => {
+    stop = P.startPageEffects();
+    await open("a", "https://a.example/", { now: 1_000 });
+    await T.closeTab("a");
+    await vi.waitFor(() => expect(T.closedList.value).toHaveLength(1));
+    expect(T.closedList.value[0]).toMatchObject({ url: "https://a.example/", openedAt: 1_000 });
+    expect(store.get(KV.closed)).toEqual([expect.objectContaining({ openedAt: 1_000 })]);
+  });
+
+  it("reopens the records asked for, through the same path as Shift+Cmd+T, and leaves the others in the ring", async () => {
+    stop = P.startPageEffects();
+    store.set(KV.closed, [
+      { url: "https://c.example/", title: "C", closedAt: 30, group: { id: "gone", name: "Trip", color: "#112233" } },
+      { url: "https://b.example/", title: "B", closedAt: 20 },
+      { url: "https://a.example/", title: "A", closedAt: 10, group: { id: "gone", name: "Trip", color: "#112233" } },
+    ]);
+    await T.loadClosed();
+    const ids = closedIds(T.closedList.value);
+    const back = await T.reopenClosed([ids[0] ?? "", ids[2] ?? ""]);
+    expect(back.map((b) => b.entry.title)).toEqual(["C", "A"]);
+    // One group made again for both, the most recently closed in front, and only B left to bring back.
+    expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Trip"]);
+    expect(S.tabs.value.tabs.map((t) => [t.title, t.group])).toEqual(expect.arrayContaining([["C", "gone"], ["A", "gone"]]));
+    expect(S.tabs.value.activeId).toBe(back[0]?.id);
+    expect((store.get(KV.closed) as { title: string }[]).map((e) => e.title)).toEqual(["B"]);
+    expect(T.closedCount.value).toBe(1);
+    // The same press again finds nothing: nothing opens twice.
+    expect(await T.reopenClosed([ids[0] ?? ""])).toEqual([]);
+    expect(S.tabs.value.tabs).toHaveLength(2);
+    // Shift+Cmd+T still takes the newest that is left.
+    expect((await T.reopenClosedTab())?.title).toBe("B");
+  });
+});
+
+describe("Reopen closed tab keeps the tab's id (Kin)", () => {
+  const ids = () => S.tabs.value.tabs.map((t) => t.id);
+  const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`no ${what}`); return v; };
+  const entry = (id: string) => must(buildEntries(S.tabs.value, { now: Date.now() }).find((e) => e.id === id), id);
+  const tab = (pick: (t: (typeof S.tabs.value.tabs)[number]) => boolean) => must(S.tabs.value.tabs.find(pick), "tab");
+  const wvOf = (id: string) => must(P.pages.value[id]?.wvId, `page of ${id}`);
+  const emitTo = (id: string, e: Record<string, unknown>) => must(events, "events")({ type: "webview.event", id, ...e });
+
+  it("brings the tab back with its own id, opener and app row, so its relatives and their links find it again", async () => {
+    stop = P.startPageEffects();
+    await open("t_parent", "https://parent.example/");
+    await open("t_doc", "https://doc.example/", { title: "Doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } });
+    await open("t_kid", "https://kid.example/", { parentId: "t_doc" });
+    await open("t_copy", "https://doc.example/", { forkedFrom: "t_doc" });
+    await vi.waitFor(() => expect(P.pages.value.t_doc?.wvId).toBeTruthy());
+    wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollY") ? [0, 480] : {}));
+    await T.closeTab("t_doc");
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(1));
+    expect(store.get(KV.closed)).toEqual([expect.objectContaining({ tabId: "t_doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } })]);
+    expect(entry("t_kid").from).toBeUndefined();
+    expect(entry("t_copy").from).toBeUndefined();
+
+    const e = await T.reopenClosedTab();
+    expect(e?.url).toBe("https://doc.example/");
+    expect(ids()).toEqual(["t_parent", "t_kid", "t_copy", "t_doc"]);
+    expect(S.tabs.value.activeId).toBe("t_doc");
+    expect(S.tabs.value.tabs.find((t) => t.id === "t_doc")).toMatchObject({ title: "Doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } });
+    // Its own links, and the links of the tabs opened or copied from it, are published again.
+    expect(entry("t_doc").from).toEqual([{ rel: "opened", id: "t_parent" }, { rel: "opened", id: "s1", appId: "dev.mini.terminal" }]);
+    expect(entry("t_kid").from).toEqual([{ rel: "opened", id: "t_doc" }]);
+    expect(entry("t_copy").from).toEqual([{ rel: "forked", id: "t_doc" }]);
+    // A capture to Notes from it names the same id a note already cites.
+    expect(citedTabOf(tab((t) => t.id === "t_doc"))).toBe("t_doc");
+    expect(store.get(KV.closed)).toEqual([]);
+    // Scroll comes back on the same id.
+    await vi.waitFor(() => expect(P.pages.value.t_doc?.wvId).toBeTruthy());
+    wv.eval.mockClear();
+    emitTo(wvOf("t_doc"), { event: "loaded" });
+    await vi.waitFor(() => expect(wv.eval.mock.calls.some((c) => /scrollTo/.test(String(c[1])) && /480/.test(String(c[1])))).toBe(true));
+  });
+
+  it("never brings back a private or agent tab, and a record kept without an id opens with a new id", async () => {
+    stop = P.startPageEffects();
+    await open("t_priv", "https://priv.example/", { private: true });
+    await open("t_agent", "https://agent.example/", { agent: true });
+    await T.closeTab("t_priv"); await T.closeTab("t_agent");
+    await flush();
+    expect(T.closedCount.value).toBe(0);
+    expect(await T.reopenClosedTab()).toBeNull();
+    expect(ids()).toEqual([]);
+    expect(store.get(KV.closed) ?? []).toEqual([]);
+
+    // Closed before closed tabs kept their id (or stored by an older Browser): a new id, no links.
+    store.set(KV.closed, [{ url: "https://old.example/", title: "Old", closedAt: 1, parentId: "t_x" }]);
+    await T.reopenClosedTab();
+    const back = tab((t) => t.url === "https://old.example/");
+    expect(back.id).toMatch(/^t_/);
+    expect(back.parentId).toBeUndefined();
+    expect(S.tabs.value.activeId).toBe(back.id);
+  });
+
+  it("opens a new id with no links when a tab with that id is open already, and leaves that tab as it is", async () => {
+    stop = P.startPageEffects();
+    await open("t_parent", "https://parent.example/");
+    await open("t_doc", "https://elsewhere.example/", { title: "Reopened from Kin" });
+    store.set(KV.closed, [{ url: "https://doc.example/", title: "Doc", closedAt: 1, tabId: "t_doc", parentId: "t_parent" }]);
+    await T.loadClosed();
+    await T.reopenClosedTab();
+    expect(S.tabs.value.tabs.filter((t) => t.id === "t_doc")).toEqual([expect.objectContaining({ url: "https://elsewhere.example/", title: "Reopened from Kin" })]);
+    expect(tab((t) => t.id === "t_doc").parentId).toBeUndefined();
+    const copy = tab((t) => t.url === "https://doc.example/");
+    expect(copy.id).not.toBe("t_doc");
+    expect(copy.parentId).toBeUndefined();
+    expect(S.tabs.value.activeId).toBe(copy.id);
+    expect(ids()).toHaveLength(3);
+    expect(T.closedCount.value).toBe(0);
+  });
+
+  it("waits for the old page to finish closing, so Cmd+W then Shift+Cmd+T at once keeps the new page", async () => {
+    stop = P.startPageEffects();
+    await open("t_fast", "https://fast.example/");
+    const first = await ready("t_fast");
+    let release: (() => void) | undefined;
+    wv.close.mockImplementationOnce(() => new Promise((r) => { release = () => r({}); }));
+    const closed = T.closeTab("t_fast");
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(1));
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const back = T.reopenClosedTab();
+    try {
+      await flush(); await flush();
+      expect(ids()).toEqual([]); // not yet: the old page is still closing
+    } finally { release?.(); }
+    await closed; await back;
+    expect(ids()).toEqual(["t_fast"]);
+    await vi.waitFor(() => expect(P.pages.value.t_fast?.wvId).toBeTruthy());
+    expect(wvOf("t_fast")).not.toBe(first);
+  });
+});
+
 describe("Inspect element", () => {
   it("passes pick and point options and keeps inspected tabs awake until closed", async () => {
     stop = P.startPageEffects(); await open("inspect", "https://a.example/");
@@ -260,6 +431,47 @@ describe("what a page asks, and the answer going back", () => {
     emit({ event: "permission", requestId: "r2", permission: "camera", origin: "https://a.example" });
     expect(Live.prompts.value).toEqual([]);
     expect(wv.answerPermission).toHaveBeenCalledWith(wid, "r2", true);
+  });
+
+  it("fixture_c_ac2_remembered_permissions_respect_site_and_profile", async () => {
+    const origin = "https://a.example";
+    const otherOrigin = "https://a.example:8443";
+    const previous = profiles.value;
+    profiles.value = [...previous, { key: "ac2", projectId: "ac2", name: "AC-2", createdAt: 1 }];
+    const ask = (id: string, site: string, requestId: string) =>
+      emit({ id, event: "permission", requestId, permission: "camera", origin: site });
+    const expectPrompt = (id: string, site: string, requestId: string) => {
+      const calls = wv.answerPermission.mock.calls.length;
+      ask(id, site, requestId);
+      expect(wv.answerPermission).toHaveBeenCalledTimes(calls);
+      expect(Live.prompts.value).toContainEqual(expect.objectContaining({ wvId: id, requestId }));
+    };
+    try {
+      const personal = wid;
+      Live.rememberAnswer(origin, "camera", "allow");
+      ask(personal, origin, "personal");
+      expect(wv.answerPermission).toHaveBeenCalledWith(personal, "personal", true);
+      expectPrompt(personal, otherOrigin, "other-origin");
+      await open("project", origin, { profile: "project-ac2" });
+      const project = await ready("project");
+      expectPrompt(project, origin, "other-profile");
+      Live.rememberAnswer(origin, "camera", "deny", "project-ac2");
+      Live.sitePerms.value = {};
+      await Live.loadSitePerms();
+      ask(project, origin, "project-deny");
+      expect(wv.answerPermission).toHaveBeenCalledWith(project, "project-deny", false);
+      for (const kind of ["private", "agent"]) {
+        await open(kind, origin, { [kind]: true });
+        await P.ensurePage(S.tabs.value.tabs.find((tab) => tab.id === kind)!);
+        expectPrompt(await ready(kind), origin, kind);
+      }
+      Live.forgetAnswer(origin, "camera", "project-ac2");
+      expectPrompt(project, origin, "forgotten");
+      ask(personal, origin, "still-personal");
+      expect(wv.answerPermission).toHaveBeenCalledWith(personal, "still-personal", true);
+    } finally {
+      profiles.value = previous;
+    }
   });
 
   it("a private tab does not use or leave remembered answers", async () => {

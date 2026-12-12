@@ -1,0 +1,164 @@
+// Present mode: the board's top-level frames as slides (slides.ts), one at a time, over the stage with the editing
+// chrome hidden. It only asks its owner to move the viewport and, for someone who can edit, to skip a frame (the one
+// thing here that changes the board); its layer takes the pointer so nothing under it can be drawn or dragged. Teammates keep editing; the canvas under the layer keeps painting.
+// Right, Down, Space, Page Down and Enter go on; Left, Up and Page Up go back; Home and End jump; Escape leaves.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, IconButton } from "@mini/kit";
+import type { ShapeId } from "./model";
+import { followSlide, slideAt, slideCount, slidesShown, stepSlide, type PresentState } from "./slides";
+
+export interface PresentModeProps {
+  /** Every top-level frame in layers order (`slideOrder`), as the board stands now. */
+  order: readonly ShapeId[];
+  /** The frames of `order` the board says to pass over (`slidesSkipped`). */
+  skipped: ReadonlySet<ShapeId>;
+  /** Skip the frame, or show it again: a change to the board. Absent when this person cannot edit it. */
+  onSkip?: ((id: ShapeId) => void) | undefined;
+  name: (id: ShapeId) => string;
+  /** Where to begin, when that frame is in the deck. */
+  from?: ShapeId | null;
+  /**
+   * Set when this person is following a presenter rather than presenting: `state` is where that presenter stands, as
+   * their presence carries it. The view is theirs to move; this person can only leave it (`onExit`).
+   */
+  follow?: { name: string; state: PresentState } | undefined;
+  /** The slide to show changed (or the deck has none): the owner fits the viewport to it. */
+  onSlide: (state: PresentState) => void;
+  onExit: () => void;
+}
+
+const NEXT = new Set(["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"]);
+const BACK = new Set(["ArrowLeft", "ArrowUp", "PageUp"]);
+
+/** Fullscreen is the frame's to give: the shell's sandbox may not allow it, and then the stage is the whole show. */
+const canFullscreen = (el: HTMLElement | null): el is HTMLElement => {
+  const doc = el?.ownerDocument;
+  return !!el && !!doc && doc.fullscreenEnabled === true && typeof el.requestFullscreen === "function";
+};
+
+export function PresentMode({ order, skipped, onSkip, name, from = null, follow, onSlide, onExit }: PresentModeProps) {
+  // The presenter's own, and written nowhere: where the show stands.
+  const [state, setState] = useState<PresentState>(() => ({ slide: from, index: 0 }));
+  const [deckOpen, setDeckOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const root = useRef<HTMLElement>(null);
+
+  const slides = slidesShown(order, skipped);
+  // Following: the presenter's slide when this board has it, else where this person already stood (if that is still here).
+  const stood: PresentState = state.slide !== null && order.includes(state.slide) ? state : { slide: null, index: 0 };
+  const here = follow ? followSlide(order, slides, follow.state, stood) : slideAt(slides, state);
+  const led = !!follow;
+  const live = useRef({ slides, here, onExit, led });
+  live.current = { slides, here, onExit, led };
+
+  // The deck changed under the show (a teammate deleted or moved a frame, or one was skipped): stand where it says.
+  useEffect(() => { if (here.slide !== state.slide || here.index !== state.index) setState(here); }, [here.slide, here.index, state.slide, state.index]);
+  const report = useRef(onSlide);
+  report.current = onSlide;
+  useEffect(() => { report.current({ slide: here.slide, index: here.index }); }, [here.slide, here.index]);
+
+  // A follower is led: Next, Back and the rest do nothing until they stop following.
+  const go = (by: number) => { if (!live.current.led) setState(stepSlide(live.current.slides, live.current.here, by)); };
+  const jump = (index: number) => { if (!live.current.led) setState(slideAt(live.current.slides, { slide: null, index })); };
+
+  useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    // On the window, before the board's own keys: while presenting, a key never reaches the tools.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      const t = e.target as HTMLElement | null;
+      // A dialog over the show (the command menu) has the keys while it is open.
+      if (t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
+      const inControl = !!t?.closest?.("button, a, input, [role=switch], [role=checkbox]");
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); live.current.onExit(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key.toLowerCase() !== "j") e.stopPropagation(); return; }
+      if (e.key === "Tab") return;
+      // Space and Enter on a control press it; everywhere else they go on.
+      if (inControl && (e.key === " " || e.key === "Enter")) { e.stopPropagation(); return; }
+      e.stopPropagation();
+      if (NEXT.has(e.key)) { e.preventDefault(); go(e.shiftKey && e.key === " " ? -1 : 1); }
+      else if (BACK.has(e.key)) { e.preventDefault(); go(-1); }
+      else if (e.key === "Home") { e.preventDefault(); jump(0); }
+      else if (e.key === "End") { e.preventDefault(); jump(live.current.slides.length - 1); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // Fullscreen where the frame may have it; leaving fullscreen by the system's own key does not end the show.
+  useEffect(() => {
+    const el = root.current?.closest<HTMLElement>(".canvas-app") ?? null;
+    const doc = el?.ownerDocument;
+    if (!doc) return;
+    const onChange = () => setFull(!!doc.fullscreenElement);
+    doc.addEventListener("fullscreenchange", onChange);
+    return () => {
+      doc.removeEventListener("fullscreenchange", onChange);
+      if (doc.fullscreenElement && typeof doc.exitFullscreen === "function") void Promise.resolve(doc.exitFullscreen()).catch(() => { /* already out */ });
+    };
+  }, []);
+  const app = (): HTMLElement | null => root.current?.closest<HTMLElement>(".canvas-app") ?? null;
+  const fullscreenOffered = typeof document !== "undefined" && document.fullscreenEnabled === true;
+  const toggleFull = () => {
+    const el = app();
+    if (!canFullscreen(el)) return;
+    const doc = el.ownerDocument;
+    try {
+      const done = doc.fullscreenElement ? doc.exitFullscreen() : el.requestFullscreen();
+      void Promise.resolve(done).catch(() => { /* refused by the sandbox: the stage stays as it is */ });
+    } catch { /* refused */ }
+  };
+
+  // A follower with nothing to show yet, or on a frame this board's deck does not count, has no "2 of 5".
+  const count = follow && (here.slide === null || !slides.includes(here.slide)) ? "" : slideCount(slides, here);
+  const title = here.slide ? name(here.slide) : "";
+  const empty = follow
+    ? (follow.state.slide === null ? `${follow.name} has no slide to show.` : `Waiting for the frame ${follow.name} is showing to arrive on this board.`)
+    : order.length ? "Every frame is skipped. Turn one back on to show it." : "This board has no top-level frames to present.";
+  const said = here.slide ? [count && `Slide ${count}`, title].filter(Boolean).join(": ") : follow ? empty : count;
+  return (
+    <section ref={root} class="canvas-present" aria-label="Presentation" tabIndex={-1} data-mini-region="presentation" data-mini-region-label="Presentation" data-following={follow ? "" : undefined}>
+      {/* The layer over the stage: a press goes on, and nothing reaches the tools. Out of the tab order and hidden from
+          assistive technology, which have the Next button below; the press leaves focus where it was. */}
+      <button type="button" class="canvas-present-stage" tabIndex={-1} aria-hidden="true" onMouseDown={(e) => e.preventDefault()} onClick={() => go(1)} />
+      {here.slide === null && <p class="canvas-present-empty">{empty}</p>}
+      {follow ? (
+        <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
+          <span class="canvas-present-title">Following {follow.name}</span>
+          {count && <span class="canvas-present-count num" aria-hidden="true">{count}</span>}
+          <span class="canvas-present-title">{title}</span>
+          {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
+          <Button size="sm" kind="ghost" onClick={onExit}>Stop following</Button>
+        </div>
+      ) : (<>
+      {deckOpen && (
+        <ul class="canvas-present-deck" aria-label="Slides">
+          {order.map((id) => {
+            const on = !skipped.has(id);
+            return (
+              <li key={id} data-current={id === here.slide ? "" : undefined}>
+                <label>
+                  <input type="checkbox" checked={on} disabled={!onSkip} aria-label={`Show ${name(id)}`} aria-describedby={onSkip ? undefined : "canvas-present-fixed"} onChange={() => onSkip?.(id)} />
+                  <span>{name(id)}</span>
+                </label>
+                {!on && <span class="canvas-present-skipped">Skipped</span>}
+              </li>
+            );
+          })}
+          {!onSkip && <li id="canvas-present-fixed" class="canvas-present-skipped">Which frames are shown is set on the board. You can view it but not change it.</li>}
+        </ul>
+      )}
+      <div class="canvas-present-bar" role="toolbar" aria-label="Presentation controls">
+        <IconButton icon="left" label="Previous slide" disabled={here.slide === null || here.index === 0} onClick={() => go(-1)} />
+        <span class="canvas-present-count num" aria-hidden="true">{count}</span>
+        <IconButton icon="right" label="Next slide" disabled={here.slide === null || here.index >= slides.length - 1} onClick={() => go(1)} />
+        <span class="canvas-present-title">{title}</span>
+        <IconButton icon="list" label="Slides" title="Choose which frames to show" pressed={deckOpen} expanded={deckOpen} onClick={() => setDeckOpen(!deckOpen)} />
+        {fullscreenOffered && <IconButton icon="window" label={full ? "Leave full screen" : "Full screen"} pressed={full} onClick={toggleFull} />}
+        <Button size="sm" kind="ghost" onClick={onExit}>Exit</Button>
+      </div>
+      </>)}
+      <div class="sr-only" role="status" aria-live="polite">{said}</div>
+    </section>
+  );
+}

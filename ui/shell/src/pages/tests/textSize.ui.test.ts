@@ -9,10 +9,12 @@ import { api } from "../../api/client";
 import { Appearance } from "../settings/Appearance";
 import { sectionOf } from "../settings";
 import { searchSettings } from "../settings/search";
+import { labA11yPreview } from "../../state/labSignals";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 beforeEach(() => {
+  labA11yPreview.value = false; // the plain rows are what shows with the previewing lab (on by default) turned off
   root = document.createElement("div"); document.body.appendChild(root);
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
@@ -34,7 +36,7 @@ describe("Settings › Appearance › Text size", () => {
     expect(selected()).toBe("Default");
     // A Setting is a row of [title and sub] and the control: the title is the first line of the first block.
     const rows = [...root.querySelectorAll(".set-row")].map((r) => r.querySelector(".ti")?.textContent?.replace(/\?$/, ""));
-    expect(rows.slice(0, 4)).toEqual(["Look", "Theme", "Motion", "Text size"]);
+    expect(rows.slice(0, 5)).toEqual(["Look", "Glass on this machine", "Theme", "Motion", "Text size"]);
   });
 
   it("scales Mini's text at once and keeps the choice on this device", async () => {

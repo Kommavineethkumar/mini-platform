@@ -3,6 +3,7 @@
 import { Button, Dialog, Icon } from "@mini/kit";
 import type { Instance } from "../core/types";
 import { useStore } from "./ctx";
+import { tileMarks } from "./pastedTile";
 
 export function ActionTileView({ inst }: { inst: Instance }) {
   const store = useStore();
@@ -10,8 +11,11 @@ export function ActionTileView({ inst }: { inst: Instance }) {
   const t = inst.ref;
   const ran = store.ran.value[inst.id];
   const appName = store.decls.value.find((d) => d.appId === t.app)?.appName ?? t.app.split(".").pop() ?? t.app;
+  // A pasted line's marks, drawn when the shell says so (pastedTile.ts): only rings, never a press of this button.
+  const marks = tileMarks.value[inst.id];
   return (
-    <div class="act-tile">
+    // `data-call-tile`: Copy as call (labs.copycall, copyCall.tsx) finds this tile's button and writes the line it runs.
+    <div class="act-tile" data-call-tile={inst.id} data-pasted-hand={marks?.hand} data-pasted-perform={marks?.perform} data-pasted-press={marks?.press}>
       <Button kind="primary" icon="zap" disabled={ran?.text === "Running" || inst.id === "preview"} onClick={() => void store.pressTile(inst.id)}>{t.label}</Button>
       <div class="muted act-sub">{appName}</div>
       <div class={`act-ran${ran && !ran.ok ? " bad-t" : ""}`} role="status" aria-live="polite">{ran ? <>{ran.ok ? <Icon name="check" size={12} /> : <Icon name="warn" size={12} />} {ran.text}</> : null}</div>
@@ -24,9 +28,14 @@ export function ConfirmTile() {
   const store = useStore();
   const c = store.confirming.value;
   if (!c) return null;
+  const retire = () => {
+    if (store.confirming.value !== c) return false;
+    store.confirming.value = null;
+    return true;
+  };
   return (
-    <Dialog title={`${c.label}?`} sub="This cannot be undone." width={440} onClose={() => { store.confirming.value = null; }}
-      footer={<><Button onClick={() => { store.confirming.value = null; }}>Cancel</Button><Button kind="danger" onClick={() => void store.runTile(c.id)}>{c.label}</Button></>}>
+    <Dialog title={`${c.label}?`} sub="This cannot be undone." width={440} onClose={retire}
+      footer={<><Button onClick={retire}>Cancel</Button><Button kind="danger" onClick={() => { if (store.confirming.value === c) void store.runTile(c); }}>{c.label}</Button></>}>
       <p class="muted">{c.body}</p>
     </Dialog>
   );

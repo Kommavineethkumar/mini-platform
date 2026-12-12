@@ -18,10 +18,11 @@ function portalError(status: number, body: unknown): Error {
   return Object.assign(new Error(e.message ?? `The portal answered ${status}.`), { code, status, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
 }
 
-/** The worker's portal: `portal.api/request` on the invocation's account. */
-export function workerPortal(ctx: WorkerCtx): PortalCall {
+/** The worker's portal: `portal.api/request` on the invocation's account, or on `account` when the invocation has none (a personal workspace). */
+export function workerPortal(ctx: WorkerCtx, account?: string): PortalCall {
+  const on = ctx.context?.account ?? account;
   return async (method, path, body) => {
-    const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { method, path: path.replace(/^\/+/, ""), ...(body !== undefined ? { body } : {}), ...(ctx.context?.account ? { account: ctx.context.account } : {}) });
+    const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { method, path: path.replace(/^\/+/, ""), ...(body !== undefined ? { body } : {}), ...(on ? { account: on } : {}) });
     if (r && r.status >= 200 && r.status < 300) return r.body;
     throw portalError(r?.status ?? 502, r?.body);
   };
@@ -39,6 +40,9 @@ export function workPortal(call: PortalCall, org: string): WorkPortal {
     task: async (id) => asTask((await call("GET", `tasks/${enc(id)}/work`))?.task),
     queue: async () => ((await call("GET", `orgs/${enc(org)}/work?owner=me`))?.tasks ?? []).map(asTask),
     move: async (id, m) => asTask((await call("POST", `tasks/${enc(id)}/work`, m))?.task),
+    declineReport: async (id, host, reviewed) => asTask((await call("POST", `tasks/${enc(id)}/work/decline-report`, {
+      host, run: reviewed.run, reportHash: reviewed.hash,
+    }))?.task),
     renew: async (id, host) => { await call("POST", `tasks/${enc(id)}/work/renew`, { host }); },
     column: async (id, column, via) => { await call("PATCH", `tasks/${enc(id)}`, { column, via }); },
   };

@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Main } from "./Main";
+import { mini, ready as init } from "../mini";
+import { activeTab, boot, dispatch } from "../state";
+import { fetchArticle, onFrameLoad, pages } from "../pages";
+
+vi.mock("../pages", async (orig) => ({ ...await orig<typeof import("../pages")>(), fetchArticle: vi.fn() }));
+
+const originalUi = mini.ui;
+const A = "https://reader-fixture.invalid/a";
+const B = "https://reader-fixture.invalid/b";
+const result = (text: string, url = A) => ({
+  url, title: text, text, byline: "", siteName: "", words: 500, minutes: 2,
+  blocks: [{ t: "p" as const, text }, { t: "p" as const, text }],
+});
+const pending = () => {
+  let finish!: (v: ReturnType<typeof result>) => void;
+  let reject!: (e: Error) => void;
+  vi.mocked(fetchArticle).mockReturnValueOnce(new Promise((resolve, fail) => { finish = resolve; reject = fail; }));
+  return { finish, reject };
+};
+
+let root: HTMLElement;
+let tabId: string;
+let sequence = 0;
+let toolbarItem: ((input: { id: string }) => unknown) | undefined;
+const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const click = (label: string) => act(async () => {
+  const target = button(label);
+  expect(target, label).not.toBeNull();
+  expect(target?.disabled, label).toBe(false);
+  target?.click();
+});
+// Reader and its settings are lazily loaded. Wait for the actual view before exercising its lifecycle.
+const articleVisible = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+const askAboutArticle = () => [...document.querySelectorAll("button")]
+  .find(b => b.textContent?.trim() === "Ask the agent about this article");
+const go = (url: string) => act(async () => { await dispatch({ type: "update", id: tabId, patch: { url } }); });
+const setLoading = (loading: boolean, loadStart: number) => act(async () => {
+  pages.value = { ...pages.value, [tabId]: { ...pages.peek()[tabId], loading, loadStart } };
+});
+
+beforeEach(async () => {
+  vi.mocked(fetchArticle).mockReset();
+  await init(); await boot({ wipePrivate: false });
+  toolbarItem = undefined;
+  const handle = mini.handle.bind(mini);
+  vi.spyOn(mini, "handle").mockImplementation((name, fn) => {
+    if (name === "toolbar.item") toolbarItem = (input) => fn(input, {} as Parameters<typeof fn>[1]);
+    return handle(name, fn);
+  });
+  root = document.createElement("div");
+  document.body.append(root);
+  await act(async () => { render(h(Main, {}), root); });
+  tabId = `reader-test-${++sequence}`;
+  await act(async () => { await dispatch({ type: "open", id: tabId, url: A, private: false, agent: false, activate: true, now: Date.now() }); });
+  expect(activeTab.value?.id).toBe(tabId);
+  await setLoading(false, 10);
+});
+afterEach(() => { render(null, root); root.remove(); Object.assign(mini, { ui: originalUi }); vi.restoreAllMocks(); });
+
+it("does not bring Reader back after the person closes it, even while extraction is pending", async () => {
+  const old = pending();
+  await click("Reader mode");
+  expect(fetchArticle).toHaveBeenCalledWith(tabId);
+  await click("Leave reader mode");
+  await act(async () => { old.finish(result("Old article")); });
+  expect(root.textContent).not.toContain("Old article");
+  expect(button("Reader mode")).not.toBeNull();
+});
+
+it("does not replace the current Reader result with a late response from the first visit to the exact same URL", async () => {
+  const old = pending();
+  await click("Reader mode");
+  await go(B);
+  await go(A);
+  expect(button("Reader mode")).not.toBeNull();
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Second visit article"));
+  await click("Reader mode");
+  await articleVisible("Second visit article");
+  await act(async () => { old.finish(result("First visit article")); });
+  expect(root.textContent).not.toContain("First visit article");
+  expect(root.textContent).toContain("Second visit article");
+});
+
+it("clears an already extracted article on a same-address reload, but keeps it for a fragment change", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Current article"));
+  await click("Reader mode");
+  await articleVisible("Current article");
+  await go(`${A}#note`);
+  expect(root.textContent).toContain("Current article");
+  await setLoading(true, 20);
+  await setLoading(false, 20);
+  expect(root.textContent).not.toContain("Current article");
+});
+
+it("ignores a cancelled read's late error instead of clearing the replacement reader", async () => {
+  const old = pending();
+  await click("Reader mode");
+  await click("Leave reader mode");
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Replacement article"));
+  await click("Reader mode");
+  await act(async () => { old.reject(new Error("Late extraction error")); });
+  await articleVisible("Replacement article");
+  expect(root.textContent).not.toContain("Late extraction error");
+});
+
+
+it("shares current text but not an excerpt from a background tab's previous visit", async () => {
+  const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "handled", results: [] } as never);
+  const share = async () => {
+    expect(toolbarItem).toBeTypeOf("function");
+    await act(async () => { await toolbarItem?.({ id: "menu:share" }); });
+  };
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Verified current excerpt"));
+  await click("Reader mode");
+  await share();
+  expect(send).toHaveBeenLastCalledWith({ intent: "share.url", data: expect.objectContaining({ url: A, excerpt: "Verified current excerpt" }) });
+
+  await act(async () => {
+    await dispatch({ type: "open", id: `${tabId}-other`, url: B, private: false, agent: false, activate: true, now: Date.now() });
+  });
+  await go(B);
+  await go(A);
+  await act(async () => { await dispatch({ type: "activate", id: tabId, now: Date.now() }); });
+  await share();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.lastCall?.[0]).toMatchObject({ intent: "share.url", data: { url: A } });
+  expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
+});
+
+it("drops an extraction whose returned document differs from the requested one", async () => {
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Wrong document text", B));
+  await click("Reader mode");
+  expect(root.textContent).not.toContain("Wrong document text");
+  expect(button("Reader mode")).not.toBeNull();
+});
+
+it("drops previous article text when a frame completes without a start callback at the same address", async () => {
+  const send = vi.spyOn(mini.intents, "send").mockResolvedValue({ ok: true, status: "handled", results: [] } as never);
+  const ask = vi.fn(async () => ({}));
+  Object.assign(mini, { ui: { ...originalUi, openView: ask } });
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Old same-address excerpt"));
+  await click("Reader mode");
+  await articleVisible("Old same-address excerpt");
+  await click("Reader settings");
+  await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
+  await act(async () => { onFrameLoad(tabId); });
+  expect(root.textContent).not.toContain("Old same-address excerpt");
+  const agentButton = askAboutArticle();
+  if (agentButton) await act(async () => { agentButton.click(); });
+  expect(ask).not.toHaveBeenCalled();
+  await act(async () => { await toolbarItem?.({ id: "menu:share" }); });
+  expect(send.mock.lastCall?.[0].data).toMatchObject({ url: A });
+  expect(send.mock.lastCall?.[0].data).not.toHaveProperty("excerpt");
+
+  const old = pending();
+  await click("Reader mode");
+  await act(async () => { onFrameLoad(tabId); });
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("Fresh same-address excerpt"));
+  await click("Reader mode");
+  await act(async () => { old.finish(result("Late second-visit excerpt")); });
+  await articleVisible("Fresh same-address excerpt");
+  expect(root.textContent).not.toContain("Late second-visit excerpt");
+  await click("Reader settings");
+  await vi.waitFor(() => expect(askAboutArticle()).toBeDefined());
+  const current = askAboutArticle();
+  if (!current) throw new Error("no ask button");
+  await act(async () => { current.click(); });
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(ask).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", params: expect.objectContaining({
+    page: { url: A, title: "Fresh same-address excerpt", text: "Fresh same-address excerpt" },
+  }) }));
+});

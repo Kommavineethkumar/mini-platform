@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, signal, type Signal } from "@preact/signals";
-import { asDashError, type HostApi } from "./client";
+import { asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
@@ -11,11 +11,12 @@ import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
-import { Scheduler, type Clock } from "./core/scheduler";
+import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
-import type { ActionDef, ActionRef, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
+import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
+type TileReview = { id: string; label: string; body: string; ref: ActionTile; workspace: string; epoch: number };
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
   /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
@@ -35,6 +36,8 @@ export class Store {
   /** Last thing announced to screen readers (moves, resizes, adds). */
   readonly announce = signal("");
   readonly toastText = signal<string | undefined>(undefined);
+  /** The layout from before the last preset, while its toast still offers Undo. */
+  readonly presetUndo = signal<Doc | undefined>(undefined);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
   /** The organization's published Dashboard policy (D4). Absent outside an org. */
@@ -64,13 +67,53 @@ export class Store {
   private epoch = 0;
   private workspace: () => string;
   private inOrg: () => boolean;
+  private clock: Clock;
+  /** NTF-05: requests the person pressed Approve or Deny on, by id, with the widget that showed them and how long to look. */
+  private answering = new Map<string, { inst: string; until: number }>();
+  private answerTimer: unknown = null;
   private loadedWorkspace = "";
   private pending = new Map<string, Doc>();
+  private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
+  private lastResumeAt = -Infinity;
+  private static readonly DEDUPE_TTL_MS = 2500;
+  private static readonly RESUME_COALESCE_MS = 250;
+
+  private deduped<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const now = this.now();
+    const hit = this.dedupeCache.get(key);
+    if (hit && now - hit.at < Store.DEDUPE_TTL_MS) return hit.promise as Promise<T>;
+    const promise = Promise.resolve().then(fn);
+    this.dedupeCache.set(key, { at: now, promise });
+    void promise.catch(() => {
+      if (this.dedupeCache.get(key)?.promise === promise) this.dedupeCache.delete(key);
+    });
+    return promise;
+  }
+
+  private cachedRequests(): Promise<RequestsResult> {
+    return this.deduped("requests", () => this.host.requests());
+  }
+
+  private cachedActivity(limit: number): Promise<ActivityRow[]> {
+    const now = this.now();
+    if (limit < 200) {
+      const full = this.dedupeCache.get("activity:200");
+      if (full && now - full.at < Store.DEDUPE_TTL_MS) {
+        return (full.promise as Promise<ActivityRow[]>).then((rows) => rows.slice(0, limit));
+      }
+    }
+    return this.deduped(`activity:${limit}`, () => this.host.activity(limit));
+  }
+
+  private cachedAgentRuns(limit = 20): Promise<unknown> {
+    return this.deduped(`agent.runs.list.v1:${limit}`, () => this.host.invokeRead("agent.runs.list.v1", { limit }));
+  }
 
   constructor(o: StoreOptions) {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
     this.workspace = o.workspace ?? (() => "");
     this.inOrg = o.inOrg ?? (() => false);
+    this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
   }
 
@@ -83,21 +126,32 @@ export class Store {
       this.say("Your previous dashboard has unsaved changes. Return to that workspace to retry saving them.");
     }
     this.loadedWorkspace = workspace;
+    this.confirming.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
-    this.registered.clear(); this.states.clear();
+    this.registered.clear(); this.states.clear(); this.dedupeCache.clear();
+    this.lastResumeAt = -Infinity;
     this.loadError.value = undefined;
-    let stored: Doc | null = null;
-    try { stored = sanitizeDoc(await this.kv.get(DOC_KEY, workspace)); }
-    catch (e) { if (epoch === this.epoch) this.loadError.value = asDashError(e).message; return; }
+    type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
+    type InboxRead = { ok: true; keys: string[]; legacy: unknown } | { ok: false };
+    const docRead: Promise<DocRead> = Promise.resolve().then(() => this.kv.get(DOC_KEY, workspace))
+      .then((value): DocRead => ({ ok: true, value }), (error): DocRead => ({ ok: false, error }));
+    const inboxRead: Promise<InboxRead> = Promise.all([
+      this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),
+      this.kv.get(INBOX_KEY, workspace),
+    ]).then(([keys, legacy]): InboxRead => ({ ok: true, keys, legacy }), (): InboxRead => ({ ok: false }));
+    const [docRes, , , prefetchedInbox] = await Promise.all([
+      docRead,
+      this.refreshDecls(false),
+      this.readOrg(),
+      inboxRead,
+    ]);
     if (epoch !== this.epoch) return;
+    if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
+    let stored: Doc | null = sanitizeDoc(docRes.value);
     stored = this.pending.get(workspace) ?? stored;
-    await this.refreshDecls(false);
-    if (epoch !== this.epoch) return;
-    await this.readOrg();
-    if (epoch !== this.epoch) return;
     this.stored = stored;
     const chosen = chooseDoc(stored, this.team, this.decls.value);
     this.fixed.value = chosen.fixed;
@@ -110,7 +164,7 @@ export class Store {
       if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
     }
     this.doc.value = doc;
-    const inbox = await this.pullInbox(doc);
+    const inbox = await this.pullInbox(doc, prefetchedInbox.ok ? { keys: prefetchedInbox.keys, legacy: prefetchedInbox.legacy } : undefined);
     if (epoch !== this.epoch) return;
     doc = this.doc.value ?? doc;
     batch(() => { this.doc.value = doc; });
@@ -141,24 +195,39 @@ export class Store {
     } catch (e) { this.declsNote.value = asDashError(e).message; }
   }
 
-  /** The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none. */
-  private async readOrg(): Promise<void> {
+  /** What `readOrg` last applied: the parsed policy and team layout, so a re-read can tell whether either changed. */
+  private orgSig = "";
+  /**
+   * The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none.
+   * Resolves `true` when either differs from what was applied before (only then are they applied again).
+   */
+  private async readOrg(): Promise<boolean> {
     const epoch = this.epoch;
     const [pol, cfg] = await Promise.all([
       (this.host.policy?.() ?? Promise.resolve(null)).catch(() => null),
       (this.host.orgConfig?.() ?? Promise.resolve(null)).catch(() => null),
     ]);
-    if (epoch !== this.epoch) return;
-    this.policy.value = parsePolicy(pol);
-    this.team = cfg ? parseTeamLayout(cfg.values) : null;
+    if (epoch !== this.epoch) return false;
+    const policy = parsePolicy(pol), team = cfg ? parseTeamLayout(cfg.values) : null;
+    const sig = JSON.stringify([policy, team]);
+    if (sig === this.orgSig) return false;
+    this.orgSig = sig;
+    this.policy.value = policy;
+    this.team = team;
+    return true;
   }
 
-  /** Re-read org settings and refresh visible widgets after a Portal change. */
-  async portalChanged(): Promise<void> {
+  /**
+   * Re-read org settings and refresh visible widgets after a Portal change. `onlyIfChanged` (showing the Dashboard again):
+   * re-read the org, but refresh the widgets past the host's cache only if the policy or team layout actually changed.
+   */
+  async portalChanged(onlyIfChanged = false): Promise<void> {
     if (this.hidden || !this.doc.value) return;
     const epoch = this.epoch;
-    await this.readOrg();
+    const changed = await this.readOrg();
     if (this.hidden || epoch !== this.epoch || !this.doc.value) return;
+    // Unchanged: the scheduler's stale-only catch-up on show is enough; the pulse still refreshes.
+    if (onlyIfChanged && !changed) { void this.loadPulse(); return; }
     const doc = this.doc.value;
     const chosen = chooseDoc(this.fromTeam ? this.stored : doc, this.team, this.decls.value);
     if (chosen.fromTeam || this.fromTeam) {
@@ -169,6 +238,7 @@ export class Store {
       this.doc.value = chosen.doc ?? defaultDoc(this.decls.value);
       this.sync();
     }
+    this.dedupeCache.clear();
     this.refreshAll();
     void this.loadPulse();
   }
@@ -178,14 +248,18 @@ export class Store {
 
   private pulling = new Set<number>();
   /** Persist the applied document before deleting individual queue entries. */
-  async pullInbox(_base?: Doc): Promise<Doc | null> {
+  async pullInbox(_base?: Doc, prefetched?: { keys: string[]; legacy: unknown }): Promise<Doc | null> {
     const workspace = this.loadedWorkspace, epoch = this.epoch;
     if (this.pulling.has(epoch) || this.workspace() !== workspace || this.fixed.value) return null;
     this.pulling.add(epoch);
     try {
-      const keys = this.kv.list ? await this.kv.list(INBOX_PREFIX, workspace) : [];
-      const legacy = await this.kv.get(INBOX_KEY, workspace);
-      const entries = await Promise.all(keys.map((key) => this.kv.get(key, workspace)));
+      const [keys, legacy] = prefetched
+        ? [prefetched.keys, prefetched.legacy]
+        : await Promise.all([
+            this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),
+            this.kv.get(INBOX_KEY, workspace),
+          ]);
+      const entries = keys.length ? await Promise.all(keys.map((key) => this.kv.get(key, workspace))) : [];
       if (epoch !== this.epoch || this.workspace() !== workspace || !this.doc.value) return null;
       // Rebase after the reads: the user may have edited while they were in flight.
       const seen = new Set(this.doc.value.inboxSeen ?? []);
@@ -250,7 +324,7 @@ export class Store {
     this.sync();
     this.saveSoon();
   }
-  say(text: string): void { this.toastText.value = text; this.announce.value = text; }
+  say(text: string): void { this.presetUndo.value = undefined; this.toastText.value = text; this.announce.value = text; }
 
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
@@ -258,6 +332,17 @@ export class Store {
     return id;
   }
   remove(id: string): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id))); }
+  /** Put a removed tile back at its old place (an Undo); a widget of your own comes back with its definition. False when it can't. */
+  restore(inst: Instance, index: number, custom?: CustomWidget): boolean {
+    const d = this.doc.value;
+    if (!d || this.fixed.value || d.items.length >= MAX_ITEMS) return false;
+    if (d.items.some((i) => i.id === inst.id)) return true;
+    this.focusId = inst.id;
+    this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))));
+    return true;
+  }
+  /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
+  writer: { press(id: string): void } | null = null;
   reorder(ids: string[]): void { this.edit((d) => setOrder(d, ids)); }
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }
@@ -306,10 +391,21 @@ export class Store {
     const preset = presetOf(id);
     if (!preset || !this.doc.value) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
-    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); return; }
-    const { doc, missing } = presetDoc(id, this.decls.value);
-    this.replaceDoc(doc);
-    this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
+    const before = structuredClone(this.doc.value);
+    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); }
+    else {
+      const { doc, missing } = presetDoc(id, this.decls.value);
+      this.replaceDoc(doc);
+      this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
+    }
+    this.presetUndo.value = before;
+  }
+  /** Put back the layout from before the last preset (the Undo on its toast). */
+  undoPreset(): void {
+    const before = this.presetUndo.value;
+    if (!before || this.fixed.value) return;
+    this.replaceDoc(before);
+    this.say("Back to your old layout.");
   }
   /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {
@@ -416,8 +512,8 @@ export class Store {
 
   /** Instances whose next read was asked for by the person (Refresh, Retry): the host runs them now instead of answering from its cache. */
   private readonly forced = new Set<string>();
-  refresh(id: string): void { this.forced.add(id); this.scheduler.refresh(id); }
-  refreshAll(): void { for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
+  refresh(id: string): void { this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id); }
+  refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
     const inst = this.doc.value?.items.find((i) => i.id === id); if (!inst) return;
@@ -483,13 +579,13 @@ export class Store {
     switch (id) {
       case "needs-you": {
         const [requests, runs, conversations] = await Promise.all([
-          this.host.requests(),
-          this.host.invokeRead("agent.runs.list.v1", { limit: 20 }).catch(() => null),
+          this.cachedRequests(),
+          this.cachedAgentRuns(20).catch(() => null),
           this.host.invokeRead("agent.conversations.list.v1", { limit: 100 }).catch(() => null),
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.host.activity(30);
+      case "activity": return this.cachedActivity(30);
       case "today": {
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
         const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
@@ -502,12 +598,12 @@ export class Store {
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {
-            const out = (await this.host.invokeRead("agent.runs.list.v1", { limit: 20 })) as { runs?: unknown } | null;
+            const out = (await this.cachedAgentRuns(20)) as { runs?: unknown } | null;
             return { runs: Array.isArray(out?.runs) ? (out.runs as BriefingRun[]) : [] };
           } catch (e) { return agentInstalled ? { runs: [], runsError: asDashError(e).message } : { runs: null }; }
         };
         const [requests, agentRuns, bots, focus, due, recipes] = await Promise.all([
-          this.host.requests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
+          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
         ]);
         const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes };
         return input;
@@ -515,7 +611,7 @@ export class Store {
       case "summary": {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
-          this.host.summary(), this.host.activity(200).catch(() => null),
+          this.host.summary(), this.cachedActivity(200).catch(() => null),
           org ? this.host.invokeRead("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
@@ -526,9 +622,23 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- doing things
+  /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
+  orgWorkspace(): boolean { return this.inOrg(); }
+
   open(t: OpenTarget): void {
     try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
   }
+
+  /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
+  installAndAdd(e: { appId: string; appName: string; widget: string; title: string }, size: Size): boolean {
+    if (!this.toShell) { this.say(`Install ${e.appName} from Mini's Library first.`); return false; }
+    this.toShell({ target: "gallery", app: e.appId, widget: e.widget, size });
+    this.say(`Installing ${e.appName}. "${e.title}" goes on your Dashboard when it is ready.`);
+    return true;
+  }
+
+  /** Settings, Diagnostics, Widgets: where a paused or failing widget is looked into and resumed. */
+  openDiagnostics(): void { this.open({ app: "core", view: "settings", params: { section: "diagnostics" } }); }
 
   /** An item's button: the person pressed it, so approvals are waited for and the widget refreshes after. */
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
@@ -540,28 +650,38 @@ export class Store {
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */
-  readonly confirming = signal<{ id: string; label: string; body: string } | null>(null);
+  readonly confirming = signal<TileReview | null>(null);
   /** The last result of each pinned action, shown on its tile. */
   readonly ran = signal<Record<string, { ok: boolean; text: string }>>({});
   private actionDefs: ActionDef[] | null = null;
 
   /** Press a pinned action. A `destructive` one asks first, every press; the host may ask again by its own rules. */
   async pressTile(instId: string): Promise<void> {
-    const inst = this.doc.value?.items.find((i) => i.id === instId);
-    if (!inst || inst.ref.t !== "action") return;
-    const r = inst.ref;
+    const workspace = this.workspace(), epoch = this.epoch;
+    const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
+    if (workspace !== this.loadedWorkspace || r?.t !== "action") return;
     try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message); return; }
+    if (!this.exactTile(instId, r, workspace, epoch)) return;
     const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
     if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
-    if (def.sideEffect === "destructive") { this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.` }; return; }
-    await this.runTile(instId);
+    if (def.sideEffect === "destructive") {
+      this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.`, ref: r, workspace, epoch };
+      return;
+    }
+    await this.invokeTile(instId, r);
   }
-  /** The person confirmed (or the action needed no confirmation). Runs as whoever is looking at this Dashboard. */
-  async runTile(instId: string): Promise<void> {
+  private exactTile(id: string, ref: ActionTile, workspace: string, epoch: number): boolean {
+    return this.workspace() === workspace && this.epoch === epoch &&
+      this.doc.value?.items.find(i => i.id === id)?.ref === ref;
+  }
+  /** Run only the action and workspace that were reviewed. */
+  async runTile(review: TileReview | null): Promise<void> {
+    if (!review || this.confirming.value !== review) return;
     this.confirming.value = null;
-    const inst = this.doc.value?.items.find((i) => i.id === instId);
-    if (!inst || inst.ref.t !== "action") return;
-    const r = inst.ref;
+    if (!this.exactTile(review.id, review.ref, review.workspace, review.epoch)) return;
+    await this.invokeTile(review.id, review.ref);
+  }
+  private async invokeTile(instId: string, r: ActionTile): Promise<void> {
     this.setRan(instId, true, "Running");
     try {
       await this.host.invokePerson(r.action, r.input ?? {});
@@ -581,10 +701,30 @@ export class Store {
     if (is === was) return;
     this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
-    else { this.minute.value = this.now(); this.scheduler.resume(); void this.pullInbox(); void this.refreshDecls(true, false); void this.portalChanged(); }
+    else {
+      this.minute.value = this.now();
+      // The workspace changed while hidden (a `context` event): one reload covers inbox, widgets list, org and every widget.
+      if (this.workspace() !== this.loadedWorkspace) { void this.load(); return; }
+      this.lastResumeAt = this.now();
+      this.scheduler.resume();
+      void this.pullInbox();
+      void this.refreshDecls(true, false);
+      void this.portalChanged(true);
+    }
   }
   get hidden(): boolean { return this.hiddenBy.size > 0; }
-  focused(): void { if (!this.hidden) { this.minute.value = this.now(); this.scheduler.onFocus(); void this.pullInbox(); void this.refreshDecls(true, false); } }
+  /** The apps' widgets may have changed while hidden (`apps.changed`, `context`): the ask on show skips the 20 s throttle, once. */
+  oweDecls(): void { this.declsAt = -Infinity; }
+  focused(): void {
+    if (this.hidden) return;
+    const now = this.now();
+    if (now - this.lastResumeAt < Store.RESUME_COALESCE_MS) return;
+    this.lastResumeAt = now;
+    this.minute.value = now;
+    this.scheduler.onFocus();
+    void this.pullInbox();
+    void this.refreshDecls(true, false);
+  }
 
   // ---------------------------------------------------------------- first-run checklist and pulse strip
   /** The setup checklist's saved state; null until read, so it never flashes in and out. */
@@ -620,14 +760,56 @@ export class Store {
   }
 
   async loadPulse(): Promise<void> {
-    const [requests, activity] = await Promise.all([this.host.requests().catch(() => null), this.host.activity(200).catch(() => null)]);
-    this.pulse.value = { requests, activity, at: this.now() };
+    const [requests, activity, runs] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null), this.cachedAgentRuns(20).catch(() => null)]);
+    this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
   }
 
-  dispose(): void { this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer); }
+  // ---------------------------------------------------------------- answering in place (NTF-05)
+  /**
+   * The person pressed Approve or Deny on a waiting request: Mini's own card takes the answer, and this widget does not hear
+   * the host's `request.decided` for another app's request. So it reads the waiting list again every ANSWER_POLL_MS, for at
+   * most ANSWER_WATCH_MS, and redraws the widget once that request has left it, so its row clears in place. It reads only
+   * what the widget already reads, and stops on its own.
+   */
+  watchAnswer(instId: string, requestId: string): void {
+    this.answering.set(requestId, { inst: instId, until: this.clock.now() + ANSWER_WATCH_MS });
+    this.armAnswerWatch();
+  }
+
+  /** Whether a request is still being watched for its answer (tests). */
+  watchingAnswer(requestId: string): boolean { return this.answering.has(requestId); }
+
+  private armAnswerWatch(): void {
+    if (this.answerTimer !== null || this.answering.size === 0) return;
+    this.answerTimer = this.clock.setTimer(() => { this.answerTimer = null; void this.answerTick(); }, ANSWER_POLL_MS);
+  }
+
+  private async answerTick(): Promise<void> {
+    const now = this.clock.now();
+    for (const [id, w] of this.answering) if (w.until <= now) this.answering.delete(id);
+    if (this.answering.size === 0) return;
+    const res = await this.host.requests().catch(() => null);
+    if (res?.ok) {
+      const still = new Set(res.requests.map((r) => r.id));
+      const done = new Set<string>();
+      for (const [id, w] of this.answering) if (!still.has(id)) { this.answering.delete(id); done.add(w.inst); }
+      for (const inst of done) this.refresh(inst);
+    }
+    this.armAnswerWatch();
+  }
+
+  dispose(): void {
+    this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.answerTimer !== null) this.clock.clearTimer(this.answerTimer);
+    this.answerTimer = null; this.answering.clear();
+  }
 }
 
 export { appKey };
+
+/** NTF-05: how often a pressed request is looked for again, and for how long at most (the host's requests last ten minutes). */
+export const ANSWER_POLL_MS = 2_000;
+export const ANSWER_WATCH_MS = 3 * 60_000;
 
 /** Teamboard uses its last column as the completed column and local calendar dates for due dates. */
 function taskPulse(value: unknown, now: number): { open: number; due: number } | null {

@@ -3,8 +3,11 @@ import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 import type { Routine, RunRecord } from "../src/core";
 
+// These pin the one-`get`-per-key path: what a host without storage.kv `getPrefix` / `getMany` gets (bulk reads are
+// counted in kv-reads.test.ts).
+
 it("loads saved recipes concurrently with bounded storage requests and stable ordering", async () => {
-  const { ctx, store } = fakeCtx();
+  const { ctx, store } = fakeCtx({ noBulkKv: true });
   const template = (await worker["recipes.list.v1"]({}, ctx)).recipes[0];
   expect(template).toBeDefined();
   for (let i = 0; i < 20; i++) {
@@ -34,7 +37,7 @@ it("loads saved recipes concurrently with bounded storage requests and stable or
 });
 
 it("loads routines and their bounded histories with at most eight reads in flight", async () => {
-  const { ctx, store } = fakeCtx();
+  const { ctx, store } = fakeCtx({ noBulkKv: true });
   for (let i = 0; i < 20; i++) {
     const id = `saved-${String(i).padStart(2, "0")}`;
     const routine: Routine = { id, recipeId: "r", label: id, inputs: {}, schedule: { kind: "minutes", every: 30 }, tzOffsetMinutes: 0, notify: "none", allow: [], enabled: false, createdAt: 20 - i, updatedAt: i };

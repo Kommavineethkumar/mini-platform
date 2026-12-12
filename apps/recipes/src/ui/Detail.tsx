@@ -1,8 +1,8 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
 
@@ -11,11 +11,13 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
 }
 
 export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+  const draft = useRef(values);
+  draft.current = values;
   if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
   return (
     <>
       {recipe.inputs.map((i) => {
-        const set = (v: string) => onChange({ ...values, [i.name]: v });
+        const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
         return (
@@ -30,13 +32,17 @@ export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; value
 
 export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRoutine }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
+  const draft = useRef(values);
+  const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
   useEffect(() => {
-    if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
+    if (presetInputs) editValues(initialValues(recipe, { ...draft.current, ...presetInputs }));
   }, [presetInputs]);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
   const [background, setBackground] = useState(false);
+  const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
 
@@ -46,27 +52,42 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     return composePrompt(recipe, render(recipe.prompt, vars));
   }, [recipe, values]);
 
-  const run = async () => {
+  // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
+  const asking = askSteps(recipe);
+  const [review, setReview] = useState<symbol | null>(null);
+  const activeReview = useRef<symbol | null>(null);
+  const closeReview = () => { activeReview.current = null; setReview(null); };
+  const run = async (confirmed?: number[], token?: symbol) => {
+    if (running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
     setError(null); setResult(null);
-    try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
+    const reviewed = draft.current;
+    try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
+    if (asking.length && !confirmed) {
+      const token = Symbol();
+      activeReview.current = token;
+      setReview(token);
+      return;
+    }
+    closeReview();
+    running.current = true;
     setBusy(true);
     try {
-      const out = await api.run(recipe.id, values, background);
+      const out = confirmed?.length ? await api.run(recipe.id, reviewed, backgroundChoice.current, confirmed) : await api.run(recipe.id, reviewed, backgroundChoice.current);
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { setError(explain(e)); } finally { running.current = false; setBusy(false); }
   };
 
   return (
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={onClose} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { closeReview(); onClose(); }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={() => onRoutine(values)}>Make it a routine</Button>
-        <Button kind="primary" icon="play" onClick={run} disabled={busy || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
+        <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
+        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <AppTiles recipe={recipe} installed={installed} />
         <span style={{ flex: 1 }} />
         <Pill icon="shield" kind={recipe.mode === "full" ? "warn" : "neutral"}>{MODE_INFO[recipe.mode].label} mode</Pill>
@@ -91,19 +112,31 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
 
       <div><div class="lbl">What it does</div><StepsPreview recipe={recipe} /></div>
 
-      <InputsForm recipe={recipe} values={values} onChange={setValues} />
+      <InputsForm recipe={recipe} values={values} onChange={editValues} />
 
       {preview && (
         <div>
           <div class="lbl">Prompt for the agent</div>
           <div class="rc-prompt" aria-label="Prompt preview">{preview}</div>
-          <div class="rc-sub" style={{ marginTop: 6 }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
+          <div class="rc-sub" style={{ marginTop: "var(--sp-15)" }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
         </div>
       )}
       {preview && !agentMissing && (
-        <Checkbox checked={background} onChange={setBackground} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
+        <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
       )}
 
+      {review !== null && (
+        <fieldset class="rc-ask">
+          <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
+          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
+          <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
+            <Button onClick={() => void run([], review)}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
+            <Button kind="ghost" onClick={closeReview}>Cancel</Button>
+          </div>
+        </fieldset>
+      )}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {result && <RunResult run={result} />}
     </Sheet>

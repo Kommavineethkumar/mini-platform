@@ -77,8 +77,8 @@ fn task_last_columns<'a>(
             &task.workspace_id,
             task.project_id.as_deref(),
         )?;
-        if let Some(column) = cfg.columns.last() {
-            last.insert(task.board_id.clone(), column.id.clone());
+        if let Some(column) = cfg.done_column() {
+            last.insert(task.board_id.clone(), column.to_string());
         }
     }
     Ok(last)
@@ -401,6 +401,11 @@ pub fn create_project_update(
         Perm::WriteTasks,
         &Target::Project(project.id.clone()),
     )?;
+    let update = insert_project_update(tx, user, project, input)?;
+    Ok(json!({"update": update_json(tx, &update)?}))
+}
+
+fn insert_project_update(tx: &mut dyn Tx, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
     let health = ProjectHealth::parse(&input.health)?;
     let title = input
         .title
@@ -454,7 +459,85 @@ pub fn create_project_update(
         &update.id,
         json!({"workspaceId": update.workspace_id, "projectId": update.project_id, "health": update.health, "title": update.title}),
     )?;
-    Ok(json!({"update": update_json(tx, &update)?}))
+    Ok(update)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckinOperationIn {
+    pub health: String,
+    pub body: String,
+    pub expected_author_id: String,
+    pub expected_org_id: String,
+    pub expected_workspace_id: String,
+}
+
+fn checkin_project(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Project> {
+    if !(16..=128).contains(&operation.len())
+        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(MiniError::invalid("Invalid check-in operation ID."));
+    }
+    let project = find_project(tx, project_id)?;
+    let target = Target::Project(project.id.clone());
+    perm::require(tx, user, Perm::ViewProject, &target)?;
+    perm::require(tx, user, Perm::WriteTasks, &target)?;
+    Ok(project)
+}
+
+fn checkin_receipt(tx: &mut dyn Tx, project: &Project, operation: &str, state: &str, update: Option<&ProjectUpdate>) -> MiniResult<Value> {
+    let mut receipt = json!({
+        "state": state, "operationId": operation, "orgId": project.org_id, "workspaceId": project.workspace_id, "projectId": project.id
+    });
+    if let Some(update) = update {
+        receipt["update"] = update_json(tx, update)?;
+    }
+    Ok(receipt)
+}
+
+fn recorded_checkin(tx: &mut dyn Tx, project: &Project, author: &str, update_id: &str) -> MiniResult<ProjectUpdate> {
+    tx.project_update_by_id(update_id)?
+        .filter(|u| u.org_id == project.org_id && u.project_id == project.id && u.author_id == author)
+        .ok_or_else(|| MiniError::not_found("Recorded check-in is unavailable."))
+}
+
+pub fn read_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str) -> MiniResult<Value> {
+    let project = checkin_project(tx, user, project_id, operation)?;
+    match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
+        None => checkin_receipt(tx, &project, operation, "not_recorded", None),
+        Some(None) => checkin_receipt(tx, &project, operation, "removed", None),
+        Some(Some(id)) => {
+            let update = recorded_checkin(tx, &project, &user.id, &id)?;
+            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
+        }
+    }
+}
+
+pub fn write_checkin_operation(tx: &mut dyn Tx, user: &User, project_id: &str, operation: &str, input: CheckinOperationIn) -> MiniResult<Value> {
+    let project = checkin_project(tx, user, project_id, operation)?;
+    if input.expected_author_id != user.id {
+        return Err(MiniError::forbidden("The signed-in author changed. Review the check-in again."));
+    }
+    if input.expected_org_id != project.org_id || input.expected_workspace_id != project.workspace_id {
+        return Err(crate::service::conflict("The check-in project moved. Review the destination again."));
+    }
+    match tx.checkin_operation(&project.org_id, &project.id, &user.id, operation)? {
+        Some(None) => checkin_receipt(tx, &project, operation, "removed", None),
+        Some(Some(id)) => {
+            let update = recorded_checkin(tx, &project, &user.id, &id)?;
+            if update.health.as_str() != ProjectHealth::parse(&input.health)?.as_str() || update.body != input.body.trim() {
+                return Err(crate::service::conflict("This check-in operation already has different details."));
+            }
+            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
+        }
+        None => {
+            let update = insert_project_update(tx, user, project.clone(), ProjectUpdateIn {
+                health: input.health, title: None, body: input.body, sync_project_health: Some(false),
+            })?;
+            tx.insert_checkin_operation(&update, operation)?;
+            checkin_receipt(tx, &project, operation, "recorded", Some(&update))
+        }
+    }
 }
 
 pub fn delete_project_update(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {

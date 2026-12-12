@@ -58,6 +58,10 @@ pub fn key_code(code: &str) -> Option<u16> {
         "Backquote" => 50,
         "Backspace" => 51,
         "Escape" => 53,
+        "MetaLeft" => 55,
+        "ShiftLeft" => 56,
+        "AltLeft" => 58,
+        "ControlLeft" => 59,
         "NumpadDecimal" => 65,
         "NumpadMultiply" => 67,
         "NumpadAdd" => 69,
@@ -144,6 +148,34 @@ pub fn modifier_flags(shift: bool, ctrl: bool, alt: bool, meta: bool) -> usize {
     (if shift { FLAG_SHIFT } else { 0 }) | (if ctrl { FLAG_CONTROL } else { 0 }) | (if alt { FLAG_OPTION } else { 0 }) | (if meta { FLAG_COMMAND } else { 0 })
 }
 
+/// One Edit menu command: its title, its key equivalent and whether the chord has Shift (all of them have Command).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditChord {
+    pub title: &'static str,
+    pub key: &'static str,
+    pub shift: bool,
+}
+
+/// The Edit menu's commands, in menu order. The menu is built from this table and so is the answer to "does the page
+/// get this chord before the menu does" ([`is_edit_chord`]), so the two cannot drift apart.
+pub const EDIT_CHORDS: [EditChord; 6] = [
+    EditChord { title: "Undo", key: "z", shift: false },
+    EditChord { title: "Redo", key: "z", shift: true },
+    EditChord { title: "Cut", key: "x", shift: false },
+    EditChord { title: "Copy", key: "c", shift: false },
+    EditChord { title: "Paste", key: "v", shift: false },
+    EditChord { title: "Select All", key: "a", shift: false },
+];
+
+/// Is this key press one of the Edit menu's chords? `chars` is the event's `charactersIgnoringModifiers` (AppKit keeps
+/// Shift in it, so Redo arrives as "Z") and `flags` its `modifierFlags`; bits other than the four modifier keys (Caps
+/// Lock, the numeric pad, the function-key bit) do not count. Mini's own chords (Close Window, the palette, Quit…) are
+/// deliberately not here: a page must not be able to swallow those.
+pub fn is_edit_chord(chars: &str, flags: usize) -> bool {
+    let held = flags & (FLAG_SHIFT | FLAG_CONTROL | FLAG_OPTION | FLAG_COMMAND);
+    EDIT_CHORDS.iter().any(|c| held == modifier_flags(c.shift, false, false, true) && chars.eq_ignore_ascii_case(c.key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +190,10 @@ mod tests {
         assert_eq!(key_code("Space"), Some(49));
         assert_eq!(key_code("ArrowUp"), Some(126));
         assert_eq!(key_code("Escape"), Some(53));
+        assert_eq!(key_code("ShiftLeft"), Some(56));
+        assert_eq!(key_code("ControlLeft"), Some(59));
+        assert_eq!(key_code("AltLeft"), Some(58));
+        assert_eq!(key_code("MetaLeft"), Some(55));
         assert_eq!(key_code("F12"), Some(111));
         assert_eq!(key_code("NoSuchKey"), None);
     }
@@ -186,5 +222,38 @@ mod tests {
         assert_eq!(modifier_flags(true, false, false, false), 0x20000);
         assert_eq!(modifier_flags(false, true, true, true), 0x100000 | 0x80000 | 0x40000);
         assert_eq!(modifier_flags(false, false, false, false), 0);
+    }
+
+    #[test]
+    fn the_edit_menus_chords_are_the_pages_first() {
+        let cmd = FLAG_COMMAND;
+        // Select All, Undo, Cut, Copy, Paste: Command and the letter; Redo: with Shift, which AppKit leaves in the letter.
+        for key in ["a", "z", "x", "c", "v"] {
+            assert!(is_edit_chord(key, cmd), "Cmd+{key}");
+        }
+        assert!(is_edit_chord("Z", cmd | FLAG_SHIFT));
+        assert!(is_edit_chord("z", cmd | FLAG_SHIFT));
+        // Caps Lock (1 << 16) and the other device-dependent bits do not change which chord it is.
+        assert!(is_edit_chord("A", cmd | (1 << 16) | 0x108));
+        // Every row of the table answers yes for itself.
+        for c in EDIT_CHORDS {
+            assert!(is_edit_chord(c.key, modifier_flags(c.shift, false, false, true)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn minis_own_chords_and_plain_keys_stay_with_the_menu_and_the_page() {
+        let cmd = FLAG_COMMAND;
+        // All Apps (Cmd+Shift+A), Close Window (Cmd+W), the palette (Cmd+K), Quit (Cmd+Q): never offered to the page first.
+        assert!(!is_edit_chord("A", cmd | FLAG_SHIFT));
+        assert!(!is_edit_chord("w", cmd));
+        assert!(!is_edit_chord("k", cmd));
+        assert!(!is_edit_chord("q", cmd));
+        // Another modifier makes it another chord, and without Command it is typing.
+        assert!(!is_edit_chord("a", cmd | FLAG_OPTION));
+        assert!(!is_edit_chord("a", cmd | FLAG_CONTROL));
+        assert!(!is_edit_chord("x", cmd | FLAG_SHIFT));
+        assert!(!is_edit_chord("a", 0));
+        assert!(!is_edit_chord("", cmd));
     }
 }

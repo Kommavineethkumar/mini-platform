@@ -1,9 +1,70 @@
 import { describe, expect, it } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
-import worker, { docKey } from "../src/worker";
-import { fakeCtx } from "./fake-ctx";
-import { MAX_RECENT } from "../src/core";
+import worker, { docKey, SWAP_ATTEMPTS } from "../src/worker";
+import { fakeCtx as bareCtx } from "./fake-ctx";
+import { MAX_RECENT, RECENT_KEY } from "../src/core";
 import { makeHandlers } from "../src/handlers";
+
+/** What an old host answers for an operation it has never heard of (crates/mini-caps/src/util.rs `unknown_op`). */
+const noOp = (op: string) => Object.assign(new Error(`storage.kv has no operation \`${op}\``), { code: "invalid_input" });
+/** Equality as the host has it: parsed JSON, where the order of an object's keys says nothing. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const WRITES = ["set", "delete", "compareExchangeMany"];
+type BatchRead = { keys: string[] };
+type Check = { present: false } | { present: true; value: unknown };
+type BatchSwap = {
+  expectedWorkspace?: string;
+  checks: Record<string, Check>;
+  entries?: Record<string, unknown>;
+  deleteKeys?: string[];
+};
+type RecordedCall = { op: string; args: unknown };
+type Answers = { swap?: (args: BatchSwap) => unknown; read?: (args: BatchRead) => unknown };
+
+/**
+ * fake-ctx's store behind a host of one of two ages. Both have `getMany` as the host has it (a missing key is left out, a stored
+ * null is kept). `atomic` also has `compareExchangeMany`: every check, then every write, with nothing in between. `old` refuses
+ * that name the way today's host does. `actor()` is one more caller on the same store whose writes can be held in transit, which
+ * is how two windows overlap: `holdWrites()`, start the action, await `parked`, do anything else, `release()`.
+ */
+function host(kind: "atomic" | "old", answers: Answers = {}) {
+  const { ctx: bare, store } = bareCtx();
+  const calls: RecordedCall[] = [];
+  const actor = () => {
+    let gate: Promise<void> | undefined;
+    let holding: string[] = [];
+    let open = () => {}, arrived = () => {};
+    const parked = new Promise<void>((r) => { arrived = r; });
+    const ctx: WorkerCtx = {
+      ...bare,
+      async cap<T>(capability: string, op: string, args?: unknown): Promise<T> {
+        if (gate && holding.includes(op)) { arrived(); await gate; }
+        calls.push({ op, args });
+        if (capability === "storage.kv" && op === "getMany") {
+          const request = args as BatchRead;
+          if (answers.read) return answers.read(request) as T;
+          return { values: Object.fromEntries(request.keys.filter((k) => store.has(k)).map((k) => [k, structuredClone(store.get(k))])) } as T;
+        }
+        if (capability === "storage.kv" && op === "compareExchangeMany") {
+          if (kind === "old") throw noOp(op);
+          const request = args as BatchSwap;
+          if (answers.swap) return answers.swap(request) as T;
+          if (request.expectedWorkspace !== undefined && request.expectedWorkspace !== bare.context.workspace) throw Object.assign(new Error("storage.kv workspace changed; retry in the original workspace"), { code: "invalid_input" });
+          for (const [k, c] of Object.entries(request.checks)) if (store.has(k) !== c.present || (c.present && canon(store.get(k)) !== canon(c.value))) return { swapped: false } as T;
+          for (const [k, v] of Object.entries(request.entries ?? {})) store.set(k, structuredClone(v));
+          for (const k of request.deleteKeys ?? []) store.delete(k);
+          return { swapped: true } as T;
+        }
+        return bare.cap<T>(capability, op, args);
+      },
+    };
+    return { ctx, parked, holdWrites: (which: string[] = WRITES) => { holding = which; gate = new Promise<void>((r) => { open = r; }); }, release: () => { gate = undefined; open(); } };
+  };
+  return { ctx: actor().ctx, store, calls, actor };
+}
+const ops = (h: { calls: { op: string }[] }) => h.calls.map((c) => c.op);
+const swaps = (h: { calls: RecordedCall[] }) => h.calls.filter((c) => c.op === "compareExchangeMany").map((c) => c.args as BatchSwap);
 
 describe("manifest and code agree", () => {
   it("the worker implements every worker action and nothing undeclared", () => {
@@ -15,10 +76,12 @@ describe("manifest and code agree", () => {
     const handlers = makeHandlers({} as never, {} as never);
     expect(Object.keys(handlers).sort()).toEqual(declared);
   });
-  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api"]);
+  it("is read-only on files and asks for nothing else but the optional Portal reach for reviews and its own sidebar rows", () => {
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "portal.api", "shell.sidebar"]);
     expect(manifest.capabilities[2]!.reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
+    // Pinned PDFs (Pins as places) are the person's own rows, private like the Editor's pinned files.
+    expect(manifest.capabilities[3]).toMatchObject({ id: "shell.sidebar", privacy: "private" });
   });
   it("only writes through actions that say so, and never destroys", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
@@ -43,7 +106,8 @@ describe("manifest and code agree", () => {
   });
 });
 
-describe("library and progress", () => {
+describe.each(["atomic", "old"] as const)("library and progress (%s host)", (kind) => {
+  const fakeCtx = () => host(kind);
   it("remembers position, newest first, and builds a resume widget", async () => {
     const { ctx } = fakeCtx();
     await worker["reader.progress.save.v1"]({ path: "a/one.pdf", title: "One", page: 3, pages: 11 }, ctx);
@@ -108,9 +172,194 @@ describe("library and progress", () => {
     // Nothing a redacted audience can see (widget-level fields) names a file.
     expect(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance })).not.toMatch(/Divorce|Novel|\.pdf/);
   });
+  it("a damaged or doubled list is put right by the next save instead of stopping it", async () => {
+    const { ctx, store } = fakeCtx();
+    await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 1, pages: 2 }, ctx);
+    await worker["reader.progress.save.v1"]({ path: "b.pdf", page: 1, pages: 2 }, ctx);
+    store.set(RECENT_KEY, ["b.pdf", 7, "a.pdf", null, "b.pdf"]);
+    await worker["reader.progress.save.v1"]({ path: "c.pdf", page: 1, pages: 2 }, ctx);
+    expect(store.get(RECENT_KEY)).toEqual(["c.pdf", "b.pdf", "a.pdf"]);
+    store.set(RECENT_KEY, "not a list");
+    expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, ctx)).toEqual({ forgotten: false });
+    await worker["reader.progress.save.v1"]({ path: "d.pdf", page: 1, pages: 2 }, ctx);
+    expect(store.get(RECENT_KEY)).toEqual(["d.pdf"]);
+  });
+});
+
+type Step = (ctx: WorkerCtx) => Promise<unknown>;
+const save = (path: string, page: number, more: { title?: string; rotation?: 0 | 90 | 180 | 270 } = {}): Step => async (ctx) => worker["reader.progress.save.v1"]({ path, page, pages: 100, ...more }, ctx);
+const forget = (path: string): Step => async (ctx) => worker["reader.forget.v1"]({ path }, ctx);
+
+/** The library as stored and what the two actions answered, without the clock. */
+type Outcome = { recent: string[]; docs: Record<string, unknown>; held: unknown; free: unknown };
+const outcome = (store: Map<string, unknown>, held: unknown, free: unknown): Outcome =>
+  JSON.parse(JSON.stringify({ recent: store.get(RECENT_KEY), docs: Object.fromEntries([...store].filter(([k]) => k.startsWith("reader:doc:")).sort(([a], [b]) => (a < b ? -1 : 1))), held, free }, (k, v) => (k === "updatedAt" ? 0 : v)));
+async function seeded(seed: Step[]) {
+  const h = host("atomic");
+  for (const step of seed) await step(h.ctx);
+  return h;
+}
+/** `held` reads, then everything it writes (or only the operations named) waits in transit while `free` runs from start to finish. */
+async function overlapped(seed: Step[], held: Step, free: Step, holding?: string[]): Promise<Outcome> {
+  const h = await seeded(seed);
+  const a = h.actor(), b = h.actor();
+  a.holdWrites(holding);
+  const pending = held(a.ctx);
+  await Promise.race([a.parked, pending]);
+  const answered = await free(b.ctx);
+  a.release();
+  return outcome(h.store, await pending, answered);
+}
+/** The same two actions one after the other: the only two things an overlap may amount to. */
+async function inTurn(seed: Step[], held: Step, free: Step, heldFirst: boolean): Promise<Outcome> {
+  const h = await seeded(seed);
+  const first = await (heldFirst ? held : free)(h.ctx);
+  const second = await (heldFirst ? free : held)(h.ctx);
+  return heldFirst ? outcome(h.store, first, second) : outcome(h.store, second, first);
+}
+
+// p1 is the newest and the last is the oldest, the next to be evicted. Its title tells a record that was kept from one written anew.
+const OLDEST = `p${MAX_RECENT}.pdf`;
+const FULL: Step[] = Array.from({ length: MAX_RECENT }, (_, i) => save(`p${MAX_RECENT - i}.pdf`, MAX_RECENT - i, i === 0 ? { title: "Oldest" } : {}));
+const RACES: [string, Step[], Step, Step][] = [
+  ["two saves of different PDFs", [save("x.pdf", 3)], save("a.pdf", 40), save("b.pdf", 7)],
+  ["a page turn and a rotation of the same PDF", [save("a.pdf", 1, { title: "Named" })], save("a.pdf", 4), save("a.pdf", 2, { rotation: 90 })],
+  ["a save that evicts the oldest PDF and a save of that PDF", FULL, save("new.pdf", 1), save(OLDEST, 77)],
+  ["a save and a forget of the same PDF", [save("x.pdf", 3), save("a.pdf", 40, { title: "Named" })], save("a.pdf", 41), forget("a.pdf")],
+  ["a forget and a save of another PDF", [save("x.pdf", 3), save("a.pdf", 40)], forget("a.pdf"), save("b.pdf", 7)],
+];
+
+describe.each(RACES)("overlapping: %s", (_name, seed, one, other) => {
+  it.each([["the first", one, other], ["the second", other, one]] as const)("with %s held between its read and its write, ends as one of the two orders would", async (_which, held, free) => {
+    const got = await overlapped(seed, held, free);
+    // Every listed PDF has its record and no record is left without its entry.
+    expect(Object.keys(got.docs).sort()).toEqual(got.recent.map(docKey).sort());
+    expect([await inTurn(seed, held, free, true), await inTurn(seed, held, free, false)]).toContainEqual(got);
+  });
+});
+
+describe("the library changes in one host transaction", () => {
+  it("a save that evicts sends the record, the list and the eviction as one guarded swap, and writes nothing beside it", async () => {
+    const h = await seeded(FULL);
+    const before = structuredClone(h.store.get(RECENT_KEY)) as string[];
+    h.calls.length = 0;
+    const { saved } = await worker["reader.progress.save.v1"]({ path: "new.pdf", page: 1, pages: 2 }, h.ctx);
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
+    expect(swaps(h)[0]).toEqual({
+      expectedWorkspace: "local:ws_1",
+      checks: { [docKey("new.pdf")]: { present: false }, [RECENT_KEY]: { present: true, value: before } },
+      entries: { [docKey("new.pdf")]: saved, [RECENT_KEY]: ["new.pdf", ...before.slice(0, MAX_RECENT - 1)] },
+      deleteKeys: [docKey(OLDEST)],
+    });
+    expect(h.store.has(docKey(OLDEST))).toBe(false);
+  });
+  it("an eviction cannot land after the evicted PDF has been saved again", async () => {
+    // Only a delete sent on its own can be held here: the list is already written when it waits, which is where a swap of the list
+    // alone followed by separate deletes would take away the record the other save has just written.
+    const got = await overlapped(FULL, save("new.pdf", 1), save(OLDEST, 77), ["delete"]);
+    expect(got.recent.slice(0, 2)).toEqual([OLDEST, "new.pdf"]);
+    expect(Object.keys(got.docs).sort()).toEqual(got.recent.map(docKey).sort());
+  });
+  it("a forget takes the entry and the record away in one swap guarded by the list", async () => {
+    const h = await seeded([save("x.pdf", 3), save("a.pdf", 40)]);
+    h.calls.length = 0;
+    expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).toEqual({ forgotten: true });
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
+    expect(swaps(h)[0]).toEqual({ expectedWorkspace: "local:ws_1", checks: { [RECENT_KEY]: { present: true, value: ["a.pdf", "x.pdf"] } }, entries: { [RECENT_KEY]: ["x.pdf"] }, deleteKeys: [docKey("a.pdf")] });
+    expect([...h.store.keys()].sort()).toEqual([docKey("x.pdf"), RECENT_KEY].sort());
+  });
+  it("tells a stored null from a missing key, so either can be swapped", async () => {
+    const h = host("atomic");
+    h.store.set(docKey("n.pdf"), null);
+    await worker["reader.progress.save.v1"]({ path: "n.pdf", page: 2, pages: 5 }, h.ctx);
+    expect(swaps(h)[0].checks).toEqual({ [docKey("n.pdf")]: { present: true, value: null }, [RECENT_KEY]: { present: false } });
+    expect(h.store.get(docKey("n.pdf"))).toMatchObject({ path: "n.pdf", title: "n.pdf", page: 2 });
+  });
+  it("six saves at once all land", async () => {
+    const h = host("atomic");
+    const paths = ["a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf", "f.pdf"];
+    await Promise.all(paths.map((path, i) => save(path, i + 1)(h.actor().ctx)));
+    expect([...(h.store.get(RECENT_KEY) as string[])].sort()).toEqual(paths);
+    expect((await worker["reader.library.list.v1"]({ limit: 30 }, h.ctx)).documents).toHaveLength(paths.length);
+    expect(ops(h)).not.toContain("set");
+  });
+  it("reads again after a refused swap, and gives up with a conflict once it has been refused too often", async () => {
+    const h = host("atomic", { swap: () => ({ swapped: false }) });
+    await expect(worker["reader.progress.save.v1"]({ path: "a.pdf", page: 1, pages: 2 }, h.ctx)).rejects.toMatchObject({ code: "conflict" });
+    await expect(worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).rejects.toMatchObject({ code: "conflict" });
+    expect(ops(h)).toEqual(Array.from({ length: 2 * SWAP_ATTEMPTS }, () => ["getMany", "compareExchangeMany"]).flat());
+    expect(h.store.size).toBe(0);
+  });
+  it.each([[{}], [null], [{ swapped: "true" }], [{ ok: true }]])("an answer that does not say whether it swapped (%j) is an error, not a reason to write again", async (answer) => {
+    for (const act of [save("a.pdf", 1), forget("a.pdf")]) {
+      const h = host("atomic", { swap: () => answer });
+      await expect(act(h.ctx)).rejects.toThrow(/may or may not have changed/);
+      expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
+    }
+  });
+  it.each([
+    ["Storage unavailable", "internal"],
+    ["storage.kv is not granted to dev.mini.reader", "permission_denied"],
+    ["storage.kv workspace changed; retry in the original workspace", "invalid_input"],
+    ["capability call timed out", "timeout"],
+    // Near misses of an old host's refusal: another operation's name, a longer name, and a mock's wording no host uses.
+    ["storage.kv has no operation `compareExchange`", "invalid_input"],
+    ["Unknown capability op storage.kv/compareExchangeManyGuarded", "not_found"],
+    ["unknown op compareExchangeMany", undefined],
+  ])("a failed swap (%s) is thrown as it is and nothing is written separately", async (message, code) => {
+    for (const act of [save("a.pdf", 1), forget("a.pdf")]) {
+      const h = host("atomic", { swap: () => { throw Object.assign(new Error(message), code ? { code } : {}); } });
+      await expect(act(h.ctx)).rejects.toThrow(message);
+      expect(ops(h)).toEqual(["getMany", "compareExchangeMany"]);
+    }
+  });
+  it("a failed read, or one that does not answer by key, is thrown before anything is written", async () => {
+    for (const read of [() => { throw Object.assign(new Error("Storage unavailable"), { code: "internal" }); }, () => ({ values: [null, null] }), () => ({})]) {
+      const h = host("atomic", { read });
+      await expect(save("a.pdf", 1)(h.ctx)).rejects.toThrow(/Storage unavailable|Nothing was written/);
+      expect(ops(h)).toEqual(["getMany"]);
+    }
+  });
+});
+
+describe("a host from before compareExchangeMany", () => {
+  it.each([
+    ["the Rust host", "storage.kv has no operation `compareExchangeMany`", "invalid_input"],
+    ["the Rust host while an app migrates", "storage.kv has no operation compareExchangeMany.", "not_found"],
+    ["the dev host", "Unknown capability op storage.kv/compareExchangeMany (the dev host implements storage.kv, host.fs, host.pty only)", "not_found"],
+  ])("%s refuses the name before writing, and only then are the writes sent separately", async (_host, message, code) => {
+    const h = host("atomic", { swap: () => { throw Object.assign(new Error(message), { code }); } });
+    await worker["reader.progress.save.v1"]({ path: "a.pdf", title: "Named", page: 2, pages: 5 }, h.ctx);
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "get", "set", "set"]);
+    h.calls.length = 0;
+    expect(await worker["reader.forget.v1"]({ path: "a.pdf" }, h.ctx)).toEqual({ forgotten: true });
+    expect(ops(h)).toEqual(["getMany", "compareExchangeMany", "get", "set", "delete"]);
+    expect(h.store.get(RECENT_KEY)).toEqual([]);
+    expect(h.store.has(docKey("a.pdf"))).toBe(false);
+  });
+  it("a host from before getMany as well is not asked to swap at all", async () => {
+    const h = host("atomic", { read: () => { throw noOp("getMany"); } });
+    await worker["reader.progress.save.v1"]({ path: "a.pdf", page: 2, pages: 5 }, h.ctx);
+    expect(ops(h)).toEqual(["getMany", "get", "get", "set", "set"]);
+    expect((await worker["reader.library.list.v1"](undefined, h.ctx)).documents.map((d) => d.path)).toEqual(["a.pdf"]);
+  });
+  it("still loses an overlapping change there: the price of the separate writes, kept on record", async () => {
+    const h = host("old");
+    await save("x.pdf", 3)(h.ctx);
+    const a = h.actor(), b = h.actor();
+    a.holdWrites(["set", "delete"]);
+    const pending = save("a.pdf", 40)(a.ctx);
+    await a.parked;
+    await save("b.pdf", 7)(b.ctx);
+    a.release();
+    await pending;
+    expect(h.store.get(RECENT_KEY)).toEqual(["a.pdf", "x.pdf"]); // b.pdf's entry is gone though its record was written
+    expect(h.store.has(docKey("b.pdf"))).toBe(true);
+  });
 });
 
 describe("preferences", () => {
+  const fakeCtx = bareCtx;
   it("start at the defaults, merge patches and clamp bad values", async () => {
     const { ctx } = fakeCtx();
     expect((await worker["reader.prefs.get.v1"](undefined, ctx)).prefs).toMatchObject({ mode: "auto", hdr: false, fontPx: 19 });

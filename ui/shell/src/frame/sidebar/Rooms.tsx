@@ -1,0 +1,617 @@
+// Rooms layout (docs/design/mini-vision/ROOMS-SPEC.md): the sidebar as a set of rooms, each a saved arrangement of panes
+// drawn as a tiny copy of the screen. The room you are in sits on top as a big miniature you can focus, resize and drop
+// on; the other rooms are rows with a small miniature, one click from being back on screen exactly as you left them.
+// Under the rooms: what the current room holds, then the hallway (tabs in no room). The model is state/rooms.ts, the
+// store state/roomsStore.ts, the miniature Miniature.tsx. Styles: rooms.css.
+import "./rooms.css";
+import { Fragment } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
+import { CORE, type Mode } from "../../state/layout";
+import { pageTitle } from "../../state/pages";
+import { labKin, labLanes } from "../../state/labs";
+import { lanesPeek, paneLanesMode, setPaneLanes, showsLanes, toggleLanes, togglePeek } from "../../state/lanesStore";
+import { paneLaneName, paneLanes, zipLanes } from "../../state/paneLanes";
+import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
+import {
+  acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
+  placeRooms, roomEntries, roomFromStack, rooms, roomsFlat, saveAsRoom, setRoomsFlat, suggestion, toggleKin, unplaceRoom,
+} from "../../state/roomsStore";
+import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
+import { placeInView } from "../../state/drift";
+import { driftSort } from "../../state/driftStore";
+import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
+import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
+import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
+import type { PaneName } from "../../state/threadModel";
+import { focusedId, layout, maxPanes } from "../../state/store";
+import { sidebarCommand } from "./commands";
+import { endDrag, sbDrag } from "./dnd";
+import { Miniature, roomColor } from "./Miniature";
+import { canOpenBeside, openKinBeside } from "./kinBeside";
+import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
+import { EntryIcon, EntryRow, type MenuAt } from "./rows";
+import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
+import { Lanes, LanesPeek } from "./Lanes";
+import { ForkBranch, forkLine } from "../ForkBranch";
+import { paperDropFor, paperHot } from "../paperDrop";
+
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
+const HALL_KEY = "rooms:hall";
+const HINT_KEY = "rooms:hint-one";
+/** More loose tabs than this and the hallway starts folded. */
+const HALL_FOLD_AT = 12;
+
+/** A room row's words: "2 panes: Browser, Editor". */
+export function roomSummary(r: Room): string {
+  const panes = r.layout.panes ?? [];
+  const names = panes.map((p) => paneName(p.appId, p.viewId));
+  const dock = r.layout.dock?.appId ? paneName(r.layout.dock.appId, r.layout.dock.viewId ?? "") : "";
+  const n = panes.length + (dock ? 1 : 0);
+  return `${n} ${n === 1 ? "pane" : "panes"}: ${[...names, ...(dock ? [dock] : [])].join(", ")}`;
+}
+
+/** Thread's pane mark for a row on screen, from the room's pane key. */
+function paneMark(k: PaneKey | null, cols: number): PaneName | null {
+  if (!k || k === "side") return null;
+  if (k === "dock") return "dock";
+  if (cols < 2) return null;
+  return k === "c0" ? "left" : k === "c2" || cols === 2 ? "right" : "middle";
+}
+
+export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  useEffect(armRooms, []);
+  const cur = currentRoom.value;
+  const list = rooms.value;
+  const others = list.filter((r) => r.id !== cur?.id);
+  const live = roomEntries.value;
+  const l = layout.value;
+  const maxCols = maxPanes.value as Mode;
+  const cols = l.items.filter((i) => i.slot === "pane").length;
+  const fid = focusedId.value;
+  const focusKey = fid ? paneKeyOf(l, fid, maxCols) : null;
+  const sugg = suggestion.value;
+  const hall = hallway(list, live, appName);
+  const piles = pilesOf(live, appName).piles;
+  const [editing, setEditing] = useState<string | null>(null);
+  // Spec 3.4 / step 8: a new room's suggested name opens in edit, so it can be named straight away.
+  const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
+  const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
+  // Flow TAB-18: when you were in each room today (one shared strip, so the rows line up), and the flattened view.
+  // The sidebar's own minute clock redraws the list, so the strips grow and a stay that ended stops saying "now".
+  void sidebarNow.value;
+  const now = Date.now();
+  const strips = todayStrips(list, now);
+  const flat = roomsFlat.value && list.length > 0;
+
+  // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
+  // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
+  const kinOn = labKin.value;
+  const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
+  const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const thread = shownKey && graph ? graph.thread(shownKey) : [];
+  const kinBy = new Map(thread.map((r) => [r.key, r] as const));
+  // Spec 3.8: a relative on screen in a pane gets a ring on its cell in the big miniature.
+  const ring = shownKey ? panesShowing(l, live, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
+  const menuFor = (m: MenuAt) => {
+    const k = keyOf(m.e);
+    if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
+    else onMenu(m);
+  };
+  const drawn = new Set<string>();
+  const rowOf = (e: SbEntry, sibs: string, pane: PaneName | null = null) => {
+    const k = keyOf(e);
+    drawn.add(k);
+    const mine = graph ? graph.of(k) : [];
+    const rel = kinBy.get(k);
+    const mark = mine.length ? kinMarkLabel(mine) : "";
+    // On a row, a relative further along the thread says only which way it is; the thread under the row says how.
+    const relWords = rel ? ((rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir)) : "";
+    const meta = rel ? <span class="rm-kin-rel">{relWords}</span>
+      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined;
+    return (
+      <Fragment key={k}>
+        <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
+          metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
+        {shownKey === k && <KinThread entry={e} list={thread} here={cur} />}
+      </Fragment>
+    );
+  };
+  // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
+  // stay the shared EntryRow.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (!labKin.peek() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target as HTMLElement;
+      if ((ev.key === "k" || ev.key === "K") && t.classList?.contains("sb-r")) {
+        const k = t.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+        if (!k) return;
+        ev.preventDefault();
+        toggleKin(k);
+      } else if (ev.key === "Escape") {
+        const k = kinShown.peek();
+        if (!k) return;
+        ev.preventDefault();
+        hideKin();
+        focusRowOf(k);
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ---- the room you are in, or Loose
+  const loose = !cur && !empty ? roomFromArrangement(l, live, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
+  const top = cur ? (
+    <section class="rm-here" aria-label={`In ${cur.name}`}>
+      <header class="rm-head">
+        <span class="rm-dot" style={{ background: roomColor(cur) }} aria-hidden="true" />
+        {editing === cur.id ? <RenameField room={cur} done={() => setEditing(null)} /> : (
+          <button type="button" class="rm-name" title="Rename (F2)" aria-label={`${cur.name}, rename`} onClick={() => setEditing(cur.id)} onKeyDown={(ev) => { if (ev.key === "F2") { ev.preventDefault(); setEditing(cur.id); } }}>{cur.name}</button>
+        )}
+        {cur.zoom && <span class="rm-badge">One pane</span>}
+        {labLanes.value && (
+          // Lanes (labs.lanes): show this room's items in named lanes, or as the usual list again.
+          <button type="button" class="rm-ghost rm-lanes-tgl" aria-pressed={!!cur.lanes?.on} onClick={() => toggleLanes(cur.id)}
+            title={cur.lanes?.on ? "Show as a list" : "Show as lanes"} aria-label={`Show ${cur.name} as lanes`}>
+            <Icon name="kanban" size={12} />Lanes
+          </button>
+        )}
+        {labLanes.value && !showsLanes(cur) && (
+          // Lanes by pane (flow TAB-19): one lane per pane, each that pane's own trail, or the room as the usual list.
+          <button type="button" class="rm-ghost rm-panes-tgl" aria-pressed={paneLanesMode.value !== "off"} onClick={() => setPaneLanes(paneLanesMode.peek() === "off" ? "lanes" : "off")}
+            title={paneLanesMode.value !== "off" ? "Show as a list" : "One lane per pane"} aria-label={`Show ${cur.name} by pane`}>
+            <Icon name="columns" size={12} />By pane
+          </button>
+        )}
+        <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
+      </header>
+      <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
+    </section>
+  ) : loose ? (
+    <section class="rm-here loose" aria-label="Loose">
+      <header class="rm-head">
+        <span class="rm-name static">Loose</span>
+        <button type="button" class="rm-save" onClick={saveAndName}><Icon name="plus" size={12} />Save as room</button>
+      </header>
+      <Miniature room={loose} size="big" loose focusKey={focusKey} ring={ring} />
+    </section>
+  ) : null;
+
+  // ---- other rooms. Rooms that drift (labs.drift): in Pull order the list is drawn (and walked) in DriftOrder's order.
+  const drift = useDriftOrder(others);
+  const ordered = drift.list;
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? ordered : ordered.slice(0, LIST_ROWS);
+  const more = others.length - shown.length;
+  // Rooms that drift: rows that change place slide there, and the focused row keeps the focus (DriftOrder.tsx).
+  const flip = useDriftMotion(shown.map((r) => r.id), drift.box);
+  const [active, setActive] = useState<string | null>(null);
+  const curRow = active && shown.some((r) => r.id === active) ? active : shown[0]?.id ?? null;
+  const focusRow = (id: string) => { setActive(id); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-room-row="${id}"]`)?.focus()); };
+  const rowKey = (r: Room, k: number) => (ev: KeyboardEvent) => {
+    if (editing) return;
+    const go = (to: number) => { const t = shown[Math.max(0, Math.min(shown.length - 1, to))]; if (t) focusRow(t.id); };
+    if (ev.altKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+      ev.preventDefault();
+      if (driftSort.peek() === "pull") {
+        // In Pull order a step is in the order drawn: every room above it and the room itself are placed as they show, so
+        // they stay put from now on, and the list is taken afresh at once (the person moved it, not the pull).
+        const ids = placeInView(ordered.map((x) => x.id), r.id, ev.key === "ArrowUp" ? -1 : 1, cur?.pinned ? [cur.id] : []);
+        if (ids) { placeRooms(ids); drift.resettle(); }
+        focusRow(r.id);
+        return;
+      }
+      // Positions count the room you are in, which is drawn on top but keeps its place in the order.
+      const at = list.findIndex((x) => x.id === r.id);
+      placeRoom(r.id, at + (ev.key === "ArrowUp" ? -1 : 1));
+      focusRow(r.id);
+    } else if (ev.key === "ArrowDown") { ev.preventDefault(); go(k + 1); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); go(k - 1); }
+    else if (ev.key === "Home") { ev.preventDefault(); go(0); }
+    else if (ev.key === "End") { ev.preventDefault(); go(shown.length - 1); }
+    else if (ev.key === "Enter") { ev.preventDefault(); enterRoom(r.id); }
+    else if (ev.key === "F2") { ev.preventDefault(); setEditing(r.id); }
+    else if ((ev.key === "l" || ev.key === "L") && labLanes.peek() && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      // Lanes (labs.lanes): this room's lanes, read only, under the list.
+      ev.preventDefault();
+      togglePeek(r.id);
+    }
+    else if (ev.key === "Delete" || ev.key === "Backspace") {
+      ev.preventDefault();
+      // Focus the row that takes its place (or the one above it), never the row being removed: `shown` still holds it.
+      const rest = shown.filter((x) => x.id !== r.id);
+      deleteRoomWithUndo(r.id);
+      const next = rest[Math.min(k, rest.length - 1)];
+      if (next) focusRow(next.id);
+      else requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-add, .rm-here .rm-save, .rm-here .rm-name")?.focus());
+    }
+  };
+
+  const roomRow = (r: Room, k: number) => {
+    const fork = forkLine(r);
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const today = strips.stays[r.id] ?? [];
+    return (
+      <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+        onRename={() => setEditing(r.id)} />
+    );
+  };
+
+  // ---- hallway
+  const hallOpen = hall.loose.length > HALL_FOLD_AT ? folded.value.has(`open:${HALL_KEY}`) : !folded.value.has(HALL_KEY);
+  const toggleHall = () => toggleFold(hall.loose.length > HALL_FOLD_AT ? `open:${HALL_KEY}` : HALL_KEY);
+  const [hallOver, setHallOver] = useState(false);
+
+  return (
+    <div class="rm-body" ref={bodyRef} data-kin={shownKey ? "" : undefined}>
+      {sugg && !cur && (
+        <div class="rm-suggest" role="group" aria-label="Suggestion">
+          <span class="t">{sugg} Save as a room?</span>
+          <span class="acts">
+            <button type="button" class="rm-save" onClick={acceptSuggestion}>Save</button>
+            <button type="button" class="rm-ghost" onClick={dismissRoomSuggestion}>Not now</button>
+          </span>
+        </div>
+      )}
+
+      {top}
+      {flat && <AllTabs onMenu={menuFor} />}
+      {!flat && (<>
+      {/* Fork the moment (labs.fork): in a fork you have not kept, the desk you left beside it. */}
+      <ForkBranch />
+      {!list.length && (
+        <div class="rm-empty">
+          <p>Rooms remember how you arrange your panes.</p>
+          {!top && !empty && <button type="button" class="rm-save" onClick={saveAndName}>Save this as a room</button>}
+          {empty && <p class="sub">Open two apps side by side, then save them as a room.</p>}
+        </div>
+      )}
+      {list.length === 1 && cur && !folded.value.has(HINT_KEY) && (
+        <p class="rm-hint">Split the screen and save another to switch between them. <button type="button" class="rm-link" onClick={() => toggleFold(HINT_KEY)}>Got it</button></p>
+      )}
+
+      {cur && showsLanes(cur) && <Lanes onMenu={menuFor} />}
+      {cur && !showsLanes(cur) && labLanes.value && paneLanesMode.value !== "off" && (() => {
+        // Lanes by pane (flow TAB-19): a lane per pane in screen order, or zipped into one timeline marked by pane.
+        const lanes = paneLanes(roomRows(cur, live, piles));
+        const zipped = paneLanesMode.value === "zip";
+        const nameOf = (lane: (typeof lanes)[number]) => paneLaneName(lane.pane, cols, lane.pane && lane.rows[0] ? appName(lane.rows[0].entry.appId) : "");
+        return (
+          <section class="rm-plane" aria-label={zipped ? `${cur.name}, one timeline` : `${cur.name}, by pane`}>
+            <div class="rm-plane-bar">
+              <button type="button" class="rm-ghost rm-zip" aria-pressed={zipped} onClick={() => setPaneLanes(zipped ? "lanes" : "zip")}
+                title={zipped ? "One lane per pane again" : "Merge the lanes into one timeline, newest first"}>
+                <Icon name={zipped ? "columns" : "list"} size={12} />{zipped ? "Unzip" : "Zip"}
+              </button>
+            </div>
+            {!lanes.length && <p class="rm-plane-empty">Nothing in this room's panes yet.</p>}
+            {zipped
+              // biome-ignore lint/a11y/useSemanticElements: a list of the room's rows like the one it replaces; a fieldset brings a form's box and disabled semantics
+              ? <div class="rm-tabs" role="group" aria-label={`${cur.name}, newest first`}>{zipLanes(lanes).map((x) => rowOf(x.entry, `room:${cur.id}`, paneMark(x.pane, cols)))}</div>
+              : lanes.map((lane) => (
+                // biome-ignore lint/a11y/useSemanticElements: a lane of rows, not a form; a fieldset brings a form's box and disabled semantics
+                <div key={lane.pane ?? "rest"} class="rm-plane-lane" role="group" aria-label={`${nameOf(lane)}, ${lane.rows.length} ${lane.rows.length === 1 ? "item" : "items"}`}>
+                  <div class="rm-plane-h" aria-hidden="true"><span class="t">{nameOf(lane)}</span><span class="sb-meta num">{lane.rows.length}</span></div>
+                  {lane.rows.map((x) => rowOf(x.entry, `room:${cur.id}:${lane.pane ?? "rest"}`))}
+                </div>
+              ))}
+          </section>
+        );
+      })()}
+      {cur && !showsLanes(cur) && !(labLanes.value && paneLanesMode.value !== "off") && (() => {
+        const rows = roomRows(cur, live, piles);
+        return rows.length ? (
+          <div class="rm-tabs" aria-label={`In ${cur.name}`} role="group">
+            {rows.map((x) => rowOf(x.entry, `room:${cur.id}`, paneMark(x.pane, cols)))}
+          </div>
+        ) : null;
+      })()}
+
+      {others.length > 1 && <DriftToggle />}
+      {list.length > 0 && (
+        <button type="button" class="rm-ghost rm-flat-tgl" onClick={() => setRoomsFlat(true)}
+          title="Every tab of every room in one list, newest first">
+          <Icon name="list" size={12} />All tabs
+        </button>
+      )}
+      {shown.length > 0 && (
+        <div class="rm-list" role="listbox" aria-label="Rooms" ref={drift.ref}>
+          {shown.map(roomRow)}
+          {more > 0 && (
+            <button type="button" class="rm-all" aria-expanded="false" onClick={() => setShowAll(true)}>All rooms ({others.length + (cur ? 1 : 0)})</button>
+          )}
+        </div>
+      )}
+      {/* Lanes (labs.lanes): a room you are not in, as lanes, read only. */}
+      <LanesPeek onDone={focusRow} />
+      {list.length > 0 && !empty && (
+        <button type="button" class="rm-add" onClick={saveAndName} aria-label="Save the panes on screen as a new room"><Icon name="plus" size={12} />Save as room</button>
+      )}
+
+      {shownKey && (() => {
+        // Drawn after the lists above: when the row whose kin is shown is not among them (it moved to another room), the
+        // thread still shows, here.
+        const e = live.find((x) => keyOf(x) === shownKey);
+        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} here={cur} /> : null;
+      })()}
+
+      <section class="rm-hall" aria-label="Hallway">
+        <div class="rm-hall-head" data-over={hallOver ? "" : undefined}
+          onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (!hallOver) setHallOver(true); }}
+          onDragLeave={() => setHallOver(false)}
+          onDrop={(ev: DragEvent) => { const src = sbDrag.value; setHallOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToHallway(src); }}>
+          <button type="button" class="t" aria-expanded={hallOpen} onClick={toggleHall}>
+            <span class="sb-fstack">{hall.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
+            Hallway <span class="sb-meta num">{hall.loose.length}</span>
+          </button>
+        </div>
+        {hallOpen && hall.loose.map((e) => rowOf(e, "rooms:hall"))}
+        {hallOpen && hall.piles.map((p) => (
+          <div key={p.id} class="rm-pile">
+            <span class="dot" style={{ background: p.color }} aria-hidden="true" />
+            <span class="t">{p.title}</span>
+            <span class="sb-meta num">{p.entries.length}</span>
+            <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make room</button>
+          </div>
+        ))}
+      </section>
+      </>)}
+    </div>
+  );
+}
+
+function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; today: readonly StaySpan[]; todayWords: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+  const [over, setOver] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const run = (f: () => void) => () => { setMenu(null); f(); };
+  // Passing paper (labs.paper): while a pane is lifted, this row takes it; letting go opens "Pass this pane…" with this room picked.
+  const pass = paperDropFor(r.id);
+  const passHot = !!pass && paperHot.value === r.id;
+  return (
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${todayWords ? ` ${todayWords}` : ""}${why ? ` Moved up: ${why}.` : ""}`} aria-keyshortcuts={labLanes.value ? "L" : undefined} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+      data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
+      style={{ "--rm-color": roomColor(r) }}
+      onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
+      onKeyDown={(ev) => {
+        if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const b = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: b.left, y: b.bottom }); return; }
+        onKey(ev);
+      }}
+      onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY }); }}
+      onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (!over) setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(ev: DragEvent) => { const src = sbDrag.value; setOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToRoom(src, r.id); }}>
+      <Miniature room={r} size="small" />
+      <span class="rm-words">
+        {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
+        <span class="meta">{passHot ? `Let go to pass it to ${r.name}` : meta}</span>
+        {today.length > 0 && (
+          <span class="rm-today" aria-hidden="true" title={todayWords}>
+            {today.map((s) => <span key={s.from} class="rm-stay" style={{ left: `${s.a * 100}%`, width: `${Math.max(0.01, s.b - s.a) * 100}%` }} />)}
+          </span>
+        )}
+        {why && <span class="rm-why">{why}</span>}
+      </span>
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>
+          <MenuItem icon="columns" onClick={run(() => enterRoom(r.id))}>Enter</MenuItem>
+          <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
+          {labLanes.value && <MenuItem icon="kanban" onClick={run(() => { togglePeek(r.id); })}>{lanesPeek.value === r.id ? "Hide its lanes" : "Show its lanes"}</MenuItem>}
+          {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function RenameField({ room, done }: { room: Room; done: () => void }) {
+  // Settled once Enter, Escape or blur has decided: the blur that follows unmounting must not save after an Escape.
+  const settled = useRef(false);
+  const finish = (value: string | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    if (value !== null) renameRoomTo(room.id, value);
+    done();
+  };
+  return (
+    <input class="rm-rename" aria-label={`Rename ${room.name}`} defaultValue={room.name} maxLength={60} autoFocus
+      ref={(el) => { if (el && !settled.current && document.activeElement !== el) { el.focus(); el.select(); } }}
+      onFocus={(ev) => ev.currentTarget.select()}
+      onClick={(ev) => ev.stopPropagation()}
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") finish(ev.currentTarget.value);
+        else if (ev.key === "Escape") finish(null);
+      }}
+      onBlur={(ev) => finish(ev.currentTarget.value)} />
+  );
+}
+
+/** Focus the row of an entry (after the thread under it closes), in the Rooms list or the Thread + Lens list. */
+export function focusRowOf(k: string) {
+  const at = `[data-entry="${CSS.escape(k)}"] .sb-r`;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
+}
+
+/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" (or, for another app's row, "Something now closed") when nothing is known. */
+export function kinName(r: KinRelative): string {
+  if (r.private) return "A private tab";
+  if (r.title) return r.title;
+  const closed = closedName(r);
+  return closed.charAt(0).toUpperCase() + closed.slice(1);
+}
+
+/** How far a relative in the thread list is indented, at most this many steps. */
+const KIN_INDENT_MAX = 4;
+
+/**
+ * The thread one row sits on, listed under it: the chain it was opened from, starting where it started, then what was opened
+ * from it, each with how it is related ("opened it", "opened Durable queues", "opened from it"). When the thread is longer
+ * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
+ * Enter opens one that is still open, Escape (or Done) puts everything back. An open Browser relative also has "Open
+ * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
+ * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo. A
+ * closed Browser tab on the thread has "Reopen" (kinReopen.ts): the Browser brings it back with the same id, in the
+ * background, on the person's press, with Undo. A closed note (no longer pinned) has "Open": Notes opens it as it is.
+ * A press whose button goes leaves the keyboard on its relative (or the first relative, after a stack).
+ */
+export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
+  const ref = useRef<HTMLElement>(null);
+  const k = keyOf(entry);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const items = [...el.querySelectorAll<HTMLElement>(".rm-kin-item")];
+      // From an item's "Open beside" button, the arrows move on from that item.
+      const a = document.activeElement as HTMLElement | null;
+      const at = items.indexOf((a?.classList.contains("rm-kin-beside") ? a.closest("li")?.querySelector<HTMLElement>(".rm-kin-item") : a) as HTMLElement);
+      const go = (i: number) => { items[Math.max(0, Math.min(items.length - 1, i))]?.focus(); };
+      if (ev.key === "ArrowDown") { ev.preventDefault(); go(at + 1); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); go(at - 1); }
+      else if (ev.key === "Home") { ev.preventDefault(); go(0); }
+      else if (ev.key === "End") { ev.preventDefault(); go(items.length - 1); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); hideKin(); focusRowOf(k); }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, [k]);
+  // Which closed Browser tabs on the thread the Browser still keeps: asked when the thread is pulled and again when the
+  // Browser publishes another set of tabs, so Reopen shows only where it can work (kinReopen.ts).
+  const closedIds = closedBrowserIds(list).join(",");
+  const browserMark = browserRowsMark.value;
+  useEffect(() => { void askKinKept(list); }, [closedIds, browserMark]);
+  const close = () => { hideKin(); focusRowOf(k); };
+  // A button that goes after its press (Reopen, Open, Stack N tabs) would drop the keyboard to the page: a frame later it
+  // moves to `to()`, but only while it is still on that button (or the button has gone), never from where the person moved it.
+  const keepPlace = (btn: HTMLElement, to: () => HTMLElement | null | undefined) => {
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== btn && a !== document.body) return;
+      const el = to();
+      if (el?.isConnected) el.focus();
+    });
+  };
+  // To the item of the relative whose button it was. After a Reopen that worked the button goes only when the Browser
+  // publishes the tab, so the keyboard moves now, before that.
+  const toItem = (btn: HTMLElement) => {
+    const li = btn.closest("li");
+    keepPlace(btn, () => (li?.isConnected ? li.querySelector<HTMLElement>(".rm-kin-item") : null));
+  };
+  const stackNow = async (btn: HTMLElement) => {
+    if (await makeKinStack(entry, list)) keepPlace(btn, () => ref.current?.querySelector<HTMLElement>(".rm-kin-item"));
+  };
+  // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
+  const stack = stackPlanFor(entry, list);
+  const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
+  const back = list.filter((r) => r.dir === "from");
+  const on = list.filter((r) => r.dir === "to");
+  const long = list.some((r) => (r.depth ?? 1) > 1);
+  const deepest = Math.max(0, ...back.map((r) => r.depth ?? 1));
+  const indent = (r: KinRelative | null) => (long ? Math.min(KIN_INDENT_MAX, r ? (r.dir === "from" ? deepest - (r.depth ?? 1) : deepest + (r.depth ?? 1)) : deepest) : 0);
+  const item = (r: KinRelative) => {
+    const label = kinRelLabel(r);
+    const closed = !r.entry;
+    const away = r.room && r.room.id !== here?.id ? r.room : null;
+    const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
+    const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
+    const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
+    return (
+      <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
+        <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
+          onClick={() => { if (r.entry && !r.private) void sidebarCommand(r.entry, "activate"); }}>
+          {r.entry && !r.private ? <EntryIcon e={r.entry} size={13} /> : <Icon name="branch" size={13} />}
+          <span class="w">
+            <span class="t">{kinName(r)}</span>
+            <span class="sb-meta">{[label, ...extra].join(" · ")}</span>
+          </span>
+          {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
+        </button>
+        {canReopen(r) && (
+          // A closed tab on the thread: bring it back, in the background, on the person's press (kinReopen.ts), with Undo.
+          <button type="button" class="rm-kin-beside rm-kin-reopen" title={`Reopen ${kinName(r)}`} aria-label={`Reopen ${kinName(r)}`}
+            onClick={(ev) => { void reopen(ev.currentTarget); }}>
+            <Icon name="history" size={13} />
+          </button>
+        )}
+        {canOpenNote(r) && (
+          // A note that has no row now (unpinned, or past the fifty Notes lists): open it in Notes as it is, on the person's
+          // press (kinReopen.ts). Nothing is brought back, so it says Open, not Reopen.
+          <button type="button" class="rm-kin-beside rm-kin-open" title={`Open ${kinName(r)} in Notes`} aria-label={`Open ${kinName(r)} in Notes`}
+            onClick={(ev) => { void openNote(ev.currentTarget); }}>
+            <Icon name="note" size={13} />
+          </button>
+        )}
+        {canOpenBeside(entry, r) && (
+          <button type="button" class="rm-kin-beside" title={`Open beside ${entry.title}`} aria-label={`Open ${kinName(r)} beside ${entry.title}`}
+            onClick={() => { openKinBeside(entry, r); }}>
+            <Icon name="beside" size={13} />
+          </button>
+        )}
+      </li>
+    );
+  };
+  return (
+    <section class="rm-kin" aria-label={`Related to ${entry.title}`} ref={ref}>
+      <div class="rm-kin-head">
+        <Icon name="branch" size={12} />
+        <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
+        {stack && (
+          <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
+            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
+            <Icon name="layers" size={12} />{stackLabel(stack)}
+          </button>
+        )}
+        <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
+      </div>
+      <ul class="rm-kin-list" aria-label={`${list.length} related`} data-long={long ? "" : undefined}>
+        {back.map(item)}
+        {long && (
+          <li class="rm-kin-here" aria-current="true" style={{ "--rm-kin-d": indent(null) }}>
+            <EntryIcon e={entry} size={13} />
+            <span class="w">
+              <span class="t">{entry.title}</span>
+              <span class="sb-meta">{entry.kind === "tab" ? "this tab" : "this one"}</span>
+            </span>
+          </li>
+        )}
+        {on.map(item)}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Flow TAB-18, flattened: every tab of every room (and the hallway) in one list, newest first, each saying which room it is
+ * in. Picking a row brings it up as anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
+ */
+function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const rows = allTabs(rooms.value, roomEntries.value, appName);
+  const back = () => {
+    setRoomsFlat(false);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());
+  };
+  return (
+    <section class="rm-flat" aria-label="All tabs, newest first"
+      onKeyDown={(ev) => { if (ev.key === "Escape" && !ev.defaultPrevented) { ev.preventDefault(); back(); } }}>
+      <header class="rm-flat-head">
+        <span class="rm-flat-title">All tabs <span class="sb-meta num">{rows.length}</span></span>
+        <button type="button" class="rm-ghost rm-flat-back" onClick={back} aria-label="Show rooms again">
+          <Icon name="columns" size={12} />Rooms
+        </button>
+      </header>
+      {rows.length ? rows.map((x) => (
+        // Each row is its own list for Alt+arrow reorder: the order here is by time, not one an app keeps.
+        <EntryRow key={keyOf(x.entry)} node={{ entry: x.entry, children: [] }} onMenu={onMenu} snooze sibs={`rooms:all:${keyOf(x.entry)}`}
+          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "in the hallway"} />
+      )) : <p class="rm-flat-empty">No tabs open in any room.</p>}
+    </section>
+  );
+}

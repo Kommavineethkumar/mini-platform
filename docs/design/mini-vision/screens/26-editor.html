@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 26 Editor</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/editor/src/styles.css, every rule scoped under .mk-app .ed (the .mini-root .md rules keep their own selector; the root carries .mini-root as in the app). */
+.mk-app .ed { display: flex; height: 100%; min-width: 0; background: var(--ground); position: relative; font-family: var(--sans); }
+.mk-app .ed .tree-col { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0; background: var(--side); }
+.mk-app .ed.compact .tree-col { position: absolute; z-index: 20; top: 36px; bottom: 0; left: 0; background: var(--raised); box-shadow: var(--pop-shadow); border-right: 1px solid var(--hair); width: 256px; }
+.mk-app .ed .tree-head { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--hair); font-size: 12px; color: var(--muted); font-weight: 600; }
+.mk-app .ed .tree-head .grow { flex: 1; }
+.mk-app .ed .tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 6px 10px; }
+.mk-app .ed .trow { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; border: 0; background: transparent; border-radius: 6px; text-align: left; font-size: 12.5px; color: var(--ink2); padding-right: 8px; cursor: pointer; }
+.mk-app .ed .trow:hover { background: var(--hover); color: var(--ink); }
+.mk-app .ed .trow[aria-current="true"] { background: var(--sel); color: var(--ink); font-weight: 500; }
+.mk-app .ed .trow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mk-app .ed .trow .chev { width: 10px; flex: none; display: flex; color: var(--faint); }
+.mk-app .ed .trow .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .ed .trow svg { color: var(--muted); flex: none; }
+.mk-app .ed .trow[aria-current="true"] svg { color: var(--ink2); }
+.mk-app .ed .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--ink2); flex: none; }
+.mk-app .ed .tree-note { font-size: 12px; color: var(--muted); padding: 4px 8px; min-height: 22px; }
+.mk-app .ed .col { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+.mk-app .ed .phead { height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--hair); font-size: 12.5px; background: var(--ground); }
+.mk-app .ed .phead .crumb { color: var(--muted); }
+.mk-app .ed.in-shell .phead { padding-left: 10px; }
+.mk-app .ed .phead .path { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--mono); font-size: 12px; color: var(--ink2); }
+.mk-app .ed .phead .path bdi { direction: ltr; unicode-bidi: isolate; }
+.mk-app .ed .tabs { height: 34px; flex: none; display: flex; align-items: stretch; overflow-x: auto; border-bottom: 1px solid var(--hair); background: var(--wash); scrollbar-width: none; }
+.mk-app .ed .tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--hair); white-space: nowrap; cursor: default; }
+.mk-app .ed .tab:hover { color: var(--ink2); background: var(--hover); }
+.mk-app .ed .tab[aria-selected="true"] { background: var(--ground); color: var(--ink); font-weight: 500; }
+.mk-app .ed .tab button.name { border: 0; background: transparent; padding: 0; height: 100%; display: inline-flex; align-items: center; gap: 6px; font-size: inherit; font-weight: inherit; color: inherit; cursor: pointer; }
+.mk-app .ed .tab button.name svg { color: var(--faint); }
+.mk-app .ed .tab[aria-selected="true"] button.name svg { color: var(--ink2); }
+.mk-app .ed .tab .x { width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.mk-app .ed .tab .x:hover { background: var(--fill2); color: var(--ink); }
+.mk-app .ed .tab button.name:focus-visible, .mk-app .ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 4px; }
+.mk-app .ed .body { flex: 1; min-height: 0; position: relative; background: var(--ground); }
+.mk-app .ed .cm-host { position: absolute; inset: 0; }
+.mk-app .ed .cm-host.off { display: none; }
+.mk-app .ed .cm-editor { height: 100%; }
+.mk-app .ed .cm-editor .cm-scroller { font-family: var(--mono); }
+.mk-app .ed .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.mk-app .ed .ed-blocker { z-index: 50; background: var(--ground); }
+.mk-app .ed .ext { display: flex; align-items: center; gap: 10px; padding: 7px 12px; font-size: 12.5px; background: var(--warn-wash); color: var(--warn-ink); border-bottom: 1px solid var(--hair); flex: none; }
+.mk-app .ed .welcome { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; max-width: 320px; padding: 24px; }
+.mk-app .ed .welcome-icon { color: var(--faint); margin-bottom: 2px; }
+.mk-app .ed .welcome-t { margin: 0; font-size: 14px; font-weight: 500; color: var(--ink2); }
+.mk-app .ed .welcome-s { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.mk-app .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.mk-app .ed .ed-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.mk-app .ed .ed-btn:hover { background: var(--hover); }
+.mk-app .ed .ed-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mk-app .ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.mk-app .ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
+.mk-app .ed .status { height: 26px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; border-top: 1px solid var(--hair); background: var(--ground); font-size: 11.5px; color: var(--muted); }
+.mk-app .ed .status .grow { flex: 1; }
+.mk-app .ed .status .sb { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.mk-app .ed .status .sb.num { font-family: var(--mono); }
+.mk-app .ed .status .sb.unsaved { color: var(--warn-ink); }
+.mk-app .ed .status .sb.saved { color: var(--ok-ink); }
+.mk-app .ed .qo-scrim { position: absolute; inset: 0; z-index: 38; }
+.mk-app .ed .qo { position: absolute; z-index: 39; left: 50%; top: 10px; transform: translateX(-50%); width: min(480px, calc(100% - 24px)); background: var(--pop); border-radius: 10px; box-shadow: var(--pop-shadow); overflow: hidden; display: flex; flex-direction: column; max-height: calc(100% - 40px); }
+.mk-app .ed .qo-in { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 38px; border-bottom: 1px solid var(--hair); color: var(--muted); }
+.mk-app .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: 13px; color: var(--ink); height: 100%; }
+.mk-app .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
+.mk-app .ed .qo .res { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-radius: 6px; font-size: 12.5px; }
+.mk-app .ed .qo .res[aria-selected="true"] { background: var(--sel); }
+.mk-app .ed .qo .res .n { white-space: nowrap; }
+.mk-app .ed .qo .res .n b { font-weight: 600; color: var(--ink); }
+.mk-app .ed .qo .res .d { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mk-app .ed .qo .res svg { color: var(--muted); }
+.mk-app .ed .qo-empty { padding: 10px 12px; font-size: 12.5px; color: var(--muted); }
+.mk-app .ed .qo-foot { border-top: 1px solid var(--hair); padding: 6px 12px; font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mk-app .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
+.mk-app .ed .fif-status { flex: none; min-height: 26px; padding: 6px 14px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--hair); }
+.mk-app .ed .fif-status.err { color: var(--danger-ink); }
+.mk-app .ed .fif-file { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; margin-top: 2px; }
+.mk-app .ed .fif-file svg { color: var(--muted); flex: none; }
+.mk-app .ed .fif-file .n { font-weight: 600; white-space: nowrap; }
+.mk-app .ed .fif-file .d { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .ed .fif-file .c { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mk-app .ed .fif-hit { display: flex; gap: 10px; padding: 3px 10px 3px 32px; border-radius: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; }
+.mk-app .ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mk-app .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: 600; }
+.mk-app .ed .fif [aria-selected="true"] { background: var(--sel); }
+.mk-app .ed .ext.draft { background: var(--agent-wash); color: var(--agent-ink); }
+.mk-app .ed .phead .mini-seg { flex: none; }
+.mk-app .ed .sel-actions { position: absolute; right: 14px; bottom: 12px; z-index: 15; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; background: var(--pop); border: 1px solid var(--hair2); border-radius: 10px; box-shadow: var(--pop-shadow); font-size: 11.5px; color: var(--agent-ink); }
+.mk-app .ed .sel-actions .what { color: var(--muted); margin-right: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mk-app .ed .asking { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.mk-app .ed .pane { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+.mk-app .ed .pane-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--hair); font-size: 12px; color: var(--muted); }
+.mk-app .ed .pane-bar .grow { flex: 1; }
+.mk-app .ed .pane-bar .what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .ed .pane-bar .num { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+.mk-app .ed .pane-bar .add { color: var(--ok-ink); }
+.mk-app .ed .pane-bar .del { color: var(--danger-ink); }
+.mk-app .ed .pane-body { flex: 1; min-height: 0; position: relative; overflow: auto; }
+.mk-app .ed .diff { min-width: max-content; padding: 6px 0; font-family: var(--mono); font-size: 12px; line-height: 1.55; outline-offset: -2px; }
+.mk-app .ed .diff .dr { display: flex; white-space: pre; }
+.mk-app .ed .diff .ln { flex: none; width: 44px; padding-right: 8px; text-align: right; color: var(--faint); user-select: none; font-variant-numeric: tabular-nums; }
+.mk-app .ed .diff .sg { flex: none; width: 16px; text-align: center; user-select: none; }
+.mk-app .ed .diff .tx { padding-right: 16px; }
+.mk-app .ed .diff .add { background: var(--ok-wash); }
+.mk-app .ed .diff .add .sg { color: var(--ok-ink); }
+.mk-app .ed .diff .del { background: var(--danger-wash); }
+.mk-app .ed .diff .del .sg { color: var(--danger-ink); }
+.mk-app .ed .diff .gap { padding: 3px 12px; margin: 2px 0; background: var(--fill2); color: var(--muted); font-size: 11.5px; }
+.mini-root .md { max-width: 760px; margin: 0 auto; padding: 20px 28px 40px; font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.mini-root .md.answer { padding: 0; font-size: 13px; }
+.mini-root .md > :first-child { margin-top: 0; }
+.mini-root .md h1, .mini-root .md h2, .mini-root .md h3, .mini-root .md h4, .mini-root .md h5, .mini-root .md h6 { margin: 1.4em 0 0.5em; line-height: 1.25; font-weight: 650; }
+.mini-root .md h1 { font-size: 1.7em; padding-bottom: 0.25em; border-bottom: 1px solid var(--hair); }
+.mini-root .md h2 { font-size: 1.35em; padding-bottom: 0.2em; border-bottom: 1px solid var(--hair); }
+.mini-root .md h3 { font-size: 1.15em; }
+.mini-root .md h4, .mini-root .md h5, .mini-root .md h6 { font-size: 1em; }
+.mini-root .md p, .mini-root .md ul, .mini-root .md ol, .mini-root .md pre, .mini-root .md blockquote, .mini-root .md table { margin: 0 0 0.9em; }
+.mini-root .md p { white-space: pre-line; }
+.mini-root .md ul, .mini-root .md ol { padding-left: 1.6em; }
+.mini-root .md li > ul, .mini-root .md li > ol { margin: 0.2em 0; }
+.mini-root .md li.task { list-style: none; margin-left: -1.4em; }
+.mini-root .md li.task input { margin: 0 0.5em 0 0; vertical-align: middle; }
+.mini-root .md a { color: var(--link); text-decoration: underline; }
+.mini-root .md code { font-family: var(--mono); font-size: 0.9em; background: var(--fill2); border-radius: 4px; padding: 0.1em 0.35em; }
+.mini-root .md pre { background: var(--fill2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
+.mini-root .md pre code { background: transparent; padding: 0; white-space: pre; overflow-wrap: normal; }
+.mini-root .md blockquote { padding: 0 0 0 12px; border-left: 3px solid var(--hair); color: var(--muted); }
+.mini-root .md blockquote > :last-child { margin-bottom: 0; }
+.mini-root .md hr { border: 0; border-top: 1px solid var(--hair); margin: 1.4em 0; }
+.mini-root .md table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+.mini-root .md th, .mini-root .md td { border: 1px solid var(--hair); padding: 5px 10px; text-align: left; }
+.mini-root .md th { background: var(--fill2); font-weight: 600; }
+
+
+/* Mock CodeMirror (the real app mounts CodeMirror 6 in .cm-host; theme from apps/editor/src/cm.ts: 12.5px mono, line-height 1.7, faint gutters).
+   Here a transparent textarea sits over a highlighted <pre>, so typing, selecting and the caret are real. */
+.mk-app .ed .cm-scroller { display: flex; align-items: flex-start; height: 100%; overflow: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.7; }
+.mk-app .ed .cm-gutters { flex: none; min-width: 46px; padding: 8px 10px 40px 12px; text-align: right; color: var(--faint); user-select: none; font-variant-numeric: tabular-nums; position: sticky; left: 0; background: var(--ground); }
+.mk-app .ed .cm-gutters .on { color: var(--ink2); }
+.mk-app .ed .ed-code { position: relative; flex: 1; min-width: max-content; }
+.mk-app .ed .ed-hl, .mk-app .ed .ed-ta { margin: 0; padding: 8px 24px 40px 6px; font: inherit; line-height: inherit; white-space: pre; tab-size: 2; letter-spacing: 0; }
+.mk-app .ed .ed-hl { color: var(--ink); }
+.mk-app .ed .ed-ta { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; outline: 0; background: transparent; color: transparent; caret-color: var(--ink); overflow: hidden; }
+.mk-app .ed .ed-ta::selection { background: var(--sel); color: transparent; }
+.mk-app .ed .tk-k { color: var(--agent-ink); }
+.mk-app .ed .tk-f { color: var(--link); }
+.mk-app .ed .tk-s { color: var(--ok-ink); }
+.mk-app .ed .tk-n { color: var(--private); }
+.mk-app .ed .tk-c { color: var(--faint); font-style: italic; }
+.mk-app .ed .tk-t { color: var(--progress-ink); }
+.mk-app .ed .sel-actions[hidden] { display: none; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PRICING = `import { Plan, Seat } from "./types";
+import { formatMoney } from "./format";
+
+// Prices are in cents so rounding stays exact.
+export const PLANS: Record<string, Plan> = {
+  starter: { name: "Starter", base: 900, perSeat: 0, seats: 3 },
+  team: { name: "Team", base: 2400, perSeat: 600, seats: 10 },
+  studio: { name: "Studio", base: 7900, perSeat: 450, seats: 50 },
+};
+
+export function monthlyTotal(plan: Plan, seats: Seat[]): number {
+  const extra = seats.length - plan.seats;
+  let total = plan.base;
+  if (extra > 0) {
+    total += extra * plan.perSeat;
+  }
+  return total;
+}
+
+export function yearlyTotal(plan: Plan, seats: Seat[]): number {
+  const month = monthlyTotal(plan, seats);
+  return Math.round(month * 12 * 0.85);
+}
+
+export function priceLabel(plan: Plan, seats: Seat[], yearly = false): string {
+  const cents = yearly ? yearlyTotal(plan, seats) : monthlyTotal(plan, seats);
+  const per = yearly ? "/yr" : "/mo";
+  return \`\${formatMoney(cents)}\${per}\`;
+}
+`;
+  const FILES = {
+    "src/pricing.ts": PRICING,
+    "src/launch.tsx": `import { PLANS, priceLabel } from "./pricing";
+
+export function LaunchBanner({ seats }: { seats: number }) {
+  const plan = PLANS.team;
+  return (
+    <aside class="launch">
+      <h2>Atlas 2.3 is here</h2>
+      <p>Team starts at {priceLabel(plan, [])}.</p>
+      <a href="/pricing">See plans</a>
+    </aside>
+  );
+}
+`,
+    "src/format.ts": `// Cents to a short money string: 2400 -> "€24".
+export function formatMoney(cents: number): string {
+  const whole = cents % 100 === 0;
+  return "€" + (whole ? String(cents / 100) : (cents / 100).toFixed(2));
+}
+`,
+    "src/types.ts": `export interface Plan { name: string; base: number; perSeat: number; seats: number }
+export interface Seat { id: string; email: string; active: boolean }
+`,
+    "docs/README.md": `# Atlas site
+
+The marketing site for **Atlas 2.3**. Prices live in \`src/pricing.ts\`.
+
+## Run it
+
+- \`npm run dev\` starts the site on port 4321
+- Edit a page and it reloads
+
+## Before launch
+
+- [x] New pricing table
+- [ ] Yearly toggle copy
+- [ ] Check seat maths with the billing team
+`,
+    "package.json": `{
+  "name": "atlas-site",
+  "version": "2.3.0",
+  "private": true,
+  "scripts": { "dev": "astro dev", "build": "astro build" }
+}
+`,
+  };
+  const LANG = (p) => p.endsWith(".ts") ? "TypeScript" : p.endsWith(".tsx") ? "TSX" : p.endsWith(".md") ? "Markdown" : p.endsWith(".json") ? "JSON" : "Plain text";
+  const base = (p) => p.split("/").pop();
+  const isMd = (p) => p.endsWith(".md");
+  const docs = {}; // path -> { saved, text, caret }
+  const doc = (p) => docs[p] || (docs[p] = { saved: FILES[p] ?? "", text: FILES[p] ?? "", caret: 0 });
+  const dirty = (p) => docs[p] && docs[p].text !== docs[p].saved;
+  let tabs = ["src/pricing.ts", "src/launch.tsx", "docs/README.md"], active = "src/pricing.ts", mode = "edit";
+  let open = { src: true, docs: true }, sel = null, review = null, quick = null, answerSeq = 0;
+  tabs.forEach(doc);
+
+  // ---- highlighting (cm.ts theme colours: keyword agent-ink, function link, string ok-ink, number private, comment faint italic, type progress-ink)
+  const KW = /^(import|from|export|const|let|function|return|if|else|interface|type|new|await|async|true|false|class)$/;
+  function hl(line, md) {
+    if (md) { if (/^#/.test(line)) return `<span class="tk-k">${esc(line)}</span>`; if (/^\s*- \[[ x]\]/.test(line)) return `<span class="tk-n">${esc(line.slice(0, line.indexOf("]") + 1))}</span>${esc(line.slice(line.indexOf("]") + 1))}`; return esc(line).replace(/`([^`]+)`/g, '<span class="tk-s">`$1`</span>'); }
+    const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)(\s*\()?/g;
+    let out = "", last = 0, m;
+    while ((m = re.exec(line))) {
+      out += esc(line.slice(last, m.index)); last = re.lastIndex;
+      if (m[1]) out += `<span class="tk-c">${esc(m[1])}</span>`;
+      else if (m[2]) out += `<span class="tk-s">${esc(m[2])}</span>`;
+      else if (m[3]) out += `<span class="tk-n">${esc(m[3])}</span>`;
+      else if (KW.test(m[4])) out += `<span class="tk-k">${esc(m[4])}</span>${esc(m[5] || "")}`;
+      else if (m[5]) out += `<span class="tk-f">${esc(m[4])}</span>${esc(m[5])}`;
+      else if (/^[A-Z]/.test(m[4])) out += `<span class="tk-t">${esc(m[4])}</span>`;
+      else out += esc(m[4]);
+    }
+    return out + esc(line.slice(last));
+  }
+
+  // ---- diff (diff.ts: rows, then collapse long unchanged runs to a gap)
+  function diffRows(a, b) {
+    const A = a.split("\n"), B = b.split("\n"), n = A.length, m = B.length;
+    const L = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const rows = []; let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && A[i] === B[j]) { rows.push({ t: "ctx", a: i + 1, b: j + 1, x: A[i] }); i++; j++; }
+      else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) { rows.push({ t: "del", a: i + 1, x: A[i] }); i++; }
+      else { rows.push({ t: "add", b: j + 1, x: B[j] }); j++; }
+    }
+    const near = rows.map((r, k) => r.t !== "ctx" || rows.slice(Math.max(0, k - 3), k + 4).some((q) => q.t !== "ctx"));
+    const out = []; let run = 0;
+    rows.forEach((r, k) => { if (near[k]) { if (run) out.push({ t: "gap", n: run }); run = 0; out.push(r); } else run++; });
+    if (run && out.length) out.push({ t: "gap", n: run });
+    return { rows: rows.some((r) => r.t !== "ctx") ? out : [], add: rows.filter((r) => r.t === "add").length, del: rows.filter((r) => r.t === "del").length };
+  }
+  const diffView = (rows, label) => `<div class="diff" role="region" tabindex="0" aria-label="${esc(label)}">${rows.map((r) => r.t === "gap" ? `<div class="dr gap">⋯ ${r.n} unchanged line${r.n === 1 ? "" : "s"}</div>` : `<div class="dr ${r.t}"><span class="ln">${r.a || ""}</span><span class="ln">${r.b || ""}</span><span class="sg">${r.t === "add" ? "+" : r.t === "del" ? "−" : ""}</span><span class="tx">${esc(r.x)}</span></div>`).join("")}</div>`;
+
+  // ---- tiny markdown (markdown.ts renders .md)
+  function md(src) {
+    const inl = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    let html = "", list = false;
+    src.split("\n").forEach((l) => {
+      const li = /^- (.*)$/.exec(l);
+      if (!li && list) { html += "</ul>"; list = false; }
+      if (/^## /.test(l)) html += `<h2>${inl(l.slice(3))}</h2>`;
+      else if (/^# /.test(l)) html += `<h1>${inl(l.slice(2))}</h1>`;
+      else if (li) {
+        if (!list) { html += "<ul>"; list = true; }
+        const t = /^\[([ x])\] (.*)$/.exec(li[1]);
+        html += t ? `<li class="task"><input type="checkbox" disabled${t[1] === "x" ? " checked" : ""} aria-label="${esc(t[2])}">${inl(t[2])}</li>` : `<li>${inl(li[1])}</li>`;
+      } else if (l.trim()) html += `<p>${inl(l)}</p>`;
+    });
+    return html + (list ? "</ul>" : "");
+  }
+
+  const seg = (label, items, val, id) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${items.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div>`;
+  const ib = (icon, label, attrs) => `<button type="button" class="ib" aria-label="${esc(label)}" title="${esc(label)}" ${attrs || ""}>${I(icon, 14)}</button>`;
+
+  const html = `<div class="mk-app"><div class="ed mini-root in-shell" id="ed-root">
+    <div class="tree-col"><div class="tree-head"><span class="grow">Files</span>${ib("plus", "New file", 'id="ed-new"')}${ib("refresh", "Refresh", 'id="ed-refresh"')}</div><div class="tree" role="tree" aria-label="atlas-site" id="ed-tree"></div><div class="tree-note" id="ed-tnote" role="status"></div></div>
+    <div class="col" id="ed-col"></div>
+  </div></div>`;
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      pins: ["browser", "notes", "files", "terminal", "editor"],
+      sections: [{ title: "Projects", rows: [{ app: "editor", title: "atlas-site", sel: true }, { app: "terminal", title: "atlas-site · dev server" }] }, { title: "Tabs", rows: [{ icon: "globe", title: "Atlas 2.3 release board" }, { icon: "globe", title: "localhost: Atlas pricing" }] }],
+    },
+    panes: [{ app: "editor", title: "atlas-site", sub: "Projects", html }],
+    focus: 0,
+  });
+  const root = f.bodies[0].querySelector("#ed-root"), col = root.querySelector("#ed-col"), tree = root.querySelector("#ed-tree");
+
+  // ---- tree (Tree.tsx: .trow buttons, chevron for folders, dirty dot)
+  function renderTree() {
+    const rows = [];
+    const row = (p, name, depth, dir) => rows.push(`<button type="button" class="trow" role="treeitem" data-p="${esc(p)}"${dir ? ` data-dir="${esc(p)}" aria-expanded="${!!open[p]}"` : ""} aria-current="${!dir && p === active}" style="padding-left:${6 + depth * 14}px"><span class="chev">${dir ? I(open[p] ? "down" : "right", 10, "currentColor", 2) : ""}</span>${I(dir ? "folder" : p.endsWith(".md") ? "doc" : p.endsWith(".json") ? "file" : "code", 14)}<span class="t">${esc(name)}</span>${!dir && dirty(p) ? '<span class="dirty" aria-label="Unsaved"></span>' : ""}</button>`);
+    const extra = Object.keys(docs).filter((p) => !FILES[p] && !p.includes("/"));
+    row("docs", "docs", 0, true); if (open.docs) row("docs/README.md", "README.md", 1);
+    row("src", "src", 0, true); if (open.src) ["format.ts", "launch.tsx", "pricing.ts", "types.ts"].forEach((n) => row("src/" + n, n, 1));
+    row("package.json", "package.json", 0); extra.forEach((p) => row(p, p, 0));
+    tree.innerHTML = rows.join("");
+  }
+
+  // ---- the editor column
+  function render() {
+    const d = active ? doc(active) : null, md_ = active && isMd(active);
+    if (mode === "preview" && !md_) mode = "edit";
+    const modes = [["edit", "Edit"], ...(md_ ? [["preview", "Preview"]] : []), ["diff", "Diff"]];
+    const parts = active ? active.split("/") : [];
+    const dv = d ? diffRows(d.saved, d.text) : null;
+    col.innerHTML = `
+      <div class="phead">${active ? `<span class="path" title="atlas-site/${esc(active)}"><bdi><span class="crumb">atlas-site/${esc(parts.slice(0, -1).map((x) => x + "/").join(""))}</span>${esc(parts[parts.length - 1])}</bdi></span>` : `<span class="path"><bdi><span class="crumb">atlas-site</span></bdi></span>`}
+        ${active && dirty(active) ? `<button type="button" class="btn sm primary" id="ed-save">Save</button>` : ""}
+        ${active ? seg("View", modes, mode, "ed-modes") : ""}
+        ${ib("agent", "Ask Agent about the selection", 'id="ed-ask" aria-haspopup="menu" style="color:var(--agent-ink)"')}${ib("filter", "Find in files (⇧⌘F)", 'id="ed-fif"')}${ib("search", "Quick open (⌘P)", 'id="ed-qo"')}</div>
+      <div class="tabs" role="tablist" aria-label="Open files">${tabs.map((p) => `<div class="tab" role="tab" aria-selected="${p === active}" data-tab="${esc(p)}"><button type="button" class="name" data-open="${esc(p)}" title="atlas-site/${esc(p)}">${I(isMd(p) ? "doc" : "code", 13)}${esc(base(p))}${dirty(p) ? '<span class="dirty" aria-label="Unsaved"></span>' : ""}</button><button type="button" class="x" data-close="${esc(p)}" aria-label="Close ${esc(base(p))}" title="Close (⌘W)">${I("x", 11)}</button></div>`).join("")}</div>
+      ${review ? reviewPanel() : ""}
+      <div class="body">
+        ${!active ? `<div class="center"><div class="welcome"><span class="welcome-icon" aria-hidden="true">${I("code", 20)}</span><h2 class="welcome-t">Open a file</h2><p class="welcome-s">Pick a file from the sidebar, press ⌘P to jump by name, or ⇧⌘F to find in files.</p><div class="welcome-a"><button type="button" class="ed-btn" id="ed-w-qo">${I("search", 13)}Quick open <kbd class="kbd">⌘P</kbd></button><button type="button" class="ed-btn" id="ed-w-new">${I("plus", 13)}New file</button></div></div></div>` : ""}
+        ${active ? `<div class="cm-host${mode === "edit" ? "" : " off"}"><div class="cm-editor"><div class="cm-scroller"><div class="cm-gutters" aria-hidden="true" id="ed-gut"></div><div class="ed-code"><pre class="ed-hl" aria-hidden="true" id="ed-hl"></pre><textarea class="ed-ta" id="ed-ta" spellcheck="false" autocapitalize="off" aria-label="Contents of ${esc(base(active))}" aria-multiline="true"></textarea></div></div></div></div>` : ""}
+        ${active && mode === "preview" ? `<div class="pane"><div class="pane-body" role="region" aria-label="Preview of ${esc(base(active))}" tabindex="0"><div class="md">${md(d.text)}</div></div></div>` : ""}
+        ${active && mode === "diff" ? `<div class="pane"><div class="pane-bar">${seg("Compare with", [["saved", "Unsaved changes"], ["checkpoint", "Last checkpoint"]], "saved", "ed-dbase")}<span class="what">Saved file → your edits</span><span class="grow"></span>${dv.rows.length ? `<span class="num"><span class="add">+${dv.add}</span> <span class="del">−${dv.del}</span></span>` : ""}</div><div class="pane-body">${dv.rows.length ? diffView(dv.rows, `Unsaved changes in ${base(active)}`) : `<div class="center"><div class="mini-empty"><span aria-hidden="true" style="width:40px;height:40px;border-radius:12px;background:var(--wash);color:var(--muted);display:inline-flex;align-items:center;justify-content:center">${I("check", 20)}</span><div class="et">No unsaved changes</div><div class="es">${esc(base(active))} matches the saved file.</div></div></div>`}</div></div>` : ""}
+        <div class="sel-actions" role="toolbar" aria-label="Ask Agent about the selection" id="ed-sel" hidden>${I("agent", 13)}<span class="what" id="ed-selwhat"></span><button type="button" class="btn ghost sm" data-ask="explain">Explain</button><button type="button" class="btn ghost sm" data-ask="review">Review</button><button type="button" class="btn ghost sm" data-ask="fix">Fix</button></div>
+      </div>
+      <div class="status" role="status" aria-live="polite">${active ? `<span class="sb num" id="ed-pos">Ln 1, Col 1</span><span class="sb">${LANG(active)}</span><span class="sb">UTF-8</span><span class="grow"></span>${dirty(active) ? `<span class="sb unsaved">Unsaved · draft kept · ⌘S</span>` : `<span class="sb saved">${I("check", 12)}Saved</span>`}` : `<span class="grow"></span>`}</div>`;
+    renderTree();
+    if (!active) return;
+    const ta = col.querySelector("#ed-ta");
+    ta.value = d.text; paint();
+    if (mode === "edit") { try { ta.setSelectionRange(d.caret, d.caret); } catch (e) { /* */ } }
+    if (quick) drawQuick();
+  }
+  function paint() {
+    const d = doc(active), lines = d.text.split("\n"), cur = lineOf(d.text, d.caret);
+    col.querySelector("#ed-hl").innerHTML = lines.map((l) => hl(l, isMd(active))).join("\n") + "\n";
+    col.querySelector("#ed-gut").innerHTML = lines.map((_, i) => `<div class="${i + 1 === cur ? "on" : ""}">${i + 1}</div>`).join("");
+  }
+  const lineOf = (t, pos) => t.slice(0, pos).split("\n").length;
+  function onCaret() {
+    const ta = col.querySelector("#ed-ta"); if (!ta) return;
+    const d = doc(active), s = ta.selectionStart || 0, e = ta.selectionEnd || 0; d.caret = e;
+    const ln = lineOf(d.text, e), c = e - d.text.lastIndexOf("\n", e - 1);
+    col.querySelector("#ed-pos").textContent = `Ln ${ln}, Col ${c}`;
+    col.querySelectorAll("#ed-gut > div").forEach((g, i) => g.classList.toggle("on", i + 1 === ln));
+    sel = e > s ? { a: lineOf(d.text, s), b: lineOf(d.text, e - (d.text[e - 1] === "\n" ? 1 : 0)) } : null;
+    const bar = col.querySelector("#ed-sel"); bar.hidden = !sel || mode !== "edit" || !!quick;
+    if (sel) col.querySelector("#ed-selwhat").textContent = sel.a === sel.b ? `Line ${sel.a}` : `Lines ${sel.a}–${sel.b}`;
+  }
+
+  function switchTo(p) { active = p; sel = null; if (p && !tabs.includes(p)) tabs.push(p); render(); const ta = col.querySelector("#ed-ta"); if (ta && mode === "edit") ta.focus(); }
+  function save(p) {
+    const d = doc(p); if (d.text === d.saved) return;
+    d.saved = d.text; render(); Mini.toast({ text: `Saved ${base(p)}`, sub: "Files keeps a checkpoint of the version before", icon: "check", ms: 3000 });
+  }
+  function closeTab(p, force) {
+    if (!force && dirty(p)) {
+      const dlg = Mini.dialog({ title: `Save changes to ${base(p)}?`, sub: "Your changes are lost if you don't save them.", width: 380, html: "",
+        footer: `<button type="button" class="btn" data-dk="discard">Don't save</button><span style="flex:1"></span><button type="button" class="btn" data-dk="cancel">Cancel</button><button type="button" class="btn primary" data-dk="save">Save</button>` });
+      dlg.el.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-dk]"); if (!b) return; dlg.close();
+        if (b.dataset.dk === "save") { save(p); closeTab(p, true); }
+        if (b.dataset.dk === "discard") { doc(p).text = doc(p).saved; closeTab(p, true); }
+      });
+      return;
+    }
+    const i = tabs.indexOf(p); tabs = tabs.filter((x) => x !== p);
+    if (active === p) active = tabs[Math.min(i, tabs.length - 1)] || null;
+    render();
+  }
+
+  // ---- quick open (QuickOpen.tsx: .qo-scrim + .qo, fuzzy over file names)
+  const ALL = () => [...new Set([...Object.keys(FILES), ...Object.keys(docs)])];
+  function drawQuick() {
+    root.querySelectorAll(".qo-scrim, .qo").forEach((n) => n.remove());
+    const q = quick.q.toLowerCase(), hits = ALL().filter((p) => { let i = 0; for (const ch of p.toLowerCase()) if (ch === q[i]) i++; return i === q.length; }).sort((a, b) => (base(a).toLowerCase().startsWith(q) ? 0 : 1) - (base(b).toLowerCase().startsWith(q) ? 0 : 1));
+    quick.hits = hits; quick.i = Math.min(quick.i, Math.max(0, hits.length - 1));
+    const mark = (n) => { const k = n.toLowerCase().indexOf(q); return q && k >= 0 ? `${esc(n.slice(0, k))}<b>${esc(n.slice(k, k + q.length))}</b>${esc(n.slice(k + q.length))}` : esc(n); };
+    root.insertAdjacentHTML("beforeend", `<div class="qo-scrim" id="ed-qscrim"></div><div class="qo" role="dialog" aria-label="Quick open"><div class="qo-in">${I("search", 14)}<input id="ed-qin" type="text" aria-label="Go to file by name" placeholder="Go to file…" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="ed-qlist"></div><div class="qo-list" role="listbox" id="ed-qlist" aria-label="Files">${hits.length ? hits.map((p, k) => `<div class="res" role="option" id="ed-qo-${k}" data-qp="${esc(p)}" aria-selected="${k === quick.i}">${I(isMd(p) ? "doc" : "code", 14)}<span class="n">${mark(base(p))}</span><span class="d">${esc(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "atlas-site")}</span></div>`).join("") : `<div class="qo-empty">No file matches “${esc(quick.q)}”.</div>`}</div><div class="qo-foot"><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> to move · <kbd class="kbd">↵</kbd> to open · <kbd class="kbd">esc</kbd> to close</div></div>`);
+    const inp = root.querySelector("#ed-qin"); inp.value = quick.q; inp.setAttribute("aria-activedescendant", hits.length ? `ed-qo-${quick.i}` : ""); inp.focus();
+  }
+  function openQuick() { quick = { q: "", i: 0 }; const b = col.querySelector("#ed-sel"); if (b) b.hidden = true; drawQuick(); }
+  function closeQuick(p) { quick = null; root.querySelectorAll(".qo-scrim, .qo").forEach((n) => n.remove()); if (p) switchTo(p); else { const ta = col.querySelector("#ed-ta"); if (ta) ta.focus(); } }
+
+  function newFile() {
+    const dlg = Mini.dialog({ title: "New file", sub: "In atlas-site", width: 380,
+      html: `<label for="ed-nf" style="display:block;font-size:12px;color:var(--muted);margin-bottom:6px">File name</label><input id="ed-nf" class="mini-input" type="text" placeholder="notes.md" style="width:100%;height:30px;padding:0 10px;border-radius:7px;border:0;box-shadow:inset 0 0 0 1px var(--hair2);background:var(--ground);color:var(--ink);font:inherit"><div id="ed-nferr" role="alert" style="color:var(--danger-ink);font-size:12px;min-height:18px;margin-top:6px"></div>`,
+      footer: `<button type="button" class="btn" data-nf="no">Cancel</button><button type="button" class="btn primary" data-nf="yes">Create</button>` });
+    const inp = dlg.el.querySelector("#ed-nf"); inp.focus();
+    const go = () => {
+      const n = (inp.value || "").trim();
+      if (!n || /[\\/]/.test(n)) { dlg.el.querySelector("#ed-nferr").textContent = n ? "Use a name without slashes." : "Type a name for the file."; return; }
+      if (docs[n] || FILES[n]) { dlg.el.querySelector("#ed-nferr").textContent = `${n} already exists.`; return; }
+      dlg.close(); docs[n] = { saved: "", text: "", caret: 0 }; mode = "edit"; switchTo(n);
+    };
+    dlg.el.addEventListener("click", (e) => { const b = e.target.closest("[data-nf]"); if (!b) return; if (b.dataset.nf === "yes") go(); else dlg.close(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  }
+
+  // ---- asking the agent (ask.ts: Explain / Review / Fix the selection)
+  const ANSWERS = {
+    explain: `<p><code>monthlyTotal</code> starts from the plan's base price and adds <code>perSeat</code> for every seat over the number the plan includes.</p><ul><li><code>extra</code> is how many seats go past <code>plan.seats</code>.</li><li>Nothing is added when the team is inside the allowance.</li><li>The result is in cents; <code>priceLabel</code> formats it.</li></ul>`,
+    review: `<p>One thing to check:</p><ul><li><strong>Inactive seats are billed.</strong> <code>seats.length</code> counts every seat, including ones with <code>active: false</code>. The README says seat maths is still to be checked with billing.</li><li>The rest reads fine. <code>yearlyTotal</code> rounds once, at the end, which keeps cents exact.</li></ul>`,
+  };
+  function ask(kind) {
+    const ta = col.querySelector("#ed-ta");
+    if (!active || mode !== "edit" || !sel) { Mini.toast({ text: "Select the code to ask about first.", icon: "info", ms: 3000 }); return; }
+    const range = sel.a === sel.b ? `line ${sel.a}` : `lines ${sel.a}–${sel.b}`, label = { explain: "Explain", review: "Review", fix: "Fix" }[kind];
+    const title = `${label} ${range} of ${base(active)}`;
+    if (kind === "fix") return proposeFix(range);
+    const mine = ++answerSeq;
+    const dlg = Mini.dialog({ title, sub: "Answered by Mini's agent", width: 460, html: `<div id="ed-ans"><div class="asking" style="display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px"><span class="mini-spin" role="progressbar" aria-label="Working" style="width:11px;height:11px;flex:none;border-radius:50%;border:1.6px solid var(--hair2);border-top-color:var(--agent);box-sizing:border-box;display:inline-block"></span>Asking the agent…</div></div>`, footer: `<button type="button" class="btn" data-an="close">Close</button>` });
+    dlg.el.addEventListener("click", (e) => { if (e.target.closest("[data-an]")) { dlg.close(); if (ta) ta.focus(); } });
+    setTimeout(() => { if (mine !== answerSeq) return; const box = dlg.el.querySelector("#ed-ans"); if (box) box.innerHTML = `<div class="mini-root"><div class="md answer">${ANSWERS[kind]}</div></div>`; }, Mini.reduced ? 300 : 900);
+  }
+
+  // ---- hub idea: Fix proposes a change. The Editor shows it read-only (ReviewPanel.tsx); the four-cell card asks in context.
+  function proposeFix(range) {
+    if (active !== "src/pricing.ts" || doc(active).text.indexOf("seats.length - plan.seats") < 0) {
+      Mini.toast({ text: "The agent found nothing to fix", sub: `In ${range} of ${base(active)}`, icon: "agent", kind: "agent", ms: 3500 }); return;
+    }
+    Mini.island.set({ kind: "agent", text: `Fixing ${range} of pricing.ts` });
+    setTimeout(() => {
+      review = { path: "src/pricing.ts", from: doc("src/pricing.ts").text };
+      review.to = review.from.replace("const extra = seats.length - plan.seats;", "const extra = seats.filter((s) => s.active).length - plan.seats;");
+      Mini.island.set({ kind: "needs", text: "Agent wants to edit pricing.ts" });
+      render();
+    }, Mini.reduced ? 200 : 1200);
+  }
+  function reviewPanel() {
+    const dv = diffRows(review.from, review.to);
+    return `<div style="max-height:50%;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--hair)"><section class="review" role="region" aria-label="Proposed change to ${esc(review.path)}">
+      <div class="ext" role="status">${I("info", 14)}<span style="flex:1;min-width:0;overflow-wrap:anywhere">Proposed change to <b><bdi>${esc(review.path)}</bdi></b> (+${dv.add} −${dv.del}). Count only active seats. Nothing is applied until you allow it.</span><button type="button" class="btn sm primary" id="ed-rv-ask">Review and allow…</button><button type="button" class="btn sm" id="ed-rv-open">Open file</button><button type="button" class="btn sm ghost" id="ed-rv-close">Close</button></div>
+      <dl class="review-meta" style="margin:4px 12px;font-size:var(--fs-meta);display:grid;grid-template-columns:auto 1fr;gap:2px 10px;color:var(--muted)"><dt>Asked</dt><dd style="margin:0;color:var(--ink2)">Fix ${esc(review.path === active && sel ? (sel.a === sel.b ? `line ${sel.a}` : `lines ${sel.a}–${sel.b}`) : "the selection")} in Editor</dd><dt>Project</dt><dd style="margin:0;color:var(--ink2)"><bdi>atlas-site</bdi></dd><dt>Run</dt><dd style="margin:0"><code style="font-family:var(--mono);font-size:11.5px">run-7f3a</code></dd></dl>
+      ${diffView(dv.rows, `Proposed change to ${review.path}`)}</section></div>`;
+  }
+  function approval() {
+    if (!review) return;
+    const cell = (k, v, s) => `<div style="padding:10px 12px;border-radius:9px;background:var(--wash)"><div style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">${k}</div><div style="margin-top:3px;font-size:13px;color:var(--ink);font-weight:500">${v}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${s}</div></div>`;
+    const dlg = Mini.dialog({ title: "Let the agent edit pricing.ts?", sub: "Mini's agent, asked from Editor", width: 480,
+      html: `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${cell("What", "Change 1 line", "Count only active seats in monthlyTotal")}${cell("Where", "atlas-site/src/pricing.ts", "On this Mac, nothing leaves it")}${cell("Cost", "Nothing", "No network, no money")}${cell("Undo", "1 hour", "Files keeps the version before")}</div>`,
+      footer: `<button type="button" class="btn" data-ap="no">Don't allow</button><span style="flex:1"></span><button type="button" class="btn" data-ap="always">Always for this project</button><button type="button" class="btn" data-ap="task">Allow for this task</button><button type="button" class="btn primary" data-ap="once">Allow once</button>` });
+    dlg.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ap]"); if (!b) return; dlg.close();
+      if (b.dataset.ap === "no") { review = null; Mini.island.set(null); render(); Mini.toast({ text: "Not allowed", sub: "pricing.ts is unchanged. The agent was told no.", icon: "x", ms: 3500 }); return; }
+      const d = doc(review.path), before = { saved: d.saved, text: d.text };
+      d.saved = review.to; d.text = review.to; const p = review.path; review = null; mode = "edit"; active = p; if (!tabs.includes(p)) tabs.push(p);
+      Mini.island.set({ kind: "done", text: "Agent edited pricing.ts" }); render();
+      const how = { once: "Allowed once", task: "Allowed for this task", always: "Always allowed for atlas-site edits" }[b.dataset.ap];
+      Mini.toast({ text: "Agent changed pricing.ts", sub: `${how} · undo for 1 hour`, kind: "agent", icon: "agent", ms: 10000, undo: () => { d.saved = before.saved; d.text = before.text; Mini.island.set(null); render(); Mini.toast({ text: "Change undone", sub: "pricing.ts is back to the version before", icon: "history", ms: 3000 }); } });
+    });
+  }
+  if (f.island) f.island.addEventListener("click", (e) => { if (review && e.target.closest(".island")) { e.stopPropagation(); approval(); } }, true);
+
+  // ---- events
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const tr = t.closest(".trow"); if (tr) { if (tr.dataset.dir) { open[tr.dataset.dir] = !open[tr.dataset.dir]; renderTree(); } else { mode = mode === "preview" && !isMd(tr.dataset.p) ? "edit" : mode; switchTo(tr.dataset.p); } return; }
+    const cl = t.closest("[data-close]"); if (cl) { closeTab(cl.dataset.close); return; }
+    const op = t.closest("[data-open]"); if (op) { switchTo(op.dataset.open); return; }
+    const md_ = t.closest("#ed-modes [data-v]"); if (md_) { mode = md_.dataset.v; render(); col.querySelector(`#ed-modes [data-v="${mode}"]`).focus(); return; }
+    const db = t.closest("#ed-dbase [data-v]"); if (db && db.dataset.v === "checkpoint") { Mini.toast({ text: "No checkpoint yet", sub: `Files keeps a checkpoint of ${base(active)} before it is overwritten there.`, icon: "history", ms: 3500 }); return; }
+    const as = t.closest("[data-ask]"); if (as) { ask(as.dataset.ask); return; }
+    const qp = t.closest("[data-qp]"); if (qp) { closeQuick(qp.dataset.qp); return; }
+    if (t.closest("#ed-qscrim")) { closeQuick(); return; }
+    if (t.closest("#ed-save")) { save(active); return; }
+    if (t.closest("#ed-qo, #ed-w-qo")) { openQuick(); return; }
+    if (t.closest("#ed-new, #ed-w-new")) { newFile(); return; }
+    if (t.closest("#ed-refresh")) { renderTree(); root.querySelector("#ed-tnote").textContent = "Up to date"; setTimeout(() => { const n = root.querySelector("#ed-tnote"); if (n) n.textContent = ""; }, 2000); return; }
+    if (t.closest("#ed-fif")) { Mini.toast({ text: "Find in files isn't part of this mock", sub: "Press ⌘P to jump to a file by name", icon: "search", ms: 3000 }); return; }
+    if (t.closest("#ed-rv-ask")) { approval(); return; }
+    if (t.closest("#ed-rv-open")) { mode = "edit"; switchTo(review.path); return; }
+    if (t.closest("#ed-rv-close")) { review = null; Mini.island.set(null); render(); return; }
+    const ak = t.closest("#ed-ask"); if (ak) {
+      Mini.menu(ak, [
+        { icon: "info", label: "Explain", sub: "What this code does", shortcut: "⇧⌘E", agent: true, onClick: () => ask("explain") },
+        { icon: "eye", label: "Review", sub: "Look for bugs and risks", shortcut: "⇧⌘R", agent: true, onClick: () => ask("review") },
+        { icon: "wand", label: "Fix", sub: "Find what is wrong and correct it", shortcut: "⇧⌘X", agent: true, onClick: () => ask("fix") },
+      ], { width: 260, label: "Ask Agent" });
+    }
+  });
+  root.addEventListener("mousedown", (e) => { if (e.target.closest(".sel-actions")) e.preventDefault(); });
+  root.addEventListener("input", (e) => {
+    if (e.target.id === "ed-ta") { const d = doc(active), was = dirty(active); d.text = e.target.value; paint(); onCaret(); if (was !== dirty(active)) { const pos = e.target.selectionEnd; render(); const ta = col.querySelector("#ed-ta"); ta.focus(); try { ta.setSelectionRange(pos, pos); } catch (er) { /* */ } } }
+    if (e.target.id === "ed-qin") { quick.q = e.target.value; quick.i = 0; drawQuick(); }
+  });
+  ["select", "keyup", "mouseup", "focus"].forEach((ev) => root.addEventListener(ev, (e) => { if (e.target && e.target.id === "ed-ta") onCaret(); }, true));
+  root.addEventListener("keydown", (e) => {
+    if (e.target.id === "ed-qin") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); quick.i = Math.max(0, Math.min(quick.hits.length - 1, quick.i + (e.key === "ArrowDown" ? 1 : -1))); drawQuick(); }
+      else if (e.key === "Enter") { e.preventDefault(); if (quick.hits[quick.i]) closeQuick(quick.hits[quick.i]); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeQuick(); }
+      return;
+    }
+    const tab = e.target.closest && e.target.closest('[role="tablist"]');
+    if (tab && (e.key === "ArrowLeft" || e.key === "ArrowRight") && tab.id) {
+      const bs = [...tab.querySelectorAll("[data-v]")], i = bs.indexOf(e.target.closest("[data-v]")); if (i < 0) return;
+      e.preventDefault(); bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length].click();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    const k = (e.key || "").toLowerCase(), mod = e.metaKey || e.ctrlKey;
+    if (!mod) return;
+    if (k === "s" && !e.shiftKey) { e.preventDefault(); if (active) save(active); }
+    else if (k === "p" && !e.shiftKey) { e.preventDefault(); if (!quick) openQuick(); }
+    else if (k === "w" && !e.shiftKey && active) { e.preventDefault(); closeTab(active); }
+    else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && document.activeElement && document.activeElement.id === "ed-ta") { e.preventDefault(); ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
+  });
+
+  render();
+  // Start where the story is: the seat maths in monthlyTotal selected, as if the user had just dragged across it.
+  const ta = col.querySelector("#ed-ta"), s0 = PRICING.indexOf("export function monthlyTotal"), s1 = PRICING.indexOf("}\n\nexport function yearlyTotal") + 1;
+  ta.focus(); try { ta.setSelectionRange(s0, s1); } catch (e) { /* */ } ta.selectionStart = s0; ta.selectionEnd = s1; onCaret();
+})();
+</script>
+</body>
+</html>

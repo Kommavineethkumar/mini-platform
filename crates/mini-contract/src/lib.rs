@@ -17,6 +17,7 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 
 mod kinds;
 pub mod schema;
+pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
@@ -32,6 +33,11 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod desktop; // `host.desktop`: the programs a grant may name, and the ones no grant reaches
+pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
+pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub use action_preview::ActionPreview;
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -180,6 +186,8 @@ pub struct Manifest {
     /// new version opens; a failure keeps the old version and puts its data back. A version with a lower number is refused.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub data_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_api: Option<String>,
     /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +240,39 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
+    /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<IntroBlock>,
+}
+
+/// Most notes an `intro` may have (shown as steps: 1 of 3).
+pub const INTRO_MAX_NOTES: usize = 3;
+/// Longest note title, in characters.
+pub const INTRO_TITLE_MAX: usize = 60;
+/// Longest note body, in characters.
+pub const INTRO_BODY_MAX: usize = 200;
+/// Longest badge (`New`), in characters.
+pub const INTRO_BADGE_MAX: usize = 12;
+
+/// The `intro` block: an optional badge and one to three notes, shown in order the first time a person opens this version.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroBlock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<IntroNote>,
+}
+
+/// One step of an `intro`. `view`: one of the app's views; the note shows only while that view is open (absent: any view).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroNote {
+    pub title: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 /// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
@@ -432,6 +473,10 @@ pub struct ViewDef {
     /// Never discard this view's frame while it is hidden (CONTRACT § 5, "Frame lifecycle").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_alive: bool,
+    /// A `mini://open` link that arrives from outside Mini (the operating system hands it over after a click in
+    /// another program) may open this view. Off unless the view says so (CONTRACT § 5, "Links from outside Mini").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside_links: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -451,7 +496,7 @@ pub enum Handler {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "ActionDefWire")]
 pub struct ActionDef {
     pub id: String,
     pub title: String,
@@ -474,6 +519,60 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ActionCardHint>,
+    /// CONTRACT § 3 "Action previews": one sentence with `{key}` placeholders that the shell fills and draws in ⌘K. Kept
+    /// only when [`action_preview::check_action_preview`] accepts it against `input`; an invalid preview, or one of a kind
+    /// this host does not know, is dropped when the manifest is read, so a hint never fails an install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<ActionPreview>,
+}
+
+/// [`ActionDef`] as written: the same fields, with `preview` taken as any JSON so that a bad one is dropped, not refused.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionDefWire {
+    id: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "empty_object_schema")]
+    input: Value,
+    #[serde(default = "empty_object_schema")]
+    output: Value,
+    side_effect: SideEffect,
+    handler: Handler,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    reads: Option<String>,
+    #[serde(default)]
+    card: Option<ActionCardHint>,
+    #[serde(default)]
+    preview: Option<Value>,
+}
+
+impl From<ActionDefWire> for ActionDef {
+    fn from(w: ActionDefWire) -> Self {
+        let preview = action_preview::keep_action_preview(w.preview.as_ref(), &w.input);
+        ActionDef {
+            id: w.id,
+            title: w.title,
+            description: w.description,
+            input: w.input,
+            output: w.output,
+            side_effect: w.side_effect,
+            handler: w.handler,
+            timeout_ms: w.timeout_ms,
+            view: w.view,
+            reads: w.reads,
+            card: w.card,
+            preview,
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -514,6 +613,7 @@ pub struct SettingDef {
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
 pub const CAPABILITIES: &[&str] = &[
     "storage.kv",
+    "storage.docs",
     "storage.person",
     "host.fs",
     "host.git",
@@ -523,6 +623,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.webview",
     "vault",
     "model",
+    "condense",
     "actions.invoke",
     "notify",
     "portal.api",
@@ -530,17 +631,22 @@ pub const CAPABILITIES: &[&str] = &[
     "activity.read",
     "browser.data",
     "schedule",
+    "speech",
     "device.microphone",
     "shell.sidebar",
     "host.service",
     "host.metrics",
     "system.read",
     "collab.messages",
+    "channels.read",
+    "channels.send",
+    "host.desktop",
+    "skills.write",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
-pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify", "shell.sidebar"];
+pub const AUTO_GRANTED: &[&str] = &["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 
 /// A version with its build metadata removed: semver precedence ignores it, but `semver::Version`'s own ordering does not.
 pub fn host_precedence(v: &semver::Version) -> semver::Version {
@@ -624,6 +730,15 @@ impl Manifest {
                 return Err(MiniError::invalid(format!("unknown capability {}", c.id)));
             }
         }
+        // Every declaration is checked, and there may be only one: a second entry would otherwise skip the check and
+        // could carry a program the first one was refused for.
+        let mut desktops = self.capabilities.iter().filter(|c| c.id == desktop::CAPABILITY);
+        if let Some(c) = desktops.next() {
+            desktop::parse_apps(&c.constraints)?;
+            if desktops.next().is_some() {
+                return Err(MiniError::invalid("host.desktop can be declared only once"));
+            }
+        }
         self.validate_widgets()?;
         self.validate_intents()?;
         self.validate_skills()?;
@@ -631,6 +746,7 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
@@ -656,6 +772,34 @@ impl Manifest {
             }
             if !seen.insert(r.prefix.clone()) {
                 return Err(MiniError::invalid(format!("duplicate retention prefix `{}`", r.prefix)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Labs: First look. Short plain text without control characters (the shell draws it as text), one to three notes, known views.
+    fn validate_intro(&self) -> MiniResult<()> {
+        let Some(intro) = &self.intro else { return Ok(()) };
+        let text_ok = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(|c| c.is_control());
+        if intro.notes.is_empty() || intro.notes.len() > INTRO_MAX_NOTES {
+            return Err(MiniError::invalid(format!("intro.notes must have 1 to {INTRO_MAX_NOTES} notes")));
+        }
+        if let Some(b) = &intro.badge {
+            if !text_ok(b, INTRO_BADGE_MAX) {
+                return Err(MiniError::invalid(format!("intro.badge must be 1 to {INTRO_BADGE_MAX} characters, without control characters")));
+            }
+        }
+        for (i, n) in intro.notes.iter().enumerate() {
+            if !text_ok(&n.title, INTRO_TITLE_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].title must be 1 to {INTRO_TITLE_MAX} characters, without control characters")));
+            }
+            if !text_ok(&n.body, INTRO_BODY_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].body must be 1 to {INTRO_BODY_MAX} characters, without control characters")));
+            }
+            if let Some(v) = &n.view {
+                if !self.views.iter().any(|x| &x.id == v) {
+                    return Err(MiniError::invalid(format!("intro.notes[{i}].view names the unknown view {v}")));
+                }
             }
         }
         Ok(())
@@ -956,6 +1100,17 @@ pub struct InvokeRequest {
     /// Wait for a pending request up to this long before returning `pending` (ms). 0 = return at once.
     #[serde(default)]
     pub wait_ms: u64,
+    /// Trust (TRUST-HOST.md Part 2): the input carries text from other sites, `{ from: string[], to?: string }`. Checked by
+    /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stain: Option<Value>,
+    /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
+    /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
+    /// Retry identity: the same caller repeating the same key never runs a side-effecting action twice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1025,7 +1180,75 @@ pub struct Rule {
     /// `local` or `org:<orgId>` (locked)
     pub source: String,
     pub created_at: i64,
+    /// When the rule stops applying (ms epoch). `None`: no end (a legacy local rule, or an org rule).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    /// Where the rule came from: the request it was made from and the surface it was decided on, or `settings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_from: Option<RuleOrigin>,
+    /// The kind the host worked out when the rule was made from a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ActionKind>,
+    /// The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
+    /// What a line made in the ledger is limited to (a pay line's `amountMax`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<RuleConstraints>,
 }
+
+/// Where a rule was made (Trust, TRUST-HOST.md).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleOrigin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// A decide surface (`menubar`, `island`), or `settings` for the rules API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+}
+
+/// What an action does, in the approval card's vocabulary (TRUST-SPEC.md 5.3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionKind {
+    Send,
+    Pay,
+    Delete,
+    Edit,
+    Run,
+    Site,
+    Share,
+    Install,
+    Guest,
+    Credential,
+    Connect,
+    Update,
+    Other,
+}
+
+impl ActionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionKind::Send => "send",
+            ActionKind::Pay => "pay",
+            ActionKind::Delete => "delete",
+            ActionKind::Edit => "edit",
+            ActionKind::Run => "run",
+            ActionKind::Site => "site",
+            ActionKind::Share => "share",
+            ActionKind::Install => "install",
+            ActionKind::Guest => "guest",
+            ActionKind::Credential => "credential",
+            ActionKind::Connect => "connect",
+            ActionKind::Update => "update",
+            ActionKind::Other => "other",
+        }
+    }
+}
+
+/// The longest a task yes (`allow_task`, `allow_task_site`, `allow_task_where`) lives: 8 hours from the decision.
+pub const TASK_YES_MAX_MS: i64 = 8 * 60 * 60 * 1000;
 
 fn star() -> String {
     "*".into()
@@ -1058,8 +1281,12 @@ pub enum RequestStatus {
 pub enum Decision {
     AllowOnce,
     AllowTask,
-    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b).
+    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b). An alias of
+    /// `allow_task_where` that only binds to a site.
     AllowTaskSite,
+    /// Allow the action for the rest of the task at the request's place only (`detail.bind`: a site, a folder or one
+    /// recipient).
+    AllowTaskWhere,
     AllowAlways,
     /// The person's answer to a `question` request (stored at `detail.answer`).
     Answer,
@@ -1217,6 +1444,37 @@ pub struct LocalTurn {
     pub messages: Vec<(String, String)>,
 }
 
+/// The document layouts that hosts can index from an app's sealed KV storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentCollection {
+    Notes,
+    Conversations,
+}
+
+/// Orders supported by the indexed Notes list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentOrder {
+    PinnedFirst,
+    Updated,
+    PinnedOnly,
+}
+
+/// A candidate for the Notes list. The app compares this rank to the record it subsequently reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentListRow {
+    pub key: String,
+    pub pinned: bool,
+    pub updated_at: f64,
+}
+
+/// Rows in the requested order, including cutoff ties, and the total for its filter.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DocumentList {
+    pub rows: Vec<DocumentListRow>,
+    pub total: usize,
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
@@ -1227,12 +1485,86 @@ pub trait HostEnv: Send + Sync {
 
     /// Namespaced key-value storage: namespace is usually `app:<id>:<scope>`.
     fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>>;
+    fn kv_get_many(&self, namespace: &str, keys: &[String]) -> MiniResult<std::collections::HashMap<String, Value>> {
+        let mut out = std::collections::HashMap::with_capacity(keys.len());
+        for k in keys {
+            if let Some(v) = self.kv_get(namespace, k)? {
+                out.insert(k.clone(), v);
+            }
+        }
+        Ok(out)
+    }
+    fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
+        let keys = self.kv_list(namespace, prefix)?;
+        let mut out = Vec::with_capacity(keys.len());
+        for k in keys {
+            if let Some(v) = self.kv_get(namespace, &k)? {
+                out.push((k, v));
+            }
+        }
+        Ok(out)
+    }
+    /// At most `limit` rows in key order. Hosts with an indexed store can apply the limit in their query.
+    fn kv_get_prefix_limited(
+        &self,
+        namespace: &str,
+        prefix: &str,
+        limit: usize,
+    ) -> MiniResult<Vec<(String, Value)>> {
+        let mut rows = self.kv_get_prefix(namespace, prefix)?;
+        rows.truncate(limit);
+        Ok(rows)
+    }
+    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan.
+    fn document_search(
+        &self,
+        _namespace: &str,
+        _collection: DocumentCollection,
+        _term: &str,
+    ) -> MiniResult<Option<Vec<String>>> {
+        Ok(None)
+    }
+    /// Candidate keys for a limited Notes list. `None` requests a full scan.
+    fn document_list(
+        &self,
+        _namespace: &str,
+        _order: DocumentOrder,
+        _limit: usize,
+    ) -> MiniResult<Option<DocumentList>> {
+        Ok(None)
+    }
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()>;
+    fn kv_set_raw_json(&self, namespace: &str, key: &str, json: &str) -> MiniResult<()> {
+        let v: Value = serde_json::from_str(json).map_err(|e| MiniError::invalid(format!("invalid JSON: {e}")))?;
+        self.kv_set(namespace, key, &v)
+    }
+    fn kv_set_many_raw(&self, namespace: &str, entries: &[(String, String)]) -> MiniResult<()> {
+        for (k, json) in entries {
+            self.kv_set_raw_json(namespace, k, json)?;
+        }
+        Ok(())
+    }
     /// Atomic compare-and-exchange; None denotes an absent key, not JSON null.
     fn kv_compare_exchange(&self, _namespace: &str, _key: &str, _expected: Option<&Value>, _value: Option<&Value>) -> MiniResult<bool> {
         Err(MiniError::invalid("atomic storage is unavailable"))
     }
+    /// Check the expected values and apply all writes in one transaction. `None` tests for an absent key.
+    fn kv_compare_exchange_many(
+        &self,
+        _namespace: &str,
+        _checks: &[(String, Option<Value>)],
+        _entries: &[(String, String)],
+        _delete_keys: &[String],
+    ) -> MiniResult<bool> {
+        Err(MiniError::invalid("atomic batch storage is unavailable"))
+    }
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()>;
+    fn kv_delete_many(&self, namespace: &str, keys: &[String]) -> MiniResult<usize> {
+        for k in keys {
+            self.kv_delete(namespace, k)?;
+        }
+        Ok(keys.len())
+    }
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>>;
 
     /// Catalogs for locally registered agent runtimes that the person enabled for model calls.
@@ -1372,6 +1704,29 @@ mod tests {
     }
 
     #[test]
+    fn host_desktop_is_installed_only_with_a_list_of_programs() {
+        use serde_json::json;
+        let declare = |extra: Value| {
+            let mut m = sample();
+            let mut c = extra;
+            c["id"] = json!("host.desktop");
+            m.capabilities.push(serde_json::from_value(c).unwrap());
+            m.validate()
+        };
+        declare(json!({ "apps": ["com.apple.mail", "com.apple.Notes"], "reason": "File the receipt into your notes" })).unwrap();
+        assert!(declare(json!({})).unwrap_err().message.contains("needs apps"));
+        assert!(declare(json!({ "apps": ["*"] })).is_err());
+        assert!(declare(json!({ "apps": ["com.apple.Terminal"] })).unwrap_err().message.contains("com.apple.Terminal"));
+        assert!(!AUTO_GRANTED.contains(&"host.desktop"));
+        // A second declaration cannot ride in behind a good first one.
+        let mut m = sample();
+        for apps in [json!(["com.apple.Notes"]), json!(["com.apple.Terminal"])] {
+            m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
+        }
+        assert!(m.validate().unwrap_err().message.contains("only once"));
+    }
+
+    #[test]
     fn audience_is_optional_and_restricted_to_any_or_person() {
         let mut m = sample();
         m.validate().unwrap();
@@ -1392,6 +1747,54 @@ mod tests {
         let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Terminal", "slots": ["pane"], "keepAlive": true})).unwrap();
         assert!(v.keep_alive);
         assert_eq!(serde_json::to_value(&v).unwrap()["keepAlive"], true);
+    }
+
+    /// CONTRACT § 5 "Links from outside Mini": off unless the view says so, and absent from what is written when off.
+    #[test]
+    fn view_outside_links_is_off_by_default_and_round_trips() {
+        let m = sample();
+        assert!(!m.views[0].outside_links);
+        assert!(serde_json::to_value(&m.views[0]).unwrap().get("outsideLinks").is_none());
+        let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Canvas", "slots": ["pane"], "outsideLinks": true})).unwrap();
+        assert!(v.outside_links);
+        assert_eq!(serde_json::to_value(&v).unwrap()["outsideLinks"], true);
+        assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "main", "title": "Canvas", "outsideLinks": "yes"})).is_err());
+    }
+
+    /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,
+    /// or one of an unknown kind, is dropped and the manifest still reads and validates.
+    #[test]
+    fn action_preview_is_kept_when_valid_and_dropped_otherwise() {
+        let action = |preview: Value| -> Value {
+            serde_json::json!({"id": "notes.make.v1", "title": "Make", "sideEffect": "local", "handler": "worker",
+                "input": {"type": "object", "properties": {"text": {"type": "string"}}}, "preview": preview})
+        };
+        let good = serde_json::json!({"kind": "text", "template": "Creates a note titled “{text}”"});
+        let mut m = sample();
+        m.actions.push(serde_json::from_value(action(good.clone())).unwrap());
+        m.validate().unwrap();
+        assert_eq!(m.actions[1].preview, Some(ActionPreview::Text { template: "Creates a note titled “{text}”".into() }));
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back.actions[1].preview, m.actions[1].preview);
+        assert_eq!(serde_json::to_value(&back.actions[1]).unwrap()["preview"], good);
+        assert!(serde_json::to_value(&back.actions[0]).unwrap().get("preview").is_none(), "absent stays absent");
+        let info: ActionInfo = serde_json::from_value(serde_json::json!({"appId": "a.b.c", "appName": "Notes", "id": "notes.make.v1",
+            "title": "Make", "sideEffect": "local", "handler": "worker", "input": {"properties": {"text": {}}}, "preview": good})).unwrap();
+        assert!(info.def.preview.is_some());
+        assert_eq!(serde_json::to_value(&info).unwrap()["preview"], good);
+        for bad in [
+            serde_json::json!({"kind": "image", "src": "x.png"}),
+            serde_json::json!({"kind": "text", "template": "Creates “{title}”"}),
+            serde_json::json!({"kind": "text", "template": "one\ntwo"}),
+            serde_json::json!("Creates a note"),
+            serde_json::json!(null),
+        ] {
+            let def: ActionDef = serde_json::from_value(action(bad.clone())).unwrap_or_else(|e| panic!("{bad} refused the action: {e}"));
+            assert!(def.preview.is_none(), "{bad} was kept");
+            let mut m = sample();
+            m.actions.push(def);
+            m.validate().unwrap();
+        }
     }
 
     #[test]
@@ -1606,5 +2009,39 @@ mod tests {
         let m: Manifest = serde_json::from_value(raw).unwrap();
         m.validate().unwrap();
         assert_eq!(m.retention[0].days, Some(7));
+    }
+
+    #[test]
+    fn intro_is_optional_validated_and_round_trips() {
+        let mut m = sample();
+        assert!(m.intro.is_none());
+        assert!(serde_json::to_value(&m).unwrap().get("intro").is_none(), "absent stays absent");
+        let note = |t: &str, b: &str, v: Option<&str>| IntroNote { title: t.into(), body: b.into(), view: v.map(Into::into) };
+        m.intro = Some(IntroBlock { badge: Some("New".into()), notes: vec![note("Notes are here", "Write things down.", None), note("Pin a note", "Pinned notes stay on top.", Some("main"))] });
+        m.validate().unwrap();
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["intro"]["badge"], "New");
+        assert!(v["intro"]["notes"][0].get("view").is_none());
+        assert_eq!(v["intro"]["notes"][1]["view"], "main");
+        let back: Manifest = serde_json::from_value(v).unwrap();
+        assert_eq!(back.intro, m.intro);
+        let bad = |mutate: &dyn Fn(&mut IntroBlock)| {
+            let mut c = m.clone();
+            mutate(c.intro.as_mut().unwrap());
+            c.validate().unwrap_err().message
+        };
+        assert!(bad(&|i| i.notes.clear()).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes = vec![i.notes[0].clone(); 4]).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes[0].title = " ".into()).contains("title"));
+        assert!(bad(&|i| i.notes[0].title = "x".repeat(INTRO_TITLE_MAX + 1)).contains("title"));
+        assert!(bad(&|i| i.notes[0].body = "x".repeat(INTRO_BODY_MAX + 1)).contains("body"));
+        assert!(bad(&|i| i.notes[0].body = "two\nlines".into()).contains("control"));
+        assert!(bad(&|i| i.badge = Some("".into())).contains("badge"));
+        assert!(bad(&|i| i.badge = Some("x".repeat(INTRO_BADGE_MAX + 1))).contains("badge"));
+        assert!(bad(&|i| i.notes[1].view = Some("gone".into())).contains("unknown view"));
+        // the limits count characters, not bytes
+        let mut ok = m.clone();
+        ok.intro.as_mut().unwrap().notes[0].title = "é".repeat(INTRO_TITLE_MAX);
+        ok.validate().unwrap();
     }
 }

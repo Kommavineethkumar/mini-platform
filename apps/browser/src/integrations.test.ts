@@ -1,14 +1,22 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
-const tabs = signal({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
+const tabs = signal<{ tabs: { id: string; url: string; title: string; private?: boolean; agent?: boolean }[] }>({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
+const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadStart?: number; loadCompletion?: number }>>({});
+const scope = { account: "fixture", workspace: "fixture/engineering", project: "fixture/project" };
 const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
-vi.mock("./mini", () => ({ mini: { intents: { send }, ui: { openView }, call } }));
-vi.mock("./pages", () => ({ evalIn }));
+vi.mock("./mini", () => ({ mini: { context: scope, intents: { send }, ui: { openView }, call } }));
+vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");
-beforeEach(() => { vi.resetAllMocks(); send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text"); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
+  pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
+  scope.workspace = "fixture/engineering";
+  send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text");
+});
 
 it("attaches page context when asking the Agent", async () => {
   await sharePageAction("a", "askPage");
@@ -17,7 +25,55 @@ it("attaches page context when asking the Agent", async () => {
 });
 it("keeps selection whitespace and its source when clipping to Notes", async () => {
   await sharePageAction("a", "noteSelection", "function test() {\n  return 1;\n}");
-  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}" } });
+  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}", kinFrom: "a", kinPage: "https://source.example/" } });
+});
+it("names the tab a page was saved from by its id only, so the note can cite it (Kin)", async () => {
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(Object.keys(data).sort()).toEqual(["kinFrom", "kinPage", "text", "title"]);
+});
+it("names the page the tab shows beside its id, as origin and path only (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://user:pw@www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data).not.toHaveProperty("kinPage");
+  tabs.value = { tabs: [{ id: "a", url: "https://www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
+  send.mockClear();
+  await sharePageAction("a", "noteSelection", "a quote");
+  expect(send.mock.calls[0]?.[0].data.kinPage).toBe("https://www.source.example:8443/docs/a");
+});
+it("names no page for a tab that is not on the web, and still names the tab (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "file:///Users/me/a.html", title: "Source" }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data).not.toHaveProperty("kinPage");
+});
+it("names the tab a selection was saved from too, never its address in place of the id (Kin)", async () => {
+  await sharePageAction("a", "noteSelection", "a quote");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data.kinFrom).not.toContain("source.example");
+});
+it("saves a tab an agent drives with no link to it (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", agent: true }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data).toEqual({ title: "Source", text: "Source\nhttps://source.example/\n\nPage text" });
+  expect(data).not.toHaveProperty("kinFrom");
+  expect(data).not.toHaveProperty("kinPage");
+});
+it("never names the tab or its page when asking the Agent (only a note cites it)", async () => {
+  await sharePageAction("a", "askSelection", "a quote");
+  expect(send.mock.calls[0]?.[0].data).not.toHaveProperty("kinFrom");
+  expect(send.mock.calls[0]?.[0].data).not.toHaveProperty("kinPage");
+});
+it("never hands a private tab, or its id, to Notes", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", private: true }] };
+  await sharePageAction("a", "notePage");
+  expect(send).not.toHaveBeenCalled();
 });
 it("opens selected code as an Editor draft with its source", async () => {
   await sharePageAction("a", "editor", "const x = 1;");
@@ -35,4 +91,42 @@ it("limits Voice requests and reports an unavailable Voice app quietly", async (
   await sharePageAction("a", "speak", "Read this");
   expect(call).toHaveBeenCalledWith("voice.speak.v1", { text: "Read this" });
   expect(quietToast).toHaveBeenLastCalledWith("Voice is unavailable right now.");
+});
+
+it.each([
+  ["askPage", "same-address reload"],
+  ["askSelection", "new address"],
+  ["notePage", "workspace switch"],
+  ["editor", "replaced view"],
+] as const)("does not send stale page evidence to another app (%s, %s)", async (action, change) => {
+  let finish!: (text: string) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+  const sharing = sharePageAction("a", action);
+  expect(evalIn).toHaveBeenCalledOnce();
+  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  else if (change === "new address") tabs.value = { tabs: [{ id: "a", title: "Different", url: "https://other.example/" }] };
+  else if (change === "workspace switch") scope.workspace = "fixture/operations";
+  else pages.value = { a: { ...pages.value.a, wvId: "view-replacement" } };
+  finish("Text from an abandoned page visit");
+  await sharing;
+  expect(send).not.toHaveBeenCalled();
+  expect(openView).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+});
+
+it("does not read page text while the document is loading", async () => {
+  pages.value = { a: { ...pages.value.a, loading: true } };
+  await sharePageAction("a", "askPage");
+  expect(evalIn).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("Wait for this page to finish loading before sharing.");
+});
+
+it("can hand off a fresh selection after a same-address reload", async () => {
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  evalIn.mockResolvedValue("Exact words from the second visit");
+  await sharePageAction("a", "askSelection");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from Source",
+    attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Exact words from the second visit" }] } });
 });

@@ -138,6 +138,12 @@ describe("hero starters go through the composer's own submission", () => {
   };
   const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
 
+  it("opts Agent’s prompt field out of native autocorrection", async () => {
+    await show(setup());
+    const field = root.querySelector("#ag-input");
+    expect(field?.getAttribute("autocorrect")).toBe("off");
+  });
+
   it("sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone", async () => {
     const t = setup({ ensemble: true });
     await show(t);
@@ -182,6 +188,50 @@ describe("hero starters go through the composer's own submission", () => {
     await act(async () => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
     expect(root.querySelector("textarea")!.value).toBe("");
     expect(t.drafts.get(undefined)).toBe("");
+  });
+
+  it.each(["same words", "reopened chat", "unchanged", "failed command"] as const)("clears only the draft used for a delayed slash command (%s)", async (scenario) => {
+    const t = setup();
+    const versions = new Map<string | undefined, number>();
+    let revision = 0;
+    let finish!: (ok: boolean) => void;
+    const c = {
+      ...t.c,
+      setInteractionMode: vi.fn(),
+      draftRevision: (id?: string) => versions.get(id),
+      saveDraft: (id: string | undefined, text: string) => {
+        versions.set(id, ++revision);
+        t.drafts.set(id, text);
+      },
+      goalCommand: vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })),
+    };
+    const open = (id: string) => act(async () => {
+      render(<Composer key={id} c={c as never} s={{ ...t.s, conv: { id } } as never} />, root);
+    });
+    await open("a");
+    await type("/goal show");
+    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(c.goalCommand).toHaveBeenCalledExactlyOnceWith("show");
+    if (scenario === "same words") {
+      await type("");
+      await type("/goal show");
+    }
+    if (scenario === "reopened chat") {
+      await open("b");
+      await type("Another chat's words");
+      await open("a");
+      await type("Keep this newer draft");
+    }
+    await act(async () => { finish(scenario !== "failed command"); await Promise.resolve(); await Promise.resolve(); });
+    const expected = scenario === "unchanged" ? "" : scenario === "reopened chat" ? "Keep this newer draft" : "/goal show";
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.drafts.get("a")).toBe(expected);
+    if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("Another chat's words");
+    await open("b");
+    await open("a");
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.c.send).not.toHaveBeenCalled();
   });
 
   it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
@@ -246,4 +296,35 @@ describe("an unsent message whose outcome is unknown", () => {
     button("It was sent")!.click();
     expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
   });
+});
+
+it("leaves composing shortcut keys to the input method and sends only on a separate Enter", async () => {
+  const send = vi.fn(async () => true);
+  const c = {
+    followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send,
+  };
+  const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+  await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+  const input = root.querySelector("textarea")!;
+  const draft = (value: string) => act(() => {
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const press = async (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, ...init, bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await draft("/com");
+  expect(await press("Tab", { isComposing: true })).toBe(false);
+  expect(input.value).toBe("/com");
+  await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await draft("候補を確認");
+  await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: input.value })); });
+  expect(await press("Enter", { isComposing: false, keyCode: 229 })).toBe(false);
+  expect(await press("Enter", { repeat: true })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(input.value).toBe("候補を確認");
+  await press("Enter");
+  expect(send).toHaveBeenCalledExactlyOnceWith("候補を確認", expect.any(Object));
 });

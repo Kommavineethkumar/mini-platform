@@ -43,3 +43,4 @@ export function defineWorker<M extends ActionMap>(actions: WorkerActions<M>): Wo
 }
 
 export type { Actor, Context };
+export { indexedDocumentList, indexedSearchKeys, type DocumentOrder } from "./docs";

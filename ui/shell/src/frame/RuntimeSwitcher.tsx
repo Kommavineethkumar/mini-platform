@@ -8,7 +8,8 @@ import { AppIcon, Button, Dialog, Icon } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { pageIcon } from "../state/pages";
-import { closeThisWindow, showMainWindow } from "../state/popWindows";
+import { showMainWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { runtimeBus, type PeerView, type RuntimePeer } from "../state/runtimeBus";
 import { attachHere, closeRuntimeWindow, focused, isRuntimeWindow, itemTitle, layout, openCore, peerWindows, runtime, tearOff } from "../state/store";
 import "./magnet.css";
@@ -68,7 +69,7 @@ export function RuntimeSwitcher() {
   const detach = () => { if (f && tearOff([f.id])) closeRuntimeSwitcher(); };
   const mergeAll = () => { for (const p of peers) if (p.views.length) attachHere(p.windowId); closeRuntimeSwitcher(); };
   // Closing the main window leaves the detached ones open.
-  const closeSelf = () => { closeRuntimeSwitcher(false); if (isRuntimeWindow) closeRuntimeWindow(); else closeThisWindow(); };
+  const closeSelf = () => { closeRuntimeSwitcher(false); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); };
   const lab = () => { closeRuntimeSwitcher(); openCore("layout-lab"); };
 
   const onKey = (e: KeyboardEvent) => {

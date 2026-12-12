@@ -3,10 +3,13 @@ import type { AddedPermission, UpdateOfferWire, UpdatePolicy, UpdatePolicyValue,
 
 /** The tip on the update icon (hover and keyboard focus). The design writes the dash as a hyphen. */
 export const UPDATE_TIP = "Update available - click to update";
+/** The tip when the update asks for more access (What it can touch lab, LIB-09 "Needs review"): a click opens the review. */
+export const REVIEW_TIP = "Needs review: this update asks for more access. Click to see what it adds";
 
 /** What an update icon needs to know about one app. */
 export interface UpdateOffer {
   appId: string; name: string; from: string; to: string;
+  source?: string; sha256?: string;
   added: AddedPermission[];
   policy: UpdatePolicyValue;
   locked: boolean;
@@ -30,6 +33,7 @@ export function parseOffers(p: UpdatesPayload | undefined | null): Record<string
 export function offerOf(u: UpdateOfferWire): UpdateOffer {
   return {
     appId: u.appId, name: u.name || u.appId, from: u.installedVersion, to: u.version,
+    ...(u.source ? { source: u.source } : {}), ...(u.sha256 ? { sha256: u.sha256 } : {}),
     added: Array.isArray(u.permissionsAdded) ? u.permissionsAdded : [],
     policy: policyValue(u.policy?.value), locked: u.policy?.locked === true,
     whatsNew: typeof u.whatsNew === "string" && u.whatsNew ? u.whatsNew : undefined,
@@ -39,12 +43,13 @@ export function offerOf(u: UpdateOfferWire): UpdateOffer {
 
 /** An offer from a catalogue entry (the Library card), for entries the `/updates` list does not cover yet. */
 export function offerFromEntry(e: {
-  packageId: string; name: string; version: string; installedVersion?: string | null; updateAvailable?: boolean; installed?: boolean;
+  packageId: string; name: string; version: string; source?: string; sha256?: string; installedVersion?: string | null; updateAvailable?: boolean; installed?: boolean;
   permissionsAdded?: AddedPermission[]; updatePolicy?: { value?: string; source?: string; locked?: boolean }; updateError?: { message?: string } | null; whatsNew?: string | null;
 }): UpdateOffer | undefined {
   if (!e.installed || !e.updateAvailable) return undefined;
   return {
     appId: e.packageId, name: e.name, from: e.installedVersion ?? "", to: e.version,
+    ...(e.source ? { source: e.source } : {}), ...(e.sha256 ? { sha256: e.sha256 } : {}),
     added: e.permissionsAdded ?? [], policy: policyValue(e.updatePolicy?.value), locked: e.updatePolicy?.locked === true,
     whatsNew: e.whatsNew || undefined, error: e.updateError?.message || undefined,
   };
@@ -66,6 +71,33 @@ export const updateLabel = (o: Pick<UpdateOffer, "name">) => `${UPDATE_TIP}: ${o
 export function errorChip(o: Pick<UpdateOffer, "to">, failure?: string, fromHost?: string): string {
   const why = (failure || fromHost || "").trim();
   return why ? `Update to ${o.to} failed. ${why}` : `Update to ${o.to} failed.`;
+}
+
+// ---------------------------------------------------------------- LIB-08: what a card or row says while and after it updates
+
+/** How long a card keeps its "Updated" mark after a successful update. */
+export const UPDATED_FOR_MS = 10 * 60_000;
+
+/** A successful update this session, by app id: the versions it moved between and when. */
+export interface RecentUpdate { from?: string; to: string; at: number }
+
+/**
+ * The line under an app's name on a Library card or Updates row (portal.html, flow LIB-08): "Updating Terminal Buddy to
+ * 1.0.0…" while it runs, "Update failed · Retry" with "You are still on 0.9.2." after a failed try, and "Updated" for a
+ * while after it worked. Undefined when there is nothing to say.
+ */
+export type UpdateStatusView =
+  | { state: "busy"; text: string }
+  | { state: "failed"; pill: string; still?: string; why?: string }
+  | { state: "updated"; badge: string; text: string };
+export function updateStatus(o: {
+  name: string; offer?: Pick<UpdateOffer, "from" | "to" | "error">; busy: boolean; failure?: string; recent?: RecentUpdate; now: number;
+}): UpdateStatusView | undefined {
+  if (o.busy && o.offer) return { state: "busy", text: `Updating ${o.name} to ${o.offer.to}…` };
+  const why = (o.failure || o.offer?.error || "").trim();
+  if (o.offer && why) return { state: "failed", pill: "Update failed · Retry", why, ...(o.offer.from ? { still: `You are still on ${o.offer.from}.` } : {}) };
+  if (o.recent && o.now - o.recent.at < UPDATED_FOR_MS) return { state: "updated", badge: "Updated", text: o.recent.from ? `${o.recent.from} → ${o.recent.to}` : o.recent.to };
+  return undefined;
 }
 
 /** The sentence under the policy control. */

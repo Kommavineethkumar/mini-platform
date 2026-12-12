@@ -91,7 +91,28 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
                 Ok(t) if require(tx, user, Perm::ReadTasks, &Scope::of_task(&t)).is_ok() => {
                     // A review request lasts while it is pending and the reader may still decide it: once someone has
                     // approved or rejected it (or the reader lost the role), there is nothing left to do here.
-                    item["kind"] != "review_requested" || (t.approval_status == "pending" && crate::tasks::can_decide(tx, user, &t)?)
+                    match item["kind"].as_str() {
+                        Some("review_requested") => t.approval_status == "pending" && crate::tasks::can_decide(tx, user, &t)?,
+                        Some("assigned_plan_changes") => match item["planResultId"].as_str() {
+                            Some(result) => crate::tasks::can_see_assigned_plan_changes(tx, user, &t, result)?,
+                            None => false,
+                        },
+                        Some("assigned_plan_revision_ready") => match item["planResultId"].as_str() {
+                            Some(result) => crate::tasks::pending_assigned_plan_revision(tx, user, task, result)?.is_some(),
+                            None => false,
+                        },
+                        Some("assigned_plan_revision_decided") => match item["planResultId"].as_str() {
+                            Some(result) => current_v2_notice(tx,user,&t,result)?.is_some(),
+                            None => false,
+                        },
+                        Some("assigned_plan_successor_ready" | "assigned_plan_successor_decided") => match item["planResultId"].as_str().and_then(|v| v.split_once(':')) {
+                            Some((original,parent)) if item["kind"] == "assigned_plan_successor_ready" =>
+                                crate::tasks::assigned_plan_successor_for_notice(tx,user,task,original,parent)?.is_some(),
+                            Some((original,parent)) => crate::tasks::assigned_plan_successor_outcome_for_notice(tx,user,&t,original,parent)?.is_some(),
+                            None => false,
+                        },
+                        _ => true,
+                    }
                 }
                 _ => false,
             }
@@ -100,7 +121,11 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
         } else {
             false
         };
-        if readable {
+        if readable && matches!(item["kind"].as_str(), Some("assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" |
+            "assigned_plan_successor_ready" | "assigned_plan_successor_decided")) {
+            if let Some(row) = item.as_object_mut() { row.remove("planResultId"); }
+            visible.push(item);
+        } else if readable {
             // A task that holds a linked external review carries its summary (Prompt 39): the same feed, no second one.
             if let Some(task) = item["taskId"].as_str().map(String::from) {
                 if let Some(summary) = crate::service::external_review::summary_for_task(tx, &task)? {
@@ -112,6 +137,90 @@ pub fn inbox(tx: &mut dyn Tx, user: &User, org: &str) -> MiniResult<Value> {
     }
     Ok(json!({"notifications":visible}))
 }
+/// An explicit read of one current review note, not a read marker or review action.
+pub fn open_assigned_plan_change(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx, org)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let absent = || MiniError::not_found("This Agent plan notice is no longer available.");
+    let (task_id, result) = tx.assigned_plan_notice(&org.id, &user.id, id, "assigned_plan_changes")?.ok_or_else(absent)?;
+    let task = find_task(tx, &task_id)?;
+    if task.org_id != org.id ||
+        !perm::can(tx, user, Perm::ReadTasks, &Scope::of_task(&task).target())? ||
+        !crate::tasks::can_see_assigned_plan_changes(tx, user, &task, &result)? {
+        return Err(absent());
+    }
+    let receipt = tx.assigned_agent_plan_changes(&task_id, &result, &user.id)?.ok_or_else(absent)?;
+    Ok(json!({
+        "kind":"assigned-plan-change-feedback", "notificationId":id, "orgId":org.id, "authorId":user.id,
+        "taskId":task.id, "workspaceId":task.workspace_id, "projectId":task.project_id,
+        "feedback":receipt.feedback, "recordedAt":receipt.recorded_at,
+    }))
+}
+
+pub fn open_assigned_plan_revision(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx, org)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let absent = || MiniError::not_found("This revised Agent plan notice is no longer available.");
+    let (task_id, original) = tx.assigned_plan_notice(&org.id, &user.id, id, "assigned_plan_revision_ready")?.ok_or_else(absent)?;
+    let task = find_task(tx, &task_id)?;
+    if task.org_id != org.id { return Err(absent()); }
+    let draft = crate::tasks::pending_assigned_plan_revision(tx, user, &task_id, &original)?.ok_or_else(absent)?;
+    Ok(json!({
+        "kind":"assigned-plan-revision-preview", "version":2, "notificationId":id, "orgId":org.id, "reviewerId":user.id,
+        "taskId":task.id, "workspaceId":task.workspace_id, "projectId":task.project_id, "text":draft.output,
+    }))
+}
+
+pub fn open_assigned_plan_outcome(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx, org)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let absent = || MiniError::not_found("This revised Agent plan outcome is no longer available.");
+    let (task_id, original) = tx.assigned_plan_notice(&org.id, &user.id, id, "assigned_plan_revision_decided")?.ok_or_else(absent)?;
+    let task = find_task(tx, &task_id)?;
+    if task.org_id != org.id { return Err(absent()); }
+    let outcome = current_v2_notice(tx, user, &task, &original)?.ok_or_else(absent)?;
+    Ok(json!({
+        "kind":"assigned-plan-revision-outcome", "version":2, "notificationId":id, "orgId":org.id, "authorId":user.id,
+        "taskId":task.id, "workspaceId":task.workspace_id, "projectId":task.project_id,
+        "decision":outcome.decision, "feedback":outcome.feedback,
+    }))
+}
+
+fn current_v2_notice(tx:&mut dyn Tx, user:&User, task:&TaskRow, original:&str)
+    -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
+    let Some(outcome) = crate::tasks::assigned_plan_revision_outcome(tx,user,task,original)? else { return Ok(None); };
+    if tx.has_assigned_plan_published_child(&outcome.draft_id)? { return Ok(None); }
+    Ok(Some(outcome))
+}
+
+pub fn open_assigned_plan_successor(tx:&mut dyn Tx, user:&User, org:&str, id:&str, decision:bool) -> MiniResult<Value> {
+    let org = crate::service::find_org(tx,org)?;
+    perm::require(tx,user,Perm::ReadOrg,&Target::Org(org.id.clone()))?;
+    let absent = || MiniError::not_found("This version 3 review notice is no longer current.");
+    let kind = if decision { "assigned_plan_successor_decided" } else { "assigned_plan_successor_ready" };
+    let (task_id,binding) = tx.assigned_plan_notice(&org.id,&user.id,id,kind)?.ok_or_else(absent)?;
+    let (original,parent) = binding.split_once(':').ok_or_else(absent)?;
+    let task = find_task(tx,&task_id)?;
+    if task.org_id != org.id { return Err(absent()); }
+    let mut reply = json!({
+        "version":3,"notificationId":id,"orgId":org.id,"taskId":task.id,
+        "workspaceId":task.workspace_id,"projectId":task.project_id,
+    });
+    if decision {
+        let outcome = crate::tasks::assigned_plan_successor_outcome_for_notice(tx,user,&task,original,parent)?.ok_or_else(absent)?;
+        reply["kind"] = json!("assigned-plan-revision-outcome");
+        reply["authorId"] = json!(user.id);
+        reply["decision"] = json!(outcome.decision);
+        reply["feedback"] = json!(outcome.feedback);
+    } else {
+        let draft = crate::tasks::assigned_plan_successor_for_notice(tx,user,&task.id,original,parent)?.ok_or_else(absent)?;
+        reply["kind"] = json!("assigned-plan-revision-preview");
+        reply["reviewerId"] = json!(user.id);
+        reply["text"] = json!(draft.output);
+    }
+    Ok(reply)
+}
+
 pub fn mark_read(tx: &mut dyn Tx, user: &User, org: &str, id: &str) -> MiniResult<Value> {
     let org = crate::service::find_org(tx, org)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { contrastRatio, parseColor, type Rgb } from "./contrast";
+import { blendOver, contrastRatio, parseColor, type Rgb } from "./contrast";
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -49,6 +49,33 @@ function under(theme: Theme, fgs: string[], bgs: string[], min: number): string[
   return low;
 }
 
+/** The translucent fills text sits on (selected row, chip, hover, agent wash), each composited over every opaque surface. */
+const FILLS = ["--sel", "--fill2", "--hover", "--agent-wash"];
+const ON_FILL = ["--ink", "--ink2", "--muted", "--agent-ink"];
+
+function underFills(theme: Theme, min: number): string[] {
+  const low: string[] = [];
+  for (const fill of FILLS) {
+    const raw = value(theme, fill);
+    const f = raw ? parseColor(raw) : null;
+    if (!f || f.alpha === 1) continue;
+    for (const s of SURFACES) {
+      const surface = opaque(theme, s);
+      if (!surface) continue;
+      const bg = blendOver(f.rgb, f.alpha, surface);
+      for (const fg of ON_FILL) {
+        // The agent's ink is only ever drawn on the agent's wash, and the wash only carries the agent's ink or --ink.
+        if ((fg === "--agent-ink") !== (fill === "--agent-wash") && fg !== "--ink") continue;
+        const a = opaque(theme, fg);
+        if (!a) continue;
+        const r = contrastRatio(a, bg);
+        if (r < min) low.push(`${theme} ${fg} on ${fill} over ${s}: ${Math.round(r * 100) / 100}:1`);
+      }
+    }
+  }
+  return low;
+}
+
 describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
   it("measures a real number of pairs (the parser did not silently skip the palette)", () => {
     for (const theme of ["light", "dark"] as const) {
@@ -59,6 +86,12 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
 
   it("keeps every text token at 4.5:1 or more on every opaque surface", () => {
     expect([...under("light", TEXT, SURFACES, 4.5), ...under("dark", TEXT, SURFACES, 4.5)]).toEqual([]);
+  });
+
+  it("keeps text at 4.5:1 or more on the translucent fills too, composited over every surface (K-5)", () => {
+    const measured = FILLS.filter((f) => { const p = parseColor(value("light", f) ?? ""); return p && p.alpha < 1; });
+    expect(measured.length).toBeGreaterThanOrEqual(3);
+    expect([...underFills("light", 4.5), ...underFills("dark", 4.5)]).toEqual([]);
   });
 
   it("keeps the focus ring, the accent and the link at 3:1 or more on every surface (UI components)", () => {
@@ -76,5 +109,37 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
       return bg && contrastRatio(accent, bg) < 3 ? [`dark ring on ${s}`] : [];
     });
     expect(low).toEqual([]);
+  });
+
+  it("form controls: field text and placeholder 4.5:1 on --field; track, thumb ring, swatch ring and picker icons 3:1 (controls.css)", () => {
+    const controls = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "controls.css"), "utf8");
+    // The parts that identify a control are drawn only from these tokens, so measuring them measures the control.
+    expect(controls).toMatch(/linear-gradient\(to right, var\(--accent\) var\(--p\), var\(--faint\) var\(--p\)\)/);
+    expect(controls).toMatch(/slider-thumb \{[^}]*0 0 0 3px var\(--faint\)/s);
+    expect(controls).toMatch(/\.mini-color \{[^}]*box-shadow: 0 0 0 1px var\(--faint\)/s);
+    for (const theme of ["light", "dark"] as const) {
+      expect(under(theme, ["--ink", "--muted"], ["--field"], 4.5), `${theme} text`).toEqual([]);
+      expect(under(theme, ["--faint", "--muted", "--accent"], ["--field", "--raised", "--ground"], 3), `${theme} parts`).toEqual([]);
+    }
+  });
+});
+
+describe("neutral Pill label (Settings > Engine 'Not available')", () => {
+  it("reads at 4.5:1 or more: --muted on --fill2 over every surface, and the engine card is not dimmed as a whole", () => {
+    const pairs = [...underFills("light", 4.5), ...underFills("dark", 4.5)].filter((l) => l.includes("--muted on --fill2"));
+    expect(pairs).toEqual([]);
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/pages/settings/engine.tsx"), "utf8");
+    expect(src).not.toMatch(/data-status=\{status\}[^>]*opacity: grey/);
+  });
+});
+
+describe("menu shortcut hint (.mi-k)", () => {
+  it("is drawn in a text token the matrix holds at 4.5:1 on every surface and fill (the menu is a translucent surface), not --faint", () => {
+    const rule = /\.mi \.mi-k \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const token = /color: var\((--[a-z0-9-]+)\)/.exec(rule)?.[1];
+    expect(token).toBe("--muted");
+    expect(TEXT).toContain(token);
+    expect(ON_FILL).toContain(token);
+    expect(rule).not.toMatch(/opacity/);
   });
 });

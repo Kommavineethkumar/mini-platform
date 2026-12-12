@@ -4,6 +4,7 @@
 // model it last published (`glanceAllows`) before doing anything. Pure: no signals, no host calls.
 import type { ApprovalRequest, RequestKind, Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
+import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -19,7 +20,40 @@ const ID_MAX = 200;
 export type GlanceAudience = "open" | "locked" | "presenting" | "dnd";
 const AUDIENCES: readonly GlanceAudience[] = ["open", "locked", "presenting", "dnd"];
 
-export interface GlanceRequest { id: string; appId: string; appName: string; summary: string; risk: Risk; /** May be allowed without opening Mini. */ inPlace: boolean }
+/**
+ * The Line form of a request's card (TRUST-SPEC 5.11): line 1 "What → Where", line 2 "Cost · Undo glyph and word". Only made
+ * from a card the host built, and only when What, Where and Undo are known and each fits one line.
+ */
+export interface GlanceLine {
+  what: string; where: string; cost: string; undo: string; undoState: UndoState;
+  /**
+   * Agent IDs (Labs): who an MCP tool call signs in to its server as, from the card's `agentId`. Information only: it never
+   * changes what the row offers or whether it is decided in place. `short` is the agent ("agent/dev.mini.agent"), or
+   * `GLANCE_NO_AGENT_ID` for an agent outside the server's workspace fence; `text` is the host's whole sentence, for a title.
+   */
+  agent?: GlanceAgentId;
+}
+export interface GlanceAgentId { short: string; text: string; outside?: true }
+export interface GlanceRequest {
+  id: string; appId: string; appName: string;
+  /** The card's title, or the request's summary when the host built no card. "Needs you" while presenting. */
+  summary: string;
+  risk: Risk;
+  /**
+   * May be allowed once, or not allowed, without opening Mini: a host card whose line shows What, Where and Undo, risk below
+   * high, nothing flagged or blocked. Otherwise the row offers Review only.
+   */
+  inPlace: boolean;
+  line?: GlanceLine;
+  /**
+   * Labs Stain: "Carries a value from shop.example" when the lab is on and the request carries values a page showed
+   * (`stainHint` in trustModel.ts). It names the site, never a value. Information only: it changes no offer and nothing
+   * about `inPlace` (a stained request is never decided in place anyway). Never while presenting.
+   */
+  stain?: string;
+  /** Presenting: the row says only that something needs you. */
+  hidden?: true;
+}
 export interface GlanceActivity {
   key: string; appId: string; appName: string; title: string; subtitle?: string; icon?: string; tint?: string;
   /** 0..1, or `null` for "working, amount unknown". Absent: no bar. */
@@ -56,9 +90,17 @@ export interface GlanceInput {
   widgets: readonly GlanceWidget[];
   actions: readonly GlanceAction[];
   nameOf: (appId: string) => string;
+  /**
+   * What the host left after it refused a decision made here, by request id (`DecideRefusal.keep`). A row whose Allow once was
+   * refused offers Review only from then on.
+   */
+  refused?: Readonly<Record<string, readonly OfferId[]>>;
+  /** Labs Stain is on: a request that carries values a page showed says so on its row (`GlanceRequest.stain`). */
+  stainLab?: boolean;
 }
 
-export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string };
+/** `{ request }` opens that request's full card in Mini (the review dialog). */
+export type GlanceTarget = "mini" | "requests" | "customize" | { appId: string } | { request: string };
 export type GlanceAct =
   | { kind: "decide"; id: string; decision: "allow" | "deny" }
   | { kind: "activity"; key: string; action: string }
@@ -72,14 +114,71 @@ const kitIcon = (s: unknown): string | undefined => (typeof s === "string" && /^
 
 /** Kinds that need the full sheet in Mini: a secret, a consent screen, or an answer to type. */
 const NEEDS_MINI: readonly RequestKind[] = ["credential", "install", "update", "question", "agent_connect"];
-const inPlace = (r: ApprovalRequest): boolean => r.risk !== "high" && !NEEDS_MINI.includes(r.kind);
+/** The longest a cell may be on the line: a card cell's headline (TRUST-SPEC 5.5 rule 2). */
+export const GLANCE_CELL_MAX = 40;
+/** What a presenting row says (TRUST-SPEC 5.11: presenting hides everything but "Needs you"). */
+export const GLANCE_HIDDEN = "Needs you";
 
-function request(r: ApprovalRequest, input: GlanceInput): GlanceRequest {
+/** The Agent ID cell for an agent outside the server's workspace fence: it gets no ID there. */
+export const GLANCE_NO_AGENT_ID = "No agent ID here";
+
+/**
+ * The short Agent ID of a card (`card.agentId`), or none. Checked again here, as `hostCard` does, so a malformed one is dropped:
+ * text, server and agent must be strings, and the agent must not be empty.
+ */
+export function agentOf(card: ApprovalCard): GlanceAgentId | undefined {
+  const a: unknown = card.agentId;
+  if (!a || typeof a !== "object") return undefined;
+  const { text, server, agent, outside } = a as Record<string, unknown>;
+  if (typeof text !== "string" || typeof server !== "string" || typeof agent !== "string") return undefined;
+  const out = outside === true;
+  const short = out ? GLANCE_NO_AGENT_ID : safeText(agent.replace(/\s+/g, " ").trim()).slice(0, GLANCE_CELL_MAX);
+  if (!short) return undefined;
+  const full = safeText(text.replace(/\s+/g, " ").trim()).slice(0, GLANCE_TEXT_MAX) || short;
+  return { short, text: full, ...(out ? { outside: true as const } : {}) };
+}
+
+/** A cell's headline when it fits one line of the Line form: known, not empty, one line, at most 40 characters. */
+export function fits(c: CardCell | undefined): string | undefined {
+  if (!c || c.unknown || typeof c.text !== "string") return undefined;
+  const t = safeText(c.text.trim());
+  return t && t.length <= GLANCE_CELL_MAX && !/[\r\n]/.test(t) ? t : undefined;
+}
+
+/** The Line form of a card, or none when What, Where or Undo is unknown or does not fit (then the row offers Review only). */
+export function lineOf(card: ApprovalCard): GlanceLine | undefined {
+  const what = fits(card.what), where = fits(card.where), undo = fits(card.undo);
+  if (!what || !where || !undo) return undefined;
+  const agent = agentOf(card);
+  return { what, where, cost: fits(card.cost) ?? "Not stated", undo, undoState: card.undo.state, ...(agent ? { agent } : {}) };
+}
+
+/**
+ * Whether a request may be decided on a glance surface (spec 5.11, `inPlace`): a card the host built, a line that shows What,
+ * Where and Undo, risk below high, all four cells known and nothing flagged or blocked (`inPlace` in trustModel), an Allow once
+ * on the card, a kind that needs no sheet, and no refusal from the host that took Allow once away. A request with no host card
+ * (a legacy row, or one the shell would build itself) is reviewed in Mini.
+ */
+export function glanceInPlace(r: ApprovalRequest, card: ApprovalCard | undefined, line: GlanceLine | undefined, refused?: readonly OfferId[]): boolean {
+  if (!card || !line || NEEDS_MINI.includes(r.kind)) return false;
+  if (refused && !refused.includes("once")) return false;
+  return cellsAllowInPlace(card) && card.offers.some((o) => o.id === "once" && o.decision === "allow_once");
+}
+
+/** The host's card for a request, narrowed the way every card is (`cardFor`), or none when the host built none. */
+const hostCardOf = (r: ApprovalRequest): ApprovalCard | undefined => (hostCard(r) ? cardFor(r) : undefined);
+
+function request(r: ApprovalRequest, input: GlanceInput, card: ApprovalCard | undefined): GlanceRequest {
+  const risk = card?.risk ?? r.risk;
+  if (input.audience === "presenting") return { id: r.id, appId: "", appName: "Mini", summary: GLANCE_HIDDEN, risk, inPlace: false, hidden: true };
   const appId = r.appId ?? "";
-  const hidden = input.audience === "presenting";
+  const line = card ? lineOf(card) : undefined;
+  const stain = opt(requestStainHint(r, input.stainLab === true));
   return {
     id: r.id, appId, appName: appId ? cut(input.nameOf(appId)) : "Mini",
-    summary: hidden ? "Details hidden" : cut(r.summary), risk: r.risk, inPlace: !hidden && inPlace(r),
+    summary: cut(card ? safeText(card.title) : r.summary), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
+    ...(line ? { line: { ...line, what: cut(line.what), where: cut(line.where), cost: cut(line.cost), undo: cut(line.undo) } } : {}),
+    ...(stain ? { stain } : {}),
   };
 }
 
@@ -101,7 +200,9 @@ function activity(a: PresentedActivity): GlanceActivity {
 
 export function buildGlance(input: GlanceInput): GlanceModel {
   const pending = input.requests.filter((r) => r.status === "pending").sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
-  const counts: GlanceCounts = { requests: pending.length, urgent: pending.filter((r) => r.risk === "high").length, activities: input.activities.length };
+  const cards = new Map(pending.map((r) => [r.id, hostCardOf(r)] as const));
+  const urgent = pending.filter((r) => (cards.get(r.id)?.risk ?? r.risk) === "high").length;
+  const counts: GlanceCounts = { requests: pending.length, urgent, activities: input.activities.length };
   if (input.audience === "locked") {
     return { v: GLANCE_VERSION, audience: "locked", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [], counts };
   }
@@ -109,7 +210,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
   return {
     v: GLANCE_VERSION,
     audience: input.audience,
-    requests: shown.map((r) => request(r, input)),
+    requests: shown.map((r) => request(r, input, cards.get(r.id))),
     requestsMore: pending.length - shown.length,
     activities: input.activities.slice(0, GLANCE_ACTIVITIES_MAX).map(activity),
     status: input.status.slice(0, GLANCE_STATUS_MAX).map((s) => ({ ...s, text: opt(s.text, 40) })).map(dropUndefined),
@@ -126,12 +227,17 @@ function dropUndefined<T extends object>(o: T): T {
 
 /** Is this press something the model on screen offers? The main shell asks before it acts, so a stale or made-up message does nothing. */
 export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
-  if (act.kind === "open") return model.audience !== "locked" || act.target === "mini";
+  if (act.kind === "open") {
+    if (model.audience === "locked") return act.target === "mini";
+    const t = act.target;
+    return typeof t !== "object" || !("request" in t) || model.requests.some((r) => r.id === t.request);
+  }
   if (model.audience === "locked") return false;
   switch (act.kind) {
     case "decide": {
+      // Allow once and Don't allow are offered together, and only on a row that shows its line (spec 5.11); otherwise Review.
       const r = model.requests.find((x) => x.id === act.id);
-      return !!r && (act.decision === "deny" || r.inPlace);
+      return !!r && r.inPlace;
     }
     case "activity": return !!model.activities.find((a) => a.key === act.key)?.actions.some((x) => x.id === act.action);
     case "action": return model.actions.some((a) => a.appId === act.appId && a.id === act.id);
@@ -150,6 +256,7 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "open": {
       const t = raw.target;
       if (t === "mini" || t === "requests" || t === "customize") return { kind: "open", target: t };
+      if (isRec(t) && id(t.request)) return { kind: "open", target: { request: t.request } };
       return isRec(t) && id(t.appId) ? { kind: "open", target: { appId: t.appId } } : null;
     }
     default: return null;

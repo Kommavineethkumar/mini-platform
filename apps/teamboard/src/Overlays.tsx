@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -30,33 +30,48 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
 }) {
   const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
   const [notes, setNotes] = useState(true);
+  const draft = useRef({ title, notes });
+  const sending = useRef(false);
+  const live = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [busy, setBusy] = useState(false);
+  const close = () => {
+    if (!live.current || sending.current) return;
+    live.current = false;
+    onClose();
+  };
   const [error, setError] = useState<string | null>(null);
   const who = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "this workspace";
   const filterWords = useMemo(() => describeFilter(filter), [filter]);
 
   const share = async () => {
-    if (busy || !title.trim()) return;
+    const reviewed = { ...draft.current };
+    if (!live.current || sending.current || !reviewed.title.trim()) return;
+    sending.current = true;
     setBusy(true); setError(null);
     let req: SnapshotRequest | null = null;
     try {
-      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: notes, title, view });
+      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: reviewed.notes, title: reviewed.title, view });
       await api.createSnapshot(req);
+      if (!live.current) return;
       mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
       onClose();
     } catch (e) {
-      setError(snapshotError(e, req));
-      setBusy(false);
+      if (live.current) {
+        sending.current = false;
+        setError(snapshotError(e, req));
+        setBusy(false);
+      }
     }
   };
 
   return (
-    <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+    <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
       <div class="tb-share">
-        <Field label="Title" value={title} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} disabled={busy} />
+        <Field label="Title" value={title} onInput={(v) => { if (!sending.current) { draft.current.title = v.slice(0, TITLE_MAX); setTitle(draft.current.title); } }} disabled={busy} />
         <p class="muted tb-share-sum"><span class="num">{shown.length}</span> of <span class="num">{total}</span> {total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
-        <Checkbox checked={notes} onChange={setNotes} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
+        <Checkbox checked={notes} onChange={(v) => { if (!sending.current) { draft.current.notes = v; setNotes(v); } }} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
         <ErrorNote error={error} />
       </div>
     </Dialog>

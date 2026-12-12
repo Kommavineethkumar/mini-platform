@@ -46,6 +46,8 @@ pub(crate) struct Inner {
     pub dummy_hash: std::sync::OnceLock<String>,
     /// Brute-force brake for login, register and invite preview.
     pub limiter: RateLimiter,
+    /// Always-on separate budget for recovery; failed recovery cannot lock normal sign-in.
+    pub recovery_limiter: RateLimiter,
     /// In-memory real-time remote relay hub (`/portal/v1/relay/*`, `/remote/*`).
     pub relay: crate::relay::RelayHub,
     /// Mail between orgs and portals (docs/design/company-and-federation.md § 3).
@@ -54,6 +56,8 @@ pub(crate) struct Inner {
     pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
     /// The organisation knowledge repositories: one sync job per organisation at a time.
     pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
+    /// Webhook inboxes: their bounds, and which have a drain waiting (`/me/webhook-inboxes`, `/hooks/{key}`).
+    pub webhook_inbox: crate::service::webhook_inbox::Hub,
 }
 
 impl PortalState {
@@ -61,6 +65,11 @@ impl PortalState {
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
         self.inner.limiter.set_limits(limits);
+    }
+
+    /// Replaces the bounds of webhook inboxes (`service::webhook_inbox::Limits`). Tests use this for small ones.
+    pub fn set_webhook_inbox_limits(&self, limits: crate::service::webhook_inbox::Limits) {
+        self.inner.webhook_inbox.set_limits(limits);
     }
 
     /// The portal's default for whether colleagues see and assign each other's bots (`service::bots::shared`), for every org
@@ -100,11 +109,13 @@ impl PortalState {
         let inner = Inner {
             dummy_hash: Default::default(),
             limiter: Default::default(),
+            recovery_limiter: RateLimiter::new(RateLimits::default()),
             relay: Default::default(),
             federation: Default::default(),
             gateway_admission: Default::default(),
             review_provider: Default::default(),
             knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
+            webhook_inbox: Default::default(),
         };
         Self {
             store,
@@ -382,21 +393,10 @@ pub fn router(state: PortalState) -> Router {
                 rate_limit,
             )),
         )
+        .route("/auth/recover", post(recover).route_layer(middleware::from_fn_with_state(
+            state.clone(), recovery_rate_limit,
+        )))
         .route("/auth/logout", post(logout))
-        .route(
-            "/auth/oidc/{org}/start",
-            post(oidc_start).route_layer(middleware::from_fn_with_state(
-                (state.clone(), Class::Login),
-                rate_limit,
-            )),
-        )
-        .route(
-            "/auth/oidc/{org}/exchange",
-            post(oidc_exchange).route_layer(middleware::from_fn_with_state(
-                (state.clone(), Class::Login),
-                rate_limit,
-            )),
-        )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
         .route("/me/access-notices", get(my_access_notices))
@@ -407,10 +407,13 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/network", get(get_network))
         .route(
             "/orgs/{org}/members/{user}",
-            axum::routing::patch(patch_member).delete(delete_member),
+            get(get_member).patch(patch_member).delete(delete_member),
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
+        .route("/orgs/{org}/members/{user}/restore", post(restore_member))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
+        .route("/orgs/{org}/invites/operations/{operation}", get(get_invite_operation))
+        .route("/orgs/{org}/invites/{id}/replacement", get(get_invite_replacement).post(replace_invite))
         .route(
             "/orgs/{org}/invites/{id}",
             axum::routing::delete(revoke_invite),
@@ -478,10 +481,28 @@ pub fn router(state: PortalState) -> Router {
             get(list_project_updates).post(create_project_update),
         )
         .route(
+            "/projects/{p}/check-in-operations/{operation}",
+            get(read_checkin_operation).post(write_checkin_operation),
+        )
+        .route(
             "/orgs/{org}/portfolios",
             get(list_portfolios).post(create_portfolio),
         )
         .route("/portfolios/{id}", get(read_portfolio))
+        .route("/portfolios/{id}/goal-change-options", get(portfolio_goal_options))
+        .route("/portfolios/{id}/goal-change-preview", post(preview_portfolio_goal_change).layer(DefaultBodyLimit::max(12288)))
+        .route("/portfolios/{id}/goal-proposals", post(submit_portfolio_goal).layer(DefaultBodyLimit::max(12288)))
+        .route("/portfolios/{id}/goal-proposals/{ws}/latest", get(read_latest_portfolio_goal_proposal))
+        .route("/portfolios/{id}/goal-proposals/{ws}/{revision}/review-shares", get(portfolio_goal_review_status))
+        .route("/portfolios/{id}/goal-proposals/{ws}/{revision}", get(read_portfolio_goal_proposal))
+        .route("/portfolios/{id}/goal-proposals/{ws}/receipts/{request}", get(read_portfolio_goal_receipt))
+        .route("/portfolios/{id}/goal-proposals/{ws}/{revision}/review-shares/{recipient}", get(preview_portfolio_goal_review_share).post(send_portfolio_goal_review_share))
+        .route("/workspaces/{ws}/goal-reviews", get(list_received_goal_reviews))
+        .route("/workspaces/{ws}/goal-reviews/{id}", get(read_received_goal_review))
+        .route("/workspaces/{ws}/goal-reviews/{id}/acceptance-holds/{order}", get(preview_goal_acceptance_hold).post(place_goal_acceptance_hold))
+        .route("/workspaces/{ws}/goal-reviews/{id}/acceptance-holds/{order}/receipts/{binding}", get(read_placed_goal_hold))
+        .route("/work-orders/{order}/goal-acceptance-holds/{hold}", get(read_goal_hold_receipt).delete(release_goal_acceptance_hold))
+        .route("/workspaces/{ws}/goal-reviews/{id}/decision", post(decide_received_goal_review).layer(DefaultBodyLimit::max(4096)))
         .route("/portfolios/{id}/reviews", axum::routing::post(review_portfolio))
         .route("/portfolios/{id}/shares", axum::routing::post(share_portfolio_item))
         .route(
@@ -528,16 +549,21 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
         .route("/rollouts/{id}", get(get_rollout))
         .route("/rollouts/{id}/checks", post(report_rollout_check))
+        .route("/rollouts/{id}/promotion-receipt", get(read_rollout_promotion_receipt))
+        .route("/rollouts/{id}/promotion-attempt", get(read_rollout_promotion_attempt).post(close_rollout_promotion_attempt))
         .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
             get(list_templates).post(create_template),
         )
         .route("/orgs/{org}/templates/effective", get(effective_template))
+        .route("/orgs/{org}/templates/operations/{operation}", get(read_template_creation).post(write_template_creation))
+        .route("/orgs/{org}/templates/operations/{operation}/close", post(close_template_creation))
         .route(
             "/templates/{id}",
             put(update_template).delete(delete_template),
         )
+        .route("/templates/{id}/reviewed", put(update_reviewed_template).delete(delete_reviewed_template))
         .route("/orgs/{org}/policy", get(effective_policy))
         .route("/orgs/{org}/kits", get(list_kits).post(publish_kit))
         .route("/orgs/{org}/kits/{name}", get(get_kit).delete(retract_kit))
@@ -549,6 +575,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/joint-runs/{id}/cancel", post(cancel_joint_run))
         .route("/orgs/{org}/joint-runs/{id}/attempts", post(attempt_joint_run))
         .route("/orgs/{org}/joint-runs/{id}/reconcile", post(reconcile_joint_run))
+        .route("/orgs/{org}/joint-runs/{id}/reconcile-reviewed", post(reconcile_reviewed_joint_run))
         .route("/orgs/{org}/skills", get(list_skills).post(publish_skill))
         .route("/workspaces/{ws}/skills", get(list_workspace_skills).post(publish_workspace_skill))
         .route("/workspaces/{ws}/skills/{name}", get(get_workspace_skill).delete(retract_workspace_skill))
@@ -564,6 +591,12 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/gateway", get(get_gateway).put(put_gateway))
         .route("/orgs/{org}/gateway/meter", post(meter_gateway))
         .route("/orgs/{org}/gateway/requests", get(gateway_requests))
+        .route("/orgs/{org}/gateway/requests/{id}/estimate-review", get(gateway_estimate_review))
+        .route("/orgs/{org}/gateway/requests/{id}/estimate-correction", get(gateway_estimate_correction).post(gateway_correct_estimate))
+        .route("/orgs/{org}/gateway/requests/{id}/usage-review", get(gateway_usage_hold_review))
+        .route("/orgs/{org}/gateway/requests/{id}/usage-release", get(gateway_usage_hold_release_receipt).post(gateway_release_usage_hold))
+        .route("/orgs/{org}/gateway/requests/{id}/usage-booking", get(gateway_usage_hold_charge_receipt).post(gateway_book_usage_hold))
+        .route("/orgs/{org}/gateway/requests/{id}/usage-review-closures/{revision}", get(gateway_usage_review_closure).post(gateway_close_usage_review))
         .route("/orgs/{org}/gateway/reconcile", post(gateway_reconcile))
         .route("/orgs/{org}/gateway/v1/messages", post(gateway_messages).layer(gateway_body_limit()).route_layer(middleware::from_fn(x_api_key_as_bearer)))
         .route(
@@ -589,6 +622,12 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/idp/groups/{group}", axum::routing::put(idp_reconcile_group))
         .route("/orgs/{org}/idp/preview", post(idp_preview))
         .route("/orgs/{org}/idp/apply", post(idp_apply))
+        .route("/orgs/{org}/idp/apply-reviewed", post(idp_apply_reviewed))
+        .route("/orgs/{org}/idp/apply-reviewed/{event}", get(idp_reviewed_apply_receipt))
+        .route("/orgs/{org}/idp/prepare-reviewed", post(idp_prepare_reviewed))
+        .route("/orgs/{org}/idp/prepare-reviewed/{event}", get(idp_prepared_status))
+        .route("/orgs/{org}/idp/prepare-reviewed/{event}/close", post(idp_close_prepared))
+        .route("/orgs/{org}/idp/commit-reviewed", post(idp_commit_reviewed))
         .route("/orgs/{org}/webhooks", get(list_webhooks).post(create_webhook))
         .route("/orgs/{org}/webhooks/{id}", patch(patch_webhook).delete(delete_webhook))
         .route("/orgs/{org}/webhooks/{id}/deliveries", get(webhook_deliveries))
@@ -617,14 +656,90 @@ pub fn router(state: PortalState) -> Router {
             post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/workshop-close",
+            post(collab_workshop_close).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/workshop-ballot-receipt/{workshop}",
+            get(collab_workshop_ballot_receipt),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-end",
+            post(collab_walkthrough_end).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-share",
+            post(collab_walkthrough_share).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-share-receipt",
+            get(collab_walkthrough_share_receipt),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-remove-guest",
+            post(collab_walkthrough_remove_guest).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-invite-candidates",
+            post(collab_walkthrough_invite_candidates).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-invite",
+            post(collab_walkthrough_invite).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-presence",
+            post(collab_walkthrough_presence).layer(DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/presence",
             post(collab_presence),
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
+        .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
         .route("/orgs/{org}/conversations/{id}/read", post(read_conversation))
         .route("/orgs/{org}/conversations/{id}/members", post(conversation_members_change))
+        .route("/projects/{pid}/playbooks", get(list_playbook_publications).post(publish_playbook_revision).layer(DefaultBodyLimit::max(144 * 1024)))
+        .route("/projects/{pid}/playbooks/shared-action-options", get(list_playbook_shared_actions))
+        .route("/projects/{pid}/playbooks/shared-action-options/{owner}/{revision}", get(preview_playbook_shared_action))
+        .route("/projects/{pid}/playbooks/retired-by-me", get(list_my_retired_playbooks))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}", get(get_playbook_revision).delete(retire_playbook_revision))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/fixture-preview", post(preview_playbook_fixture).layer(DefaultBodyLimit::max(4096)))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/fixture-rehearsal", post(run_playbook_fixture).layer(DefaultBodyLimit::max(4096)))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/fixture-receipts/{request}", get(read_playbook_fixture_receipt))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/retire-with-successor", post(retire_playbook_with_successor))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/successor-preview", post(preview_playbook_successor))
+        .route("/projects/{pid}/playbooks/{publisher}/{id}/{revision}/withdraw-successor", post(withdraw_playbook_successor))
+        .route(
+            "/projects/{pid}/research-packets/{packet}",
+            get(research_packet_history).post(publish_research_packet).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route(
+            "/projects/{pid}/research-packets/{packet}/submissions/{submission}",
+            get(research_packet_submission),
+        )
+        .route(
+            "/projects/{pid}/research-packets/{packet}/submissions/{submission}/close",
+            post(close_research_packet_submission).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/projects/{pid}/research-packets/{packet}/reservations",
+            post(reserve_research_packet).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route("/projects/{pid}/research-packets/{packet}/reservations/{prepare}", get(read_packet_preparation))
+        .merge(agent_progress_routes())
+        .route("/projects/{pid}/research-packets/{packet}/corrections",
+            get(list_packet_corrections).post(create_packet_correction).layer(DefaultBodyLimit::max(4096)))
+        .route("/projects/{pid}/research-packets/{packet}/correction-requests/{request}",
+            get(read_packet_correction_receipt))
+        .route("/projects/{pid}/research-packets/{packet}/corrections/{id}/response",
+            get(read_packet_correction_response).post(respond_to_packet_correction).layer(DefaultBodyLimit::max(2048)))
+        .route("/projects/{pid}/research-packets/{packet}/corrections/{id}/follow-up",
+            get(read_packet_correction_follow_up).post(record_packet_correction_follow_up).layer(DefaultBodyLimit::max(2048)))
+        .route("/projects/{pid}/research-packets/{packet}/corrections/{id}/follow-up/attempts/{attempt}",
+            get(read_packet_correction_follow_up_attempt).post(close_packet_correction_follow_up_attempt).layer(DefaultBodyLimit::max(2048)))
         .route("/orgs/{org}/mailbox", get(mailbox))
         .route(
             "/orgs/{org}/snapshots",
@@ -636,10 +751,22 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/snapshots/{id}",
             axum::routing::delete(revoke_snapshot),
         )
+        .route("/orgs/{org}/snapshot-storage", get(snapshot_storage))
         .route("/orgs/{org}/snapshots/{id}/pin", post(pin_snapshot))
         .route("/snapshots/{token}", get(open_snapshot))
+        .route(
+            "/projects/{project}/answer-shares/{attempt}",
+            get(read_answer_share).post(share_answer),
+        )
         .route("/orgs/{org}/handoffs", get(list_handoffs).post(offer_handoff))
         .route("/orgs/{org}/handoffs/{id}", get(get_handoff))
+        .route("/orgs/{org}/handoffs/{id}/continuation", get(handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/prepare", post(prepare_handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/cancel", post(cancel_handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/close", post(close_handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/closed/{successor}", get(read_closed_handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/start", post(start_handoff_continuation))
+        .route("/orgs/{org}/handoffs/{id}/continuation/finish", post(finish_handoff_continuation))
         .route("/orgs/{org}/handoffs/{id}/accept", post(accept_handoff))
         .route("/orgs/{org}/handoffs/{id}/decline", post(decline_handoff))
         .route("/orgs/{org}/handoffs/{id}/withdraw", post(withdraw_handoff))
@@ -650,34 +777,143 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/decision/reviews", post(record_decision_review))
         .route("/tasks/{id}/decisions", get(task_decisions))
         .route("/orgs/{org}/snapshots/{id}/decisions", get(snapshot_decisions))
+        .route("/workspaces/{ws}/shared-action-fixtures", get(list_shared_action_fixtures))
+        .route("/workspaces/{ws}/shared-action-fixtures/management", get(manage_shared_action_fixtures))
+        .route("/workspaces/{ws}/shared-action-fixtures/{revision}", post(publish_shared_action_fixture).delete(retire_shared_action_fixture))
+        .route("/workspaces/{ws}/shared-action-fixtures/{owner}/{revision}", get(preview_shared_action_fixture))
+        .route("/workspaces/{ws}/agent-services", get(list_agent_services).post(publish_agent_service))
+        .route("/workspaces/{ws}/agent-services/{id}", put(revise_agent_service))
+        .route("/workspaces/{ws}/agent-services/{id}/stewardship", get(read_service_transfer).post(offer_service_transfer))
+        .route("/workspaces/{ws}/agent-services/{id}/stewardship/{offer}", get(read_service_transfer_receipt))
+        .route("/workspaces/{ws}/agent-services/{id}/stewardship/{offer}/{action}", post(settle_service_transfer))
+        .route("/workspaces/{ws}/agent-services/{id}/retire", post(retire_agent_service))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}", get(open_agent_service))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}/request", post(request_agent_service))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}/receipt", get(agent_service_receipt))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}/rehearsal-reviewers", get(service_rehearsal_reviewers))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}/rehearsal-preview",
+            post(preview_service_rehearsal).layer(DefaultBodyLimit::max(service::agent_services::rehearsals::MAX_PREVIEW_BYTES)))
+        .route("/workspaces/{ws}/agent-services/{id}/revisions/{revision}/rehearsals",
+            post(publish_service_rehearsal).layer(DefaultBodyLimit::max(service::agent_services::rehearsals::MAX_PREVIEW_BYTES)))
+        .route("/workspaces/{ws}/agent-services/{id}/rehearsal-requests/{request}", get(service_rehearsal_receipt))
+        .route("/workspaces/{ws}/agent-service-rehearsals", get(list_service_rehearsals))
+        .route("/agent-service-rehearsals/{id}", get(read_service_rehearsal))
+        .route("/agent-service-rehearsals/{id}/pilot-readiness", get(service_rehearsal_pilot_readiness))
+        .route("/agent-service-rehearsals/{id}/pilot-plan-preview", get(service_rehearsal_pilot_plan_preview))
+        .route("/agent-service-rehearsals/{id}/pilot-plan",
+            get(read_service_pilot_plan).post(share_service_pilot_plan).layer(DefaultBodyLimit::max(1024)))
+        .route("/agent-service-rehearsals/{id}/pilot-plan-decision",
+            post(decide_service_pilot_plan).layer(DefaultBodyLimit::max(1024)))
+        .route("/agent-service-rehearsals/{id}/decision",
+            post(decide_service_rehearsal).layer(DefaultBodyLimit::max(1024)))
         .route("/workspaces/{ws}/work-orders", get(list_work_orders).post(create_work_order))
         .route("/work-orders/{id}", get(get_work_order))
+        .route("/work-orders/{id}/fixture-dispatch-preview", post(preview_work_order_fixture_dispatch).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch", post(confirm_work_order_fixture_dispatch).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch/receipts/{request}", get(work_order_fixture_dispatch_receipt))
+        .route("/work-orders/{id}/fixture-dispatch/pool-choices", get(work_order_fixture_pool_choices))
+        .route("/work-orders/{id}/fixture-dispatch/controls/{action}/preview", get(preview_work_order_fixture_control))
+        .route("/work-orders/{id}/fixture-dispatch/controls/{action}", post(confirm_work_order_fixture_control).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch/control-receipts/{request}", get(work_order_fixture_control_receipt))
+        .route("/work-orders/{id}/fixture-dispatch/re-review/preview", get(preview_work_order_fixture_renewal))
+        .route("/work-orders/{id}/fixture-dispatch/re-review/goal-choice", get(work_order_fixture_replacement_goal_choice))
+        .route("/work-orders/{id}/fixture-dispatch/re-review/goal-preview", post(preview_work_order_fixture_replacement_goal).layer(DefaultBodyLimit::max(1024)))
+        .route("/work-orders/{id}/fixture-dispatch/re-review/goal", post(confirm_work_order_fixture_replacement_goal).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch/re-review", post(confirm_work_order_fixture_renewal).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch/re-review/receipts/{request}", get(work_order_fixture_renewal_receipt))
+        .route("/work-orders/{id}/fixture-dispatch/shared-result", get(read_work_order_fixture_result).post(publish_work_order_fixture_result).layer(DefaultBodyLimit::max(4096)))
+        .route("/work-orders/{id}/fixture-dispatch/shared-result/preview", get(preview_work_order_fixture_result))
+        .route("/work-orders/{id}/fixture-dispatch/shared-result/receipts/{request}", get(work_order_fixture_result_receipt))
+        .route("/work-orders/{id}/timeline", get(get_work_order_timeline))
+        .route("/work-orders/{id}/assignment-preflight", get(work_order_assignment_preflight))
+        .route("/work-orders/{id}/assignment-nominees", get(work_order_assignment_nominees))
+        .route("/work-orders/{id}/assignment-offers", post(confirm_work_order_assignment_offer).layer(DefaultBodyLimit::max(1024)))
+        .route("/work-orders/{id}/assignment-offers/{offer}", get(read_work_order_assignment_offer))
+        .route("/work-orders/{id}/assignment-offers/{offer}/accept", post(accept_work_order_assignment_offer).layer(DefaultBodyLimit::max(1024)))
+        .route("/work-orders/{id}/assignment-offers/{offer}/dismiss", post(dismiss_work_order_assignment_offer).layer(DefaultBodyLimit::max(1024)))
+        .route("/work-orders/{id}/assignment-offers/receipts/{request}", get(read_work_order_assignment_offer_receipt))
         .route("/work-orders/{id}/{step}", post(step_work_order))
         .route("/work-orders/{id}/releases", get(list_boundary_releases).post(propose_boundary_release))
         .route("/boundary-releases/{id}", get(get_boundary_release))
         .route("/boundary-releases/{id}/{step}", post(step_boundary_release))
         .route("/work-orders/{id}/evidence-grants", get(list_evidence_grants).post(create_evidence_grant))
+        .route("/work-orders/{id}/evidence-lifecycle", get(evidence_grant_lifecycle))
         .route("/work-orders/{id}/evidence-grants/preview", post(preview_evidence_grant))
         .route("/evidence-grants/{id}", get(get_evidence_grant))
         .route("/evidence-grants/{id}/read", post(read_evidence_grant))
         .route("/evidence-grants/{id}/revoke", post(revoke_evidence_grant))
+        .route("/work-orders/{id}/recommendation-comparison", get(compare_recommendations).post(decide_recommendations))
+        .route("/work-orders/{id}/recommendation-comparison/evidence", get(check_recommendation_evidence))
+        .route("/work-orders/{id}/recommendation-comparison/summary-preview", get(preview_recommendation_summary))
+        .route("/work-orders/{id}/recommendation-comparison/summary", post(publish_recommendation_summary))
+        .route("/work-orders/{id}/recommendation-summary", get(read_recommendation_summary))
         .route("/work-orders/{id}/deliverable", get(get_deliverable))
+        .route("/work-orders/{id}/deliverable/submission-context", get(deliverable_submission_context))
+        .route("/work-orders/{id}/deliverable/evidence-options", get(delivery_evidence_options))
+        .route("/work-orders/{id}/deliverable/submit-preview", post(preview_deliverable_submission).layer(DefaultBodyLimit::max(96 * 1024)))
+        .route("/work-orders/{id}/deliverable/submit-reviewed", post(submit_reviewed_delivery).layer(DefaultBodyLimit::max(96 * 1024)))
+        .route("/work-orders/{id}/deliverable/submissions/{binding}", get(deliverable_submission_receipt))
+        .route("/work-orders/{id}/deliverable/revisions/{revision}", get(get_deliverable_revision))
+        .route("/work-orders/{id}/deliverable/revisions/{revision}/decision", post(review_deliverable_revision).layer(DefaultBodyLimit::max(16 * 1024)))
+        .route("/work-orders/{id}/verification-checkpoints", get(list_verification_checkpoints).post(propose_verification_checkpoint))
+        .route("/work-orders/{id}/verification-checkpoints/requests/{request}", get(read_verification_proposal_receipt))
+        .route("/work-orders/{id}/verification-checkpoints/{checkpoint}", get(read_verification_checkpoint))
+        .route("/work-orders/{id}/verification-checkpoints/{checkpoint}/approve", post(approve_verification_checkpoint))
         .route("/work-orders/{id}/deliverable/{step}", post(step_deliverable))
         .route("/workspaces/{ws}/board", get(ws_board).put(put_ws_board))
         .route("/workspaces/{ws}/tasks", post(create_ws_task))
+        .route("/workspaces/{ws}/workshop-publication", post(publish_ws_workshop))
+        .route("/workspaces/{ws}/workshop-publication/{key}", get(read_ws_workshop_receipt))
         .route(
             "/projects/{p}/board",
             get(project_board).put(put_project_board),
         )
         .route("/projects/{p}/tasks", post(create_project_task))
+        .route("/projects/{p}/workshop-publication", post(publish_project_workshop))
+        .route("/projects/{p}/workshop-publication/{key}", get(read_project_workshop_receipt))
         .route("/orgs/{org}/tasks", get(org_tasks))
         .route(
             "/tasks/{id}",
             get(get_task).patch(patch_task).delete(delete_task),
         )
+        .route("/tasks/{id}/deletion-review", get(preview_task_delete).post(delete_reviewed_task))
+        .route("/tasks/{id}/edit-proposals", get(list_task_text_proposals).post(propose_task_text))
+        .route("/tasks/{id}/edit-proposals/preview", post(preview_task_text))
+        .route("/tasks/{id}/edit-proposals/apply", post(apply_task_text))
+        .route("/tasks/{id}/edit-proposals/apply-receipts/{request}", get(get_task_merge_receipt))
         .route("/tasks/{id}/move", post(move_task))
+        .route("/tasks/{id}/completion-receipt", get(task_completion_receipt))
+        .route("/tasks/{id}/assigned-agent/preflight", post(assigned_agent_preflight))
+        .route("/tasks/{id}/assigned-agent/review-plan", get(read_assigned_agent_plan_for_review))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/sign-off", get(read_assigned_plan_signoff).post(sign_off_assigned_plan))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/request-changes", get(read_assigned_plan_changes).post(request_assigned_plan_changes))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/published-revision", get(read_published_assigned_revision))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/published-revision/{draft}/decision", get(read_assigned_revision_decision).post(decide_assigned_revision))
+        .route("/tasks/{id}/assigned-agent/admissions", post(start_assigned_agent))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}", get(read_assigned_agent_admission))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/result", get(read_assigned_agent_result).post(save_assigned_agent_result))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/revision-draft", get(read_assigned_plan_revision).post(save_assigned_plan_revision))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/revision-publication", get(read_assigned_revision_publication).post(publish_assigned_revision))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/revision-preview", post(preview_assigned_plan_revision))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/successor-preview", post(preview_assigned_plan_successor))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/successor-drafts/{parent}",
+               get(read_assigned_plan_successor_draft).post(save_assigned_plan_successor_draft))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/successor-drafts/{parent}/publication",
+               get(read_assigned_plan_successor_publication).post(publish_assigned_plan_successor))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/published-revision/{parent}/successor",
+               get(read_published_assigned_successor))
+        .route("/tasks/{id}/assigned-agent/review-plan/{result}/published-revision/{parent}/successor/{child}/decision",
+               get(read_assigned_plan_successor_decision).post(decide_assigned_plan_successor))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/review-preview", post(preview_assigned_agent_review))
+        .route("/tasks/{id}/assigned-agent/admissions/{operation}/review", get(read_assigned_agent_review_receipt).post(publish_assigned_agent_review))
+        .route("/tasks/{id}/review-coverage", get(read_review_coverage).post(offer_review_coverage))
+        .route("/tasks/{id}/review-coverage/{offer}", get(read_exact_review_coverage))
+        .route("/tasks/{id}/review-coverage/requests/{request}", get(read_review_coverage_request))
+        .route("/tasks/{id}/review-coverage/{offer}/decision", post(decide_review_coverage))
+        .route("/tasks/{id}/review-coverage/{offer}/accept", post(accept_review_coverage))
         .route("/tasks/{id}/work", get(get_task_work).post(post_task_work))
         .route("/tasks/{id}/work/renew", post(renew_task_work))
+        .route("/tasks/{id}/work/decline-report", post(decline_task_report))
         .route("/orgs/{org}/control-room", get(control_room))
         .route("/tasks/{id}/control", get(get_task_control))
         .route("/tasks/{id}/control/pause", post(pause_task_dispatch))
@@ -697,6 +933,11 @@ pub fn router(state: PortalState) -> Router {
         .route("/tasks/{id}/comments/{comment}/reactions", post(task_reaction))
         .route("/orgs/{org}/notifications", get(org_notifications))
         .route("/orgs/{org}/notifications/{id}/read", post(read_notification))
+        .route("/orgs/{org}/notifications/{id}/assigned-plan-change", get(open_assigned_plan_change))
+        .route("/orgs/{org}/notifications/{id}/assigned-plan-revision", get(open_assigned_plan_revision))
+        .route("/orgs/{org}/notifications/{id}/assigned-plan-outcome", get(open_assigned_plan_outcome))
+        .route("/orgs/{org}/notifications/{id}/assigned-plan-successor", get(open_assigned_plan_successor))
+        .route("/orgs/{org}/notifications/{id}/assigned-plan-successor-outcome", get(open_assigned_plan_successor_outcome))
         .route("/orgs/{org}/apps", get(list_org_apps))
         .route(
             "/orgs/{org}/apps/{app}/config",
@@ -727,6 +968,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/admin/health", get(admin_health))
         .route("/admin/health/policy", put(admin_health_policy))
         .route("/admin/health/export", get(admin_health_export))
+        .route("/admin/health/restore-proof", post(admin_record_restore_proof).layer(DefaultBodyLimit::max(4096)))
         .route(
             "/admin/packages/{id}/versions/{v}/block",
             post(admin_block_version),
@@ -742,18 +984,27 @@ pub fn router(state: PortalState) -> Router {
         .merge(p59_blocked_escalation::routes())
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
+        .merge(workspace_access::routes())
+        .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
+        .merge(crate::federation::partner_orders::api())
         .fallback(not_found);
 
     Router::new()
         .route("/", get(crate::relay::landing))
+        .route("/invite/{token}", get(crate::invite_page::landing)
+            .route_layer(middleware::from_fn_with_state((state.clone(), Class::InvitePreview), rate_limit))
+            .layer(middleware::map_response(crate::invite_page::private_response)))
+        .route("/invite/assets/app.js", get(crate::invite_page::script))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
         .merge(crate::review_page::routes())
         .merge(crate::federation::routes::peer())
         .merge(crate::federation::share::peer())
+        .merge(crate::federation::partner_orders::peer())
         .fallback(not_found)
         .layer(cors)
         .with_state(state)
@@ -774,11 +1025,26 @@ async fn rate_limit(
     next.run(req).await
 }
 
+/// Keep recovery throttled independently of ordinary sign-in, even when sign-in throttling is disabled.
+async fn recovery_rate_limit(
+    axum::extract::State(s): axum::extract::State<PortalState>, req: Request, next: Next,
+) -> Response {
+    let client = client_key(&req, s.inner.limiter.trust_proxy());
+    if let Err(limited) = s.inner.recovery_limiter.check(Class::Login, &client) {
+        return limited.into_response();
+    }
+    next.run(req).await
+}
+
 /// The client address: the peer, or the last `X-Forwarded-For` entry when a trusted proxy sets it.
 pub(crate) fn client_key(req: &Request, trust_proxy: bool) -> String {
+    client_key_of(req.headers(), req.extensions(), trust_proxy)
+}
+
+/// [`client_key`] from the parts of a request, for an extractor that never holds the whole request.
+pub(crate) fn client_key_of(headers: &HeaderMap, extensions: &axum::http::Extensions, trust_proxy: bool) -> String {
     if trust_proxy {
-        if let Some(last) = req
-            .headers()
+        if let Some(last) = headers
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.rsplit(',').next())
@@ -788,7 +1054,7 @@ pub(crate) fn client_key(req: &Request, trust_proxy: bool) -> String {
             return last.to_string();
         }
     }
-    req.extensions()
+    extensions
         .get::<ConnectInfo<std::net::SocketAddr>>()
         .map(|c| c.0.ip().to_string())
         .unwrap_or_else(|| "unknown".into())
@@ -858,28 +1124,62 @@ struct RegisterIn {
     /// The one-time code printed at server start; needed only for the first account (the operator).
     #[serde(default)]
     setup_code: Option<String>,
+    #[serde(default)]
+    device: Option<service::DeviceIn>,
 }
 
 async fn register(State(s): State<PortalState>, JsonIn(b): JsonIn<RegisterIn>) -> ApiResult {
     let hash = hash_password(b.password).await?;
     let closed = !s.self_serve;
-    let (user, token, accepted) = s
+    let (user, token, accepted, device) = s
         .store
         .write(move |tx| {
-            service::register_with_setup(
+            service::register_with_setup_and_device(
                 tx,
-                &b.email,
-                &b.name,
-                &hash,
-                b.invite_token.as_deref(),
+                &service::Signup {
+                    email: &b.email,
+                    name: &b.name,
+                    password_hash: &hash,
+                    invite_token: b.invite_token.as_deref(),
+                },
                 closed,
                 service::SetupGate::Code(b.setup_code.as_deref()),
+                b.device,
             )
         })
         .await?;
     Ok(Json(
-        json!({"token": token, "user": user, "invite": accepted}),
+        json!({"token": token, "user": user, "invite": accepted, "device": device}),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoverIn { email: String, code: String, password: String }
+
+async fn recover(State(s): State<PortalState>, JsonIn(b): JsonIn<RecoverIn>) -> Response {
+    let account = b.email.trim().to_ascii_lowercase();
+    let limiter = &s.inner.recovery_limiter;
+    if let Err(limited) = limiter.login_allowed(&account) { return limited.into_response(); }
+    // Reject malformed credentials and wrong codes before consuming an Argon2 worker.
+    if account.len() > 254 || account.is_empty() || b.code.len() > 128 ||
+        b.code.chars().filter(|c| c.is_ascii_alphanumeric()).count() != 25 {
+        limiter.login_failed(&account);
+        return ApiError(crate::recovery::invalid()).into_response();
+    }
+    let key = account.clone();
+    let code = b.code.clone();
+    match s.store.read(move |tx| crate::recovery::validate(tx, &key, &code)).await {
+        Ok(()) => {}
+        Err(e) => { limiter.login_failed(&account); return ApiError(e).into_response(); }
+    }
+    let hash = match hash_password(b.password).await { Ok(h) => h, Err(e) => return ApiError(e).into_response() };
+    let key = account.clone();
+    let result = s.store.write(move |tx| crate::recovery::redeem(tx, &key, &b.code, &hash)).await;
+    match result {
+        Ok(()) => { limiter.login_succeeded(&account); Json(json!({"ok": true})).into_response() }
+        Err(e) => { limiter.login_failed(&account); ApiError(e).into_response() }
+    }
 }
 
 #[derive(Deserialize)]
@@ -932,13 +1232,18 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
         let _ = verify_password(b.password, dummy).await;
         return Err(bad());
     };
-    if !verify_password(b.password, hash).await? {
+    if !verify_password(b.password, hash.clone()).await? {
         return Err(bad());
     }
     let device = b.device;
     let (user, token, device) = s
         .store
         .write(move |tx| {
+            // Password may have been reset while Argon2 verification was running.
+            let current = tx.user_by_email(&user.email)?;
+            if !current.as_ref().is_some_and(|(u, h)| u.id == user.id && h == &hash) {
+                return Err(MiniError::new(ErrorCode::Unauthenticated, "Email or password is incorrect."));
+            }
             let (token, device) = service::create_session(tx, &user, device)?;
             service::audit(
                 tx,
@@ -1057,27 +1362,21 @@ async fn patch_org(
     write!(s, c, |tx, u| orgs::patch_org(tx, u, &org, b))
 }
 
-#[derive(Deserialize, Default)]
-struct MembersQ {
-    q: Option<String>,
-    role: Option<String>,
-    status: Option<String>,
+async fn get_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user_id)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| orgs::get_member(tx, u, &org, &user_id))
 }
 
 async fn list_members(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
-    Q(q): Q<MembersQ>,
+    Q(q): Q<orgs::MembersQuery>,
 ) -> ApiResult {
-    read!(s, c, |tx, u| orgs::list_members(
-        tx,
-        u,
-        &org,
-        q.q.as_deref(),
-        q.role.as_deref(),
-        q.status.as_deref()
-    ))
+    read!(s, c, |tx, u| orgs::list_members(tx, u, &org, &q))
 }
 
 #[derive(Deserialize, Default)]
@@ -1134,6 +1433,14 @@ async fn offboard_member(
     ))
 }
 
+async fn restore_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
+}
+
 async fn delete_member(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -1150,6 +1457,18 @@ async fn list_invites(
     read!(s, c, |tx, u| orgs::list_invites(tx, u, &org))
 }
 
+async fn get_invite_operation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+) -> Response {
+    let response = s.store.read(move |tx| orgs::get_invite_operation(tx, &c.user, &org, &operation))
+        .await.map(Json).map_err(ApiError);
+    let mut response = response.into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 async fn create_invite(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -1164,6 +1483,23 @@ async fn create_invite(
         b,
         url.as_deref()
     ))
+}
+
+async fn get_invite_replacement(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| orgs::get_invite_replacement(tx, &c.user, &org, &id)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn replace_invite(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let url = s.public_url.clone();
+    let value = s.store.write(move |tx| orgs::replace_invite(tx, &c.user, &org, &id, url.as_deref())).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
 }
 
 async fn revoke_invite(
@@ -1445,12 +1781,136 @@ async fn read_portfolio(
     read!(s, c, |tx, u| service::portfolio::read_portfolio(tx, u, &id))
 }
 
+async fn portfolio_goal_options(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<service::portfolio::goal_change::OptionsQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::options(tx, &c.user, &id, query)).await)
+}
+
+async fn preview_portfolio_goal_change(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::portfolio::goal_change::Draft>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::preview(tx, &c.user, &id, body)).await)
+}
+
+async fn submit_portfolio_goal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::portfolio::goal_change::Submit>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::portfolio::goal_change::submit(tx, &c.user, &id, body)).await)
+}
+
+async fn read_latest_portfolio_goal_proposal(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::latest(tx, &c.user, &id, &ws)).await)
+}
+
+async fn portfolio_goal_review_status(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, revision)): Path<(String, String, i64)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review as review;
+    private_json_response(s.store.read(move |tx| review::sender_status(tx, &c.user, &id, &ws, revision)).await)
+}
+
+async fn read_portfolio_goal_proposal(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, revision)): Path<(String, String, i64)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::read(tx, &c.user, &id, &ws, revision)).await)
+}
+
+async fn read_portfolio_goal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, request)): Path<(String, String, String)>,
+    Q(query): Q<service::portfolio::goal_change::ReceiptQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::portfolio::goal_change::receipt(tx, &c.user, &id, &ws, &request, query)).await)
+}
+
+async fn preview_portfolio_goal_review_share(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review as review;
+    private_json_response(s.store.read(move |tx| review::preview(tx, &c.user,
+        review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient })).await)
+}
+
+async fn send_portfolio_goal_review_share(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, ws, rev, recipient)): Path<(String, String, i64, String)>,
+    JsonIn(body): JsonIn<service::portfolio::goal_change::team_review::Confirm>,
+) -> Response {
+    use service::portfolio::goal_change::team_review as review;
+    private_json_response(s.store.write(move |tx| review::send(tx, &c.user,
+        review::Exact { portfolio: &id, requester: &ws, revision: rev, recipient: &recipient }, body)).await)
+}
+
+async fn list_received_goal_reviews(
+    State(s): State<PortalState>, Auth(c): Auth, Path(recipient): Path<String>,
+    Q(query): Q<service::portfolio::goal_change::team_review::DirectoryQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx|
+        service::portfolio::goal_change::team_review::directory(tx, &c.user, &recipient, query)).await)
+}
+
+async fn read_received_goal_review(
+    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx|
+        service::portfolio::goal_change::team_review::received(tx, &c.user, &recipient, &id)).await)
+}
+
+async fn preview_goal_acceptance_hold(
+    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order)): Path<(String, String, String)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review::holds;
+    private_json_response(s.store.read(move |tx| holds::preview(tx, &c.user, &recipient, &id, &order)).await)
+}
+
+async fn place_goal_acceptance_hold(
+    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::holds::Confirm>,
+) -> Response {
+    use service::portfolio::goal_change::team_review::holds;
+    private_json_response(s.store.write(move |tx| holds::place(tx, &c.user, &recipient, &id, &order, input)).await)
+}
+
+async fn read_placed_goal_hold(
+    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id, order, binding)): Path<(String, String, String, String)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review::holds;
+    private_json_response(s.store.read(move |tx| holds::placed_receipt(tx, &c.user, &recipient, &id, &order, &binding)).await)
+}
+
+async fn read_goal_hold_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, id)): Path<(String, String)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review::holds;
+    private_json_response(s.store.read(move |tx| holds::read_receipt(tx, &c.user, &order, &id)).await)
+}
+
+async fn release_goal_acceptance_hold(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, id)): Path<(String, String)>,
+) -> Response {
+    use service::portfolio::goal_change::team_review::holds;
+    private_json_response(s.store.write(move |tx| holds::release(tx, &c.user, &order, &id)).await)
+}
+
+async fn decide_received_goal_review(
+    State(s): State<PortalState>, Auth(c): Auth, Path((recipient, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::portfolio::goal_change::team_review::Decide>,
+) -> Response {
+    private_json_response(s.store.write(move |tx|
+        service::portfolio::goal_change::team_review::decide(tx, &c.user, &recipient, &id, input)).await)
+}
+
 async fn review_portfolio(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(id): Path<String>,
+    JsonIn(input): JsonIn<service::portfolio::ReviewIn>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id))
+    write!(s, c, |tx, u| service::portfolio::record_review(tx, u, &id, input))
 }
 
 async fn share_portfolio_item(
@@ -1517,6 +1977,27 @@ async fn create_project_update(
         .write(move |tx| service::project_management::create_project_update(tx, &user, &p, b))
         .await?;
     Ok((StatusCode::CREATED, Json(result)))
+}
+
+async fn read_checkin_operation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, operation)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| {
+        service::project_management::read_checkin_operation(tx, u, &p, &operation)
+    })
+}
+
+async fn write_checkin_operation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::project_management::CheckinOperationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| {
+        service::project_management::write_checkin_operation(tx, u, &p, &operation, input)
+    })
 }
 
 async fn delete_project_update(
@@ -1853,9 +2334,15 @@ async fn download(
             .body(Body::empty())
             .map_err(|e| MiniError::internal(e.to_string()))?);
     }
-    let bytes = tokio::fs::read(s.blobs.join(&row.blob_key))
-        .await
-        .map_err(|e| MiniError::internal(format!("package file missing: {e}")))?;
+    // Opened and measured before anything is sent, so a file that is not there is still the plain 500 it was. The
+    // body is then read a chunk at a time: a download holds 64 KB, not the package (up to 50 MB each, all at once).
+    let missing = |e: std::io::Error| MiniError::internal(format!("package file missing: {e}"));
+    let file = tokio::fs::File::open(s.blobs.join(&row.blob_key)).await.map_err(missing)?;
+    let meta = file.metadata().await.map_err(missing)?;
+    if !meta.is_file() {
+        return Err(MiniError::internal("package file missing: not a regular file").into());
+    }
+    let len = meta.len();
     let safe = |x: &str| {
         x.chars()
             .filter(|c| c.is_ascii_alphanumeric() || ".-_".contains(*c))
@@ -1869,12 +2356,83 @@ async fn download(
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/zip")
+        // A streamed body has no length of its own; without this the response would turn into a chunked one.
+        .header(header::CONTENT_LENGTH, len)
         .header(header::CONTENT_DISPOSITION, disposition)
         .header(header::ETAG, etag)
         .header(header::CACHE_CONTROL, "private, max-age=3600")
         .header("x-mini-sha256", row.sha256)
-        .body(Body::from(bytes))
+        .body(Body::from_stream(file_stream(file, len)))
         .map_err(|e| MiniError::internal(e.to_string()))?)
+}
+
+/// Bytes of a file held in memory at a time while it is sent to a client.
+const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+
+/// Exactly the first `len` bytes of `file`, in chunks of at most [`DOWNLOAD_CHUNK_BYTES`]. The response says `len`
+/// in its `Content-Length`, so a file that grew is cut there and one that ends early is an error (the connection
+/// is dropped: the client sees a short download, never a complete-looking one).
+fn file_stream(
+    file: tokio::fs::File,
+    len: u64,
+) -> impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static {
+    use tokio::io::AsyncReadExt;
+    futures_util::stream::unfold((file, len), |(mut file, left)| async move {
+        if left == 0 {
+            return None;
+        }
+        let mut chunk = vec![0u8; left.min(DOWNLOAD_CHUNK_BYTES as u64) as usize];
+        match file.read(&mut chunk).await {
+            Ok(0) => {
+                let early = std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the package file ended early");
+                Some((Err(early), (file, 0)))
+            }
+            Ok(n) => {
+                chunk.truncate(n);
+                Some((Ok(chunk.into()), (file, left - n as u64)))
+            }
+            Err(e) => Some((Err(e), (file, 0))),
+        }
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_download_is_read_in_bounded_chunks_and_is_exactly_as_long_as_announced() {
+    use futures_util::StreamExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blob");
+    let bytes: Vec<u8> = (0..DOWNLOAD_CHUNK_BYTES * 2 + 123).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&path, &bytes).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let read = |len: u64| {
+            let path = path.clone();
+            async move {
+                let file = tokio::fs::File::open(&path).await.unwrap();
+                file_stream(file, len).collect::<Vec<_>>().await
+            }
+        };
+        // The whole file: every byte once, never more than a chunk at a time.
+        let chunks = read(bytes.len() as u64).await;
+        assert!(chunks.len() >= 3, "{} chunks", chunks.len());
+        let mut got = Vec::new();
+        for c in &chunks {
+            let c = c.as_ref().unwrap();
+            assert!(!c.is_empty() && c.len() <= DOWNLOAD_CHUNK_BYTES);
+            got.extend_from_slice(c);
+        }
+        assert_eq!(got, bytes);
+        // A file that grew after it was measured is cut at the announced length.
+        let cut: usize = read(100).await.iter().map(|c| c.as_ref().unwrap().len()).sum();
+        assert_eq!(cut, 100);
+        // One that ends early is an error after its last byte, not a short body that looks whole.
+        let short = read(bytes.len() as u64 + 1).await;
+        let (last, sent) = short.split_last().unwrap();
+        assert_eq!(last.as_ref().unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(sent.iter().map(|c| c.as_ref().unwrap().len()).sum::<usize>(), bytes.len());
+        assert!(read(0).await.is_empty());
+    });
 }
 
 #[derive(Deserialize)]
@@ -1948,6 +2506,27 @@ async fn report_rollout_check(
     JsonIn(b): JsonIn<rollouts::CheckIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
+}
+
+async fn read_rollout_promotion_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<rollouts::PromotionReceiptQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| rollouts::read_promotion_receipt(tx, &c.user, &id, query)).await)
+}
+
+async fn read_rollout_promotion_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<rollouts::PromotionAttemptReview>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, query, false)).await)
+}
+
+async fn close_rollout_promotion_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(input): JsonIn<rollouts::PromotionAttemptReview>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, input, true)).await)
 }
 
 /// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
@@ -2056,6 +2635,32 @@ async fn create_template(
     .map(|t| json!({"template": t})))
 }
 
+async fn read_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| admin::read_template_creation(tx, u, &org, &operation))
+}
+
+async fn write_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::write_template_creation(tx, u, &org, &operation, input))
+}
+
+async fn close_template_creation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<admin::TemplateCreationCloseIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::close_template_creation(tx, u, &org, &operation, input))
+}
+
 async fn update_template(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2072,6 +2677,39 @@ async fn delete_template(
     Path(id): Path<String>,
 ) -> ApiResult {
     write!(s, c, |tx, u| admin::delete_template(tx, u, &id))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplatePatch {
+    expected_updated_at: i64,
+    #[serde(flatten)]
+    patch: admin::TemplatePatch,
+}
+
+async fn update_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(b): JsonIn<ReviewedTemplatePatch>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::update_template_at(tx, u, &id, b.patch, Some(b.expected_updated_at))
+        .map(|t| json!({"template": t})))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedTemplateDelete {
+    expected_updated_at: i64,
+}
+
+async fn delete_reviewed_template(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    Q(q): Q<ReviewedTemplateDelete>,
+) -> ApiResult {
+    write!(s, c, |tx, u| admin::delete_template_at(tx, u, &id, Some(q.expected_updated_at)))
 }
 
 #[derive(Deserialize, Default)]
@@ -2179,8 +2817,8 @@ async fn list_joint_runs(State(s): State<PortalState>, Auth(c): Auth, Path(org):
     read!(s, c, |tx, u| service::joint_run::list(tx, u, &org))
 }
 
-async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    read!(s, c, |tx, u| service::joint_run::get(tx, u, &org, &id))
+async fn get_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::joint_run::get(tx, &c.user, &org, &id)).await)
 }
 
 async fn propose_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
@@ -2218,7 +2856,20 @@ async fn attempt_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((or
 }
 
 async fn reconcile_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
-    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id))
+    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id, None))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JointSettlementIn {
+    review: String,
+}
+
+async fn reconcile_reviewed_joint_run(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(b): JsonIn<JointSettlementIn>) -> ApiResult {
+    if b.review.len() != 64 || !b.review.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(MiniError::invalid("Expected the reviewed settlement reference.").into());
+    }
+    write!(s, c, |tx, u| service::joint_run::reconcile(tx, u, &org, &id, Some(&b.review)))
 }
 
 async fn list_kits(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2287,8 +2938,8 @@ async fn retract_skill(
     write!(s, c, |tx, u| service::skills::retract(tx, u, &org, &name))
 }
 
-async fn get_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    read!(s, c, |tx, u| service::gateway::get(tx, u, &org))
+async fn get_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway::get(tx, &c.user, &org)).await)
 }
 
 async fn put_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
@@ -2303,6 +2954,46 @@ async fn meter_gateway(State(s): State<PortalState>, Auth(c): Auth, Path(org): P
 async fn gateway_requests(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<std::collections::BTreeMap<String, String>>) -> ApiResult {
     let q = serde_json::to_value(q).unwrap_or_default();
     read!(s, c, |tx, u| service::gateway_log::list(tx, u, &org, &q))
+}
+
+async fn gateway_estimate_correction(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::estimate_correction_receipt(tx, &c.user, &org, &id)).await)
+}
+
+async fn gateway_correct_estimate(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::EstimateCorrectionIn>) -> Response {
+    private_json_response(s.store.write(move |tx| service::gateway_log::correct_estimate(tx, &c.user, &org, &id, input)).await)
+}
+
+async fn gateway_estimate_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::estimate_review(tx, &c.user, &org, &id)).await)
+}
+
+async fn gateway_usage_hold_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_review(tx, &c.user, &org, &id)).await)
+}
+
+async fn gateway_usage_hold_release_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_release_receipt(tx, &c.user, &org, &id)).await)
+}
+
+async fn gateway_release_usage_hold(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldReleaseIn>) -> Response {
+    private_json_response(s.store.write(move |tx| service::gateway_log::release_usage_hold(tx, &c.user, &org, &id, input)).await)
+}
+
+async fn gateway_usage_hold_charge_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::usage_hold_charge_receipt(tx, &c.user, &org, &id)).await)
+}
+
+async fn gateway_book_usage_hold(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>, JsonIn(input): JsonIn<service::gateway_log::UsageHoldChargeIn>) -> Response {
+    private_json_response(s.store.write(move |tx| service::gateway_log::book_usage_hold(tx, &c.user, &org, &id, input)).await)
+}
+
+async fn gateway_usage_review_closure(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, revision)): Path<(String, String, i64)>) -> Response {
+    private_json_response(s.store.read(move |tx| service::gateway_log::usage_review_closure_receipt(tx, &c.user, &org, &id, revision)).await)
+}
+
+async fn gateway_close_usage_review(State(s): State<PortalState>, Auth(c): Auth, Path((org, id, revision)): Path<(String, String, i64)>, JsonIn(input): JsonIn<service::gateway_log::UsageReviewClosureIn>) -> Response {
+    private_json_response(s.store.write(move |tx| service::gateway_log::close_usage_review(tx, &c.user, &org, &id, revision, input)).await)
 }
 
 /// `POST /orgs/{org}/gateway/reconcile`: what the Portal booked for one Agent run next to the run's own outcome.
@@ -2409,6 +3100,10 @@ async fn get_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Pa
 
 async fn post_task_work(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::WorkIn>) -> ApiResult {
     write!(s, c, |tx, u| tasks::work::transition(tx, u, &id, b))
+}
+
+async fn decline_task_report(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::work::DeclineReportIn>) -> ApiResult {
+    write!(s, c, |tx, u| tasks::work::decline_report(tx, u, &id, b))
 }
 
 async fn get_access(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2549,17 +3244,32 @@ async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<
     write!(s, c, |tx, u| service::idp::apply(tx, u, &org, b))
 }
 
+async fn idp_apply_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::apply_reviewed(tx, u, &org, b))
+}
+
+async fn idp_prepare_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::prepare_reviewed(tx, u, &org, b))
+}
+
+async fn idp_prepared_status(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::prepared_status(tx, u, &org, &event))
+}
+
+async fn idp_close_prepared(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::close_prepared(tx, u, &org, &event, b))
+}
+
+async fn idp_commit_reviewed(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
+    write!(s, c, |tx, u| service::idp::commit_reviewed(tx, u, &org, b))
+}
+
+async fn idp_reviewed_apply_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, event)): Path<(String, String)>) -> ApiResult {
+    read!(s, c, |tx, u| service::idp::reviewed_apply_receipt(tx, u, &org, &event))
+}
+
 async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
-}
-
-async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    let url = s.public_url.clone();
-    Ok(Json(s.store.write(move |tx| service::oidc::start(tx, &org, b, url.as_deref())).await?))
-}
-
-async fn oidc_exchange(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    Ok(Json(s.store.write(move |tx| service::oidc::exchange(tx, &org, b)).await?))
 }
 
 // ---------------------------------------------------------------- devices, agent requests, overview
@@ -2651,15 +3361,17 @@ async fn admin_stats(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
     read!(s, c, |tx, u| admin::admin_stats(tx, u))
 }
 
-/// The last backup, as written by the backup tool next to the database (`backup-report.json`: `{"takenAt": <ms>}`).
-/// Recorded when it was taken and when the file last changed; a missing or unreadable file leaves the backup unknown.
-async fn read_backup_evidence(s: &PortalState) {
-    let Some(dir) = s.blobs.parent() else { return };
-    let path = dir.join("backup-report.json");
-    let Ok(text) = tokio::fs::read_to_string(&path).await else { return };
-    let Some(taken) = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["takenAt"].as_i64()) else { return };
-    let seen = tokio::fs::metadata(&path).await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
+/// Report age remains compatible with timestamp-only backups. A restore match requires a full modern identity.
+async fn read_backup_evidence(s: &PortalState) -> Option<service::restore_proof::BackupIdentity> {
+    let path = s.blobs.parent()?.join("backup-report.json");
+    let meta = tokio::fs::symlink_metadata(&path).await.ok()?;
+    if !meta.is_file() || meta.len() > 1024 { return None; }
+    let text = tokio::fs::read_to_string(&path).await.ok()?;
+    if text.len() > 1024 { return None; }
+    let taken = serde_json::from_str::<Value>(&text).ok()?.get("takenAt")?.as_i64().filter(|t| *t > 0)?;
+    let seen = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(taken);
     s.health().record_backup(taken, seen);
+    serde_json::from_str::<service::restore_proof::BackupIdentity>(&text).ok().filter(|identity| identity.valid())
 }
 
 #[derive(Deserialize)]
@@ -2674,19 +3386,36 @@ async fn admin_health_policy(State(s): State<PortalState>, Auth(c): Auth, JsonIn
 
 /// A diagnostic report the operator can save and send for help. Never sent anywhere by the portal.
 async fn admin_health_export(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read_backup_evidence(&s).await;
+    let backup = read_backup_evidence(&s).await;
     let board = s.health().clone();
     let closed = s.events().is_closed();
     let now = mini_contract::now_ms();
-    read!(s, c, |tx, u| admin::health_export(tx, u, &board, closed, now))
+    read!(s, c, |tx, u| {
+        let mut report = admin::health_export(tx, u, &board, closed, now)?;
+        report["restoreProof"] = service::restore_proof::summary(tx, backup.as_ref(), now)?;
+        Ok::<_, MiniError>(report)
+    })
 }
 
 async fn admin_health(State(s): State<PortalState>, Auth(c): Auth) -> ApiResult {
-    read_backup_evidence(&s).await;
+    let backup = read_backup_evidence(&s).await;
     let board = s.health().clone();
     let closed = s.events().is_closed();
     let now = mini_contract::now_ms();
-    read!(s, c, |tx, u| admin::health_report(tx, u, &board, closed, now))
+    read!(s, c, |tx, u| {
+        let mut report = admin::health_report(tx, u, &board, closed, now)?;
+        report["restoreProof"] = service::restore_proof::summary(tx, backup.as_ref(), now)?;
+        report["restoreProof"]["currentBackupContentSha256"] =
+            json!(backup.as_ref().map(service::restore_proof::BackupIdentity::content_sha256));
+        Ok::<_, MiniError>(report)
+    })
+}
+
+async fn admin_record_restore_proof(State(s): State<PortalState>, Auth(c): Auth,
+    JsonIn(proof): JsonIn<service::restore_proof::Proof>) -> ApiResult {
+    let backup = read_backup_evidence(&s).await;
+    let now = mini_contract::now_ms();
+    write!(s, c, |tx, u| service::restore_proof::record(tx, u, backup.as_ref(), proof, now))
 }
 
 #[derive(Deserialize, Default)]
@@ -2813,6 +3542,34 @@ async fn create_project_task(
     ))
 }
 
+async fn publish_ws_workshop(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Workspace(ws), b))
+}
+
+async fn publish_project_workshop(
+    State(s): State<PortalState>, Auth(c): Auth, Path(p): Path<String>, JsonIn(b): JsonIn<tasks::WorkshopPublicationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::publish_workshop(tx, u, &ScopeRef::Project(p), b))
+}
+
+async fn read_ws_workshop_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, key)): Path<(String, String)>,
+    Q(q): Q<tasks::WorkshopReceiptQuery>,
+) -> Result<Response, ApiError> {
+    let value = s.store.read(move |tx| tasks::workshop_receipt(tx, &c.user, &ScopeRef::Workspace(ws), &key, q)).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
+}
+
+async fn read_project_workshop_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((project, key)): Path<(String, String)>,
+    Q(q): Q<tasks::WorkshopReceiptQuery>,
+) -> Result<Response, ApiError> {
+    let value = s.store.read(move |tx| tasks::workshop_receipt(tx, &c.user, &ScopeRef::Project(project), &key, q)).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
+}
+
 async fn org_tasks(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2830,6 +3587,272 @@ async fn get_task(
     read!(s, c, |tx, u| tasks::get_task(tx, u, &id))
 }
 
+async fn assigned_agent_preflight(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>,
+) -> ApiResult {
+    read!(s, c, |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input))
+}
+
+async fn start_assigned_agent(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentStartIn>,
+) -> Response {
+    let result = s.store.write(move |tx| tasks::start_assigned_agent(tx, &c.user, &id, input)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_agent_admission(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| tasks::read_assigned_agent_admission(tx, &c.user, &id, &operation)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn save_assigned_agent_result(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentResultIn>,
+) -> Response {
+    let result = s.store.write(move |tx| tasks::save_assigned_agent_result(tx, &c.user, &id, &operation, input)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_agent_result(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| tasks::read_assigned_agent_result(tx, &c.user, &id, &operation)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_revision_publication(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_revision_publication(tx, &c.user, &id, &operation)).await)
+}
+
+fn publish_assigned_plan_inbox_change(hub: &events::EventHub, (value, change): (Value, Option<tasks::AssignedPlanInboxChange>)) -> Value {
+    if let Some(change) = change {
+        hub.publish_assigned_plan_inbox_change(&change.org, &change.project, &change.author, &change.reviewer);
+    }
+    value
+}
+
+async fn publish_assigned_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionPublishIn>,
+) -> Response {
+    private_json_response(s.store.write_after_commit(move |tx| tasks::publish_assigned_revision(tx, &c.user, &id, &operation, input), publish_assigned_plan_inbox_change).await)
+}
+
+async fn read_assigned_revision_decision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result, draft)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_revision_decision(tx, &c.user, &id, &result, &draft)).await)
+}
+
+async fn decide_assigned_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result, draft)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionDecisionIn>,
+) -> Response {
+    private_json_response(s.store.write_after_commit(move |tx| tasks::decide_assigned_revision(tx, &c.user, &id, &result, &draft, input), publish_assigned_plan_inbox_change).await)
+}
+
+async fn read_published_assigned_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_published_assigned_revision(tx, &c.user, &id, &result)).await)
+}
+
+async fn read_assigned_plan_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_revision(tx, &c.user, &id, &operation)).await)
+}
+
+async fn save_assigned_plan_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionSaveIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| tasks::save_assigned_plan_revision(tx, &c.user, &id, &operation, input)).await)
+}
+
+async fn preview_assigned_plan_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionPreviewIn>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::preview_assigned_plan_revision(tx, &c.user, &id, &operation, &input)).await)
+}
+
+async fn preview_assigned_plan_successor(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorPreviewIn>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::preview_assigned_plan_successor(tx, &c.user, &id, &operation, &input)).await)
+}
+
+async fn read_assigned_plan_successor_draft(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_draft(tx, &c.user, &id, &operation, &parent)).await)
+}
+
+async fn save_assigned_plan_successor_draft(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorSaveIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| tasks::save_assigned_plan_successor_draft(tx, &c.user, &id, &operation, &parent, input)).await)
+}
+
+async fn read_assigned_plan_successor_publication(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_publication(tx, &c.user, &id, &operation, &parent)).await)
+}
+
+async fn publish_assigned_plan_successor(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation, parent)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedPlanSuccessorPublishIn>,
+) -> Response {
+    private_json_response(s.store.write_after_commit(move |tx| tasks::publish_assigned_plan_successor(tx, &c.user, &id, &operation, &parent, input), publish_assigned_plan_inbox_change).await)
+}
+
+async fn read_published_assigned_successor(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_published_assigned_successor(tx, &c.user, &id, &original, &parent)).await)
+}
+
+async fn read_assigned_plan_successor_decision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent, child)): Path<(String, String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_successor_decision(tx, &c.user, &id, &original, &parent, &child)).await)
+}
+
+async fn decide_assigned_plan_successor(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, original, parent, child)): Path<(String, String, String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentRevisionDecisionIn>,
+) -> Response {
+    private_json_response(s.store.write_after_commit(move |tx| tasks::decide_assigned_plan_successor(tx, &c.user, &id, &original, &parent, &child, input), publish_assigned_plan_inbox_change).await)
+}
+
+async fn preview_assigned_agent_review(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentReviewPreviewIn>,
+) -> Response {
+    let result = s.store.read(move |tx| tasks::preview_assigned_agent_review(tx, &c.user, &id, &operation, &input)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn publish_assigned_agent_review(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentReviewIn>,
+) -> Response {
+    let result = s.store.write(move |tx| tasks::publish_assigned_agent_review(tx, &c.user, &id, &operation, input)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_agent_review_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, operation)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| tasks::read_assigned_agent_review_receipt(tx, &c.user, &id, &operation)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_agent_plan_for_review(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+) -> Response {
+    let result = s.store.read(move |tx| tasks::read_assigned_agent_plan_for_review(tx, &c.user, &id)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_plan_signoff(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
+) -> Response {
+    let value = s.store.read(move |tx| tasks::read_assigned_plan_signoff(tx, &c.user, &id, &result)).await;
+    let mut response = value.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn sign_off_assigned_plan(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentPlanSignoffIn>,
+) -> Response {
+    let value = s.store.write(move |tx| tasks::sign_off_assigned_plan(tx, &c.user, &id, &result, input)).await;
+    let mut response = value.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_assigned_plan_changes(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::read_assigned_plan_changes(tx, &c.user, &id, &result)).await)
+}
+
+async fn request_assigned_plan_changes(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, result)): Path<(String, String)>,
+    JsonIn(input): JsonIn<tasks::AssignedAgentPlanChangesIn>,
+) -> Response {
+    private_json_response(s.store.write_after_commit(move |tx| tasks::request_assigned_plan_changes(tx, &c.user, &id, &result, input), publish_assigned_plan_inbox_change).await)
+}
+
+async fn read_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult<Response> {
+    let value = s.store.read(move |tx| service::review_coverage::read(tx, &c.user, &id)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
+}
+
+async fn offer_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::review_coverage::OfferIn>) -> ApiResult {
+    write!(s, c, |tx, u| service::review_coverage::offer(tx, u, &id, b))
+}
+
+async fn read_exact_review_coverage(State(s): State<PortalState>, Auth(c): Auth,
+    Path((id, offer)): Path<(String, String)>) -> ApiResult<Response> {
+    let value = s.store.read(move |tx| service::review_coverage::read_exact(tx, &c.user, &id, &offer)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
+}
+
+async fn read_review_coverage_request(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let value = s.store.read(move |tx| service::review_coverage::read_request(tx, &c.user, &id, &request)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(value)).into_response())
+}
+
+async fn decide_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path((id, offer)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::review_coverage::DispositionIn>) -> ApiResult {
+    write!(s, c, |tx, u| service::review_coverage::disposition(tx, u, &id, &offer, b))
+}
+
+async fn accept_review_coverage(State(s): State<PortalState>, Auth(c): Auth, Path((id, offer)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::review_coverage::AcceptIn>) -> ApiResult {
+    write!(s, c, |tx, u| service::review_coverage::accept(tx, u, &id, &offer, b))
+}
+
+async fn task_completion_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(q): Q<tasks::CompletionReceiptQuery>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| tasks::completion_receipt(tx, &c.user, &id, &q)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
 async fn patch_task(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2837,6 +3860,38 @@ async fn patch_task(
     JsonIn(b): JsonIn<tasks::TaskPatch>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::update_task(tx, u, &id, b))
+}
+
+async fn list_task_text_proposals(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| tasks::list_task_text_proposals(tx, &c.user, &id)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn propose_task_text(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ProposeTaskText>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::propose_task_text(tx, u, &id, b))
+}
+
+async fn preview_task_text(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::PreviewTaskText>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| tasks::preview_task_text(tx, &c.user, &id, b)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn get_task_merge_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::task_merge_receipt(tx, &c.user, &id, &request)).await)
+}
+
+async fn apply_task_text(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ApplyTaskText>,
+) -> ApiResult {
+    write!(s, c, |tx, u| tasks::apply_task_text(tx, u, &id, b))
 }
 
 async fn request_task_approval(
@@ -2872,6 +3927,16 @@ async fn delete_task(
     Path(id): Path<String>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::delete_task(tx, u, &id))
+}
+
+async fn preview_task_delete(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::preview_task_delete(tx, &c.user, &id)).await)
+}
+
+async fn delete_reviewed_task(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReviewedTaskDelete>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| tasks::delete_reviewed_task(tx, &c.user, &id, b)).await)
 }
 
 async fn move_task(
@@ -2986,6 +4051,32 @@ async fn task_reaction(State(s): State<PortalState>, Auth(c): Auth, Path((id,com
 async fn org_notifications(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
     read!(s,c,|tx,u| tasks::discussion::inbox(tx,u,&org))
 }
+async fn open_assigned_plan_change(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_change(tx, &c.user, &org, &id)).await)
+}
+
+async fn open_assigned_plan_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_revision(tx, &c.user, &org, &id)).await)
+}
+
+async fn open_assigned_plan_outcome(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_outcome(tx, &c.user, &org, &id)).await)
+}
+
+async fn open_assigned_plan_successor(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_successor(tx,&c.user,&org,&id,false)).await)
+}
+
+async fn open_assigned_plan_successor_outcome(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::discussion::open_assigned_plan_successor(tx,&c.user,&org,&id,true)).await)
+}
+
 async fn read_notification(State(s): State<PortalState>, Auth(c): Auth, Path((org,id)): Path<(String,String)>) -> ApiResult {
     write!(s,c,|tx,u| tasks::discussion::mark_read(tx,u,&org,&id))
 }
@@ -3215,7 +4306,21 @@ async fn collab_load(
     Path(p): Path<collab::RoomPath>,
     Q(q): Q<CollabQ>,
 ) -> ApiResult {
-    read!(s, c, |tx, u| collab::load(tx, u, &p, q.since))
+    let epoch = s.events().epoch();
+    read!(s, c, |tx, u| {
+        let mut answer = collab::load(tx, u, &p, q.since)?;
+        if collab::is_browser_walkthrough(&p) && answer.get("entries").is_some() {
+            answer["walkthroughEpoch"] = json!(epoch);
+            answer["walkthroughShare"] = json!(true);
+            answer["walkthroughRemoveGuest"] = json!(true);
+            answer["walkthroughInviteGuest"] = json!(true);
+            answer["walkthroughPresence"] = json!(true);
+        }
+        if collab::is_workshop_room(&p) && answer.get("entries").is_some() {
+            answer["canvasWorkshopCloseEpoch"] = json!(epoch);
+        }
+        Ok(answer)
+    })
 }
 
 async fn collab_ops(
@@ -3238,6 +4343,161 @@ async fn collab_ops(
         )
         .await?;
     Ok(Json(answer))
+}
+
+async fn collab_workshop_close(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WorkshopCloseIn>,
+) -> ApiResult {
+    let epoch = s.events().epoch();
+    let answer = s.store.write_after_commit(
+        move |tx| collab::close_workshop(tx, &c.user, &p, b, epoch),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
+#[derive(Deserialize)]
+struct WorkshopReceiptPath {
+    org: String,
+    scope_kind: String,
+    scope_id: String,
+    app_id: String,
+    room: String,
+    workshop: String,
+}
+
+async fn collab_workshop_ballot_receipt(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<WorkshopReceiptPath>,
+    Query(q): Query<collab::WorkshopBallotQuery>,
+) -> Response {
+    let room = collab::RoomPath { org: p.org, scope_kind: p.scope_kind, scope_id: p.scope_id, app_id: p.app_id, room: p.room };
+    private_json_response(s.store.read(move |tx|
+        collab::workshop_ballot_receipt(tx, &c.user, &room, &p.workshop, q)).await)
+}
+
+async fn collab_walkthrough_end(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughEndIn>,
+) -> ApiResult {
+    let user = c.user;
+    let epoch = s.events().epoch();
+    let answer = s.store.write_after_commit(
+        move |tx| collab::end_walkthrough(tx, &user, &p, b, epoch),
+        |hub, (answer, event)| {
+            if let Some(event) = event {
+                hub.publish_collab_ops(event);
+            }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
+async fn collab_walkthrough_share(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughShareIn>,
+) -> ApiResult {
+    let user = c.user;
+    let epoch = s.events().epoch();
+    let answer = s.store.write_after_commit(
+        move |tx| collab::share_walkthrough(tx, &user, &p, b, epoch),
+        |hub, (answer, event)| {
+            if let Some(event) = event {
+                hub.publish_collab_ops(event);
+            }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
+async fn collab_walkthrough_share_receipt(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Query(q): Query<collab::WalkthroughShareReceiptQuery>,
+) -> Response {
+    let epoch = s.events().epoch();
+    private_json_response(s.store.read(move |tx|
+        collab::read_walkthrough_share_receipt(tx, &c.user, &p, q, epoch)).await)
+}
+
+async fn collab_walkthrough_remove_guest(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughRemoveGuestIn>,
+) -> ApiResult {
+    let user = c.user;
+    let epoch = s.events().epoch();
+    let answer = s.store.write_after_commit(
+        move |tx| collab::remove_walkthrough_guest(tx, &user, &p, b, epoch),
+        |hub, (answer, event)| {
+            if let Some(event) = event {
+                hub.publish_collab_ops(event);
+            }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
+async fn collab_walkthrough_invite_candidates(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughInviteCandidatesIn>,
+) -> ApiResult {
+    let epoch = s.events().epoch();
+    read!(s, c, |tx, u| collab::walkthrough_invite_candidates(tx, u, &p, b, epoch))
+}
+
+async fn collab_walkthrough_invite(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughInviteIn>,
+) -> ApiResult {
+    let user = c.user;
+    let epoch = s.events().epoch();
+    let answer = s.store.write_after_commit(
+        move |tx| collab::invite_walkthrough_guest(tx, &user, &p, b, epoch),
+        |hub, (answer, event)| {
+            if let Some(event) = event {
+                hub.publish_collab_ops(event);
+            }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
+async fn collab_walkthrough_presence(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::WalkthroughPresenceIn>,
+) -> ApiResult {
+    let user = c.user;
+    let epoch = s.events().epoch();
+    // No room records are written. Serialize validation and emission with End and other walked room changes.
+    s.store.write_after_commit(
+        move |tx| collab::walkthrough_presence(tx, &user, &p, b, epoch),
+        |hub, event| hub.publish_collab_presence(event),
+    ).await?;
+    Ok(Json(json!({"ok": true})))
 }
 
 async fn collab_presence(
@@ -3289,6 +4549,15 @@ async fn conversation_messages(
     Q(q): Q<messages::HistoryQ>,
 ) -> ApiResult {
     read!(s, c, |tx, u| messages::history(tx, u, &org, &id, q))
+}
+
+async fn conversation_message_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id, client_id)): Path<(String, String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| messages::read_send_receipt(tx, &c.user, &org, &id, &client_id)).await;
+    let mut response = result.map(Json).map_err(ApiError).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 async fn send_message(
@@ -3477,7 +4746,274 @@ fn cancelled_message_and_collab_handlers_still_publish_committed_events_in_order
     assert_eq!(p.ok(p.get(&feed, &w.op)), committed);
 }
 
+async fn list_playbook_publications(
+    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>, Q(query): Q<service::playbooks::PlaybookListQuery>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::playbooks::list_project(tx, u, &pid, &query))
+}
+
+async fn list_my_retired_playbooks(
+    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>, Q(query): Q<service::playbooks::PlaybookListQuery>,
+) -> ApiResult<Response> {
+    let page = s.store.read(move |tx| service::playbooks::list_retired_by_me(tx, &c.user, &pid, &query)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(page)).into_response())
+}
+
+async fn list_playbook_shared_actions(
+    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
+    Q(query): Q<service::shared_action_fixture::DirectoryQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::playbooks::shared_action_options(tx, &c.user, &pid, query)).await)
+}
+
+async fn preview_playbook_shared_action(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, owner, revision)): Path<(String, String, i64)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::playbooks::shared_action_preview(tx, &c.user, &pid, &owner, revision)).await)
+}
+
+async fn publish_playbook_revision(State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
+    JsonIn(b): JsonIn<service::playbooks::Publication>) -> ApiResult {
+    write!(s, c, |tx, u| service::playbooks::publish(tx, u, &pid, b))
+}
+
+async fn get_playbook_revision(State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::playbooks::read_revision(tx, &c.user, &pid, &publisher, &id, revision)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn preview_playbook_fixture(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
+    JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Plan>,
+) -> Response {
+    use service::playbooks::fixture_rehearsal as fixture;
+    private_json_response(s.store.read(move |tx| fixture::preview(tx, &c.user,
+        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input)).await)
+}
+
+async fn run_playbook_fixture(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
+    JsonIn(input): JsonIn<service::playbooks::fixture_rehearsal::Confirm>,
+) -> Response {
+    use service::playbooks::fixture_rehearsal as fixture;
+    private_json_response(s.store.write(move |tx| fixture::run(tx, &c.user,
+        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, input)).await)
+}
+
+async fn read_playbook_fixture_receipt(
+    State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision, request)): Path<(String, String, String, i64, String)>,
+    Q(query): Q<service::playbooks::fixture_rehearsal::ReceiptQuery>,
+) -> Response {
+    use service::playbooks::fixture_rehearsal as fixture;
+    private_json_response(s.store.read(move |tx| fixture::receipt(tx, &c.user,
+        fixture::ExactPlaybook { project: &pid, publisher: &publisher, id: &id, revision }, &request, query)).await)
+}
+
+async fn retire_playbook_revision(State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>) -> ApiResult {
+    write!(s, c, |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, None))
+}
+
+async fn retire_playbook_with_successor(State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
+    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
+    write!(s, c, |tx, u| service::playbooks::retire(tx, u, &pid, &publisher, &id, revision, Some(b)))
+}
+
+async fn preview_playbook_successor(State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
+    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
+    read!(s, c, |tx, u| service::playbooks::preview_successor(tx, u, &pid, &publisher, &id, revision, b))
+}
+
+async fn withdraw_playbook_successor(State(s): State<PortalState>, Auth(c): Auth,
+    Path((pid, publisher, id, revision)): Path<(String, String, String, i64)>,
+    JsonIn(b): JsonIn<service::playbooks::ReviewedSuccessor>) -> ApiResult {
+    write!(s, c, |tx, u| service::playbooks::withdraw_successor(tx, u, &pid, &publisher, &id, revision, b))
+}
+
 // ---------------------------------------------------------------- shared snapshots
+
+fn agent_progress_routes() -> Router<PortalState> {
+    let routes = Router::new();
+    #[cfg(feature = "agent-progress-checkpoints")]
+    let routes = routes
+        .route("/projects/{pid}/agent-progress", post(share_agent_progress).layer(DefaultBodyLimit::max(1024)))
+        .route("/projects/{pid}/agent-progress/{id}", get(read_agent_progress))
+        .route("/projects/{pid}/agent-progress/{id}/revoke", get(read_agent_progress_revocation).post(revoke_agent_progress))
+        .route("/projects/{pid}/agent-progress/requests/{key}", get(agent_progress_receipt))
+        .route("/projects/{pid}/agent-progress/requests/{key}/terminal", get(agent_progress_terminal_receipt))
+        .route_layer(middleware::from_fn(require_agent_progress_transport));
+    routes
+}
+
+/// The generic Host proxy and app capability do not forward this header. Reserve a versioned
+/// transport for these experimental routes; the marker is not authentication or user consent.
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn require_agent_progress_transport(request: Request, next: Next) -> Response {
+    let mut version = request.headers().get_all("x-mini-agent-progress-version").iter();
+    if version.next().is_some_and(|v| v.as_bytes() == b"1") && version.next().is_none() {
+        next.run(request).await
+    } else {
+        private_json_response(Err(MiniError::not_found("Progress checkpoint not found.")))
+    }
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn share_agent_progress(
+    State(s): State<PortalState>, Auth(c): Auth, Path(pid): Path<String>,
+    JsonIn(input): JsonIn<service::agent_progress::ShareIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::agent_progress::share(tx, &c.user, &pid, input)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn read_agent_progress(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_progress::read(tx, &c.user, &pid, &id)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn agent_progress_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_progress::receipt(tx, &c.user, &pid, &key)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn agent_progress_terminal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_progress::terminal_receipt(tx, &c.user, &pid, &key)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn read_agent_progress_revocation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_progress::revocation(tx, &c.user, &pid, &id)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn revoke_agent_progress(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, id)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::agent_progress::revoke(tx, &c.user, &pid, &id)).await)
+}
+
+async fn create_packet_correction(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::corrections::CreateIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::research_packets::corrections::create(tx, u, &pid, &packet, input))
+}
+
+async fn list_packet_corrections(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
+    Q(query): Q<service::research_packets::corrections::ListQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::research_packets::corrections::list(tx, &c.user, &pid, &packet, query)).await)
+}
+
+async fn read_packet_correction_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, request)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::research_packets::corrections::receipt(tx, &c.user, &pid, &packet, &request)).await)
+}
+
+async fn read_packet_correction_response(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
+    Q(query): Q<service::research_packets::corrections::ListQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::research_packets::corrections::response(tx, &c.user, &pid, &packet, &id, query)).await)
+}
+
+async fn respond_to_packet_correction(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::corrections::RespondIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::research_packets::corrections::respond(tx, u, &pid, &packet, &id, input))
+}
+
+async fn read_packet_correction_follow_up(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
+    Q(query): Q<service::research_packets::corrections::ListQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::research_packets::corrections::follow_up(tx, &c.user, &pid, &packet, &id, query)).await)
+}
+
+async fn record_packet_correction_follow_up(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::research_packets::corrections::record_follow_up(tx, &c.user, &pid, &packet, &id, input)).await)
+}
+
+async fn read_packet_correction_follow_up_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id, attempt)): Path<(String, String, String, String)>,
+    Q(query): Q<service::research_packets::corrections::FollowUpIn>,
+) -> Response {
+    private_json_response(s.store.read(move |tx|
+        service::research_packets::corrections::follow_up_attempt(tx, &c.user, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, query, false)).await)
+}
+
+async fn close_packet_correction_follow_up_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, id, attempt)): Path<(String, String, String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::corrections::FollowUpIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx|
+        service::research_packets::corrections::follow_up_attempt(tx, &c.user, &service::research_packets::corrections::FollowUpAttemptRef { project: &pid, packet: &packet, id: &id, attempt: &attempt }, input, true)).await)
+}
+
+async fn reserve_research_packet(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::PrepareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::research_packets::reserve(tx, u, &pid, &packet, input))
+}
+
+async fn read_packet_preparation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, key)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::research_packets::read_preparation(tx, &c.user, &pid, &packet, &key)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn publish_research_packet(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::PublishIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::research_packets::publish(tx, u, &pid, &packet, input))
+}
+
+async fn research_packet_history(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet)): Path<(String, String)>,
+    Q(query): Q<service::research_packets::HistoryQuery>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::research_packets::history(tx, &c.user, &pid, &packet, query)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn close_research_packet_submission(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, submission)): Path<(String, String, String)>,
+    JsonIn(input): JsonIn<service::research_packets::ReserveIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::research_packets::close(tx, u, &pid, &packet, &submission, input))
+}
+
+async fn research_packet_submission(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, packet, submission)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::research_packets::lookup_submission(tx, &c.user, &pid, &packet, &submission)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn snapshot_storage(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::snapshots::storage_usage(tx, u, &org))
+}
 
 async fn list_snapshots(
     State(s): State<PortalState>,
@@ -3501,6 +5037,23 @@ async fn create_snapshot(
         b,
         url.as_deref()
     ))
+}
+
+async fn share_answer(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((project, attempt)): Path<(String, String)>,
+    JsonIn(answer): JsonIn<service::snapshots::AnswerShareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::snapshots::share_answer(tx, u, &project, &attempt, answer))
+}
+
+async fn read_answer_share(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((project, attempt)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::snapshots::read_answer_share(tx, u, &project, &attempt))
 }
 
 async fn revoke_snapshot(
@@ -3535,6 +5088,194 @@ async fn open_snapshot(
 
 // ---------------------------------------------------------------- cross-team work orders
 
+async fn list_shared_action_fixtures(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
+    Q(query): Q<service::shared_action_fixture::DirectoryQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::shared_action_fixture::directory(tx, &c.user, &ws, query)).await)
+}
+
+async fn manage_shared_action_fixtures(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::shared_action_fixture::management(tx, &c.user, &ws)).await)
+}
+
+async fn publish_shared_action_fixture(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, revision)): Path<(String, i64)>,
+    JsonIn(body): JsonIn<service::shared_action_fixture::Publish>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::shared_action_fixture::publish(tx, u, &ws, revision, body))
+}
+
+async fn retire_shared_action_fixture(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, revision)): Path<(String, i64)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::shared_action_fixture::retire(tx, u, &ws, revision))
+}
+
+async fn preview_shared_action_fixture(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, owner, revision)): Path<(String, String, i64)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::shared_action_fixture::preview(tx, &c.user, &ws, &owner, revision)).await)
+}
+
+async fn list_agent_services(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::list(tx, &c.user, &ws)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn publish_agent_service(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>, JsonIn(body): JsonIn<service::agent_services::ServiceSpec>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::publish(tx, u, &ws, body))
+}
+
+async fn revise_agent_service(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Revise>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::revise(tx, u, &ws, &id, body))
+}
+
+async fn retire_agent_service(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>, JsonIn(body): JsonIn<service::agent_services::Retire>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::retire(tx, u, &ws, &id, body))
+}
+
+async fn read_service_transfer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::stewardship::read(tx, &c.user, &ws, &id)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn read_service_transfer_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, offer)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::stewardship::receipt(tx, &c.user, &ws, &id, &offer)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn offer_service_transfer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>,
+    JsonIn(body): JsonIn<service::agent_services::stewardship::Offer>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::stewardship::offer(tx, u, &ws, &id, body))
+}
+
+async fn settle_service_transfer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, offer, action)): Path<(String, String, String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::stewardship::settle(tx, u, &ws, &id, &offer, &action))
+}
+
+async fn open_agent_service(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::open(tx, &c.user, &ws, &id, revision)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn service_rehearsal_reviewers(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+    Q(query): Q<service::agent_services::rehearsals::ReviewerQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::reviewers(tx, &c.user, &ws, &id, revision, query)).await)
+}
+
+async fn preview_service_rehearsal(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+    JsonIn(body): JsonIn<service::agent_services::rehearsals::PreviewIn>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::rehearsals::preview(tx, &c.user, &ws, &id, revision, body)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn publish_service_rehearsal(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+    JsonIn(body): JsonIn<service::agent_services::rehearsals::PublishIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::rehearsals::publish(tx, u, &ws, &id, revision, body))
+}
+
+fn private_json_response(result: Result<Value, MiniError>) -> Response {
+    let mut response = match result { Ok(data) => Json(data).into_response(), Err(err) => ApiError(err).into_response() };
+    response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn service_rehearsal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, request)): Path<(String, String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::receipt(tx, &c.user, &ws, &id, &request)).await)
+}
+
+async fn read_service_rehearsal(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::read(tx, &c.user, &id)).await)
+}
+
+async fn service_rehearsal_pilot_readiness(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_readiness(tx, &c.user, &id)).await)
+}
+
+async fn service_rehearsal_pilot_plan_preview(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_plan_preview(tx, &c.user, &id)).await)
+}
+
+async fn read_service_pilot_plan(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::pilot_review::read(tx, &c.user, &id)).await)
+}
+
+async fn share_service_pilot_plan(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::ShareIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::rehearsals::pilot_review::share(tx, u, &id, body))
+}
+
+async fn decide_service_pilot_plan(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::agent_services::rehearsals::pilot_review::DecideIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::rehearsals::pilot_review::decide(tx, u, &id, body))
+}
+
+async fn list_service_rehearsals(
+    State(s): State<PortalState>, Auth(c): Auth, Path(ws): Path<String>,
+    Q(query): Q<service::agent_services::rehearsals::ListQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_services::rehearsals::list(tx, &c.user, &ws, query)).await)
+}
+
+async fn decide_service_rehearsal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::agent_services::rehearsals::DecisionIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::agent_services::rehearsals::decide(tx, &c.user, &id, body)).await)
+}
+
+async fn request_agent_service(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+    JsonIn(body): JsonIn<service::agent_services::ServiceRequest>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::agent_services::request(tx, u, &ws, &id, revision, body))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentReceiptQuery { key: String }
+
+async fn agent_service_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((ws, id, revision)): Path<(String, String, i64)>,
+    Q(q): Q<AgentReceiptQuery>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::agent_services::receipt(tx, &c.user, &ws, &id, revision, &q.key)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
 async fn list_work_orders(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -3558,6 +5299,170 @@ async fn get_work_order(
     Path(id): Path<String>,
 ) -> ApiResult {
     read!(s, c, |tx, u| service::work_orders::get(tx, u, &id))
+}
+
+async fn work_order_fixture_pool_choices(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::choices(tx, &c.user, &order)).await)
+}
+
+async fn preview_work_order_fixture_dispatch(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::Draft>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview(tx, &c.user, &order, input)).await)
+}
+
+async fn confirm_work_order_fixture_dispatch(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::Confirm>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm(tx, &c.user, &order, input, mini_contract::now_ms())).await)
+}
+
+async fn work_order_fixture_dispatch_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::receipt(tx, &c.user, &order, &request)).await)
+}
+
+async fn preview_work_order_fixture_control(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, action)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_control(tx, &c.user, &order, &action)).await)
+}
+
+async fn confirm_work_order_fixture_control(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, action)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_control(tx, &c.user, &order, &action, input, mini_contract::now_ms())).await)
+}
+
+async fn work_order_fixture_control_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::control_receipt(tx, &c.user, &order, &request)).await)
+}
+
+async fn preview_work_order_fixture_renewal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_renewal(tx, &c.user, &order)).await)
+}
+
+async fn work_order_fixture_replacement_goal_choice(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::replacement_goal_choice(tx, &c.user, &order)).await)
+}
+
+async fn preview_work_order_fixture_replacement_goal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ReplacementGoalPreview>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::preview_replacement_goal(tx, &c.user, &order, input)).await)
+}
+
+async fn confirm_work_order_fixture_replacement_goal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmReplacementGoal>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_replacement_goal(tx, &c.user, &order, input, mini_contract::now_ms())).await)
+}
+
+async fn confirm_work_order_fixture_renewal(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::confirm_renewal(tx, &c.user, &order, input, mini_contract::now_ms())).await)
+}
+
+async fn work_order_fixture_renewal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::renewal_receipt(tx, &c.user, &order, &request)).await)
+}
+
+async fn read_work_order_fixture_result(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::shared(tx, &c.user, &order)).await)
+}
+
+async fn preview_work_order_fixture_result(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::preview(tx, &c.user, &order)).await)
+}
+
+async fn publish_work_order_fixture_result(
+    State(s): State<PortalState>, Auth(c): Auth, Path(order): Path<String>,
+    JsonIn(input): JsonIn<service::p107_fixture_dispatch::ConfirmControl>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::p107_fixture_dispatch::result::publish(tx, &c.user, &order, input, mini_contract::now_ms())).await)
+}
+
+async fn work_order_fixture_result_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::p107_fixture_dispatch::result::receipt(tx, &c.user, &order, &request)).await)
+}
+
+async fn get_work_order_timeline(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::work_orders::timeline::get(tx, &c.user, &id)).await)
+}
+
+async fn work_order_assignment_nominees(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<service::work_orders::AssignmentNomineesQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::work_orders::assignment_nominees(tx, &c.user, &id, query)).await)
+}
+
+async fn work_order_assignment_preflight(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<service::work_orders::AssignmentPreflightQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::work_orders::assignment_preflight(tx, &c.user, &id, query)).await)
+}
+
+async fn confirm_work_order_assignment_offer(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(input): JsonIn<service::work_orders::assignment::Confirm>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::work_orders::assignment::confirm(tx, &c.user, &id, input)).await)
+}
+
+async fn read_work_order_assignment_offer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::work_orders::assignment::read(tx, &c.user, &order, &offer)).await)
+}
+
+async fn accept_work_order_assignment_offer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::work_orders::assignment::Accept>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::work_orders::assignment::accept(tx, &c.user, &order, &offer, input)).await)
+}
+
+async fn dismiss_work_order_assignment_offer(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, offer)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::work_orders::assignment::Dismiss>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::work_orders::assignment::dismiss(tx, &c.user, &order, &offer, input)).await)
+}
+
+async fn read_work_order_assignment_offer_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((order, request)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::work_orders::assignment::receipt(tx, &c.user, &order, &request)).await)
 }
 
 async fn step_work_order(
@@ -3607,12 +5512,18 @@ async fn step_boundary_release(
 
 // ---------------------------------------------------------------- evidence grants (an excerpt lent to one run)
 
+async fn evidence_grant_lifecycle(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::evidence_grant::lifecycle(tx, &c.user, &id)).await)
+}
+
 async fn list_evidence_grants(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::evidence_grant::list(tx, u, &id))
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::evidence_grant::list(tx, &c.user, &id)).await)
 }
 
 async fn preview_evidence_grant(
@@ -3620,8 +5531,8 @@ async fn preview_evidence_grant(
     Auth(c): Auth,
     Path(id): Path<String>,
     JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::evidence_grant::preview(tx, u, &id, b))
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::evidence_grant::preview(tx, &c.user, &id, b)).await)
 }
 
 async fn create_evidence_grant(
@@ -3629,16 +5540,16 @@ async fn create_evidence_grant(
     Auth(c): Auth,
     Path(id): Path<String>,
     JsonIn(b): JsonIn<service::evidence_grant::GrantIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::evidence_grant::create(tx, u, &id, b))
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::evidence_grant::create(tx, &c.user, &id, b)).await)
 }
 
 async fn get_evidence_grant(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(id): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| service::evidence_grant::get(tx, u, &id))
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::evidence_grant::get(tx, &c.user, &id)).await)
 }
 
 async fn read_evidence_grant(
@@ -3646,8 +5557,8 @@ async fn read_evidence_grant(
     Auth(c): Auth,
     Path(id): Path<String>,
     JsonIn(b): JsonIn<service::evidence_grant::ReadIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::evidence_grant::read(tx, u, &id, b))
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::evidence_grant::read(tx, &c.user, &id, b)).await)
 }
 
 async fn revoke_evidence_grant(
@@ -3655,11 +5566,131 @@ async fn revoke_evidence_grant(
     Auth(c): Auth,
     Path(id): Path<String>,
     JsonIn(b): JsonIn<service::evidence_grant::RevokeIn>,
-) -> ApiResult {
-    write!(s, c, |tx, u| service::evidence_grant::revoke(tx, u, &id, b))
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::evidence_grant::revoke(tx, &c.user, &id, b)).await)
 }
 
 // ------------------------------------------------------------------- deliverables (contract, delivery, acceptance)
+
+async fn compare_recommendations(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    Q(input): Q<service::deliverable::ComparisonIn>,
+) -> ApiResult {
+    read!(s, c, |tx, u| service::deliverable::compare(tx, u, &id, input))
+}
+
+async fn check_recommendation_evidence(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::comparison_evidence(tx, &c.user, &id, input)).await)
+}
+
+async fn preview_recommendation_summary(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ComparisonIn>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::deliverable::comparison_summary_preview(tx, &c.user, &id, input)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn publish_recommendation_summary(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(input): JsonIn<service::deliverable::PublishProviderSummaryIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::publish_provider_summary(tx, u, &id, input))
+}
+
+async fn read_recommendation_summary(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, Q(input): Q<service::deliverable::ProviderSummaryQuery>,
+) -> ApiResult<Response> {
+    let data = s.store.read(move |tx| service::deliverable::published_provider_summary(tx, &c.user, &id, input)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+async fn decide_recommendations(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(id): Path<String>,
+    JsonIn(input): JsonIn<service::deliverable::ComparisonDecisionIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::decide_comparison(tx, u, &id, input))
+}
+
+async fn list_verification_checkpoints(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
+    read!(s, c, |tx, u| service::deliverable::verification_checkpoints(tx, u, &id))
+}
+
+async fn read_verification_proposal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::deliverable::verification_proposal_receipt(tx, &c.user, &id, &request)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn read_verification_checkpoint(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, checkpoint)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::deliverable::verification_checkpoint(tx, &c.user, &id, &checkpoint)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn propose_verification_checkpoint(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(b): JsonIn<service::deliverable::VerificationProposalIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::propose_verification(tx, u, &id, b))
+}
+
+async fn approve_verification_checkpoint(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, checkpoint)): Path<(String, String)>,
+    JsonIn(b): JsonIn<service::deliverable::VerificationApprovalIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::deliverable::approve_verification(tx, u, &id, &checkpoint, b))
+}
+
+async fn delivery_evidence_options(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<service::deliverable::ReferenceOptionsQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::evidence_reference_options(tx, &c.user, &id, query)).await)
+}
+
+async fn deliverable_submission_context(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::submission_context(tx, &c.user, &id)).await)
+}
+
+async fn preview_deliverable_submission(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::deliverable::DeliveryDraft>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::preview_submission(tx, &c.user, &id, body)).await)
+}
+
+async fn submit_reviewed_delivery(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(body): JsonIn<service::deliverable::ReviewedDeliveryIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::deliverable::submit_reviewed(tx, &c.user, &id, body)).await)
+}
+
+async fn deliverable_submission_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id,binding)): Path<(String,String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::submission_receipt(tx, &c.user, &id, &binding)).await)
+}
+
+async fn review_deliverable_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, revision)): Path<(String, u32)>,
+    JsonIn(body): JsonIn<service::deliverable::RevisionDecisionIn>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| service::deliverable::review_revision(tx, &c.user, &id, revision, body)).await)
+}
+
+async fn get_deliverable_revision(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, revision)): Path<(String, u32)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::deliverable::get_revision(tx, &c.user, &id, revision)).await)
+}
 
 async fn get_deliverable(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> ApiResult {
     read!(s, c, |tx, u| service::deliverable::get(tx, u, &id))
@@ -3677,6 +5708,9 @@ async fn step_deliverable(
 mod knowledge;
 mod p32_document_review;
 mod p34_check_digests;
+mod webhook_inbox;
+mod workspace_access;
+mod project_access_request;
 mod p59_blocked_escalation;
 
 // ---------------------------------------------------------------- run handoffs
@@ -3719,6 +5753,61 @@ async fn get_handoff(
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult {
     read!(s, c, |tx, u| service::handoffs::get(tx, u, &org, &id))
+}
+
+async fn handoff_continuation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::handoffs::continuation(tx, &c.user, &org, &id)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn prepare_handoff_continuation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::handoffs::PrepareContinuationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::handoffs::prepare_continuation(tx, u, &org, &id, input))
+}
+
+async fn cancel_handoff_continuation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::handoffs::cancel_continuation(tx, u, &org, &id, input))
+}
+
+async fn close_handoff_continuation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::handoffs::CancelContinuationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::handoffs::close_continuation(tx, u, &org, &id, input))
+}
+
+async fn read_closed_handoff_continuation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id, successor)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let item = s.store.read(move |tx| service::handoffs::read_closed_continuation(tx, &c.user, &org, &id, &successor)).await?;
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(item)).into_response())
+}
+
+async fn start_handoff_continuation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::handoffs::StartContinuationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::handoffs::start_continuation(tx, u, &org, &id, input))
+}
+
+async fn finish_handoff_continuation(
+    State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::handoffs::FinishContinuationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| service::handoffs::finish_continuation(tx, u, &org, &id, input))
 }
 
 async fn accept_handoff(

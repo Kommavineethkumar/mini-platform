@@ -1,0 +1,103 @@
+/* The Agent's look (settings `look*`, core/look.ts): each choice is a data-ag-* attribute on the root. agent.css keeps
+   the defaults; this sheet holds only what a choice changes. The accent presets are the one place colours are named
+   outside the kit: each sets the kit's four agent tokens, light and dark. */
+
+/* ---- accent */
+:root[data-ag-accent="shell"] { --agent: var(--accent); --agent-ink: var(--accent); }
+:root[data-ag-accent="blue"] { --agent: #1f5fd1; --agent-ink: #1a4fb0; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="blue"] { --agent: #7aa7ff; --agent-ink: #9dbdff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="green"] { --agent: #1f8a4c; --agent-ink: #17663a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="green"] { --agent: #4cc27d; --agent-ink: #7fd9a3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="violet"] { --agent: #7a4fd6; --agent-ink: #5f38b3; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="violet"] { --agent: #a98bff; --agent-ink: #c2adff; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent="rose"] { --agent: #d1325f; --agent-ink: #a8254a; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root.dark[data-ag-accent="rose"] { --agent: #ff7096; --agent-ink: #ff9ab4; } /* style-ok: the accent presets are the one place colours are named (see the header) */
+:root[data-ag-accent]:not([data-ag-accent="agent"]) {
+  --agent-wash: color-mix(in srgb, var(--agent) 11%, transparent);
+  --agent-line: color-mix(in srgb, var(--agent) 38%, transparent);
+}
+
+/* ---- density */
+:root[data-ag-density="compact"] .ag-thread { gap: var(--sp-2); padding-top: var(--sp-3); padding-bottom: var(--sp-4); }
+:root[data-ag-density="compact"] .msg-agent { line-height: 1.45; }
+:root[data-ag-density="compact"] .msg-user { padding: var(--sp-15) var(--sp-3); line-height: 1.4; }
+:root[data-ag-density="roomy"] .ag-thread { gap: var(--sp-5); padding-top: var(--sp-6); }
+:root[data-ag-density="roomy"] .msg-agent { line-height: 1.65; }
+
+/* ---- conversation width */
+:root[data-ag-width="narrow"] .ag-main .ag-thread, :root[data-ag-width="narrow"] .ag-main .composer-inner { max-width: 620px; }
+:root[data-ag-width="wide"] .ag-main .ag-thread, :root[data-ag-width="wide"] .ag-main .composer-inner { max-width: 940px; }
+:root[data-ag-width="full"] .ag-main .ag-thread, :root[data-ag-width="full"] .ag-main .composer-inner { max-width: none; }
+
+/* ---- messages: flat puts a person's words on the left, under a rule in the agent's colour. The message sits in a
+   row with its hover actions, and the row is what the thread places: it moves left, actions after the words. */
+:root[data-ag-messages="flat"] .msg-user-row { align-self: stretch; max-width: none; flex-direction: row-reverse; justify-content: flex-end; }
+:root[data-ag-messages="flat"] .msg-user {
+  align-self: stretch; max-width: none; background: transparent;
+  border-radius: 0; border-left: 2px solid var(--agent-line); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3);
+}
+
+/* ---- side columns: a width each, dragged at the edge (ColumnResizer) and remembered as a setting. The drawer and
+   the inspector sheet keep their own widths; neither column may crowd the chat out of its workspace. */
+:root .ag-list { width: min(var(--ag-list-w, 232px), 34cqw); }
+:root .ag-inspector:not(.ag-inspector-sheet) { width: min(var(--ag-insp-w, 320px), 44cqw); }
+
+/* ---- side: the chat list on the right, the inspector on the left (the narrow drawer stays where it is) */
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) { flex-direction: row-reverse; }
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) .ag-list { border-right: 0; border-left: 1px solid var(--hair); }
+:root[data-ag-side="right"] .ag-shell:not(.list-drawer) .ag-inspector { border-left: 0; border-right: 1px solid var(--hair); }
+
+/* ---- plain backdrop: no artwork, so the new-chat page draws on the kit's ground with the page inks */
+.ag-hero.ag-plain { --on-art: var(--ink); --on-art-2: var(--muted); --on-art-coral: var(--agent-ink);
+  --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); --hero-rim: var(--hair); --hero-top: transparent; }
+.ag-hero.ag-plain .pick.hero-ib, .ag-hero.ag-plain .hero-skills-h, .ag-hero.ag-plain .ag-head .crumb,
+.ag-hero.ag-plain .ag-head .crumb-sep, .ag-hero.ag-plain .ag-head .title { filter: none; text-shadow: none; }
+.ag-hero.ag-plain .ag-head .ib, .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled),
+.ag-hero.ag-plain .ag-head .ag-follow, .ag-hero.ag-plain .ag-head .ag-follow:hover:not(:disabled) { background: transparent; }
+/* Under a look the plain page's header buttons take the hover wash, so hover differs from rest (no look: stays transparent). */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ib:hover:not(:disabled),
+  :where(:root[data-look]:not([data-contrast="more"])) .ag-hero.ag-plain .ag-head .ag-follow:hover:not(:disabled) { background: var(--hover); }
+}
+.ag-hero.ag-plain .ag-head .ag-follow.on { color: var(--agent-ink); }
+.ag-hero.ag-plain .composer.hero { box-shadow: 0 0 0 1px var(--hair), var(--card-shadow); }
+.ag-hero.ag-plain .composer.hero:focus-within { box-shadow: 0 0 0 1.5px var(--agent-line), var(--card-shadow); } /* style-ok: the focus ring width is hairline-specific, no ring token */
+
+/* ---- the column edge (ColumnResizer) */
+.ag-resizer { flex: none; width: 0; position: relative; z-index: 5; touch-action: none; outline: none; } /* style-ok: the resizer sits above the panes it divides */
+.ag-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; width: 7px; cursor: col-resize; background: transparent; transition: background var(--dur-fast) var(--ease); }
+.ag-resizer:hover::after, .ag-resizer:focus-visible::after, .ag-resizer.dragging::after { background: var(--agent-line); }
+
+/* ---- Appearance panel: the look's choices, off the top bar */
+.ag-look-pop { position: absolute; top: 44px; right: var(--sp-2); z-index: 35; width: min(340px, calc(100% - var(--sp-4))); max-height: calc(100% - 56px); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); outline: none; font-size: var(--fs-sm); } /* style-ok: the Appearance popover floats above the shell chrome */
+.ag-look-row { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ag-look-title { padding: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.ag-look-seg { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ag-look-seg button, .ag-look-reset { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.ag-look-seg button:hover, .ag-look-reset:hover:not(:disabled) { background: var(--hover); }
+.ag-look-seg button[aria-pressed="true"] { border-color: var(--agent-ink); background: var(--agent-wash); color: var(--agent-ink); }
+.ag-look-seg button:focus-visible, .ag-look-reset:focus-visible { outline: 2px solid var(--agent-ink); outline-offset: 1px; }
+.ag-look-reset:disabled { opacity: 0.5; cursor: default; }
+.ag-look-acts { display: inline-flex; gap: var(--sp-15); flex: none; }
+.ag-look-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding-top: var(--sp-2); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
+.ag-look-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; } /* style-ok: a 50% radius makes the status dot round */
+@media (pointer: coarse) { .ag-resizer::after { left: -8px; width: 17px; } .ag-look-seg button, .ag-look-reset { min-height: 36px; } }
+
+/* ---- side chat: a question about the chat that is not added to it (SideChat.tsx). The Appearance panel's shell. */
+.ag-aside { width: min(400px, calc(100% - var(--sp-4))); }
+.ag-aside-turns { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ag-aside-q { font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ag-aside-a { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ag-aside-err { color: var(--danger-ink); font-size: var(--fs-meta); }
+.ag-aside-form { display: flex; gap: var(--sp-15); align-items: flex-end; }
+.ag-aside-form textarea { flex: 1; min-width: 0; resize: vertical; }
+
+/* ---- inspector Files tab: the workspace as folders and files (FilesTree.tsx) */
+.ag-tree { display: flex; flex-direction: column; padding: var(--sp-15) 0; font-size: var(--fs-sm); }
+.ag-tree-row { display: flex; align-items: center; gap: var(--sp-1); width: 100%; min-height: 26px; padding: 0 var(--sp-2); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ag-tree-row:hover { background: var(--hover); }
+.ag-tree-row:focus-visible { outline: 2px solid var(--agent-ink); outline-offset: -2px; }
+.ag-tree-file { padding-left: calc(var(--sp-2) + 12px + var(--sp-1)); } /* style-ok: indent past the chevron and icon */
+.ag-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-tree-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
+@media (pointer: coarse) { .ag-tree-row { min-height: 36px; } }

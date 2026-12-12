@@ -43,6 +43,60 @@ export function frameRadius(c: FrameCorners | null, solo = false): string {
   return corners("0", "0", br, bl);
 }
 
+/**
+ * A frame on a rounded sheet (a theme frame's stage, `.main` with `--frame-radius`). The iframe lives in the layer, not
+ * inside the sheet, so the sheet's clip never reaches it: each of the slot's corners that lies on the sheet's corner
+ * (within a pixel) takes the sheet's radius, the others keep the pane's own. `sheet` null or a zero radius: unchanged.
+ */
+export function onSheet(c: FrameCorners, slot: Rect, sheet: Rect | null, radius: string): FrameCorners {
+  if (!sheet || corner(radius) === "0") return c;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  const l = near(slot.x, sheet.x), r = near(slot.x + slot.w, sheet.x + sheet.w);
+  const t = near(slot.y, sheet.y), b = near(slot.y + slot.h, sheet.y + sheet.h);
+  const tl = c.tl ?? c.radius, tr = c.tr ?? c.radius, br = c.br ?? c.radius, bl = c.bl ?? c.radius;
+  return {
+    ...c,
+    tl: t && l ? radius : tl, tr: t && r ? radius : tr,
+    br: b && r ? radius : br, bl: b && l ? radius : bl,
+  };
+}
+
+/**
+ * A frame's seam can be wider than the 1px gap between two panes (`--frame-seam-width`, centred on the grip): Poster's is a
+ * 10px bar of ink. The app pages live in the layer, above the panes, so a slot that runs up to the gap would paint over the
+ * bar. This trims a slot's left or right edge back to the bar's edge where a vertical seam (a grip's box, layer
+ * coordinates) runs along it, and leaves every other slot, and every slot when the seam is the default 1px, exactly as it is.
+ */
+export function clearSeams(slot: Rect, seams: readonly Rect[], width: number): Rect {
+  if (!(width > 1)) return slot;
+  const half = width / 2;
+  let left = slot.x;
+  let right = slot.x + slot.w;
+  for (const g of seams) {
+    if (g.y >= slot.y + slot.h || g.y + g.h <= slot.y) continue;
+    const mid = g.x + g.w / 2;
+    if (Math.abs(right - mid) <= half) right = Math.min(right, Math.round(mid - half));
+    else if (Math.abs(left - mid) <= half) left = Math.max(left, Math.round(mid + half));
+  }
+  if (left === slot.x && right === slot.x + slot.w) return slot;
+  return { x: left, y: slot.y, w: Math.max(0, right - left), h: slot.h };
+}
+
+/**
+ * The part of a pane's slot inside the stage (`.main`), which scrolls its panes when they stack on a narrow window. The
+ * iframe lives in the layer, outside the stage's overflow, so without this a stacked pane paints past the stage's edge.
+ * Returns the visible box and the `inset()` that cuts the slot to it, or null when the slot lies within the stage (half a
+ * pixel of slack) or there is no stage.
+ */
+export function clipTo(slot: Rect, port: Rect | null): { box: Rect; inset: string } | null {
+  if (!port) return null;
+  const t = Math.max(0, port.y - slot.y), l = Math.max(0, port.x - slot.x);
+  const b = Math.max(0, slot.y + slot.h - (port.y + port.h)), r = Math.max(0, slot.x + slot.w - (port.x + port.w));
+  if (t <= 0.5 && l <= 0.5 && b <= 0.5 && r <= 0.5) return null;
+  const box = { x: slot.x + l, y: slot.y + t, w: Math.max(0, slot.w - l - r), h: Math.max(0, slot.h - t - b) };
+  return { box, inset: `${t}px ${r}px ${b}px ${l}px` };
+}
+
 /** A placeholder with no area shows nothing: its frame is hidden. */
 export const hasArea = (r: Rect) => r.w >= 2 && r.h >= 2;
 
@@ -66,19 +120,21 @@ export function hostTransform(at: Rect, lift?: Lift | null): { transform: string
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Where the placeholder sits, which decides the host's stacking (see layer.css). */
-export type Stack = "pane" | "lifted" | "sidebar" | "sheet";
+export type Stack = "pane" | "over" | "lifted" | "sidebar" | "sheet";
 
 /**
  * z-index per stack. The layer has no stacking context of its own, so hosts sit in the shell's: over panes (auto)
  * and grips (3), over the sidebar (6) for the sidebar panel, over the sidebar sheet (45) for a panel shown in the
  * sheet, over a lifted pane (50). Everything the shell pops up (drop zones 40, menus 35, dialogs 40+, the
- * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames.
+ * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames. The tablet slide-over (labs.tabletrooms)
+ * lies over the right pane: its pane is at 4, so its frame goes over the grips and the pane under it (5), under the sidebar.
  */
 export function zFor(stack: Stack): number {
   switch (stack) {
     case "lifted": return 51;
     case "sheet": return 46;
     case "sidebar": return 7;
+    case "over": return 5;
     default: return 1;
   }
 }

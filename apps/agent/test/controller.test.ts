@@ -1,6 +1,11 @@
 // Hand-offs into the Agent composer: Browser (B4), Terminal (SA8), the palette. Real Controller and session, stub Mini.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { request as httpRequest } from "node:http";
+import { capturePlaybook, projectPlaybookMethod, publishPlaybook } from "../src/core/playbooks";
+import { MemoryKv } from "../src/core/store";
+import { AUTHOR_SECRET_TRANSCRIPT, PROJECT, TEAM_BRIEF_A, TEAM_BRIEF_B, authorRun, captureOptions } from "./playbookFixtures";
 import { parseLaunch } from "../src/core/launch";
+import { resolveRules } from "../src/core/work";
 import type { CompleteRequest } from "../src/core/types";
 import { AgentSession } from "../src/core/loop";
 import { Controller } from "../src/ui/controller";
@@ -44,12 +49,20 @@ function stub(opts: { models?: boolean } = {}) {
     invoke: async () => ({ status: "ok", output: {} }),
   };
   const emit = (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v));
-  return { mini, requests, emit, data: kv };
+  /** How many listeners the view has on a host event now. */
+  const heard = (ev: string) => listeners.get(ev)?.size ?? 0;
+  return { mini, requests, emit, heard, data: kv };
+}
+
+/** A view that has not loaded its chats yet. */
+function fresh(opts?: { models?: boolean }) {
+  const s = stub(opts);
+  const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+  return { c, ...s };
 }
 
 async function make(opts?: { models?: boolean }) {
-  const s = stub(opts);
-  const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+  const { c, ...s } = fresh(opts);
   await c.load({ openLast: false });
   return { c, ...s, done: async () => { await c.session.idle(); c.dispose(); } };
 }
@@ -63,6 +76,609 @@ const lastUser = (r: CompleteRequest) => {
   const m = r.messages[r.messages.length - 1];
   return typeof m.content === "string" ? m.content : JSON.stringify(m.content);
 };
+
+describe("P83 pinned shared launch", () => {
+  it("launches the fresh pinned revision with the teammate's data and leaves a durable receipt, but not after retirement", async () => {
+    const m = await make();
+    try {
+      const projectId = process.env.MINI_P83_PROJECT ?? PROJECT;
+      const publisherId = process.env.MINI_P83_AUTHOR_ID ?? "fixture_publisher";
+      const base = `projects/${projectId}/playbooks`;
+      const source = capturePlaybook(authorRun({ steps: [] }), { ...captureOptions(), title: "Compare shared launch fixture" });
+      const rev = await publishPlaybook(new MemoryKv(), source, { projectId, role: "member" });
+      const payload = projectPlaybookMethod(rev);
+      const path = `${base}/${publisherId}/${payload.playbookId}/${payload.revision}`;
+      const live = !!process.env.MINI_P83_PORTAL_BASE;
+      const remote = (method: string, path: string, token: string, body?: unknown) => new Promise<unknown>((resolve, reject) => {
+        const url = new URL(`/portal/v1/${path}`, process.env.MINI_P83_PORTAL_BASE);
+        if (url.hostname !== "127.0.0.1" || url.protocol !== "http:") { reject(new Error("Not a loopback fixture")); return; }
+        const req = httpRequest(url, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }, (response) => {
+          let text = "";
+          response.on("data", (v) => { text += String(v); });
+          response.on("end", () => {
+            if ((response.statusCode ?? 500) >= 400) reject(new Error(`Fixture Portal returned ${response.statusCode}`));
+            else { try { resolve(JSON.parse(text)); } catch (e) { reject(e); } }
+          });
+        });
+        req.on("error", reject);
+        req.setTimeout(5000, () => req.destroy(new Error("Fixture Portal timed out")));
+        req.end(body === undefined ? undefined : JSON.stringify(body));
+      });
+      const author = process.env.MINI_P83_AUTHOR_TOKEN ?? "";
+      const teammate = process.env.MINI_P83_TEAMMATE_TOKEN ?? "";
+      if (live) await remote("POST", base, author, payload);
+      let retired = false;
+      const entry = { projectId, publisherId, playbookId: payload.playbookId, revision: payload.revision,
+        title: payload.method.title, methodHash: payload.methodHash };
+      const request = vi.fn(async (_account: string, method: string, route: string) => {
+        if (live) return remote(method, route, teammate);
+        expect(method).toBe("GET"); expect(route).toBe(path);
+        return { playbook: { ...entry, publishedAt: rev.publishedAt, retiredAt: retired ? 42 : null, ...(!retired ? { method: payload.method } : {}) } };
+      });
+      Object.assign(m.mini, { portal: { request }, collab: { scope: () => ({
+        kind: "project", projectId, key: "project:fixture", account: "fixture-account", label: { project: "Fixture project" },
+        self: { id: process.env.MINI_P83_TEAMMATE_ID ?? "fixture_teammate" }, role: "member",
+      }) } });
+      const playbooks = await m.c.loadPlaybooks();
+      const target = playbooks.portalTarget(false);
+      if (!target) throw new Error("Missing project target");
+      const inputs = { brief_a: TEAM_BRIEF_A, brief_b: TEAM_BRIEF_B };
+      const selection = { entry, target };
+      const prepared = await playbooks.checkPortalRun(target, entry, inputs);
+      if (!prepared.ok) throw new Error(JSON.stringify(prepared.problems));
+      expect(m.requests).toHaveLength(0);
+      const checked = await playbooks.verifyPortalLaunch(selection, prepared.run, inputs);
+      if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+      const chat = await m.c.startPlaybook(checked.run, selection);
+      await m.c.session.idle();
+      expect(chat).toMatch(/^conv_/);
+      expect(m.requests).toHaveLength(1);
+      const prompt = JSON.stringify(m.requests[0]?.messages);
+      expect(prompt).toContain(TEAM_BRIEF_A.body);
+      expect(prompt).toContain(TEAM_BRIEF_B.body);
+      expect(prompt).not.toContain(AUTHOR_SECRET_TRANSCRIPT);
+      const latest = (await m.c.store.listRuns())[0];
+      expect(latest).toBeDefined();
+      const receipt = latest ? await m.c.store.getRun(latest.id) : undefined;
+      expect(receipt?.playbook).toMatchObject({ projectId, portalPublisherId: publisherId, id: entry.playbookId, hash: entry.methodHash, revision: 1 });
+      expect(receipt?.grantsUsed).toEqual([]);
+      if (live) await remote("DELETE", path, author); else retired = true;
+      // A launch the Portal no longer allows is refused before anything is written: no chat, no run, no request.
+      const chats = (await m.c.store.listConversations()).length;
+      const runs = (await m.c.store.listRuns()).length;
+      await expect(m.c.startPlaybook(checked.run, selection)).rejects.toThrow(/retired/i);
+      expect(m.requests).toHaveLength(1);
+      expect(await m.c.store.listConversations()).toHaveLength(chats);
+      expect(await m.c.store.listRuns()).toHaveLength(runs);
+    } finally { await m.done(); }
+  });
+});
+
+describe("P42 playbook launch navigation", () => {
+  it.each([false, true])("does not send a playbook if its project changes during preparation (returns = %s)", async returns => {
+    const m = await make();
+    try {
+      let projectId = PROJECT;
+      const observers = new Set<() => void>();
+      Object.assign(m.mini, { collab: {
+        scope: () => ({ kind: "project", key: `fixture:${projectId}`, account: "fixture", projectId,
+          self: { id: "fixture-author" }, role: "member", label: { project: "Fixture" } }),
+        onScope: (listener: () => void) => { observers.add(listener); return () => observers.delete(listener); },
+      } });
+      const rev = await publishPlaybook(new MemoryKv(), capturePlaybook(authorRun({ steps: [] }), captureOptions()),
+        { projectId, role: "member" });
+      const prepared = (await m.c.loadPlaybooks()).prepare(rev, { brief_a: TEAM_BRIEF_A, brief_b: TEAM_BRIEF_B });
+      if (!prepared.ok) throw new Error(JSON.stringify(prepared.problems));
+      const set = m.mini.kv.set;
+      let entered!: () => void, release!: () => void;
+      const saving = new Promise<void>(resolve => { entered = resolve; });
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const guard = vi.spyOn(m.mini.kv, "set").mockImplementation(async (key, value) => {
+        if (value === prepared.run) { entered(); await held; }
+        await set(key, value);
+      });
+      const launch = m.c.startPlaybook(prepared.run).then(id => ({ id }), (error: unknown) => ({ error }));
+      await saving;
+      projectId = "another-project"; for (const listener of observers) listener();
+      if (returns) { projectId = PROJECT; for (const listener of observers) listener(); }
+      release();
+      const result = await launch;
+      await m.c.session.idle();
+      guard.mockRestore();
+      expect(m.c.state.conv).toBeUndefined();
+      expect(m.requests).toHaveLength(0);
+      expect(await m.c.store.listConversations()).toHaveLength(0);
+      expect([...m.data.values()]).not.toContainEqual(prepared.run);
+      expect(result).toMatchObject({ error: expect.objectContaining({ message: expect.stringMatching(/project changed/i) }) });
+      expect(observers.size).toBe(0);
+    } finally { await m.done(); }
+  });
+
+  it("keeps the chat chosen during a delayed preparation save and sends nothing", async () => {
+    const m = await make();
+    try {
+      const original = { id: "conv_original", title: "Other chat", createdAt: 1, updatedAt: 1, history: [], items: [] };
+      await m.c.store.saveConversation(original);
+      const rev = await publishPlaybook(new MemoryKv(), capturePlaybook(authorRun({ steps: [] }), captureOptions()),
+        { projectId: PROJECT, role: "member" });
+      const prepared = (await m.c.loadPlaybooks()).prepare(rev, { brief_a: TEAM_BRIEF_A, brief_b: TEAM_BRIEF_B });
+      if (!prepared.ok) throw new Error(JSON.stringify(prepared.problems));
+      const set = m.mini.kv.set;
+      let entered!: () => void, release!: () => void;
+      const writing = new Promise<void>((resolve) => { entered = resolve; });
+      const delay = new Promise<void>((resolve) => { release = resolve; });
+      const hold = vi.spyOn(m.mini.kv, "set").mockImplementation(async (key, value) => {
+        if (value === prepared.run) { entered(); await delay; }
+        await set(key, value);
+      });
+      const launch = m.c.startPlaybook(prepared.run).then((id) => ({ id }), (error: unknown) => ({ error }));
+      await writing;
+      try { expect(await m.c.open(original.id)).toBe(true); }
+      finally { release(); }
+      const result = await launch;
+      await m.c.session.idle();
+      hold.mockRestore();
+      expect(m.c.state.conv?.id).toBe(original.id);
+      expect(m.requests).toHaveLength(0);
+      expect(await m.c.store.listConversations()).toHaveLength(1);
+      expect([...m.data.values()]).not.toContainEqual(prepared.run);
+      expect(result).toMatchObject({ error: expect.objectContaining({ message: expect.stringMatching(/chat changed/i) }) });
+      // Intentionally starting the same checked playbook now must still work.
+      const chat = await m.c.startPlaybook(prepared.run);
+      await m.c.session.idle();
+      expect(m.c.state.conv?.id).toBe(chat);
+      expect(m.requests).toHaveLength(1);
+    } finally { await m.done(); }
+  });
+});
+
+describe("playbook and change set actions load on first use", () => {
+  afterEach(() => { vi.doUnmock("../src/ui/controllerPlaybooks"); vi.doUnmock("../src/ui/changeSetActions"); });
+
+  const sharedRun = async (): Promise<Parameters<Controller["startPlaybook"]>[0]> => {
+    const rev = await publishPlaybook(new MemoryKv(), capturePlaybook(authorRun({ steps: [] }), { ...captureOptions(), title: "Lazy fixture" }), { projectId: PROJECT, role: "member" });
+    return { playbook: { ...rev, portalPublisherId: "fixture_publisher" }, prompt: "Go", ask: false, mode: "ask" } as never;
+  };
+
+  it("gives every caller one instance from one load", async () => {
+    const m = await make();
+    try {
+      const first = m.c.loadPlaybooks();
+      const second = m.c.loadPlaybooks();
+      expect(second).toBe(first);
+      const playbooks = await first;
+      expect(await second).toBe(playbooks);
+      expect(await m.c.loadPlaybooks()).toBe(playbooks);
+    } finally { await m.done(); }
+  });
+
+  it("asks again after a load that failed, and the failure reaches every caller of that load", async () => {
+    const m = await make();
+    try {
+      vi.doMock("../src/ui/controllerPlaybooks", () => { throw new Error("chunk unavailable"); });
+      const first = m.c.loadPlaybooks();
+      const second = m.c.loadPlaybooks();
+      await expect(first).rejects.toThrow();
+      await expect(second).rejects.toThrow();
+      vi.doUnmock("../src/ui/controllerPlaybooks");
+      const playbooks = await m.c.loadPlaybooks();
+      expect(typeof playbooks.confirmPortalLaunch).toBe("function");
+    } finally { await m.done(); }
+  });
+
+  it("gives a view closed during the load nothing, and a shared launch from it writes nothing", async () => {
+    const m = await make();
+    const prepared = await sharedRun();
+    const chats = (await m.c.store.listConversations()).length;
+    const pending = m.c.loadPlaybooks();
+    const launch = m.c.startPlaybook(prepared);
+    // Closed in the same turn the load was asked for, so the load is certainly still pending.
+    const closed = m.c.dispose();
+    await closed;
+    await expect(pending).rejects.toThrow(/closed/i);
+    await expect(launch).rejects.toThrow(/closed/i);
+    await expect(m.c.loadPlaybooks()).rejects.toThrow(/closed/i);
+    expect(await m.c.store.listConversations()).toHaveLength(chats);
+    expect(m.requests).toHaveLength(0);
+  });
+
+  it("a shared launch whose actions cannot be loaded starts nothing", async () => {
+    const m = await make();
+    try {
+      const prepared = await sharedRun();
+      const chats = (await m.c.store.listConversations()).length;
+      vi.doMock("../src/ui/controllerPlaybooks", () => { throw new Error("chunk unavailable"); });
+      await expect(m.c.startPlaybook(prepared)).rejects.toThrow();
+      expect(await m.c.store.listConversations()).toHaveLength(chats);
+      expect(m.requests).toHaveLength(0);
+    } finally { await m.done(); }
+  });
+
+  it("answers a change set action it could not load without throwing, and loads it the next time", async () => {
+    const m = await make();
+    try {
+      vi.doMock("../src/ui/changeSetActions", () => { throw new Error("chunk unavailable"); });
+      const failed = await m.c.proposeRunChangeSet("run_missing");
+      expect(failed.ok).toBe(false);
+      expect(failed.error).toMatch(/could not load the change set/i);
+      vi.doUnmock("../src/ui/changeSetActions");
+      const real = await m.c.proposeRunChangeSet("run_missing");
+      expect(real.ok).toBe(false);
+      expect(real.error).not.toMatch(/could not load/i);
+    } finally { await m.done(); }
+  });
+
+  it("writes nothing for a change set action asked of a view that closed while it loaded", async () => {
+    const m = await make();
+    const pending = m.c.decideRunChangeSet("run_missing", "approved");
+    const closed = m.c.dispose();
+    await closed;
+    expect(await pending).toEqual({ ok: false, error: "This Agent view has closed." });
+  });
+});
+
+describe("bots' mail and work load apart from the view", () => {
+  afterEach(() => { vi.doUnmock("../src/ui/controllerMail"); vi.doUnmock("../src/ui/controllerWork"); vi.restoreAllMocks(); });
+
+  const TEAM = { kind: "workspace", account: "a", orgId: "o1", workspaceId: "ws/test", self: { id: "u1" } };
+  const inScope = (m: { mini: object }, scope: () => unknown) => { (m.mini as { collab?: unknown }).collab = { scope, onScope: () => () => {} }; };
+
+  it("starts mail once for the view's load and everyone who asked meanwhile", async () => {
+    const m = fresh();
+    try {
+      const boot = m.c.load({ openLast: false });
+      await Promise.all([boot, m.c.loadMail(), m.c.checkMail(), m.c.loadMail()]);
+      expect(m.heard("portal.message.created")).toBe(1);
+      expect(m.heard("apps.changed")).toBe(1);
+      expect(m.c.state.mail).toEqual({ bots: [], loading: false });
+      // and it is there when the load is over, as it was when it shipped with the view
+      const again = await make();
+      try { expect(again.heard("portal.message.created")).toBe(1); } finally { await again.done(); }
+    } finally { await m.c.session.idle(); await m.c.dispose(); }
+  });
+
+  it("starts no mail for a view closed while the watcher loaded, and answers what was asked of it quietly", async () => {
+    const m = fresh();
+    const load = m.c.loadMail();
+    const start = m.c.approveMail("b_none", "m1");
+    const drop = m.c.declineMail("b_none", "m1");
+    // Closed in the same turn the watcher was asked for, so its load is certainly still pending.
+    await m.c.dispose();
+    await expect(load).resolves.toBeUndefined();
+    expect(await start).toBe("gone");
+    expect(await drop).toBe(false);
+    await expect(m.c.checkMail()).resolves.toBeUndefined();
+    expect(m.heard("portal.message.created")).toBe(0);
+    expect(m.heard("context")).toBe(0);
+    expect(m.c.state.mail).toBeUndefined();
+  });
+
+  it("opens the chats when the mail watcher cannot be loaded, says so to who asks, and starts it the next time", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const m = fresh();
+    try {
+      vi.doMock("../src/ui/controllerMail", () => { throw new Error("chunk unavailable"); });
+      await m.c.load({ openLast: false });
+      expect(m.c.state.ready).toBe(true);
+      expect(warn.mock.calls.some((call) => /mail did not start/.test(String(call[0])))).toBe(true);
+      const first = m.c.loadMail();
+      const second = m.c.checkMail();
+      await expect(first).rejects.toThrow();
+      await expect(second).rejects.toThrow();
+      expect(m.heard("portal.message.created")).toBe(0);
+      vi.doUnmock("../src/ui/controllerMail");
+      await m.c.loadMail();
+      expect(m.heard("portal.message.created")).toBe(1);
+      expect(m.c.state.mail).toEqual({ bots: [], loading: false });
+    } finally { await m.c.session.idle(); await m.c.dispose(); }
+  });
+
+  it("gives every work caller one controller, with one set of watchers, and its own answers", async () => {
+    const m = await make();
+    try {
+      expect(m.heard("portal.invalidate")).toBe(0);
+      const act = m.c.workAct("retry", "t1");
+      await Promise.all([m.c.loadWork(), m.c.loadWork(), act.catch(() => undefined)]);
+      // a personal workspace: the work controller says so itself
+      await expect(act).rejects.toThrow("Bot work needs a team workspace.");
+      expect(m.c.state.work).toEqual({ loading: false, team: false, bots: [] });
+      await m.c.loadWork();
+      expect(m.heard("portal.invalidate")).toBe(1);
+      // mail's and work's, one each
+      expect(m.heard("portal.resync")).toBe(2);
+    } finally { await m.done(); }
+  });
+
+  it("loads Team Board work for the current bot roster without reusing an older in-flight request", async () => {
+    const m = await make();
+    let finish!: (value: unknown) => void;
+    const delayed = new Promise(resolve => { finish = resolve; });
+    try {
+      await m.c.createBot("Scout", "Researcher");
+      const before = m.c.state.convs.find(bot => bot.bot)!;
+      inScope(m, () => TEAM);
+      let queries = 0;
+      (m.mini as { portal?: unknown }).portal = { request: async (_account: string, _method: string, path: string) => {
+        if (!path.includes("/work?")) return { bots: [] };
+        queries++;
+        return queries === 2 ? delayed : { tasks: [] };
+      } };
+      await m.c.loadWork();
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual([before.id]);
+      const old = m.c.loadWork();
+      await vi.waitFor(() => expect(queries).toBe(2));
+      m.c.state.convs = [{ ...before, id: "replacement-bot", title: "Replacement" }];
+      const current = m.c.loadWork();
+      await vi.waitFor(() => expect(queries).toBe(3), { timeout: 400 });
+      await current;
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
+      finish({ tasks: [] });
+      await old;
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
+    } finally { finish({ tasks: [] }); await m.done(); }
+  });
+
+  it("clears the previous team's Work rows on scope change and ignores a late older read", async () => {
+    const m = await make();
+    let finishOld!: (value: unknown) => void, finishNew!: (value: unknown) => void;
+    const delayOld = new Promise(resolve => { finishOld = resolve; });
+    const delayNew = new Promise(resolve => { finishNew = resolve; });
+    try {
+      await m.c.createBot("Scout", "Researcher");
+      const bot = m.c.state.convs.find(row => row.bot)!;
+      let scope = TEAM;
+      let changed = () => {};
+      (m.mini as { collab?: unknown }).collab = { scope: () => scope,
+        onScope: (cb: () => void) => { changed = cb; return () => { changed = () => {}; }; } };
+      const reads: string[] = [];
+      (m.mini as { portal?: unknown }).portal = { request: async (account: string, _method: string, path: string) => {
+        if (!path.includes("/work?")) return { bots: [] };
+        reads.push(account);
+        return reads.length === 2 ? delayOld : account === "next-account" ? delayNew : { tasks: [] };
+      } };
+      await m.c.loadWork();
+      expect(m.c.state.work?.bots.map(row => row.id)).toEqual([bot.id]);
+      const old = m.c.loadWork();
+      await vi.waitFor(() => expect(reads).toEqual(["a", "a"]));
+      scope = { ...TEAM, account: "next-account", orgId: "next-org", workspaceId: "ws/next" };
+      changed();
+      expect(m.c.state.work?.bots).toEqual([]);
+      await vi.waitFor(() => expect(reads).toEqual(["a", "a", "next-account"]));
+      finishOld({ tasks: [] });
+      await old;
+      expect(m.c.state.work).toMatchObject({ loading: true, bots: [] });
+      finishNew({ tasks: [] });
+      await vi.waitFor(() => expect(m.c.state.work?.loading).toBe(false));
+      expect(m.c.state.work?.bots.map(row => row.id)).toEqual([bot.id]);
+      expect(reads).toHaveLength(3);
+    } finally { finishOld({ tasks: [] }); finishNew({ tasks: [] }); await m.done(); }
+  });
+
+  it("gives a view closed while the work controller loaded nothing: no watchers, no Work page", async () => {
+    const m = await make();
+    const load = m.c.loadWork();
+    const act = m.c.workAct("start", "t1");
+    const takes = m.c.setBotTakesWork("b_none", true, "owner").catch((e: unknown) => e);
+    // Closed in the same turn the controller was asked for, so its load is certainly still pending.
+    await m.c.dispose();
+    await expect(load).rejects.toThrow(/closed/i);
+    await expect(act).rejects.toThrow(/closed/i);
+    expect(await takes).toBeInstanceOf(Error);
+    await expect(m.c.loadWork()).rejects.toThrow(/closed/i);
+    expect(m.heard("portal.invalidate")).toBe(0);
+    expect(m.c.state.work).toBeUndefined();
+  });
+
+  it("asks again for a work controller that could not be loaded, and the failure reaches every caller of that load", async () => {
+    const m = await make();
+    try {
+      vi.doMock("../src/ui/controllerWork", () => { throw new Error("chunk unavailable"); });
+      const first = m.c.loadWork();
+      const second = m.c.workAct("start", "t1");
+      await expect(first).rejects.toThrow();
+      await expect(second).rejects.toThrow();
+      expect(m.heard("portal.invalidate")).toBe(0);
+      vi.doUnmock("../src/ui/controllerWork");
+      await m.c.loadWork();
+      expect(m.heard("portal.invalidate")).toBe(1);
+    } finally { await m.done(); }
+  });
+
+  it("says whether work is possible here from the scope alone: asking loads and starts nothing", async () => {
+    const m = await make();
+    try {
+      vi.doMock("../src/ui/controllerWork", () => { throw new Error("not for a render"); });
+      expect(m.c.workTeam()).toBe(false);
+      inScope(m, () => TEAM);
+      expect(m.c.workTeam()).toBe(true);
+      inScope(m, () => ({ ...TEAM, kind: "personal" }));
+      expect(m.c.workTeam()).toBe(false);
+      inScope(m, () => ({ ...TEAM, self: undefined }));
+      expect(m.c.workTeam()).toBe(false);
+      inScope(m, () => { throw new Error("signed out"); });
+      expect(m.c.workTeam()).toBe(false);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(m.heard("portal.invalidate")).toBe(0);
+    } finally { await m.done(); }
+  });
+
+  it("saves a bot's work rules outside a team without loading the work controller, and brings its registration in line inside one", async () => {
+    const m = await make();
+    try {
+      await m.c.createBot("Scout", "Researcher");
+      const id = m.c.state.conv?.id ?? "";
+      const bot = await m.c.store.getConversation(id);
+      if (!bot) throw new Error("the bot was not saved");
+      const rules = resolveRules(bot);
+      await m.c.setBotWorkRules(id, rules);
+      expect((await m.c.store.getConversation(id))?.botWorkRules).toEqual(rules);
+      expect(m.heard("portal.invalidate")).toBe(0);
+      const asked: string[] = [];
+      (m.mini as { portal?: unknown }).portal = { request: async (_account: string, method: string, path: string) => { asked.push(`${method} ${path}`); return { bots: [], items: [] }; } };
+      inScope(m, () => TEAM);
+      await m.c.setBotWorkRules(id, rules);
+      expect(m.heard("portal.invalidate")).toBe(1);
+      expect(asked.length).toBeGreaterThan(0);
+    } finally { await m.done(); }
+  });
+});
+
+describe("context review steps load on first use", () => {
+  const REVIEW_STEPS = "../src/ui/controllerContextReview";
+  const chatId = (c: Controller) => {
+    const id = c.state.conv?.id;
+    if (!id) throw new Error("no chat is open");
+    return id;
+  };
+  afterEach(() => { vi.doUnmock(REVIEW_STEPS); });
+
+  /** Long enough for an opened chat's draft read, and a module load it might start, to have happened. */
+  const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
+  const view = async (mini: unknown, opts: { conversationId?: string; openLast?: boolean } = { openLast: false }) => {
+    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "j", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+    await c.load(opts);
+    return c;
+  };
+  const savedDrafts = (data: Map<string, unknown>) => JSON.stringify([...data].filter(([k]) => k.includes("context-draft:")));
+
+  it("opening chats that have no saved review never asks for the review steps", async () => {
+    let asked = 0;
+    vi.doMock(REVIEW_STEPS, () => { asked++; throw new Error("chunk unavailable"); });
+    const m = await make();
+    try {
+      await m.c.send("Hello");
+      await m.c.session.idle();
+      const id = chatId(m.c);
+      m.c.newChat();
+      await settle();
+      await m.c.open(id);
+      await settle();
+      m.c.newChat();
+      await settle();
+      expect(asked).toBe(0);
+      expect(m.c.state.contextReview).toBeUndefined();
+      expect(m.c.state.error).toBeUndefined();
+    } finally { await m.done(); }
+  });
+
+  it("a review whose steps cannot be loaded is said on screen without rejecting, and asked again next time", async () => {
+    const m = await make();
+    try {
+      vi.doMock(REVIEW_STEPS, () => { throw new Error("chunk unavailable"); });
+      await expect(m.c.reviewContext("Summarise the notes")).resolves.toBeUndefined();
+      expect(m.c.state.contextReview).toBeUndefined();
+      expect(m.c.state.error).toMatch(/could not open the context review/i);
+      expect(await m.c.launchReview()).toBe(false);
+      vi.doUnmock(REVIEW_STEPS);
+      await m.c.reviewContext("Summarise the notes");
+      expect(m.c.state.contextReview?.text).toBe("Summarise the notes");
+    } finally { await m.done(); }
+  });
+
+  it("brings a saved review back re-checked when its chat is opened, writing nothing", async () => {
+    const m = await make();
+    let other: Controller | undefined;
+    try {
+      await m.c.reviewContext("Summarise the notes");
+      expect(m.c.state.contextReview?.text).toBe("Summarise the notes");
+      const before = savedDrafts(m.data);
+      expect(before).toContain("Summarise the notes");
+      other = await view(m.mini);
+      const restored = other;
+      restored.newChat();
+      await vi.waitFor(() => expect(restored.state.contextReview?.recheck).toBeDefined());
+      expect(restored.state.contextReview).toMatchObject({ convId: undefined, text: "Summarise the notes", removed: [] });
+      expect(restored.state.contextReview?.recheck?.clean).toBe(true);
+      await settle();
+      expect(savedDrafts(m.data)).toBe(before);
+    } finally { other?.dispose(); await m.done(); }
+  });
+
+  /** The review steps held back until `release`; `asked` counts the loads begun. One view at a time waits on them. */
+  const heldSteps = () => {
+    const held = { asked: 0, release: () => {} };
+    const gate = new Promise<void>((r) => { held.release = r; });
+    vi.doMock(REVIEW_STEPS, async () => { held.asked++; await gate; return vi.importActual(REVIEW_STEPS); });
+    return held;
+  };
+
+  it("a saved review still loading when another chat is opened is not shown in that chat", async () => {
+    const m = await make();
+    let other: Controller | undefined;
+    try {
+      await m.c.send("Hello");
+      await m.c.session.idle();
+      const id = chatId(m.c);
+      m.c.newChat();
+      await m.c.reviewContext("Summarise the notes");
+      expect(m.c.state.contextReview?.convId).toBeUndefined();
+      const before = savedDrafts(m.data);
+
+      const held = heldSteps();
+      other = await view(m.mini);
+      const shown = other;
+      // Shown the new chat, whose saved review waits on the steps.
+      shown.newChat();
+      await vi.waitFor(() => expect(held.asked).toBe(1));
+      await settle();
+      expect(shown.state.contextReview).toBeUndefined();
+      await shown.open(id);
+      held.release();
+      await settle();
+      expect(shown.state.conv?.id).toBe(id);
+      expect(shown.state.contextReview).toBeUndefined();
+      expect(shown.state.error).toBeUndefined();
+      expect(savedDrafts(m.data)).toBe(before);
+      // The draft is still the new chat's: it comes back when that chat is shown again, from the one load.
+      shown.newChat();
+      await vi.waitFor(() => expect(shown.state.contextReview?.text).toBe("Summarise the notes"));
+      expect(shown.state.conv).toBeUndefined();
+      expect(held.asked).toBe(1);
+    } finally { other?.dispose(); await m.done(); }
+  });
+
+  it("a saved review still loading when its view closes is not shown, and nothing is written", async () => {
+    const m = await make();
+    let other: Controller | undefined;
+    try {
+      await m.c.reviewContext("Summarise the notes");
+      const before = savedDrafts(m.data);
+      const held = heldSteps();
+      other = await view(m.mini);
+      const closing = other;
+      closing.newChat();
+      await vi.waitFor(() => expect(held.asked).toBe(1));
+      await settle();
+      const closed = closing.dispose();
+      held.release();
+      await closed;
+      await settle();
+      expect(closing.state.contextReview).toBeUndefined();
+      expect(savedDrafts(m.data)).toBe(before);
+    } finally { other?.dispose(); await m.done(); }
+  });
+
+  it("a review asked for in a chat that was left while the steps loaded is not opened in the next one", async () => {
+    const m = await make();
+    try {
+      await m.c.send("Hello");
+      await m.c.session.idle();
+      const id = chatId(m.c);
+      m.c.newChat();
+      await settle();
+      const held = heldSteps();
+      const asked = m.c.reviewContext("Summarise the notes");
+      await vi.waitFor(() => expect(held.asked).toBe(1));
+      await m.c.open(id);
+      held.release();
+      await expect(asked).resolves.toBeUndefined();
+      await settle();
+      expect(m.c.state.conv?.id).toBe(id);
+      expect(m.c.state.contextReview).toBeUndefined();
+      expect(savedDrafts(m.data)).toBe("[]");
+    } finally { await m.done(); }
+  });
+});
 
 describe("Browser hand-off (B4)", () => {
   it.each(["page", "intent"])("prefills the prompt and sends both page URL and text from %s context", async (delivery) => {
@@ -114,12 +730,12 @@ describe("Terminal hand-off (SA8)", () => {
     await done();
   });
 
-  it("re-asking about the same page replaces its chip", async () => {
+  it("keeps different captures from the same page as separate chips", async () => {
     const { c, done } = await make();
     c.applyLaunch(parseLaunch({ prompt: "a", page: { url: "https://a.example/", title: "Same", text: "v1" } }));
     c.applyLaunch(parseLaunch({ prompt: "b", page: { url: "https://a.example/", title: "Same", text: "v2" } }));
-    expect(c.state.attachments).toHaveLength(1);
-    expect(c.state.attachments[0].text).toContain("v2");
+    expect(c.state.attachments).toHaveLength(2);
+    expect(c.state.attachments.map((a) => a.text)).toEqual([expect.stringContaining("v1"), expect.stringContaining("v2")]);
     await done();
   });
 });
@@ -175,6 +791,31 @@ describe("hand-offs to an open view", () => {
     emit("command", { name: "palette.ask", args: { text: "ignored" } });
     await c.session.idle();
     expect(requests).toHaveLength(1);
+    await done();
+  });
+
+  // Tide (labs): the person pressed Write in its chat on a lapsed request whose run had ended. The line lands in that run's
+  // chat as a draft and is never sent, whatever the hand-off says.
+  it("a Tide hand-off opens the run's chat with the line as a draft, never sent", async () => {
+    const { c, requests, emit, done } = await make();
+    const off = c.watchHandoffs();
+    await c.send("Push the release", { literal: true });
+    await dispatched(requests, 1);
+    await c.session.idle();
+    const conv = c.state.conv;
+    if (!conv) throw new Error("no conversation");
+    const chat = conv.id;
+    c.newChat();
+    expect(c.state.conv?.id).not.toBe(chat);
+    const line = "I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.";
+    emit("command", { name: "view.params", args: { params: { conversationId: chat, prefill: line, source: "tide", send: true } } });
+    for (let i = 0; i < 100 && c.state.conv?.id !== chat; i++) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(c.state.conv?.id).toBe(chat);
+    expect(c.state.prefill?.text).toBe(line);
+    await c.session.idle();
+    expect(requests).toHaveLength(1);
+    off();
     await done();
   });
 });

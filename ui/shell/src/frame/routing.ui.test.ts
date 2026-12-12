@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
-import { apps, focusedId, layout, winW, openView } from "../state/store";
+import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
 import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { EntryRow } from "./sidebar/rows";
@@ -13,6 +13,7 @@ import { runCommand } from "./commands";
 import { runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { api } from "../api/client";
 import { pressTopbarAction } from "../state/topbarActions";
+import { visibleFrames } from "../state/frames";
 import { orderFrames } from "../state/uiFrames";
 import type { SbEntry } from "../state/sidebarModel";
 const appId = "dev.mini.browser";
@@ -22,15 +23,64 @@ let root: HTMLElement;
 const row: SbEntry = { appId, id: "tab", kind: "tab", title: "Example", badge: "Chromium", ownerInstance: "b", state: { active: true } };
 beforeEach(() => {
   apps.value = [app]; winW.value = 1600;
+  contexts.value = { active: { workspace: "local:a" }, local: [], accounts: [] } as never;
   layout.value = { mode: 2, items: ["a", "b"].map((id) => ({ id, appId, viewId: "main", slot: "pane" })) };
   focusedId.value = "a";
   registrations = ["a", "b"].map((itemId) => {
     const r = bridge.registerFrame({ itemId, appId, hostOrigin: "http://localhost", win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
+    r.ctx.context = { workspace: "local:a" };
     bridge.markReady(r.ctx); return r;
   });
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { render(null, root); root.remove(); registrations.forEach((r) => r.unregister()); vi.restoreAllMocks(); sidebarEntries.value = []; });
+it("opens a pane beside the caller and delivers the review only once that Editor is visible", async () => {
+  const editor = "dev.mini.editor";
+  apps.value = [app, { ...app, id: editor }];
+  layout.value = { mode: 1, items: [layout.value.items[0]!] };
+  const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { review: "shown" } });
+  const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
+  const input = { path: "notes.md", review: { path: "notes.md" } };
+  const pending = runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId: editor, action: "editor.open.v1", input });
+  const target = layout.value.items.find((item) => item.appId === editor)!;
+  expect(layout.value.mode).toBe(2);
+  expect(layout.value.items[0]!.id).toBe("a");
+  const registration = bridge.registerFrame({ itemId: target.id, appId: editor, hostOrigin: "http://localhost",
+    win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
+  registrations.push(registration);
+  registration.ctx.context = { workspace: "local:a" };
+  bridge.markReady(registration.ctx);
+  const previous = visibleFrames.value;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    expect(call).not.toHaveBeenCalled();
+    visibleFrames.value = new Set([target.id]);
+    await pending;
+    expect(call).toHaveBeenCalledWith(registration.ctx, "editor.open.v1", input, 30_000, undefined, expect.anything());
+    expect(result).toHaveBeenCalledWith("review", { output: { review: "shown" } });
+  } finally {
+    visibleFrames.value = previous;
+  }
+});
+
+it("refuses a shown reply when the handling pane disappeared during delivery", async () => {
+  const previous = visibleFrames.value;
+  visibleFrames.value = new Set(["b"]);
+  try {
+    const call = vi.spyOn(bridge, "callFrame").mockImplementation(async () => {
+      visibleFrames.value = new Set();
+      return { output: { review: "shown" } };
+    });
+    const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
+    await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId,
+      action: "editor.open.v1", input: { review: {} } });
+    expect(call.mock.calls[0]![0].itemId).toBe("b");
+    expect(result).toHaveBeenCalledWith("review", { error: expect.objectContaining({ message: expect.stringContaining("no longer visible") }) });
+  } finally {
+    visibleFrames.value = previous;
+  }
+});
+
 describe("multiple Browser panes", () => {
   it("delivers Close Tab and the native New Tab command once each to the focused pane", async () => {
     focusedId.value = "b";
@@ -76,6 +126,23 @@ describe("multiple Browser panes", () => {
     expect(focusedId.value).toBe("b");
     expect(call).toHaveBeenCalledWith(registrations[1]!.ctx, "sidebar.activate", { id: "tab" }, 5000);
     expect(call).toHaveBeenCalledTimes(1);
+  });
+  it("going back to a place from a row's menu shows the app first, so a place never opens in a hidden frame", async () => {
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { done: true } });
+    const note: SbEntry = { appId, id: "n_1", kind: "item", title: "Queue notes" };
+    focusedId.value = null;
+    await sidebarCommand(note, "action", { action: "place" });
+    expect(focusedId.value).toBe("a");
+    expect(call).toHaveBeenCalledWith(registrations[0]!.ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
+    // Another place on a pinned page ("Back to Bulk API, halfway down") shows the app first too.
+    focusedId.value = null;
+    await sidebarCommand(note, "action", { action: "place:p1" });
+    expect(focusedId.value).toBe("a");
+    // Any other action leaves the focus where it was, forgetting a place included.
+    focusedId.value = "b";
+    await sidebarCommand(note, "action", { action: "spot" });
+    await sidebarCommand(note, "action", { action: "forgetPlace:p1" });
+    expect(focusedId.value).toBe("b");
   });
   it("falls back for a stale or hidden owner", async () => {
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: {} });
@@ -160,6 +227,20 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     await send({ slot: "window", params: { tabId: "window" } });
     expect(popup).toHaveBeenCalled();
     expect(layout.value.items).toHaveLength(3);
+    // Kin: a hand-off's source is the calling app's own row; the shell names the caller, whatever app the params claimed.
+    await send({ instance: "b", params: { tabId: "kin", kinFrom: { id: "t7", appId: "dev.mini.agent" } } });
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "kin", kinFrom: { id: "t7", appId } }) }), "*");
+    // AGT-11: a named open of the app's own view says so, with an Undo that takes the new pane away again.
+    const three = layout.value;
+    await send({ slot: "pane", newInstance: true, params: { tabId: "named" }, undoName: "Tidy Downloads" });
+    expect(layout.value.items.some((i) => (i.params as { tabId?: string } | undefined)?.tabId === "named")).toBe(true);
+    const said = toasts.value[toasts.value.length - 1];
+    expect(said).toMatchObject({ text: "Opened “Tidy Downloads” in a pane", action: "Undo", from: "Browser" });
+    act(() => said?.onAction?.());
+    expect(layout.value).toEqual(three);
+    const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
+    await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
   } finally {
     vi.unstubAllGlobals();
     render(null, root);

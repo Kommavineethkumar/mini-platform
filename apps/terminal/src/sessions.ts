@@ -1,10 +1,17 @@
 // Pure helpers for session lists (no DOM, no SDK): titles, status words, ordering, output slicing.
 import type { PtySession, SidebarEntry } from "@mini/sdk";
+import { agentSidebarState, agentTitle, parseAgent, type AgentInfo, type WatchedSession } from "./agents";
 
 export interface SessionView {
   id: string; title: string; cwd: string; pid?: number; ended: boolean; exitCode: number | null; startedAt?: number;
   /** Shell integration (host-tracked): the last command's exit code, whether one runs now, and the name a person gave. */
   lastExit?: number | null; running?: boolean; customName?: string;
+  /** The program the session runs, as the host reports it (`/bin/zsh`); used to quote dropped paths for that shell. */
+  shell?: string;
+  /** A coding agent running in the session; `title` is then the agent's, and `shellTitle` is what the session is called without it. */
+  agent?: AgentInfo; shellTitle?: string;
+  /** The program in the foreground (vim, ssh, ...) while it is not the shell; the title names it. */
+  fg?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -12,27 +19,55 @@ export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() ||
 /** `~/mini`-style short folder name for titles. */
 export function shortCwd(cwd: string | undefined, home?: string): string {
   if (!cwd) return "";
-  if (home && (cwd === home || cwd.startsWith(home + "/"))) return "~" + cwd.slice(home.length);
+  if (home && (cwd === home || cwd.startsWith(`${home}/`))) return `~${cwd.slice(home.length)}`;
   return cwd;
 }
 
+/** The name of the program in the foreground, when it is not the shell and the host could tell. */
+function foregroundName(s: PtySession): string | undefined {
+  const name = s.foreground?.name;
+  return typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : undefined;
+}
+
 export function titleFor(s: PtySession): string {
-  // A name the person gave wins; then what the shell set (OSC 0/2); then shell · folder.
+  // A name the person gave wins; then the program in the foreground; then what the shell set (OSC 0/2); then shell · folder.
   if (typeof s.customName === "string" && s.customName.trim()) return s.customName.trim();
   if (typeof s.title === "string" && s.title.trim()) return s.title.trim();
+  const fg = foregroundName(s);
+  if (fg) return fg;
   if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
   const shell = s.shell ? basename(String(s.shell)) : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
 }
 
-export function toView(s: PtySession): SessionView {
+/**
+ * The same session with this agent (or none). A name the person gave still wins; otherwise the agent's latest prompt or
+ * summary, else its name, is the title while it runs. An ended session has no agent.
+ */
+export function withAgent(v: SessionView, agent: AgentInfo | null): SessionView {
+  const { agent: _was, shellTitle, ...rest } = v;
+  const own = shellTitle ?? v.title;
+  if (!agent || v.ended) return { ...rest, title: own };
+  return { ...rest, title: v.customName?.trim() || agentTitle(agent), agent, shellTitle: own };
+}
+
+/** `agents: false` (the person turned recognition off) ignores what the host says about agents. */
+export function toView(s: PtySession, opts: { agents?: boolean } = {}): SessionView {
+  const agent = opts.agents === false ? null : parseAgent(s.agent);
+  return agent ? withAgent(plainView(s), agent) : plainView(s);
+}
+
+function plainView(s: PtySession): SessionView {
   const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
+  const fg = foregroundName(s);
   return {
     id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
+    ...(fg ? { fg } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
+    ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),
   };
 }
 
@@ -56,8 +91,8 @@ export function endedAlert(v: SessionView | undefined, code: number | null, now:
 }
 
 /** The running shells as a widget list (AK8): title, folder and when each started. Ended sessions are not "running", so they are left out. */
-export function sessionsWidget(list: PtySession[], now = Date.now()) {
-  const running = list.map(toView).filter((v) => !v.ended);
+export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { agents?: boolean } = {}) {
+  const running = list.map((s) => toView(s, opts)).filter((v) => !v.ended);
   if (!running.length) return { kind: "empty" as const, title: "Running sessions", updatedAt: now, empty: { text: "No shells are running." } };
   return {
     kind: "list" as const, title: "Running sessions", subtitle: `${running.length} running`, updatedAt: now,
@@ -67,13 +102,13 @@ export function sessionsWidget(list: PtySession[], now = Date.now()) {
 }
 
 /** Running sessions first, then ended ones; stable by creation order. */
-export function orderSessions(list: PtySession[]): SessionView[] {
-  return list.map((s, i) => ({ v: toView(s), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
+export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {}): SessionView[] {
+  return list.map((s, i) => ({ v: toView(s, opts), i, at: Number(s.startedAt ?? s.createdAt ?? 0) })).sort((a, b) => Number(a.v.ended) - Number(b.v.ended) || a.at - b.at || a.i - b.i).map((x) => x.v);
 }
 
 export function subline(v: SessionView, active: boolean): string {
   if (v.ended) return `Ended${v.exitCode !== null ? ` · exit ${v.exitCode}` : ""}`;
-  const state = v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
+  const state = v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
   return `${state}${v.pid ? ` · pid ${v.pid}` : ""}`;
 }
 
@@ -100,24 +135,65 @@ export function agentPrompt(selection: string, title: string): string {
  * "Explain this error": the selection as an `ask.agent` intent (CONTRACT § 3.8). The output goes as a terminal
  * attachment (context for the model, shown as a chip) and the prompt is prefilled, not sent.
  */
-export function explainIntent(selection: string, title: string) {
+export function explainIntent(selection: string, title: string, cwd?: string) {
+  // The folder (OSC 7) and the title are set by whatever runs in the terminal: no control characters, and a bounded length.
+  const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+  const folder = cwd ? clean(cwd, 200) : "";
+  title = clean(title, 80);
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: `Explain this output from my terminal (${title}) and tell me what to do next.`,
+      prompt: `Explain this output from my terminal (${title}${folder ? `, in ${folder}` : ""}) and tell me what to do next.`,
       attachments: [{ kind: "terminal", title, text: selection.replace(/\n+$/, "").slice(0, 40_000) }],
     },
   };
 }
 
-/** Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). */
-export function sidebarEntries(list: SessionView[], activeId: string | null): SidebarEntry[] {
+/**
+ * Running sessions as entries for Mini's sidebar (`shell.sidebar`, kind `session`). A session with a coding agent is
+ * flagged like a chat in the Agent app: `agent`, `loading` while it works, `unread` while it waits for the person or
+ * (`unseen`) finished while its tab was not being looked at.
+ */
+export function sidebarEntries(list: SessionView[], activeId: string | null, unseen: ReadonlySet<string> = new Set()): SidebarEntry[] {
   return list.filter((v) => !v.ended).map((v) => ({
     id: v.id,
     kind: "session" as const,
     title: v.title,
     ...(v.cwd ? { subtitle: v.cwd } : {}),
     ...(v.startedAt ? { openedAt: v.startedAt } : {}),
-    state: { active: v.id === activeId },
+    state: { active: v.id === activeId, ...(v.agent ? agentSidebarState(v.agent, unseen.has(v.id)) : {}) },
   }));
+}
+
+/** The same list with one session's agent replaced (the host's `pty.agent` event), or the list itself when nothing changes. */
+export function applyAgent(list: SessionView[], id: string, agent: AgentInfo | null): SessionView[] {
+  const was = list.find((v) => v.id === id);
+  if (!was || (!agent && !was.agent)) return list;
+  return list.map((v) => (v === was ? withAgent(v, agent) : v));
+}
+
+/**
+ * What to say when a prompt jump has nowhere to go because the session has no marked prompts. With shell integration off
+ * the answer is the setting; with it on, the session predates it (or runs a shell it has no hooks for).
+ */
+export const promptJumpHint = (integration: boolean): string =>
+  integration
+    ? "No prompts are marked in this session yet. Sessions opened before shell integration was on pick it up when you reopen them."
+    : "Prompt jumps need shell integration. Turn it on in Terminal's settings, then open a new session.";
+
+/** Whether two sessions show the same agent, in the same state (so a poll that changes nothing repaints nothing). */
+export const sameAgent = (a: SessionView, b: SessionView): boolean => a.shellTitle === b.shellTitle && JSON.stringify(a.agent ?? null) === JSON.stringify(b.agent ?? null);
+
+/** What the watcher (`watchAgents`) needs to know about each session: `front` are the sessions of the tab in front. */
+export function watched(list: readonly SessionView[], front: ReadonlySet<string>, looking: boolean): WatchedSession[] {
+  return list.map((v) => ({ id: v.id, name: v.shellTitle ?? v.title, agent: v.agent ?? null, front: front.has(v.id), viewed: looking && front.has(v.id) }));
+}
+
+/**
+ * Kin (CONTRACT § 3.8 `open.url`): the data for a link followed in session `id`. It names the session's sidebar row as
+ * `kinFrom` only while that row is listed (a live session), so the tab the Browser opens reads "Opened from" it. Who sent it
+ * is stamped by the host, never by the Terminal. Pure.
+ */
+export function linkData(url: string, id: string | null, list: readonly SessionView[]): { url: string; kinFrom?: string } {
+  return id && list.some((v) => v.id === id && !v.ended) ? { url, kinFrom: id } : { url };
 }

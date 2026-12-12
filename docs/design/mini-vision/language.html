@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One Mini design language · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  :root{--guest:light-dark(#6d4fd6,#b9a2ff);--guest-w:light-dark(rgba(109,79,214,.12),rgba(185,162,255,.16));--amber:light-dark(#9a5b00,#f2b84b);--amber-w:light-dark(rgba(200,130,0,.14),rgba(242,184,75,.16));--bad:light-dark(#c4302b,#ff8a80);--bad-w:light-dark(rgba(196,48,43,.10),rgba(255,138,128,.14));--ok:var(--ground-ink);--ease:cubic-bezier(.2,.8,.2,1)}
+  .pr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px;padding:26px 0;border-top:1px solid var(--hair)}
+  .pr:first-of-type{border-top:0}
+  .pr .num{font:700 12px/1 var(--mono);color:var(--accent);margin-bottom:8px}
+  .pr h3{font-size:22px;letter-spacing:-.02em;line-height:1.15}
+  .pr .one{margin-top:8px;color:var(--ink-2);max-width:48ch}
+  .pr .where{margin:14px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+  .pr .where a{display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--hair);background:var(--surface);font-size:12px;color:var(--ink-2);text-decoration:none}
+  .pr .where a:hover{border-color:var(--accent);color:var(--accent)}
+  .pr .where small{display:block;width:100%;font:11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .demo{position:relative;padding:14px;border-radius:14px;border:1px solid var(--hair);background:var(--surface-2);display:grid;gap:10px;align-content:start;min-height:200px;font-size:13px}
+  .demo .cap{font-size:12.5px;color:var(--muted);min-height:2.6em}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .mini-b{border:1px solid var(--hair-2);background:var(--surface);border-radius:8px;padding:4px 10px;min-height:28px;font-size:12.5px;cursor:pointer}
+  .mini-b:hover{background:var(--accent-wash)}
+  .mini-b[disabled]{opacity:.5;cursor:not-allowed}
+  .hz{opacity:.75;font-size:11.5px}.mini-b .flag{color:var(--bad)}
+  .mini-b.pri{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  /* p1 map */
+  .scr{position:relative;height:150px;border-radius:10px;background:var(--win-bg);box-shadow:0 0 0 1px var(--hair-2);overflow:hidden}
+  .scr button,.map button{position:absolute;margin:0;padding:4px 6px;border:1px solid var(--hair-2);border-radius:6px;background:var(--surface);cursor:pointer;font-size:12px;text-align:left;overflow:hidden;transition:all .35s var(--ease)}
+  .map{position:relative;height:56px;width:96px;border-radius:6px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2)}
+  .map button{font-size:0;padding:0;border-radius:3px}
+  .scr button[aria-pressed=true],.map button[aria-pressed=true]{background:var(--accent-wash);border-color:var(--accent);color:var(--accent);font-weight:600}
+  /* p2 next */
+  .nx{display:grid;gap:6px}
+  .nx-i{padding:9px 11px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);display:grid;gap:6px}
+  .nx-i b{font-size:13.5px}
+  .bec{font-size:12.5px;color:var(--ink-2);padding-left:10px;border-left:2px solid var(--accent)}
+  .learned{font-size:12px;color:var(--muted);display:grid;gap:4px}
+  /* p3 ask */
+  .pg{position:relative;padding:12px;border-radius:10px;background:var(--win-bg);box-shadow:0 0 0 1px var(--hair-2);min-height:150px;overflow:hidden}
+  .pg .row{position:relative}
+  .pg.dim::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.22);z-index:2}
+  .pg .ask{position:relative;z-index:1}
+  .ask.asking{z-index:4;box-shadow:0 0 0 2px var(--accent)}
+  .pop{position:absolute;z-index:5;width:210px;max-width:90%;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 12px 30px rgba(0,0,0,.28);display:grid;gap:8px;transform-origin:var(--ox,10%) 0;animation:grow .25s var(--ease)}
+  @keyframes grow{from{opacity:0;transform:scale(.85)}}
+  .mk{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:700 10px/1 var(--mono);margin-left:6px;vertical-align:1px}
+  .mk.a{background:var(--ground-wash);color:var(--ok)}.mk.b{background:var(--bad-w);color:var(--bad)}
+  /* p4 undo */
+  .log{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12.5px}
+  .log li{display:flex;gap:8px;padding:5px 9px;border-radius:7px;background:var(--surface)}
+  .log li.top{background:var(--accent-wash)}.log li.hard{background:var(--bad-w)}
+  .flag{color:var(--bad);font-size:11.5px;font-weight:600}
+  /* p5 light */
+  .lw{display:grid;grid-template-columns:1fr 1fr;gap:8px;height:150px}
+  .lp{position:relative;border-radius:10px;padding:8px 10px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2);cursor:pointer;text-align:left;border:0;transition:opacity .35s var(--ease),box-shadow .35s var(--ease)}
+  .lw[data-focus] .lp:not([aria-pressed=true]){opacity:.38}
+  .lp[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+  .lp.wait{box-shadow:0 0 0 2px var(--wild),0 0 18px var(--wild-wash);opacity:1!important}
+  .lp.breath{animation:breathe 1.6s ease-in-out infinite}
+  @keyframes breathe{50%{box-shadow:0 0 0 3px var(--wild),0 0 26px var(--wild-wash)}}
+  /* p6 */
+  .sent{font-size:15px;line-height:1.4;color:var(--ink)}
+  .tbl{width:100%;border-collapse:collapse;font-size:12px}.tbl td,.tbl th{padding:3px 6px;border-bottom:1px solid var(--hair);text-align:left}
+  /* p7 + materials + platform window */
+  .mw{display:flex;min-height:130px;border-radius:10px;overflow:hidden;background:var(--mb,var(--win-bg));color:var(--mi,var(--ink));box-shadow:0 0 0 1px var(--hair-2);position:relative;transition:background .25s}
+  .mw .sb{width:var(--sbw,110px);flex:none;padding:10px 8px;background:var(--ms,var(--surface-2));border-right:1px solid var(--mh,var(--hair));display:grid;gap:3px;align-content:start;font-size:12px;overflow:hidden;white-space:nowrap;transition:width .25s var(--ease)}
+  .mw .sb div{padding:5px 7px;border-radius:6px}.mw .sb .on{background:var(--ma,var(--accent));color:var(--mo,var(--on-accent));font-weight:600}
+  .mw .bd{flex:1;padding:12px;display:grid;gap:6px;align-content:start;font-size:12.5px}.mw .bd p{color:var(--mm,var(--muted))}
+  .mw[data-sb=rail]{--sbw:42px}.mw[data-sb=rail] .sb span{display:none}.mw[data-sb=wide]{--sbw:150px}
+  .mw[data-mat=paper]{--mb:#fbf8f1;--ms:#f1ecdf;--mi:#2a2620;--mm:#6a6252;--mh:rgba(60,45,20,.2);--ma:#a04b1d;--mo:#fff;background-image:repeating-linear-gradient(0deg,rgba(120,90,40,.05) 0 1px,transparent 1px 3px)}
+  .mw[data-mat=glass]{--mb:rgba(255,255,255,.35);--ms:rgba(255,255,255,.3);--mi:#14213a;--mm:#33425f;--mh:rgba(255,255,255,.7);--ma:#2f6fe4;--mo:#fff;background:linear-gradient(135deg,#7aa7ff,#e59bd0 55%,#ffd48a)}
+  .mw[data-mat=slate]{--mb:#242932;--ms:#1b1f26;--mi:#e8ecf3;--mm:#9aa5b8;--mh:rgba(255,255,255,.12);--ma:#6fb1ff;--mo:#0b1020}
+  .mw[data-mat=linen]{--mb:#efebe3;--ms:#e4dfd3;--mi:#2b2a27;--mm:#625f57;--mh:rgba(70,60,40,.22);--ma:#5b6b3a;--mo:#fff;background-image:repeating-linear-gradient(45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px)}
+  .mw .bandp{position:absolute;top:8px;left:50%;transform:translateX(-50%);padding:3px 14px;border-radius:99px;background:var(--ms);font-size:11px;box-shadow:0 0 0 1px var(--mh)}
+  .tb{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;background:var(--win-bar);border-radius:10px 10px 0 0;font-size:11.5px;color:var(--muted)}
+  .tb .t{margin:0 auto}.tb .cap-r{display:flex;gap:2px}.tb .cap-r i{width:22px;height:18px;border-radius:3px;background:var(--hair-2);display:block}
+  .tb .cap-r.faint i{width:14px;height:14px;border-radius:50%;opacity:.5}
+  .pw{border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--hair-2);background:var(--win-bg)}
+  .pw .body{height:90px;padding:10px;font-size:12px;color:var(--muted)}
+  .pw.solid .body{background:var(--surface-2)}
+  .desk{position:relative;height:56px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2)}
+  .desk .mb{height:16px;background:var(--hair);border-radius:8px 8px 0 0}
+  /* specs */
+  .sp{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;padding:24px 0;border-top:1px solid var(--hair)}
+  .sp h3{font-size:19px;letter-spacing:-.015em}.sp .st{display:grid;gap:12px;align-content:start}
+  .sp ul{margin:8px 0 0;padding-left:18px;color:var(--ink-2);font-size:14px}.sp .used{font-size:12.5px;color:var(--muted);margin-top:10px}
+  .cells{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:10px;overflow:hidden;background:var(--hair);border:1px solid var(--hair)}
+  .cells>div{background:var(--surface);padding:8px 10px}.cells small{display:block;font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+  .cells .bad{background:var(--bad-w)}.cells .bad b{color:var(--bad)}
+  .card2{padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 8px 22px -10px rgba(0,0,0,.3);display:grid;gap:10px}
+  .card2.guest{box-shadow:0 0 0 1.5px var(--guest)}.badge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:99px;font:600 10.5px/1 var(--mono);background:var(--guest-w);color:var(--guest);width:max-content}
+  .pm{display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2);font-size:12px}
+  .pm i{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  .pm[data-s=dim]{opacity:.45}.pm[data-s=held] i{background:var(--muted)}.pm[data-s=agent] i{background:var(--wild)}.pm[data-s=guest] i{background:var(--guest)}.pm[data-s=wait] i{background:var(--amber);box-shadow:0 0 0 3px var(--amber-w)}
+  .kfc{display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2)}
+  .kfc dl{margin:0;display:grid;gap:6px}.kfc dt{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.kfc dd{margin:2px 0 0}
+  .kfc .ag{padding:8px 10px;border-radius:9px;background:var(--wild-wash);color:var(--ink)}
+  .isl{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;background:#0b0b0e;color:#fff;font-size:12px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.3);transition:all .35s var(--ease)}
+  .isl.big{height:auto;padding:10px 14px;border-radius:20px;flex-direction:column;align-items:flex-start;white-space:normal}
+  .isl.notch{border-radius:0 0 16px 16px;height:30px;box-shadow:none}
+  .isl .d{width:8px;height:8px;border-radius:50%;background:var(--c,#fff)}
+  .isl em{font-style:normal;opacity:.6}
+  .stagey{display:grid;gap:8px;justify-items:center;padding:14px;border-radius:10px;background:var(--surface-2)}
+  /* motion */
+  .mo{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+  .mo>div{padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--hair)}.mo b{font:700 15px var(--mono)}.mo p{font-size:13px;color:var(--ink-2);margin-top:4px}
+  .track{position:relative;height:36px;border-radius:9px;background:var(--surface-2);overflow:hidden}.ball{position:absolute;left:4px;top:6px;width:24px;height:24px;border-radius:50%;background:var(--accent)}
+  .tbl2{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--surface);border:1px solid var(--hair);border-radius:12px;overflow:hidden}.tbl2 th,.tbl2 td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--hair);vertical-align:top}.tbl2 th{font:600 11px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+  .cuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.cuts .card h3{font-size:16px}.cuts .card a{font-size:12.5px}.cuts .card p{margin-top:6px;font-size:13.5px;color:var(--ink-2)}
+  @media (max-width:900px){.pr,.sp{grid-template-columns:1fr}}
+  @media (max-width:720px){.lw{grid-template-columns:1fr 1fr}.tbl2 .hide-s{display:none}.sb{width:84px!important}.cells{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Design language</div>
+    <h1>One Mini design language</h1>
+    <p class="lede">Nine pages, designed apart, kept repeating themselves. These are the eight rules they agreed on, the three decisions that settle where they used to disagree, the six parts they all drew the same way, and the fourteen parked ideas, now finished.</p>
+  </div>
+  <nav class="toc" aria-label="Sections"></nav>
+
+  <section class="concept" id="principles">
+    <div class="concept-head"><h2>Eight principles</h2></div>
+    <p class="sub">Each one is a sentence you can test a screen against, the concepts that already follow it, and a small demo you can poke.</p>
+    <div id="pr-list"></div>
+  </section>
+
+  <section class="concept" id="decided">
+    <div class="concept-head"><h2>Three decisions</h2></div>
+    <p class="sub">Where the pages used to disagree, this is the answer. Pick a kind of step and see which verbs the one approval card offers, how long its undo lasts, and which colour is asking.</p>
+    <div class="demo" style="max-width:720px">
+      <div class="row"><div class="seg" id="dc-seg" role="group" aria-label="Kind of step"></div><div class="seg" id="dc-who" role="group" aria-label="Who is asking"></div></div>
+      <div id="dc-card" aria-live="polite"></div>
+      <div class="cap" id="dc-cap"></div>
+    </div>
+    <table class="tbl2" style="margin-top:14px"><thead><tr><th>Decision</th><th>The rule</th></tr></thead><tbody>
+      <tr><td>Colour is who</td><td>Blue is you, orange is the agent, violet is a guest (an MCP agent), amber is &ldquo;waiting for you&rdquo;, red is &ldquo;can&rsquo;t be undone&rdquo;. A colour is never reused for another meaning.</td></tr>
+      <tr><td>One undo</td><td>One gesture and one place: the Undo cell of the card and &#8984;Z on the run. The horizon depends on the kind and is always written in words, from one ladder only: <b>10 seconds</b> (an unsent message), <b>10 minutes</b> (a run), <b>1 hour</b>, <b>1 day</b>, <b>7 days</b>, <b>30 days</b> (Replay checkpoints, and Mini&rsquo;s Trash, which is planned: Files has none today, so a 30-day undo on files says it needs the Trash), or <b>Can&rsquo;t be undone</b>. Any other number snaps to the nearest rung the action can honestly keep (30 seconds becomes 10 seconds, 4 hours becomes 1 day). A step that only reads says &ldquo;Read only: nothing to undo&rdquo;. The one step that cannot be undone says &ldquo;Can&rsquo;t be undone&rdquo; and is marked first. An undo is never shown without its horizon.</td></tr>
+      <tr><td>One card</td><td>The four-cell card (What, Where, Cost, Undo) with <b>Allow once</b>, <b>Allow for this task</b>, <b>Always for this &hellip;</b> and <b>Don&rsquo;t allow</b>. The riskier the step, the fewer verbs: send, pay and delete never offer Always, at any risk level, whoever is asking. A compact form of the same card is allowed. A request that needs your OK can be snoozed with its wait shown, never swiped away to Later.</td></tr>
+      <tr><td>Keys mean one thing</td><td>Holding &#8997; belongs to Copy as call only. The Pointer tail opens Stop and Steer by pressing and holding on the tail itself (Shift+Esc from the keyboard). Change it by pointing starts with &#8984;, (the Settings shortcut) while you hover the thing.</td></tr>
+      <tr><td>Cairn is one thing</td><td>When you leave a pane or close the laptop, Mini drafts a two-line stone (where you were, what you were about to do). It reaches your other device only once you keep it: one press on the draft, or automatically if you turned on &ldquo;Keep my stones&rdquo;. You can correct it (&ldquo;Not what I was doing&rdquo;), give it a trigger (&ldquo;bring this back when Priya replies&rdquo;, &ldquo;at 9 tomorrow&rdquo;), and it dissolves when acted on. Mini never sends a stone you didn&rsquo;t keep.</td></tr>
+      <tr><td>Leash is earned, not taken</td><td>Earned leash only ever proposes a wider grant as a card you accept; nothing widens silently, every widened grant has an end date on the ledger, and a rewind or a refused card shortens the leash at once and says why.</td></tr>
+      <tr><td>Room means one thing</td><td>A Room is a saved pane arrangement (<a href="sidebar.html#rooms">sidebar</a>). Zones of an organisation, shelves and the like get other names.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="concept" id="parts">
+    <div class="concept-head"><h2>The shared parts</h2></div>
+    <p class="sub">Six components appear on three or more pages. Each is drawn once here with its states, so the pages stay consistent. Use the buttons to cycle states.</p>
+    <div id="spec-list"></div>
+  </section>
+
+  <section class="concept" id="motion">
+    <div class="concept-head"><h2>Motion</h2></div>
+    <p class="sub">Motion explains cause and effect, then gets out of the way. One curve, four durations.</p>
+    <div class="demo" style="max-width:640px">
+      <div class="row"><div class="seg" id="mo-seg" role="group" aria-label="Duration"></div><button type="button" class="mini-b" id="mo-play">Replay</button></div>
+      <div class="track"><div class="ball" id="ball"></div></div>
+      <div class="cap" id="mo-cap" aria-live="polite"></div>
+    </div>
+    <div class="mo">
+      <div><b>150 ms</b><p>Press, hover, tick. Something responded to you.</p></div>
+      <div><b>200 ms</b><p>State change: a chip, a highlight, a card opening in place.</p></div>
+      <div><b>350 ms</b><p>Morph or rearrange: the island, panes finding new places.</p></div>
+      <div><b>600 ms</b><p>Travel: the agent&rsquo;s hand crossing a pane, the tide rising.</p></div>
+    </div>
+    <div class="rationale">
+      <div><h4>The curve</h4><p><code>cubic-bezier(.2,.8,.2,1)</code> everywhere: quick start, long soft landing. The pages today use four near variants; converge on this one.</p></div>
+      <div><h4>Reduced motion</h4><p>Under <code>prefers-reduced-motion</code> every duration drops to near zero and nothing loops. The end state is the same, so no meaning rides on movement alone.</p></div>
+      <div><h4>Rules</h4><ul><li>The rim may breathe at 1.6 s; nothing else repeats</li><li>Trails fade in 2.6 s, then are gone</li><li>Never animate layout the user is typing into</li></ul></div>
+    </div>
+  </section>
+
+  <section class="concept" id="materials">
+    <div class="concept-head"><h2>Materials</h2></div>
+    <p class="sub">A material colours Mini&rsquo;s chrome: sidebar, band and pane frames. App content keeps tokens and the accent so every pane stays legible. Looks are a second axis: they change structure.</p>
+    <div class="demo" style="max-width:720px"><div class="row"><div class="seg" id="mat-seg" role="group" aria-label="Material"></div><div class="seg" id="look-seg" role="group" aria-label="Look"></div></div>
+      <div class="mw" id="mat-win" data-mat="paper" data-sb="">
+        <div class="sb"><div class="on">●<span> Notes</span></div><div>●<span> Browser</span></div><div>●<span> Agent</span></div></div>
+        <div class="bd"><b>Launch checklist</b><p>Four things left before Friday.</p><span class="pill accent" style="width:max-content">Accent stays</span></div>
+      </div>
+      <div class="cap" id="mat-cap"></div></div>
+    <table class="tbl2" style="margin-top:14px"><thead><tr><th>Material</th><th>Feel</th><th class="hide-s">Fallback</th></tr></thead><tbody>
+      <tr><td>Paper</td><td>Warm off-white, a hairline grain. The default light.</td><td class="hide-s">None needed</td></tr>
+      <tr><td>Glass</td><td>Blur and saturation behind chrome only. Each machine is told exactly what it gets, and the glass fogs when text would fail contrast.</td><td class="hide-s">macOS 26 vibrancy; Mica on Windows; solid on Linux</td></tr>
+      <tr><td>Slate</td><td>Cool dark, quiet hairlines.</td><td class="hide-s">None needed</td></tr>
+      <tr><td>Linen</td><td>Cross-hatch weave, olive accent.</td><td class="hide-s">Texture drops to flat colour when paint is tight</td></tr>
+    </tbody></table>
+    <div class="rationale">
+      <div><h4>Classic</h4><p>The built look: sidebar, band, panes. Always one tap away: &ldquo;Back to Classic&rdquo;.</p></div>
+      <div><h4>Dusk</h4><p>The sidebar becomes a rail of Rooms miniatures, the band lifts into a pill. Plum ground with a teal accent, never amber (amber means waiting for you). Plain CSS, works everywhere.</p></div>
+      <div><h4>Glass</h4><p>Glass where it&rsquo;s real: the swatch knows this machine and previews what you will actually get (true glass on macOS 26, Mica on Windows 11, a labelled tinted solid elsewhere). It fogs on its own when text over a busy wallpaper would drop below 4.5:1, with a contrast meter you can watch. <a href="settings.html#looks">Try it in Settings</a>.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="platforms">
+    <div class="concept-head"><h2>Platform rules</h2></div>
+    <p class="sub">macOS first, then keep each platform&rsquo;s own promises. Switch platform to see the frame and where the island lives.</p>
+    <div class="demo" style="max-width:720px"><div class="row"><div class="seg" id="plat-seg" role="group" aria-label="Platform"></div><label class="row" style="gap:6px"><input type="checkbox" id="notch" checked> Mac has a notch</label></div>
+      <div class="desk" id="desk"><div class="mb"></div><div id="desk-isl" style="position:absolute;left:50%;transform:translateX(-50%)"></div></div>
+      <div class="pw" id="pw"><div class="tb" id="tb"></div><div class="body" id="pw-body"></div></div>
+      <div class="cap" id="plat-cap" aria-live="polite"></div></div>
+    <table class="tbl2" style="margin-top:14px"><thead><tr><th>Rule</th><th>macOS</th><th>Windows</th><th class="hide-s">Linux</th></tr></thead><tbody>
+      <tr><td>Window controls</td><td>Inset lights, bloom near the corner</td><td>Caption buttons on the right; thin strip stays for Snap Layouts</td><td class="hide-s">GNOME faint right; KDE follows the configured side</td></tr>
+      <tr><td>Island</td><td>Flush to the notch, else a pill under the menu bar</td><td>Floats top centre; tray icon in the taskbar</td><td class="hide-s">Same float; tray via StatusNotifier</td></tr>
+      <tr><td>Blur</td><td>Real vibrancy</td><td>Mica where present, else solid</td><td class="hide-s">Solid</td></tr>
+      <tr><td>Words</td><td>Finder, &#8984;</td><td>Explorer, Ctrl</td><td class="hide-s">Files, Ctrl</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="concept" id="cut">
+    <div class="concept-head"><h2>Parked, now finished</h2></div>
+    <p class="sub">Every idea that was parked, cut, deferred or demoted is now a finished design. Each one answers the reason it was parked, in the design itself.</p>
+    <div class="cuts" id="cut-list"></div>
+  </section>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const seg = (host, items, cur, on) => {
+    host.replaceChildren();
+    items.forEach(([v, label]) => {
+      const b = mk('button'); b.type = 'button'; b.textContent = label; b.dataset.v = v; b.setAttribute('aria-pressed', String(v === cur));
+      b.addEventListener('click', () => { host.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); on(v); });
+      host.append(b);
+    });
+  };
+  const reduced = () => !!(window.hub && window.hub.reduced);
+
+  // ---------- principles ----------
+  const P = [
+    ['The screen is the map', 'Wherever Mini shows structure it draws a small copy of the thing itself, so you find your way by recognising, not reading.',
+      [['Rooms', 'sidebar.html#rooms'], ['Lanes', 'sidebar.html#lanes'], ['Zoom out to the desk', 'shell.html#zoom-desk'], ['What it can touch', 'portal.html#touch'], ['The org at a glance', 'portal.html#floor'], ['The day as a river', 'apps.html#river']], 'd1'],
+    ['Everything says why', 'Anything Mini decided for you carries one plain sentence of reason and a way to say not this.',
+      [['Intent tiling', 'shell.html#intent-tiling'], ['Mise en place', 'start.html#mise'], ['Dashboard that writes itself', 'apps.html#dash-writes'], ['Engine as a lens', 'browse.html#engine-lens'], ['Earned leash', 'agent.html#probation'], ['Dry-run the past', 'portal.html#dryrun']], 'd2'],
+    ['Asks come from where they are', 'A question appears at the thing that raised it and belongs to that pane, never to a bar over the whole window.',
+      [['Ask from where it asked', 'browse.html#ask-where'], ['Vault without a vault', 'browse.html#vault-field'], ['Co-pilot terminal', 'browse.html#copilot-terminal'], ['The bar knows the pane', 'command.html#bar'], ['Guests at the door', 'agent.html#guests'], ['Pre-mended', 'settings.html#premended']], 'd3'],
+    ['One undo, everywhere', 'Every change says how to take it back before you commit, and the one step that cannot be undone is marked first.',
+      [['Replay', 'agent.html#replay'], ['Living seams', 'shell.html#living-seams'], ['Rewind the desk', 'shell.html#rewind-desk'], ['Trust ledger', 'agent.html#ledger'], ['Pre-mended', 'settings.html#premended'], ['Moldable by talking', 'apps.html#moldable-talk']], 'd4'],
+    ['Light means attention', 'Brightness is the one signal for where to look: lit is yours, dim can wait, a colour says who is asking.',
+      [['Focus dims the world', 'apps.html#focus-dim'], ['Ambient rim', 'command.html#ambient'], ['Pointer tail', 'command.html#pointer-tail'], ['Tide', 'command.html#tide'], ['Quiet focus', 'shell.html#quiet-focus'], ['Visible hands', 'agent.html#hands'], ['What it can touch', 'portal.html#touch']], 'd5'],
+    ['Plain sentences before numbers', 'Say it in a sentence first; the numbers are one tap away and never collapse into a single score.',
+      [['Capital in plain sentences', 'apps.html#capital-sentences'], ['Kind failures (the copy rules)', 'settings.html#kind'], ['Dry-run the past', 'portal.html#dryrun'], ['Fifteen seconds', 'start.html#fifteen'], ['System Monitor as a pond', 'apps.html#creatures'], ['The data receipt', 'settings.html#receipt']], 'd6'],
+    ['Show it first, then ask', 'Before anything is committed, show the result where it will land. The choice is a preview, not a promise.',
+      [['The bar knows the pane', 'command.html#bar'], ['Say it, see it', 'command.html#chips'], ['Intent tiling', 'shell.html#intent-tiling'], ['Moldable by talking', 'apps.html#moldable-talk'], ['Materials, not themes', 'settings.html#materials'], ['From sentence to app', 'portal.html#sentence']], 'd7'],
+    ['A picture must also be a control', 'A drawing that only shows a list is a restyle. Mini draws a thing only if you can grab it and do something no other UI lets you do: cut the thread, drag the cable, put it back.',
+      [['Pointer tail', 'command.html#pointer-tail'], ['Half-remembered', 'command.html#recall'], ['Mise en place', 'start.html#mise'], ['Pre-mended', 'settings.html#premended'], ['Dry-run the past', 'portal.html#dryrun'], ['Earned leash', 'agent.html#probation'], ['Cairn', 'mobile.html#cairn']], 'd8']
+  ];
+  const prl = $('pr-list');
+  P.forEach((p, i) => {
+    const a = mk('article', 'pr'); a.id = 'p' + (i + 1);
+    const l = mk('div'); l.innerHTML = `<div class="num">PRINCIPLE ${i + 1}</div><h3></h3><p class="one"></p><ul class="where"><small>Where it lives</small></ul>`;
+    l.querySelector('h3').textContent = p[0]; l.querySelector('.one').textContent = p[1];
+    p[2].forEach(([n, href]) => { const li = mk('li'); const x = mk('a'); x.href = href; x.textContent = n; li.append(x); l.querySelector('.where').append(li); });
+    const d = mk('div', 'demo'); d.id = p[3];
+    a.append(l, d); prl.append(a);
+  });
+
+  // 1 map
+  { const L = { write: [['Notes', 0, 0, 50, 100], ['Browser', 50, 0, 50, 60], ['Agent', 50, 60, 50, 40]], debug: [['Terminal', 0, 0, 60, 60], ['Browser', 60, 0, 40, 60], ['Agent', 0, 60, 100, 40]], read: [['Browser', 0, 0, 100, 100]] };
+    let lay = 'write', sel = 'Notes'; const d = $('d1');
+    const top = mk('div', 'seg'), scr = mk('div', 'scr'), row2 = mk('div', 'row'), map = mk('div', 'map'), cap = mk('div', 'cap'); cap.setAttribute('aria-live', 'polite');
+    row2.append(map, mk('span', null, 'The same screen, as the sidebar draws it. Click either one.'));
+    d.append(top, scr, row2, cap);
+    const draw = (host, small) => { host.replaceChildren(); L[lay].forEach(([n, x, y, w, h]) => { const b = mk('button'); b.type = 'button'; b.textContent = n; b.setAttribute('aria-label', n + ' pane'); b.setAttribute('aria-pressed', String(n === sel)); b.style.cssText = `left:calc(${x}% + 2px);top:calc(${y}% + 2px);width:calc(${w}% - 4px);height:calc(${h}% - 4px)`; b.addEventListener('click', () => { sel = n; paint(); }); host.append(b); }); };
+    const paint = () => { if (!L[lay].some(r => r[0] === sel)) sel = L[lay][0][0]; draw(scr); draw(map, 1); cap.textContent = `${sel} is selected in the screen and in the map. One object, drawn twice.`; };
+    seg(top, [['write', 'Write with research'], ['debug', 'Debug'], ['read', 'Just read']], lay, v => { lay = v; paint(); }); paint(); }
+
+  // 2 why
+  { const base = [['Open the Atlas launch notes', 'Because you opened them 3 times this week.'], ['Reply to Maya', 'Because she wrote 20 minutes ago and nothing has gone back.'], ['Start a 25 minute block', 'Because your calendar is clear until 2 pm.']];
+    let items = base.map(x => ({ t: x[0], why: x[1], open: false })), learned = []; const d = $('d2'); const nx = mk('div', 'nx'), ln = mk('div', 'learned'); d.append(nx, ln);
+    const paint = () => { nx.replaceChildren(); items.forEach((it, i) => { const c = mk('div', 'nx-i'); c.innerHTML = '<b></b><div class="row"><button type="button" class="mini-b" data-a="why"></button><button type="button" class="mini-b" data-a="no">Not this</button></div>'; c.querySelector('b').textContent = it.t; const w = c.querySelector('[data-a=why]'); w.textContent = 'Why?'; w.setAttribute('aria-expanded', String(it.open)); if (it.open) { const b = mk('div', 'bec'); b.textContent = it.why; c.insertBefore(b, c.lastChild); }
+        w.addEventListener('click', () => { it.open = !it.open; paint(); }); c.querySelector('[data-a=no]').addEventListener('click', () => { items.splice(i, 1); learned.push(it); paint(); }); nx.append(c); });
+      ln.replaceChildren(); if (!items.length) ln.append(mk('span', null, 'Nothing left to suggest. That is allowed.')); learned.forEach((it, i) => { const r = mk('div'); r.textContent = `Won’t suggest “${it.t}” this morning. `; const u = mk('button', 'mini-b', 'Undo'); u.type = 'button'; u.addEventListener('click', () => { learned.splice(i, 1); items.push(it); paint(); }); r.append(u); ln.append(r); }); };
+    paint(); }
+
+  // 3 asks
+  { const Q = [['Share my location', 'Maps wants to see where you are', 'To centre the map on you.'], ['Paste from clipboard', 'Notes wants to read your clipboard', 'To paste the link you copied.'], ['Notify me', 'Mail wants to send notifications', 'To tell you when Maya replies.']];
+    const marks = {}; let openI = -1; const d = $('d3'); const pg = mk('div', 'pg'), row = mk('div', 'row'), cap = mk('div', 'cap'); pg.append(row); d.append(pg, cap); cap.textContent = 'Click a button. The question grows out of it.';
+    const paint = () => { row.replaceChildren(); pg.querySelectorAll('.pop').forEach(x => x.remove()); pg.classList.toggle('dim', openI >= 0);
+      Q.forEach((q, i) => { const b = mk('button', 'mini-b ask' + (openI === i ? ' asking' : '')); b.type = 'button'; b.textContent = q[0]; if (marks[i]) { const m = mk('span', 'mk ' + (marks[i] === 'a' ? 'a' : 'b'), marks[i] === 'a' ? '✓' : '✕'); m.setAttribute('aria-label', marks[i] === 'a' ? 'Allowed' : 'Blocked'); b.append(m); } b.addEventListener('click', () => { openI = i; paint(); }); row.append(b); });
+      if (openI >= 0) { const q = Q[openI], b = row.children[openI], p = mk('div', 'pop'); p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', q[1]); p.style.left = Math.max(4, Math.min(row.offsetLeft + b.offsetLeft, pg.clientWidth - 220)) + 'px'; p.style.top = (row.offsetTop + b.offsetTop + b.offsetHeight + 8) + 'px'; p.style.setProperty('--ox', Math.max(10, b.offsetWidth / 2) + 'px'); if (reduced()) p.style.animation = 'none';
+        p.innerHTML = `<b></b><span class="cap"></span><div class="row"></div>`; p.querySelector('b').textContent = q[1]; p.querySelector('.cap').textContent = marks[openI] ? 'Your answer is a mark on the button. Change it any time.' : q[2];
+        const set = v => { if (v) marks[openI] = v; else delete marks[openI]; cap.textContent = v ? `Answered from the button that asked, and left a mark on it. Undo for 30 days: Ask again.` : 'Mark removed. It will ask again.'; openI = -1; paint(); };
+        [['Allow once', 'a', 'pri'], ['Always for this site', 'a', ''], ['Don’t allow', 'b', '']].forEach(([t, v, c]) => { const x = mk('button', 'mini-b ' + c, t); x.type = 'button'; x.addEventListener('click', () => set(v)); p.querySelector('.row').append(x); });
+        if (marks[openI]) { const x = mk('button', 'mini-b', 'Ask again'); x.type = 'button'; x.addEventListener('click', () => set(null)); p.querySelector('.row').append(x); }
+        pg.append(p); } };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && openI >= 0) { openI = -1; paint(); } }); paint(); }
+
+  // 4 undo
+  { const A = [['Rename 3 notes', 'Undo for 10 minutes'], ['Move 12 files to Archive', 'Undo for 30 days'], ['Pay the invoice', null]]; let log = []; const d = $('d4'); const row = mk('div', 'row'), und = mk('button', 'mini-b pri'), ol = mk('ol', 'log'), cap = mk('div', 'cap'); cap.setAttribute('aria-live', 'polite'); const rs = mk('button', 'mini-b', 'Reset'); rs.type = 'button'; d.append(row, und, ol, cap);
+    const paint = () => { row.replaceChildren(); A.forEach((a, i) => { const b = mk('button', 'mini-b'); b.type = 'button'; b.textContent = a[0]; const f = mk('span', a[1] ? 'hz' : 'flag', a[1] ? ' · ' + a[1] : ' ⚠ Can’t be undone'); b.append(f); b.addEventListener('click', () => { log.push(i); cap.textContent = a[1] ? `Done. ${a[1]}, from the Undo cell or ⌘Z.${a[1] === 'Undo for 30 days' ? ' (A 30-day undo on files needs Mini’s Trash, planned: Files has none today.)' : ''}` : 'Paid. Undo stops here, and said so before you pressed.'; paint(); }); row.append(b); }); row.append(rs);
+      const t = log[log.length - 1], hard = t != null && !A[t][1]; und.type = 'button'; und.disabled = t == null || hard; und.textContent = t == null ? 'Nothing to undo' : hard ? `Can’t undo: ${A[t][0].toLowerCase()}` : `Undo: ${A[t][0]} (${A[t][1].toLowerCase()})`;
+      ol.replaceChildren(); log.slice().reverse().forEach((i, k) => { const li = mk('li', k === 0 ? (A[i][1] ? 'top' : 'hard') : ''); li.textContent = (A[i][1] ? '↺ ' : '⚠ ') + A[i][0] + (A[i][1] ? ' · ' + A[i][1] : ' · Can’t be undone'); ol.append(li); }); };
+    und.addEventListener('click', () => { const t = log[log.length - 1]; if (t != null && A[t][1]) { log.pop(); cap.textContent = 'Undone. Nothing else changed.'; paint(); } }); rs.addEventListener('click', () => { log = []; cap.textContent = ''; paint(); }); paint(); }
+
+  // 5 light
+  { const N = ['Mail', 'Notes', 'Browser', 'Agent']; let focus = 'Notes', wait = false; const d = $('d5'); const ctl = mk('div', 'row'), w = mk('div', 'lw'), cap = mk('div', 'cap'); cap.setAttribute('aria-live', 'polite'); d.append(ctl, w, cap);
+    const lab = mk('label', 'row', '<input type="checkbox"> The agent needs approval'); lab.style.gap = '6px'; ctl.append(lab); lab.firstChild.addEventListener('change', e => { wait = e.target.checked; paint(); });
+    const paint = () => { w.replaceChildren(); if (focus) w.dataset.focus = focus; else delete w.dataset.focus; N.forEach(n => { const b = mk('button', 'lp' + (wait && n === 'Agent' ? ' wait' + (reduced() ? '' : ' breath') : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(n === focus)); b.innerHTML = `<b></b><br><span style="color:var(--muted);font-size:12px"></span>`; b.querySelector('b').textContent = n; b.querySelector('span').textContent = n === focus ? 'lit: yours' : wait && n === 'Agent' ? 'orange: waiting for you' : 'dim: can wait'; b.addEventListener('click', () => { focus = focus === n ? null : n; paint(); }); w.append(b); });
+      cap.textContent = (focus ? `${focus} is lit; the rest are dimmed, never hidden.` : 'No focus: everything is at full light.') + (wait ? ' The Agent pane keeps its colour even when dimmed, so a request is never lost.' : ''); }; paint(); }
+
+  // 6 sentences
+  { const d = $('d6'); let hrs = 14, nums = false; const r = mk('div', 'row', '<label for="hr">Hours on Atlas this week: <b id="hrv"></b></label>'), rg = mk('input'); rg.type = 'range'; rg.min = 0; rg.max = 40; rg.id = 'hr'; rg.value = hrs; rg.style.cssText = 'width:100%;accent-color:var(--accent)'; const s = mk('p', 'sent'), t = mk('button', 'mini-b', 'Show the numbers'), tb = mk('table', 'tbl'), cap = mk('div', 'cap', 'Never a score, never a scolding.'); s.setAttribute('aria-live', 'polite'); t.type = 'button'; d.append(r, rg, s, t, tb, cap);
+    const paint = () => { $('hrv').textContent = hrs; s.textContent = hrs === 0 ? 'Atlas has had no time this week. If that is on purpose, nothing needs doing.' : hrs < 14 ? `You gave Atlas ${hrs} of 40 hours, well under the usual 20. Tuesday is still open.` : hrs <= 26 ? `You gave Atlas ${hrs} of 40 hours, about your usual. The launch checklist is on track.` : `You gave Atlas ${hrs} of 40 hours, a lot more than usual. Everything else waited.`;
+      tb.hidden = !nums; t.setAttribute('aria-expanded', String(nums)); t.textContent = nums ? 'Hide the numbers' : 'Show the numbers'; tb.innerHTML = `<tr><th>This week</th><th>Usual</th><th>Left</th></tr><tr><td>${hrs} h</td><td>20 h</td><td>${40 - hrs} h</td></tr>`; };
+    rg.addEventListener('input', () => { hrs = +rg.value; paint(); }); t.addEventListener('click', () => { nums = !nums; paint(); }); paint(); }
+
+  // 7 preview
+  { const O = [['wide', 'Wide sidebar'], ['', 'Standard'], ['rail', 'Rail']]; let kept = '', prev = null, before = null; const d = $('d7'); const o = mk('div', 'row'), w = mk('div', 'mw'); w.innerHTML = '<div class="sb"><div class="on">●<span> Notes</span></div><div>●<span> Browser</span></div><div>●<span> Agent</span></div></div><div class="bd"><b>Launch checklist</b><p>Four things left before Friday.</p></div>'; const cap = mk('div', 'cap'), un = mk('button', 'mini-b', 'Undo'); un.type = 'button'; un.hidden = true; cap.setAttribute('aria-live', 'polite'); d.append(o, w, un, cap);
+    const show = () => { w.dataset.sb = prev != null ? prev : kept; w.style.outline = prev != null ? '2px dashed var(--accent)' : ''; };
+    O.forEach(([v, t]) => { const b = mk('button', 'mini-b', t); b.type = 'button'; const on = () => { prev = v; cap.textContent = `Previewing “${t}”. Nothing has changed yet.`; show(); }, off = () => { prev = null; show(); };
+      b.addEventListener('mouseenter', on); b.addEventListener('focus', on); b.addEventListener('mouseleave', off); b.addEventListener('blur', off); b.addEventListener('click', () => { before = kept; kept = v; prev = null; show(); un.hidden = false; cap.textContent = `Kept “${t}”.`; }); o.append(b); });
+    un.addEventListener('click', () => { kept = before; show(); un.hidden = true; cap.textContent = 'Back to how it was.'; }); cap.textContent = 'Hover, or Tab onto, an option to preview it in place.'; show(); }
+
+  // 8 picture is a control
+  { const d = $('d8'); let mode = 'pic'; const row = mk('div', 'row'), ln = mk('div', 'cap'), cap = mk('div', 'cap'); cap.setAttribute('aria-live', 'polite');
+    const hold = mk('div', 'lw'); hold.style.gridTemplateColumns = '1fr'; let cut = false;
+    const sg = mk('div', 'seg'); sg.setAttribute('role', 'group'); sg.setAttribute('aria-label', 'Picture or control');
+    d.append(sg, hold, cap);
+    const paint = () => { hold.replaceChildren(); if (mode === 'pic') { const p = mk('div', 'lp'); p.innerHTML = '<b>Agent run · 4 of 9 steps</b><br><span style="color:var(--muted);font-size:12px">A progress bar. You can look at it.</span>'; hold.append(p); cap.textContent = 'A picture: it restyles a status. Nothing you can do to it that a list could not.'; }
+      else { const p = mk('div', 'lp'); p.innerHTML = '<b></b><br><span style="color:var(--muted);font-size:12px"></span>'; p.querySelector('b').textContent = cut ? 'Run stopped at step 4' : 'Agent run · 4 of 9 steps'; p.querySelector('span').textContent = cut ? 'Undo for 10 minutes restores steps 1 to 4.' : 'Cut the thread: press the line between steps 4 and 5.';
+        const b = mk('button', 'mini-b ' + (cut ? '' : 'pri'), cut ? 'Undo the stop' : 'Cut the thread here'); b.type = 'button'; b.addEventListener('click', () => { cut = !cut; paint(); }); p.append(b); hold.append(p); cap.textContent = cut ? 'The picture changed the run. That is the bar.' : 'A control: pressing the drawing acts on the thing it draws.'; } };
+    seg(sg, [['pic', 'Picture'], ['ctl', 'Picture that is a control']], mode, v => { mode = v; paint(); }); paint(); }
+
+  // ---------- three decisions ----------
+  { const K = { read: ['Read the Q3 sheet', 'Read 1 sheet', 'Numbers', 'Free', 'Read only: nothing to undo', '', ['Allow once', 'Allow for this task', 'Always for this sheet', 'Don’t allow']],
+      change: ['Move 12 files to Archive', 'Move 12 files', 'Files, Atlas folder', 'Free', 'Undo for 30 days', '', ['Allow once', 'Allow for this task', 'Always for this folder', 'Don’t allow']],
+      send: ['Send the invoice email', 'Send 1 email to Maya', 'Mail', 'Free', 'Undo for 10 seconds', '', ['Allow once', 'Don’t allow']],
+      pay: ['Pay the invoice', 'Pay 1 invoice', 'Bank', '$480', 'Can’t be undone', 'bad', ['Allow once', 'Don’t allow']],
+      del: ['Delete the old exports', 'Delete 31 files', 'Files, Exports', 'Free', 'Can’t be undone', 'bad', ['Allow once', 'Don’t allow']] };
+    let kind = 'change', who = 'agent'; const card = $('dc-card'), cap = $('dc-cap');
+    const paint = () => { const D = K[kind], g = who === 'guest', verbs = D[6].map(v => g && v.startsWith('Always') ? 'Always for this guest' : v);
+      card.innerHTML = `<div class="card2 ${g ? 'guest' : ''}" style="${g ? '' : '--agent:1'}"><span class="badge" style="${g ? '' : 'background:var(--wild-w,rgba(255,140,60,.18));color:var(--wild,#d9600c)'}">${g ? 'GUEST · codex-bridge' : 'AGENT · Mini'}</span><b></b><div class="bec">Because you asked it to tidy the launch folder.</div><div class="cells"><div><small>What</small><span></span></div><div><small>Where</small><span></span></div><div><small>Cost</small><span></span></div><div class="${D[5]}"><small>Undo</small><b></b></div></div><div class="row"></div></div>`;
+      card.querySelector('.card2>b').textContent = D[0]; const sp = card.querySelectorAll('.cells span'); sp[0].textContent = D[1]; sp[1].textContent = D[2]; sp[2].textContent = D[3]; card.querySelector('.cells b').textContent = D[4];
+      verbs.forEach((v, i) => { const b = mk('button', 'mini-b' + (i === 0 ? ' pri' : '')); b.type = 'button'; b.textContent = v; b.addEventListener('click', () => { cap.textContent = v === 'Don’t allow' ? 'Nothing happened. It can ask again, and says so.' : `${v}: ${D[4].toLowerCase()}.`; }); card.querySelector('.row').append(b); });
+      cap.textContent = (verbs.length < 4 ? 'Send, pay and delete never offer Always, and the Undo cell says so in red before you decide.' : 'Four verbs, one card. Always is named for the thing it covers.') + (kind === 'change' ? ' A 30-day undo on files needs Mini’s Trash, which is planned: Files has none today.' : ''); };
+    seg($('dc-seg'), [['read', 'Read'], ['change', 'Change files'], ['send', 'Send'], ['pay', 'Pay'], ['del', 'Delete']], kind, v => { kind = v; paint(); });
+    seg($('dc-who'), [['agent', 'Agent (orange)'], ['guest', 'Guest (violet)']], who, v => { who = v; paint(); }); paint(); }
+
+  // ---------- shared parts ----------
+  const SP = [
+    ['Four-cell approval card', 'What, where, cost, undo, always in that order and always the same four cells and verbs. The agent, guests, install and the shell dialog all ask this way.', ['Four short cells, five words or fewer each', 'Where names the pane or app, never “here”', 'Cost says money, tokens or “Free”', 'Undo is a rung of the ladder in words (10 seconds, 10 minutes, 1 hour, 1 day, 7 days, 30 days) or “Can’t be undone”; a read says “Read only”; never blank, never without its horizon','Buttons: Allow once, Allow for this task, Always for this …, Don’t allow. Send, pay and delete drop Always at any risk'], [['Agent: Files', 'agent.html#ledger'], ['Earned leash', 'agent.html#probation'], ['Portal installs', 'portal.html#touch'], ['Guests', 'agent.html#guests']],
+      [['u', 'Undo for 30 days'], ['n', 'Can’t be undone'], ['r', 'Read only'], ['g', 'Guest']], s => {
+        const D = { u: ['Move 12 files to Archive', 'Move 12 files', 'Files, Atlas folder', 'Free', '↺ Undo for 30 days', ''], n: ['Pay the invoice', 'Pay 1 invoice', 'Bank', '$480', '⚠ Can’t be undone', 'bad'], r: ['Read the Q3 sheet', 'Read 1 sheet', 'Numbers', 'Free', '· Read only', ''], g: ['A guest wants in', 'Read open tabs', 'Browser pane 2', 'Free', '↺ Undo for 10 minutes', ''] }[s];
+        return `<div class="card2 ${s === 'g' ? 'guest' : ''}">${s === 'g' ? '<span class="badge">GUEST · codex-bridge</span>' : ''}<b>${D[0]}</b><div class="bec">Because you asked it to tidy the launch folder.</div><div class="cells"><div><small>What</small>${D[1]}</div><div><small>Where</small>${D[2]}</div><div><small>Cost</small>${D[3]}</div><div class="${D[5]}"><small>Undo</small><b>${D[4]}</b></div></div><div class="row"><button type="button" class="mini-b pri">Allow once</button>${s === 'n' ? '' : '<button type="button" class="mini-b">Allow for this task</button><button type="button" class="mini-b">Always for this ' + (s === 'g' ? 'guest' : s === 'r' ? 'sheet' : 'folder') + '</button>'}<button type="button" class="mini-b">Don’t allow</button></div>${s === 'n' ? '<span class="cap">Send, pay and delete never offer Always.</span>' : s === 'u' ? '<span class="cap">A 30-day undo on files needs Mini’s Trash (planned; Files has none today).</span>' : ''}</div>`; }],
+    ['The because line', 'One sentence that starts with Because, names its source, and ends with a way out. It is how Mini explains a choice it made for you.', ['Starts with “Because”, one sentence, no blame', 'Says who decided: you, your week, or your organisation', 'Expands from Why? and always offers Not this', 'Where it is a rule you can edit (Mise en place), it says so and shows the trigger'], [['Intent tiling', 'shell.html#intent-tiling'], ['Mise en place', 'start.html#mise'], ['Earned leash', 'agent.html#probation'], ['Dashboard', 'apps.html#dash-writes']],
+      [['s', 'You said'], ['i', 'Inferred'], ['o', 'Your org']], s => { const t = { s: ['Because you said “write with research beside”.', 'You typed it in the intent field at 9:02.'], i: ['Because you opened Atlas notes 3 times this week.', 'Inferred from this week’s activity. Stored on this Mac.'], o: ['Because Halden Studio requires Mail in this workspace.', 'Set by your admin. You cannot remove it.'] }[s]; return `<div class="card2"><div class="bec">${t[0]}</div><span class="cap">${t[1]}</span><div class="row"><button type="button" class="mini-b">Why?</button>${s === 'o' ? '' : '<button type="button" class="mini-b">Not this</button>'}</div></div>`; }],
+    ['The pane mark', 'A small chip in the pane header saying what the pane is doing right now. Colour is who, brightness is how much it needs you.', ['Blue is you, orange is the agent, violet is a guest', 'Amber with a halo means it is waiting for you', 'Held shows a count, never a pulse'], [['Focus dims the world', 'apps.html#focus-dim'], ['Visible hands', 'agent.html#hands'], ['Ambient rim', 'command.html#ambient']],
+      [['lit', 'Lit'], ['dim', 'Dimmed'], ['held', 'Held'], ['agent', 'Agent'], ['guest', 'Guest'], ['wait', 'Waiting']], s => { const L = { lit: 'Notes · yours', dim: 'Browser · can wait', held: 'Mail · 3 held', agent: 'Browser · agent working', guest: 'Terminal · guest codex-bridge', wait: 'Agent · needs you' }[s]; return `<div class="stagey"><span class="pm" data-s="${s}"><i></i>${L}</span></div>`; }],
+    ['The mark left after a permission', 'Your answer to a prompt stays as a small mark on the button that asked and in the address, so you can see and undo it later.', ['Appears on the asking element and in the address', 'Click it to change the answer', 'Per site, never global'], [['Ask from where it asked', 'browse.html#ask-where'], ['Trust ledger', 'agent.html#ledger']],
+      [['a', 'Allowed'], ['b', 'Blocked'], ['x', 'Asked once']], s => `<div class="stagey"><span class="pm" style="width:100%">tideline.example${s !== 'x' ? `<span class="mk ${s}">${s === 'a' ? '✓' : '✕'}</span>` : ''}</span><button type="button" class="mini-b">Share my location${s !== 'x' ? `<span class="mk ${s}">${s === 'a' ? '✓' : '✕'}</span>` : ''}</button><span class="cap">${s === 'a' ? 'You allowed location here. Click the mark to change it.' : s === 'b' ? 'You blocked location here. The button says so.' : 'Asked once, with no answer. It will ask again.'}</span></div>`],
+    ['The failure card', 'Three honest sentences and one button, drawn inside the failing pane only. Where Mini can, the fix is already staged with its diff and its undo (Pre-mended); the sentences are the fallback.', ['① What happened, in words, no codes', '② What is safe, said before the fix', '③ One thing to do, with the agent offering to do it', 'Pre-mended: the fix is already staged, with a diff and “Undo for 10 minutes”','No model connected: the offer is hidden, not greyed'], [['Pre-mended', 'settings.html#premended'], ['Kind failures (copy rules)', 'settings.html#kind']],
+      [['m', 'Pre-mended'], ['p', 'In a pane'], ['a', 'Agent offers'], ['n', 'No model'], ['f', 'Full window']], s => s === 'm' ? `<div class="kfc"><dl><div><dt>① What happened</dt><dd>Your disk is full, so Notes could not save.</dd></div><div><dt>② What is safe</dt><dd>Your last 4 minutes are held in memory.</dd></div><div><dt>③ Already staged</dt><dd>Move 3 old downloads (2.4 GB) to the Bin. <code>− Downloads/old-a.zip</code></dd></div></dl><div class="row"><button type="button" class="mini-b pri">Apply the fix</button><button type="button" class="mini-b">Undo for 10 minutes</button></div></div>` : `<div class="${s === 'f' ? 'stagey' : ''}"><div class="kfc"><dl><div><dt>① What happened</dt><dd>${s === 'f' ? 'Mini lost its connection to the window host.' : 'Your disk is full, so Notes could not save.'}</dd></div><div><dt>② What is safe</dt><dd>${s === 'f' ? 'Your windows are intact. Nothing was lost.' : 'Your last 4 minutes are held in memory.'}</dd></div><div><dt>③ One thing to do</dt><dd>${s === 'f' ? 'Restart the host.' : 'Free 2 GB, or save to another folder.'}</dd></div></dl>${s === 'a' ? '<div class="ag">✦ I can move 3 old downloads to the Bin. Say yes and I will.</div>' : ''}<div class="row"><button type="button" class="mini-b pri">${s === 'f' ? 'Restart host' : 'Choose folder'}</button></div></div></div>`],
+    ['The status shape', 'One dark pill that morphs between voice, a run, a timer, a download and an approval. By default it lives at the pointer or caret (Pointer tail) and unfurls into Stop and Steer when you press and hold the tail itself (Shift+Esc from the keyboard). While you move it stays at the pointer; after 3 seconds of stillness it parks at the pane edge nearest the work, and the fixed island is used only when the window is not focused.', ['28 px pill, radius 999; card at radius 20', 'Never covers a pane header', 'One slot, one ranking rule people can read'], [['Pointer tail', 'command.html#pointer-tail'], ['One island (fallback)', 'command.html#island'], ['One glance', 'command.html#glance']],
+      [['i', 'Idle'], ['v', 'Voice'], ['r', 'Agent run'], ['t', 'Timer'], ['d', 'Download'], ['c', 'Approval']], s => { const T = { i: ['#8a8a93', 'Mini', ''], v: ['#ff6b6b', 'Listening', 'Say “open Atlas notes”'], r: ['#ffa766', 'Agent', 'Tidying launch folder · 4 of 9'], t: ['#6ea0ff', 'Focus', '18:42 left'], d: ['#6fd9a0', 'Download', 'invoice.pdf · 72%'], c: ['#ffc247', 'Approve', 'Send 1 email to Maya · Undo for 10 seconds'] }[s]; return `<div class="stagey"><span class="isl ${s === 'c' ? 'big' : ''}" style="--c:${T[0]}"><span style="display:flex;gap:8px;align-items:center"><span class="d"></span><b>${T[1]}</b>${T[2] && s !== 'c' ? `<em>${T[2]}</em>` : ''}</span>${s === 'c' ? `<span>${T[2]}</span><span style="display:flex;gap:6px"><span class="pill">Don’t allow</span><span class="pill" style="background:#fff;color:#000">Allow once</span></span>` : ''}</span></div>`; }]
+  ];
+  const sl = $('spec-list');
+  SP.forEach(([title, one, rules, used, states, render]) => {
+    const a = mk('article', 'sp'), l = mk('div', 'st'), r = mk('div');
+    const stage = mk('div', 'demo'), sg = mk('div', 'seg'); sg.setAttribute('role', 'group'); sg.setAttribute('aria-label', title + ' states'); const view = mk('div'); view.setAttribute('aria-live', 'polite'); stage.append(sg, view);
+    seg(sg, states, states[0][0], v => { view.innerHTML = render(v); }); view.innerHTML = render(states[0][0]);
+    l.append(stage);
+    r.innerHTML = '<h3></h3><p class="one" style="margin-top:6px;color:var(--ink-2)"></p><ul></ul><p class="used">Used in: </p>'; r.querySelector('h3').textContent = title; r.querySelector('.one').textContent = one;
+    rules.forEach(x => { const li = mk('li'); li.textContent = x; r.querySelector('ul').append(li); });
+    used.forEach(([n, h], i) => { const x = mk('a'); x.href = h; x.textContent = n; if (i) r.querySelector('.used').append(', '); r.querySelector('.used').append(x); });
+    a.append(l, r); sl.append(a);
+  });
+
+  // ---------- motion ----------
+  { let dur = 350; const ball = $('ball'), cap = $('mo-cap'); seg($('mo-seg'), [['150', '150 ms'], ['200', '200 ms'], ['350', '350 ms'], ['600', '600 ms']], '350', v => { dur = +v; play(); });
+    const play = () => { const to = ball.parentElement.clientWidth - 32; if (reduced()) { ball.style.transition = 'none'; ball.style.transform = ball.style.transform ? '' : `translateX(${to}px)`; cap.textContent = 'Reduced motion is on: the ball jumps. Same end state, no travel.'; return; }
+      ball.style.transition = 'none'; ball.style.transform = 'translateX(0)'; void ball.offsetWidth; ball.style.transition = `transform ${dur}ms cubic-bezier(.2,.8,.2,1)`; ball.style.transform = `translateX(${to}px)`; cap.textContent = `${dur} ms on cubic-bezier(.2,.8,.2,1).`; };
+    $('mo-play').addEventListener('click', play); cap.textContent = 'Press Replay.'; }
+
+  // ---------- materials ----------
+  { const w = $('mat-win'), cap = $('mat-cap'); let m = 'paper', look = 'classic';
+    const paint = () => { w.dataset.mat = m; w.dataset.sb = look === 'dusk' ? 'rail' : ''; w.querySelectorAll('.bandp').forEach(x => x.remove()); if (look === 'dusk') { const p = mk('div', 'bandp', 'Launch brief · Notes'); w.append(p); }
+      cap.textContent = look === 'dusk' ? 'Dusk changes structure: the sidebar becomes a rail, the band lifts into a pill.' : m === 'glass' ? 'Glass on this machine: true glass on macOS 26, Mica on Windows 11, a labelled tinted solid elsewhere; it fogs when text would fail contrast.' : `Classic with ${m}: the chrome takes the material, the content keeps its tokens.`; };
+    seg($('mat-seg'), [['paper', 'Paper'], ['slate', 'Slate'], ['linen', 'Linen'], ['glass', 'Glass']], m, v => { m = v; paint(); }); 
+    seg($('look-seg'), [['classic', 'Classic'], ['dusk', 'Dusk']], look, v => { look = v; paint(); });  paint(); }
+
+  // ---------- platforms ----------
+  { let plat = 'mac'; const notch = $('notch'), cap = $('plat-cap');
+    const paint = () => { const tb = $('tb'), isl = $('desk-isl'), pw = $('pw'); const dsk = $('desk'); const win = plat === 'win', mac = plat === 'mac';
+      const ctrl = mac ? '<span class="lights"><i></i><i></i><i></i></span>' : plat === 'win' ? '' : '';
+      tb.innerHTML = (mac ? ctrl : '') + '<span class="t">Launch brief · Mini</span>' + (mac ? '' : `<span class="cap-r${plat === 'gnome' ? ' faint' : ''}"><i></i><i></i><i></i></span>`);
+      if (plat === 'kde') tb.insertBefore(mk('span', 'cap-r', '<i></i><i></i><i></i>'), tb.firstChild), tb.lastChild.remove();
+      pw.className = 'pw' + (plat === 'mac' ? '' : plat === 'win' ? '' : ' solid'); $('pw-body').textContent = mac ? 'Lights are inset like a native window.' : win ? 'The OS title bar stays so Snap Layouts keeps working.' : 'No blur available: the surface is solid.';
+      const pill = notch.checked && mac; isl.innerHTML = `<span class="isl ${pill ? 'notch' : ''}"><span class="d" style="--c:#ffa766"></span>Agent 4/9</span>`; isl.style.top = mac ? (pill ? '0' : '20px') : '4px'; dsk.querySelector('.mb').style.display = mac ? '' : 'none';
+      cap.textContent = mac ? (notch.checked ? 'Notch Mac: the island sits flush to the notch.' : 'No notch: a pill under the menu bar.') : win ? 'Windows: the island floats at the top centre of the screen; the tray icon lives in the taskbar.' : plat === 'gnome' ? 'GNOME: caption buttons are faint, on the right. Tray via StatusNotifier.' : 'KDE: caption buttons follow the configured side (left here). Tray via StatusNotifier.'; notch.disabled = !mac; };
+    seg($('plat-seg'), [['mac', 'macOS'], ['win', 'Windows'], ['gnome', 'Linux · GNOME'], ['kde', 'Linux · KDE']], plat, v => { plat = v; paint(); }); notch.addEventListener('change', paint); paint(); }
+
+  // ---------- what to cut ----------
+  const CUT = [
+    ['Chrome on demand', 'shell.html#chrome-on-demand', 'Parked because Windows Snap needs the maximize button and hover is not for everyone. Now the band thins to a seam only while you read or type, per pane, and the caption buttons and Snap target stay in the seam. A grip, Alt, F6 or a swipe brings it back.'],
+    ['Journal', 'sidebar.html', 'Deferred as a diary of everything. Now Mini only drafts entries, local only, and keeps none you did not keep. Each entry reopens that moment, redoes it or drops into a note; private windows are gaps.'],
+    ['Tape and the time ribbon', 'sidebar.html', 'Cut because it needed snapshots of everything you read. Now Tape records structure, not pixels: layout, address, scroll and selection. Pixels only for pages you pinned. The time ribbon is its folded form at the sidebar foot.'],
+    ['Fifteen seconds', 'start.html', 'Demoted as a better first question. Now each answer rearranges the real window behind the question, undoable for 10 seconds, so setup is felt, not filled in.'],
+    ['Moving day', 'start.html', 'Passwords and cookies waited for the vault story. Now passwords stay sealed and each unpacks the first time you visit its site, so consent is per site and stale logins never leave the box. Cookies move only for sites you pick.'],
+    ['Extensions', 'browse.html#extensions', 'Out of scope for v1. Now v1 answers a store link with one sentence and the built-in or recipe that does the job, and v2 runs an extension as a guest under the four-cell card with an end date.'],
+    ['System Monitor as a pond', 'apps.html#creatures', 'Parked because creatures are slow to read when something is wrong. Now the sentence leads the instant anything is wrong, the culprit is lifted out and labelled, and you drag it to the drain to suspend or quit.'],
+    ['The org at a glance', 'portal.html#floor', 'Parked as a big build for a screenshot. Now the floor plan is a view over the same table, and you drop a draft rule on a team to dry-run it against the past. Counts by team only.'],
+    ['Glass look and material', 'settings.html#looks', 'Parked because real vibrancy exists on few machines. Now Glass tells each machine what it really gets and fogs when text would fail contrast.'],
+    ['Hand-off: a visible thread', 'settings.html#handoff', 'Superseded by Cairn. Now it is Cairn’s home: the line your kept stones travelled between devices, with Keep my stones, triggers per device and revoke.'],
+    ['Hyper key and a Shortcuts page', 'settings.html#hyper', 'Research only. Now a Shortcuts page built from the bar’s actions, and a Hyper key with per-OS notes, live conflicts, and hold Hyper to light every chord on the window.'],
+    ['Phone-sized shell', 'mobile.html#phone-shell', 'Parked for the Companion. Now designed next after it: a room is the unit, one pane at a time, swipe across the room, with the card and stones as native sheets.'],
+    ['Phone as a remote hand', 'mobile.html#remote-hand', 'Cut to a delight experiment. Now you pair once with a code and the phone is a trackpad for your own second cursor. It can never approve send, pay or delete.'],
+    ['Remote channels', 'agent.html#channels', 'Deferred. Now Slack, Telegram and Discord can start, watch and refuse a run with the same card verbs, and send, pay and delete always open Mini or the Companion to approve.'],
+  ];
+  const cl = $('cut-list');
+  CUT.forEach(c => { const d = mk('div', 'card'); d.innerHTML = '<h3></h3><p></p><p><a></a></p>'; d.querySelector('h3').textContent = c[0]; d.querySelectorAll('p')[0].textContent = c[2]; const a = d.querySelector('a'); a.href = c[1]; a.textContent = 'See the finished concept'; cl.append(d); });
+}
+</script>
+</body>
+</html>

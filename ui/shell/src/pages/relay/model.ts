@@ -26,6 +26,8 @@ export interface RelaySnapshot {
     keepAwakeError: string | null;
     originPort?: number | null;
     sessions?: number;
+    /** Named tunnels carry Server-Sent Events; quick tunnels do not. Older hosts leave it out. */
+    supportsSse?: boolean;
   };
   capabilities: {
     cloudflaredAvailable: boolean;
@@ -99,6 +101,17 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
   { value: "auto", label: "Automatic" }, { value: "quic", label: "QUIC" }, { value: "http2", label: "HTTP/2" },
 ];
 
+/**
+ * How a phone or browser reaches this computer (SYN-01), drawn as cards in Relay's settings. The vision's third card, "This
+ * network only" (no tunnel, phones on the same Wi-Fi), needs the host to serve Relay on the local network, which it does not, so
+ * it is not offered.
+ */
+export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: string; sub: string }[] = [
+  { value: "quick", title: "Quick tunnel", sub: "A temporary address and no Cloudflare account. The address changes when Relay restarts. Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work." },
+  { value: "named", title: "Named tunnel", sub: "Your own hostname on Cloudflare. It stays the same and supports live streaming." },
+  { value: "direct", title: "Your own address", sub: "Use your HTTPS reverse proxy and a connected account. No Cloudflare tunnel is needed." },
+];
+
 /** Empty means keep the stored token. Never copy a token from a read response into a draft. */
 export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig & { tunnelToken?: string } {
   // The host replaces the whole config on save, so tunnel settings go back unchanged in every mode.
@@ -170,4 +183,26 @@ export function linkStatus(link: Pick<RelayLink, "state">, relayRunning: boolean
     case "idle": return { label: relayRunning ? "Waiting for the tunnel" : "Starts with Relay", kind: "neutral" };
     default: return { label: "Off", kind: "neutral" };
   }
+}
+
+/**
+ * Whether a remembered device is signed in now. A session that a remembered device opened carries the device's label and
+ * `remembered: true`, but not the device's id, so the answer is only given when the label names one device: two remembered
+ * devices with the same label (or none) give `undefined`, and the caller shows no state rather than a guess.
+ */
+export function deviceOnline(device: Pick<RelayDevice, "id" | "label">, devices: readonly Pick<RelayDevice, "id" | "label">[], sessions: readonly Pick<RelaySession, "label" | "remembered">[]): boolean | undefined {
+  if (!device.label || devices.filter((d) => d.label === device.label).length !== 1) return undefined;
+  return sessions.some((s) => s.remembered === true && s.label === device.label);
+}
+
+/** The tunnel's readout from what the status already holds: its kind, transport and streaming support. Unknown parts are left out. */
+export function tunnelReadout(config: Pick<RelayConfig, "mode" | "tunnelProtocol" | "publicHostname">, status: Pick<RelaySnapshot["status"], "supportsSse" | "originPort">): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [
+    { label: "Kind", value: config.mode === "named" ? "Named tunnel" : "Quick tunnel" },
+    { label: "Transport", value: TUNNEL_OPTIONS.find((o) => o.value === config.tunnelProtocol)?.label ?? config.tunnelProtocol },
+  ];
+  if (config.mode === "named" && config.publicHostname.trim()) rows.push({ label: "Hostname", value: config.publicHostname.trim() });
+  if (typeof status.supportsSse === "boolean") rows.push({ label: "Live streaming", value: status.supportsSse ? "Supported" : "Not on quick tunnels" });
+  if (typeof status.originPort === "number" && status.originPort > 0) rows.push({ label: "Gateway", value: `127.0.0.1:${status.originPort}` });
+  return rows;
 }

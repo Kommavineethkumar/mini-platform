@@ -56,7 +56,7 @@ const click = async (el: Element | null | undefined) => {
 const header = (label: string) => one<HTMLButtonElement>(`header button[aria-label="${label}"]`);
 const pageButton = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".mini-empty button")].find((b) => b.textContent?.trim() === name);
 const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.trim() === name && !b.closest("header"));
-const listNote = () => one(".ag-list-empty");
+const listNote = () => one(".ag-list .mini-empty-panel");
 
 async function start() {
   const c = new Controller(stub().mini as never, init);
@@ -77,7 +77,7 @@ describe("Mail and Work before a bot exists", () => {
   it("Mail says what it is for and offers to make a bot", async () => {
     await start();
     await click(header("Bot mail"));
-    expect(one(".mini-empty .et")?.textContent?.trim()).toBe("No bots yet");
+    await vi.waitFor(() => { expect(one(".mini-empty .et")?.textContent?.trim()).toBe("No bots yet"); });
     expect(one(".mini-empty")?.textContent).toContain("mail");
     await click(pageButton("New bot"));
     expect(sheet("New bot")).not.toBeNull();
@@ -86,7 +86,7 @@ describe("Mail and Work before a bot exists", () => {
   it("Work says what it is for and offers to make a bot", async () => {
     await start();
     await click(header("Bot work"));
-    expect(one(".mini-empty .et")?.textContent?.trim()).toMatch(/^(No bots yet|Team work only)$/);
+    await vi.waitFor(() => { expect(one(".mini-empty .et")?.textContent?.trim() ?? "").toMatch(/^(No bots yet|Team work only)$/); });
     await click(pageButton("New bot"));
     expect(sheet("New bot")).not.toBeNull();
   });

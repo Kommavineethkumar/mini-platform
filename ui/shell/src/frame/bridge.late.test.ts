@@ -3,6 +3,7 @@
 // browser does not queue a message nobody listens for, so the bridge remembers it and answers on registration.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATE_HELLO_TTL_MS, forwardHostEvent, frameById, markReady, registerFrame } from "./bridge";
+import * as hostEvents from "../state/events";
 
 const HOST = "http://127.0.0.1:7410";
 /** A stand-in for an iframe's WindowProxy. */
@@ -31,6 +32,35 @@ it("forwards an untagged lag notice to ready subscribed frames", () => {
   forwardHostEvent(event);
   expect(subscribed.postMessage).toHaveBeenCalledWith({ mini: 1, type: "host.event", event }, "*");
   expect(other.postMessage).not.toHaveBeenCalled();
+});
+
+it("tracks Remote interest across subscriptions, reloads and frame removal", () => {
+  const send = vi.spyOn(hostEvents, "setRemoteEventInterest");
+  const remoteFrame = (itemId: string) => {
+    const win = fakeWin();
+    const r = registerFrame({
+      itemId, appId: "dev.mini.remote", win, hostOrigin: HOST,
+      handler(msg) {
+        if (msg.type === "events.sub") r.ctx.eventSubs = new Set(msg.types);
+        if (msg.type === "hello") r.ctx.eventSubs.clear();
+      },
+    });
+    regs.push(r);
+    return { ...r, win };
+  };
+  const a = remoteFrame("a");
+  const b = remoteFrame("b");
+  const other = fakeWin();
+  register(other, vi.fn(), "other");
+  say(other, { mini: 1, type: "events.sub", types: ["remote.state"] });
+  expect(send).not.toHaveBeenCalled();
+  say(a.win, { mini: 1, type: "events.sub", types: ["remote.state"] });
+  expect(send).toHaveBeenLastCalledWith(true);
+  say(b.win, { mini: 1, type: "events.sub", types: ["*"] });
+  say(a.win, hello());
+  expect(send).toHaveBeenLastCalledWith(true);
+  b.unregister();
+  expect(send).toHaveBeenLastCalledWith(false);
 });
 
 describe("hello before registration", () => {

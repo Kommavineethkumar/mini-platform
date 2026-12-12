@@ -1,9 +1,13 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEdgeCue } from "./edgeCue";
+import { Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
+import { CopyButton } from "./CopyButton";
 import {
   applyVisual,
   block,
   BLOCKS,
+  generatedFiles,
   visualOf,
   type InstalledAction,
   type VisualBlock,
@@ -34,12 +38,25 @@ export function VisualStudio({
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pan, setPan] = useState(false);
+  // BLD-06: the generated code beside the canvas, and which of its files is shown.
+  const [showCode, setShowCode] = useState(false);
+  const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
+  useEdgeCue(viewport);
   useEffect(() => () => panCleanup.current(), []);
+  // The list is read at once when the project changes. A rename is read once, after App's 400 ms save pause (a read waits for
+  // queued saves and includes the renamed entry), instead of once per key.
+  const readFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    void store.projects().then(setProjects);
+    let live = true;
+    const read = () => void store.projects().then((list) => { if (live) setProjects(list); });
+    const now = readFor.current === undefined || readFor.current !== (draft.projectId ?? "");
+    readFor.current = draft.projectId ?? "";
+    if (now) { read(); return () => { live = false; }; }
+    const t = setTimeout(read, 450);
+    return () => { live = false; clearTimeout(t); };
   }, [draft.projectId, draft.name]);
   const change = (patch: Partial<VisualProject>) =>
     set(applyVisual(draft, { ...visual, ...patch }));
@@ -102,32 +119,26 @@ export function VisualStudio({
   return (
     <section class="visual-studio" aria-label="Visual studio">
       <div class="studio-projects">
-        <select
-          aria-label="Project"
+        <Select
+          ariaLabel="Project"
+          width={220}
           value={draft.projectId ?? `legacy:${draft.blueprint}`}
-          onChange={(e) => void openProject(e.currentTarget.value)}
-        >
-          <option value={draft.projectId ?? `legacy:${draft.blueprint}`}>
-            {draft.name}
-          </option>
-          {projects
-            .filter(
-              (p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`),
-            )
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-        </select>
-        <button class="btn" onClick={() => void newProject()}>
+          options={[
+            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name },
+            ...projects
+              .filter((p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`))
+              .map((p) => ({ value: p.id, label: p.name })),
+          ]}
+          onChange={(id) => void openProject(id)}
+        />
+        <button type="button" class="btn" onClick={() => void newProject()}>
           New project
         </button>
-        <input
-          aria-label="Project name"
+        <Field
+          ariaLabel="Project name"
+          width={260}
           value={draft.name}
-          onInput={(e) => {
-            const name = e.currentTarget.value;
+          onInput={(name) => {
             set({
               ...draft,
               name,
@@ -146,7 +157,7 @@ export function VisualStudio({
             ["bot", "Create a Bot", "Persona, triggers and handoffs"],
           ] as const
         ).map(([intent, title, sub]) => (
-          <button
+          <button type="button"
             key={intent}
             aria-pressed={visual.intent === intent}
             onClick={() => start(intent)}
@@ -181,15 +192,15 @@ export function VisualStudio({
           );
         }}
       >
-        <label for="visual-prompt">Describe it in plain English</label>
         <div>
-          <input
-            id="visual-prompt"
+          <Field
+            label="Describe it in plain English"
+            width="100%"
             value={prompt}
-            onInput={(e) => setPrompt(e.currentTarget.value)}
+            onInput={setPrompt}
             placeholder="A weekly team dashboard with goals and a check-in button"
           />
-          <button class="btn" disabled={!prompt.trim()}>
+          <button class="btn" type="submit" disabled={!prompt.trim()}>
             Use this idea
           </button>
         </div>
@@ -200,7 +211,7 @@ export function VisualStudio({
           <h3>Templates</h3>
           {["Team dashboard", "Personal tracker", "Welcome screen"].map(
             (title, i) => (
-              <button
+              <button type="button"
                 class="studio-layer"
                 onClick={() => {
                   const blocks = [
@@ -212,14 +223,15 @@ export function VisualStudio({
                   change({ blocks });
                 }}
               >
-                ▦ {title}
+                <Icon name="grid" size={14} />
+                {title}
               </button>
             ),
           )}
           <h3>Blocks</h3>
           <div class="block-grid">
             {BLOCKS.map((kind) => (
-              <button
+              <button type="button"
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer?.setData("text/mini-block", kind);
@@ -235,7 +247,7 @@ export function VisualStudio({
           <ol class="layer-tree">
             {visual.blocks.map((b, i) => (
               <li key={b.id}>
-                <button
+                <button type="button"
                   draggable
                   aria-pressed={selected === b.id}
                   onDragStart={() => {
@@ -256,7 +268,7 @@ export function VisualStudio({
           </ol>
         </aside>
         <div class="studio-center">
-          <div class="canvas-toolbar">
+          <Toolbar roving={false} class="canvas-toolbar">
             <b>
               {visual.intent === "bot"
                 ? "Flow canvas"
@@ -267,39 +279,47 @@ export function VisualStudio({
                     : "App screen"}
             </b>
             <span class="grow" />
-            <button class="btn" onClick={() => setPan(!pan)} aria-pressed={pan}>
+            <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
               Pan
-            </button>
-            <button
-              class="btn"
-              aria-label="Zoom out"
+            </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
+              Code
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom out"
               onClick={() => setZoom(Math.max(25, zoom - 10))}
             >
               −
-            </button>
-            <button class="btn" onClick={() => setZoom(100)}>
+            </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
               {zoom}%
-            </button>
-            <button
-              class="btn"
-              aria-label="Zoom in"
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom in"
               onClick={() => setZoom(Math.min(200, zoom + 10))}
             >
               +
-            </button>
-            <button
-              class="btn primary"
+            </ToolbarButton>
+            <ToolbarButton
+              kind="primary"
               onClick={() => {
                 if (!draft.visual) set(applyVisual(draft, visual));
                 onPreview();
               }}
             >
               Live interactive preview
-            </button>
-          </div>
+            </ToolbarButton>
+          </Toolbar>
+          {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}
+            role="region"
+            aria-label="Canvas, scrolls sideways"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard-scrollable region must be focusable so the canvas can be scrolled sideways without a pointer
+            tabIndex={0}
             onPointerDown={(e) => {
               if (!pan || !viewport.current) return;
               panCleanup.current();
@@ -396,7 +416,7 @@ export function VisualStudio({
                     tabIndex={0}
                     role="group"
                     aria-label={`${b.kind}: ${b.text}`}
-                    class={`canvas-block ${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
+                    class={`canvas-block kind-${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
                     style={{
                       padding: b.padding,
                       textAlign: b.align,
@@ -445,7 +465,7 @@ export function VisualStudio({
                     )}
                     {selected === b.id && (
                       <div class="selection-tools">
-                        <button
+                        <button type="button"
                           aria-label="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -454,7 +474,7 @@ export function VisualStudio({
                         >
                           ↑
                         </button>
-                        <button
+                        <button type="button"
                           aria-label="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -470,6 +490,18 @@ export function VisualStudio({
               </div>
             )}
           </div>
+          {showCode && (
+            <GeneratedCode
+              draft={draft}
+              visual={visual}
+              index={codeFile}
+              onIndex={setCodeFile}
+              onEdit={() => {
+                if (!draft.visual) set(applyVisual(draft, visual));
+                onPreview();
+              }}
+            />
+          )}
         </div>
         <Inspector
           draft={draft}
@@ -484,6 +516,58 @@ export function VisualStudio({
           }}
         />
       </div>
+    </section>
+  );
+}
+
+/** BLD-06: the code the canvas generates, read only and following every change on the canvas. */
+function GeneratedCode({
+  draft,
+  visual,
+  index,
+  onIndex,
+  onEdit,
+}: {
+  draft: Draft;
+  visual: VisualProject;
+  index: number;
+  onIndex(i: number): void;
+  onEdit(): void;
+}) {
+  const files = useMemo(() => generatedFiles(draft, visual), [draft, visual]);
+  const at = Math.min(index, files.length - 1);
+  const file = files[at] ?? { name: "", text: "" };
+  return (
+    <section class="studio-code" aria-label="Generated code">
+      <div class="studio-code-bar">
+        {files.length > 1 ? (
+          <Segmented
+            label="File"
+            value={String(at)}
+            onChange={(v) => onIndex(Number(v))}
+            items={files.map((f, i) => ({ value: String(i), label: f.name }))}
+          />
+        ) : (
+          <b class="mono">{file.name}</b>
+        )}
+        <span class="grow" />
+        <CopyButton text={() => file.text} label={`Copy ${file.name}`} />
+        <button type="button" class="btn sm" onClick={onEdit}>
+          Edit as code
+        </button>
+      </div>
+      <textarea
+        class="code mono ro"
+        readOnly
+        wrap="off"
+        spellcheck={false}
+        aria-label={`${file.name}, generated, read only`}
+        value={file.text}
+      />
+      <p class="muted small">
+        Generated from the canvas: it changes as you arrange it. A change on the canvas writes these files again, so edits made in
+        Code last until the next one.
+      </p>
     </section>
   );
 }

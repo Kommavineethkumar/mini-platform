@@ -2,6 +2,7 @@ import { computed, effect, signal, type ReadonlySignal, type Signal } from "@pre
 import { api, type EnvironmentView, type LinkState } from "../api/client";
 import { mini, type MiniEnvironment } from "./mini";
 import { isDesktop, postDesktop } from "./popWindows";
+import { visibleInterval } from "./visibleInterval";
 
 const LOCAL: MiniEnvironment = { id: "local", name: "This Mac", kind: "local" };
 /** Poll period while a remote exists or the menu is open, and while the current environment is not connected. */
@@ -19,6 +20,11 @@ export const currentLink: ReadonlySignal<LinkState> = computed(() => {
   const now = current.value;
   if (now.kind === "local") return { state: "connected" };
   return environments.value.find((e) => e.id === now.id)?.link ?? { state: "connecting" };
+});
+/** The host's entry for the environment this window shows, once the list has it (never for `local`). */
+export const currentView: ReadonlySignal<EnvironmentView | undefined> = computed(() => {
+  const now = current.value;
+  return now.kind === "local" ? undefined : environments.value.find((e) => e.id === now.id);
 });
 /** Environments exist only on the desktop; a browser over Relay has none to manage. */
 export const environmentsAvailable: ReadonlySignal<boolean> = computed(() => isDesktop());
@@ -47,7 +53,10 @@ const pollMs = computed<number | null>(() => {
 });
 
 let polling = false;
-/** Start the poll loop (once). It follows `pollMs`: it stops when nothing needs fresh data and never runs off the desktop. */
+/**
+ * Start the poll loop (once). It follows `pollMs`: it stops when nothing needs fresh data and never runs off the desktop.
+ * It also stops while the window is hidden, and refreshes at once on return if a period has passed.
+ */
 function startPolling(): void {
   if (polling || typeof window === "undefined") return;
   polling = true;
@@ -55,8 +64,7 @@ function startPolling(): void {
     const ms = pollMs.value;
     if (ms === null) return;
     void refreshEnvironments();
-    const timer = setInterval(() => void refreshEnvironments(), ms);
-    return () => clearInterval(timer);
+    return visibleInterval(() => void refreshEnvironments(), ms);
   });
 }
 startPolling();
@@ -116,3 +124,28 @@ const LABELS: Record<LinkState["state"], string> = {
 export function linkLabel(link: LinkState): string {
   return LABELS[link.state];
 }
+
+/**
+ * The note under the badge while the link is down (SYN-10): when this window last had the other computer, from the host's
+ * `lastConnectedAt`. Nothing while connected, or when the host has no time for it.
+ */
+export function lastConnectedNote(link: LinkState, at: number | null | undefined, now = Date.now()): string | undefined {
+  if (link.state === "connected" || link.state === "connecting" || typeof at !== "number" || !Number.isFinite(at) || at <= 0) return undefined;
+  const when = new Date(at);
+  const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const sameDay = new Date(now).toDateString() === when.toDateString();
+  return `Last connected ${sameDay ? time : `${when.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`}. What you see may be out of date.`;
+}
+
+/**
+ * SYN-09: the tag every pane header of a window bound to a remote environment wears ("· on studio-mac" with a link glyph),
+ * or null in a window on this computer. A bound window is served by the other computer's host, so every view in it runs
+ * there. The name comes from another computer: it is only ever drawn as text.
+ */
+export interface PaneEnvironmentTag { text: string; title: string; state: LinkState["state"] }
+export function paneEnvironmentTag(env: MiniEnvironment, link: LinkState): PaneEnvironmentTag | null {
+  if (env.kind !== "remote") return null;
+  const name = env.name.trim() || "another computer";
+  return { text: `on ${name}`, title: `Runs on ${name} (${linkLabel(link)}). This window is bound to that environment.`, state: link.state };
+}
+export const paneEnvironment: ReadonlySignal<PaneEnvironmentTag | null> = computed(() => paneEnvironmentTag(current.value, currentLink.value));

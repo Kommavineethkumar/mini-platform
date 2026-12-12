@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { RELEASE_MS, ResumeStrip, resumeDismissed, resumeShown } from "./ResumeStrip";
@@ -9,7 +9,7 @@ import { PALETTE_COMMANDS, COMMANDS } from "./commands";
 import { SHORTCUTS } from "./Overlays";
 import { politeText } from "../state/announce";
 import { noteRestore } from "../state/restoreFocus";
-import { apps, firstRunChoice, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
+import { apps, firstRunChoice, focusedId, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
 import { emptyLayout } from "../state/layout";
 
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
@@ -86,7 +86,7 @@ it("is off when the setting is off", () => {
 
 it("announces a restore once and not again on re-render", async () => {
   act(() => render(h(ResumeStrip, {}), root));
-  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent. Focus is on the active pane."); });
+  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent."); });
   act(() => { vi.advanceTimersByTime(400); });
   await Promise.resolve();
   expect(politeText.value).toContain("Restored 3 panes");
@@ -97,6 +97,48 @@ it("announces a restore once and not again on re-render", async () => {
   expect(politeText.value).toBe("");
 });
 
+it.each(["before announcement", "while waiting for the pane", "after focus left a field"])("preserves a user-focused field after a restore (%s)", async (when) => {
+  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
+  layout.value = { ...emptyLayout(), items: [view] };
+  focusedId.value = view.id;
+  const pane = document.createElement("iframe");
+  pane.srcdoc = "";
+  pane.dataset.item = view.id;
+  const field = document.createElement("input");
+  root.after(field);
+  try {
+    act(() => render(h(ResumeStrip, {}), root));
+    act(() => { noteRestore("Restored 1 pane: Browser."); });
+    if (when === "while waiting for the pane") act(() => { vi.advanceTimersByTime(350); });
+    field.focus();
+    field.value = "keep typing here";
+    if (when === "after focus left a field") field.blur();
+    root.after(pane);
+    act(() => { vi.advanceTimersByTime(350); });
+    await Promise.resolve();
+    expect(politeText.value).toContain("Restored 1 pane");
+    expect(document.activeElement).toBe(when === "after focus left a field" ? document.body : field);
+    expect(field.value).toBe("keep typing here");
+  } finally { pane.remove(); field.remove(); layout.value = emptyLayout(); focusedId.value = null; }
+});
+
+it("still focuses an untouched restored pane when its frame appears", () => {
+  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
+  layout.value = { ...emptyLayout(), items: [view] };
+  focusedId.value = view.id;
+  const pane = document.createElement("iframe");
+  pane.srcdoc = "";
+  pane.dataset.item = view.id;
+  try {
+    act(() => render(h(ResumeStrip, {}), root));
+    act(() => { noteRestore("Restored 1 pane: Browser."); });
+    act(() => { vi.advanceTimersByTime(350); });
+    root.after(pane);
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(document.activeElement).toBe(pane);
+  } finally { pane.remove(); layout.value = emptyLayout(); focusedId.value = null; }
+});
+
 it("first run offers three buttons with the first focused", () => {
   layout.value = emptyLayout();
   const mk = (id: string, name: string) => ({ id, enabled: true, manifest: { id, name, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } }) as never;
@@ -104,9 +146,44 @@ it("first run offers three buttons with the first focused", () => {
   firstRunChoice.value = true;
   act(() => render(h(FirstRunChoice, {}), root));
   const buttons = [...root.querySelectorAll("button")];
-  expect(buttons.map((b) => b.textContent)).toEqual(["Browser", "Editor", "Agent"]);
+  expect(buttons.map((b) => b.textContent)).toEqual(["1Browser", "2Editor", "3Agent"]);
+  expect(buttons.map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["1", "2", "3"]);
   expect(document.activeElement).toBe(buttons[0]);
+  expect(root.querySelector(".first-run-hint")?.textContent).toMatch(/Press 1 to 3 to choose, or .+ to search everything\./);
   firstRunChoice.value = false;
+});
+
+describe("first-run number keys", () => {
+  const mk = (id: string, name: string) => ({ id, enabled: true, manifest: { id, name, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } }) as never;
+  const press = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); });
+  beforeEach(() => {
+    layout.value = emptyLayout();
+    apps.value = [mk("dev.mini.agent", "Agent"), mk("dev.mini.browser", "Browser"), mk("dev.mini.editor", "Editor")];
+    firstRunChoice.value = true;
+    act(() => render(h(FirstRunChoice, {}), root));
+  });
+  afterEach(() => { firstRunChoice.value = false; layout.value = emptyLayout(); });
+
+  it("opens the numbered row and ends the choice", () => {
+    press("2");
+    expect(layout.value.items.map((i) => ("appId" in i ? i.appId : null))).toContain("dev.mini.editor");
+    expect(firstRunChoice.value).toBe(false);
+  });
+
+  it("ignores a number past the last row, a modified number, and a number typed in a field", () => {
+    press("4");
+    press("1", { metaKey: true });
+    const input = document.createElement("input"); document.body.appendChild(input);
+    press("1", {}, input);
+    input.remove();
+    // ...and neither is one pressed inside a dialog or a result list.
+    const dlg = document.createElement("div"); dlg.setAttribute("role", "dialog");
+    const inner = document.createElement("button"); dlg.appendChild(inner); document.body.appendChild(dlg);
+    press("1", {}, inner);
+    dlg.remove();
+    expect(layout.value.items.length).toBe(0);
+    expect(firstRunChoice.value).toBe(true);
+  });
 });
 
 it("focus mode and peek are palette commands with shortcuts, and do not collide", () => {

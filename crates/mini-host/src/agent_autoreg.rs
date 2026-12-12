@@ -141,7 +141,7 @@ fn check_in_background(s: &S, ids: Vec<String>) {
     for id in ids {
         let s = s.clone();
         tokio::spawn(async move {
-            if let Err(error) = check_and_record(&s, &id).await {
+            if let Err(error) = check_and_record(&s, &id, false).await {
                 tracing::info!(registration = %id, "agent check failed: {}", error.message);
             }
         });
@@ -150,7 +150,11 @@ fn check_in_background(s: &S, ids: Vec<String>) {
 
 /// Run `check()` and record the outcome on the registration: models and quota on success, the reason on
 /// failure (the registration stays listed). Emits `models.changed` either way.
-pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
+///
+/// A `quiet` check is one nobody asked for. A recorded failure makes the agent unreachable and takes it
+/// out of the usable model providers, so a quiet check that fails records nothing and emits nothing: it
+/// can bring newer information, never worse. Its success is recorded like any other.
+pub(crate) async fn check_and_record(s: &S, id: &str, quiet: bool) -> MiniResult<Value> {
     let row = s.store.kv_get(ACP_NS, id)?.ok_or_else(|| MiniError::not_found("No such ACP registration."))?;
     let registration: Registration =
         serde_json::from_value(row).map_err(|_| MiniError::internal("Invalid stored ACP registration."))?;
@@ -160,17 +164,23 @@ pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
         Ok(status) => {
             let mut status = serde_json::to_value(&status).unwrap_or(Value::Null);
             status["checkedAt"] = json!(at);
-            crate::api::update_acp(s, id, |row| {
-                row["status"] = status.clone();
+            // Only a reading taken now is a history sample; a carried one was recorded when it was read.
+            let fresh = has_windows(&status["usage"]);
+            // `update_acp` may run this more than once, so each run merges into its own copy.
+            let row = crate::api::update_acp(s, id, |row| {
+                let mut merged = status.clone();
+                keep_last_quota(row, &mut merged, u64::try_from(at).unwrap_or_default());
+                row["status"] = merged;
                 if let Some(row) = row.as_object_mut() {
                     row.remove("checkError");
                 }
-                if status["usage"].as_array().is_some_and(|windows| !windows.is_empty()) {
+                if fresh {
                     crate::api::append_acp_usage(row, json!({"at": at, "kind": "quota", "windows": status["usage"]}));
                 }
             })?;
-            Ok(status)
+            Ok(row["status"].clone())
         }
+        Err(message) if quiet => return Err(MiniError::invalid(message)),
         Err(message) => {
             crate::api::update_acp(s, id, |row| row["checkError"] = json!({ "reason": message, "at": at }))?;
             Err(MiniError::invalid(message))
@@ -178,6 +188,38 @@ pub(crate) async fn check_and_record(s: &S, id: &str) -> MiniResult<Value> {
     };
     s.emit(Event::new("models.changed", json!({ "provider": id })));
     result
+}
+
+/// How long a quota reading outlives checks that brought none. The shell hides a reading at the same age.
+const QUOTA_KEEP_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn has_windows(usage: &Value) -> bool {
+    usage.as_array().is_some_and(|windows| !windows.is_empty())
+}
+
+/// Carries the previous quota reading into a fresh status that has none, and stamps when the
+/// reading was taken. `status.usageAt` (ms) is set whenever `status.usage` is a non-empty array.
+///
+/// A status whose `usage` is an empty array is left alone: the runtime answered and reported no
+/// windows, so an account that has no quota any more does not show an old one. Only `null` (no
+/// answer) takes the previous reading, and only for `QUOTA_KEEP_MS` after it was read.
+fn keep_last_quota(previous: &Value, status: &mut Value, at: u64) {
+    if has_windows(&status["usage"]) {
+        status["usageAt"] = json!(at);
+        return;
+    }
+    let last = &previous["status"];
+    if !status["usage"].is_null() || !has_windows(&last["usage"]) {
+        return;
+    }
+    // Rows written before `usageAt` existed read their quota at the check itself.
+    let Some(taken) = last["usageAt"].as_u64().or_else(|| last["checkedAt"].as_u64()) else {
+        return;
+    };
+    if at.saturating_sub(taken) <= QUOTA_KEEP_MS {
+        status["usage"] = last["usage"].clone();
+        status["usageAt"] = json!(taken);
+    }
 }
 
 // ------------------------------------------------------------------ removal and restore
@@ -593,7 +635,7 @@ mod tests {
         let (_dir, s) = host();
         let found = [agent("claude", AgentStatus::SignedIn, MISSING)];
         let id = register_detected(&s, &found).unwrap().remove(0);
-        assert!(check_and_record(&s, &id).await.is_err());
+        assert!(check_and_record(&s, &id, false).await.is_err());
         let row = agents_of(&view(&s, &found).unwrap()).remove(0);
         assert_eq!(row["state"], "unreachable");
         assert!(row["reason"].as_str().is_some_and(|r| !r.is_empty()));
@@ -616,12 +658,184 @@ mod tests {
         })
         .unwrap();
         assert_eq!(model_providers(&s).unwrap().0[0]["id"], id.as_str());
-        assert!(check_and_record(&s, &id).await.is_err());
+        assert!(check_and_record(&s, &id, false).await.is_err());
         let (usable, unusable) = model_providers(&s).unwrap();
         assert!(usable.iter().all(|p| p["id"] != id.as_str()));
         assert_eq!(unusable[0]["id"], id.as_str());
         assert_eq!(unusable[0]["name"], "Agent claude");
         assert!(unusable[0]["reason"].as_str().is_some_and(|r| !r.is_empty() && r != "Checking this agent…"));
+    }
+
+    #[tokio::test]
+    async fn a_quiet_failed_check_records_nothing_and_keeps_the_agent_usable() {
+        let (_dir, s) = host();
+        let found = [agent("claude", AgentStatus::SignedIn, MISSING)];
+        let id = register_detected(&s, &found).unwrap().remove(0);
+        crate::api::update_acp(&s, &id, |row| {
+            row["status"] = json!({ "models": ["sonnet"], "usage": windows(), "usageAt": 1, "checkedAt": 1 });
+        })
+        .unwrap();
+        let before = s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+        let mut events = s.events.subscribe();
+
+        let error = check_and_record(&s, &id, true).await.unwrap_err();
+        assert!(!error.message.is_empty(), "the caller still learns why");
+        let row = s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+        assert!(row["checkError"].is_null());
+        assert_eq!(row, before, "nothing at all is written");
+        assert!(events.try_recv().is_err(), "and nothing is announced");
+        assert_eq!(model_providers(&s).unwrap().0[0]["id"], id.as_str());
+        assert_eq!(agents_of(&view(&s, &found).unwrap())[0]["state"], "ready");
+
+        // The same failure asked for by the person is recorded.
+        assert!(check_and_record(&s, &id, false).await.is_err());
+        assert!(!s.store.kv_get(ACP_NS, &id).unwrap().unwrap()["checkError"].is_null());
+    }
+
+    /// A stand-in `claude` that reports quota only while the file `<itself>.quota` exists.
+    #[cfg(unix)]
+    fn claude_with_switchable_quota(dir: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = r#"#!/bin/sh
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"sonnet"}]}}}' ;;
+    *'"subtype":"get_usage"'*)
+      if [ -e "$0.quota" ]; then
+        printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"get_usage","response":{"rate_limits":{"seven_day":{"utilization":38,"resets_at":1700600000}}}}}'
+      else
+        printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}'
+      fi ;;
+  esac
+done
+"#;
+        let path = dir.join("claude");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("claude.quota"), "").unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_check_without_a_quota_answer_keeps_the_stored_reading() {
+        let (dir, s) = host();
+        let claude = claude_with_switchable_quota(dir.path());
+        let found = [agent("claude", AgentStatus::SignedIn, claude.to_str().unwrap())];
+        let id = register_detected(&s, &found).unwrap().remove(0);
+        let stored = || s.store.kv_get(ACP_NS, &id).unwrap().unwrap();
+
+        let first = check_and_record(&s, &id, false).await.unwrap();
+        assert_eq!(first["usage"][0]["label"], "Weekly");
+        assert_eq!(first["usage"][0]["usedPercent"], 38.0);
+        assert_eq!(first["usageAt"], first["checkedAt"], "read at this check");
+        assert_eq!(first, stored()["status"], "the answer is what the list reads");
+        assert_eq!(stored()["history"].as_array().unwrap().len(), 1);
+
+        // The runtime stops answering the quota request. Models still come back, so the check succeeds.
+        std::fs::remove_file(dir.path().join("claude.quota")).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let second = check_and_record(&s, &id, true).await.unwrap();
+        assert_eq!(second["usage"], first["usage"], "the last reading is kept");
+        assert_eq!(second["usageAt"], first["usageAt"], "with the time it was read");
+        assert!(second["checkedAt"].as_i64() > first["checkedAt"].as_i64());
+        assert_eq!(second, stored()["status"]);
+        assert_eq!(stored()["history"].as_array().unwrap().len(), 1, "a carried reading is not a new sample");
+    }
+
+    const HOUR_MS: u64 = 60 * 60 * 1000;
+    /// When the checks below run.
+    const NOW: u64 = 1_700_000_000_000;
+
+    fn windows() -> Value {
+        json!([{ "label": "Weekly", "usedPercent": 38.0, "durationMinutes": 10_080, "resetsAt": 1_700_600_000 }])
+    }
+
+    /// What a check that got models but no quota answer serialises to.
+    fn status_without_quota() -> Value {
+        json!({ "authMethodsOffered": true, "models": ["sonnet"], "usage": null, "checkedAt": NOW })
+    }
+
+    #[test]
+    fn a_fresh_reading_is_stamped_with_its_time() {
+        let previous = json!({ "status": { "usage": [{ "usedPercent": 99.0 }], "usageAt": NOW - HOUR_MS, "checkedAt": NOW - HOUR_MS } });
+        let mut status = status_without_quota();
+        status["usage"] = windows();
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], windows(), "the new reading wins over the old one");
+        assert_eq!(status["usageAt"], NOW);
+    }
+
+    #[test]
+    fn a_refresh_without_quota_keeps_the_last_reading_and_its_time() {
+        let read_at = NOW - HOUR_MS;
+        let previous = json!({ "status": { "models": ["opus"], "usage": windows(), "usageAt": read_at, "checkedAt": NOW - 60_000 } });
+        let fresh = status_without_quota();
+        let mut first = fresh.clone();
+        keep_last_quota(&previous, &mut first, NOW);
+        assert_eq!(first["usage"], windows());
+        assert_eq!(first["usageAt"], read_at, "the reading keeps the time it was taken, not the check's");
+        assert_eq!(first["checkedAt"], NOW);
+        assert_eq!(first["models"], json!(["sonnet"]), "only the quota is carried");
+
+        // `update_acp` may run its closure again on a clone of the same fresh status.
+        let mut second = fresh.clone();
+        keep_last_quota(&previous, &mut second, NOW);
+        assert_eq!(first, second);
+        // And a later check carries the carried reading on, still with its first time.
+        let mut later = fresh;
+        keep_last_quota(&json!({ "status": first }), &mut later, NOW + HOUR_MS);
+        assert_eq!(later["usageAt"], read_at);
+    }
+
+    #[test]
+    fn an_older_row_without_usage_at_falls_back_to_checked_at() {
+        let checked_at = NOW - 2 * HOUR_MS;
+        let previous = json!({ "status": { "usage": windows(), "checkedAt": checked_at } });
+        let mut status = status_without_quota();
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], windows());
+        assert_eq!(status["usageAt"], checked_at);
+    }
+
+    #[test]
+    fn an_answer_with_no_windows_clears_the_last_reading() {
+        let previous = json!({ "status": { "usage": windows(), "usageAt": NOW - HOUR_MS, "checkedAt": NOW - HOUR_MS } });
+        let mut status = status_without_quota();
+        status["usage"] = json!([]);
+        keep_last_quota(&previous, &mut status, NOW);
+        assert_eq!(status["usage"], json!([]));
+        assert!(status.get("usageAt").is_none());
+    }
+
+    #[test]
+    fn a_reading_older_than_a_day_is_not_carried_forward() {
+        let carried = |read_at: u64| {
+            let previous = json!({ "status": { "usage": windows(), "usageAt": read_at, "checkedAt": NOW - HOUR_MS } });
+            let mut status = status_without_quota();
+            keep_last_quota(&previous, &mut status, NOW);
+            status
+        };
+        assert_eq!(carried(NOW - QUOTA_KEEP_MS)["usage"], windows(), "a day old to the millisecond is still kept");
+        let dropped = carried(NOW - QUOTA_KEEP_MS - 1);
+        assert!(dropped["usage"].is_null());
+        assert!(dropped.get("usageAt").is_none());
+    }
+
+    #[test]
+    fn nothing_is_invented_when_there_was_never_a_reading() {
+        for previous in [
+            json!({}),
+            json!({ "status": null }),
+            json!({ "status": { "models": ["sonnet"], "usage": null, "checkedAt": NOW - HOUR_MS } }),
+            json!({ "status": { "usage": [], "checkedAt": NOW - HOUR_MS } }),
+            // A reading with no time at all cannot be aged, so it is not carried.
+            json!({ "status": { "usage": windows() } }),
+        ] {
+            let mut status = status_without_quota();
+            keep_last_quota(&previous, &mut status, NOW);
+            assert_eq!(status, status_without_quota(), "{previous}");
+        }
     }
 
     #[tokio::test]

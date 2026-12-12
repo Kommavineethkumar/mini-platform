@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 434 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 436 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 346 | 38 | 0 | 384 |
+| MIT | 347 | 38 | 0 | 385 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Unlicense | 6 | 0 | 0 | 6 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
@@ -30,7 +30,8 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CC0-1.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 391 | 39 | 4 | 434 |
+| bzip2-1.0.6 | 1 | 0 | 0 | 1 |
+| **Total** | 393 | 39 | 4 | 436 |
 
 ## Components under file-level copyleft
 
@@ -42,7 +43,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-390 components, 8 versions of the text.
+391 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -139,6 +140,7 @@ Applies to:
 * blocking 1.7.0 (linux only)
 * bumpalo 3.20.3 - Copyright (c) 2019 Nick Fitzgerald
 * bytes 1.12.1 - Copyright (c) 2018 Carl Lerche
+* bzip2 0.6.1 - Copyright (c) 2014-2025 Alex Crichton and Contributors
 * cairo-rs 0.18.5 (linux only) [LICENSE]
 * cairo-sys-rs 0.18.2 (linux only)
 * cbc 0.2.1 (linux only) - Copyright (c) 2018-2022 RustCrypto Developers; Copyright (c) 2018 Artyom Pavlov
@@ -2006,6 +2008,64 @@ Applies to:
 * webpki-roots 0.26.11
 * webpki-roots 1.0.11
 
+### bzip2-1.0.6
+
+1 component.
+
+```text
+--------------------------------------------------------------------------
+
+The original program, "bzip2", the associated library "libbzip2", and all
+documentation, are
+
+Copyright (C) 1996-2021 Julian R Seward.
+Copyright (C) 2019-2020 Federico Mena Quintero
+Copyright (C) 2021 Micah Snyder
+
+This Rust translation, "libbzip2-rs" is a derived work based on "bzip2" and
+"libbzip2", and is Copyright (C) 2024-2025 Trifecta Tech Foundation and contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. The origin of this software must not be misrepresented; you must
+   not claim that you wrote the original software.  If you use this
+   software in a product, an acknowledgment in the product
+   documentation would be appreciated but is not required.
+
+3. Altered source versions must be plainly marked as such, and must
+   not be misrepresented as being the original software.
+
+4. The name of the author may not be used to endorse or promote
+   products derived from this software without specific prior written
+   permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Julian Seward, jseward@acm.org
+bzip2/libbzip2 version 1.1.0 of 6 September 2010
+
+--------------------------------------------------------------------------
+```
+
+Applies to:
+
+* libbz2-rs-sys 0.2.7
+
 ### OFL-1.1
 
 2 components.
@@ -2106,8 +2166,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 Applies to:
 
 * Google Sans 14.000 [tools/relay-web/public/vendor/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
+* Google Sans 14.000 [tools/site-web/public/vendor/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
 * Google Sans 14.000 [ui/kit/src/fonts/OFL-GoogleSans.txt] - Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)
 * Google Sans Code 7.001 [tools/relay-web/public/vendor/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
+* Google Sans Code 7.001 [tools/site-web/public/vendor/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
 * Google Sans Code 7.001 [ui/kit/src/fonts/OFL-GoogleSansCode.txt] - Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)
 
 ### Public domain dedication (SQLite)
@@ -2796,6 +2858,9 @@ The following are used by Mini but are not copied into its files. They are liste
 * **WebView2 runtime (Evergreen)** (Windows): Installed by Microsoft's bootstrapper, which the NSIS installer carries (or downloads). The runtime itself is not part of Mini's files.
 * **WebKit (WKWebView)** (macOS): System framework; nothing of it is copied into Mini.app.
 * **Chrome for Testing (the Chromium engine pack)** (all desktop platforms, only when the user chooses it): Mini downloads it straight from Google on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Its own open-source notices are in the download (chrome://credits in that browser).
+* **sherpa-onnx 2.0.3 (speech engine, with ONNX Runtime)** (macOS, only when the user installs a speech model in Voice settings): Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Its licence file is in the download.
+* **Whisper base.en speech-to-text model (OpenAI, converted by sherpa-onnx)** (macOS, only when the user installs a speech model in Voice settings): Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it.
+* **Pocket TTS text-to-speech model and its sample voice (Kyutai)** (macOS, only when the user installs a speech model in Voice settings): Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Voice settings shows the attribution next to the model, and the licence file is in the download.
 * **Microsoft Edge WebView2 Evergreen bootstrapper** (Windows installer): The NSIS installer embeds Microsoft's unmodified MicrosoftEdgeWebview2Setup.exe, which Microsoft permits applications to redistribute.
 
 ## Component list
@@ -2839,6 +2904,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | blocking | 1.7.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | bumpalo | 3.20.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | bytes | 1.12.1 | Rust crate | MIT | MIT | all |
+| bzip2 | 0.6.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cairo-rs | 0.18.5 | Rust crate | MIT | MIT | linux |
 | cairo-sys-rs | 0.18.2 | Rust crate | MIT | MIT | linux |
 | cbc | 0.2.1 | Rust crate | MIT OR Apache-2.0 | MIT | linux |
@@ -2978,6 +3044,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | ksni | 0.3.7 | Rust crate | Unlicense | Unlicense | linux |
 | lazy_static | 1.5.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | lexopt | 0.3.2 | Rust crate | MIT | MIT | all |
+| libbz2-rs-sys | 0.2.7 | Rust crate | bzip2-1.0.6 | bzip2-1.0.6 | all |
 | libc | 0.2.191 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | libdbus-sys | 0.2.7 | Rust crate | Apache-2.0/MIT | MIT | linux |
 | libsqlite3-sys | 0.39.1 | Rust crate | MIT | MIT | all |
@@ -3242,8 +3309,8 @@ Every component, with the licence it declares. Packages are listed by name and v
 ## Fonts, icons and other assets
 
 * Mini bundles 2 fonts. The licence text is under "Licence texts" above.
-  * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
-  * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+  * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
+  * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
 * Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.
-* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.
+* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.

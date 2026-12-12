@@ -11,7 +11,7 @@ function CellView({ cell, role, perm }: { cell: Cell; role: string; perm: string
   const label = `${ROLE_LABEL[role as keyof typeof ROLE_LABEL]}: ${cell === "yes" ? "allowed" : cell === "no" ? "not allowed" : cell === "scoped" ? "allowed in the scope they manage" : "allowed if the organisation policy says so"} for ${perm}`;
   if (cell === "yes") return <span role="img" aria-label={label} style={{ color: "var(--ok)", display: "inline-flex" }}><Icon name="check" size={14} /></span>;
   if (cell === "no") return <span role="img" aria-label={label} style={{ color: "var(--faint)" }}>—</span>;
-  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: 10.5, padding: "0 6px" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
+  return <span role="img" aria-label={label} class="chip" style={{ height: 18, fontSize: "var(--fs-micro)", padding: "0 var(--sp-15)" }}>{cell === "scoped" ? "In scope" : "If policy"}</span>;
 }
 
 export function Groups() {
@@ -34,7 +34,7 @@ export function Groups() {
                   <tr key={g.group}><td colSpan={ORG_ROLES.length + 1} class="cap" style={{ background: "var(--wash)", height: 28 }}>{g.group}</td></tr>,
                   ...g.items.map((p) => (
                     <tr key={p.id}>
-                      <th scope="row" style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, fontSize: 12.5, color: "var(--ink)", whiteSpace: "normal", padding: "6px 10px", height: 40 }}>
+                      <th scope="row" style={{ fontWeight: "var(--fw-regular)", textTransform: "none", letterSpacing: 0, fontSize: 12.5, color: "var(--ink)", whiteSpace: "normal", padding: "var(--sp-15) var(--sp-25)", height: 40 }}>
                         {p.label}{p.note && <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{p.note}</span>}
                       </th>
                       {ORG_ROLES.map((r) => <td key={r} style={{ textAlign: "center" }}><CellView cell={p.who[r]} role={r} perm={p.label} /></td>)}
@@ -69,7 +69,7 @@ function MembershipPanel({ editable }: { editable: boolean }) {
   return (
     <Async res={wsRes} rows={3} isEmpty={(d) => d.length === 0} empty={<div class="muted" style={{ fontSize: 12.5 }}>There are no workspaces yet. Create one under Workspaces &amp; projects.</div>}>
       {(list) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <Select label="Workspace" value={ws} options={list.map((w) => ({ value: bare(w.id), label: w.name }))} onChange={(v) => { setWs(v); setProject(""); }} />
           <Segmented label="Level" value={level} onChange={setLevel} items={[{ value: "workspace", label: "Workspace members" }, { value: "project", label: "Project members" }]} />
           {level === "project" && (

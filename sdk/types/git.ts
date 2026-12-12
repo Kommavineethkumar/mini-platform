@@ -100,12 +100,27 @@ export interface GitWorktreeAddOptions {
   newBranch?: boolean;
   /** Where to put it (default `<repo>/.mini/worktrees/<branch>`). */
   path?: string;
+  /** Git-ignored folders of the main checkout to link into the new worktree (at most 32 plain relative paths). */
+  share?: string[];
+  /** Git-ignored files of the main checkout to copy into the new worktree (at most 64 plain relative paths, 1 MiB each). */
+  copy?: string[];
+}
+
+/** What became of one `share` or `copy` path. An entry that was not applied never fails `worktreeAdd`. */
+export interface GitWorktreeSeeded {
+  path: string;
+  kind: "share" | "copy";
+  done: boolean;
+  /** Why it was left alone; absent when `done`. */
+  reason?: "missing" | "symlink" | "not_directory" | "not_file" | "too_large" | "not_ignored" | "exists" | "failed";
 }
 
 export interface GitWorktreeAdded {
   path: string; branch: string; head: string | null; base: string | null; repo: string;
   /** Canonical host workspace folder; absent on older hosts or null without a local folder. */
   workspaceFolder?: string | null;
+  /** One entry per `share` and `copy` path, in that order; absent when neither list was given. */
+  seeded?: GitWorktreeSeeded[];
 }
 
 export interface GitWorktreeRemoveOptions { repo?: string; path: string; force?: boolean; deleteBranch?: boolean }

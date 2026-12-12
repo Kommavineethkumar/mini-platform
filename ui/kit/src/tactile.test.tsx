@@ -27,7 +27,7 @@ describe("concentricRadius", () => {
 });
 
 describe("IconSwapButton", () => {
-  it("has an accessible name and a 32 px hit area class, resting icon showing", () => {
+  it("has an accessible name and the same hit area as IconButton, resting icon showing", () => {
     mount(<IconSwapButton icon="copy" activeIcon="check" label="Copy link" activeLabel="Copied" />);
     const b = q<HTMLButtonElement>("button");
     expect(b.getAttribute("aria-label")).toBe("Copy link");
@@ -36,7 +36,7 @@ describe("IconSwapButton", () => {
     const [rest, act2] = qa(".mk-swap-icon");
     expect(rest!.dataset.on).toBe("1");
     expect(act2!.dataset.on).toBe("0");
-    expect(css).toMatch(/\.mk-swap-ib\s*\{[^}]*min-width:\s*32px[^}]*height:\s*32px/);
+    expect(css).toMatch(/\.mk-swap-ib\s*\{[^}]*min-width:\s*var\(--icon-hit\)[^}]*height:\s*var\(--icon-hit\)[^}]*border-radius:\s*var\(--r-sm\)/);
   });
 
   it("swaps on press, announces the active label, and resets after the default 1600 ms", () => {

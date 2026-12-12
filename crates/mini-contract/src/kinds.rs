@@ -246,7 +246,7 @@ impl Manifest {
 /// The kind of a manifest given as JSON (a catalogue entry, a stored manifest), or `None` when it is not a manifest this
 /// host understands. Never fails on unknown fields.
 pub fn kind_of_json(manifest: &Value) -> Option<AppKind> {
-    serde_json::from_value::<Manifest>(manifest.clone()).ok().map(|m| m.effective_kind())
+    Manifest::deserialize(manifest).ok().map(|m| m.effective_kind())
 }
 
 #[cfg(test)]

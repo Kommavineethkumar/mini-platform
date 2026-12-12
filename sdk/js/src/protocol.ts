@@ -1,5 +1,6 @@
 import type { CollabScope, Context, Slot } from "@mini/types";
 import { parseCollabScope } from "@mini/types";
+import { LOOK_PROPS } from "./themeLook";
 
 /** Everything crossing window.postMessage carries `mini: 1`. */
 export const PROTOCOL = 1;
@@ -9,6 +10,43 @@ export interface Envelope { mini: 1; type: string; id?: string; re?: string; [k:
 export type Theme = "light" | "dark";
 /** The shell's surface material. Only Liquid Glass is named; absent means Classic. */
 export type Material = "liquid";
+
+/**
+ * What a shell may add to `init` so a view's first frame is already final (a 1-shot `init`). Each field is the payload of
+ * the message it stands in for and is checked the same way; a field the shell leaves out changes nothing, so an older shell,
+ * which sends none of them and posts each message right behind `init`, works as before. The separate messages stay: they
+ * carry every later change.
+ */
+export interface InitBundle {
+  /** The `accent` message's fields: a colour, or null for the system accent. */
+  accent?: string | null;
+  onAccent?: string | null;
+  /** The `contrast` message's `contrast`. */
+  contrast?: "more" | null;
+  /** The `pack` message's `tokens` and `layout`. `packLayout` is read only beside `packTokens`. */
+  packTokens?: Record<string, string> | null;
+  packLayout?: { field?: string };
+  /** The `pack` message's `look`, raw: `applyPack` validates it with `parseLook`. Read only beside `packTokens`. */
+  packLook?: unknown;
+  /** The `sidebar` message's `visible`. */
+  sidebarVisible?: boolean;
+  /** The `audience` message's `audience`. */
+  audience?: Record<string, unknown>;
+  /** The `visibility` message's `visible`. */
+  visible?: boolean;
+  /** The `events.status` message's `connected` (read when `eventMux` is on). */
+  eventsConnected?: boolean;
+  /** The `lifecycle` message's `state`. */
+  lifecycle?: "active" | "hidden" | "discarding";
+  /** The `motion` message's `motion`. */
+  motion?: "system" | "full" | "reduced";
+  /** The `appearance` message's `textScale`, `density` and `transparency`. */
+  textScale?: number | null;
+  density?: "compact" | null;
+  transparency?: "reduced" | "full" | null;
+  /** The `layoutEdit.apply` message's `overrides`. */
+  layoutOverrides?: unknown;
+}
 
 export interface InitInfo {
   hostUrl: string;
@@ -55,20 +93,51 @@ export function parseContrast(v: unknown): "more" | null | undefined {
   return v === "more" ? "more" : v === null ? null : undefined;
 }
 
+/** The range a text size multiplier may take (Mini offers 0.9, 1, 1.15 and 1.3). */
+export const TEXT_SCALE_MIN = 0.75;
+export const TEXT_SCALE_MAX = 1.6;
+
+/**
+ * The `appearance` message's `textScale` (CONTRACT § 5): Text size as chosen in Mini, a finite number from 0.75 to 1.6
+ * (rounded to 3 places), or `null` for the design size. Anything else is undefined: that field is ignored.
+ */
+export function parseTextScale(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < TEXT_SCALE_MIN || v > TEXT_SCALE_MAX) return undefined;
+  return Math.round(v * 1000) / 1000;
+}
+
+/** The `appearance` message's `density`: `"compact"`, or `null` for comfortable. Anything else is undefined (ignored). */
+export function parseDensity(v: unknown): "compact" | null | undefined {
+  return v === "compact" ? "compact" : v === null ? null : undefined;
+}
+
+/**
+ * The `appearance` message's `transparency`: `"reduced"`, `"full"` (keep translucency even when the system asks for less),
+ * or `null` to follow the system. Anything else is undefined (ignored).
+ */
+export function parseTransparency(v: unknown): "reduced" | "full" | null | undefined {
+  return v === "reduced" || v === "full" ? v : v === null ? null : undefined;
+}
+
 /** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */
 const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|muted|faint|x-[a-z][a-z0-9-]{0,30})$/;
 const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
+/** How light or dark the kit draws the accent as text on the pack's surfaces (OKLab lightness bounds, 0 to 1). */
+const PACK_LIGHTNESS = /^accent-text-(?:max|min)$/;
 export const PACK_TOKENS_MAX = 48;
 
 /**
  * Where a theme pack places an app's main field (the `pack` message's `layout.field`): above the content, under it, or
- * under it as a floating capsule (`island`).
+ * under it as a floating capsule (`island`). The shell no longer sends it; it is read for third-party apps on older shells,
+ * and Mini's own apps no longer follow it.
  */
 export const PACK_FIELDS = ["top", "bottom", "island"] as const;
 export type PackField = (typeof PACK_FIELDS)[number];
 /**
- * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field` today. A
- * missing or null `layout`, or a word that is not on the list, places nothing, so the app keeps its own layout.
+ * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field`, which the
+ * shell no longer sends (kept for third-party apps on older shells). A missing or null `layout`, or a word that is not on
+ * the list, places nothing, so the app keeps its own layout.
  */
 export function parsePackLayout(v: unknown): { field?: PackField } {
   if (!isRecord(v)) return {};
@@ -76,9 +145,17 @@ export function parsePackLayout(v: unknown): { field?: PackField } {
 }
 
 /**
+ * The frame a theme pack draws the shell in (the `pack` message's `frame`): a lowercase word, and only that, so nothing
+ * arbitrary reaches an attribute. Null for no frame, for `"classic"` (the plain one) and for anything that is not a word.
+ */
+export function parsePackFrame(v: unknown): string | null {
+  return typeof v === "string" && v !== "classic" && /^[a-z][a-z0-9-]{0,30}$/.test(v) ? v : null;
+}
+
+/**
  * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
  * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to
- * 99.99. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
+ * 99.99; an accent-text bound is a plain number from 0 to 1. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
  * stylesheet. Anything that is not null or a map is undefined: the message is ignored and the root keeps what it has.
  */
 export function parsePackTokens(v: unknown): Record<string, string> | null | undefined {
@@ -92,12 +169,60 @@ export function parsePackTokens(v: unknown): Record<string, string> | null | und
     const s = raw.trim().toLowerCase();
     const value = PACK_RADIUS.test(k) ? (/^\d{1,2}(?:\.\d{1,2})?px$/.test(s) ? s : null)
       : PACK_COLOR.test(k) ? (/^#[0-9a-f]{8}$/.test(s) ? s : parseAccentColor(s))
+      : PACK_LIGHTNESS.test(k) ? (/^(?:0?\.\d{1,3}|0|1)$/.test(s) ? s : null)
       : null;
     if (value === null) continue;
     out[k] = value;
     n++;
   }
   return out;
+}
+
+/** What a theme's look compiles to for an app: `c` maps a `--c-` variable name (without the prefix) to a value, `m` lists marks. */
+export interface WireLook { c: Record<string, string>; m: string[] }
+
+const LOOK_NAMES: ReadonlySet<string> = new Set(LOOK_PROPS.map((p) => p.slice("--c-".length)));
+const LOOK_MARK = /^[a-z][a-z0-9-]{0,20}$/;
+const LOOK_LAYER = /^(?:inset )?-?\d{1,2}px -?\d{1,2}px \d{1,3}px -?\d{1,2}px #[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
+const LOOK_C_MAX = 64;
+const LOOK_M_MAX = 12;
+const LOOK_SH_MAX = 79;
+
+/** True when `value` is acceptable for the variable `name`, by the suffix of the name (spec 4.2). */
+function lookValueOk(name: string, value: string): boolean {
+  if (name.endsWith("-c")) return /^#[0-9a-f]{6}$/.test(value);
+  if (name.endsWith("-r")) return /^(?:(?:[0-9]|[1-3][0-9]|40)px|999px|50%)$/.test(value);
+  if (name.endsWith("-wt")) return /^(?:400|450|500|550|600|650|700)$/.test(value);
+  if (name.endsWith("-sh")) {
+    if (value === "none") return true;
+    if (value.length > LOOK_SH_MAX) return false;
+    const layers = value.split(", ");
+    return layers.length <= 3 && layers.every((l) => LOOK_LAYER.test(l));
+  }
+  return false;
+}
+
+/**
+ * The shell's compiled look (the `pack` message's `look`): an object with `c` an object and `m` an array, else null. Entries are
+ * checked one by one and a bad one is dropped alone; a name outside `LOOK_PROPS` is dropped however well formed it is. Nothing kept
+ * can contain `url(`, `var(`, `(`, `;`, `}` or a quote. Null when nothing survives.
+ */
+export function parseLook(raw: unknown): WireLook | null {
+  if (!isRecord(raw) || !isRecord(raw.c) || !Array.isArray(raw.m)) return null;
+  const c: Record<string, string> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(raw.c)) {
+    if (n >= LOOK_C_MAX) break;
+    if (!LOOK_NAMES.has(k) || typeof v !== "string" || !lookValueOk(k, v)) continue;
+    c[k] = v;
+    n++;
+  }
+  const m: string[] = [];
+  for (const mark of raw.m) {
+    if (m.length >= LOOK_M_MAX) break;
+    if (typeof mark === "string" && LOOK_MARK.test(mark) && !m.includes(mark)) m.push(mark);
+  }
+  return n === 0 && m.length === 0 ? null : { c, m };
 }
 
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);

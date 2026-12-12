@@ -103,7 +103,12 @@ pub struct Paused {
     pub at: i64,
 }
 
+#[cfg(test)]
+thread_local!(static LOADS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+
 fn load(state: &HostState, app_id: &str) -> Saved {
+    #[cfg(test)]
+    LOADS.with(|c| c.set(c.get() + 1));
     state.store.kv_get(NAMESPACE, app_id).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
 
@@ -327,14 +332,15 @@ fn work_for(state: &HostState, app: &InstalledApp, current: &Context) -> Option<
         .and_then(|c| dispatch::known_context(state, &c).ok().flatten())
         .unwrap_or_else(|| current.clone());
     // The install that runs in that context (a disabled copy never hides a working one).
-    let app = apps::visible_app(state, &ctx, &app.id).ok().flatten().unwrap_or_else(|| app.clone());
+    let mut app = apps::visible_app(state, &ctx, &app.id).ok().flatten().unwrap_or_else(|| app.clone());
+    app.enabled &= apps::host_compatible(&app);
     Some(Work { app, ctx, block, saved })
 }
 
 /// Every package with a `background` block, one entry per id.
 fn discover(state: &HostState) -> Vec<Work> {
     let Ok(current) = state.current_context() else { return Vec::new() };
-    let Ok(all) = state.store.app_list() else { return Vec::new() };
+    let Ok(all) = state.cached_apps() else { return Vec::new() };
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for a in all.iter().filter(|a| a.manifest.background.is_some()) {
@@ -347,8 +353,15 @@ fn discover(state: &HostState) -> Vec<Work> {
     out
 }
 
+/// One app's work: the same entry `discover` would give for `app_id` (the first install with a `background` block), but only
+/// that app's saved settings and context are read. The app list itself is the host's cache, keyed on the app revision, so an
+/// install, update or removal is seen on the next call.
 fn find_work(state: &HostState, app_id: &str) -> MiniResult<Work> {
-    discover(state).into_iter().find(|w| w.app.id == app_id).ok_or_else(|| MiniError::not_found("That app has no background work."))
+    let none = || MiniError::not_found("That app has no background work.");
+    let current = state.current_context().map_err(|_| none())?;
+    let all = state.cached_apps().map_err(|_| none())?;
+    let first = all.iter().find(|a| a.id == app_id && a.manifest.background.is_some()).ok_or_else(none)?;
+    work_for(state, first, &current).ok_or_else(none)
 }
 
 fn schedule_args(t: &BackgroundTrigger) -> Option<Value> {
@@ -728,7 +741,7 @@ async fn run_once(state: &S, app: InstalledApp, ctx: Context, block: BackgroundB
     let actor = Actor::App { app_id: app.id.clone() };
     let limits = block.limits();
     let claim = Claim::new(&app, &background_surface(block.needs(&app.manifest)));
-    let req = InvokeRequest { action: trigger.action.clone(), input: input_for(&trigger, &why), context: Some(ctx.clone()), task: None, wait_ms: 0 };
+    let req = InvokeRequest { action: trigger.action.clone(), input: input_for(&trigger, &why), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
     let sink = Arc::new(Mutex::new(RunStats::default()));
     let started = now_ms();
     let t0 = std::time::Instant::now();
@@ -824,6 +837,7 @@ async fn run_once(state: &S, app: InstalledApp, ctx: Context, block: BackgroundB
         );
         // Turn the timers off and cancel the other runs; Resume turns them on again.
         let _ = reconcile(state, now_ms());
+        crate::background::announce_changed(state, "work");
     }
     state.emit(Event::new("running.changed", json!({ "appId": app.id })));
 }
@@ -834,8 +848,11 @@ fn parts(state: &HostState, app_id: &str) -> MiniResult<Work> {
     find_work(state, app_id)
 }
 
+/// The person switched the work on or off, paused or resumed it: the row (`running.changed`) and the counts
+/// (`background.changed`) moved.
 fn changed(state: &S, app_id: &str) {
     state.emit(Event::new("running.changed", json!({ "appId": app_id })));
+    crate::background::announce_changed(state, "work");
     state.bgwork.poke();
 }
 
@@ -1167,5 +1184,81 @@ mod tests {
         s.last_error = Some("boom".into());
         assert_eq!(state_of(&None, &s, false), ("error", "boom".to_string()));
         assert_eq!(state_of(&Some(Idle::AllPaused), &s, false).0, "paused");
+    }
+
+    fn bg_app(id: &str, background: bool) -> InstalledApp {
+        let manifest = mini_contract::Manifest {
+            schema: "mini.app/v1".into(),
+            id: id.into(),
+            name: format!("App {id}"),
+            version: "1.0.0".into(),
+            publisher: mini_contract::Publisher { id: "com.test".into(), name: "Somebody".into() },
+            description: "x".repeat(200),
+            background: background.then(BackgroundBlock::default),
+            ..Default::default()
+        };
+        InstalledApp {
+            id: id.into(),
+            version: "1.0.0".into(),
+            manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "file".into(),
+            sha256: "0".repeat(64),
+            installed_at: now_ms(),
+            dir: std::env::temp_dir().join("mini-bgwork-test-not-used"),
+        }
+    }
+
+    fn loads<R>(f: impl FnOnce() -> R) -> (R, u32) {
+        LOADS.with(|c| c.set(0));
+        let out = f();
+        (out, LOADS.with(|c| c.get()))
+    }
+
+    #[test]
+    fn finding_one_apps_work_reads_only_that_app_and_sees_installs_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        for i in 0..20 {
+            state.store.app_upsert(&bg_app(&format!("com.test.a{i:02}"), true)).unwrap();
+        }
+        state.store.app_upsert(&bg_app("com.test.plain", false)).unwrap();
+        let (all, n) = loads(|| discover(&state));
+        assert_eq!((all.len(), n), (20, 20), "the full list still reads every app");
+
+        let (w, n) = loads(|| find_work(&state, "com.test.a07"));
+        assert_eq!(w.unwrap().app.id, "com.test.a07");
+        assert_eq!(n, 1, "one app's settings, not every app's");
+        let (w, n) = loads(|| find_work(&state, "com.test.plain"));
+        assert!(w.is_err() && n == 0, "an app without a background block has no work");
+        assert!(find_work(&state, "com.test.nope").is_err());
+
+        // The app list is keyed on the store's app revision: a new install is found and a removed one is gone at once.
+        state.store.app_upsert(&bg_app("com.test.late", true)).unwrap();
+        assert_eq!(find_work(&state, "com.test.late").unwrap().app.id, "com.test.late");
+        state.store.app_delete("com.test.a07", &mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None }).unwrap();
+        assert!(find_work(&state, "com.test.a07").is_err());
+        // Same answer as the full list for every id.
+        for w in discover(&state) {
+            assert_eq!(find_work(&state, &w.app.id).unwrap().app.id, w.app.id);
+        }
+    }
+
+    /// Before: the desktop's counts followed a pause or resume through `running.changed`, which also fires on every run.
+    #[tokio::test]
+    async fn pausing_and_resuming_work_announce_background_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        state.store.app_upsert(&bg_app("com.test.w", true)).unwrap();
+        let mut rx = state.events.subscribe();
+        pause(&state, "com.test.w").unwrap();
+        resume(&state, "com.test.w").unwrap();
+        let seen: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|ev| ev.kind == crate::background::CHANGED_EVENT)
+            .map(|ev| Value::Object(ev.payload.clone()))
+            .collect();
+        assert_eq!(seen, [json!({ "what": "work" }), json!({ "what": "work" })]);
     }
 }

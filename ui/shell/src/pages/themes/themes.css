@@ -1,0 +1,123 @@
+/* The Themes gallery: a row of windows, each a pack loaded at window size and scaled down. */
+.th-win {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  border-radius: var(--r-3xl);
+  background: var(--raised, #fff);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+  transition: transform 0.55s var(--ease, ease), opacity 0.35s var(--ease, ease);
+}
+/* A neighbour stands back; it comes forward under the pointer, which says it can be picked. */
+.th-win:not([data-offset="0"]) { opacity: 0.4; }
+.th-win:has(.th-pick:hover) { opacity: 0.7; }
+:root[data-motion="reduced"] .th-win { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-win { transition: none; } }
+
+/* The preview is a picture: the page inside takes no pointer and no key. */
+.th-frame {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* A neighbour takes a click, which brings it to the middle. */
+.th-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+}
+
+/* ───────────── the page ───────────── */
+/* The desk the windows stand on has no look of its own: a flat ground, ink, and one ink-coloured button, so it never sides with a
+   pack's colour. It follows the shell's light/dark class and nothing else. */
+.th-desk {
+  --desk: #e6e6ea;
+  --ink: #131315;
+  --ink-2: #4c4d54;
+  --chip: rgba(0, 0, 0, 0.07);
+  --btn: #131315;
+  --on-btn: #fff;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 calc(15px * var(--text-scale))/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+:root.dark .th-desk {
+  --desk: #0d0d0f;
+  --ink: #f3f3f4;
+  --ink-2: #b4b5bb;
+  --chip: rgba(255, 255, 255, 0.09);
+  --btn: #f3f3f4;
+  --on-btn: #111113;
+}
+:where(.th-desk) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+.th-desk :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* The row: the windows start under the header; the middle one is centred. */
+.th-row { position: absolute; top: 72px; left: 0; right: 0; }
+
+.th-top { position: absolute; inset: 0 0 auto 0; height: 72px; display: flex; align-items: center; gap: var(--sp-3); padding: 0 28px; }
+/* The desk covers the whole window, so under macOS's window buttons (.shell.traffic) the title starts after their room. */
+.shell.traffic .th-top { padding-left: calc(var(--traffic-w) + var(--sp-3)); }
+/* Beside the window buttons the header is their row: its centre line is theirs (25px down, LIGHTS_CENTRE_Y in macos.rs),
+   not 11px below it. The windows still start at 72px. */
+.shell.traffic .th-top { height: 50px; }
+.th-top h1 { margin: 0 auto 0 0; font-size: calc(17px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
+.th-txt { height: 36px; padding: 0 var(--sp-35); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
+.th-txt:hover { background: var(--chip); color: var(--ink); }
+.th-seg { display: flex; border: 0; margin: 0; min-width: 0; gap: var(--sp-05); padding: 3px; border-radius: var(--r-pill); background: var(--chip); }
+.th-seg button { height: 30px; padding: 0 var(--sp-35); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(13px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
+.th-seg button:not([aria-pressed="true"]):hover { background: var(--chip); color: var(--ink); }
+.th-seg button[aria-pressed="true"] { background: var(--btn); color: var(--on-btn); }
+
+/* Pressed: one more wash over the hover fill. */
+:is(.th-txt, .th-tab, .th-seg button:not([aria-pressed="true"])):active { background-image: linear-gradient(var(--chip), var(--chip)); }
+/* Under the middle window: the names, what the theme is about, and Use. */
+.th-info { position: absolute; top: var(--below); left: 0; right: 0; bottom: 0; overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--sp-25); padding: 0 var(--sp-6) var(--sp-4); text-align: center; }
+.th-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
+.th-tab { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(16px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s; }
+.th-tab:not([aria-selected="true"]):hover { color: var(--ink); background: color-mix(in srgb, var(--chip) 50%, transparent); }
+.th-tab[aria-selected="true"] { background: var(--chip); color: var(--ink); }
+/* The tabs are the first row of a box that scrolls, which cuts anything drawn above it: their ring is drawn inside the pill. */
+.th-tab:focus-visible { outline-offset: -2px; }
+/* The dot: the theme in use now. */
+.th-tab[data-used]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: var(--sp-2); border-radius: var(--r-round); background: currentColor; vertical-align: middle; }
+.th-panel { display: grid; justify-items: center; gap: 0; }
+.th-idea { margin: var(--sp-1) 0 0; max-width: 54ch; min-height: 2.9em; font-size: calc(17px * var(--text-scale)); line-height: 1.45; text-wrap: balance; }
+.th-meta { margin: var(--sp-1) 0 0; font-size: calc(13px * var(--text-scale)); color: var(--ink-2); }
+.th-use { min-height: 46px; margin-top: var(--sp-2); padding: 0 26px; border-radius: var(--r-pill); background: var(--btn); color: var(--on-btn); font-size: calc(15px * var(--text-scale)); font-weight: var(--fw-semibold); transition: transform 0.15s var(--ease, ease); }
+.th-use:active { transform: scale(var(--press-scale)); }
+.th-use:disabled { opacity: 1; cursor: default; transform: none; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+/* Said to a screen reader and not drawn. */
+.th-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+:root[data-motion="reduced"] .th-txt,
+:root[data-motion="reduced"] .th-seg button,
+:root[data-motion="reduced"] .th-tab,
+:root[data-motion="reduced"] .th-use { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .th-txt,
+  :root:not([data-motion="full"]) .th-seg button,
+  :root:not([data-motion="full"]) .th-tab,
+  :root:not([data-motion="full"]) .th-use { transition: none; }
+}
+
+/* A finger needs 44px each way. */
+:root[data-pointer="coarse"] .th-tab, :root[data-pointer="coarse"] .th-use, :root[data-pointer="coarse"] .th-txt,
+:root[data-pointer="coarse"] .th-seg button { min-width: 44px; min-height: 44px; }
+
+/* Forced colours: the system picks the colours, so the choice is an outline, the dot is text and the windows have an edge. */
+@media (forced-colors: active) {
+  .th-tab[aria-selected="true"] { outline: 2px solid Highlight; }
+  .th-tab[data-used]::after { background: CanvasText; }
+  .th-win { border: 1px solid CanvasText; }
+}

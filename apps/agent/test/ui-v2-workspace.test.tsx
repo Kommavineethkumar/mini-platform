@@ -348,13 +348,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
   });
 
-  it("Fix this sends the finding's own prompt, in Act", async () => {
+  it("Ask for the fix sends the finding's own prompt, in Act", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { review, interactionMode: "review" })]);
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
     await show(c);
     await act(() => c.setInteractionMode("review"));
-    await click(byLabel("Fix this: Missing null check", root));
+    await click(byLabel("Ask for the fix: Missing null check", root));
     await settle();
     expect(c.state.interactionMode).toBe("act");
     expect(send).toHaveBeenCalledWith("Add the null check in src/a.ts", { literal: true });
@@ -389,6 +389,37 @@ describe("5 · Command palette and shortcuts", () => {
     expect(c.state.interactionMode).toBe("plan");
     expect(c.state.paletteOpen).toBe(false);
     expect(root.querySelector(".ag-palette")).toBeNull();
+  });
+
+  it("runs only the latest reviewed command after rapid palette input", async () => {
+    const { c } = await setup();
+    await show(c);
+    const chooseMode = vi.spyOn(c, "setInteractionMode");
+    await act(() => c.togglePalette(true));
+    const box = root.querySelector(".ag-palette-input") as HTMLInputElement;
+    const fire = (key: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key, bubbles: true, cancelable: true, repeat }));
+    await type(box, "switch");
+    const old = root.querySelector(".ag-palette-item") as HTMLButtonElement;
+    await act(() => {
+      box.value = "switch review";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      fire("Enter");
+      old.click();
+    });
+    expect(chooseMode).not.toHaveBeenCalled();
+    expect(c.state.paletteOpen).toBe(true);
+    await type(box, "switch");
+    const review = [...root.querySelectorAll<HTMLButtonElement>(".ag-palette-item")].find(b => b.textContent?.includes("Switch to Review")) as HTMLButtonElement;
+    await act(() => {
+      fire("ArrowDown");
+      fire("ArrowDown", true);
+      fire("Enter", true);
+      fire("Enter");
+      review.click();
+    });
+    expect(chooseMode).toHaveBeenCalledExactlyOnceWith("review");
+    expect(c.state.paletteOpen).toBe(false);
   });
 
   it("closes on Escape and on a click outside; a click runs a command; chats and templates are a keystroke away", async () => {
@@ -499,7 +530,7 @@ describe("6 · Inspector", () => {
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Rules", "Health"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
     const body = pane().querySelector(".ag-inspector-body")!;
     expect(body.getAttribute("aria-label")).toBe("Run");
@@ -537,7 +568,7 @@ describe("6 · Inspector", () => {
   it("Context: where the tokens go, pinned context and permission rules, each editable", async () => {
     const { c } = await openOn();
     await click(tab("Context"));
-    const body = pane().querySelector<HTMLElement>(".ag-inspector-body")!;
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
     expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
     expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
     expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
@@ -552,15 +583,40 @@ describe("6 · Inspector", () => {
     await settle(30);
     expect(c.state.conv?.pinnedContext?.map((p) => p.label)).toEqual(["Budget is 40k"]);
     expect(body.querySelector(".ag-rule-list")!.textContent).toContain("mail.send.v1");
-    const decision = byLabel<HTMLSelectElement>("Decision", body)!;
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
     await act(() => { decision.value = "allow"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
-    const pattern = byLabel<HTMLInputElement>("Action pattern", body)!;
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
     await type(pattern, "notes.*");
-    await act(async () => { pattern.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.conv?.permissionRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny mail.send.v1 chat", "allow notes.* chat"]);
     await click(byLabel("Remove rule deny mail.send.v1", body));
     await settle(30);
     expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["notes.*"]);
+  });
+
+  it("Context: a rule for every chat in the workspace is kept apart from the chat's own, saved, and removable", async () => {
+    const { c } = await openOn();
+    await click(tab("Context"));
+    const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
+    const where = byLabel<HTMLSelectElement>("Applies to", body) as HTMLSelectElement;
+    expect([...where.options].map((o) => o.textContent)).toEqual(["This chat", "Every chat"]);
+    await act(() => { where.value = "workspace"; where.dispatchEvent(new Event("change", { bubbles: true })); });
+    const decision = byLabel<HTMLSelectElement>("Decision", body) as HTMLSelectElement;
+    await act(() => { decision.value = "deny"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+    const pattern = byLabel<HTMLInputElement>("Action pattern", body) as HTMLInputElement;
+    await type(pattern, "files.delete.*");
+    await act(async () => { pattern.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 30)); });
+    expect(c.state.workspaceRules?.map((r) => `${r.decision} ${r.actionPattern} ${r.scope}`)).toEqual(["deny files.delete.* workspace"]);
+    expect(c.state.conv?.permissionRules?.map((r) => r.actionPattern)).toEqual(["mail.send.v1"]);
+    expect((body.querySelector('[aria-label="Workspace permission rules"]') as HTMLElement).textContent).toContain("files.delete.*");
+    c.set({ workspaceRules: undefined });
+    await act(async () => { await c.refreshWorkspaceRules(); });
+    expect(c.state.workspaceRules?.map((r) => r.actionPattern)).toEqual(["files.delete.*"]);
+    await click(byLabel("Remove workspace rule deny files.delete.*", body));
+    await settle(30);
+    expect(c.state.workspaceRules).toEqual([]);
+    expect(body.querySelector('[aria-label="Workspace permission rules"]')).toBeNull();
   });
 
   it("says so when there is nothing to show, and gives a bot its own tab", async () => {
@@ -577,7 +633,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Timeline", "Context", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Rules", "Health", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);
@@ -597,7 +653,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const bar = byLabel("Filter chats", root)!;
     const titles = () => [...root.querySelectorAll(".ag-list .row .t")].map((t) => t.textContent).sort();
     const pressed = () => [...bar.querySelectorAll("button")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
-    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Unread"]);
+    expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["All", "Bots", "Running", "Needs you", "Unread"]);
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toEqual(["Long task", "Orion", "Quiet chat"]);
     await click(btn("Bots", bar));
@@ -661,7 +717,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1")]);
     await show(c);
-    await click(byLabel("Fork into a new chat from this message", root));
+    await click(byLabel("More actions for this message", root));
+    await click(btn("Fork from hereNew chat with the history up to this message"));
+    await click(btn("Fork"));
     await settle(40);
     const fork = c.state.conv!;
     expect(fork.id).not.toBe("conv_1");
@@ -674,9 +732,11 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await settle(30);
     expect(c.state.conv?.id).toBe("conv_1");
     expect(root.querySelector(".ag-branch-bar")).toBeNull();
-    // A finished run offers the same from its footer.
+    // A finished run offers the same from the ⋯ menu in its footer.
     const forkChat = vi.spyOn(c, "forkChat").mockResolvedValue(undefined);
-    await click(btn("Fork from here", root));
+    await click(byLabel("More actions for this answer", root));
+    await click(btn("Fork from hereNew chat with the history up to this answer"));
+    await click(btn("Fork"));
     expect(forkChat).toHaveBeenCalledWith("i1");
   });
 });
@@ -742,7 +802,7 @@ describe("persistent goal controls", () => {
     expect(byLabel("Goal", root)?.textContent).toContain("Continuations:");
   });
 
-  it("shows evidence and lets the person pause, resume and clear", async () => {
+  it("shows evidence and does not resume when the model cannot be verified", async () => {
     const { c } = await setup();
     await seed(c, chat({ goal: {
       id: "goal_1", objective: "Ship the feature", status: "active", createdAt: 1, updatedAt: 1,
@@ -762,7 +822,8 @@ describe("persistent goal controls", () => {
     await draw();
     expect(btn("Resume", root)).toBeTruthy();
     await click(btn("Resume", root));
-    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("active"));
+    await vi.waitFor(() => expect(c.state.error).toContain("Could not verify the model"));
+    expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused");
     await draw();
     await click(btn("Clear", root));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal).toBeUndefined());
@@ -804,5 +865,39 @@ describe("persistent goal controls", () => {
     expect(calls).toBe(1);
     expect(stored?.goal).toMatchObject({ status: "paused", stopReason: "paused", usage: { continuations: 0 } });
     expect(c.state.conv?.goal?.status).toBe("paused");
+  });
+});
+
+describe("AGT-25 · Done in the worktree", () => {
+  const wt = { path: "/repo/.mini/worktrees/fix", branch: "mini/fix", base: "main", baseCommit: "abc", repo: "/repo", createdAt: 1 };
+  const git = (files: string[]) => ({
+    status: async () => ({ repo: wt.path, branch: wt.branch, head: "d", upstream: null, ahead: 0, behind: 0, files: [], clean: true }),
+    diff: async () => ({ files: files.map((path) => ({ path, additions: 1, deletions: 0, binary: false })), patch: null, truncated: false, additions: files.length, deletions: 0, staged: false, base: "abc" }),
+  });
+
+  it("ends a worktree thread's finished run with the card naming its branch and files", async () => {
+    const { c, mini } = await setup();
+    (mini as Record<string, unknown>).git = git(["src/a.ts", "src/b.ts"]);
+    await seed(c, chat({ worktree: wt }), [run("r1")]);
+    await show(c);
+    await settle();
+    const card = root.querySelector("section.ag-wt-done");
+    expect(card?.getAttribute("aria-label")).toBe("Done in the worktree · 2 files changed");
+    expect(card?.textContent).toContain("mini/fix");
+    expect(card && btn("Create PR", card)).toBeTruthy();
+    expect(card && btn("Remove worktree…", card)).toBeTruthy();
+  });
+
+  it("shows no card in a chat without a worktree, or when the worktree has no changes", async () => {
+    const { c, mini } = await setup();
+    (mini as Record<string, unknown>).git = git(["src/a.ts"]);
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await settle();
+    expect(root.querySelector(".ag-wt-done")).toBeNull();
+    (mini as Record<string, unknown>).git = git([]);
+    await seed(c, chat({ id: "conv_2", worktree: wt }), [run("r1", { conversationId: "conv_2" })]);
+    await settle();
+    expect(root.querySelector(".ag-wt-done")).toBeNull();
   });
 });

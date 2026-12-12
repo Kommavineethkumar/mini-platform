@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bars, code, graph, list, table, tree, treemap } from "../src/core/views";
 import { LIMIT as PAGE } from "../src/ui/lists";
@@ -8,6 +10,15 @@ import { click, key, mount } from "./ui-helpers";
 
 let current: ReturnType<typeof mount> | undefined;
 afterEach(() => current?.unmount());
+/** The mounted view, or a failed test. */
+const ui = () => {
+  if (!current) throw new Error("nothing mounted");
+  return current;
+};
+const opt = (el: HTMLElement | undefined): HTMLElement => {
+  if (!el) throw new Error("missing option");
+  return el;
+};
 const show = (spec: Parameters<typeof ViewHost>[0]["spec"], onInspect = vi.fn()) => { current = mount(<ViewHost spec={spec} onInspect={onInspect} />); return onInspect; };
 
 describe("list", () => {
@@ -46,6 +57,48 @@ describe("table", () => {
     expect(current!.q("th")!.getAttribute("aria-sort")).toBe("ascending");
     click(current!.q("th button")!);
     expect(cells()).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("grouped table", () => {
+  it("draws a header with a count over each group, sorts within groups from a header button, and keeps one tab stop", () => {
+    const spec = {
+      kind: "table" as const, columns: ["name", "n"], groupBy: "team", groups: [{ key: "a", size: 2 }, { key: "", size: 1 }],
+      rows: [
+        { cells: ["x", "2"], value: 1, group: "a" }, { cells: ["y", "1"], value: 2, group: "a", tone: "warn" as const, note: "Low" },
+        { cells: ["z", "0"], value: 3, group: "" },
+      ],
+    };
+    const onInspect = show(spec);
+    expect(ui().qa('th[scope="rowgroup"]').map((th) => th.textContent)).toEqual(["team: a2 rows", "team: (empty)1 row"]);
+    const names = () => ui().qa("tbody tr.mo-item").map((r) => r.querySelector("td")?.textContent);
+    expect(names()).toEqual(["x", "Lowy", "z"]);
+    click(ui().qa("th button")[1]);
+    expect(names()).toEqual(["Lowy", "x", "z"]);
+    expect(ui().qa("tbody tr.mo-item").map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    click(ui().qa("tbody tr.mo-item")[2]);
+    expect(onInspect).toHaveBeenCalledWith(3, "z");
+  });
+});
+
+describe("marks and open depth", () => {
+  it("shows a marked list item's word with its colour", () => {
+    show({ kind: "list", rows: [{ label: "a", value: 1 }, { label: "b", value: 2, tone: "danger", note: "Late" }] });
+    const options = ui().qa('[role="option"]');
+    expect(opt(options[1]).className).toContain("mo-tone-danger");
+    expect(opt(options[1]).textContent).toBe("Lateb");
+  });
+
+  it("opens a tree to its depth when shown, and opens again when the depth changes", () => {
+    const t = (open: number) => ({ kind: "tree" as const, open, roots: [{ label: "r", value: 0, children: () => [{ label: "c", value: 1, note: "Here", tone: "ok" as const, children: () => [{ label: "g", value: 2 }] }] }] });
+    const onInspect = vi.fn();
+    show(t(2), onInspect);
+    expect(ui().qa('[role="treeitem"]').map((i) => i.textContent)).toEqual(["r", "Herec", "g"]);
+    const host = ui().host;
+    act(() => { render(<ViewHost spec={t(1)} onInspect={onInspect} />, host); });
+    expect(ui().qa('[role="treeitem"]').map((i) => i.textContent)).toEqual(["r", "Herec"]);
+    act(() => { render(<ViewHost spec={t(0)} onInspect={onInspect} />, host); });
+    expect(ui().qa('[role="treeitem"]').map((i) => i.textContent)).toEqual(["r"]);
   });
 });
 

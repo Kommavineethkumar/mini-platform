@@ -17,7 +17,7 @@ export function Vault(props: PageProps) {
   return (
     <>
       <SectionHead title="Vault" sub="Logins, keys and notes. Mini fills them in; the agent never sees them." />
-      {status.error && !st ? <ErrorState error={status.error} onRetry={status.reload} title="Mini cannot reach the vault" />
+      {status.error && !st ? <ErrorState error={status.error} cause={status.cause} onRetry={status.reload} title="Mini cannot reach the vault" safe="Nothing in the vault was changed." />
         : !st ? <Loading rows={3} />
         : !st.initialized || st.locked ? <Unlock initialized={st.initialized} onDone={() => { void status.reload(); }} />
         : <Items {...props} count={st.itemCount} onChanged={() => void status.reload()} />}
@@ -31,7 +31,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
   const go = async () => { const ok = await act.run(() => api.vaultUnlock(pass || undefined)); setPass(""); if (ok !== undefined) onDone(); };
   return (
     <SettingGroup id="vault-items">
-      <div style={{ padding: "14px 0", display: "flex", flexDirection: "column", gap: 12, maxWidth: 440 }}>
+      <div style={{ padding: "var(--sp-35) 0", display: "flex", flexDirection: "column", gap: "var(--sp-3)", maxWidth: 440, width: "100%", margin: "0 auto" }}>
         <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this Mac's own key."} />
         <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
         <ErrorNote error={act.error} />
@@ -57,22 +57,22 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
 
   return (
     <SettingGroup id="vault-items" title="Your items" sub="Hidden until you ask to see them.">
-    <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", padding: "10px 0 14px" }}>
-      <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ display: "flex", gap: 8 }}>
+    <div style={{ display: "flex", gap: "var(--sp-4)", alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0 var(--sp-35)" }}>
+      <div style={{ width: 300, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)" }}>
           <Field value={q} onInput={setQ} icon="search" placeholder="Search vault" width="100%" />
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })} />
         </div>
         <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
-        {items.error && !items.data ? <ErrorState error={items.error} onRetry={items.reload} />
+        {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
           : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this Mac."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
           : shown.map((i) => (
             <button type="button" class="row" onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
-              style={{ height: "auto", padding: "8px 10px", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: 10, gap: 10 }}>
+              style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)", gap: "var(--sp-25)" }}>
               <Avatar name={i.title} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "block", fontWeight: 600, fontSize: "var(--fs-body)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
+                <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.title}</span>
                 <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{i.username ?? i.site ?? i.provider ?? ""}</span>
               </span>
             </button>
@@ -111,8 +111,8 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
   };
   const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <Avatar name={item.title} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: textPx(17), fontWeight: 650 }}>{item.title}</div>
@@ -120,25 +120,25 @@ function Detail({ item, onEdit, onDelete }: { item: VaultItemMeta; onEdit: () =>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>
-      <div style={{ padding: "4px 0", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ padding: "var(--sp-1) 0", display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <KV keyWidth={120} rows={[
           ...(item.site ? [["Site", item.site] as [string, string]] : []),
-          ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy(item.username!)} /></span>] as [string, any]] : []),
+          ...(item.username ? [["Username", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}>{item.username}<IconButton icon="copy" label="Copy username" size={14} onClick={() => void copy(item.username!)} /></span>] as [string, any]] : []),
           ...(item.provider ? [["Provider", item.provider] as [string, string]] : []),
           ["Secret", secrets ? (
-            <span style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
               {secrets.length === 0 && <span class="muted">Nothing stored.</span>}
-              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
+              {secrets.map(([k, v]) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted" style={{ minWidth: 60 }}>{k}</span><span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{v}</span><IconButton icon="copy" label={`Copy ${k}`} size={14} onClick={() => void copy(v)} /></span>)}
             </span>
           ) : <span class="mono" aria-label="Hidden">{mask()}</span>],
         ]} />
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           {secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking..." : "Show"}</Button>}
           <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{secrets ? "Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds." : "Hidden until you ask."}</span>
         </div>
         <ErrorNote error={act.error} />
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Mini fills this in for the agent only when you or a rule allows it. The model never sees it.</div>
     </div>
   );
 }

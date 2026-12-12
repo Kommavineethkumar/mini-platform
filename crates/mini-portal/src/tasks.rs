@@ -17,6 +17,7 @@ pub mod work;
 #[path = "task_run_control.rs"]
 pub mod run_control;
 
+use crate::service::review_coverage::{self, ReviewBinding};
 use crate::appconfig::{self, Level, ScopeIds};
 use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
@@ -213,12 +214,17 @@ pub struct TaskIn {
 pub struct TaskPatch {
     #[serde(default)]
     pub base: Option<Value>,
+    /// Only apply an explicitly reviewed patch if the caller still sees the same task and field definitions.
+    #[serde(default)]
+    pub reviewed_revision: Option<String>,
     #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
     #[serde(default)]
     pub column: Option<String>,
+    #[serde(default)]
+    pub workflow_revision: Option<String>,
     /// Position inside the target column (default: the end).
     #[serde(default)]
     pub index: Option<usize>,
@@ -273,7 +279,7 @@ impl TaskPatch {
     fn only_reassigns_to(&self) -> Option<&str> {
         // Every field is named, so one added later does not ride along with a manager's reassignment unnoticed.
         // `via` only says an agent or app made the change for the caller; the assignment is still the manager's.
-        let TaskPatch { base: _, title, notes, column, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
+        let TaskPatch { base: _, reviewed_revision: _, title, notes, column, workflow_revision: _, index, assignee, assignee_label: _, due, milestone_id, labels, fields, force, risk, via: _, via_app: _ } = self;
         let untouched = title.is_none()
             && notes.is_none()
             && column.is_none()
@@ -406,6 +412,11 @@ pub fn reject_approval(tx: &mut dyn Tx, user: &User, id: &str, mut input: Approv
 pub struct MoveIn {
     pub column: String,
     #[serde(default)]
+    pub workflow_revision: Option<String>,
+    /// Optional task revision from the reviewer's detail read. This complements the board workflow revision.
+    #[serde(default)]
+    pub reviewed_revision: Option<String>,
+    #[serde(default)]
     pub index: Option<usize>,
     #[serde(default)]
     pub force: bool,
@@ -457,7 +468,15 @@ pub struct TaskFilter {
     pub field: Option<String>,
     /// A milestone id, or `none` for tasks without a milestone.
     pub milestone: Option<String>,
+    /// "My tasks" only: page the result, newest first, `limit` tasks a page (at most [`MAX_TASK_PAGE`]). Without
+    /// `limit` and `cursor` the whole result comes back in one piece, as it always has.
+    pub limit: Option<usize>,
+    /// "My tasks" only: the `nextCursor` of the previous page.
+    pub cursor: Option<String>,
 }
+
+/// The largest page of "My tasks".
+pub const MAX_TASK_PAGE: usize = 500;
 
 #[derive(Debug, PartialEq)]
 enum AssigneeFilter {
@@ -718,6 +737,8 @@ fn board_json(tx: &mut dyn Tx, b: &Board, cfg: &BoardConfig) -> MiniResult<Value
         "projectId": b.project_id,
         "columns": cfg.columns,
         "fields": cfg.fields,
+        "reviewWorkflow": cfg.review_workflow,
+        "exactReviewVersion": 1,
         "cardFields": cfg.card_fields,
         "template": cfg.template,
         "onboarded": cfg.onboarded,
@@ -781,15 +802,17 @@ pub fn get_board(
         .into_iter()
         .collect();
     let mut names = Names::default();
+    let mut blockers = Blockers::load(tx, &rows)?;
     let mut tasks = Vec::with_capacity(rows.len());
     for t in &rows {
-        tasks.push(task_json(
+        tasks.push(task_json_in(
             tx,
             user,
             &mut names,
             t,
             counts.get(&t.id).copied().unwrap_or(0),
             &cfg.fields,
+            Some(&mut blockers),
         )?);
     }
     let can_write = perm::can(tx, user, Perm::WriteTasks, &sc.target())?;
@@ -1048,10 +1071,14 @@ pub fn create_task(
         Some(c) => valid_column(&board, c)?,
         None => board
             .columns
-            .first()
+            .iter()
+            .find(|c| cfg.review_workflow.as_ref().is_none_or(|r| r.done_column != c.id))
             .map(|c| c.id.clone())
-            .ok_or_else(|| MiniError::internal("board without columns"))?,
+            .ok_or_else(|| MiniError::internal("board without a starting column"))?,
     };
+    if cfg.review_workflow.as_ref().is_some_and(|r| r.done_column == column) {
+        return Err(review_error("review_required", "Create the task outside Done so it can be reviewed.", ErrorCode::Conflict));
+    }
     let acting_as = input.acting_as.as_ref().map(|a| work::acting_bot(tx, user, &sc.org_id, a)).transpose()?;
     let parent = match input.parent_id.as_deref().filter(|p| !p.is_empty()) {
         Some(p) => Some(work::subtask_parent(tx, user, &sc.org_id, p, acting_as.as_ref())?),
@@ -1146,6 +1173,127 @@ pub fn create_task(
     Ok(json!({"task": task_json(tx, user, &mut names, &t, 0, &cfg.fields)?}))
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkshopFollowUp {
+    title: String,
+    notes: String,
+    assignee: String,
+    due: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorkshopPublicationIn {
+    workshop_key: String,
+    title: String,
+    notes_before_tasks: String,
+    notes_after_tasks: String,
+    follow_ups: Vec<WorkshopFollowUp>,
+}
+
+fn valid_workshop_key(key: &str) -> bool {
+    (12..=64).contains(&key.len()) && key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+fn saved_workshop_receipt(tx: &mut dyn Tx, board: &str, stored: &str) -> MiniResult<Value> {
+    let receipt: Value = serde_json::from_str(stored).map_err(|_| MiniError::internal("Could not read the workshop receipt."))?;
+    let follow_ups = receipt["tasks"].as_array().ok_or_else(|| MiniError::internal("Workshop receipt has no tasks."))?;
+    for row in follow_ups.iter().chain(std::iter::once(&receipt["decisionTask"])) {
+        let id = row["id"].as_str().ok_or_else(|| MiniError::internal("Workshop receipt has no task ID."))?;
+        if !tx.task_by_id(id)?.is_some_and(|t| t.board_id == board) {
+            return Err(conflict("A published workshop task was removed. Portal did not recreate it.")
+                .with_detail(json!({"code":"workshop_publication_tasks_changed"})));
+        }
+    }
+    Ok(receipt)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkshopReceiptQuery {
+    digest: String,
+}
+
+/// Read the same facilitator's exact saved receipt. Never create a board or tasks in this lookup.
+pub fn workshop_receipt(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, key: &str, q: WorkshopReceiptQuery) -> MiniResult<Value> {
+    if !valid_workshop_key(key) || q.digest.len() != 64 ||
+        !q.digest.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+        return Err(MiniError::invalid("Use the exact reviewed workshop key and publication digest."));
+    }
+    let sc = resolve(tx, scope)?;
+    require(tx, user, Perm::ReadTasks, &sc)?;
+    let missing = || MiniError::not_found("No saved publication for this exact workshop.")
+        .with_detail(json!({"code":"workshop_publication_missing"}));
+    let board = tx.board_by_key(&sc.key)?.ok_or_else(missing)?;
+    let (digest, stored) = tx.workshop_publication(&board.id, &user.id, key)?.ok_or_else(missing)?;
+    if digest != q.digest {
+        return Err(conflict("This workshop already has a different publication. Review the existing decision.")
+            .with_detail(json!({"code":"workshop_publication_changed"})));
+    }
+    let receipt = saved_workshop_receipt(tx, &board.id, &stored)?;
+    Ok(json!({"workshopKey":key,"digest":digest,"publication":receipt}))
+}
+
+/// Create one exact set of workshop records and its receipt inside the same board-write transaction.
+pub fn publish_workshop(tx: &mut dyn Tx, user: &User, scope: &ScopeRef, input: WorkshopPublicationIn) -> MiniResult<Value> {
+    if !valid_workshop_key(&input.workshop_key) || !(1..=5).contains(&input.follow_ups.len()) {
+        return Err(MiniError::invalid("Use a valid workshop key and one to five follow-up tasks."));
+    }
+    clean_title(&input.title)?;
+    clean_notes(&input.notes_before_tasks)?;
+    clean_notes(&input.notes_after_tasks)?;
+    let sc = resolve(tx, scope)?;
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    let (board, _) = ensure_board(tx, &sc)?;
+    let exact = serde_json::to_string(&input).map_err(|_| MiniError::internal("Could not identify workshop publication."))?;
+    let digest = crate::service::hash_token(&exact);
+    if let Some((previous, stored)) = tx.workshop_publication(&board.id, &user.id, &input.workshop_key)? {
+        if previous != digest {
+            return Err(conflict("This workshop already has a different publication. Review the existing decision."));
+        }
+        let receipt = saved_workshop_receipt(tx, &board.id, &stored)?;
+        return Ok(json!({"publication":receipt,"repeated":true}));
+    }
+
+    // Older Canvas versions wrote untracked tasks one by one. Do not duplicate a partial legacy publication.
+    let legacy = format!("Workshop ref: wk{}", input.workshop_key);
+    if tx.tasks_for_board(&board.id)?.iter().any(|t| t.created_by == user.id && t.labels.iter().any(|l| l == "Workshop") &&
+        t.notes.lines().any(|line| line.strip_prefix(&legacy).is_some_and(|suffix|
+            suffix == "d" || suffix.strip_prefix('f').is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))))) {
+        return Err(conflict("An older Canvas publication already has tasks on this board. Review those tasks before publishing again."));
+    }
+
+    let mut rows = Vec::new();
+    let mut lines = Vec::new();
+    for follow_up in input.follow_ups {
+        let owner = tx.user_by_id(&follow_up.assignee)?.ok_or_else(|| MiniError::invalid("Choose a current teammate for each follow-up."))?;
+        let owner_address = Address::user(&owner.id).ok_or_else(|| MiniError::invalid("Invalid follow-up owner."))?;
+        let result = create_task(tx, user, scope, TaskIn {
+            title: follow_up.title, notes: Some(follow_up.notes), due: follow_up.due, assignee: Some(AssigneeIn::Address(owner_address)),
+            labels: Some(vec!["Workshop".into()]), ..TaskIn::default()
+        })?;
+        let task = &result["task"];
+        let id = task["id"].as_str().ok_or_else(|| MiniError::internal("Created workshop task has no ID."))?;
+        let title = task["title"].as_str().ok_or_else(|| MiniError::internal("Created workshop task has no title."))?;
+        let label = owner.name.split_whitespace().collect::<Vec<_>>().join(" ");
+        lines.push(format!("- {title} - {label} (task {id})"));
+        rows.push(json!({"id":id,"title":title,"assignee":{"id":owner.id,"name":owner.name}}));
+    }
+    let facilitator = Address::user(&user.id).ok_or_else(|| MiniError::internal("Invalid workshop author."))?;
+    let notes = format!("{}\n{}\n{}", input.notes_before_tasks.trim_end(), lines.join("\n"), input.notes_after_tasks);
+    let decision = create_task(tx, user, scope, TaskIn {
+        title: input.title, notes: Some(notes), assignee: Some(AssigneeIn::Address(facilitator)),
+        labels: Some(vec!["Decision".into(), "Workshop".into()]), ..TaskIn::default()
+    })?;
+    let task = &decision["task"];
+    let id = task["id"].as_str().ok_or_else(|| MiniError::internal("Created decision has no task ID."))?;
+    let title = task["title"].as_str().ok_or_else(|| MiniError::internal("Created decision has no title."))?;
+    let receipt = json!({"decisionTask":{"id":id,"title":title,"assignee":{"id":user.id,"name":user.name}},"tasks":rows});
+    tx.insert_workshop_publication(&board.id, &user.id, &input.workshop_key, &digest, &receipt.to_string())?;
+    Ok(json!({"publication":receipt,"repeated":false}))
+}
+
 pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
@@ -1155,9 +1303,1721 @@ pub fn get_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let comments = comments_json(tx, user, &t.id)?;
     let mut names = Names::default();
     let count = comments.len() as i64;
-    Ok(
-        json!({"task": task_json(tx, user, &mut names, &t, count, &cfg.fields)?, "comments": comments}),
-    )
+    let task = task_json(tx, user, &mut names, &t, count, &cfg.fields)?;
+    let reference = crate::service::external_review::completion_reference(tx, user, sc.project_id.as_deref(), id)?;
+    let binding = review_coverage::binding(tx, &t, cfg.review_workflow.as_ref())?;
+    let reviewed_revision = task_review_revision(user, &task, &cfg.fields, reference.as_ref(), binding.as_ref());
+    let mut response = json!({"task": task, "comments": comments, "reviewedRevision": reviewed_revision});
+    if let Some(rule) = exact_project_review(&t, cfg.review_workflow.as_ref()) {
+        let allowed = perm::can(tx, user, Perm::WriteTasks, &sc.target())?
+            && may_close_review(tx, &sc, user, rule, binding.as_ref())?;
+        response["completionAuthority"] = json!({"workflowRevision":rule.revision,"canComplete":allowed});
+        let completion = completion_review_revision(
+            user, &response["task"], &cfg.fields, reference.as_ref(), binding.as_ref(), rule,
+        );
+        if allowed && binding.is_none() {
+            if let Some(plan) = assigned_plan_completion(tx, user, id, rule, &completion)? {
+                response["assignedPlanCompletion"] = json!(plan);
+            }
+        }
+        response["completionReviewedRevision"] = json!(completion);
+    }
+    if let Some(reference) = reference {
+        response["completionReference"] = reference;
+    }
+    Ok(response)
+}
+
+/// The exact named-human assignment shown when an Agent draft was opened.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentPreflightIn {
+    org_id: String,
+    workspace_id: String,
+    project_id: Option<String>,
+    board_id: String,
+    assignee_id: String,
+    reviewed_revision: String,
+}
+
+/// Verify current access, ownership and review in one read snapshot. This neither starts work nor
+/// transfers authority: a later task write must enforce ownership again in its own transaction.
+pub fn assigned_agent_preflight(
+    tx: &mut dyn Tx, user: &User, id: &str, expected: &AssignedAgentPreflightIn,
+) -> MiniResult<Value> {
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &scope)?;
+    if expected.reviewed_revision.len() != 64
+        || !expected.reviewed_revision.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(MiniError::invalid("Provide the task revision shown in the Agent draft."));
+    }
+    if task.org_id != expected.org_id
+        || task.workspace_id != expected.workspace_id
+        || task.project_id != expected.project_id
+        || task.board_id != expected.board_id
+    {
+        return Err(review_error(
+            "assigned_task_scope_changed", "This is not the task scope reviewed in Agent.", ErrorCode::Conflict,
+        ));
+    }
+    if expected.assignee_id != user.id
+        || !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id)
+        || !tx.org_member(&scope.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active)
+    {
+        return Err(review_error(
+            "not_current_task_assignee", "Only the currently assigned teammate can start this task in Agent.", ErrorCode::Forbidden,
+        ));
+    }
+    require(tx, user, Perm::WriteTasks, &scope)?;
+    if task.risk == Risk::High && task.approval_status != "approved" {
+        return Err(review_error(
+            "assigned_task_approval_required", "Get approval for this task before starting it in Agent.", ErrorCode::Conflict,
+        ));
+    }
+    let reviewed = get_task(tx, user, id)?;
+    if reviewed["reviewedRevision"].as_str() != Some(expected.reviewed_revision.as_str()) {
+        return Err(review_error(
+            "reviewed_task_changed", "This task changed after the Agent draft opened. Review the current task before starting.", ErrorCode::Conflict,
+        ));
+    }
+    Ok(json!({"verified": true}))
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentAdmission {
+    pub id: String,
+    pub task_id: String,
+    pub assignee_id: String,
+    pub reviewed_revision: String,
+    pub operation_id: String,
+    pub intent_digest: String,
+    pub recorded_at: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentStartIn {
+    assignment: AssignedAgentPreflightIn,
+    operation_id: String,
+    intent_digest: String,
+}
+
+fn check_assignment_operation(operation: &str) -> MiniResult<()> {
+    if !(16..=128).contains(&operation.len())
+        || !operation.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(MiniError::invalid("Invalid Agent start operation ID."));
+    }
+    Ok(())
+}
+
+/// Run the exact preflight and record admission in the same write transaction. Only
+/// the first response permits the caller to attempt dispatch. It does not prove dispatch.
+pub fn start_assigned_agent(
+    tx: &mut dyn Tx, user: &User, id: &str, input: AssignedAgentStartIn,
+) -> MiniResult<Value> {
+    check_assignment_operation(&input.operation_id)?;
+    if input.intent_digest.len() != 64 || !input.intent_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err(MiniError::invalid("Provide the digest of the exact Agent request you reviewed."));
+    }
+    assigned_agent_preflight(tx, user, id, &input.assignment)?;
+    if let Some(previous) = tx.assigned_agent_admission(id, &user.id, &input.operation_id)? {
+        if previous.reviewed_revision != input.assignment.reviewed_revision || previous.intent_digest != input.intent_digest {
+            return Err(review_error(
+                "agent_operation_changed", "This Agent operation already belongs to a different reviewed request.", ErrorCode::Conflict,
+            ));
+        }
+        return Ok(json!({"admission": previous, "newAdmission": false}));
+    }
+    if tx.assigned_agent_review_admitted(id, &input.assignment.reviewed_revision)? {
+        return Err(review_error(
+            "assigned_task_already_admitted", "An Agent start was already recorded for this exact review. Check the prior attempt.", ErrorCode::Conflict,
+        ));
+    }
+    let record = AssignedAgentAdmission {
+        id: new_id("assign_run"), task_id: id.into(), assignee_id: user.id.clone(),
+        reviewed_revision: input.assignment.reviewed_revision, operation_id: input.operation_id, intent_digest: input.intent_digest, recorded_at: now_ms(),
+    };
+    tx.insert_assigned_agent_admission(&record)?;
+    audit(tx, &input.assignment.org_id, user, None, "task.assignedAgent.admit", "task", id,
+        json!({"workspaceId":input.assignment.workspace_id,"projectId":input.assignment.project_id,"admissionId":record.id}))?;
+    Ok(json!({"admission": record, "newAdmission": true}))
+}
+
+fn assigned_agent_receipt(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<AssignedAgentAdmission> {
+    check_assignment_operation(operation)?;
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &scope)?;
+    if !tx.org_member(&scope.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) {
+        return Err(MiniError::not_found("No Agent start was found."));
+    }
+    tx.assigned_agent_admission(id, &user.id, operation)?
+        .ok_or_else(|| MiniError::not_found("No Agent start was found."))
+}
+
+pub fn read_assigned_agent_admission(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<Value> {
+    let record = assigned_agent_receipt(tx, user, id, operation)?;
+    // A historical receipt can confirm admission after reassignment, never authorize
+    // another dispatch or prove that the original provider did work.
+    Ok(json!({"admission": record, "newAdmission": false, "outcome": "unconfirmed"}))
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentResult {
+    pub id: String,
+    pub admission_id: String,
+    pub output: String,
+    pub digest: String,
+    pub saved_at: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentResultIn {
+    assignment: AssignedAgentPreflightIn,
+    admission_id: String,
+    intent_digest: String,
+    output: String,
+}
+
+/// Save one explicitly reviewed text plan without moving the card, notifying a teammate, or
+/// asserting that a provider ran a tool. The assignment must still be current when it is saved.
+pub fn save_assigned_agent_result(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentResultIn,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    if start.id != input.admission_id || start.intent_digest != input.intent_digest
+        || start.reviewed_revision != input.assignment.reviewed_revision
+    {
+        return Err(review_error(
+            "assigned_agent_result_binding_changed", "This plan does not match the recorded Agent start.", ErrorCode::Conflict,
+        ));
+    }
+    assigned_agent_preflight(tx, user, id, &input.assignment)?;
+    if input.output.trim().is_empty() || input.output.len() > 16_000
+        || input.output.chars().any(|c| c.is_control() && !"\n\r\t".contains(c))
+    {
+        return Err(MiniError::invalid("Provide a non-empty text plan of at most 16,000 bytes."));
+    }
+    if !crate::redact::scan(&input.output).is_empty() {
+        return Err(MiniError::invalid("Remove any credentials from the plan before saving it.")
+            .with_detail(json!({"reason":"secret_detected"})));
+    }
+    if let Some(previous) = tx.assigned_agent_result(&start.id)? {
+        if previous.output != input.output {
+            return Err(review_error(
+                "assigned_agent_result_already_saved", "A different plan is already saved for this start.", ErrorCode::Conflict,
+            ));
+        }
+        return Ok(json!({"result": previous, "saved": false}));
+    }
+    let result = AssignedAgentResult {
+        id: new_id("assign_result"), admission_id: start.id, digest: crate::service::hash_token(&input.output),
+        output: input.output, saved_at: now_ms(),
+    };
+    tx.insert_assigned_agent_result(&result)?;
+    // Private result: no shared task audit or event contains its content or advertises a draft.
+    Ok(json!({"result": result, "saved": true}))
+}
+
+pub fn read_assigned_agent_result(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let result = tx.assigned_agent_result(&start.id)?
+        .ok_or_else(|| MiniError::not_found("No private plan was saved for this start."))?;
+    Ok(json!({"result": result}))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentReviewPreviewIn {
+    assignment: AssignedAgentPreflightIn,
+    admission_id: String,
+    result_id: String,
+    result_digest: String,
+}
+
+/// Produce the exact named reviewer/destination that the assignee can review before sharing.
+/// Never exposes the private result to the reviewer, writes the card, or grants authority to publish.
+pub fn preview_assigned_agent_review(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedAgentReviewPreviewIn,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    if start.id != input.admission_id || start.reviewed_revision != input.assignment.reviewed_revision {
+        return Err(review_error(
+            "assigned_agent_result_binding_changed", "This plan does not match the recorded Agent start.", ErrorCode::Conflict,
+        ));
+    }
+    assigned_agent_preflight(tx, user, id, &input.assignment)?;
+    let result = tx.assigned_agent_result(&start.id)?
+        .filter(|r| r.id == input.result_id && r.digest == input.result_digest)
+        .ok_or_else(|| review_error(
+            "assigned_agent_result_changed", "Open the exact saved plan before preparing its review.", ErrorCode::Conflict,
+        ))?;
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    let cfg = boardcfg::load_board_config(tx, &scope.org_id, &scope.workspace_id, scope.project_id.as_deref())?;
+    let rule = cfg.review_workflow.as_ref().filter(|r| r.require_exact_review && scope.project_id.is_some())
+        .ok_or_else(|| review_error(
+            "assigned_agent_review_not_configured", "This project has no named exact review workflow.", ErrorCode::Conflict,
+        ))?;
+    if task.column_id == rule.review_column || task.column_id == rule.done_column {
+        return Err(review_error(
+            "assigned_agent_task_already_in_review", "This task is already in or past Review.", ErrorCode::Conflict,
+        ));
+    }
+    if review_coverage::binding(tx, &task, Some(rule))?.is_some() {
+        return Err(review_error(
+            "assigned_agent_review_has_coverage", "This task has reviewer coverage history. Open it on Team Board.", ErrorCode::Conflict,
+        ));
+    }
+    let reviewer = tx.user_by_id(&rule.reviewer_id)?
+        .filter(|r| r.id != user.id)
+        .ok_or_else(|| review_error(
+            "assigned_agent_independent_reviewer_required", "This plan needs a different person as reviewer.", ErrorCode::Conflict,
+        ))?;
+    if !tx.org_member(&scope.org_id, &reviewer.id)?.is_some_and(|m| m.status == MemberStatus::Active)
+        || !perm::can(tx, &reviewer, Perm::WriteTasks, &scope.target())? {
+        return Err(review_error(
+            "assigned_agent_reviewer_unavailable", "The named reviewer no longer has access to review this task.", ErrorCode::Conflict,
+        ));
+    }
+    let (_, blocked, _) = dependency_details(tx, user, &task)?;
+    if blocked {
+        return Err(review_error(
+            "assigned_agent_task_blocked", "Resolve the task's dependencies before sending it to Review.", ErrorCode::Conflict,
+        ));
+    }
+    let column = cfg.columns.iter().find(|c| c.id == rule.review_column)
+        .ok_or_else(|| MiniError::internal("Review column not found."))?;
+    let preview = json!({
+        "taskId": task.id, "taskTitle": task.title, "ownerId": user.id,
+        "reviewedRevision": start.reviewed_revision, "admissionId": start.id, "resultId": result.id,
+        "resultDigest": result.digest, "reviewer": {"id": reviewer.id, "name": reviewer.name},
+        "workflowRevision": rule.revision, "reviewColumn": {"id": column.id,"name":column.name},
+    });
+    let digest = crate::service::hash_token(&json!(["assigned-agent-review-v1", scope.org_id, scope.workspace_id, scope.project_id, preview]).to_string());
+    Ok(json!({"preview": preview, "previewDigest": digest}))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentReviewIn {
+    review: AssignedAgentReviewPreviewIn,
+    preview_digest: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentReviewReceipt {
+    pub admission_id: String,
+    pub result_id: String,
+    pub reviewer_id: String,
+    pub workflow_revision: String,
+    pub review_column: String,
+    pub preview_digest: String,
+    pub recorded_at: i64,
+    #[serde(skip)]
+    pub request_digest: String,
+    #[serde(skip)]
+    pub reviewed_task_revision: Option<String>,
+}
+
+/// Move the exact reviewed card and retain proof of the explicit publication in one write transaction.
+/// A historical receipt records the original destination, not the card's current review status.
+pub fn publish_assigned_agent_review(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentReviewIn,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let request_digest = crate::service::hash_token(&json!(["assigned-agent-review-confirm-v1", input]).to_string());
+    if let Some(receipt) = tx.assigned_agent_review_receipt(&start.id)? {
+        if receipt.request_digest != request_digest {
+            return Err(review_error(
+                "assigned_agent_review_already_published", "This plan was already sent using a different confirmation.", ErrorCode::Conflict,
+            ));
+        }
+        return Ok(json!({"receipt": receipt, "reviewedTaskRevision": receipt.reviewed_task_revision}));
+    }
+    let preview = preview_assigned_agent_review(tx, user, id, operation, &input.review)?;
+    if preview["previewDigest"].as_str() != Some(input.preview_digest.as_str()) {
+        return Err(review_error(
+            "assigned_agent_review_preview_changed", "The reviewer or destination changed. Open the latest preview before sending.", ErrorCode::Conflict,
+        ));
+    }
+    let field = |v: &Value| v.as_str().map(str::to_owned).ok_or_else(|| MiniError::internal("Review preview missing destination."));
+    let binding = &preview["preview"];
+    let mut receipt = AssignedAgentReviewReceipt {
+        admission_id: start.id,
+        result_id: input.review.result_id,
+        reviewer_id: field(&binding["reviewer"]["id"])?,
+        workflow_revision: field(&binding["workflowRevision"])?,
+        review_column: field(&binding["reviewColumn"]["id"])?,
+        preview_digest: input.preview_digest,
+        recorded_at: now_ms(),
+        request_digest,
+        reviewed_task_revision: None,
+    };
+    update_task(tx, user, id, TaskPatch {
+        column: Some(receipt.review_column.clone()),
+        workflow_revision: Some(receipt.workflow_revision.clone()),
+        reviewed_revision: Some(start.reviewed_revision),
+        ..Default::default()
+    })?;
+    let reviewer = tx.user_by_id(&receipt.reviewer_id)?
+        .ok_or_else(|| MiniError::not_found("The named reviewer is no longer available."))?;
+    let current = get_task(tx, &reviewer, id)?;
+    receipt.reviewed_task_revision = Some(exact_assigned_plan_review_revision(
+        &current, &receipt.workflow_revision, &receipt.review_column,
+    ).ok_or_else(|| MiniError::internal("Could not bind the published plan to the reviewer's task view."))?.to_owned());
+    tx.insert_assigned_agent_review_receipt(&receipt)?;
+    Ok(json!({"receipt": receipt, "reviewedTaskRevision": receipt.reviewed_task_revision}))
+}
+
+pub fn read_assigned_agent_review_receipt(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let receipt = tx.assigned_agent_review_receipt(&start.id)?
+        .ok_or_else(|| MiniError::not_found("No plan review was recorded for this start."))?;
+    Ok(json!({"receipt": receipt, "reviewedTaskRevision": receipt.reviewed_task_revision}))
+}
+
+fn exact_assigned_plan_review_revision<'a>(view: &'a Value, workflow: &str, column: &str) -> Option<&'a str> {
+    if view["completionAuthority"]["workflowRevision"].as_str() != Some(workflow)
+        || view["completionAuthority"]["canComplete"].as_bool() != Some(true)
+        || view["task"]["column"].as_str() != Some(column) {
+        return None;
+    }
+    view["completionReviewedRevision"].as_str()
+}
+
+fn current_assigned_agent_plan_review(
+    tx: &mut dyn Tx, user: &User, id: &str,
+) -> MiniResult<(AssignedAgentResult, String, String)> {
+    let absent = || MiniError::not_found("No assigned Agent plan is available for your current review.");
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &scope)?;
+    let cfg = boardcfg::load_board_config(tx, &scope.org_id, &scope.workspace_id, scope.project_id.as_deref())?;
+    let rule = exact_project_review(&task, cfg.review_workflow.as_ref())
+        .filter(|rule| rule.reviewer_id == user.id).ok_or_else(absent)?;
+    if review_coverage::binding(tx, &task, Some(rule))?.is_some() {
+        return Err(absent());
+    }
+    let current = get_task(tx, user, id)?;
+    let revision = exact_assigned_plan_review_revision(&current, &rule.revision, &rule.review_column).ok_or_else(absent)?;
+    let result = tx.assigned_agent_plan_for_review(id, &user.id, &rule.revision, revision)?.ok_or_else(absent)?;
+    Ok((result, rule.revision.clone(), revision.to_owned()))
+}
+
+/// The published text is available to the original named reviewer only while the exact task is still in their Review.
+pub fn read_assigned_agent_plan_for_review(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let (result, workflow, revision) = current_assigned_agent_plan_review(tx, user, id)?;
+    Ok(json!({
+        "plan": {"id":result.id, "digest":result.digest, "output":result.output},
+        "taskId": id, "workflowRevision": workflow, "reviewedRevision": revision, "supportsChangeRequests": true,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentPlanSignoffIn {
+    plan_digest: String,
+    workflow_revision: String,
+    reviewed_revision: String,
+    acknowledgment: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentPlanSignoff {
+    pub task_id: String,
+    pub result_id: String,
+    pub reviewer_id: String,
+    pub plan_digest: String,
+    pub workflow_revision: String,
+    pub reviewed_revision: String,
+    pub recorded_at: i64,
+}
+
+fn check_assigned_plan_receipt_access(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<()> {
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &scope)?;
+    if !tx.org_member(&scope.org_id, &user.id)?.is_some_and(|member| member.status == MemberStatus::Active) {
+        return Err(MiniError::not_found("No sign-off is available for your review."));
+    }
+    Ok(())
+}
+
+fn signoff_receipt(receipt: AssignedAgentPlanSignoff) -> Value {
+    json!({"kind":"text-plan-only", "receipt":receipt})
+}
+
+pub fn read_assigned_plan_signoff(tx: &mut dyn Tx, user: &User, id: &str, result: &str) -> MiniResult<Value> {
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let receipt = tx.assigned_agent_plan_signoff(id, result, &user.id)?
+        .ok_or_else(|| MiniError::not_found("No sign-off is available for your review."))?;
+    Ok(signoff_receipt(receipt))
+}
+
+/// Explicitly accept only a proposed text plan. Never attest work, change the card or satisfy Done.
+pub fn sign_off_assigned_plan(
+    tx: &mut dyn Tx, user: &User, id: &str, result: &str, input: AssignedAgentPlanSignoffIn,
+) -> MiniResult<Value> {
+    if input.acknowledgment != "text-plan-only" {
+        return Err(MiniError::invalid("Confirm that you are signing off on the text plan only."));
+    }
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let changed = || review_error(
+        "assigned_agent_signoff_changed", "Open the current plan and task review before signing off.", ErrorCode::Conflict,
+    );
+    if let Some(receipt) = tx.assigned_agent_plan_signoff(id, result, &user.id)? {
+        if receipt.plan_digest != input.plan_digest || receipt.workflow_revision != input.workflow_revision
+            || receipt.reviewed_revision != input.reviewed_revision {
+            return Err(changed());
+        }
+        return Ok(signoff_receipt(receipt));
+    }
+    let (current, workflow, revision) = current_assigned_agent_plan_review(tx, user, id)?;
+    if current.id != result || current.digest != input.plan_digest || workflow != input.workflow_revision
+        || revision != input.reviewed_revision {
+        return Err(changed());
+    }
+    let receipt = AssignedAgentPlanSignoff {
+        task_id: id.to_owned(), result_id: current.id, reviewer_id: user.id.clone(), plan_digest: current.digest,
+        workflow_revision: workflow, reviewed_revision: revision, recorded_at: now_ms(),
+    };
+    if !tx.insert_assigned_agent_plan_signoff(&receipt.result_id, receipt.recorded_at)? {
+        return Err(assigned_plan_already_decided("Changes were already requested for this exact plan."));
+    }
+    Ok(signoff_receipt(receipt))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentPlanChangesIn {
+    plan_digest: String,
+    workflow_revision: String,
+    reviewed_revision: String,
+    feedback: String,
+    acknowledgment: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentPlanChanges {
+    pub task_id: String,
+    pub result_id: String,
+    pub reviewer_id: String,
+    pub plan_digest: String,
+    pub workflow_revision: String,
+    pub reviewed_revision: String,
+    pub recorded_at: i64,
+    pub feedback: String,
+}
+
+fn assigned_plan_already_decided(message: &str) -> MiniError {
+    review_error("assigned_agent_plan_already_decided", message, ErrorCode::Conflict)
+}
+
+fn changes_receipt(receipt: AssignedAgentPlanChanges) -> Value {
+    json!({"kind":"text-plan-changes-requested", "receipt":receipt})
+}
+
+pub fn read_assigned_plan_changes(tx: &mut dyn Tx, user: &User, id: &str, result: &str) -> MiniResult<Value> {
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let receipt = tx.assigned_agent_plan_changes(id, result, &user.id)?
+        .ok_or_else(|| MiniError::not_found("No change request is available for this plan."))?;
+    Ok(changes_receipt(receipt))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentRevisionPreviewIn {
+    result_id: String,
+    plan_digest: String,
+    workflow_revision: String,
+    reviewed_revision: String,
+    feedback_recorded_at: i64,
+    replacement_digest: String,
+}
+
+/// Review one human-prepared revision without publishing or allocating a second Agent admission.
+pub fn preview_assigned_plan_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedAgentRevisionPreviewIn,
+) -> MiniResult<Value> {
+    if input.replacement_digest.len() != 64 ||
+        !input.replacement_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) ||
+        input.replacement_digest == input.plan_digest {
+        return Err(MiniError::invalid("Provide the digest of a different text plan."));
+    }
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::WriteTasks, &scope)?;
+    if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id)
+        || (task.risk == Risk::High && task.approval_status != "approved") {
+        return Err(review_error("assigned_agent_revision_owner_changed",
+            "Only the current approved assignee can prepare this plan revision.", ErrorCode::Conflict));
+    }
+    let changed = || review_error("assigned_agent_revision_review_changed",
+        "Open the exact original plan and feedback before preparing a revision.", ErrorCode::Conflict);
+    let result = tx.assigned_agent_result(&start.id)?
+        .filter(|r| r.id == input.result_id && r.digest == input.plan_digest).ok_or_else(changed)?;
+    let review = tx.assigned_agent_review_receipt(&start.id)?
+        .filter(|r| r.result_id == result.id && r.workflow_revision == input.workflow_revision &&
+            r.reviewed_task_revision.as_deref() == Some(&input.reviewed_revision)).ok_or_else(changed)?;
+    let feedback = tx.assigned_agent_plan_changes(id, &result.id, &user.id)?
+        .filter(|r| r.reviewer_id == review.reviewer_id && r.plan_digest == result.digest &&
+            r.workflow_revision == input.workflow_revision && r.reviewed_revision == input.reviewed_revision &&
+            r.recorded_at == input.feedback_recorded_at).ok_or_else(changed)?;
+    let reviewer = tx.user_by_id(&review.reviewer_id)?
+        .filter(|r| r.id != user.id).ok_or_else(changed)?;
+    if !tx.org_member(&scope.org_id, &reviewer.id)?.is_some_and(|m| m.status == MemberStatus::Active) {
+        return Err(changed());
+    }
+    let (current, workflow, revision) = current_assigned_agent_plan_review(tx, &reviewer, id)
+        .map_err(|error| if error.code == ErrorCode::NotFound || error.code == ErrorCode::Forbidden { changed() } else { error })?;
+    if current.id != result.id || current.digest != result.digest || workflow != input.workflow_revision ||
+        revision != input.reviewed_revision { return Err(changed()); }
+    let (_, blocked, _) = dependency_details(tx, user, &task)?;
+    if blocked { return Err(review_error("assigned_agent_task_blocked",
+        "Resolve this task's dependencies before preparing a revised plan.", ErrorCode::Conflict)); }
+    let preview = json!({
+        "taskId":id, "taskTitle":task.title, "ownerId":user.id, "admissionId":start.id,
+        "originalResultId":result.id, "originalPlanDigest":result.digest,
+        "workflowRevision":workflow, "reviewedRevision":revision, "feedbackRecordedAt":feedback.recorded_at,
+        "reviewer":{"id":reviewer.id,"name":reviewer.name}, "reviewColumn":review.review_column,
+        "replacementDigest":input.replacement_digest,
+    });
+    let digest = crate::service::hash_token(&json!([
+        "assigned-agent-revision-preview-v1",scope.org_id,scope.workspace_id,scope.project_id,
+        task.board_id,review.preview_digest,crate::service::hash_token(&feedback.feedback),preview,
+    ]).to_string());
+    Ok(json!({"preview":preview, "previewDigest":digest}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentRevisionSaveIn {
+    review: AssignedAgentRevisionPreviewIn,
+    preview_digest: String,
+    output: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentRevisionDraft {
+    pub id: String,
+    pub admission_id: String,
+    pub original_result_id: String,
+    pub digest: String,
+    pub preview_digest: String,
+    pub saved_at: i64,
+    #[serde(skip)]
+    pub output: String,
+}
+
+fn revision_draft_reply(draft: AssignedAgentRevisionDraft) -> Value {
+    json!({"receipt":draft, "draft":{"output":draft.output}})
+}
+
+pub fn read_assigned_plan_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let draft = tx.assigned_agent_revision_draft(&start.id)?
+        .ok_or_else(|| MiniError::not_found("No private revision is saved for this Agent plan."))?;
+    Ok(revision_draft_reply(draft))
+}
+
+pub fn save_assigned_plan_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionSaveIn,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let conflict = || review_error("assigned_agent_revision_already_saved",
+        "A different revision is already saved for this plan. Check its receipt.", ErrorCode::Conflict);
+    if input.output.trim().is_empty() || input.output.len() > 16_000 ||
+        input.output.chars().any(|c| c.is_control() && !"\n\r\t".contains(c)) {
+        return Err(MiniError::invalid("Provide a non-empty text plan of at most 16,000 bytes."));
+    }
+    if !crate::redact::scan(&input.output).is_empty() {
+        return Err(MiniError::invalid("Remove any credentials from the plan before saving it.")
+            .with_detail(json!({"reason":"secret_detected"})));
+    }
+    let digest = crate::service::hash_token(&input.output);
+    let changed = || review_error("assigned_agent_revision_preview_changed",
+        "Preview the exact revision and feedback again before saving.", ErrorCode::Conflict);
+    if digest != input.review.replacement_digest { return Err(changed()); }
+    if let Some(existing) = tx.assigned_agent_revision_draft(&start.id)? {
+        if existing.output == input.output && existing.digest == digest &&
+            existing.original_result_id == input.review.result_id && existing.preview_digest == input.preview_digest {
+            // A receipt from an earlier attempt is historical proof, not new authorization.
+            let original = tx.assigned_agent_result(&start.id)?.ok_or_else(changed)?;
+            let feedback = tx.assigned_agent_plan_changes(id, &original.id, &user.id)?.ok_or_else(changed)?;
+            if original.digest != input.review.plan_digest || feedback.recorded_at != input.review.feedback_recorded_at ||
+                feedback.reviewed_revision != input.review.reviewed_revision ||
+                feedback.workflow_revision != input.review.workflow_revision { return Err(changed()); }
+            return Ok(revision_draft_reply(existing));
+        }
+        return Err(conflict());
+    }
+    let preview = preview_assigned_plan_revision(tx, user, id, operation, &input.review)?;
+    if preview["previewDigest"].as_str() != Some(&input.preview_digest) { return Err(changed()); }
+    let draft = AssignedAgentRevisionDraft {
+        id:new_id("assign_revision"), admission_id:start.id, original_result_id:input.review.result_id,
+        digest, preview_digest:input.preview_digest, saved_at:now_ms(), output:input.output,
+    };
+    if !tx.insert_assigned_agent_revision_draft(&draft)? { return Err(conflict()); }
+    Ok(revision_draft_reply(draft))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentRevisionPublishIn {
+    review: AssignedAgentRevisionPreviewIn,
+    draft_id: String,
+    preview_digest: String,
+    acknowledgment: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentRevisionPublication {
+    pub task_id: String,
+    pub draft_id: String,
+    pub original_result_id: String,
+    pub digest: String,
+    pub reviewer_id: String,
+    pub workflow_revision: String,
+    pub reviewed_revision: String,
+    pub published_at: i64,
+    #[serde(skip)]
+    pub request_digest: String,
+}
+
+fn revision_publication_reply(receipt: AssignedAgentRevisionPublication) -> Value {
+    json!({"kind":"text-plan-revision-published", "receipt":receipt})
+}
+
+pub fn read_assigned_revision_publication(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let draft = tx.assigned_agent_revision_draft(&start.id)?
+        .ok_or_else(|| MiniError::not_found("No publication was recorded for this revised plan."))?;
+    let receipt = tx.assigned_agent_revision_publication(&draft.id)?
+        .ok_or_else(|| MiniError::not_found("No publication was recorded for this revised plan."))?;
+    Ok(revision_publication_reply(receipt))
+}
+
+pub(crate) struct AssignedPlanInboxChange {
+    pub org: String,
+    pub project: String,
+    pub author: String,
+    pub reviewer: String,
+}
+
+fn assigned_plan_inbox_change(task: &TaskRow, reviewer: &str) -> Option<AssignedPlanInboxChange> {
+    let Some(Address::User { id:author, host:None }) = &task.assignee else { return None; };
+    let project = task.project_id.clone()?;
+    if author == reviewer { return None; }
+    Some(AssignedPlanInboxChange {
+        org:task.org_id.clone(), project, author:author.clone(), reviewer:reviewer.to_owned(),
+    })
+}
+
+pub(crate) fn publish_assigned_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: AssignedAgentRevisionPublishIn,
+) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
+    if input.acknowledgment != "publish-text-revision-only" {
+        return Err(MiniError::invalid("Explicitly confirm sharing this exact text revision for review."));
+    }
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let changed = || review_error("assigned_agent_revision_publication_changed",
+        "Open the exact saved revision and recheck the original review before publishing.", ErrorCode::Conflict);
+    let draft = tx.assigned_agent_revision_draft(&start.id)?
+        .filter(|d| d.id == input.draft_id && d.preview_digest == input.preview_digest &&
+            d.digest == input.review.replacement_digest && d.original_result_id == input.review.result_id)
+        .ok_or_else(changed)?;
+    let request_digest = crate::service::hash_token(&serde_json::to_string(&input)
+        .map_err(|_| MiniError::internal("Could not bind the revised plan publication."))?);
+    if let Some(existing) = tx.assigned_agent_revision_publication(&draft.id)? {
+        if existing.request_digest != request_digest { return Err(changed()); }
+        return Ok((revision_publication_reply(existing), None));
+    }
+    let preview = preview_assigned_plan_revision(tx, user, id, operation, &input.review)?;
+    if preview["previewDigest"].as_str() != Some(&draft.preview_digest) { return Err(changed()); }
+    let reviewer_id = preview["preview"]["reviewer"]["id"].as_str().ok_or_else(changed)?.to_owned();
+    let receipt = AssignedAgentRevisionPublication {
+        task_id:id.to_owned(), draft_id:draft.id, original_result_id:draft.original_result_id, digest:draft.digest,
+        reviewer_id, workflow_revision:input.review.workflow_revision, reviewed_revision:input.review.reviewed_revision,
+        published_at:now_ms(), request_digest,
+    };
+    if !tx.insert_assigned_agent_revision_publication(&receipt)? { return Err(changed()); }
+    let task = find_task(tx, id)?;
+    tx.notification_put(&task.org_id, NotificationAbout::AssignedPlanRevisionReady { task:id, original:&receipt.original_result_id },
+        &receipt.reviewer_id, &user.id, "")?;
+    let change = assigned_plan_inbox_change(&task, &receipt.reviewer_id);
+    Ok((revision_publication_reply(receipt), change))
+}
+
+fn current_published_assigned_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+) -> MiniResult<(AssignedAgentRevisionDraft, AssignedAgentRevisionPublication)> {
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let absent = || MiniError::not_found("No revised plan is available in this exact review.");
+    let (result,workflow,revision) = current_assigned_agent_plan_review(tx, user, id)?;
+    if result.id != original { return Err(absent()); }
+    let draft = tx.assigned_agent_revision_draft(&result.admission_id)?
+        .filter(|d| d.original_result_id == result.id).ok_or_else(absent)?;
+    let receipt = tx.assigned_agent_revision_publication(&draft.id)?
+        .filter(|r| r.task_id == id && r.original_result_id == original && r.digest == draft.digest &&
+            r.reviewer_id == user.id && r.workflow_revision == workflow && r.reviewed_revision == revision)
+        .ok_or_else(absent)?;
+    Ok((draft,receipt))
+}
+
+/// Exact published revision, only while the named reviewer still has an outstanding decision.
+pub(crate) fn pending_assigned_plan_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+) -> MiniResult<Option<AssignedAgentRevisionDraft>> {
+    let (draft, _) = match current_published_assigned_revision(tx, user, id, original) {
+        Ok(value) => value,
+        Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Forbidden) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if tx.assigned_agent_revision_decision(id, original, &draft.id, &user.id)?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(draft))
+}
+
+/// The current author can read their exact revision outcome without assuming the reviewer role.
+pub(crate) fn assigned_plan_revision_outcome(
+    tx: &mut dyn Tx, user: &User, task: &TaskRow, original: &str,
+) -> MiniResult<Option<AssignedAgentRevisionDecision>> {
+    if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id) ||
+        !tx.org_member(&task.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) ||
+        !perm::can(tx, user, Perm::ReadTasks, &Scope::of_task(task).target())? {
+        return Ok(None);
+    }
+    let Some(changes) = tx.assigned_agent_plan_changes(&task.id, original, &user.id)? else { return Ok(None); };
+    let Some(reviewer) = tx.user_by_id(&changes.reviewer_id)?.filter(|r| r.id != user.id) else { return Ok(None); };
+    let (draft, publication) = match current_published_assigned_revision(tx, &reviewer, &task.id, original) {
+        Ok(value) => value,
+        Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Forbidden) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(tx.assigned_agent_revision_decision(&task.id, original, &draft.id, &user.id)?.filter(|d|
+        d.plan_digest == publication.digest && d.reviewer_id == changes.reviewer_id &&
+        d.workflow_revision == publication.workflow_revision && d.reviewed_revision == publication.reviewed_revision))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedPlanSuccessorPreviewIn {
+    original_result_id: String,
+    parent_id: String,
+    parent_digest: String,
+    workflow_revision: String,
+    reviewed_revision: String,
+    decision_recorded_at: i64,
+    replacement_digest: String,
+}
+
+/// Preview a human revision against the exact published parent whose named reviewer requested changes.
+pub fn preview_assigned_plan_successor(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, input: &AssignedPlanSuccessorPreviewIn,
+) -> MiniResult<Value> {
+    if input.replacement_digest.len() != 64 ||
+        !input.replacement_digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) ||
+        input.replacement_digest == input.parent_digest {
+        return Err(MiniError::invalid("Provide a digest for text different from the reviewed parent plan."));
+    }
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::WriteTasks, &scope)?;
+    if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id) ||
+        (task.risk == Risk::High && task.approval_status != "approved") {
+        return Err(review_error("assigned_agent_successor_owner_changed",
+            "Only the current approved assignee can prepare another plan revision.", ErrorCode::Conflict));
+    }
+    let changed = || review_error("assigned_agent_successor_review_changed",
+        "Open the exact published plan and its current request for changes before preparing another revision.", ErrorCode::Conflict);
+    let original = tx.assigned_agent_result(&start.id)?.filter(|r| r.id == input.original_result_id).ok_or_else(changed)?;
+    let outcome = assigned_plan_revision_outcome(tx, user, &task, &original.id)?.filter(|d|
+        d.decision == "changes-requested" && d.feedback.is_some() && d.draft_id == input.parent_id &&
+        d.plan_digest == input.parent_digest && d.workflow_revision == input.workflow_revision &&
+        d.reviewed_revision == input.reviewed_revision && d.recorded_at == input.decision_recorded_at
+    ).ok_or_else(changed)?;
+    let (_, blocked, _) = dependency_details(tx, user, &task)?;
+    if blocked {
+        return Err(review_error("assigned_agent_task_blocked",
+            "Resolve this task's dependencies before preparing a revised plan.", ErrorCode::Conflict));
+    }
+    let reviewer = tx.user_by_id(&outcome.reviewer_id)?.ok_or_else(changed)?;
+    let preview = json!({
+        "taskId":task.id, "ownerId":user.id, "admissionId":start.id, "originalResultId":original.id,
+        "version":3, "parentVersion":2, "parentId":outcome.draft_id, "parentDigest":outcome.plan_digest,
+        "workflowRevision":outcome.workflow_revision, "reviewedRevision":outcome.reviewed_revision,
+        "decisionRecordedAt":outcome.recorded_at, "reviewer":{"id":reviewer.id,"name":reviewer.name},
+        "replacementDigest":input.replacement_digest,
+    });
+    let digest = crate::service::hash_token(&json!([
+        "assigned-agent-successor-preview-v1",scope.org_id,scope.workspace_id,scope.project_id,task.board_id,preview,
+    ]).to_string());
+    Ok(json!({"kind":"assigned-plan-successor-preview","preview":preview,"previewDigest":digest}))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedPlanSuccessorDraft {
+    pub id: String,
+    pub admission_id: String,
+    pub original_result_id: String,
+    pub parent_id: String,
+    #[serde(skip)]
+    pub output: String,
+    pub digest: String,
+    pub preview_digest: String,
+    #[serde(skip)]
+    pub request_digest: String,
+    pub saved_at: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedPlanSuccessorSaveIn {
+    review: AssignedPlanSuccessorPreviewIn,
+    preview_digest: String,
+    output: String,
+    acknowledgment: String,
+}
+
+fn successor_draft_reply(draft: AssignedPlanSuccessorDraft) -> Value {
+    json!({"kind":"assigned-plan-successor-draft","version":3,"receipt":draft,"draft":{"output":draft.output}})
+}
+
+pub fn read_assigned_plan_successor_draft(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let draft = tx.assigned_plan_successor_draft(&start.id, parent)?
+        .ok_or_else(|| MiniError::not_found("No private successor is saved for this parent plan."))?;
+    Ok(successor_draft_reply(draft))
+}
+
+pub fn save_assigned_plan_successor_draft(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorSaveIn,
+) -> MiniResult<Value> {
+    if input.acknowledgment != "save-private-successor-only" || input.review.parent_id != parent {
+        return Err(MiniError::invalid("Confirm a private save against this exact parent plan."));
+    }
+    if input.output.trim().is_empty() || input.output.len() > 16_000 ||
+        input.output.chars().any(|c| c.is_control() && !"\n\r\t".contains(c)) {
+        return Err(MiniError::invalid("Provide a non-empty text plan of at most 16,000 bytes."));
+    }
+    if !crate::redact::scan(&input.output).is_empty() {
+        return Err(MiniError::invalid("Remove any credentials from the plan before saving it.")
+            .with_detail(json!({"reason":"secret_detected"})));
+    }
+    let digest = crate::service::hash_token(&input.output);
+    let changed = || review_error("assigned_agent_successor_preview_changed",
+        "Preview the exact new text and parent review before saving.", ErrorCode::Conflict);
+    if digest != input.review.replacement_digest { return Err(changed()); }
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let preview = preview_assigned_plan_successor(tx, user, id, operation, &input.review)?;
+    if preview["previewDigest"].as_str() != Some(&input.preview_digest) { return Err(changed()); }
+    let request_digest = crate::service::hash_token(&json!(["assigned-plan-successor-save-v1",input.review,input.preview_digest]).to_string());
+    let conflict = || review_error("assigned_agent_successor_already_saved",
+        "Another private draft is already saved for this exact parent. Check its receipt.", ErrorCode::Conflict);
+    if let Some(saved) = tx.assigned_plan_successor_draft(&start.id, parent)? {
+        if saved.request_digest != request_digest || saved.digest != digest || saved.output != input.output {
+            return Err(conflict());
+        }
+        return Ok(successor_draft_reply(saved));
+    }
+    let draft = AssignedPlanSuccessorDraft {
+        id:new_id("assign_successor"), admission_id:start.id, original_result_id:input.review.original_result_id,
+        parent_id:input.review.parent_id, output:input.output, digest, preview_digest:input.preview_digest,
+        request_digest, saved_at:now_ms(),
+    };
+    if !tx.insert_assigned_plan_successor_draft(&draft)? { return Err(conflict()); }
+    Ok(successor_draft_reply(draft))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedPlanSuccessorPublication {
+    pub task_id: String,
+    pub original_result_id: String,
+    pub parent_id: String,
+    pub draft_id: String,
+    pub digest: String,
+    pub reviewer_id: String,
+    pub workflow_revision: String,
+    pub reviewed_revision: String,
+    pub published_at: i64,
+    #[serde(skip)]
+    pub request_digest: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedPlanSuccessorPublishIn {
+    review: AssignedPlanSuccessorPreviewIn,
+    draft_id: String,
+    preview_digest: String,
+    acknowledgment: String,
+}
+
+fn successor_publication_reply(receipt: AssignedPlanSuccessorPublication) -> Value {
+    json!({"kind":"assigned-plan-successor-published","version":3,"receipt":receipt})
+}
+
+pub fn read_assigned_plan_successor_publication(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str,
+) -> MiniResult<Value> {
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let absent = || MiniError::not_found("No private publication receipt is available for this parent.");
+    let draft = tx.assigned_plan_successor_draft(&start.id, parent)?.ok_or_else(absent)?;
+    let receipt = tx.assigned_plan_successor_publication(&draft.id)?.ok_or_else(absent)?;
+    Ok(successor_publication_reply(receipt))
+}
+
+pub(crate) fn publish_assigned_plan_successor(
+    tx: &mut dyn Tx, user: &User, id: &str, operation: &str, parent: &str, input: AssignedPlanSuccessorPublishIn,
+) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
+    if input.acknowledgment != "publish-text-successor-only" || input.review.parent_id != parent {
+        return Err(MiniError::invalid("Confirm sharing the exact successor text for this parent review."));
+    }
+    let start = assigned_agent_receipt(tx, user, id, operation)?;
+    let changed = || review_error("assigned_agent_successor_publication_changed",
+        "Open the exact saved successor and confirm the current review before sharing it.", ErrorCode::Conflict);
+    let draft = tx.assigned_plan_successor_draft(&start.id, parent)?.filter(|d|
+        d.id == input.draft_id && d.original_result_id == input.review.original_result_id &&
+        d.digest == input.review.replacement_digest && d.preview_digest == input.preview_digest
+    ).ok_or_else(changed)?;
+    let request_digest = crate::service::hash_token(&json!(["assigned-agent-successor-publication-v1",input]).to_string());
+    if let Some(saved) = tx.assigned_plan_successor_publication(&draft.id)? {
+        if saved.request_digest != request_digest { return Err(changed()); }
+        // A prior exact publication is a historical receipt, not a new share.
+        return Ok((successor_publication_reply(saved),None));
+    }
+    let preview = preview_assigned_plan_successor(tx, user, id, operation, &input.review)?;
+    if preview["previewDigest"].as_str() != Some(&draft.preview_digest) { return Err(changed()); }
+    let reviewer = preview["preview"]["reviewer"]["id"].as_str().ok_or_else(changed)?;
+    let receipt = AssignedPlanSuccessorPublication {
+        task_id:id.to_owned(), original_result_id:draft.original_result_id, parent_id:draft.parent_id,
+        draft_id:draft.id, digest:draft.digest, reviewer_id:reviewer.to_owned(),
+        workflow_revision:input.review.workflow_revision, reviewed_revision:input.review.reviewed_revision,
+        published_at:now_ms(), request_digest,
+    };
+    if !tx.insert_assigned_plan_successor_publication(&receipt)? { return Err(changed()); }
+    let task = find_task(tx,id)?;
+    let binding = format!("{}:{}",receipt.original_result_id,receipt.parent_id);
+    tx.notification_put(&task.org_id, NotificationAbout::AssignedPlanSuccessorReady { task:id, binding:&binding },
+        &receipt.reviewer_id, &user.id, "")?;
+    let change = assigned_plan_inbox_change(&task,&receipt.reviewer_id);
+    Ok((successor_publication_reply(receipt),change))
+}
+
+fn current_published_assigned_successor(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str,
+) -> MiniResult<(AssignedPlanSuccessorDraft, AssignedPlanSuccessorPublication)> {
+    let absent = || MiniError::not_found("No successor is published for this exact review.");
+    let (prior, parent_review) = current_published_assigned_revision(tx, user, id, original)?;
+    if prior.id != parent { return Err(absent()); }
+    if !tx.assigned_agent_revision_decision(id, original, parent, &user.id)?.is_some_and(|d|
+        d.decision == "changes-requested" && d.plan_digest == prior.digest && d.reviewer_id == user.id &&
+        d.workflow_revision == parent_review.workflow_revision && d.reviewed_revision == parent_review.reviewed_revision
+    ) { return Err(absent()); }
+    let child = tx.assigned_plan_successor_draft(&prior.admission_id, parent)?
+        .filter(|c| c.original_result_id == original).ok_or_else(absent)?;
+    let receipt = tx.assigned_plan_successor_publication(&child.id)?.filter(|p|
+        p.task_id == id && p.original_result_id == original && p.parent_id == parent && p.digest == child.digest &&
+        p.reviewer_id == user.id && p.workflow_revision == parent_review.workflow_revision &&
+        p.reviewed_revision == parent_review.reviewed_revision
+    ).ok_or_else(absent)?;
+    Ok((child,receipt))
+}
+
+pub(crate) fn assigned_plan_successor_for_notice(
+    tx: &mut dyn Tx, user: &User, task: &str, original: &str, parent: &str,
+) -> MiniResult<Option<AssignedPlanSuccessorDraft>> {
+    let (draft, _) = match current_published_assigned_successor(tx,user,task,original,parent) {
+        Ok(current) => current,
+        Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Forbidden) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(if tx.assigned_plan_successor_decision(task,original,parent,&draft.id,&user.id)?.is_none() { Some(draft) } else { None })
+}
+
+pub(crate) fn assigned_plan_successor_outcome_for_notice(
+    tx: &mut dyn Tx, user: &User, task: &TaskRow, original: &str, parent: &str,
+) -> MiniResult<Option<AssignedAgentRevisionDecision>> {
+    let Some(prior) = assigned_plan_revision_outcome(tx,user,task,original)?.filter(|r| r.draft_id == parent) else { return Ok(None); };
+    let Some(reviewer) = tx.user_by_id(&prior.reviewer_id)? else { return Ok(None); };
+    let (draft, _) = match current_published_assigned_successor(tx,&reviewer,&task.id,original,parent) {
+        Ok(current) => current,
+        Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Forbidden) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    tx.assigned_plan_successor_decision(&task.id,original,parent,&draft.id,&user.id)
+}
+
+pub fn read_published_assigned_successor(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str,
+) -> MiniResult<Value> {
+    let (child, receipt) = current_published_assigned_successor(tx, user, id, original, parent)?;
+    Ok(json!({
+        "kind":"assigned-plan-published-successor","version":3,"parentVersion":2,"supportsRevisionDecision":true,
+        "taskId":id,"originalResultId":original,"parentId":parent,"publishedAt":receipt.published_at,
+        "workflowRevision":receipt.workflow_revision,"reviewedRevision":receipt.reviewed_revision,
+        "plan":{"id":child.id,"digest":child.digest,"output":child.output},
+    }))
+}
+
+fn successor_decision_reply(parent: &str, receipt: AssignedAgentRevisionDecision) -> Value {
+    json!({"kind":"assigned-plan-successor-decision","version":3,"parentId":parent,"receipt":receipt})
+}
+
+pub fn read_assigned_plan_successor_decision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str, child: &str,
+) -> MiniResult<Value> {
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let receipt = tx.assigned_plan_successor_decision(id, original, parent, child, &user.id)?
+        .ok_or_else(|| MiniError::not_found("No decision was recorded for this exact successor."))?;
+    Ok(successor_decision_reply(parent, receipt))
+}
+
+pub(crate) fn decide_assigned_plan_successor(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, parent: &str, child: &str,
+    input: AssignedAgentRevisionDecisionIn,
+) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
+    let feedback = match (input.decision.as_str(),input.acknowledgment.as_str(),input.feedback.as_deref()) {
+        ("signed-off","successor-text-plan-only",None) => None,
+        ("changes-requested","successor-text-plan-changes",Some(feedback)) => {
+            let feedback = feedback.replace("\r\n","\n").trim().to_owned();
+            if feedback.is_empty() || feedback.len() > 2000 ||
+                feedback.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+                return Err(MiniError::invalid("Enter 1–2,000 bytes of plain-text feedback."));
+            }
+            Some(feedback)
+        }
+        _ => return Err(MiniError::invalid("Confirm a decision on the successor text only.")),
+    };
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let changed = || review_error("assigned_agent_successor_decision_changed",
+        "Open the exact current successor and confirm its own review again.", ErrorCode::Conflict);
+    if let Some(r) = tx.assigned_plan_successor_decision(id, original, parent, child, &user.id)?.filter(|r| r.reviewer_id == user.id) {
+        if r.plan_digest != input.plan_digest || r.workflow_revision != input.workflow_revision ||
+            r.reviewed_revision != input.reviewed_revision || r.decision != input.decision || r.feedback != feedback {
+            return Err(changed());
+        }
+        return Ok((successor_decision_reply(parent, r),None));
+    }
+    let (current,publication) = current_published_assigned_successor(tx, user, id, original, parent)?;
+    if current.id != child || current.digest != input.plan_digest || publication.workflow_revision != input.workflow_revision ||
+        publication.reviewed_revision != input.reviewed_revision { return Err(changed()); }
+    let receipt = AssignedAgentRevisionDecision {
+        task_id:id.to_owned(),original_result_id:original.to_owned(),draft_id:current.id,plan_digest:current.digest,
+        reviewer_id:user.id.clone(),workflow_revision:publication.workflow_revision,reviewed_revision:publication.reviewed_revision,
+        decision:input.decision,feedback,recorded_at:now_ms(),
+    };
+    if !tx.insert_assigned_plan_successor_decision(&receipt)? { return Err(changed()); }
+    let task = find_task(tx,id)?;
+    if let Some(Address::User { id:author, host:None }) = &task.assignee {
+        let binding = format!("{original}:{parent}");
+        tx.notification_put(&task.org_id, NotificationAbout::AssignedPlanSuccessorDecided { task:id, binding:&binding },
+            author, &user.id, "")?;
+    }
+    let change = assigned_plan_inbox_change(&task,&user.id);
+    Ok((successor_decision_reply(parent,receipt),change))
+}
+
+/// Read the one published successor to the original plan, only from its current named review.
+pub fn read_published_assigned_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str,
+) -> MiniResult<Value> {
+    let (draft,receipt) = current_published_assigned_revision(tx, user, id, original)?;
+    Ok(json!({
+        "taskId":id, "workflowRevision":receipt.workflow_revision, "reviewedRevision":receipt.reviewed_revision,
+        "originalResultId":original, "version":2, "publishedAt":receipt.published_at, "supportsRevisionDecision":true,
+        "plan":{"id":draft.id,"digest":draft.digest,"output":draft.output},
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssignedAgentRevisionDecisionIn {
+    plan_digest: String,
+    workflow_revision: String,
+    reviewed_revision: String,
+    acknowledgment: String,
+    decision: String,
+    feedback: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssignedAgentRevisionDecision {
+    pub task_id: String,
+    pub original_result_id: String,
+    pub draft_id: String,
+    pub plan_digest: String,
+    pub reviewer_id: String,
+    pub workflow_revision: String,
+    pub reviewed_revision: String,
+    pub decision: String,
+    pub feedback: Option<String>,
+    pub recorded_at: i64,
+}
+
+fn revision_decision_reply(receipt: AssignedAgentRevisionDecision) -> Value {
+    json!({"kind":"revised-text-plan-decision","version":2,"receipt":receipt})
+}
+
+pub fn read_assigned_revision_decision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, draft: &str,
+) -> MiniResult<Value> {
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let receipt = tx.assigned_agent_revision_decision(id, original, draft, &user.id)?
+        .ok_or_else(|| MiniError::not_found("No decision is recorded for this exact revised plan."))?;
+    Ok(revision_decision_reply(receipt))
+}
+
+pub(crate) fn decide_assigned_revision(
+    tx: &mut dyn Tx, user: &User, id: &str, original: &str, draft: &str, input: AssignedAgentRevisionDecisionIn,
+) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
+    let feedback = match (input.decision.as_str(),input.acknowledgment.as_str(),input.feedback) {
+        ("signed-off","revised-text-plan-only",None) => None,
+        ("changes-requested","revised-text-plan-changes",Some(feedback)) => {
+            let feedback = feedback.replace("\r\n","\n").trim().to_owned();
+            if feedback.is_empty() || feedback.len() > 2000 ||
+                feedback.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\t') {
+                return Err(MiniError::invalid("Enter 1–2,000 bytes of plain-text feedback."));
+            }
+            Some(feedback)
+        }
+        _ => return Err(MiniError::invalid("Confirm a decision on the revised text plan only.")),
+    };
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let changed = || review_error("assigned_agent_revision_decision_changed",
+        "Open the exact current revised plan and confirm its review again.", ErrorCode::Conflict);
+    if let Some(receipt) = tx.assigned_agent_revision_decision(id, original, draft, &user.id)?
+        .filter(|r| r.reviewer_id == user.id) {
+        if receipt.plan_digest != input.plan_digest || receipt.workflow_revision != input.workflow_revision ||
+            receipt.reviewed_revision != input.reviewed_revision || receipt.decision != input.decision ||
+            receipt.feedback != feedback { return Err(changed()); }
+        return Ok((revision_decision_reply(receipt), None));
+    }
+    let (current,publication) = current_published_assigned_revision(tx, user, id, original)?;
+    if current.id != draft || current.digest != input.plan_digest || publication.workflow_revision != input.workflow_revision ||
+        publication.reviewed_revision != input.reviewed_revision { return Err(changed()); }
+    let receipt = AssignedAgentRevisionDecision {
+        task_id:id.to_owned(), original_result_id:original.to_owned(), draft_id:current.id, plan_digest:current.digest,
+        reviewer_id:user.id.clone(), workflow_revision:publication.workflow_revision, reviewed_revision:publication.reviewed_revision,
+        decision:input.decision, feedback, recorded_at:now_ms(),
+    };
+    if !tx.insert_assigned_agent_revision_decision(&receipt)? { return Err(changed()); }
+    let task = find_task(tx, id)?;
+    if let Some(Address::User { id: author, host: None }) = &task.assignee {
+        tx.notification_put(&task.org_id, NotificationAbout::AssignedPlanRevisionDecided { task:id, original },
+            author, &user.id, "")?;
+    }
+    let change = assigned_plan_inbox_change(&task, &user.id);
+    Ok((revision_decision_reply(receipt), change))
+}
+
+pub(crate) fn request_assigned_plan_changes(
+    tx: &mut dyn Tx, user: &User, id: &str, result: &str, input: AssignedAgentPlanChangesIn,
+) -> MiniResult<(Value, Option<AssignedPlanInboxChange>)> {
+    let feedback = input.feedback.replace("\r\n","\n");
+    let feedback = feedback.trim();
+    if input.acknowledgment != "text-plan-changes" || feedback.is_empty() || feedback.len() > 2000 ||
+        feedback.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\t') {
+        return Err(MiniError::invalid("Confirm changes to the text plan and enter 1–2,000 bytes of plain-text feedback."));
+    }
+    check_assigned_plan_receipt_access(tx, user, id)?;
+    let changed = || review_error(
+        "assigned_agent_plan_review_changed", "Open the current plan and task review before requesting changes.", ErrorCode::Conflict,
+    );
+    if let Some(receipt) = tx.assigned_agent_plan_changes(id, result, &user.id)?.filter(|receipt| receipt.reviewer_id == user.id) {
+        if receipt.plan_digest != input.plan_digest || receipt.workflow_revision != input.workflow_revision ||
+            receipt.reviewed_revision != input.reviewed_revision || receipt.feedback != feedback { return Err(changed()); }
+        return Ok((changes_receipt(receipt), None));
+    }
+    let (current, workflow, revision) = current_assigned_agent_plan_review(tx, user, id)?;
+    if current.id != result || current.digest != input.plan_digest || workflow != input.workflow_revision ||
+        revision != input.reviewed_revision { return Err(changed()); }
+    let receipt = AssignedAgentPlanChanges {
+        task_id:id.to_owned(), result_id:current.id, reviewer_id:user.id.clone(), plan_digest:current.digest,
+        workflow_revision:workflow, reviewed_revision:revision, feedback:feedback.to_owned(), recorded_at:now_ms(),
+    };
+    if !tx.insert_assigned_agent_plan_changes(&receipt.result_id, &receipt.feedback, receipt.recorded_at)? {
+        return Err(assigned_plan_already_decided("This exact plan already has a sign-off."));
+    }
+    let task = find_task(tx, id)?;
+    if let Some(Address::User { id: recipient, host: None }) = &task.assignee {
+        tx.notification_put(&task.org_id, NotificationAbout::AssignedPlanChanges { task:id, result },
+            recipient, &user.id, "")?;
+    }
+    let change = assigned_plan_inbox_change(&task, &user.id);
+    Ok((changes_receipt(receipt), change))
+}
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CompletionReceiptQuery {
+    task_revision: String,
+    workflow_revision: String,
+}
+
+pub fn completion_receipt(tx: &mut dyn Tx, user: &User, id: &str, input: &CompletionReceiptQuery) -> MiniResult<Value> {
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &scope)?;
+    if input.task_revision.len() != 64 || !input.task_revision.bytes().all(|b| b.is_ascii_hexdigit())
+        || input.workflow_revision.is_empty() || input.workflow_revision.len() > 128
+        || !input.workflow_revision.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(MiniError::invalid("Provide the task and workflow revisions shown in the completion review."));
+    }
+    let recorded_at = tx.reviewed_completion_at(&scope.org_id, &user.id, id, &input.task_revision, &input.workflow_revision)?;
+    Ok(json!({"column":task.column_id,"receipt":recorded_at.map(|at| json!({"recordedAt":at}))}))
+}
+
+/// A notice routes to the current author only while their exact plan still needs a revision.
+pub(crate) fn can_see_assigned_plan_changes(
+    tx: &mut dyn Tx, user: &User, task: &TaskRow, result: &str,
+) -> MiniResult<bool> {
+    if !matches!(&task.assignee, Some(Address::User { id, host: None }) if id == &user.id) ||
+        !tx.org_member(&task.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active) ||
+        !perm::can(tx, user, Perm::WriteTasks, &Scope::of_task(task).target())? {
+        return Ok(false);
+    }
+    let Some(feedback) = tx.assigned_agent_plan_changes(&task.id, result, &user.id)? else { return Ok(false); };
+    let Some(reviewer) = tx.user_by_id(&feedback.reviewer_id)? else { return Ok(false); };
+    if reviewer.id == user.id ||
+        !tx.org_member(&task.org_id, &reviewer.id)?.is_some_and(|m| m.status == MemberStatus::Active) {
+        return Ok(false);
+    }
+    let (plan, workflow, revision) = match current_assigned_agent_plan_review(tx, &reviewer, &task.id) {
+        Ok(current) => current,
+        Err(e) if matches!(e.code, ErrorCode::NotFound | ErrorCode::Forbidden) => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    if plan.id != result || plan.digest != feedback.plan_digest || workflow != feedback.workflow_revision ||
+        revision != feedback.reviewed_revision { return Ok(false); }
+    if let Some(draft) = tx.assigned_agent_revision_draft(&plan.admission_id)? {
+        if tx.assigned_agent_revision_publication(&draft.id)?.is_some() { return Ok(false); }
+    }
+    Ok(true)
+}
+
+/// This compares the exact view that person reviewed, including the field schema. It neither reveals hidden task
+/// data nor grants access. A colleague with different visibility must open their own review.
+fn task_review_revision(
+    user: &User, task: &Value, fields: &[FieldDef], reference: Option<&Value>, binding: Option<&ReviewBinding>,
+) -> String {
+    if let Some(binding) = binding {
+        let scoped = json!(["task-review-coverage-v1", user.id, task, fields, reference, binding.offer_id, binding.active_reviewer]);
+        return crate::service::hash_token(&scoped.to_string());
+    }
+    let reviewed = match reference {
+        Some(reference) => json!(["task-review-v2", user.id, task, fields, reference]),
+        None => json!(["task-review-v1", user.id, task, fields]),
+    };
+    crate::service::hash_token(&reviewed.to_string())
+}
+
+fn exact_project_review<'a>(task: &TaskRow, workflow: Option<&'a boardcfg::ReviewWorkflow>) -> Option<&'a boardcfg::ReviewWorkflow> {
+    workflow.filter(|rule| task.project_id.is_some() && rule.require_exact_review && task.column_id == rule.review_column)
+}
+
+/// A neighboring task can leave Review and compact this card's display position without changing the review.
+/// Scope this distinct proof to Done and the exact workflow; regular task edits keep the original fingerprint.
+fn completion_review_revision(
+    user: &User, task: &Value, fields: &[FieldDef], reference: Option<&Value>,
+    binding: Option<&ReviewBinding>, rule: &boardcfg::ReviewWorkflow,
+) -> String {
+    let mut task = task.clone();
+    if let Some(item) = task.as_object_mut() {
+        item.remove("order");
+    }
+    let content = task_review_revision(user, &task, fields, reference, binding);
+    crate::service::hash_token(&json!(["task-review-completion-v1", rule.revision, content]).to_string())
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+enum AssignedPlanCompletion {
+    AwaitingPublication,
+    AwaitingDecision,
+    ChangesRequested,
+    SignedOff { reviewed_revision: String },
+}
+
+/// Only a change request on the exact current assigned plan adds a completion requirement.
+fn assigned_plan_completion(
+    tx: &mut dyn Tx, user: &User, task: &str, rule: &boardcfg::ReviewWorkflow, revision: &str,
+) -> MiniResult<Option<AssignedPlanCompletion>> {
+    use AssignedPlanCompletion::*;
+    if user.id != rule.reviewer_id { return Ok(None); }
+    let Some(plan) = tx.assigned_agent_plan_for_review(task, &user.id, &rule.revision, revision)? else {
+        return Ok(None);
+    };
+    if !tx.assigned_agent_plan_changes(task, &plan.id, &user.id)?.is_some_and(|change|
+        change.reviewer_id == user.id && change.plan_digest == plan.digest &&
+        change.workflow_revision == rule.revision && change.reviewed_revision == revision) {
+        return Ok(None);
+    }
+    let Some(draft) = tx.assigned_agent_revision_draft(&plan.admission_id)?
+        .filter(|draft| draft.original_result_id == plan.id) else { return Ok(Some(AwaitingPublication)); };
+    let Some(publication) = tx.assigned_agent_revision_publication(&draft.id)?.filter(|p|
+        p.task_id == task && p.original_result_id == plan.id && p.digest == draft.digest && p.reviewer_id == user.id &&
+        p.workflow_revision == rule.revision && p.reviewed_revision == revision
+    ) else { return Ok(Some(AwaitingPublication)); };
+    let Some(decision) = tx.assigned_agent_revision_decision(task, &plan.id, &draft.id, &user.id)?.filter(|d|
+        d.plan_digest == publication.digest && d.reviewer_id == user.id && d.workflow_revision == rule.revision &&
+        d.reviewed_revision == revision
+    ) else { return Ok(Some(AwaitingDecision)); };
+    if decision.decision == "changes-requested" {
+        if let Some(child) = tx.assigned_plan_successor_draft(&draft.admission_id, &draft.id)?
+            .filter(|c| c.original_result_id == plan.id) {
+            if let Some(published) = tx.assigned_plan_successor_publication(&child.id)? {
+                // Do not use a version 2 decision as a completion proof after publication of version 3.
+                if published.task_id != task || published.parent_id != draft.id || published.original_result_id != plan.id ||
+                    published.reviewer_id != user.id || published.workflow_revision != rule.revision ||
+                    published.reviewed_revision != revision || published.digest != child.digest {
+                    return Ok(Some(AwaitingDecision));
+                }
+                let Some(outcome) = tx.assigned_plan_successor_decision(task, &plan.id, &draft.id, &child.id, &user.id)?
+                    .filter(|d| d.plan_digest == child.digest && d.reviewer_id == user.id &&
+                        d.workflow_revision == rule.revision && d.reviewed_revision == revision)
+                    else { return Ok(Some(AwaitingDecision)); };
+                if outcome.decision != "signed-off" || outcome.feedback.is_some() { return Ok(Some(ChangesRequested)); }
+                let proof = crate::service::hash_token(&json!([
+                    "task-review-assigned-plan-successor-completion-v1",task,user.id,rule.revision,revision,
+                    plan.id,draft.id,child.id,child.digest,outcome.recorded_at,
+                ]).to_string());
+                return Ok(Some(SignedOff { reviewed_revision:proof }));
+            }
+        }
+    }
+    if decision.decision != "signed-off" || decision.feedback.is_some() {
+        return Ok(Some(ChangesRequested));
+    }
+    let proof = crate::service::hash_token(&json!([
+        "task-review-assigned-plan-completion-v1", task, user.id, rule.revision, revision,
+        plan.id, draft.id, draft.digest, decision.recorded_at,
+    ]).to_string());
+    Ok(Some(SignedOff { reviewed_revision: proof }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProposeTaskText {
+    reviewed_revision: String,
+    title: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewTaskText {
+    left_id: String,
+    right_id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StoredTaskProposal {
+    task_id: String,
+    base_revision: String,
+    title: Option<String>,
+    notes: Option<String>,
+}
+
+fn shared_task_base(t: &TaskRow, defs: &[FieldDef]) -> String {
+    crate::service::hash_token(&json!(["task-text-v1", t.id, t.updated_at, t.title, t.notes, defs]).to_string())
+}
+
+pub fn list_task_text_proposals(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let task = find_task(tx, id)?;
+    let sc = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &sc)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(sc.org_id.clone()))?;
+    let project = sc.project_id.as_deref().ok_or_else(|| MiniError::not_found("Proposals not found."))?;
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let base = shared_task_base(&task, &cfg.fields);
+    let candidates = tx.task_edit_proposals(&sc.org_id, project, &task.id, &base, now_ms())?;
+    let items: Vec<_> = candidates.iter().map(|s| crate::service::snapshots::meta(tx, s)).collect::<MiniResult<_>>()?;
+    Ok(json!({"proposals":items,"applyReceipts":true}))
+}
+
+pub fn propose_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: ProposeTaskText) -> MiniResult<Value> {
+    let t = find_task(tx, id)?;
+    let sc = Scope::of_task(&t);
+    require(tx, user, Perm::WriteTasks, &sc)?;
+    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(sc.org_id.clone()))?;
+    let project = sc.project_id.as_ref()
+        .ok_or_else(|| MiniError::invalid("Task proposals require a shared project."))?;
+    let project = tx.project_by_id(project)?.filter(|p| p.org_id == sc.org_id)
+        .ok_or_else(|| MiniError::not_found("Project not found."))?;
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    let count = comments_json(tx, user, &t.id)?.len() as i64;
+    let task = task_json(tx, user, &mut Names::default(), &t, count, &cfg.fields)?;
+    let reference = crate::service::external_review::completion_reference(tx, user, sc.project_id.as_deref(), id)?;
+    let binding = review_coverage::binding(tx, &t, cfg.review_workflow.as_ref())?;
+    if input.reviewed_revision != task_review_revision(user, &task, &cfg.fields, reference.as_ref(), binding.as_ref()) {
+        return Err(review_error("reviewed_task_changed", "The task changed. Review it again before sharing a proposal.", ErrorCode::Conflict));
+    }
+    let title = input.title.as_deref().map(clean_title).transpose()?.filter(|s| s != &t.title);
+    let notes = input.notes.as_deref().map(clean_notes).transpose()?.filter(|s| s != &t.notes);
+    if title.is_none() && notes.is_none() {
+        return Err(MiniError::invalid("Propose a different title or notes."));
+    }
+    if title.iter().chain(notes.iter()).any(|text| !crate::redact::scan(text).is_empty()) {
+        return Err(MiniError::invalid("The proposal appears to contain a secret. Remove it before sharing."));
+    }
+    let item = StoredTaskProposal { task_id: t.id.clone(), base_revision: shared_task_base(&t, &cfg.fields), title, notes };
+    let content = serde_json::to_string(&item).map_err(|_| MiniError::internal("Could not encode the proposal."))?;
+    // The shared card gets a generic title. Do not copy task prose into the audit event or a public link.
+    let s = crate::service::snapshots::publish_project_proposal(tx, user, &project, &content, now_ms())?;
+    Ok(json!({"proposal": crate::service::snapshots::meta(tx, &s)?}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApplyTaskText {
+    left_id: String,
+    right_id: String,
+    merge_revision: String,
+    #[serde(default)]
+    choices: TaskTextChoices,
+    #[serde(default)]
+    request_id: Option<String>,
+}
+
+pub struct TaskMergeReceipt {
+    pub task_id: String,
+    pub actor_id: String,
+    pub request_id: String,
+    pub merge_revision: String,
+    pub fingerprint: String,
+    pub applied: bool,
+    pub recorded_at: i64,
+}
+
+impl TaskMergeReceipt {
+    fn view(&self) -> Value {
+        json!({"taskId":self.task_id,"requestId":self.request_id,"mergeRevision":self.merge_revision,
+            "applied":self.applied,"recordedAt":self.recorded_at})
+    }
+}
+
+fn valid_merge_request(request: &str) -> bool {
+    !request.is_empty() && request.len() <= 128 &&
+        request.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+pub fn task_merge_receipt(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+    let task = find_task(tx, id)?;
+    let scope = Scope::of_task(&task);
+    require(tx, user, Perm::WriteTasks, &scope)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(scope.org_id))?;
+    let missing = || MiniError::not_found("No matching task proposal apply has been confirmed.");
+    if !valid_merge_request(request) { return Err(missing()); }
+    Ok(tx.task_merge_receipt(id, &user.id, request)?.ok_or_else(missing)?.view())
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TaskTextChoices {
+    title: Option<TextChoice>,
+    notes: Option<TextChoice>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TextChoice {
+    KeepCurrent,
+    Left,
+    Right,
+}
+
+#[derive(Serialize)]
+struct TextConflict {
+    field: &'static str,
+    current: String,
+    left: String,
+    right: String,
+}
+
+#[derive(Default, Serialize)]
+struct SafeTaskText {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<String>,
+}
+
+struct TaskTextReview {
+    task: TaskRow,
+    left: crate::model::SnapshotRow,
+    right: crate::model::SnapshotRow,
+    safe: SafeTaskText,
+    conflicts: Vec<TextConflict>,
+    reviewed_revision: String,
+    merge_revision: String,
+}
+
+pub fn preview_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: PreviewTaskText) -> MiniResult<Value> {
+    let review = load_task_text_review(tx, user, id, &input.left_id, &input.right_id)?;
+    Ok(json!({
+        "taskId": review.task.id,
+        "left": crate::service::snapshots::meta(tx, &review.left)?,
+        "right": crate::service::snapshots::meta(tx, &review.right)?,
+        "safePatch": review.safe,
+        "conflicts": review.conflicts,
+        "mergeRevision": review.merge_revision,
+    }))
+}
+
+pub fn apply_task_text(tx: &mut dyn Tx, user: &User, id: &str, input: ApplyTaskText) -> MiniResult<Value> {
+    let current = find_task(tx, id)?;
+    let scope = Scope::of_task(&current);
+    require(tx, user, Perm::WriteTasks, &scope)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(scope.org_id))?;
+    let request = if let Some(request_id) = &input.request_id {
+        if !valid_merge_request(request_id) {
+            return Err(MiniError::invalid("Choose a valid proposal apply request ID."));
+        }
+        let fingerprint = crate::service::hash_token(&json!([
+            "task-proposal-confirmation-v1", &input.left_id, &input.right_id, &input.merge_revision, &input.choices
+        ]).to_string());
+        if let Some(recorded) = tx.task_merge_receipt(id, &user.id, request_id)? {
+            if recorded.fingerprint != fingerprint {
+                return Err(review_error("proposal_request_reused", "This request already confirms a different merge.", ErrorCode::Conflict));
+            }
+            // A retry reports the exact historical receipt, not a current task or new mutation.
+            return Ok(json!({"applied":recorded.applied,"repeated":true,"receipt":recorded.view()}));
+        }
+        Some((request_id.clone(), fingerprint))
+    } else { None };
+    // Re-read both proposal snapshots, the destination and its permissions in this write transaction. A preview is not a grant.
+    let review = load_task_text_review(tx, user, id, &input.left_id, &input.right_id)?;
+    if input.merge_revision != review.merge_revision {
+        return Err(review_error("proposal_preview_changed", "This proposal comparison changed. Review it again before applying.", ErrorCode::Conflict));
+    }
+    let choose = |field, choice| -> MiniResult<Option<String>> {
+        match (review.conflicts.iter().find(|f| f.field == field), choice) {
+            (None, None) | (Some(_), Some(TextChoice::KeepCurrent)) => Ok(None),
+            (Some(f), Some(TextChoice::Left)) => Ok(Some(f.left.clone())),
+            (Some(f), Some(TextChoice::Right)) => Ok(Some(f.right.clone())),
+            (None, Some(_)) => Err(MiniError::invalid("Only fields with a conflict accept a choice.")),
+            (Some(_), None) => Err(MiniError::invalid("Choose a value for each conflicting field.")),
+        }
+    };
+    let title = choose("title", input.choices.title)?.or(review.safe.title);
+    let notes = choose("notes", input.choices.notes)?.or(review.safe.notes);
+    let applied = title.is_some() || notes.is_some();
+    let mut output = if applied {
+        let saved = update_task(tx, user, &review.task.id, TaskPatch {
+            title, notes, reviewed_revision: Some(review.reviewed_revision), ..Default::default()
+        })?;
+        audit(tx, &review.task.org_id, user, None, "task.proposals.apply", "task", &review.task.id,
+            json!({"projectId": review.task.project_id, "leftId": review.left.id, "rightId": review.right.id, "choices": input.choices}))?;
+        json!({"applied":true,"task":saved["task"]})
+    } else { json!({"applied":false}) };
+    if let Some((request_id, fingerprint)) = request {
+        let recorded = TaskMergeReceipt {
+            task_id:review.task.id, actor_id:user.id.clone(), request_id, merge_revision:input.merge_revision,
+            fingerprint, applied, recorded_at:now_ms(),
+        };
+        tx.insert_task_merge_receipt(&recorded)?;
+        output["receipt"] = recorded.view();
+        output["repeated"] = json!(false);
+    }
+    Ok(output)
+}
+
+fn load_task_text_review(tx: &mut dyn Tx, user: &User, id: &str, left_id: &str, right_id: &str) -> MiniResult<TaskTextReview> {
+    let task = find_task(tx, id)?;
+    let sc = Scope::of_task(&task);
+    require(tx, user, Perm::ReadTasks, &sc)?;
+    let project = sc.project_id.as_deref().ok_or_else(|| MiniError::not_found("Proposals not found."))?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(sc.org_id.clone()))?;
+    let now = now_ms();
+    let read = |tx: &mut dyn Tx, id: &str| -> MiniResult<(crate::model::SnapshotRow, StoredTaskProposal)> {
+        let missing = || MiniError::not_found("A proposal is unavailable for this task.");
+        let s = tx.snapshot_by_id(id)?.filter(|s| s.kind == crate::service::snapshots::TASK_PROPOSAL_KIND && s.visibility == "org"
+            && s.org_id == sc.org_id && s.project_id.as_deref() == Some(project)
+            && crate::service::snapshots::live(s, now)).ok_or_else(missing)?;
+        let edit: StoredTaskProposal = serde_json::from_str(&s.content).map_err(|_| missing())?;
+        if edit.task_id != task.id { return Err(missing()); }
+        Ok((s, edit))
+    };
+    let (left, a) = read(tx, left_id)?;
+    let (right, b) = read(tx, right_id)?;
+    if left.created_by == right.created_by {
+        return Err(MiniError::invalid("Choose proposals from two different teammates."));
+    }
+    let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
+    if a.base_revision != b.base_revision || a.base_revision != shared_task_base(&task, &cfg.fields) {
+        return Err(review_error("proposal_base_changed", "The proposals no longer have the same current task as their starting point. Open the latest task and make new proposals.", ErrorCode::Conflict));
+    }
+
+    let mut safe = SafeTaskText::default();
+    let mut conflicts = Vec::new();
+    for (field, current, l, r, target) in [
+        ("title", &task.title, &a.title, &b.title, &mut safe.title),
+        ("notes", &task.notes, &a.notes, &b.notes, &mut safe.notes),
+    ] {
+        match (l, r) {
+            (Some(l), Some(r)) if l != r => conflicts.push(TextConflict {
+                field, current: current.clone(), left: l.clone(), right: r.clone(),
+            }),
+            (Some(value), _) | (_, Some(value)) => *target = Some(value.clone()),
+            (None, None) => {}
+        }
+    }
+    let count = comments_json(tx, user, &task.id)?.len() as i64;
+    let view = task_json(tx, user, &mut Names::default(), &task, count, &cfg.fields)?;
+    let reference = crate::service::external_review::completion_reference(tx, user, sc.project_id.as_deref(), id)?;
+    let binding = review_coverage::binding(tx, &task, cfg.review_workflow.as_ref())?;
+    let reviewed_revision = task_review_revision(user, &view, &cfg.fields, reference.as_ref(), binding.as_ref());
+    // Ordered IDs identify the immutable texts from which each conflict choice can take its value.
+    let merge_revision = crate::service::hash_token(&json!(["task-merge-review-v1", left.id, right.id, reviewed_revision]).to_string());
+    Ok(TaskTextReview { task, left, right, safe, conflicts, reviewed_revision, merge_revision })
+}
+
+fn review_error(reason: &str, message: &str, code: ErrorCode) -> MiniError {
+    MiniError::new(code, message).with_detail(json!({"reason": reason}))
+}
+
+fn may_close_review(
+    tx: &mut dyn Tx, sc: &Scope, user: &User, rule: &boardcfg::ReviewWorkflow, coverage: Option<&ReviewBinding>,
+) -> MiniResult<bool> {
+    let reviewer = coverage.and_then(|binding| binding.active_reviewer.as_deref()).unwrap_or(&rule.reviewer_id);
+    Ok(user.id == reviewer
+        && tx.org_member(&sc.org_id, &user.id)?.is_some_and(|m| m.status == MemberStatus::Active))
 }
 
 pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> MiniResult<Value> {
@@ -1176,10 +3036,36 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
             require(tx, user, Perm::WriteTasks, &sc)?;
         }
     }
+    let (board, cfg) = board_with_config(tx, &sc)?;
+    let binding = review_coverage::binding(tx, &t, cfg.review_workflow.as_ref())?;
+    if let Some(revision) = &p.reviewed_revision {
+        // This read and the write share the same immediate transaction. Never rebase a reviewed patch on our own.
+        let count = comments_json(tx, user, &t.id)?.len() as i64;
+        let task = task_json(tx, user, &mut Names::default(), &t, count, &cfg.fields)?;
+        let reference = crate::service::external_review::completion_reference(tx, user, sc.project_id.as_deref(), id)?;
+        let current = task_review_revision(user, &task, &cfg.fields, reference.as_ref(), binding.as_ref());
+        let exact_completion = exact_project_review(&t, cfg.review_workflow.as_ref()).filter(|rule| {
+            p.column.as_deref() == Some(rule.done_column.as_str())
+                && p.workflow_revision.as_deref() == Some(rule.revision.as_str())
+        });
+        let mut accepted = *revision == current;
+        if let Some(rule) = exact_completion {
+            let completion = completion_review_revision(user, &task, &cfg.fields, reference.as_ref(), binding.as_ref(), rule);
+            let plan = if binding.is_none() { assigned_plan_completion(tx, user, id, rule, &completion)? } else { None };
+            accepted = match plan {
+                Some(AssignedPlanCompletion::SignedOff { reviewed_revision }) => *revision == reviewed_revision,
+                Some(_) => return Err(review_error("assigned_plan_changes_unresolved",
+                    "The revised Agent plan needs sign-off before this task can be marked done.", ErrorCode::Conflict)),
+                None => accepted || *revision == completion,
+            };
+        }
+        if !accepted {
+            return Err(review_error("reviewed_task_changed", "The task changed after review. Open the latest task and review the changes again.", ErrorCode::Conflict));
+        }
+    }
     discussion::merge_patch(&t,&mut p)?;
     let via = clean_via(p.via.as_deref())?;
     let via_app = clean_via_app(via.as_deref(), p.via_app.as_deref())?;
-    let (board, cfg) = board_with_config(tx, &sc)?;
     let from_column = t.column_id.clone();
     let mut fields: Vec<String> = Vec::new();
     let mut approval_relevant_change = false;
@@ -1264,17 +3150,48 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         Some(c) => valid_column(&board, c)?,
         None => t.column_id.clone(),
     };
-    let moved = target_column != t.column_id || p.index.is_some();
+    let changes_column = target_column != t.column_id;
+    let moved = changes_column || p.index.is_some();
+    let workflow = cfg.review_workflow.as_ref();
+    if p.column.is_some() && p.workflow_revision.as_deref().is_some_and(|rev| workflow.map(|r| r.revision.as_str()) != Some(rev)) {
+        return Err(review_error("stale_workflow", "The board's review workflow changed. Reload the board before moving the task.", ErrorCode::Conflict));
+    }
     // Finishing past review is a person's call: an agent or app writing for the caller can bring work to Review, never
     // close it out (an agent must not approve its own work).
     if via.is_some()
         && target_column != t.column_id
-        && cfg.columns.last().is_some_and(|last| last.id == target_column)
+        && cfg.done_column() == Some(target_column.as_str())
     {
         return Err(MiniError::forbidden(
-            "Only a person can move a task to the last column; an agent or app writing for them cannot.",
+            if workflow.is_some() {
+                "Only the designated reviewer can mark a task done; an agent or app cannot do this for them."
+            } else {
+                "Only a person can move a task to the last column; an agent or app writing for them cannot."
+            },
         )
         .with_detail(json!({"reason": "via_cannot_finish"})));
+    }
+    let finishing_review = workflow.filter(|rule| changes_column && rule.done_column == target_column);
+    if let Some(rule) = finishing_review {
+        if p.workflow_revision.as_deref() != Some(rule.revision.as_str()) {
+            return Err(review_error("stale_workflow", "Open the current board before marking this task done.", ErrorCode::Conflict));
+        }
+        if t.column_id != rule.review_column {
+            return Err(review_error("review_required", "Move this task to the review column before marking it done.", ErrorCode::Conflict));
+        }
+        if !may_close_review(tx, &sc, user, rule, binding.as_ref())? {
+            let message = if binding.as_ref().is_some_and(|b| b.active_reviewer.is_some()) { "Only the reviewer covering this task can mark it done." }
+                else { "Only the board's designated reviewer can mark this task done." };
+            return Err(review_error("reviewer_required", message, ErrorCode::Forbidden));
+        }
+        if rule.require_exact_review {
+            if p.reviewed_revision.is_none() {
+                return Err(review_error("exact_review_required", "Open and confirm the exact saved task before marking it done.", ErrorCode::Conflict));
+            }
+            if !fields.is_empty() {
+                return Err(review_error("review_separate_edits", "Save task edits in Review, then review that version separately before marking it done.", ErrorCode::Conflict));
+            }
+        }
     }
     if approval_relevant_change && (was_high_risk || t.risk == Risk::High) {
         if t.approval_status == "approved" {
@@ -1312,7 +3229,7 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
     }
 
     if !fields.is_empty() {
-        t.updated_at = now_ms();
+        t.updated_at = now_ms().max(t.updated_at.saturating_add(1));
         t.updated_by = user.id.clone();
         tx.update_task(&t)?;
     }
@@ -1343,6 +3260,20 @@ pub fn update_task(tx: &mut dyn Tx, user: &User, id: &str, mut p: TaskPatch) -> 
         };
         // an agent's move is recorded as the caller's, naming the agent that made it
         audit(tx, &t.org_id, user, via.as_deref(), action, "task", &t.id, detail)?;
+        if let (true, Some(rule), Some(revision)) = (only_move, finishing_review, p.reviewed_revision.as_deref()) {
+            // An edit-and-move can be legal for an older caller, but does not close the same content the reviewer read.
+            let mut detail = json!({
+                "workspaceId": t.workspace_id, "projectId": t.project_id,
+                "taskRevision": revision, "workflowRevision": rule.revision, "outcome": "completed"
+            });
+            if let Some(coverage) = binding.as_ref().filter(|b| b.active_reviewer.as_deref() == Some(user.id.as_str())) {
+                if !tx.complete_review_coverage(&t.id, &coverage.offer_id)? {
+                    return Err(review_error("reviewed_task_changed", "Review coverage changed. Open the current task.", ErrorCode::Conflict));
+                }
+                detail["coverageId"] = json!(coverage.offer_id);
+            }
+            audit(tx, &t.org_id, user, None, "task.review.complete", "task", &t.id, detail)?;
+        }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
         assigned(tx, user, None, &t, a)?;
@@ -1538,6 +3469,8 @@ pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResul
         id,
         TaskPatch {
             column: Some(m.column),
+            workflow_revision: m.workflow_revision,
+            reviewed_revision: m.reviewed_revision,
             index: m.index,
             force: m.force,
             via: m.via,
@@ -1548,7 +3481,7 @@ pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResul
 }
 
 /// Creator or workspace admin (org owners/admins included), and never a guest.
-pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+fn task_allowed_for_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
@@ -1558,6 +3491,50 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
         ));
     }
     crate::service::decisions::guard_delete(tx, &t)?;
+    Ok(t)
+}
+
+fn delete_review(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<(String, usize)> {
+    let cfg = boardcfg::load_board_config(tx, &t.org_id, &t.workspace_id, t.project_id.as_deref())?;
+    let comments = tx.task_comments(&t.id)?;
+    let mut comments_at: Vec<_> = comments.iter().map(|c| (&c.id, c.created_at)).collect();
+    comments_at.sort_unstable();
+    let card = task_json(tx, user, &mut Names::default(), t, comments_at.len() as i64, &cfg.fields)?;
+    let links = tx.task_delete_links(&t.id)?;
+    let binding = json!(["task-delete-review-v1", user.id, card, comments_at, links]);
+    Ok((crate::service::hash_token(&binding.to_string()), comments.len()))
+}
+
+pub fn preview_task_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    let (review, count) = delete_review(tx, user, &task)?;
+    Ok(json!({"taskId":task.id,"title":task.title,"commentCount":count,"reviewedDeletion":review}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewedTaskDelete {
+    pub reviewed_deletion: String,
+}
+
+pub fn delete_reviewed_task(tx: &mut dyn Tx, user: &User, id: &str, input: ReviewedTaskDelete) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    if input.reviewed_deletion.len() != 64 || !input.reviewed_deletion.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(MiniError::invalid("Review the current task before deleting it."));
+    }
+    if delete_review(tx, user, &task)?.0 != input.reviewed_deletion {
+        return Err(MiniError::new(ErrorCode::Conflict, "The task or its shared records changed. Review it again before deleting."));
+    }
+    delete_task_row(tx, user, task)
+}
+
+pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    delete_task_row(tx, user, task)
+}
+
+fn delete_task_row(tx: &mut dyn Tx, user: &User, t: TaskRow) -> MiniResult<Value> {
+    let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
@@ -1642,30 +3619,89 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
         Some(AssigneeFilter::Address(a)) => Some(a.clone()),
         _ => None,
     };
-    let rows = tx.tasks_for_org(&org.id, exact.as_ref())?;
-    let counts: HashMap<String, i64> = tx
-        .task_comment_counts(None, Some(&org.id))?
-        .into_iter()
-        .collect();
+    let mut q = crate::store::OrgTaskQuery {
+        assignee: exact.as_ref().map(Address::to_string),
+        column: f.column.clone().filter(|c| !c.is_empty()),
+        ..Default::default()
+    };
+    match &assignee {
+        Some(AssigneeFilter::Unassigned) => q.unassigned = true,
+        Some(AssigneeFilter::Bots) => q.bots = true,
+        Some(AssigneeFilter::MyBots) => q.assignee_like = Some(format!("bot:{}/%", user.id)),
+        Some(AssigneeFilter::Label(n)) => q.assignee_label = Some(n.clone()),
+        _ => {}
+    }
+    q.milestone = match f.milestone.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        Some("none") => Some(None),
+        Some(m) => Some(Some(m.to_string())),
+        None => None,
+    };
+    let page = match (f.limit, f.cursor.as_deref()) {
+        (None, None) => None,
+        (limit, cursor) => {
+            q.after = match cursor.filter(|c| !c.is_empty()) {
+                None => None,
+                Some(c) => Some(
+                    c.split_once(':')
+                        .and_then(|(at, id)| Some((at.parse::<i64>().ok()?, id.to_string())))
+                        .filter(|(_, id)| !id.is_empty())
+                        .ok_or_else(|| MiniError::invalid("cursor is not one this endpoint gave out."))?,
+                ),
+            };
+            Some(limit.unwrap_or(MAX_TASK_PAGE).clamp(1, MAX_TASK_PAGE))
+        }
+    };
+    // Unpaged: one read of the narrowed tasks. Paged: newest-first batches until a page and one more are found
+    // (the extra one says whether there is a next page); rows the caller may not read or that fail a filter SQL cannot
+    // express are skipped on the way.
+    let mut rows: Vec<TaskRow> = Vec::new();
+    let mut more = false;
     let mut readable: HashMap<String, bool> = HashMap::new();
+    loop {
+        q.limit = page.map(|n| (n + 1).max(100));
+        let batch = tx.tasks_for_org_query(&org.id, &q)?;
+        let exhausted = q.limit.is_none_or(|l| batch.len() < l);
+        if let Some(last) = batch.last() {
+            q.after = Some((last.created_at, last.id.clone()));
+        }
+        for t in batch {
+            if !f.matches(&t, &user.id, &assignee) {
+                continue;
+            }
+            let sc = Scope::of_task(&t);
+            let ok = match readable.get(&sc.key) {
+                Some(v) => *v,
+                None => {
+                    let v = perm::can(tx, user, Perm::ReadTasks, &sc.target())?;
+                    readable.insert(sc.key.clone(), v);
+                    v
+                }
+            };
+            if ok {
+                rows.push(t);
+            }
+        }
+        if let Some(n) = page {
+            if rows.len() > n {
+                rows.truncate(n);
+                more = true;
+                break;
+            }
+        }
+        if exhausted {
+            break;
+        }
+    }
+    let ids: Vec<&str> = rows.iter().map(|t| t.id.as_str()).collect();
+    let counts: HashMap<String, i64> = tx.task_comment_counts_for(&ids)?.into_iter().collect();
+    let mut blockers = Blockers::load(tx, &rows)?;
     let mut boards: HashMap<String, (Board, BoardConfig)> = HashMap::new();
     let mut names = Names::default();
     let mut ws_names: HashMap<String, String> = HashMap::new();
     let mut project_names: HashMap<String, String> = HashMap::new();
     let mut out: Vec<(i64, usize, Value)> = Vec::new();
-    for t in rows.iter().filter(|t| f.matches(t, &user.id, &assignee)) {
+    for t in &rows {
         let sc = Scope::of_task(t);
-        let ok = match readable.get(&sc.key) {
-            Some(v) => *v,
-            None => {
-                let v = perm::can(tx, user, Perm::ReadTasks, &sc.target())?;
-                readable.insert(sc.key.clone(), v);
-                v
-            }
-        };
-        if !ok {
-            continue;
-        }
         if !boards.contains_key(&t.board_id) {
             let b = board_with_config(tx, &sc)?;
             boards.insert(t.board_id.clone(), b);
@@ -1676,13 +3712,14 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
             .iter()
             .position(|c| c.id == t.column_id)
             .unwrap_or(usize::MAX);
-        let mut v = task_json(
+        let mut v = task_json_in(
             tx,
             user,
             &mut names,
             t,
             counts.get(&t.id).copied().unwrap_or(0),
             &cfg.fields,
+            Some(&mut blockers),
         )?;
         if !ws_names.contains_key(&t.workspace_id) {
             let n = tx
@@ -1703,16 +3740,16 @@ pub fn org_tasks(tx: &mut dyn Tx, user: &User, org: &str, f: &TaskFilter) -> Min
         };
         v["scope"] = json!({"workspace": {"id": t.workspace_id, "name": ws_names[&t.workspace_id]}, "project": project});
         v["columnName"] = json!(column_name(board, &t.column_id));
-        // the last column of a board is its "done" column
-        v["done"] = json!(board
-            .columns
-            .last()
-            .map(|c| c.id == t.column_id)
-            .unwrap_or(false));
+        v["done"] = json!(cfg.done_column() == Some(t.column_id.as_str()));
         out.push((t.created_at, col_idx, v));
     }
+    let next = more.then(|| rows.last().map(|t| format!("{}:{}", t.created_at, t.id))).flatten();
     out.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)));
-    Ok(json!({"tasks": out.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>()}))
+    let mut body = json!({"tasks": out.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>()});
+    if page.is_some() {
+        body["nextCursor"] = json!(next);
+    }
+    Ok(body)
 }
 
 // ---------------------------------------------------------------- ordering
@@ -2094,7 +4131,7 @@ fn dependency_details(
                 &blocker.workspace_id,
                 blocker.project_id.as_deref(),
             )?;
-            let last = cfg.columns.last().map(|c| c.id.clone()).unwrap_or_default();
+            let last = cfg.done_column().unwrap_or_default().to_string();
             last_columns.insert(blocker.board_id.clone(), last.clone());
             last
         };
@@ -2114,6 +4151,71 @@ fn dependency_details(
     Ok((visible, blocked, blockers))
 }
 
+/// The blockers of a list of cards, read in two queries rather than two per card, with each blocker board's done column
+/// and whether the reader may see each blocker's place worked out once. It lives for one list built in one transaction,
+/// in which nothing it remembers can change; a single card, and every write, goes through [`dependency_details`].
+struct Blockers {
+    /// Each card's blockers, in [`dependency_details`] order.
+    edges: HashMap<String, Vec<String>>,
+    rows: HashMap<String, TaskRow>,
+    /// Board id to its done column ("" for none), filled as blockers on that board are met.
+    done_columns: HashMap<String, String>,
+    /// (workspace, project) to "the reader may read tasks there", filled as blockers there are met.
+    readable: HashMap<(String, Option<String>), bool>,
+}
+
+impl Blockers {
+    fn load(tx: &mut dyn Tx, cards: &[TaskRow]) -> MiniResult<Blockers> {
+        let ids: Vec<&str> = cards.iter().map(|t| t.id.as_str()).collect();
+        let mut edges: HashMap<String, Vec<String>> = HashMap::new();
+        for (task, on) in tx.task_dependencies_for(&ids)? {
+            edges.entry(task).or_default().push(on);
+        }
+        let mut wanted: Vec<&str> = edges.values().flatten().map(String::as_str).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let rows = tx.tasks_by_ids(&wanted)?.into_iter().map(|t| (t.id.clone(), t)).collect();
+        Ok(Blockers { edges, rows, done_columns: HashMap::new(), readable: HashMap::new() })
+    }
+
+    /// `task`'s `blockedBy` and `blocked`, as [`dependency_details`] gives them.
+    fn of(&mut self, tx: &mut dyn Tx, user: &User, task: &TaskRow) -> MiniResult<(Vec<Value>, bool)> {
+        let Blockers { edges, rows, done_columns, readable } = self;
+        let mut visible = Vec::new();
+        let mut blocked = false;
+        for blocker_id in edges.get(&task.id).map(Vec::as_slice).unwrap_or_default() {
+            let Some(blocker) = rows.get(blocker_id) else {
+                continue;
+            };
+            let last = match done_columns.get(&blocker.board_id) {
+                Some(last) => last,
+                None => {
+                    let cfg = boardcfg::load_board_config(tx, &blocker.org_id, &blocker.workspace_id, blocker.project_id.as_deref())?;
+                    let last = cfg.done_column().unwrap_or_default().to_string();
+                    &*done_columns.entry(blocker.board_id.clone()).or_insert(last)
+                }
+            };
+            let done = !last.is_empty() && blocker.column_id == *last;
+            if !done {
+                blocked = true;
+            }
+            let place = (blocker.workspace_id.clone(), blocker.project_id.clone());
+            let can_read = match readable.get(&place) {
+                Some(can) => *can,
+                None => {
+                    let can = perm::can(tx, user, Perm::ReadTasks, &Scope::of_task(blocker).target())?;
+                    readable.insert(place, can);
+                    can
+                }
+            };
+            if can_read {
+                visible.push(json!({"id": blocker.id, "title": blocker.title, "done": done}));
+            }
+        }
+        Ok((visible, blocked))
+    }
+}
+
 fn task_json(
     tx: &mut dyn Tx,
     user: &User,
@@ -2122,9 +4224,28 @@ fn task_json(
     comments: i64,
     defs: &[FieldDef],
 ) -> MiniResult<Value> {
+    task_json_in(tx, user, names, t, comments, defs, None)
+}
+
+/// [`task_json`], taking the card's blockers from `blockers` when a list has read them for all its cards.
+fn task_json_in(
+    tx: &mut dyn Tx,
+    user: &User,
+    names: &mut Names,
+    t: &TaskRow,
+    comments: i64,
+    defs: &[FieldDef],
+    blockers: Option<&mut Blockers>,
+) -> MiniResult<Value> {
     let created_by = names.user(tx, &t.created_by)?;
     let assignee_label = assignee_label(tx, user, names, t)?;
-    let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
+    let (blocked_by, blocked) = match blockers {
+        Some(b) => b.of(tx, user, t)?,
+        None => {
+            let (blocked_by, blocked, _) = dependency_details(tx, user, t)?;
+            (blocked_by, blocked)
+        }
+    };
     Ok(json!({
         "id": t.id,
         "boardId": t.board_id,
@@ -2376,5 +4497,114 @@ mod tests {
         assert!(a(json!("rahul")).unwrap_err().to_string().contains("not an address"));
         assert!(a(json!({"kind": "team", "id": "x"})).is_err());
         assert!(a(json!(7)).is_err());
+    }
+
+    /// "My tasks" as it was computed before the filters moved into SQL: every task of the org, newest first, kept
+    /// when it passes the filter and its scope is readable, then ordered by column.
+    /// Task ids in "My tasks" order, and `(created_at, id)` newest first.
+    type Reference = (Vec<String>, Vec<(i64, String)>);
+
+    fn my_tasks_reference(tx: &mut dyn Tx, user: &User, f: &TaskFilter) -> MiniResult<Reference> {
+        let org = crate::service::find_org(tx, "acme")?;
+        let assignee = f.assignee()?;
+        let mut kept = Vec::new();
+        for t in tx.tasks_for_org(&org.id, None)? {
+            let sc = Scope::of_task(&t);
+            if !f.matches(&t, &user.id, &assignee) || !perm::can(tx, user, Perm::ReadTasks, &sc.target())? {
+                continue;
+            }
+            let (board, _) = board_with_config(tx, &sc)?;
+            let col = board.columns.iter().position(|c| c.id == t.column_id).unwrap_or(usize::MAX);
+            kept.push((col, t.created_at, t.id));
+        }
+        let newest_first = kept.iter().map(|(_, at, id)| (*at, id.clone())).collect();
+        kept.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        Ok((kept.into_iter().map(|(_, _, id)| id).collect(), newest_first))
+    }
+
+    fn task_ids(v: &Value) -> Vec<String> {
+        v["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// Without `limit`/`cursor` the result is exactly what it was (same tasks, same order) for every filter; with
+    /// `limit`, the pages are consecutive newest-first slices of it, each in column order, and together all of it.
+    #[test]
+    fn my_tasks_match_the_old_result_and_page_newest_first() {
+        let rt = crate::perf_bench::rt();
+        let w = rt.block_on(crate::perf_bench::world(3, 1));
+        rt.block_on(crate::perf_bench::many_tasks(&w, 600, 900));
+        let c = rusqlite::Connection::open(&w.path).unwrap();
+        c.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE tasks SET created_at = (created_at / 5) * 5;
+             UPDATE tasks SET column_id = 'doing' WHERE rowid % 3 = 0;
+             UPDATE tasks SET column_id = 'done' WHERE rowid % 7 = 0;
+             UPDATE tasks SET assignee = 'bot:u0/helper' WHERE rowid % 11 = 0;
+             UPDATE tasks SET assignee = 'bot:u1/helper' WHERE rowid % 13 = 0;
+             UPDATE tasks SET assignee = 'user:u1' WHERE rowid % 17 = 0;
+             UPDATE tasks SET assignee = NULL, assignee_label = 'scout' WHERE rowid % 19 = 0;
+             UPDATE tasks SET labels_json = '[\"Urgent\"]' WHERE rowid % 4 = 0;
+             UPDATE tasks SET milestone_id = 'ms1' WHERE rowid % 6 = 0;",
+        )
+        .unwrap();
+        drop(c);
+        let filters = [
+            json!({}),
+            json!({"assignee": "me"}),
+            json!({"assignee": "mybots"}),
+            json!({"assignee": "bots"}),
+            json!({"assignee": "unassigned"}),
+            json!({"assignee": "agent:scout"}),
+            json!({"assignee": "user:u1"}),
+            json!({"column": "doing"}),
+            json!({"milestone": "none"}),
+            json!({"milestone": "ms1", "label": "urgent"}),
+            json!({"q": "task 1"}),
+        ];
+        let mut non_empty = 0;
+        for who in [0, 1] {
+            for f in &filters {
+                let user = w.users[who].clone();
+                let filter: TaskFilter = serde_json::from_value(f.clone()).unwrap();
+                let (want, newest) = rt.block_on(w.store.read(move |tx| my_tasks_reference(tx, &user, &filter))).unwrap();
+                let got = rt.block_on(crate::perf_bench::my_tasks(&w, who, f.clone()));
+                assert_eq!(task_ids(&got), want, "u{who} {f}");
+                non_empty += usize::from(want.len() > 37);
+                assert!(got.get("nextCursor").is_none(), "unpaged answers keep their shape");
+
+                let mut seen: Vec<String> = Vec::new();
+                let mut cursor: Option<String> = None;
+                loop {
+                    let mut q = f.clone();
+                    q["limit"] = json!(37);
+                    if let Some(c) = &cursor {
+                        q["cursor"] = json!(c);
+                    }
+                    let page = rt.block_on(crate::perf_bench::my_tasks(&w, who, q));
+                    let got = task_ids(&page);
+                    let slice: Vec<String> = newest[seen.len()..(seen.len() + 37).min(newest.len())].iter().map(|(_, id)| id.clone()).collect();
+                    let mut sorted_slice = got.clone();
+                    sorted_slice.sort();
+                    let mut expect = slice.clone();
+                    expect.sort();
+                    assert_eq!(sorted_slice, expect, "u{who} {f}: page after {}", seen.len());
+                    let in_column_order: Vec<String> = want.iter().filter(|id| slice.contains(id)).cloned().collect();
+                    assert_eq!(got, in_column_order, "u{who} {f}: a page is in column order");
+                    seen.extend(got);
+                    match page["nextCursor"].as_str() {
+                        Some(c) => cursor = Some(c.to_string()),
+                        None => break,
+                    }
+                }
+                assert_eq!(seen.len(), want.len(), "u{who} {f}: the pages cover the whole result once");
+            }
+        }
+        assert!(non_empty >= 8, "the fixture exercises several pages for many filters ({non_empty})");
+        let bad = rt.block_on(async {
+            let (u, store) = (w.users[0].clone(), w.store.clone());
+            let f: TaskFilter = serde_json::from_value(json!({"cursor": "nonsense"})).unwrap();
+            store.read(move |tx| org_tasks(tx, &u, "acme", &f)).await
+        });
+        assert_eq!(bad.unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
     }
 }

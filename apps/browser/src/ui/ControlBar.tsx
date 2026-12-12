@@ -1,7 +1,7 @@
 // See and steer (H8): the bar that tells the person what the agent is doing on a tab and lets them pause it, take the page, hand it
 // back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
 // step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { accessGranted, accessRequests, answerAccess, grants, revokeAccess, type AccessRequest } from "../access";
 import type { Tab } from "../core/types";
@@ -16,10 +16,17 @@ const QUIET_MS = 6_000;
 
 const stop = (id: string) => { void stopAgent(id); mini.ui.toast("Agent stopped. The tab is yours now."); };
 
-/** Re-render every few seconds so "now" and "a moment ago" stay true without a new step. */
-function useTick(ms = 2000) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), ms); return () => clearInterval(t); }, [ms]);
+/**
+ * Keeps what changes with time alone true without a new step: every `ms` while the frame is on screen, re-render if
+ * `shown()` (that part of the bar, as text) differs from the last render. A parked frame keeps no timer and checks on return.
+ */
+function useTimely(shown: () => string, ms: number) {
+  const [, bump] = useState(0);
+  const now = useRef(shown);
+  now.current = shown;
+  const drawn = useRef("");
+  drawn.current = shown();
+  useEffect(() => mini.activeInterval(() => { if (now.current() !== drawn.current) bump((n) => n + 1); }, ms), [ms]);
 }
 
 /** What the agent is doing right now, in a short line: its current step, or that it is deciding the next one. */
@@ -30,11 +37,16 @@ export function stepLine(step: AgentStep | undefined, now = Date.now(), idle = "
 
 /** The bar for an agent tab, in whichever hands the page is. */
 export function ControlBar({ tab }: { tab: Tab }) {
-  useTick();
   const step = agentSteps.value[tab.id];
   const driving = tab.control !== "person";
-  const err = step?.error && Date.now() - step.at < 30_000 ? step.error : null;
+  // Only the driving bar changes with time: the step line turns to "deciding" and a step's error goes after 30 s.
+  const timed = () => {
+    const s = agentSteps.value[tab.id];
+    return driving ? `${stepLine(s, Date.now(), "Starting…")}\n${s?.error && Date.now() - s.at < 30_000 ? s.error : ""}` : "";
+  };
+  useTimely(timed, 2000);
   if (driving) {
+    const err = step?.error && Date.now() - step.at < 30_000 ? step.error : null;
     const line = stepLine(step, Date.now(), "Starting…");
     return (
       <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
@@ -71,10 +83,11 @@ export function ControlBar({ tab }: { tab: Tab }) {
 
 /** One of the person's own tabs while the agent works in it (they said yes for this run): a way to take that back. */
 export function PersonalTabBar({ tab }: { tab: Tab }) {
-  useTick(3000);
   void grants.value;
   const step = agentSteps.value[tab.id];
-  if (tab.agent || !step || Date.now() - step.at > RECENT_MS || !accessGranted()) return null;
+  const working = () => { const s = agentSteps.value[tab.id]; return !tab.agent && !!s && Date.now() - s.at <= RECENT_MS && accessGranted(); };
+  useTimely(() => String(working()), 3000);
+  if (!step || !working()) return null;
   return (
     <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>

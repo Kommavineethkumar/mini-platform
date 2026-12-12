@@ -1,0 +1,13 @@
+/* Pins as places: a favourite that is away from the page it was pinned on (state/places.ts). The tile keeps its look; a small
+   pin in its corner says it moved and takes it back in one press. */
+.sb-pinw { position: relative; display: grid; }
+.sb-place-back { position: absolute; right: 1px; bottom: 1px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: grid; place-items: center;
+  background: var(--sb-accent); color: var(--on-badge); box-shadow: 0 0 0 1.5px var(--sb-ring); cursor: default; transition: box-shadow var(--dur-fast) var(--ease); } /* style-ok: the ring around a corner mark, as .sb-badge draws it */
+/* A larger hit area than the mark itself. */
+.sb-place-back::before { content: ""; position: absolute; inset: -5px; }
+.sb-place-back:hover { box-shadow: 0 0 0 1.5px var(--sb-ring), 0 0 0 3px var(--sb-accent); } /* style-ok: the same ring, widened on hover */
+.sb-place-back:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+/* The Places section (frame/sidebar/Places.tsx): a place's row says what it remembers; a moved spot is said in the warning colour. */
+.sb-place-status.moved { color: var(--warn-ink); }
+/* Another place on the same page as the row above it ("Bulk API, halfway down"): set in under its page's first place. */
+.sb-place-more { --l: 1; }

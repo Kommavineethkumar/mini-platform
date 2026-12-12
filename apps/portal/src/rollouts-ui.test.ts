@@ -1,0 +1,818 @@
+// @vitest-environment happy-dom
+import { request as httpRequest } from "node:http";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setAccount } from "./portal";
+import { Catalog } from "./sections/Catalog";
+
+const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>() }));
+vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: "approver", isAdmin: false, nav: { params: { tab: fx.tab } } }) }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { get context() { return { workspace: fx.workspace }; }, kv: {
+  get: async (key: string) => fx.kv.get(key),
+  compareExchange: async (key: string, before: unknown, after: unknown) => {
+    if (JSON.stringify(fx.kv.get(key)) !== JSON.stringify(before)) return false;
+    if (after === undefined) fx.kv.delete(key); else fx.kv.set(key, after);
+    return true;
+  },
+}, portal: { request: fx.request }, on: (_name: string, fn: () => void) => {
+  fx.contextListeners.add(fn); return () => { fx.contextListeners.delete(fn); };
+} } }));
+
+const root = document.createElement("div");
+const path = "/orgs/org-1/rollouts";
+let refreshFailed: boolean;
+let ready: boolean, stage: "pilot" | "paused" | "stopped", refuse: boolean;
+beforeEach(() => {
+  setAccount("fixture"); fx.account = "fixture";
+  fx.workspace = undefined; fx.kv.clear();
+  refreshFailed = false;
+  fx.tab = "rollouts"; fx.older = false; fx.org = "org-1"; ready = false; stage = "pilot"; refuse = false;
+  fx.request.mockReset().mockImplementation(async (_account: string, method: string, url: string) => {
+    if (method === "POST" && /\/rollouts\/pilot-1\/(pause|resume)$/.test(url)) {
+      if (refuse) { stage = "stopped"; throw { code: "conflict", status: 409, message: "Another approver stopped this rollout." }; }
+      stage = url.endsWith("/pause") ? "paused" : "pilot";
+      return { rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage } };
+    }
+    if (method !== "GET") throw new Error("Unexpected fixture mutation");
+    if (url !== path) return { listings: [] };
+    if (refreshFailed) throw { code: "unavailable", status: 503, message: "Portal is temporarily unavailable." };
+    if (fx.older) throw { code: "not_found", status: 404, message: "Unknown route" };
+    return { rollouts: [{
+      id: "pilot-1", subject: { kind: "app", id: "fixture.notes" }, stage, fromVersion: "1.0.0", toVersion: "2.0.0",
+      readyToPromote: ready, waitingOn: ready ? [] : ["design", "ops"],
+      pilots: [
+        { workspaceId: "design", name: "Design", check: { ok: ready, note: ready ? "Restored correctly" : "Workspace did not reopen", at: 1 } },
+        { workspaceId: "ops", name: "Operations", check: ready ? { ok: true, note: null, at: 1 } : null },
+      ],
+    }] };
+  });
+});
+afterEach(() => { render(null, root); setAccount(""); fx.contextListeners.clear(); });
+
+async function mount() {
+  await act(async () => { render(h(Catalog, {}), root); });
+}
+
+it("shows existing pilot checks and target version to a Catalog approver, and refreshes without promoting", async () => {
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("fixture.notes"), { timeout: 500 });
+  expect(root.textContent).toContain("1.0.0");
+  expect(root.textContent).toContain("2.0.0");
+  expect(root.textContent).toContain("Promotion blocked");
+  expect(root.textContent).toContain("Check failed");
+  expect(root.textContent).toContain("Workspace did not reopen");
+  expect(root.textContent).toContain("Operations");
+  expect(root.textContent).toContain("Waiting for check");
+  ready = true;
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Ready for promotion"));
+  expect(root.textContent).not.toContain("Promotion blocked");
+  expect(fx.request).toHaveBeenCalledWith("fixture", "GET", path, undefined);
+  expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
+
+it("shows the blocked workflow and distinguishes failed support from a missing observation", async () => {
+  fx.request.mockResolvedValue({
+    rollouts: [{
+      id: "pilot-1", subject: { kind: "app", id: "fixture.canvas" }, stage: "pilot", fromVersion: "1.0.0", toVersion: "2.0.0",
+      readyToPromote: false, portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [
+        { workspaceId: "design", name: "Design", check: { ok: true, portalObservation: {
+          capability: "canvasWorkshopPublicationV1", status: "unsupported", portalVersion: "0.1.1-beta.1",
+        } } },
+        { workspaceId: "ops", name: "Operations", check: { ok: true } },
+        { workspaceId: "review", name: "Review", check: { ok: true, portalObservation: {
+          capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2",
+        } } },
+      ],
+    }],
+  });
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Required Portal workflow: Canvas workshop publishing"));
+  expect(root.textContent).toContain("Promotion blocked");
+  expect(root.textContent).toContain("Not supported · 0.1.1-beta.1");
+  expect(root.textContent).toContain("Not checked");
+  expect(root.textContent).toContain("Supported · 0.1.1-beta.2");
+  expect(posts()).toHaveLength(0);
+});
+
+it("distinguishes an older Portal without staged rollouts from an empty rollout list", async () => {
+  fx.older = true;
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("This Portal does not support staged rollouts."), { timeout: 500 });
+  expect(root.textContent).not.toContain("No staged rollouts");
+});
+
+function button(label: string, within: ParentNode = root) {
+  const found = [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  if (!found) throw new Error(`Missing ${label}`);
+  return found;
+}
+const dialog = () => {
+  const d = root.querySelector('[role="dialog"]');
+  if (!d) throw new Error("Missing rollout confirmation");
+  return d;
+};
+const posts = () => fx.request.mock.calls.filter((c) => c[1] === "POST");
+
+it("requires confirmation for pause and resume and never promotes from these controls", async () => {
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  expect(dialog().textContent).toContain("2.0.0");
+  expect(dialog().textContent).toContain("Installed copies stay as they are");
+  await act(async () => { button("Cancel", dialog()).click(); });
+  expect(posts()).toEqual([]);
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { const b = button("Pause pilot", dialog()); b.click(); b.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Paused"));
+  await act(async () => { button("Resume pilot…").click(); });
+  expect(dialog().textContent).toContain("Only the pilot workspaces");
+  await act(async () => { button("Resume pilot", dialog()).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  expect(posts()).toEqual([
+    ["fixture", "POST", "/rollouts/pilot-1/pause", {}],
+    ["fixture", "POST", "/rollouts/pilot-1/resume", {}],
+  ]);
+});
+
+it.each(["another rollout", "another version", "unchanged stage"])("does not claim a pause from an unmatched response (%s)", async (mismatch) => {
+  const original = fx.request.getMockImplementation()!;
+  fx.request.mockImplementation(async (account, method, target, body) => {
+    if (method !== "POST") return original(account, method, target, body);
+    return { rollout: { id: mismatch === "another rollout" ? "pilot-2" : "pilot-1", orgId: "org-1",
+      subject: { kind: "app", id: "fixture.notes" }, toVersion: mismatch === "another version" ? "3.0.0" : "2.0.0",
+      stage: mismatch === "unchanged stage" ? "pilot" : "paused" } };
+  });
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+  expect(root.textContent).not.toContain("Pilot paused.");
+  expect(root.textContent).toContain("Portal did not confirm this pilot change.");
+  expect(root.textContent).toContain("Pilot only");
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not submit an open pause dialog after the workspace changes", async () => {
+  fx.workspace = "fixture/engineering";
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  const confirm = button("Pause pilot", dialog());
+  // The host context changes before this frame receives its next render.
+  fx.workspace = "fixture/operations";
+  await act(async () => { confirm.click(); });
+  expect(posts()).toHaveLength(0);
+  await mount();
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+  expect(root.textContent).not.toContain("Pilot paused.");
+});
+
+it("does not refresh from a departed workspace after a late pause response", async () => {
+  fx.workspace = "fixture/engineering";
+  const original = fx.request.getMockImplementation()!;
+  let complete!: (result: unknown) => void;
+  const held = new Promise(resolve => { complete = resolve; });
+  fx.request.mockImplementation(async (account, method, target, body) => method === "POST"
+    ? held : original(account, method, target, body));
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  expect(posts()).toHaveLength(1);
+  fx.account = "other"; setAccount(fx.account); fx.workspace = "other/engineering";
+  await mount();
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("other", "GET", path, undefined));
+  const before = fx.request.mock.calls.length;
+  await act(async () => {
+    complete({ rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage: "paused" } });
+    await held;
+  });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(root.textContent).not.toContain("Pilot paused.");
+});
+
+it("reloads a conflict without retrying the rollout action", async () => {
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  refuse = true;
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Stopped"));
+  expect(root.textContent).toContain("Another approver stopped this rollout.");
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not change an open pilot until a failed refresh is resolved", async () => {
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  refreshFailed = true;
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal is temporarily unavailable."));
+  expect(root.textContent).toContain("Pilot only"); // still useful, but only as the last known state
+  const confirm = button("Pause pilot", dialog());
+  expect(confirm.disabled).toBe(true);
+  await act(async () => { confirm.click(); });
+  expect(posts()).toEqual([]);
+
+  await act(async () => { button("Cancel", dialog()).click(); });
+  expect(button("Pause pilot…").disabled).toBe(true);
+  refreshFailed = false;
+  await act(async () => { button("Refresh rollouts").click(); });
+  await vi.waitFor(() => expect(button("Pause pilot…").disabled).toBe(false));
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot paused."));
+  expect(posts()).toEqual([["fixture", "POST", "/rollouts/pilot-1/pause", {}]]);
+});
+
+if (process.env.MINI_P89_ROLLOUT_PORTAL) it("reads real Portal workflow readiness without mutating the rollout", async () => {
+  const base = new URL(process.env.MINI_P89_ROLLOUT_PORTAL!);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) throw new Error("Not a loopback fixture");
+  const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org, MINI_P89_ROLLOUT_SUPPORTED: supported } = process.env;
+  if (!token || !org) throw new Error("Missing fixture identity");
+  fx.request.mockImplementation(async (_account, method, route) => {
+    expect(method).toBe("GET");
+    if (route !== path) return { listings: [] };
+    return new Promise((resolve, reject) => {
+      const target = `${base.origin + base.pathname.replace(/\/$/, "")}/orgs/${encodeURIComponent(org)}/rollouts`;
+      const req = httpRequest(target, { headers: { authorization: `Bearer ${token}` } }, res => {
+        let data = "";
+        res.setEncoding("utf8"); res.on("data", part => { data += part; });
+        res.on("end", () => {
+          try { res.statusCode === 200 ? resolve(JSON.parse(data)) : reject(new Error("Portal refused the rollout list")); }
+          catch (e) { reject(e); }
+        });
+      });
+      req.on("error", reject); req.setTimeout(2000, () => req.destroy(new Error("Fixture timed out"))); req.end();
+    });
+  });
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Required Portal workflow: Canvas workshop publishing"));
+  expect(root.textContent).toContain(supported === "1" ? "Ready for promotion" : "Promotion blocked");
+  expect(root.textContent).toContain(supported === "1" ? "Supported · 0.1.1-beta.2" : "Not supported · 0.1.1-beta.1");
+  expect(posts()).toHaveLength(0);
+});
+
+async function fillPilot(version: string) {
+  const update = async (label: string, value: string, event: string) => {
+    const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
+    await act(async () => { el.value = value; el.dispatchEvent(new Event(event, { bubbles: true })); });
+  };
+  await update("App check", "passed", "change");
+  await update("Required Portal workflow", "unsupported", "change");
+  await update("Observed Portal version", version, "input");
+  await update("Pilot note", "Publishing was not available on the pilot Portal.", "input");
+}
+
+it("keeps a stale pilot draft visible for copying but does not submit it twice", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let posts = 0;
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      posts++;
+      expect(body.expectedCheckRevision).toBe(3);
+      throw { status: 409, code: "conflict", message: "The pilot check changed." };
+    }
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: posts ? 4 : 3 } }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(async () => { button("Start pilot check").click(); });
+  await fillPilot("0.1.1-beta.1");
+  expect(button("Submit pilot check").disabled).toBe(false);
+  await act(async () => { button("Submit pilot check").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("This draft was not resent"));
+  expect(button("Submit pilot check").disabled).toBe(true);
+  expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')?.value).toContain("Publishing was not available");
+  expect(posts).toBe(1);
+});
+
+it("reports the pilot observation and note just entered before the form repaints", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const reports: unknown[] = [];
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      reports.push(body);
+      return { rollout: { id: "rollout", orgId: "org-1", pilots: [{
+        workspaceId: body.workspaceId, check: { ...body, revision: body.expectedCheckRevision + 1 },
+      }] } };
+    }
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => {
+    const update = (label: string, value: string, event: string) => {
+      const el = root.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`) as HTMLInputElement | HTMLSelectElement;
+      el.value = value;
+      el.dispatchEvent(new Event(event, { bubbles: true }));
+    };
+    update("App check", "failed", "change");
+    update("Required Portal workflow", "supported", "change");
+    update("Observed Portal version", "0.1.1-beta.2", "input");
+    update("Pilot note", "Publishing failed on the supporting Portal.", "input");
+    const save = button("Submit pilot check");
+    save.click(); save.click();
+  });
+  expect(reports).toEqual([{
+    workspaceId: "fixture-ws", expectedCheckRevision: 3, ok: false, note: "Publishing failed on the supporting Portal.",
+    portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" },
+  }]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
+});
+
+it("checks capability read-only and distinguishes no advertisement from an unverifiable workspace", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let scope = "fixture-ws", offline = false, late: Promise<unknown> | undefined;
+  const observation = () => root.querySelector('[role="status"]')?.textContent;
+  fx.request.mockImplementation(async (account, method, route) => {
+    expect(account).toBe("fixture");
+    expect(method).toBe("GET");
+    if (route === "/me") {
+      if (late) return late;
+      if (offline) throw { status: 503, code: "unavailable" };
+      return { user: { id: "tester" }, orgs: [{ id: "org-1", workspaces: [{ id: scope }] }] };
+    }
+    return { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.browser" }, toVersion: "2.0.0",
+      portalRequirement: "browserPacketRevisionsV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: null }] }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(async () => { button("Start pilot check").click(); });
+  await act(async () => { button("Check connected Portal").click(); });
+  await vi.waitFor(() => expect(observation()).toContain("did not advertise"));
+  expect(button("Submit pilot check").disabled).toBe(true);
+  scope = "different-team";
+  await act(async () => { button("Check connected Portal").click(); });
+  await vi.waitFor(() => expect(observation()).toContain("couldn’t confirm"));
+  expect(observation()).not.toContain("did not advertise");
+  offline = true;
+  await act(async () => { button("Check connected Portal").click(); });
+  await vi.waitFor(() => expect(observation()).toContain("couldn’t confirm"));
+  let release!: (value: unknown) => void;
+  late = new Promise(resolve => { release = resolve; });
+  const probeCount = () => fx.request.mock.calls.filter(([, , route]) => route === "/me").length;
+  const previous = probeCount();
+  const probe = button("Check connected Portal");
+  await act(async () => { probe.click(); probe.click(); });
+  await vi.waitFor(() => expect(observation()).toContain("Checking"));
+  expect(probeCount() - previous).toBe(1);
+  await act(async () => {
+    setAccount("other-portal");
+    for (const fn of fx.contextListeners) fn();
+    setAccount("fixture");
+    for (const fn of fx.contextListeners) fn();
+    release({ user: { id: "tester" }, orgs: [{ id: "org-1", workspaces: [{ id: "fixture-ws" }] }],
+      researchPacketRevisions: true });
+  });
+  expect(observation()).toBeUndefined();
+  late = undefined; offline = false; scope = "fixture-ws";
+  await act(() => button("Check connected Portal").click());
+  await vi.waitFor(() => expect(observation()).toContain("did not advertise"));
+  expect(probeCount() - previous).toBe(2);
+  expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  expect(root.querySelector<HTMLSelectElement>('[aria-label="Required Portal workflow"]')?.value).toBe("");
+});
+
+if (process.env.MINI_P89_REPORT_PORTAL) it("reports an unsupported workflow as a pilot member on real Portal", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const url = new URL(process.env.MINI_P89_REPORT_PORTAL!);
+  const { MINI_P89_ROLLOUT_ORG: org, MINI_P89_PILOT: token, MINI_P89_WORKSPACE: workspace } = process.env;
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || !org || !token || !workspace) throw new Error("Expected disposable pilot.");
+  let posts = 0;
+  fx.request.mockImplementation((_account, method, path: string, body) => new Promise((resolve, reject) => {
+    if (method === "POST") posts++;
+    const request = httpRequest(url.origin + url.pathname.replace(/\/$/, "") + path, {
+      method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    }, res => {
+      let bytes = "";
+      res.setEncoding("utf8"); res.on("data", part => { bytes += part; });
+      res.on("end", () => {
+        try {
+          const raw = JSON.parse(bytes);
+          (res.statusCode ?? 500) < 400 ? resolve(raw) : reject({ ...raw.error, status: res.statusCode });
+        } catch (e) { reject(e); }
+      });
+    });
+    request.setTimeout(2000, () => request.destroy(new Error("Loopback request timed out")));
+    request.on("error", reject); request.end(body === undefined ? undefined : JSON.stringify(body));
+  }));
+  await act(async () => render(h(PilotChecks, { account: "fixture", org, workspace,
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(async () => { button("Start pilot check").click(); });
+  await act(async () => { button("Check connected Portal").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The connected Portal advertises this workflow."));
+  expect(root.querySelector<HTMLSelectElement>('[aria-label="App check"]')?.value).toBe("");
+  expect(root.querySelector<HTMLSelectElement>('[aria-label="Required Portal workflow"]')?.value).toBe("");
+  expect(posts).toBe(0);
+  await fillPilot("0.1.1-beta.1");
+  expect(button("Submit pilot check").disabled).toBe(false);
+  await act(async () => { button("Submit pilot check").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
+  expect(posts).toBe(1);
+});
+
+it("requires a fresh promotion review when a pilot replaces even a passing report", async () => {
+  let review = "first";
+  let promoted = false;
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "POST") {
+      expect(path).toBe("/rollouts/fixture/promote");
+      expect(body).toEqual({ expectedReview: "second" });
+      promoted = true;
+      return { rollout: { id: "fixture", orgId: "org-1", stage: "broad", toVersion: "2.0.0" } };
+    }
+    if (path !== "/orgs/org-1/rollouts") return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: promoted ? "broad" : "pilot", readyToPromote: !promoted,
+      promotionReview: promoted ? undefined : review, portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "eng", name: "Engineering", check: { ok: true, revision: review === "first" ? 1 : 2,
+        portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" } } }],
+    }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")).toBeDefined());
+  await act(async () => { button("Review promotion…").click(); });
+  expect(dialog().textContent).toContain("check 1");
+  expect(posts()).toHaveLength(0);
+  review = "second";
+  await act(async () => { button("Refresh rollouts").click(); });
+  await vi.waitFor(() => expect(button("Release to the rest").disabled).toBe(true));
+  expect(posts()).toHaveLength(0);
+  await act(async () => { button("Cancel", dialog()).click(); });
+  await vi.waitFor(() => expect(button("Review promotion…").disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  expect(dialog().textContent).toContain("check 2");
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Rollout promoted."));
+  expect(posts()).toHaveLength(1);
+});
+
+it("recovers an exact promotion after reopen and rollback without replaying the write", async () => {
+  fx.workspace = "acct/eng";
+  const binding = "a".repeat(64);
+  let offer = "pilot", wrongVersion = true, reads = 0;
+  fx.request.mockImplementation(async (_account, method, target, body) => {
+    expect(_account).toBe("fixture");
+    if (target === "/rollouts/fixture/promote") {
+      expect(method).toBe("POST");
+      expect(body).toEqual({ expectedReview: binding });
+      expect(fx.kv.size).toBe(1);
+      offer = "broad";
+      throw new Error("Confirmation response was lost.");
+    }
+    if (target === `/rollouts/fixture/promotion-receipt?expectedReview=${binding}`) {
+      expect(method).toBe("GET"); expect(body).toBeUndefined(); reads++;
+      return { promotionReceipt: { rolloutId: "fixture", orgId: "org-1", expectedReview: binding,
+        toVersion: wrongVersion ? "9.0.0" : "2.0.0", promotedAt: 42 } };
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: offer, promotionReceiptSupported: true, readyToPromote: offer === "pilot",
+      promotionReview: offer === "pilot" ? binding : undefined, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  expect(root.textContent).not.toContain("promotion to 2.0.0 was recorded");
+  expect(posts()).toHaveLength(1);
+  expect(reads).toBe(0);
+  await act(async () => { render(null, root); });
+  offer = "rolledBack";
+  await mount();
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  expect(reads).toBe(0);
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(root.textContent).not.toContain("Promotion to 2.0.0 was recorded");
+  expect(fx.kv.size).toBe(1);
+  wrongVersion = false;
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  expect(root.textContent).toContain("Rolled back");
+  expect(reads).toBe(2);
+  expect(posts()).toHaveLength(1);
+  expect(fx.kv.size).toBe(0);
+});
+
+it("hides a pending promotion and drops a late receipt when the account changes", async () => {
+  fx.workspace = "acct/eng";
+  const binding = "b".repeat(64);
+  const receipt = { rolloutId: "fixture", orgId: "org-1", expectedReview: binding, toVersion: "2.0.0", promotedAt: 42 };
+  let finishCheck: ((value: { promotionReceipt: typeof receipt }) => void) | undefined;
+  let offer = "pilot";
+  fx.request.mockImplementation(async (account, method, target) => {
+    if (method === "POST") {
+      expect(account).toBe("fixture");
+      offer = "broad";
+      throw new Error("Lost reply.");
+    }
+    if (target === `/rollouts/fixture/promotion-receipt?expectedReview=${binding}`) {
+      expect(account).toBe("fixture");
+      return new Promise<{ promotionReceipt: typeof receipt }>(resolve => { finishCheck = resolve; });
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: offer, promotionReceiptSupported: true, readyToPromote: offer === "pilot",
+      promotionReview: offer === "pilot" ? binding : undefined, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(finishCheck).toBeTypeOf("function"));
+  fx.account = "other"; setAccount(fx.account);
+  await mount();
+  await act(async () => { finishCheck?.({ promotionReceipt: receipt }); });
+  expect([...root.querySelectorAll("button")].some(b => b.textContent?.trim() === "Check recorded promotion")).toBe(false);
+  expect(root.textContent).not.toContain("was recorded");
+  expect(fx.kv.size).toBe(1);
+  fx.account = "fixture"; setAccount(fx.account);
+  await mount();
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  expect(posts()).toHaveLength(1);
+});
+
+it("clears a refused review without automatically promoting the refreshed one", async () => {
+  fx.workspace = "acct/eng";
+  let binding = "c".repeat(64);
+  fx.request.mockImplementation(async (_account, method, target) => {
+    if (method === "POST") {
+      expect(target).toBe("/rollouts/fixture/promote");
+      binding = "d".repeat(64);
+      throw { code: "conflict", status: 409, message: "Pilot checks changed. Review the latest checks." };
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: "pilot", promotionReceiptSupported: true, readyToPromote: true, promotionReview: binding, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot checks changed"));
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  expect(fx.kv.size).toBe(0);
+  expect(posts()).toHaveLength(1);
+});
+
+it("closes only the reviewed pending attempt after reopen without blocking another rollout", async () => {
+  fx.workspace = "acct/eng";
+  const expectedReview = "a".repeat(64);
+  const toVersion = "2.0.0";
+  const orgId = "org-1";
+  let firstAttempt = "", freshAttempt = "", closes = 0, firstClosed = false, secondBroad = false;
+  const witnesses: string[] = [];
+  const row = (rollout: string) => [...root.querySelectorAll(".portal-list > li")].find(r => r.querySelector("h3")?.textContent === rollout)!;
+  fx.request.mockImplementation(async (_account, method, target, body) => {
+    if (target === path) return { rollouts: ["first", "second"].map(id => ({
+      id, orgId, subject: { id }, toVersion, promotionReceiptSupported: true, promotionAttemptClosureSupported: true,
+      stage: id === "second" && secondBroad ? "broad" : "pilot", readyToPromote: true, promotionReview: expectedReview, pilots: [],
+    })) };
+    if (target === "/rollouts/first/promote") {
+      expect(method).toBe("POST"); expect(body.expectedReview).toBe(expectedReview);
+      if (!firstAttempt) firstAttempt = body.attemptId; else freshAttempt = body.attemptId;
+      throw new Error("Fixture dropped promotion before delivery.");
+    }
+    if (target === "/rollouts/second/promote") {
+      expect(method).toBe("POST"); expect(body.attemptId).not.toBe(firstAttempt);
+      secondBroad = true;
+      return { rollout: { id: "second", orgId, toVersion, stage: "broad" },
+        promotionReceipt: { rolloutId: "second", orgId, toVersion, expectedReview, promotedAt: 42 } };
+    }
+    if (target.startsWith("/rollouts/first/promotion-attempt")) {
+      const id = method === "POST" ? body.attemptId : new URL(target, "http://127.0.0.1").searchParams.get("attemptId");
+      expect(id).toBe(firstAttempt); witnesses.push(method);
+      if (method === "POST") {
+        expect(body).toEqual({ attemptId: firstAttempt, expectedReview, toVersion });
+        closes++; firstClosed = true; throw new Error("Fixture dropped closure reply.");
+      }
+      return { attempt: { rolloutId: "first", orgId, attemptId: firstAttempt, expectedReview, toVersion,
+        state: firstClosed ? "closed" : "unknown", decidedAt: firstClosed ? 43 : null } };
+    }
+    return { listings: [] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…", row("first")).click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  expect(button("Review promotion…", row("first")).disabled).toBe(true);
+  await act(async () => { button("Review promotion…", row("second")).click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(row("second").textContent).toContain("Organisation-wide"));
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  expect(witnesses).toEqual([]);
+  await act(async () => { button("Check promotion attempt", row("first")).click(); });
+  await vi.waitFor(() => expect(button("Review closing this attempt…", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Review closing this attempt…", row("first")).click(); });
+  expect(closes).toBe(0);
+  expect(dialog().textContent).toContain("2.0.0");
+  await act(async () => { button("Close pending promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(witnesses).toEqual(["GET", "POST"]);
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Check promotion attempt", row("first")).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The offer did not change"));
+  expect(witnesses).toEqual(["GET", "POST", "GET"]);
+  expect(closes).toBe(1);
+  expect(posts()).toHaveLength(3);
+  await act(async () => { button("Review promotion…", row("first")).click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(freshAttempt).toMatch(/[a-f0-9-]{36}/));
+  expect(freshAttempt).not.toBe(firstAttempt);
+  expect(row("second").textContent).toContain("Organisation-wide");
+});
+
+if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks through real Portal Catalog", async () => {
+  const url = new URL(process.env.MINI_P89_PROMOTE_PORTAL!);
+  const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org } = process.env;
+  if (!token || !org || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Expected disposable Portal.");
+  fx.org = org; fx.workspace = "fixture/account-workspace";
+  let reads = 0, forwardedPromotions = 0, closeWrites = 0;
+  let firstAttempt: string | undefined;
+  fx.request.mockImplementation((_account, method, path: string, body) => new Promise((resolve, reject) => {
+    const attempt = /^\/rollouts\/[a-zA-Z0-9_-]+\/promotion-attempt(?:\?|$)/.test(path);
+    const promote = method === "POST" && /^\/rollouts\/[a-zA-Z0-9_-]+\/promote$/.test(path);
+    if (method === "GET" && !attempt && path !== `/orgs/${encodeURIComponent(org)}/rollouts`) { resolve({ listings: [] }); return; }
+    if (method === "POST" && !attempt && !promote) { reject(new Error("Unexpected fixture mutation.")); return; }
+    if (method === "GET" && attempt) reads++;
+    if (promote) {
+      if (!body.attemptId) { reject(new Error("Expected an exact promotion attempt.")); return; }
+      if (!firstAttempt) { firstAttempt = body.attemptId; reject(new Error("Fixture withheld the first promotion.")); return; }
+      if (firstAttempt === body.attemptId) { reject(new Error("Unexpected replay of closed attempt.")); return; }
+      forwardedPromotions++;
+    }
+    if (method === "POST" && attempt) {
+      if (firstAttempt !== body.attemptId) { reject(new Error("Unexpected close target.")); return; }
+      closeWrites++;
+    }
+    const req = httpRequest(url.origin + url.pathname.replace(/\/$/, "") + path, { method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    }, res => {
+      let bytes = "";
+      res.setEncoding("utf8"); res.on("data", part => { bytes += part; });
+      res.on("end", () => {
+        try {
+          const data = JSON.parse(bytes);
+          if ((res.statusCode ?? 500) >= 400) reject({ ...data.error, status: res.statusCode });
+          else if (method === "POST") reject(new Error("Fixture dropped confirmation."));
+          else resolve(data);
+        } catch (e) { reject(e); }
+      });
+    });
+    req.setTimeout(2000, () => req.destroy(new Error("Loopback request timed out")));
+    req.on("error", reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+  }));
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  expect(dialog().textContent).toContain("Canvas workshop publishing");
+  expect(dialog().textContent).toContain("check 9");
+  expect(posts()).toHaveLength(0);
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Organisation-wide");
+  expect(reads).toBe(0);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(button("Review closing this attempt…")?.disabled).toBe(false));
+  await act(async () => { button("Review closing this attempt…").click(); });
+  await act(async () => { button("Close pending promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(closeWrites).toBe(1);
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  expect(reads).toBe(1);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The offer did not change"));
+  expect(forwardedPromotions).toBe(0);
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Release to the rest").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  expect(reads).toBe(2);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  expect(reads).toBe(3);
+  expect(posts()).toHaveLength(3);
+  expect(forwardedPromotions).toBe(1);
+  expect(closeWrites).toBe(1);
+});
+
+it.skipIf(!process.env.MINI_P189_PORTAL)("pauses and resumes an exact pilot through real Portal Catalog", async () => {
+  const base = new URL(process.env.MINI_P189_PORTAL ?? "");
+  const { MINI_P189_ORG: org, MINI_P189_MANAGER: manager, MINI_P189_PILOT: pilot, MINI_P189_OUTSIDE: outside,
+    MINI_P189_PILOT_WS: pilotWorkspace, MINI_P189_OUTSIDE_WS: outsideWorkspace, MINI_P189_ROLLOUT: id, MINI_P189_APP: app } = process.env;
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port ||
+    !org || !manager || !pilot || !outside || !pilotWorkspace || !outsideWorkspace || !id || !app) {
+    throw new Error("Expected a disposable Portal, rollout and scoped fixture identities.");
+  }
+  const list = `/orgs/${encodeURIComponent(org)}/rollouts`, route = `/rollouts/${encodeURIComponent(id)}`;
+  const ws = `fixture/${pilotWorkspace}`;
+  fx.org = org;
+  fx.workspace = ws;
+  const call = <T,>(token: string, method: string, path: string, body?: unknown) => new Promise<T>((resolve, reject) => {
+    const req = httpRequest(base.origin + base.pathname.replace(/\/$/, "") + path, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    }, res => {
+      let payload = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { payload += chunk; });
+      res.on("error", reject);
+      res.on("end", () => {
+        try {
+          const value = JSON.parse(payload);
+          if ((res.statusCode ?? 500) < 400) resolve(value);
+          else reject({ ...value.error, status: res.statusCode });
+        } catch (error) { reject(error); }
+      });
+    });
+    req.on("error", reject);
+    req.setTimeout(3000, () => req.destroy(new Error("Local Portal timed out")));
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const version = async (token: string, workspace: string) => (await call<{ items: { packageId: string; version: string }[] }>(token, "GET",
+    `/catalog?workspace=${encodeURIComponent(workspace)}`)).items.find(item => item.packageId === app)?.version;
+  let committed = false;
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  fx.request.mockImplementation(async (account, method: string, target: string, body?: unknown) => {
+    expect(account).toBe("fixture");
+    if (method === "GET") return target === list ? call(manager, method, target, body) : { listings: [] };
+    if (method !== "POST" || ![`${route}/pause`, `${route}/resume`].includes(target)) throw new Error("Unexpected fixture mutation");
+    const response = await call<{ rollout: { id: string; stage: string; toVersion: string } }>(manager, method, target, body);
+    expect(response.rollout).toMatchObject({ id, toVersion: "2.0.0", stage: target.endsWith("/pause") ? "paused" : "pilot" });
+    if (target.endsWith("/pause")) { committed = true; await gate; }
+    return response;
+  });
+  try {
+    expect(await version(pilot, pilotWorkspace)).toBe("2.0.0");
+    expect(await version(outside, outsideWorkspace)).toBe("1.0.0");
+    await mount();
+    await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+    await act(() => { button("Pause pilot…").click(); });
+    const old = button("Pause pilot", dialog());
+    fx.workspace = `fixture/${outsideWorkspace}`;
+    await act(() => { old.click(); });
+    expect(posts()).toHaveLength(0);
+    expect(await version(pilot, pilotWorkspace)).toBe("2.0.0");
+    await mount();
+    fx.workspace = ws;
+    await mount();
+    await vi.waitFor(() => expect(button("Pause pilot…").disabled).toBe(false));
+
+    await act(() => { button("Pause pilot…").click(); });
+    await act(() => { button("Pause pilot", dialog()).click(); });
+    await vi.waitFor(() => expect(committed).toBe(true));
+    expect(await version(pilot, pilotWorkspace)).toBe("1.0.0");
+    expect(await version(outside, outsideWorkspace)).toBe("1.0.0");
+    expect(root.textContent).not.toContain("Pilot paused.");
+    await act(async () => { release(); await gate; });
+    await vi.waitFor(() => expect(button("Resume pilot…").disabled).toBe(false));
+    expect(root.textContent).toContain("Pilot paused.");
+
+    await act(() => { button("Resume pilot…").click(); });
+    await act(() => { button("Resume pilot", dialog()).click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Pilot resumed."));
+    expect(await version(pilot, pilotWorkspace)).toBe("2.0.0");
+    expect(await version(outside, outsideWorkspace)).toBe("1.0.0");
+    expect(posts()).toEqual([
+      ["fixture", "POST", `${route}/pause`, {}],
+      ["fixture", "POST", `${route}/resume`, {}],
+    ]);
+    await act(() => render(null, root));
+    await mount();
+    await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+    expect(posts()).toHaveLength(2);
+  } finally { release(); }
+}, 12000);

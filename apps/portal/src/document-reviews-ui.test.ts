@@ -5,22 +5,25 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0 }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { intents: { send: async (req: unknown) => { world.sent.push(req); if (!world.reader) throw new Error("no app"); return { ok: true }; } } },
+  mini: { intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orMissing: async (p: Promise<unknown>) => p,
   documentReviews: async () => [{ id: "drv_1", title: "Vendor plan", latestRevision: 2, comments: 0, onOlderRevisions: 0 }],
   documentReview: async () => ({ review: { id: "drv_1", title: "Vendor plan", latestRevision: 2 }, comments: [] }),
-  documentRevisionText: async () => ({ revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: 1, text: "Launch plan. Budget revised.", hasText: true }] }),
+  documentRevisionText: async () => {
+    world.fallbackReads++;
+    return { revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: 1, text: "Launch plan. Budget revised.", hasText: true }] };
+  },
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; });
+afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -49,4 +52,47 @@ describe("a review with no notes yet", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Launch plan. Budget revised."));
     expect(root.textContent).toContain("Reader is not installed, so here is the text of revision 2, page 1.");
   });
+});
+
+it("opens a document review once and does not fetch text while Reader is waiting for approval", async () => {
+  let finish!: (reply: { ok: boolean; status: string }) => void;
+  world.reply = new Promise(resolve => { finish = resolve; });
+  const button = await open();
+  try {
+    act(() => { button.click(); button.click(); });
+    expect(world.sent).toHaveLength(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => finish({ ok: false, status: "pending" }));
+    await vi.waitFor(() => expect(root.textContent).toContain("Reader is waiting for approval in Requests."));
+    expect(world.fallbackReads).toBe(0);
+    expect(root.textContent).not.toContain("Reader is not installed");
+  } finally { finish({ ok: false, status: "cancelled" }); }
+});
+
+it("blocks an old Reader click when a review is closed and reopened before repaint", async () => {
+  const oldOpen = await open();
+  const row = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
+  if (!row) throw new Error("Missing review row");
+  await act(async () => { row.click(); row.click(); oldOpen.click(); });
+  expect(world.sent).toEqual([]);
+  expect(world.fallbackReads).toBe(0);
+  await vi.waitFor(() => expect(root.textContent).toContain("Open in Reader"));
+  const current = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open in Reader");
+  expect(current).toBeTruthy();
+  await act(async () => { current?.click(); });
+  expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 2, page: 1 } } }]);
+});
+
+it("does not read fallback text after the document review is closed", async () => {
+  let finish!: (reply: { ok: boolean; status: string }) => void;
+  world.reply = new Promise(resolve => { finish = resolve; });
+  const button = await open();
+  try {
+    await act(() => button.click());
+    const row = root.querySelector<HTMLButtonElement>("button.portal-rowbtn");
+    if (!row) throw new Error("Missing review row");
+    await act(() => row.click());
+    await act(async () => { finish({ ok: false, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(world.fallbackReads).toBe(0);
+  } finally { finish({ ok: false, status: "cancelled" }); }
 });

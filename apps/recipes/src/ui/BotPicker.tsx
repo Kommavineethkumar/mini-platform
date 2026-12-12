@@ -54,7 +54,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
   ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
       <Listbox label={label} value={value} options={options} disabled={state.kind === "loading"} onChange={choose} />
       {chosen?.tagline && <div class="rc-sub">{chosen.tagline}</div>}
       {note && <div class="rc-sub" role="status">{note}</div>}

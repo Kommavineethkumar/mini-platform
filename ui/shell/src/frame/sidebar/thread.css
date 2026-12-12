@@ -1,0 +1,158 @@
+/* The Thread layout (frame/sidebar/Thread.tsx; docs/design/sidebar-redesign/DESIGN.md, direction E "Thread + Lens").
+   Builds on sidebar.css: the 44 px time column, the spine (.sb-slot), rows (.sb-item), piles (.sb-pile, .sb-th), the loose tray and Tidy
+   (.sb-loose, .sb-tidy). Only what Thread adds lives here, on the same --sb-* tokens. --th-accent is the open app's accent (set inline
+   by the component; the system accent when the app has none). Sizes that a finger needs read the kit's --hit-sm / --icon-hit, and every
+   type size sits on --text-scale (density.ui.test.ts). */
+
+/* ---- header: the app, the lens, the pane map -------------------------------------------------------------------------------- */
+.th-head { display: flex; flex-direction: column; gap: var(--sp-15); }
+.th-app { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-1); min-width: 0; }
+.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; }
+.th-app .sb-ib { color: var(--sb-label2); }
+/* The app's own colour, pulled toward the label colour: alone, a dark accent on the dark sidebar's hover fill is under 2:1. */
+.th-app .sb-ib:hover:not(:disabled) { color: color-mix(in oklch, var(--th-accent, var(--sb-accent)) 55%, var(--sb-label)); }
+.th-app .sb-ib:disabled { opacity: var(--op-disabled); }
+
+.th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--sb-fill2)); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-lens [role="radio"]:hover { color: var(--sb-label); }
+/* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
+   In light the tint is darker than the track while the selected thumb is lighter and raised, so the two cannot be confused.
+   On the dark track 7% reaches the selected thumb's fill; 4% keeps hover between rest and selected there. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look]:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 7%, transparent); }
+  :root[data-look].dark:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 4%, transparent); }
+}
+.th-lens [role="radio"][aria-checked="true"] { background: var(--c-thumb-c, var(--sb-sel)); color: var(--sb-label); box-shadow: var(--c-thumb-sh, var(--sb-selshadow)); }
+.th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
+.th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
+/* The choice came from the app, not from the person. */
+.th-auto { width: 5px; height: 5px; border-radius: var(--r-round); flex: none; background: var(--th-accent, var(--sb-accent)); }
+
+/* The split as a small proportional map: a cell per column (its fr weight is inline), the dock as a strip under it. */
+.th-map { display: grid; gap: 3px; padding: 3px; border-radius: 9px; background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-cell { min-width: var(--hit-sm, 24px); display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.th-cell:hover { background: var(--sb-fill3); color: var(--sb-label); }
+.th-cell .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: 550; box-shadow: var(--sb-selshadow); }
+.th-cell[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
+/* A chosen segment carries the ring on its selection fill, where the accent alone is under 3:1: the label colour is mixed in. */
+.th-lens [role="radio"][aria-checked="true"]:focus-visible, .th-cell[aria-pressed="true"]:focus-visible { outline-color: color-mix(in oklch, var(--focus-ring) 65%, var(--sb-label)); }
+.th-cell[data-over] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--th-accent, var(--sb-accent)); }
+.th-cell[data-dock] { min-height: max(20px, calc(var(--hit-sm, 24px) - 4px)); }
+
+/* ---- the list --------------------------------------------------------------------------------------------------------------- */
+.th-list { position: relative; }
+
+/* Pane mark on a row that is on screen (which column holds it). */
+.th-pane { display: flex; flex: none; color: var(--sb-label3); }
+.sb-item.sel .th-pane { color: var(--th-accent, var(--sb-accent)); }
+
+/* Related sunk tabs: a quiet panel under the sort control offering tabs that sank but relate to the row in front. Nothing
+   moves until Bring back is pressed. */
+.th-resurface, .th-sank { margin: var(--sp-1) var(--sp-4) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-sm); }
+.th-rs-t { margin: 0 0 var(--sp-1); color: var(--sb-label); line-height: 1.4; }
+.th-rs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.th-rs-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.th-rs-list .t { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label); }
+.th-rs-list .sb-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-rs-acts { display: flex; gap: var(--sp-1); margin-top: var(--sp-15); }
+/* Apps that are not open or on screen step back: lower contrast, never hidden, full strength again on hover, focus or selection. */
+.th-list .sb-item[data-back] .t { color: var(--sb-label3); }
+.th-list .sb-item[data-back] .sb-fw { opacity: .62; }
+.th-list .sb-item[data-back]:hover .t, .th-list .sb-item[data-back]:focus-within .t, .th-list .sb-item[data-back].sel .t { color: var(--sb-label); }
+.th-list .sb-item[data-back]:hover .sb-fw, .th-list .sb-item[data-back]:focus-within .sb-fw, .th-list .sb-item[data-back].sel .sb-fw { opacity: 1; }
+.th-list [data-back] > .th-ghead, .th-list [data-back] .th-card .nm { color: var(--sb-label3); }
+.th-list [data-back] .sb-pile { opacity: .7; }
+
+/* Now: the marker on top of the spine. A button when there is a ribbon to open. */
+.th-day .th-now { width: 100%; height: auto; min-height: var(--hit-sm, 24px); padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.th-day .th-now:is(button):hover .ln { opacity: .75; }
+/* The Now marker is red in every sidebar layout, as in Day (.sb-now, sidebar.css) and the vision (TAB-10); the open
+   app's accent stays on its own rows. */
+.th-day .th-now .tm { color: var(--danger-ink, var(--sb-red)); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.th-day .th-now .ln { background: var(--sb-red); }
+.th-day .th-now .ln::before { background: var(--sb-red); }
+.th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: var(--r-round); background: var(--sb-fill3); transition: transform var(--dur-base) var(--ease); }
+.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); background: var(--sb-red); }
+
+/* The ribbon behind Now: tabs touched per hour, coloured by stack. */
+.th-ribbon { display: flex; align-items: flex-end; gap: var(--sp-05); height: 58px; box-sizing: border-box; margin: var(--sp-05) var(--sp-3) var(--sp-2) 50px; padding-bottom: var(--sp-35); }
+.th-ribbon .col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.th-ribbon .bars { display: flex; flex-direction: column-reverse; border-radius: var(--r-2xs); overflow: hidden; min-height: 2px; background: var(--sb-sep); }
+.th-ribbon .bars i { display: block; flex-basis: 0; min-height: 2px; background: var(--c); }
+.th-ribbon .bars.none { height: 2px; }
+.th-ribbon .hr { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); font-size: calc(9.5px * var(--text-scale, 1)); color: var(--sb-label3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* A stack: a bead on the spine, its card, and (open) its rows. */
+.th-bead .bd::after { content: ""; position: absolute; left: -4px; top: 13px; width: 9px; height: 9px; border-radius: var(--r-round); background: var(--c, var(--sb-label3)); box-shadow: 0 0 0 2px var(--sb-ring); }
+.th-bead[data-focus] .bd::after { background: var(--th-accent, var(--sb-accent)); }
+.th-bead[data-live] .bd::after { animation: th-pulse 2.2s var(--ease) infinite; }
+@keyframes th-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--sb-ring), 0 0 0 2px transparent; }
+  50% { box-shadow: 0 0 0 2px var(--sb-ring), 0 0 0 6px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
+}
+:root[data-motion="reduced"] .th-bead[data-live] .bd::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-bead[data-live] .bd::after { animation: none; } }
+
+.th-card { width: calc(100% - 14px); min-height: max(32px, var(--row, 28px)); display: flex; align-items: center; gap: var(--sp-2); margin: 3px var(--sp-2) var(--sp-05) var(--sp-15); padding: 3px var(--sp-2) 3px var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--sb-label); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.th-card:hover { background: var(--sb-fill); }
+.th-card .tx { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.th-card .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-bead[data-open] .th-card > svg { transform: rotate(90deg); }
+.th-card:hover .sb-th { left: calc(var(--i) * 7px); }
+.th-card[data-drop="into"], .th-ghead[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+
+/* Stacks lens: foldable groups with a colour dot. */
+.th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-4) var(--sp-05) var(--sp-35); border: 0; background: transparent; color: var(--sb-label); font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); text-align: left; }
+.th-ghead .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
+.th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
+.th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
+
+/* Folds (Earlier today, Later) and the loose tray. */
+.th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-align: left; }
+.th-pill:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.th-pill .grow { flex: 1; min-width: 0; }
+.th-list .sb-loose .t[aria-expanded] { cursor: default; }
+
+/* Tabs lens: filter by typing (TAB-14). */
+.sb-filter { margin: var(--sp-1) var(--sp-4); }
+/* The field's own clear button (the platform's search cancel mark is hidden so there is only one), and the count line under it. */
+.sb-filter input[type="search"]::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; }
+.sb-filter-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
+.sb-filter-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-filter-n { font-variant-numeric: tabular-nums; }
+
+/* Gravity (lab): the Tabs lens's sort control and the weight cue (one to three dots, the heavier the more filled). */
+.th-sort .th-sort-l { flex: none; padding: 0 var(--sp-1) 0 var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
+.th-weight { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; }
+.th-wd { width: 3px; height: 3px; border-radius: var(--r-round); background: var(--sb-label3); opacity: .35; transition: opacity var(--dur-base) var(--ease); }
+.th-weight[data-level="1"] .th-wd:nth-child(-n+1), .th-weight[data-level="2"] .th-wd:nth-child(-n+2), .th-weight[data-level="3"] .th-wd { background: var(--th-accent, var(--sb-accent)); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-wd { transition: none; } }
+/* Floating back: a tab visited again and again in a short time says "back" in the accent for a few seconds (gravity.ts CUE_MS).
+   It fades in with a small rise; with reduced motion it is simply there. */
+.th-float { flex: none; color: var(--th-accent, var(--sb-accent)); font-size: var(--fs-meta); font-weight: var(--fw-medium); animation: th-float-in var(--dur-base) var(--ease) both; }
+@keyframes th-float-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+:root[data-motion="reduced"] .th-float { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-float { animation: none; } }
+
+/* Kin (lab): while a row's thread is shown, rows not on it step back. The thread panel itself is rooms.css `.rm-kin`. */
+.th-list[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .th-list[data-kin] .sb-item.dim { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-list[data-kin] .sb-item.dim { transition: none; } }
+
+/* TAB-11: the ribbon is a slider. Drag across it or use the arrow keys; the hour scrubbed to is outlined, the hours after it fade. */
+.th-ribbon[role="slider"] { cursor: pointer; touch-action: none; border-radius: var(--r-xs); }
+.th-ribbon[role="slider"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.th-ribbon .col[data-after] { opacity: .35; }
+.th-ribbon .col[data-at] .bars { outline: 1.5px solid var(--th-accent, var(--sb-accent)); outline-offset: 0; }
+.th-ribbon .col[data-at] .hr { color: var(--th-accent, var(--sb-accent)); font-weight: var(--fw-semibold); }
+.th-hour { display: flex; flex-direction: column; }
+.th-hour-h .grow { flex: 1; min-width: 0; }
+.th-hour-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); }

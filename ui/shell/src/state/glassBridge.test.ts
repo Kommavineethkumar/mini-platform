@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseAppMessage, parseGlassPanels, GLASS_FRAME_MAX } from "./bridgeMsg";
-import { GLASS_DEFAULTS, glassSupported, setGlassSupported } from "./glass";
+import { batterySaver, GLASS_DEFAULTS, glassSupported, glassWallpaper, liquidBlocked, setGlassSupported } from "./glass";
 import {
-  buildPanels, clip, configMessage, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
+  buildPanels, chromeContrast, clip, configMessage, fogTint, glassBackdrop, depthOf, floorAlpha, floorTint, glassNativeEnabled, increaseContrast, isPanelId, MAX_PANELS, MAX_TINT_ALPHA, measureFrames, measureShell, parseCssRgb,
   parseGlassState, placeFramePanels, receiveGlassState, registerGlassFrame, TINT_FLOOR, TINT_FLOOR_CONTRAST, TINT_FLOOR_DENSE, tintRgba, wallpaperPath, type Measured, type PanelLook,
 } from "./glassBridge";
 
@@ -257,6 +257,50 @@ describe("tint, wallpaper and config", () => {
   });
 });
 
+describe("fog over a measured wallpaper", () => {
+  // Dark on the left half of the picture, white on the right; the window has the picture's shape.
+  const backdrop = { cols: 2, rows: 1, aspect: 2, hi: [0.15, 1], lo: [0, 0.9] };
+  const floor = { contrast: false, dark: true, clarity: 100 };
+  const fogged: PanelLook = { ...look, fog: { backdrop, user: null, floor } };
+  const win = { w: 200, h: 100 };
+
+  it("gives each chrome panel the floor its own patch needs, and leaves content panels on the content floor", () => {
+    const out = buildPanels([m("s.sidebar", 0, 0, 50, 100), m("s.band", 120, 0, 80, 20), m("s.stage", 0, 0, 200, 100, { content: true })], fogged, win);
+    const [side, band, stage] = out.map((p) => p.tint![3]);
+    expect(side).toBeLessThan(TINT_FLOOR.chrome.dark); // over the dark half the glass clears
+    expect(band).toBe(TINT_FLOOR.chrome.dark); // over white it keeps the full floor
+    expect(stage).toBe(look.tint.content[3]);
+    // Without the window's size there is nothing to place the panels on: the look's own tints.
+    expect(buildPanels([m("s.sidebar", 0, 0, 50, 100)], fogged)[0]!.tint).toEqual(look.tint.chrome);
+    expect(fogTint({ x: 0, y: 0, w: 50, h: 100 }, fogged.fog!, win)).toEqual(out[0]!.tint);
+  });
+
+  it("measures the meter over the hardest patch, and against the worst wallpaper without a backdrop", () => {
+    const worst = floorTint(null, "chrome", floor);
+    const plain: PanelLook = { ...look, tint: { ...look.tint, chrome: worst } };
+    const atWorst = chromeContrast(plain, [], null, true);
+    expect(atWorst).toBeGreaterThanOrEqual(4.5);
+    const calm = chromeContrast({ ...plain, fog: fogged.fog }, [{ x: 0, y: 0, w: 50, h: 100 }], win, true);
+    expect(calm).toBeGreaterThanOrEqual(4.5);
+    const both = chromeContrast({ ...plain, fog: fogged.fog }, [{ x: 0, y: 0, w: 50, h: 100 }, { x: 120, y: 0, w: 80, h: 20 }], win, true);
+    expect(both).toBeCloseTo(atWorst, 5);
+  });
+
+  it("takes a backdrop from the desktop only for the wallpaper it was sampled from", () => {
+    glassWallpaper.value = "/pics/dunes.jpg";
+    expect(parseGlassState({ supported: true, enabled: true, backdrop })).toEqual({ supported: true, enabled: true, increaseContrast: false, backdrop });
+    expect(parseGlassState({ supported: true, enabled: true, backdrop: { cols: 2 } })).toEqual({ supported: true, enabled: true, increaseContrast: false });
+    receiveGlassState({ supported: true, enabled: true, backdrop });
+    expect(glassBackdrop.value).toEqual(backdrop);
+    glassWallpaper.value = "/pics/other.jpg";
+    expect(glassBackdrop.value).toBeNull();
+    glassWallpaper.value = null;
+    receiveGlassState({ supported: true, enabled: true, backdrop });
+    expect(glassBackdrop.value).toBeNull(); // the desktop shows through: nothing Mini can measure
+    receiveGlassState({ supported: false, enabled: false });
+  });
+});
+
 describe("the desktop's answer", () => {
   it("sets supported (which enables the Look switch) and records enabled", () => {
     setGlassSupported(false);
@@ -269,6 +313,17 @@ describe("the desktop's answer", () => {
     expect(receiveGlassState({ supported: false, enabled: false })).toBe(true);
     expect(glassSupported.value).toBe(false);
   });
+  it("takes the host's Low Power Mode as battery saver, and keeps it when an answer leaves it out", () => {
+    expect(parseGlassState({ supported: true, enabled: false, lowPower: true })).toEqual({ supported: true, enabled: false, increaseContrast: false, lowPower: true });
+    expect(parseGlassState({ supported: true, enabled: false, lowPower: 1 })).toBeNull();
+    expect(receiveGlassState({ supported: true, enabled: false, lowPower: true })).toBe(true);
+    expect(batterySaver.value).toBe(true);
+    expect(liquidBlocked.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: false })).toBe(true);
+    expect(batterySaver.value).toBe(true);
+    expect(receiveGlassState({ supported: true, enabled: false, lowPower: false })).toBe(true);
+    expect(batterySaver.value).toBe(false);
+  });
   it("takes the host's Increase Contrast (absent: off) and rejects a malformed one", () => {
     expect(parseGlassState({ supported: true, enabled: true })).toEqual({ supported: true, enabled: true, increaseContrast: false });
     expect(parseGlassState({ supported: true, enabled: true, increaseContrast: "on" })).toBeNull();
@@ -276,5 +331,186 @@ describe("the desktop's answer", () => {
     expect(increaseContrast.value).toBe(true);
     expect(receiveGlassState({ supported: true, enabled: true, increaseContrast: false })).toBe(true);
     expect(increaseContrast.value).toBe(false);
+  });
+});
+
+// The flush on the desktop: what it reads and posts when little or nothing changed. Each test loads a fresh bridge (its
+// own module state), so the ResizeObserver it finds, or not, is the one the test stubs first.
+describe("the flush reads and posts only what changed", () => {
+  type Sync = { panels: { id: string; x: number; y: number; w: number; h: number }[] };
+  class FakeRO {
+    static made: FakeRO[] = [];
+    private cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) { this.cb = cb; FakeRO.made.push(this); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    report(...rs: [Element, number, number][]) {
+      const entries = rs.map(([target, w, h]) => ({ target, contentRect: { width: w, height: h }, borderBoxSize: [{ inlineSize: w, blockSize: h }] }));
+      this.cb(entries as unknown as ResizeObserverEntry[], this as unknown as ResizeObserver);
+    }
+  }
+
+  const queue: FrameRequestCallback[] = [];
+  const runFrames = () => { for (const cb of queue.splice(0)) cb(0); };
+  let posted: Sync[] = [];
+  let reads: string[] = [];
+  const boxes = new Map<string, { left: number; top: number; right: number; bottom: number }>();
+  let glassModule: typeof import("./glass") | null = null;
+
+  /** Fake layout for one element: where it is is `boxes`, and every read of it is logged in `reads`. */
+  const put = (id: string, el: Element, x: number, y: number, w: number, h: number) => {
+    boxes.set(id, { left: x, top: y, right: x + w, bottom: y + h });
+    (el as HTMLElement).getBoundingClientRect = () => { reads.push(id); return { ...boxes.get(id) } as DOMRect; };
+  };
+  const move = (id: string, x: number, y: number, w: number, h: number) => boxes.set(id, { left: x, top: y, right: x + w, bottom: y + h });
+  const shellEl = (id: string) => document.querySelector(`[data-glass-id="${id}"]`) as HTMLElement;
+  const last = () => posted[posted.length - 1].panels;
+  const glassQueries = (qsa: { mock: { calls: unknown[][] } }) => qsa.mock.calls.filter((c) => c[0] === "[data-glass]").length;
+
+  async function start(withResizeObserver: boolean) {
+    vi.resetModules();
+    FakeRO.made = [];
+    queue.length = 0;
+    posted = [];
+    reads = [];
+    boxes.clear();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => queue.push(cb));
+    vi.stubGlobal("ResizeObserver", withResizeObserver ? FakeRO : undefined);
+    const w = window as unknown as { __MINI__: { desktop: boolean }; ipc: { postMessage(s: string): void } };
+    w.__MINI__ = { desktop: true };
+    w.ipc = { postMessage: (s: string) => { const m = JSON.parse(s); if (m.op === "sync") posted.push(m); } };
+    document.body.innerHTML = `<div class="shell"><aside data-glass data-glass-id="a"></aside><main data-glass data-glass-id="b"></main></div>`;
+    put("a", shellEl("a"), 0, 0, 200, 600);
+    put("b", shellEl("b"), 200, 0, 800, 600);
+    glassModule = await import("./glass");
+    const bridge = await import("./glassBridge");
+    glassModule.setGlassSupported(true);
+    glassModule.lookPref.value = "liquid";
+    bridge.installGlassBridge({ dark: () => false });
+    await Promise.resolve(); // the mutation observer's first records
+    runFrames();
+    reads = [];
+    return bridge;
+  }
+  afterEach(() => {
+    if (glassModule) glassModule.lookPref.value = "classic"; // glass off: the bridge lets go of its listeners and observers
+    glassModule = null;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("posts nothing, and builds and serialises nothing, when a collection finds nothing changed", async () => {
+    await start(true);
+    const sent = posted.length;
+    expect(sent).toBeGreaterThan(0);
+    const stringify = vi.spyOn(JSON, "stringify");
+    window.dispatchEvent(new Event("resize")); // a full collection
+    runFrames();
+    document.dispatchEvent(new Event("scroll")); // a rects-only one
+    runFrames();
+    expect(reads).toEqual(["a", "b", "a", "b"]); // it did measure, both times
+    expect(stringify).not.toHaveBeenCalled();
+    expect(posted).toHaveLength(sent);
+    // ...and a real change still posts.
+    move("b", 200, 10, 800, 590);
+    window.dispatchEvent(new Event("resize"));
+    runFrames();
+    expect(posted).toHaveLength(sent + 1);
+    expect(stringify).toHaveBeenCalled();
+    expect(last().find((p) => p.id === "s.b")).toMatchObject({ y: 10, h: 590 });
+  });
+
+  it("places again only the frame whose app reported new panels, and reads nothing to do it", async () => {
+    const bridge = await start(true);
+    const mount = (id: string, x: number) => {
+      const el = document.createElement("div");
+      shellEl("b").append(el);
+      put(id, el, x, 50, 200, 100);
+      return bridge.registerGlassFrame(el, () => true);
+    };
+    const f1 = mount("f1", 300);
+    const f2 = mount("f2", 600);
+    const pill = { id: "pill", x: 0, y: 0, w: 50, h: 20, radius: 10, depth: 1 };
+    f1.report([pill]);
+    f2.report([pill]);
+    await Promise.resolve();
+    runFrames();
+    expect(last().filter((p) => p.id.endsWith(".pill")).map((p) => p.id)).toEqual(["f1.pill", "f2.pill"]);
+    reads = [];
+    const gcs = vi.spyOn(globalThis, "getComputedStyle");
+    const qsa = vi.spyOn(document, "querySelectorAll");
+    const sent = posted.length;
+
+    f1.report([{ ...pill, x: 5, y: 7 }]);
+    runFrames();
+    expect(reads).toEqual([]);
+    expect(gcs).not.toHaveBeenCalled();
+    expect(glassQueries(qsa)).toBe(0);
+    expect(posted).toHaveLength(sent + 1);
+    expect(last().find((p) => p.id === "f1.pill")).toMatchObject({ x: 305, y: 57 });
+    expect(last().find((p) => p.id === "f2.pill")).toMatchObject({ x: 600, y: 50 });
+
+    f2.report([pill]); // the same panels again: nothing to post
+    runFrames();
+    expect(posted).toHaveLength(sent + 1);
+    expect(reads).toEqual([]);
+  });
+
+  it("reads rects only on a resize report, and asks for nothing on a first report that says nothing new", async () => {
+    await start(true);
+    const ro = FakeRO.made[0];
+    const qsa = vi.spyOn(document, "querySelectorAll");
+    const gcs = vi.spyOn(globalThis, "getComputedStyle");
+    const sent = posted.length;
+
+    ro.report([shellEl("a"), 200, 600], [shellEl("b"), 800, 600]); // what observing reports at once: what was measured
+    expect(queue).toHaveLength(0);
+
+    move("b", 200, 0, 700, 600);
+    ro.report([shellEl("b"), 700, 600]);
+    expect(queue).toHaveLength(1);
+    runFrames();
+    expect(reads).toEqual(["a", "b"]); // one batch of reads, no write between
+    expect(glassQueries(qsa)).toBe(0);
+    expect(gcs).not.toHaveBeenCalled();
+    expect(posted).toHaveLength(sent + 1);
+    expect(last().find((p) => p.id === "s.b")).toMatchObject({ w: 700 });
+
+    ro.report([shellEl("b"), 700, 600]); // the same size again
+    expect(queue).toHaveLength(0);
+  });
+
+  it("follows an animation reading rects only, with a full collection at its start and at its end", async () => {
+    await start(true);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const qsa = vi.spyOn(document, "querySelectorAll");
+    shellEl("a").dispatchEvent(new Event("transitionrun", { bubbles: true })); // follows until 1240
+    runFrames();
+    expect(glassQueries(qsa)).toBe(1);
+    move("b", 200, 0, 600, 600);
+    runFrames();
+    expect(glassQueries(qsa)).toBe(1); // a follow frame: rects only
+    expect(last().find((p) => p.id === "s.b")).toMatchObject({ w: 600 });
+    now.mockReturnValue(2000); // the animation is over
+    runFrames(); // its last rects frame, which asks for the closing full collection
+    expect(glassQueries(qsa)).toBe(1);
+    runFrames();
+    expect(glassQueries(qsa)).toBe(2);
+    expect(queue).toHaveLength(0);
+  });
+
+  it("without ResizeObserver collects in full on every follow frame, as before", async () => {
+    await start(false);
+    expect(FakeRO.made).toHaveLength(0);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const qsa = vi.spyOn(document, "querySelectorAll");
+    shellEl("a").dispatchEvent(new Event("transitionrun", { bubbles: true }));
+    for (let i = 0; i < 3; i++) runFrames();
+    expect(glassQueries(qsa)).toBe(3);
+    now.mockReturnValue(2000);
+    runFrames(); // the last follow frame was a full one already: nothing more is asked for
+    expect(glassQueries(qsa)).toBe(4);
+    expect(queue).toHaveLength(0);
   });
 });

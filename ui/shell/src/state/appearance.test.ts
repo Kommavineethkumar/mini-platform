@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
 import {
   ACCENTS, APPEARANCE_GRACE_MS, BUILTIN_LOOKS, LOOKS_KEY, LOOKS_MAX, accentFromSettings, accentPref, applyAppearance, contrastFromSettings, contrastPref, deleteLook, densityFromSettings, densityPref, looksFromSettings,
-  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setContrast, setDensity, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
+  parseLook, saveLook, setAccent, setAppearanceDepsForTests, setContrast, setDensity, setReduceTransparency, setTransparency, syncAppearance, transparencyFromSettings, transparencyPref, userLooks, type Look,
 } from "./appearance";
 
 const fields: Omit<Look, "id" | "name"> = { theme: "dark", accent: "pink", density: "compact", textSize: "large", motion: "reduced", tint: "green" };
@@ -32,6 +32,8 @@ describe("reading the core settings", () => {
     expect(densityFromSettings({ "appearance.density": "compact" })).toBe("compact");
     expect(densityFromSettings({ "appearance.density": "tiny" })).toBeNull();
     expect(transparencyFromSettings({ "appearance.transparency": "reduced" })).toBe("reduced");
+    expect(transparencyFromSettings({ "appearance.transparency": "full" })).toBe("full");
+    expect(transparencyFromSettings({ "appearance.transparency": "off" })).toBeNull();
     expect(transparencyFromSettings({ "appearance.transparency": true })).toBeNull();
     expect(contrastFromSettings({ "appearance.contrast": "more" })).toBe("more");
     expect(contrastFromSettings({ appearance: { contrast: "more" } })).toBe("more");
@@ -49,6 +51,21 @@ describe("choosing and syncing", () => {
     expect([accentPref.value, densityPref.value, transparencyPref.value, contrastPref.value]).toEqual(["red", "compact", "reduced", "more"]);
   });
 
+  it("switches Reduce transparency off to what it was before: the system, or the person's Off", () => {
+    setTransparency("system");
+    setReduceTransparency(true);
+    expect(transparencyPref.value).toBe("reduced");
+    setReduceTransparency(false);
+    expect(transparencyPref.value).toBe("system");
+    setTransparency("full");
+    setReduceTransparency(true);
+    expect(transparencyPref.value).toBe("reduced");
+    setReduceTransparency(false);
+    expect(transparencyPref.value).toBe("full");
+    setReduceTransparency(false); // already off: Off stays
+    expect(transparencyPref.value).toBe("full");
+    setTransparency("system");
+  });
   it("keeps the choice on this device when the host refuses the key", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     setAppearanceDepsForTests({ save: async () => { throw new Error("unknown key"); }, now: () => t });
@@ -168,11 +185,45 @@ describe("the accent colours (styles.css)", () => {
   }
 
   it("compact density stays at 24 px or more, and only for a fine pointer", () => {
-    const m = /:root\[data-density="compact"\]\[data-pointer="fine"\] \{([^}]*)\}/.exec(css)!;
+    // The step lives in the kit's tokens (apps follow it too); the shell keeps only its sidebar row rule.
+    const kit = readFileSync(fileURLToPath(new URL("../../../kit/src/tokens.css", import.meta.url)), "utf8");
+    const m = /:root\[data-density="compact"\]\[data-pointer="fine"\] \{([^}]*)\}/.exec(kit)!;
     expect(m).not.toBeNull();
     const vals = [...m[1]!.matchAll(/(--[\w-]+):\s*(\d+)px/g)];
     expect(vals.length).toBeGreaterThanOrEqual(8);
     for (const [, k, v] of vals) expect(Number(v), k).toBeGreaterThanOrEqual(24);
     expect(css).not.toMatch(/data-density="compact"\](?!\[data-pointer="fine"\])/);
+    expect(kit).not.toMatch(/data-density="compact"\](?!\[data-pointer="fine"\])/);
+    // A clear step, not 2 px: rows and buttons at least 4 px tighter than the fine-pointer 28 px.
+    expect(m[1]).toMatch(/--row: 24px/);
+    expect(m[1]).toMatch(/--hit: 24px/);
+  });
+});
+
+describe("bigger targets and the colour filter (Accessibility that previews)", () => {
+  it("read back flat or nested, nothing invalid", async () => {
+    const { targetsFromSettings, colorFilterFromSettings } = await import("./appearance");
+    expect(targetsFromSettings({ "appearance.targets": "large" })).toBe("large");
+    expect(targetsFromSettings({ appearance: { targets: "huge" } })).toBeNull();
+    expect(colorFilterFromSettings({ appearance: { colorFilter: "greyscale" } })).toBe("greyscale");
+    expect(colorFilterFromSettings({ "appearance.colorFilter": "sepia" })).toBeNull();
+  });
+  it("are kept, saved, written onto <html> and followed from another device", async () => {
+    const { setTargets, setColorFilter, targetsPref, colorFilterPref, applyAccessAttrs } = await import("./appearance");
+    const attrs = new Map<string, string>();
+    const doc = { documentElement: { setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k) } } as unknown as Document;
+    applyAccessAttrs("large", "greyscale", doc);
+    expect(Object.fromEntries(attrs)).toEqual({ "data-targets": "large", "data-filter": "greyscale" });
+    applyAccessAttrs("default", "none", doc);
+    expect(attrs.size).toBe(0);
+    setTargets("large"); setColorFilter("greyscale");
+    expect(save).toHaveBeenCalledWith("appearance.targets", "large");
+    expect(save).toHaveBeenCalledWith("appearance.colorFilter", "greyscale");
+    t += APPEARANCE_GRACE_MS + 1;
+    syncAppearance({ "appearance.targets": "default", appearance: { colorFilter: "none" } });
+    expect(targetsPref.value).toBe("default");
+    expect(colorFilterPref.value).toBe("none");
+    setTargets("nope" as never);
+    expect(targetsPref.value).toBe("default");
   });
 });

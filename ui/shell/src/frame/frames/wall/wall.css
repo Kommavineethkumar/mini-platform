@@ -1,0 +1,326 @@
+/* Wall, the frame of the Shapes pack (frames/wall/WallFrame.tsx). Every size, colour and timing is the mock's
+   (ui/mock/designs/shapes.css, ui/mock/core/core.css); the mock's names map to the pack's tokens:
+     --m-bg → --ground, --m-fill → --field, --m-line → --hair, --m-ink → --ink, --m-ink2 → --muted, --m-ink3 → --faint,
+     --m-accent → --sys-accent, --m-find → --find, --ultra/--coral/--butter/--navy → --x-ultra/--x-coral/--x-butter/--x-navy.
+   The wall is ultramarine in both modes, so what sits on it is white (the mock's #fff and its white alphas) whatever the mode.
+   Small controls are hit boxes with a drawn shape (frames.css .frame-hit). */
+
+:root[data-frame="wall"] {
+  /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
+  --wall-w: round(up, calc(var(--fo-width, 272px) + 90px * max(var(--text-scale, 1) - 1, 0)), 1px); --wall-rail: 64px; --wall-row: 40px;
+  --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
+  --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
+  --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);
+  --wall-spring: cubic-bezier(.34, 1.56, .64, 1);
+  /* The mock's app cell is a fixed 14px shape (shapes.css .app), not its --m-r, so it must not scale with the pack radius (--r-2xl would give 21px). */
+  --wall-app-r: 14px;
+  /* A working shape turns; reduced motion sets this to none below, so every turning rule stops whatever its weight. */
+  --wall-turn: wall-spin 2.4s linear infinite;
+  /* frames.css: the paper starts where the wall ends and sits 10px off the window's other edges with round corners. */
+  --frame-left: var(--wall-w); --frame-top: 0px;
+  --frame-inset: 10px; --frame-radius: 28px; --frame-clip: clip;
+  --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
+}
+/* At the narrow width the wall folds to a rail of shapes. The 64px rail is narrower than macOS's window buttons
+   (--traffic-w), so under them the paper also starts below the buttons (--traffic-h, plus the paper's own 10px inset). */
+@media (max-width: 860px) {
+  :root[data-frame="wall"] { --frame-left: var(--wall-rail); }
+  :root[data-frame="wall"]:has(.shell.traffic) { --frame-top: var(--traffic-h); }
+}
+/* A finger needs more room than a pointer: rows grow, the drawn shapes do not. */
+:root[data-frame="wall"][data-pointer="coarse"] { --wall-row: 44px; }
+
+:root[data-frame="wall"] .shell { background: var(--wall-ultra); transition: background .3s; }
+/* Liquid Glass: liquid.css makes every .shell transparent, which took the wall's ultramarine away and left its white ink (white in
+   both modes, as above) on the bare desktop: 1.0:1 over white in the dark scheme, and over the light scheme's white scrim. The wall
+   is a solid pack surface under Liquid, as in Classic: white on --x-ultra is 8.3:1 (light) and 14:1 (dark). 0,4,0 against 0,3,0. */
+:root[data-frame="wall"][data-material="liquid"] .shell { background: var(--wall-ultra); }
+
+/* ───────────── the shapes ───────────── */
+:root[data-frame="wall"] .wall-sh {
+  fill: none; stroke: currentColor; stroke-width: 1.8; overflow: visible;
+  transition: transform .45s var(--wall-spring), fill var(--t-swap), stroke var(--t-swap), opacity .2s;
+}
+@keyframes wall-spin { to { rotate: 1turn; } }
+
+/* ───────────── the wall ───────────── */
+:root[data-frame="wall"] .wall {
+  position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--wall-w); min-height: 0;
+  padding-top: var(--sp-35); color: #fff;
+}
+/* macOS's window buttons sit in the wall's top-left corner: the apps start below them. */
+:root[data-frame="wall"] .wall[data-traffic] { padding-top: var(--traffic-h); }
+:root[data-frame="wall"] .wall :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* A hit box takes its drawn shape's radius, so the keyboard ring goes round the circle or pill and not a square about it. */
+:root[data-frame="wall"] :is(.wall-add, .wall-x, .wall-bell, .wall-ib) { border-radius: var(--r-round); }
+:root[data-frame="wall"] .wall-key { border-radius: var(--r-pill); }
+/* each place draws a shape at its own size, ahead of the hover and state rules that turn and fill it */
+:root[data-frame="wall"] .wall-hit .wall-sh { flex: none; width: 18px; height: 18px; }
+:root[data-frame="wall"] .wall-ttl .wall-sh { flex: none; width: 20px; height: 20px; fill: var(--sys-accent); stroke: var(--sys-accent); }
+:root[data-frame="wall"] .wall-status .wall-sh { flex: none; width: 18px; height: 18px; fill: var(--wall-coral); stroke: var(--wall-coral); }
+:root[data-frame="wall"][data-motion="reduced"] .wall-sh { transition: none; }
+/* the field draws its own ring, so what is inside it needs none */
+:root[data-frame="wall"] .wall-field .bb-pill .bb-text:focus-visible { outline: none; }
+
+:root[data-frame="wall"] .wall-apps {
+  /* Six whole-pixel 40px cells (the mock's 1fr over the 272px wall gives 40.67px cells and blurred icons); the side
+     inset grows to 16px to absorb the difference. */
+  display: grid; grid-template-columns: repeat(6, 40px); justify-content: start;
+  /* When larger text widens the wall, the spare width becomes whole-pixel gaps (any remainder stays at the end). */
+  column-gap: round(down, calc((100% - 240px) / 5), 1px); /* style-ok: the spare width after six 40px cells, rounded down */ flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-4); list-style: none;
+}
+/* Under a finger every cell is 44 wide, so the grid gives up its side padding and wraps if the wall is too narrow for six. */
+:root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 var(--sp-1); }
+:root[data-frame="wall"] .wall-cell { position: relative; display: grid; min-width: 0; }
+:root[data-frame="wall"] .wall-app {
+  display: grid; place-items: center; height: 44px; min-width: 0; padding: 0; border: 0; border-radius: var(--wall-app-r);
+  background: none; color: #fff; font: inherit; cursor: default; transition: transform .15s;
+}
+:root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
+:root[data-frame="wall"] .wall-app .wall-sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
+/* position: the hovered shape turns (a transform), which paints it above static siblings; the icon must stay on top */
+:root[data-frame="wall"] .wall-ic { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transition: color var(--t-swap); }
+:root[data-frame="wall"] .wall-app:is(:hover, :focus-visible) .wall-sh { transform: rotate(14deg) scale(1.08); opacity: 1; }
+:root[data-frame="wall"] .wall-app:active { transform: scale(.96); }
+:root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: rgba(255, 255, 255, .22); opacity: 1; }
+:root[data-frame="wall"] .wall-app[aria-current="true"] .wall-sh { fill: #fff; stroke: #fff; opacity: 1; }
+:root[data-frame="wall"] .wall-app[aria-current="true"] .wall-ic { color: var(--wall-ultra); }
+/* A working app's shape turns coral and spins, as the mock's Agent clover does; something new fills it with butter. */
+:root[data-frame="wall"] .wall-app[data-working] .wall-sh { stroke: var(--wall-coral); opacity: 1; animation: var(--wall-turn); }
+:root[data-frame="wall"] .wall-app[data-new] .wall-sh { stroke: var(--wall-butter); opacity: 1; }
+:root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
+
+:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: var(--sp-1) var(--sp-25) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); scroll-padding-block: var(--sp-15); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
+}
+:root[data-frame="wall"] .wall-run::-webkit-scrollbar { display: none; }
+:root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: var(--sp-4); }
+:root[data-frame="wall"] .wall-h {
+  display: flex; align-items: center; justify-content: space-between; height: 36px; margin: 0; padding: 0 var(--sp-1) 0 var(--sp-3);
+  font-size: var(--fs-body); font-weight: var(--fw-medium); color: rgba(255, 255, 255, .72);
+  /* a long list (Terminal's sessions) scrolls its current row into view: the heading stays, so the list keeps its name */
+  position: sticky; top: 0; z-index: 1; /* style-ok: above the rows it heads, inside the wall only */ background: var(--wall-ultra); transition: background .3s;
+}
+:root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
+:root[data-frame="wall"] .wall-add::after { border-radius: var(--r-round); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-add:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
+:root[data-frame="wall"] .wall-sec ul { display: grid; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+
+:root[data-frame="wall"] .wall-row { display: flex; align-items: center; min-width: 0; border-radius: var(--r-pill); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-row:hover { background: rgba(255, 255, 255, .11); }
+:root[data-frame="wall"] .wall-hit {
+  flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--wall-row); padding: 0 var(--sp-35) 0 var(--sp-3);
+  border: 0; border-radius: var(--r-pill); background: none; color: rgba(255, 255, 255, .88);
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: default;
+}
+:root[data-frame="wall"] .wall-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: var(--fs-sm); color: rgba(255, 255, 255, .72); }
+:root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-sh { transform: rotate(14deg) scale(1.12); }
+/* A row's close button shows for the pointer, for keyboard focus and on the current row. Unseen it is still there (out of the
+   row's flow, taking no press): display: none made it unfocusable until the row had focus, so Shift+Tab from the next row skipped it. */
+:root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; margin-right: var(--sp-15); color: inherit; }
+:root[data-frame="wall"] .wall-row:not(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { position: absolute; opacity: 0; pointer-events: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
+:root[data-frame="wall"] .wall-x::after { border-radius: var(--r-round); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-x:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
+/* where you are: the row turns to paper and its shape fills */
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { background: #fff; color: var(--wall-navy); }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] { color: var(--wall-navy); font-weight: var(--fw-medium); }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-hint { color: #4b4d78; }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-sh { fill: var(--wall-ultra); stroke: var(--wall-ultra); }
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) .wall-x:is(:hover, :focus-visible)::after { background: rgba(18, 19, 58, .08); }
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) :focus-visible { outline-color: var(--wall-ultra); }
+/* working is coral and turning; new is butter */
+:root[data-frame="wall"] .wall-row[data-st="working"] .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
+:root[data-frame="wall"] .wall-row[data-st="new"] .wall-sh { fill: var(--wall-butter); stroke: var(--wall-butter); }
+
+:root[data-frame="wall"] .wall-foot { display: flex; align-items: center; gap: var(--sp-2); flex: none; padding: var(--sp-2) var(--sp-35) var(--sp-35); }
+:root[data-frame="wall"] .wall-me {
+  flex: 1; display: flex; align-items: center; gap: var(--sp-25); width: auto; min-width: 0; height: 44px; padding: 0 var(--sp-3) 0 var(--sp-15);
+  border-radius: var(--r-pill); color: #fff; text-align: left; transition: background var(--t-swap);
+}
+:root[data-frame="wall"] .wall-me:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .11); }
+:root[data-frame="wall"] .wall-av {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-round);
+  background: var(--wall-butter); color: var(--wall-navy); font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: var(--lh-flat);
+}
+:root[data-frame="wall"] .wall-who { display: grid; min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+:root[data-frame="wall"] .wall-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
+/* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
+:root[data-frame="wall"] .wall-key {
+  --hit: 30px; --draw: 30px; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
+  /* As wide as the mock's text-sized key ("⌘K" is about 1.6em), rounded up to a whole pixel so the footer's buttons
+     and the account row that fills the rest all land on whole pixels. */
+  /* biome-ignore lint/suspicious/noDuplicateProperties: duplicate is a deliberate fallback declaration for engines that drop the later value */
+  width: auto; width: round(up, calc(1.65em + 22px + var(--hit) - var(--draw)), 1px); justify-content: center;
+}
+:root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
+:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+/* The inbox bell (Wall has no top bar): a round 30px key beside "⌘ K" that shares the key's white-on-wall treatment. */
+:root[data-frame="wall"] .wall-bell { --hit: 30px; --draw: 30px; flex: none; color: var(--wall-key-ink); }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-bell { --hit: 44px; }
+:root[data-frame="wall"] .wall-bell::after { border-radius: var(--r-round); background: var(--wall-key-bg); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-bell:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+:root[data-frame="wall"] .wall-bell .tb-inbox-badge { background: var(--wall-butter); color: var(--wall-navy); }
+:root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+
+/* ───────────── a narrow window: the wall folds to a rail of shapes, names become tooltips ───────────── */
+@media (max-width: 860px) {
+  :root[data-frame="wall"] .wall { width: var(--wall-rail); }
+  :root[data-frame="wall"] .wall-apps,
+  :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: 1fr; margin-bottom: var(--sp-2); padding: 0 var(--sp-25); }
+  :root[data-frame="wall"] .wall-run { padding: var(--sp-1) var(--sp-25) var(--sp-25); }
+  :root[data-frame="wall"] .wall-h { justify-content: center; padding: 0; }
+  :root[data-frame="wall"] .wall-h > span { display: none; }
+  :root[data-frame="wall"] .wall-h:not(:has(.wall-add)) { height: 1px; margin: var(--sp-1) var(--sp-2) var(--sp-25); background: rgba(255, 255, 255, .2); }
+  :root[data-frame="wall"] .wall-hit { justify-content: center; padding: 0; }
+  /* closing a tab is in More */
+  :root[data-frame="wall"] :is(.wall-hit .wall-lb, .wall-hint),
+  :root[data-frame="wall"] .wall-row .wall-x { display: none; }
+  :root[data-frame="wall"] .wall-foot { flex-direction: column; padding: var(--sp-2) 0 var(--sp-3); }
+  :root[data-frame="wall"] .wall-me { flex: none; padding: 0 var(--sp-15); }
+  :root[data-frame="wall"] :is(.wall-who, .wall-key) { display: none; }
+}
+
+/* ───────────── a pane head: the app's shape and the title, the field as a pill, the tools ───────────── */
+/* The head is the container a narrow pane is measured on; .wall-top inside it is the mock's 64px row, and it wraps Browser's
+   well onto a row of its own when the pane is narrow. */
+:root[data-frame="wall"] .wall-head { container: wall-head / inline-size; background: var(--ground); }
+:root[data-frame="wall"] .wall-top {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-3); box-sizing: border-box; min-height: 64px;
+  padding: 0 var(--sp-35) 0 22px;
+}
+:root[data-frame="wall"] .wall-head[data-app="browser"] .wall-top { padding-left: var(--sp-35); }
+:root[data-frame="wall"] .wall-ttl {
+  display: flex; align-items: center; gap: var(--sp-3); flex: 0 1 auto; min-width: 0; margin: 0;
+  font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--ink);
+}
+:root[data-frame="wall"] .wall-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* side by side: only the side you are on has a filled shape */
+:root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
+/* the pane's app is working: its title mark turns coral and spins */
+:root[data-frame="wall"] .wall-head[data-working] .wall-ttl .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
+/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. Until the field is filled
+   (the page draws its own toolbar, as in preview) the head keeps the title, so it is never a blank band. */
+:root[data-frame="wall"] .wall-head[data-app="browser"]:has(.wall-field:not(:empty)) .wall-ttl { display: none; }
+
+:root[data-frame="wall"] .wall-field { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); flex: 1 1 0; min-width: 0; }
+:root[data-frame="wall"] .wall-field:empty { display: none; }
+/* the one place you type: the band's address pill drawn as the mock's well */
+:root[data-frame="wall"] .wall-field .bb-pill {
+  box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
+  background: var(--field); color: var(--ink); box-shadow: none; transition: background var(--t-swap), box-shadow var(--t-swap);
+}
+:root[data-frame="wall"] .wall-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
+
+:root[data-frame="wall"] .wall-tools { flex: none; display: flex; align-items: center; gap: var(--sp-05); margin-left: auto; }
+:root[data-frame="wall"] .wall-ib { --hit: 40px; --draw: 40px; color: var(--muted); transition: color var(--t-swap); }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-ib { --hit: 44px; }
+:root[data-frame="wall"] .wall-ib::after { border-radius: var(--r-round); transition: background var(--t-swap); }
+:root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
+:root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled)::after { background: var(--field); }
+:root[data-frame="wall"] .wall-ib[aria-pressed="true"] { color: var(--sys-accent); }
+:root[data-frame="wall"] .wall-ib[aria-pressed="true"]::after { background: var(--field); }
+:root[data-frame="wall"] .wall-status {
+  --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; height: 36px; margin-right: var(--sp-15); padding: 0 var(--sp-35) 0 var(--sp-25);
+  border-radius: var(--r-pill); background: var(--field); color: var(--ink);
+  font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap;
+}
+:root[data-frame="wall"][data-pointer="coarse"] .wall-status { --hit: 44px; height: 44px; }
+:root[data-frame="wall"] .wall-spin { animation: var(--wall-turn); }
+/* a narrow side: the tools keep the 64px row, the address takes the next at full width, and the status drops its words */
+@container wall-head (max-width: 540px) {
+  :root[data-frame="wall"] .wall-status span { display: none; }
+  :root[data-frame="wall"] .wall-status { padding: 0 9px; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-tools { order: 1; height: 64px; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field { order: 2; flex-basis: 100%; margin: 0 0 var(--sp-2); }
+  /* the band sets the pill's width inline, so the pill and the group holding it grow from that width to fill the row */
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-left { flex: 1 1 auto; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-pill { flex: 1 1 auto; max-width: none; }
+}
+@container wall-head (max-width: 520px) {
+  :root[data-frame="wall"] .wall-head:not([data-app="agent"]):has(.wall-field:not(:empty)) .wall-ttl { display: none; }
+}
+
+/* ───────────── reduced motion: nothing turns or springs; a working shape stays coral ───────────── */
+:root[data-frame="wall"][data-motion="reduced"] { --wall-turn: none; }
+:root[data-frame="wall"][data-motion="reduced"] :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within, :active) .wall-sh { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="wall"]:not([data-motion="full"]) { --wall-turn: none; }
+  :root[data-frame="wall"]:not([data-motion="full"]) .wall-sh { transition: none; }
+  :root[data-frame="wall"]:not([data-motion="full"]) :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within, :active) .wall-sh { transform: none; }
+}
+
+/* ───────────── forced colours: shapes are system colours, the current and open ones filled ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="wall"] .wall-sh { stroke: CanvasText; fill: none; forced-color-adjust: none; }
+  :root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: GrayText; }
+  :root[data-frame="wall"] :is(.wall-app[aria-current="true"], .wall-hit[aria-current="true"]) .wall-sh,
+  :root[data-frame="wall"] :is(.wall-row[data-st], .wall-head[data-working]) .wall-sh { fill: Highlight; stroke: Highlight; }
+  :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { outline: 2px solid Highlight; }
+}
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="wall"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+/* Toasts (kit .mini-toasts, styles.css defaults): beside the narrow wall's button column they start 16px inside it, the same
+   inset they keep from the right edge. */
+@media (max-width: 860px) { :root[data-frame="wall"] { --toast-left: calc(var(--wall-rail) + var(--sp-4)); } }
+
+/* Menus, the palette, sheets and toasts are drawn solid in the pack's own raised colour, as in the mock (designs/shapes.css
+   --m-pop): the kit's neutral 94-97% tint read grey against Shapes's surfaces and let the page behind ghost through. */
+:root[data-frame="wall"], :root[data-frame="wall"] .mini {
+  --pop: var(--raised); --sheet: var(--raised);
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+}
+/* ...including over live pages on macOS, where native.css would tint them again from --pop at 94-97%. */
+:root[data-frame="wall"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
+
+/* Pressed reads one step past hover on the navy wall: the light wash grows (drawn from the row's own ink). */
+:root[data-frame="wall"] { --wall-press: color-mix(in srgb, currentColor 20%, transparent); }
+:root[data-frame="wall"] .wall-row:not(:has([aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
+:root[data-frame="wall"] :is(.wall-add, .wall-x):active::after { background: var(--wall-press); }
+:root[data-frame="wall"] .wall-key:active::after { background: color-mix(in srgb, var(--wall-key-ink) 32%, transparent); }
+/* The restored-session strip (styles.css .resume-strip) sits above .main and frames.css moves .main down to make room for it, but
+   the paper clips what overflows it (--frame-clip), so on the wall the strip was clipped away: 36px of bare wall above the paper,
+   with an invisible "Don't show this" button in it. Here the paper keeps its place and the strip is its first row, under the
+   paper's rounded top; the panes and the narrow pane switcher start below it. */
+:root[data-frame="wall"] .shell.shell .main.main.has-resume { --frame-resume: 0px; }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) .resume-strip { top: 0; }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes { top: var(--resume-h, 36px); }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .panes[data-switch] { top: calc(var(--resume-h, 36px) + var(--ps-h) + var(--sp-1)); }
+:root[data-frame="wall"] .shell .main.has-resume:not(.has-banddock) > .pane-switch { top: var(--resume-h, 36px); }
+/* Widgets (kit widgets.css) draw their accent text, rings and count chips in a fixed orange (#e4501c light, #ff6a33 dark) unless
+   the pack gives --wgl-/--wgd-accent: that orange is 3.5:1 on Shapes's pale widget fill, under the 4.5:1 text needs. Use the
+   pack's own accent and the colour that reads on it. */
+:root[data-frame="wall"] { --wgl-accent: var(--accent); --wgd-accent: var(--accent); --wgl-on-accent: var(--on-accent); --wgd-on-accent: var(--on-accent); }
+/* More apps than the wall has room for (a one-column rail at 44px a cell passes an 800px window at seventeen): the list scrolls in
+   its own box, below the window buttons, with the lists and the footer keeping a place of their own. It used to overflow, pushing
+   the lists and the footer (account, Inbox, palette) out of the window where nothing could reach them. A scroll box clips outlines,
+   so it carries 6px of padding all round (a focus ring reaches 4px out) and takes the same back in negative margins: the cells stay
+   where they were. The box shrinks no further than two cells and the lists keep two rows. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="wall"] .wall-apps {
+  --wall-apps-pad: var(--sp-15);
+  flex: 0 1 auto; min-height: calc(var(--wall-row, 36px) * 2); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  padding-block: var(--wall-apps-pad); scroll-padding-block: var(--wall-apps-pad);
+  margin-block: calc(-1 * var(--wall-apps-pad)) calc(var(--sp-35) - var(--wall-apps-pad));
+}
+@media (max-width: 860px) {
+  :root[data-frame="wall"] .wall-apps { margin-block: calc(-1 * var(--wall-apps-pad)) calc(var(--sp-2) - var(--wall-apps-pad)); }
+}
+:root[data-frame="wall"] .wall-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="wall"] .wall-apps[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row, 36px)), transparent);
+}
+:root[data-frame="wall"] .wall-run { min-height: calc(var(--wall-row, 36px) * 2); }

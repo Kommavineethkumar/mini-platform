@@ -1,9 +1,9 @@
 // The shell's activity registry (docs/INTEGRATION.md, CONTRACT § 3.11). The host validates `notify/activity` calls and emits
 // `island.activity` events; this module is the single owner of what is live. A presenter (the Island app, or the shell's built-in
 // one when it is absent) is only told what to show and reports what the person did; the shell routes that to the owning app.
-import { computed, signal } from "@preact/signals";
+import { batch, computed, signal } from "@preact/signals";
 import {
-  applyActivityEvent, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
+  applyActivityEvent, compactText, dismissActivity, dropApp, emptyActivities, isStale, legacyActivity, orderActivities, sweepActivities,
   type ActivityEventBody, type ActivityState, type LiveActivity,
 } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
@@ -11,6 +11,10 @@ import { topbarActivities as ta, type AudienceContext } from "@mini/types";
 import type { IslandEntry } from "./island";
 
 export const activityState = signal<ActivityState>(emptyActivities());
+/**
+ * The clock the presented activities are drawn against. It only feeds `isStale` and the ticking `compactText` (countdown, elapsed
+ * time), so it moves when one of those would show something different, not on every sweep: everything that reads it re-runs.
+ */
 export const activityNow = signal(Date.now());
 
 /** The `island.activity` event payload, checked once more here: the shell does not trust the transport blindly. */
@@ -27,7 +31,8 @@ export function parseActivityEvent(ev: Record<string, unknown>): { appId: string
 export function receiveActivity(ev: Record<string, unknown>, now = Date.now()): boolean {
   const p = parseActivityEvent(ev);
   if (!p) return false;
-  activityState.value = applyActivityEvent(activityState.value, p.appId, p.body, now);
+  // The clock may not have moved for a while: draw the new state against the current time, in the same update.
+  batch(() => { activityState.value = applyActivityEvent(activityState.value, p.appId, p.body, now); activityNow.value = now; });
   return true;
 }
 
@@ -105,12 +110,18 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
   return "ignored";
 }
 
+/** What of an activity depends on the clock: whether it is stale, and its countdown or elapsed time. */
+const showsTime = (a: LiveActivity, now: number) => `${isStale(a, now)}|${compactText(a, now)}`;
+
 /** Housekeeping: drop ended entries once their time is up, and everything of an app that went away. Returns whether anything changed. */
 export function sweepNow(now = Date.now()): boolean {
   const next = sweepActivities(activityState.value, now);
   const changed = next !== activityState.value;
-  if (changed) activityState.value = next;
-  activityNow.value = now;
+  const before = activityNow.peek();
+  batch(() => {
+    if (changed) activityState.value = next;
+    if (changed || Object.values(next.items).some((a) => showsTime(a, before) !== showsTime(a, now))) activityNow.value = now;
+  });
   return changed;
 }
 export function forgetApp(appId: string) { activityState.value = dropApp(activityState.value, appId); }

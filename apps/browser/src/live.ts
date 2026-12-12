@@ -1,10 +1,11 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { applyDownload, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { applyDownload, canOpenInReader, downloadOpenData, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
 import { KV } from "./core/types";
+import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
 import { wv } from "./webview";
 
@@ -14,32 +15,106 @@ export const downloads = signal<Download[]>([]);
 /** Set when something was downloaded since the popover was last opened (draws the dot on the toolbar button). */
 export const downloadsUnseen = signal(0);
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let historyRevision = 0;
+let dismissalWrite: Promise<void> | undefined;
+let historyWrite: Promise<void> | undefined;
+
+function saveDownloadHistory(): Promise<void> {
+  const snapshot = storable(downloads.value);
+  const persist = () => mini.kv.set(KV.downloads, snapshot).catch(() => {});
+  const write = historyWrite ? historyWrite.then(persist) : persist();
+  historyWrite = write;
+  void write.then(() => { if (historyWrite === write) historyWrite = undefined; });
+  return write;
+}
+
+function saveDismissedHistory() {
+  historyRevision++;
+  const write = saveDownloadHistory();
+  dismissalWrite = write;
+  void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
+}
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
+export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
 export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean }) {
   const before = downloads.value;
   const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
+  for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   downloadsUnseen.value++;
-  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
+  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return next.find((d, i) => d !== before[i])!;
 }
-export const clearDownloads = () => { downloads.value = downloads.value.filter((d) => d.state === "started"); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
+export const clearDownloads = (reviewed?: readonly Download[]) => {
+  const current = downloads.value;
+  const seen = reviewed === undefined ? undefined : new Set(reviewed);
+  const next = current.filter(d => d.state === "started" || (seen !== undefined && !seen.has(d)));
+  if (seen && next.length === current.length) return;
+  downloads.value = next;
+  saveDismissedHistory();
+};
+export const cancellingDownloads = signal<string[]>([]);
+
 export async function cancelDownload(id: string) {
-  const d = downloads.value.find((d) => d.id === id);
-  if (!d || d.state !== "started") return;
-  downloads.value = downloads.value.map((row) => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
-  if (d.wvId && d.downloadId) {
-    try { await wv.cancelDownload(d.wvId, d.downloadId); } catch { /* older hosts cannot cancel an individual download */ }
+  const d = downloads.value.find((row) => row.id === id);
+  if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
+  if (!d.wvId || !d.downloadId) {
+    quietToast("This download can’t be cancelled individually.");
+    return;
   }
-  void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  cancellingDownloads.value = [...cancellingDownloads.value, id];
+  let confirmed = false;
+  try { confirmed = (await wv.cancelDownload(d.wvId, d.downloadId)).ok === true; }
+  catch { /* Some hosts do not support cancelling an individual download. */ }
+  finally { cancellingDownloads.value = cancellingDownloads.value.filter(key => key !== id); }
+
+  if (!downloads.value.some(row => row.id === id && row.state === "started")) return;
+  if (!confirmed) {
+    quietToast("Couldn’t confirm download cancellation.");
+    return;
+  }
+  downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
+  if (!d.private) void saveDownloadHistory();
 }
-export const removeDownload = (id: string) => { void cancelDownload(id); downloads.value = downloads.value.filter((d) => d.id !== id); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
-export async function loadDownloads() {
+export const removeDownload = (id: string) => {
+  void cancelDownload(id);
+  downloads.value = downloads.value.filter(d => d.id !== id);
+  saveDismissedHistory();
+};
+export const openingDownloads = signal<string[]>([]);
+
+/** A download action must still match the completed file shown when its control was rendered. */
+export function reviewedDownload(d: Download): Download | undefined {
+  return downloads.value.find(row => row.id === d.id && row.state === "completed" && row.path === d.path && !!row.path);
+}
+
+/**
+ * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
+ * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
+ */
+export async function openDownloadInReader(d: Download): Promise<void> {
+  const current = reviewedDownload(d);
+  if (!current || !canOpenInReader(current) || openingDownloads.value.includes(d.id)) return;
+  openingDownloads.value = [...openingDownloads.value, d.id];
   try {
+    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(current) });
+    if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
+  } catch (e) { quietToast((e as Error).message); }
+  finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
+}
+
+export async function loadDownloads() {
+  const revision = historyRevision;
+  try {
+    // Reopening while a dismissal is saving must not read the old on-disk list.
+    if (dismissalWrite) await dismissalWrite;
+    if (revision !== historyRevision) return;
     const saved = await mini.kv.get<Download[]>(KV.downloads);
-    if (!Array.isArray(saved)) return;
+    if (revision !== historyRevision || !Array.isArray(saved)) return;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
     downloads.value = [...live, ...older].slice(0, 30);
@@ -82,18 +157,94 @@ export const grantFor = (tabId: string, origin: string, permission: string) => {
 export const clearPermits = () => { permits.value = {}; };
 export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
 export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
-export const rememberedAnswer = (origin: string, permission: string) => remembered(sitePerms.value, origin, permission);
-export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny") {
-  sitePerms.value = remember(sitePerms.value, origin, permission, decision);
+// Personal entries use the origin. Project entries use an unambiguous (profile, origin) pair.
+export const permissionSiteKey = (origin: string, profile?: string) => profile ? JSON.stringify([profile, origin]) : origin;
+export const rememberedAnswer = (origin: string, permission: string, profile?: string) => remembered(sitePerms.value, permissionSiteKey(origin, profile), permission);
+/** `from` (Labs, Ask from where it asked) is where on the page the request asked from; an answer given without one keeps none. */
+export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny", profile?: string, from?: AskFrom) {
+  sitePerms.value = remember(sitePerms.value, permissionSiteKey(origin, profile), permission, decision);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+  setAskedFrom(permissionSiteKey(origin, profile), permission, from);
 }
 /** Take back one remembered answer; the page is asked again next time. */
-export function forgetAnswer(origin: string, permission: string) {
-  sitePerms.value = forgetOne(sitePerms.value, origin, permission);
+export function forgetAnswer(origin: string, permission: string, profile?: string) {
+  sitePerms.value = forgetOne(sitePerms.value, permissionSiteKey(origin, profile), permission);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+  setAskedFrom(permissionSiteKey(origin, profile), permission, undefined);
+}
+/** Take back every remembered answer for a site (site information's "Forget this site"); each is asked again next time. */
+export function forgetSiteAnswers(origin: string, profile?: string) {
+  const key = permissionSiteKey(origin, profile);
+  if (sitePerms.value[key]) {
+    const { [key]: _gone, ...rest } = sitePerms.value;
+    sitePerms.value = rest;
+    void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
+  }
+  if (askedFrom.value[key]) {
+    const { [key]: _gone, ...rest } = askedFrom.value;
+    askedFrom.value = rest;
+    void mini.kv.set(KV.askFrom, askedFrom.value).catch(() => {});
+  }
+}
+
+// Labs, Ask from where it asked (round eighteen): where on the page each remembered answer asked from, kept beside sitePerms under
+// the same keys, so site information can say "Asked when you used “Join with camera”". A label only: it decides nothing.
+export type AskedFrom = Record<string, Record<string, AskFrom>>;
+export const askedFrom = signal<AskedFrom>({});
+const ASKED_FROM_MAX = 200;
+function setAskedFrom(key: string, permission: string, from: AskFrom | undefined) {
+  const cur = askedFrom.value[key];
+  if (!from && !cur?.[permission]) return;
+  let next: AskedFrom;
+  if (from) {
+    const keys = Object.keys(askedFrom.value);
+    const base = keys.length >= ASKED_FROM_MAX && !cur ? Object.fromEntries(keys.slice(-(ASKED_FROM_MAX - 50)).flatMap((k) => { const v = askedFrom.value[k]; return v ? [[k, v] as const] : []; })) : askedFrom.value;
+    next = { ...base, [key]: { ...base[key], [permission]: from } };
+  } else {
+    if (!cur) return;
+    const { [permission]: _x, ...left } = cur;
+    const { [key]: _k, ...rest } = askedFrom.value;
+    next = Object.keys(left).length ? { ...rest, [key]: left } : rest;
+  }
+  askedFrom.value = next;
+  void mini.kv.set(KV.askFrom, next).catch(() => {});
+}
+/** Where a remembered answer asked from, if it was kept. */
+export const askedFromOf = (origin: string, permission: string, profile?: string): AskFrom | undefined => askedFrom.value[permissionSiteKey(origin, profile)]?.[permission];
+export async function loadAskedFrom() {
+  try {
+    const v = await mini.kv.get<unknown>(KV.askFrom);
+    if (!v || typeof v !== "object" || Array.isArray(v)) return;
+    const out: AskedFrom = {};
+    for (const [key, perms] of Object.entries(v as Record<string, unknown>).slice(-ASKED_FROM_MAX)) {
+      if (!perms || typeof perms !== "object" || Array.isArray(perms)) continue;
+      const kept: Record<string, AskFrom> = {};
+      for (const [p, f] of Object.entries(perms as Record<string, unknown>)) { const r = readAskFrom(f); if (r && p.length <= 60) kept[p] = r; }
+      if (Object.keys(kept).length) out[key] = kept;
+    }
+    askedFrom.value = out;
+  } catch { /* none */ }
 }
 export async function loadSitePerms() {
-  try { const v = await mini.kv.get<SitePerms>(KV.sitePerms); if (v && typeof v === "object") sitePerms.value = v; } catch { /* none */ }
+  try {
+    const v = await mini.kv.get<SitePerms>(KV.sitePerms);
+    if (v != null) {
+      if (typeof v === "object" && !Array.isArray(v)) sitePerms.value = v;
+      return;
+    }
+    const legacy = await mini.kv.get<unknown>("browser.sitePerms");
+    if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return;
+    const migrated: SitePerms = {};
+    for (const [origin, answers] of Object.entries(legacy)) {
+      try { if (new URL(origin).origin !== origin) continue; } catch { continue; }
+      if (!answers || typeof answers !== "object" || Array.isArray(answers)) continue;
+      // Legacy entries have no profile provenance; grants must be requested again.
+      const denies: SitePerms[string] = Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer === "deny") as [string, "deny"][]);
+      if (Object.keys(denies).length) migrated[origin] = denies;
+    }
+    sitePerms.value = migrated;
+    await mini.kv.set(KV.sitePerms, migrated);
+  } catch { /* none */ }
 }
 
 // ---------------------------------------------------------------- quiet toasts (inside the Browser, not the shell's)

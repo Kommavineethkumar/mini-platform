@@ -1,10 +1,20 @@
 // WidgetData drawn by the shell itself (AK19: no app frame, no iframe), with the kit's shared widget system (`@mini/kit` widgets.tsx),
 // the same one the Dashboard uses. The caller passes data that has already been through the audience filter (state/widgetAudience.ts),
 // so this file only adapts the shell's props.
+//
+// Copy as call (labs.copycall, callView.tsx): with `app` given, holding ⌥ over a widget's action button shows the `mini call` line
+// of the action it runs, from the action catalog (the app's declared actions) with placeholders from its input schema, never the
+// values the widget put in the button. ⌥C or ⌥ with a click copies the line; nothing runs. A button whose action its app does
+// not declare shows nothing (it would not run either: runWidgetButton).
 import "./widgetView.css";
+import { useId } from "preact/hooks";
 import { RedactedBody, WidgetBody, plainLines, sparkPath, type WgData, type WgSize } from "@mini/kit";
 import type { WidgetData, WidgetItem } from "@mini/types";
 import { lockLines } from "../state/lockWidgets";
+import { schemaToFields } from "../state/schema";
+import { appById } from "../state/store";
+import { CallScope, type ScopedCall } from "./callView";
+import { callLine } from "./palette/call";
 
 export { plainLines, sparkPath };
 
@@ -18,11 +28,24 @@ export interface WidgetViewProps {
   interactive?: boolean;
   onOpen?: (open: NonNullable<WidgetItem["open"]>) => void;
   onAction?: (action: NonNullable<WidgetItem["action"]>) => void;
+  /** The widget's app id: its buttons then show their `mini call` line while ⌥ is held (Copy as call). */
+  app?: string;
+}
+
+/** The `mini call` line of a widget button's action, from the catalog of `appId` (placeholders only), or null when its app does not declare it. */
+export function widgetCallLine(appId: string, actionId: string): ScopedCall | null {
+  const def = appById.value.get(appId)?.manifest.actions?.find((x) => x.id === actionId);
+  return def ? { line: callLine(def, schemaToFields(def.input)), title: def.title } : null;
 }
 
 export function WidgetView(p: WidgetViewProps) {
+  const id = `wg-call-${useId()}`;
   const act = p.interactive ? { open: p.onOpen as ((t: unknown) => void) | undefined, run: p.onAction as ((a: unknown) => void) | undefined } : undefined;
-  return <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} />;
+  const body = <WidgetBody data={p.data as unknown as WgData} rows={p.rows ?? 3} size={p.size} act={act} />;
+  const app = p.app;
+  if (!act?.run || !app) return body;
+  const callFor = (el: HTMLElement) => (el.dataset.wact ? widgetCallLine(app, el.dataset.wact) : null);
+  return <CallScope selector="button.wv-act[data-wact]" callFor={callFor} id={id} app={app}>{body}</CallScope>;
 }
 
 /**

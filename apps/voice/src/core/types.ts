@@ -7,7 +7,12 @@ export type Phase = "off" | "starting" | "ready" | "listening" | "thinking" | "a
 export type Face = Exclude<Phase, "off"> | "muted" | "off";
 
 export type ErrorKind = "setup" | "mic_denied" | "mic_grant" | "mic_missing" | "no_speech" | "too_short" | "transcribe" | "send" | "other";
-export interface VoiceError { kind: ErrorKind; message: string }
+export interface VoiceError {
+  kind: ErrorKind;
+  message: string;
+  /** Exact steps the person takes themselves (VOI-05): Mini has no way to open the system's privacy or sound settings for them. */
+  steps?: string[];
+}
 
 /** `server`: record, then `model/transcribe`. `browser`: the Web Speech API. */
 export type Engine = "server" | "browser";
@@ -19,6 +24,9 @@ export type Shortcut = string;
 export type Wake = "listen" | "tap";
 /** What happens once Mini has answered: close the island, or listen for a follow-up. */
 export type AfterReply = "close" | "listen";
+
+/** `line`: one acknowledgement ("On it.") when the words go to the Agent. `steps`: that, and then a short line for each run step. */
+export type Narration = "line" | "steps";
 
 export interface VoiceSettings {
   shortcut: Shortcut;
@@ -33,11 +41,17 @@ export interface VoiceSettings {
   /** BCP-47 tag; "" follows the browser. */
   language: string;
   speakReplies: boolean;
-  /** Voice name; "" is the device default. */
+  /** "" the browser's voice, else a provider id from `model/models` that speaks through `model/speak`. */
+  speakProvider: string;
+  /** Browser voice name; "" is the device default. A provider uses the voice it declares. */
   voice: string;
   rate: number;
   /** Say a short line ("On it.") while the agent works. */
   narrate: boolean;
+  /** What "Say what it is doing" says: one line when the words go to the Agent, or a short line per run step as well (VOI-04). */
+  narration: Narration;
+  /** Labs, "Narrate each step" (off): without it `narration` reads as "line" whatever is saved. */
+  labsNarrateSteps: boolean;
   /** Ignore the room's noise and Mini's own voice when deciding whether you are talking (core/gate.ts). */
   noiseGate: boolean;
 }

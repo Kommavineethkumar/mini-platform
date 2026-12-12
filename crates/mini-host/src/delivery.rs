@@ -109,6 +109,8 @@ pub enum Source {
     TaskDone,
     /// "Send a test notification" in Settings: ignores focus, limits and DND.
     Test,
+    /// A newer Mini was found (`app_update.rs`).
+    Update,
 }
 
 impl Source {
@@ -119,6 +121,7 @@ impl Source {
             Source::Activity => "activity",
             Source::TaskDone => "done",
             Source::Test => "test",
+            Source::Update => "update",
         }
     }
 }
@@ -314,7 +317,7 @@ pub enum Decision {
 
 // ---------------------------------------------------------------- text
 
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     let flat: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= max {
@@ -375,6 +378,7 @@ pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
             }
         }
         Source::Test => "This is a test notification".into(),
+        Source::Update => "A new version of Mini is available".into(),
     };
     if level >= Level::Redacted {
         if let Some(d) = c.detail.as_deref().map(|d| clean(d, DETAIL_MAX)).filter(|d| !d.is_empty()) {
@@ -742,21 +746,48 @@ impl Tracker {
         })
     }
 
-    /// A `request.created` event for a pending request.
-    pub fn request(&self, ev: &Event, pending: usize, names: &dyn Fn(&str) -> Option<String>) -> Option<Candidate> {
+    /// An `app.update.available` event: Mini itself has a newer version. Opens Settings > About.
+    pub fn app_update(&self, ev: &Event) -> Option<Candidate> {
+        let version = ev.payload.get("version").and_then(Value::as_str)?;
+        Some(Candidate {
+            source: Source::Update,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("update:{version}"),
+            detail: Some(format!("Mini {version} is available")),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "about" })) },
+        })
+    }
+
+    /// A `request.created` event for a pending request. `stain_hint`: Labs Stain's "Carries a value from {site}" for this
+    /// request (`card::request_stain_hint`, only with the lab on), kept whole at the end of the detail, so a notification that
+    /// may show details says it before the card is opened. Never a value; only where details are shown at all.
+    pub fn request(&self, ev: &Event, pending: usize, names: &dyn Fn(&str) -> Option<String>, stain_hint: Option<&str>) -> Option<Candidate> {
         let r = ev.payload.get("request")?;
         if r.get("status").and_then(Value::as_str) != Some("pending") {
             return None;
         }
         let id = r.get("id").and_then(Value::as_str)?;
         let app = r.get("appId").and_then(Value::as_str).map(String::from);
+        let summary = r.get("summary").and_then(Value::as_str).map(String::from);
+        let detail = match (summary, stain_hint.map(|h| clean(h, DETAIL_MAX)).filter(|h| !h.is_empty())) {
+            // The summary gives way, so the hint is never cut: both fit DETAIL_MAX, joined by " · ".
+            (Some(sum), Some(hint)) => {
+                let room = DETAIL_MAX.saturating_sub(hint.chars().count() + 3);
+                let sum = clean(&sum, room);
+                Some(if sum.is_empty() { hint } else { format!("{sum} · {hint}") })
+            }
+            (sum, hint) => sum.or(hint),
+        };
         Some(Candidate {
             source: Source::Approval,
             app_name: app.as_deref().and_then(|a| Self::name_of(names, a)),
             app_id: app,
             priority: Priority::High,
             key: format!("req:{id}"),
-            detail: r.get("summary").and_then(Value::as_str).map(String::from),
+            detail,
             absolute_count: Some(pending.max(1)),
             route: Route::Requests,
         })
@@ -795,6 +826,8 @@ struct Core {
     /// Open [`RemoteReader`]s: event streams of clients that raise this host's `notification.shown` themselves.
     readers: AtomicUsize,
     probe: Mutex<Option<DndProbe>>,
+    /// Re-arms the runtime's timer when a sink or reader attaches (its deadline is otherwise recomputed after each event).
+    wake: tokio::sync::Notify,
 }
 
 /// One client's event stream that receives `notification.shown` (a Relay session; `ws::reads_notices`), held for
@@ -880,6 +913,7 @@ impl Delivery {
                 out,
                 readers: AtomicUsize::new(0),
                 probe: Mutex::new(None),
+                wake: tokio::sync::Notify::new(),
             }),
         }
     }
@@ -891,12 +925,15 @@ impl Delivery {
     /// The desktop subscribes once. Without a subscriber or a [`RemoteReader`] nothing is decided (no rate limit is
     /// spent, nothing is remembered).
     pub fn subscribe(&self) -> broadcast::Receiver<Outgoing> {
-        self.core.out.subscribe()
+        let rx = self.core.out.subscribe();
+        self.core.wake.notify_one();
+        rx
     }
 
     /// Count a client's event stream as a reader of `notification.shown` until the returned guard is dropped.
     pub(crate) fn remote_reader(&self) -> RemoteReader {
         self.core.readers.fetch_add(1, Ordering::Relaxed);
+        self.core.wake.notify_one();
         RemoteReader { core: self.core.clone() }
     }
 
@@ -912,7 +949,7 @@ impl Delivery {
     }
 
     /// Host events (for tests and tools: a click shows up as `view.open`).
-    pub fn events(&self) -> broadcast::Receiver<Event> {
+    pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {
         self.core.state.events.subscribe()
     }
 
@@ -1004,7 +1041,8 @@ impl Delivery {
         match ev.kind.as_str() {
             "request.created" => {
                 let pending = self.pending_count();
-                if let Some(c) = inner.tracker.request(ev, pending, &names) {
+                let hint = ev.payload.get("request").and_then(|r| r.get("detail")).and_then(|d| crate::card::request_stain_hint(&self.core.state, d));
+                if let Some(c) = inner.tracker.request(ev, pending, &names, hint.as_deref()) {
                     inner.waiting.push((now + SETTLE_MS, c));
                 }
             }
@@ -1031,6 +1069,11 @@ impl Delivery {
                     // Ending is settled at once (the person was told the work was running); starting waits to see if they look.
                     let due = if c.source == Source::TaskDone { now } else { now + SETTLE_MS };
                     inner.waiting.push((due, c));
+                }
+            }
+            "app.update.available" => {
+                if let Some(c) = inner.tracker.app_update(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
                 }
             }
             "settings.changed" => {
@@ -1107,27 +1150,42 @@ impl Delivery {
     }
 
     /// Spawn the runtime: one task that follows host events and ticks twice a second while anything is waiting.
+    /// When the runtime must next run [`Delivery::tick`]: the earliest settle time of a waiting candidate or the
+    /// earliest held live update's release, and only while something decides (a sink or a remote reader). `None` means
+    /// sleep until the next event or attach.
+    fn next_wake(&self) -> Option<i64> {
+        if !self.decides() {
+            return None;
+        }
+        let i = self.inner();
+        let waiting = i.waiting.iter().map(|(t, _)| *t).min();
+        [waiting, i.engine.next_flush_at()].into_iter().flatten().min()
+    }
+
+    /// Spawn the runtime: one task that follows host events and runs [`Delivery::tick`] exactly when something
+    /// settles. Event-driven: no timer at all while nothing is waiting or nothing is attached.
     pub fn spawn(&self, mut stop: watch::Receiver<bool>) {
         let d = self.clone();
         let mut events = self.core.state.events.subscribe();
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
+                let sleep = d.next_wake().map(|at| std::time::Duration::from_millis((at - now_ms()).max(0) as u64));
                 tokio::select! {
                     r = events.recv() => match r {
                         Ok(ev) => d.handle_event(&ev),
                         Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
-                    _ = tick.tick() => {
-                        // Avoid spawning blocking tasks twice a second when nothing is waiting or no sink is attached.
-                        let active = d.core.out.receiver_count() > 0 && !d.inner().waiting.is_empty();
-                        if active {
-                            let d2 = d.clone();
-                            // The probe may run a process (Linux): off the runtime's threads.
-                            let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
+                    _ = d.core.wake.notified() => {}
+                    _ = async {
+                        match sleep {
+                            Some(dur) => tokio::time::sleep(dur).await,
+                            None => std::future::pending::<()>().await,
                         }
+                    } => {
+                        let d2 = d.clone();
+                        // The probe may run a process (Linux): off the runtime's threads.
+                        let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
                     }
                     _ = stop.changed() => break,
                 }
@@ -1158,6 +1216,10 @@ impl Engine {
     /// Is any live notification waiting for its update?
     pub fn live_held(&self) -> bool {
         self.live.values().any(|l| l.held)
+    }
+    /// When the earliest held live update may go out (`flush` releases it then), if any is held.
+    pub fn next_flush_at(&self) -> Option<i64> {
+        self.live.values().filter(|l| l.held).map(|l| l.last_at + MIN_UPDATE_GAP_MS).min()
     }
 }
 

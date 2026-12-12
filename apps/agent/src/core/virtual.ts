@@ -1,46 +1,20 @@
 import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 import { MAX_GRAPH_NODES } from "./task-graph";
+import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
 import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "./bot-state";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-export const TODO_TOOL = "todo";
-export const TODO_UPDATE_TOOL = "todo_update";
-export const PLAN_STEP_UPDATE = "plan_step_update";
-export const GOAL_GET = "goal_get";
-export const GOAL_UPDATE = "goal_update";
-export const GOAL_COMPLETE = "goal_complete";
-export const ASK_TOOL = "ask_user";
-export const DELEGATE_TOOL = "delegate";
-export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
-export const READ_OUTPUT_TOOL = "read_output";
-export const ACTIVATE_TOOLS = "activate_tools";
-export const ESCALATE_MODEL = "escalate_model";
-export const BOT_STATE_SET = "bot_state_set";
-export const BOT_STATE_GET = "bot_state_get";
-export const BOT_STATE_LIST = "bot_state_list";
-export const BOT_STATE_DELETE = "bot_state_delete";
-export const BOT_SEEN = "bot_seen";
-/** Bot working-memory tools (`bot-mem:<id>`). */
-export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
-/** The loop's own tools that only read: they may run in a parallel wave with other reads. */
-export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
-export const FINISH_QUIET_CHECK = "finish_quiet_check";
-export const SUBMIT_PLAN = "submit_plan";
-export const SUBMIT_REVIEW = "submit_review";
-/** Plan mode: propose a same-project task graph (core/task-graph.ts) for the person to preview and run. */
-export const SUBMIT_TASK_GRAPH = "submit_task_graph";
-export const HANDOFF_TOOL = "handoff_to_bot";
-export const MAIL_SEND_TOOL = "mail_send";
-/** A lead bot hands part of its task to another of its owner's bots, as a subtask (core/work.ts). */
-export const TASK_ASSIGN_TOOL = "task_assign";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL } from "./virtual-names";
+export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
+  ...WAKE_TOOLS, SHOW_UI_TOOL,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
@@ -71,6 +45,8 @@ const MAX_FINDINGS = 40;
 export interface VirtualSpecOptions {
   ask: boolean;
   delegate: boolean;
+  /** False when the host has no background processes: their tools are left out. */
+  background?: boolean;
   activate?: boolean;
   escalate?: boolean;
   bot?: boolean;
@@ -93,6 +69,8 @@ export interface VirtualSpecOptions {
   mail?: string;
   /** Offer `task_assign`: a lead bot's run on a task it was given. */
   assign?: boolean;
+  /** Labs (generative UI): offer `show_ui` (core/surface.ts). */
+  surface?: boolean;
 }
 
 const TODO_ITEM_PROPS = {
@@ -127,7 +105,9 @@ const QUESTION_SCHEMA = {
 
 export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   const specs: ToolSpec[] = [
-    ...BG_SPECS,
+    // Offered only where the host can run them: a tool that can only fail costs the model a turn and its trust in
+    // the result before it.
+    ...(o.background === false ? [] : BG_SPECS),
     {
       name: TODO_TOOL,
       description:
@@ -204,6 +184,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       },
     });
   }
+  if (o.surface) specs.push(surfaceToolSpec());
   for (const name of ["agent_status", "agent_cancel", "agent_send", "agent_wait"]) specs.push({ name, description: "Inspect, cancel, steer or wait for this run's async children.", inputSchema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, ids: { type: "array", items: { type: "string" } }, timeoutMs: { type: "integer", minimum: 0, maximum: 60000 } }, ...(name === "agent_cancel" ? { required: ["id"] } : name === "agent_send" ? { required: ["id", "text"] } : {}) } });
   if (o.delegate) {
     specs.push({

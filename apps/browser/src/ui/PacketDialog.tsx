@@ -1,93 +1,686 @@
 // "Send research packet…": pick pages (open tabs and saved bookmarks), say where they go, read exactly what will be sent and what
-// was left out, then send one project-scoped Portal snapshot. Nothing is sent before the person presses Send.
-import { useEffect, useMemo, useState } from "preact/hooks";
+// was left out, then send a new project-scoped research packet. Nothing is sent before the person presses Send.
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Select } from "@mini/kit";
-import { packetShare, PACKET_MAX_ENTRIES, type PacketCandidate } from "../core/share";
-import { projectChoices, sendPacket, type ProjectChoice, type Sent } from "../portalShare";
+import { packetShare, PACKET_MAX_ENTRIES, type PacketCandidate, type ResearchPacket } from "../core/share";
+import { isManagedPacketId, lookupPacket, lookupPacketPreparation, requestPacketPreparation, projectChoices, publishPacket, sendPacket, type PacketAddress, type PreparedPacketReservation, type ProjectChoice, type Sent } from "../portalShare";
 import { mini } from "../mini";
+import { loadPacketBase, type PacketRevisionLink } from "../packetRevisionLink";
+import { clearPacketSend, readPacketSend, reservePacketSend, type PacketSendScope } from "../packetSendJournal";
+import { beginDraftPreparation, discardDraftPreparation, draftPreparationMatchesScope, hasDraftPreparation, hasPacketDraftSendHold, holdPreparedDraftSend, readDraftPreparation, makePacketDraft, readPacketDraft, readPacketDraftSendHold, releasePacketDraftSend,
+  replacePacketDraft, reservePacketDraftSend, resolvePacketDraft, type DraftPreparation, type PacketDraft, type PacketDraftScope } from "../packetDraftJournal";
 import { bookmarks, tabs } from "../state";
-import { copyText, useOcclusion } from "../tabActions";
+import { copyAndToast, copyText, useOcclusion } from "../tabActions";
+import { PacketSendChecks } from "./PacketSendChecks";
 
-/** Revisions already sent this session, so "send again" says it is a new version (a snapshot itself never changes). */
-const revisions = new Map<string, number>();
-const revisionKey = (projectId: string, title: string) => `${projectId}\n${title}`;
+type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" };
+type PickedPage = Pick<Row, "id" | "url" | "title" | "note" | "private" | "excerpt">;
+const pageKey = (page: PickedPage) => JSON.stringify([page.id, page.url, !!page.private]);
+const pinPage = ({ id, url, title, note, private: isPrivate, excerpt }: Row): PickedPage => ({ id, url, title, note, private: isPrivate, excerpt });
+type Saved = { projectName?: string; revision?: number; readable: boolean; legacy?: Sent };
+type DialogProps = { revisionLink?: PacketRevisionLink; excerptOf: (tabId: string) => string | undefined; onClose: () => void };
 
-type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" };
+function statusOf(error: unknown): number {
+  return typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : 0;
+}
+function staleBase(error: unknown): boolean {
+  const e = error as { detail?: { code?: string } } | null;
+  return statusOf(error) === 409 && e?.detail?.code === "stale_packet_revision";
+}
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "The Portal did not take the packet.";
+}
 
-export function PacketDialog({ excerptOf, onClose }: { excerptOf: (tabId: string) => string | undefined; onClose: () => void }) {
+export function PacketDialog(props: DialogProps) {
   useOcclusion(true, "packet");
-  const account = mini.context?.account;
-  const [choices, setChoices] = useState<ProjectChoice[] | null>(null);
+  const [context, setContext] = useState(() => mini.context);
+  useEffect(() => mini.on("context", setContext), []);
+  const scope = context?.account && context.workspace ? { account: context.account, workspace: context.workspace } : null;
+  const contextProject = context?.project, contextOrg = context?.org;
+  return <PacketForm key={JSON.stringify([scope, contextOrg, contextProject, props.revisionLink ?? null])}
+    {...props} scope={scope} contextProject={contextProject} contextOrg={contextOrg} />;
+}
+
+function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, contextOrg }: DialogProps & {
+  scope: PacketSendScope | null; contextProject?: string; contextOrg?: string;
+}) {
+  const account = scope?.account;
+  const workspace = scope?.workspace;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const isCurrent = () => mounted.current && mini.context?.account === account && mini.context?.workspace === workspace
+    && mini.context?.project === contextProject && mini.context?.org === contextOrg;
+  const [destinations, setDestinations] = useState<{ account: string; choices: ProjectChoice[] } | null>(null);
+  const choices = destinations && destinations.account === account ? destinations.choices : null;
   const [project, setProject] = useState("");
   const [title, setTitle] = useState("Research packet");
+  const [base, setBase] = useState<ResearchPacket | null>(null);
+  const [baseError, setBaseError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const [excerpts, setExcerpts] = useState(true);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<PickedPage[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [sent, setSent] = useState<Sent | null>(null);
+  const [sent, setSaved] = useState<Saved | null>(null);
+  const [checking, setPending] = useState<PacketAddress | null>(null);
+  const [journalReady, setJournalReady] = useState(false);
+  const [preparation, setPreparation] = useState<DraftPreparation>();
+  const [prepareReady, setPrepareReady] = useState(false);
+  const [otherPreparation, setOtherPreparation] = useState(false);
+  const [prepareReceipt, setPrepareReceipt] = useState<PreparedPacketReservation>();
+  const [confirmDiscardPreparation, setConfirmDiscardPreparation] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [confirmForget, paintConfirmForget] = useState<symbol>();
+  const activeForget = useRef<symbol>();
+  const setConfirmForget = (open: boolean) => {
+    activeForget.current = open ? Symbol() : undefined;
+    paintConfirmForget(activeForget.current);
+  };
+  const submitting = useRef(false);
+  const draftRevision = useRef(0);
+  const editPacket = (apply: () => void) => {
+    if (submitting.current || !isCurrent()) return;
+    draftRevision.current++;
+    apply();
+  };
+  const [draft, setDraft] = useState<{ key: string; record: PacketDraft }>();
+  const [draftStatus, setDraftStatus] = useState<{ key: string; message: string }>();
   const [busy, setBusy] = useState(false);
+  const [openedAt] = useState(Date.now);
   const [error, setError] = useState<string | null>(null);
 
-  const rows = useMemo<Row[]>(() => [
+  const readRows = (): Row[] => [
+    ...(base?.entries ?? []).map((entry, i) => ({ ...entry, id: `s:${i}`, source: "saved" as const })),
     ...tabs.value.tabs.map((t) => ({ id: `t:${t.id}`, source: "tab" as const, url: t.url, title: t.title, private: t.private, excerpt: excerptOf(t.id) })),
     ...bookmarks.value.items.map((b) => ({ id: `b:${b.id}`, source: "bookmark" as const, url: b.url, title: b.title, addedAt: b.addedAt })),
-  ], [tabs.value, bookmarks.value]);
+  ];
+  const rows = readRows();
 
   useEffect(() => {
-    if (!account) { setChoices([]); return; }
+    if (!account) return;
     let live = true;
-    projectChoices(mini.portal, account).then((c) => { if (live) { setChoices(c); setProject((p) => p || c[0]?.projectId || ""); } }, (e) => { if (live) { setChoices([]); setError((e as Error).message); } });
+    projectChoices(mini.portal, account).then((c) => { if (live) { setDestinations({ account, choices: c }); setProject((p) => c.some((choice) => choice.projectId === p) ? p : c[0]?.projectId ?? ""); } }, (e) => { if (live) { setDestinations({ account, choices: [] }); setError(messageOf(e)); } });
     return () => { live = false; };
   }, [account]);
 
-  const target = choices?.find((c) => c.projectId === project);
-  const chosen = picked.map((id) => rows.find((r) => r.id === id)).filter((r): r is Row => !!r).map((r) => ({ ...r, note: notes[r.id] }));
-  const revision = target ? (revisions.get(revisionKey(target.projectId, title.trim())) ?? 0) + 1 : 1;
-  const plan = target ? packetShare(chosen, target, { title, excerpts, revision }) : null;
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  useEffect(() => {
+    if (!account || !workspace) return;
+    let live = true;
+    void readPacketSend(mini.kv, { account, workspace }).then((address) => {
+      if (live && isCurrent()) {
+        setPending(address ?? null);
+        setJournalReady(true);
+      }
+    }, () => {
+      if (live && isCurrent()) setError("Mini couldn't read the previous packet check. Reopen this dialog to try again. Nothing was sent.");
+    });
+    return () => { live = false; };
+  }, [account, workspace]);
 
-  async function send() {
-    if (!plan || !target || !account) return;
-    setBusy(true); setError(null);
+  useEffect(() => {
+    if (!revisionLink) return;
+    if (account !== revisionLink.account) {
+      setBaseError("Open the packet from Portal in its original account.");
+      return;
+    }
+    let live = true;
+    void loadPacketBase(mini.portal, revisionLink).then((packet) => {
+      if (!live || !isCurrent()) return;
+      setTitle(packet.title);
+      setPicked(packet.entries.map((entry, i) => pinPage({ ...entry, id: `s:${i}`, source: "saved" })));
+      setBase(packet);
+    }, (e) => { if (live && isCurrent()) setBaseError(messageOf(e)); });
+    return () => { live = false; };
+  }, [account, revisionLink]);
+
+  const target = choices?.find((c) => c.projectId === (revisionLink?.projectId ?? project));
+  const checkedProject = choices?.find((c) => c.projectId === checking?.projectId)?.projectName;
+
+  const draftScopeFor = (choice: ProjectChoice | undefined): PacketDraftScope | null => scope && choice?.draftOwner ? {
+    ...scope, author: choice.draftOwner, projectId: choice.projectId,
+    base: revisionLink ? { packetId: revisionLink.packetId, snapshotId: revisionLink.snapshotId, revision: revisionLink.revision } : null,
+  } : null;
+  const draftScope = draftScopeFor(target);
+  const draftKey = JSON.stringify(draftScope);
+  const currentDraftScope = useRef(draftKey);
+  currentDraftScope.current = draftKey;
+  const savedDraft = draft?.key === draftKey ? draft.record : undefined;
+  const draftAllowed = draftScope && journalReady && !checking;
+
+  const prepareAuthor = choices?.find(choice => choice.draftOwner)?.draftOwner;
+  useEffect(() => {
+    if (!scope || !choices) return;
+    let live = true;
+    setPrepareReady(false);
+    void (async () => {
+      const owned = prepareAuthor ? await readDraftPreparation(mini.kv, { ...scope, author: prepareAuthor }) : undefined;
+      const foreign = !owned && await hasDraftPreparation(mini.kv, scope);
+      if (!live || !isCurrent()) return;
+      setPreparation(owned); setOtherPreparation(foreign); setPrepareReady(true);
+    })().catch(() => { if (live && isCurrent()) setError("Mini couldn't verify a previous packet preparation. Nothing was sent."); });
+    return () => { live = false; };
+  }, [account, workspace, Boolean(choices), prepareAuthor]);
+  const activePreparation = preparation && draftScope && draftPreparationMatchesScope(preparation, draftScope) ? preparation : undefined;
+  const receiptForActive = activePreparation && prepareReceipt?.prepareKey === activePreparation.request.prepareKey ? prepareReceipt : undefined;
+
+  async function recoverPreparation(action: "check" | "discard") {
+    if (!activePreparation || !draftScope || submitting.current || !isCurrent()) return;
+    const owning = activePreparation;
+    const stillHere = () => isCurrent() && currentDraftScope.current === draftKey;
+    submitting.current = true; setBusy(true); setError(null); setPrepareReceipt(undefined); setConfirmDiscardPreparation(false);
     try {
-      const s = await sendPacket(mini.portal, account, target.orgId, plan.request);
-      revisions.set(revisionKey(target.projectId, title.trim()), revision);
-      setSent(s);
-    } catch (e) { setError((e as Error).message || "The Portal did not take the packet."); }
-    setBusy(false);
+      const latest = await projectChoices(mini.portal, draftScope.account);
+      if (!stillHere()) return;
+      const actual = latest.find(choice => choice.projectId === owning.scope.projectId);
+      if (actual?.draftOwner !== owning.scope.author || actual.workspaceId !== target?.workspaceId || actual.orgId !== target?.orgId) {
+        throw new Error("Mini couldn't verify the original account and project. Your draft is still saved.");
+      }
+      if (action === "discard") {
+        if (!await discardDraftPreparation(mini, draftScope, owning)) throw new Error("The preparation already changed. Reopen the composer to check it.");
+        if (stillHere()) setPreparation(undefined);
+        return;
+      }
+      if (!actual.recoverablePacketPrepare) throw new Error("This Portal cannot check the preparation. Your draft is still saved.");
+      const receipt = await lookupPacketPreparation(mini.portal, draftScope.account, owning.request);
+      if (stillHere()) setPrepareReceipt(receipt);
+    } catch (e) {
+      if (stillHere()) setError(action === "check" ? "Portal couldn't confirm this preparation. Nothing was sent. Your private draft is still here." : messageOf(e));
+    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
   }
 
-  if (sent && target) return (
-    <Dialog title="Packet sent" sub={`Everyone who can view “${target.projectName}” can now open it, read-only, from Shared in the Portal.`} width={480} onClose={onClose}
-      footer={<><Button onClick={async () => mini.ui.toast((await copyText(sent.url ?? sent.path)) ? "Link copied" : "Couldn't copy the link")}>Copy link</Button><Button kind="primary" onClick={onClose}>Done</Button></>}>
-      <div style={{ fontSize: 12 }}>This is revision {revision}. It cannot be edited: change the pages and send again to share a new version. The earlier one stays as it was until you revoke it in the Portal (Shared).</div>
+  async function draftAction(fn: (binding: PacketDraftScope, current: () => boolean) => Promise<void>) {
+    if (!draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
+    if (draftRevision.current !== renderedDraftRevision) {
+      setDraftStatus({ key: draftKey, message: "The draft just changed. Choose the draft action again." });
+      return;
+    }
+    const binding = draftScope;
+    const current = () => isCurrent() && currentDraftScope.current === draftKey;
+    const status = (message: string) => { if (current()) setDraftStatus({ key: draftKey, message }); };
+    submitting.current = true; setBusy(true); setDraftStatus(undefined);
+    try {
+      const unresolved = await readPacketSend(mini.kv, binding);
+      if (!current()) return;
+      if (unresolved) { setPending(unresolved); return; }
+      const self = await mini.portal.request<{ user?: { id?: string } }>(binding.account, "GET", "/me");
+      if (!current()) return;
+      if (self?.user?.id !== binding.author) throw new Error("The Portal account changed. Reopen Browser to recover its own draft.");
+      await fn(binding, current);
+    }
+    catch (error) { status(messageOf(error)); }
+    finally { submitting.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function findDraft(binding: PacketDraftScope, current: () => boolean) {
+    const row = await readPacketDraft(mini.kv, binding);
+    if (!current()) return;
+    setDraft(row ? { key: draftKey, record: row } : undefined);
+    setDraftStatus({ key: draftKey, message: row ? "Found a private draft for this project and revision." : "No private draft for this project and revision." });
+  }
+  async function saveDraft(binding: PacketDraftScope, current: () => boolean) {
+    if (stale || (revisionLink && !base)) return;
+    const value = await makePacketDraft(binding, title, picked.map(page => ({
+      url: page.url, private: page.private, note: notes[pageKey(page)] ?? page.note,
+    })));
+    if (!current()) return;
+    if (!await replacePacketDraft(mini.kv, binding, savedDraft, value)) {
+      if (current()) setDraftStatus({ key: draftKey, message: "The saved draft changed in another view. Find it again before replacing it." });
+      return;
+    }
+    if (!current()) return;
+    setDraft({ key: draftKey, record: value });
+    setDraftStatus({ key: draftKey, message: "Draft saved on this device. Nothing was sent." });
+  }
+  async function restoreDraft(binding: PacketDraftScope, current: () => boolean) {
+    if (!savedDraft || stale || (revisionLink && !base)) return;
+    const latestChoices = await projectChoices(mini.portal, binding.account);
+    if (!current()) return;
+    if (!latestChoices.some(choice => choice.projectId === binding.projectId && choice.draftOwner === binding.author)) {
+      throw new Error("The original project is no longer available. The draft was not restored; copy its notes or discard it.");
+    }
+    if (revisionLink) await loadPacketBase(mini.portal, revisionLink);
+    if (!current()) return;
+    const original = await readPacketDraft(mini.kv, binding);
+    if (JSON.stringify(original) !== JSON.stringify(savedDraft)) throw new Error("The saved draft changed. Find it again.");
+    const matches = await resolvePacketDraft(binding, savedDraft, readRows());
+    if (!current()) return;
+    const latest = readRows();
+    const found = matches.flatMap(m => m.page ? [{ page: m.page, note: m.note }] : []);
+    if (found.length !== matches.length || found.some(({ page }) => !latest.some(r => pageKey(r) === pageKey(page)))) {
+      setDraftStatus({ key: draftKey, message: "Some original pages changed or are ambiguous. The draft was not restored; copy its notes or discard it." });
+      return;
+    }
+    const restored = found.map(({ page, note }) => ({ page: pinPage(page), note }));
+    setTitle(savedDraft.title); setExcerpts(false);
+    setPicked(restored.map(r => r.page)); setNotes(Object.fromEntries(restored.map(r => [pageKey(r.page), r.note])));
+    setDraftStatus({ key: draftKey, message: "Private draft restored without excerpts. Review it before sending." });
+  }
+  async function removeSavedDraft(binding: PacketDraftScope, current: () => boolean) {
+    if (!savedDraft) return;
+    if (!await replacePacketDraft(mini.kv, binding, savedDraft, undefined)) {
+      if (current()) setDraftStatus({ key: draftKey, message: "The saved draft changed. Find it again before removing it." });
+      return;
+    }
+    if (!current()) return;
+    setDraft(undefined);
+    setDraftStatus({ key: draftKey, message: "Saved copy removed. Your current edits are still in this window." });
+  }
+
+  // A missing capture can fall back to the existing link-only review, but a different capture is not this selection.
+  const findPage = (source: Row[], page: PickedPage) => source.find(r => pageKey(r) === pageKey(page)
+    && (!excerpts || !r.excerpt || r.excerpt === page.excerpt));
+  const missing = picked.filter(page => !findPage(rows, page));
+  const planFor = (source: Row[]) => {
+    if (!target || (revisionLink && (!target.versionedPackets || !base))) return null;
+    const selected: Row[] = [];
+    for (const page of picked) {
+      const row = findPage(source, page);
+      if (!row) return null; // Do not replace a selected page or silently drop it from a reviewed send.
+      selected.push({ ...row, note: notes[pageKey(page)] ?? row.note });
+    }
+    return packetShare(selected, target, { title, excerpts, now: openedAt, revision: revisionLink ? revisionLink.revision + 1 : undefined });
+  };
+  const renderedDraftRevision = draftRevision.current;
+  const plan = planFor(rows);
+  const isPicked = (row: PickedPage) => picked.some(page => pageKey(page) === pageKey(row));
+  const removePage = (row: PickedPage) => {
+    const key = pageKey(row);
+    setPicked(previous => previous.filter(page => pageKey(page) !== key));
+    setNotes(previous => {
+      const { [key]: _removed, ...rest } = previous;
+      return rest;
+    });
+  };
+  const toggle = (row: Row) => isPicked(row) ? removePage(row) : setPicked(previous => [...previous, pinPage(row)]);
+
+  const updateDestinations = (c: ProjectChoice[]) => {
+    if (!account) return;
+    setDestinations({ account, choices: c });
+    // Losing a project must not silently redirect the reviewed draft to the first remaining project.
+    setProject(id => c.some(choice => choice.projectId === id) ? id : "");
+  };
+
+  async function refreshRevisionSupport() {
+    if (!scope || submitting.current || !isCurrent()) return;
+    submitting.current = true; setBusy(true); setError(null);
+    try {
+      const c = await projectChoices(mini.portal, scope.account);
+      if (isCurrent()) updateDestinations(c);
+    } catch {
+      if (isCurrent()) setError("Couldn’t check Portal. Your draft is still here.");
+    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function send() {
+    if (!plan || !target || !scope || !journalReady || !prepareReady || otherPreparation || (preparation && !receiptForActive) || stale || submitting.current || checking) return;
+    // Recheck the reviewed selection at the click and again after the local reservation.
+    const unchanged = () => isCurrent() && draftRevision.current === renderedDraftRevision
+      && currentDraftScope.current === draftKey && planFor(readRows())?.request.content === plan.request.content;
+    const changed = "A source or workspace changed. Review the updated preview before sending.";
+    if (!unchanged()) { setError(changed); return; }
+    submitting.current = true; setBusy(true); setError(null);
+    let attempt: PacketAddress | undefined;
+    let heldDraftScope: PacketDraftScope | undefined;
+    let proposedHold: PacketAddress | undefined;
+    let posted = false;
+    const releaseWithoutPublication = async (address: PacketAddress) => {
+      if (!heldDraftScope) return clearPacketSend(mini.kv, scope, address);
+      if (!await releasePacketDraftSend(mini, heldDraftScope, address, "not-posted")) {
+        throw new Error("Mini couldn’t release the saved draft check. Your private draft is still saved.");
+      }
+    };
+    try {
+      // The same open app may now be connected to a different Portal version.
+      let liveChoices: ProjectChoice[];
+      try { liveChoices = await projectChoices(mini.portal, scope.account); }
+      catch {
+        if (isCurrent()) setError("Couldn’t check the destination in Portal. Nothing was sent.");
+        return;
+      }
+      if (!isCurrent()) return;
+      const latest = liveChoices.find(c => c.projectId === target.projectId);
+      if (!latest || latest.orgId !== target.orgId || latest.workspaceId !== target.workspaceId ||
+          latest.projectName !== target.projectName || latest.orgName !== target.orgName || latest.workspaceName !== target.workspaceName ||
+          latest.versionedPackets !== target.versionedPackets || latest.recoverablePacketPrepare !== target.recoverablePacketPrepare || latest.draftOwner !== target.draftOwner) {
+        updateDestinations(liveChoices);
+        setError(!latest ? "The reviewed project is no longer available. Nothing was sent." :
+          "The Portal destination or sharing mode changed. Review the updated preview before sending.");
+        return;
+      }
+      const privateScope = draftScopeFor(latest);
+      const noSavedCopy = async () => {
+        const active = privateScope && await readPacketDraft(mini.kv, privateScope);
+        if (!isCurrent()) return false;
+        if (!active) return true;
+        setDraft({ key: draftKey, record: active });
+        setError("Remove the saved copy before sending. Your current edits will stay in this window.");
+        return false;
+      };
+      const activeDraft = privateScope && await readPacketDraft(mini.kv, privateScope);
+      if (!isCurrent()) return;
+      if (!unchanged()) { setError(changed); return; }
+      const priorPrepare = privateScope && await readDraftPreparation(mini.kv, privateScope);
+      const hasPreparation = priorPrepare || await hasDraftPreparation(mini.kv, scope);
+      if (!unchanged()) { if (isCurrent()) setError(changed); return; }
+      if (hasPreparation && (!priorPrepare || !activePreparation || !receiptForActive ||
+          priorPrepare.request.prepareKey !== activePreparation.request.prepareKey || !latest.recoverablePacketPrepare)) {
+        if (priorPrepare) setPreparation(priorPrepare); else setOtherPreparation(true);
+        setError("Check the existing packet preparation first. Nothing was sent.");
+        return;
+      }
+      if (target.versionedPackets) {
+        let address: PacketAddress = {
+          projectId: target.projectId, packetId: revisionLink?.packetId ?? crypto.randomUUID(),
+          submissionId: crypto.randomUUID(), baseRevision: revisionLink?.revision ?? 0,
+        };
+        let reserved: boolean;
+        if (activeDraft && privateScope) {
+          setDraft({ key: draftKey, record: activeDraft });
+          const liveRows = readRows();
+          const reviewed = picked.map(page => findPage(liveRows, page));
+          const matches = await resolvePacketDraft(privateScope, activeDraft, reviewed.flatMap(page => page ? [page] : []));
+          if (!unchanged()) { if (isCurrent()) setError(changed); return; }
+          if (activeDraft.title !== title || matches.length !== picked.length || plan.packet.entries.length !== picked.length ||
+              matches.some(({ page, note }, i) => !page || page !== reviewed[i] || note !== (notes[pageKey(page)] ?? page.note ?? ""))) {
+            setError("Your saved draft differs from this review. Save the updated draft before sending, or restore the saved one.");
+            return;
+          }
+          if (latest.recoverablePacketPrepare && !priorPrepare) {
+            const request = { projectId: address.projectId, packetId: address.packetId, baseRevision: address.baseRevision, prepareKey: crypto.randomUUID() };
+            const marker = await beginDraftPreparation(mini, privateScope, activeDraft, request);
+            if (!marker) {
+              if (isCurrent()) {
+                setPreparation(await readDraftPreparation(mini.kv, privateScope));
+                setError("The private draft or send check changed. Nothing was sent.");
+              }
+              return;
+            }
+            if (!unchanged()) return;
+            setPreparation(marker); setPrepareReceipt(undefined);
+            const self = await mini.portal.request<{ user?: { id?: string } }>(scope.account, "GET", "/me");
+            if (self?.user?.id !== privateScope.author || !unchanged()) return;
+            const receipt = await requestPacketPreparation(mini.portal, scope.account, request);
+            if (unchanged()) setPrepareReceipt(receipt);
+            return; // Preparation, including a recovered receipt, never publishes.
+          }
+          heldDraftScope = privateScope;
+          if (priorPrepare && receiptForActive) {
+            address = receiptForActive.address;
+            proposedHold = address;
+            reserved = await holdPreparedDraftSend(mini, privateScope, priorPrepare, activeDraft, receiptForActive);
+            if (!reserved) {
+              if (isCurrent()) setError("The preparation or saved draft changed. Check it again, or discard only the old preparation.");
+              return;
+            }
+            if (isCurrent()) { setPreparation(undefined); setPrepareReceipt(undefined); }
+          } else {
+            proposedHold = address;
+            reserved = await reservePacketDraftSend(mini, privateScope, activeDraft, address);
+          }
+        } else {
+          if (hasPreparation) { setError("Restore the saved draft before sending. Nothing was sent."); return; }
+          reserved = await reservePacketSend(mini.kv, scope, address);
+        }
+        if (!reserved) {
+          const previous = await readPacketSend(mini.kv, scope);
+          if (isCurrent()) {
+            setPending(previous ?? null);
+            setError(previous ? "Another Browser view already has a send to check." : "The previous check changed. Try Send again.");
+          }
+          return;
+        }
+        attempt = address;
+        if (heldDraftScope && unchanged()) {
+          const self = await mini.portal.request<{ user?: { id?: string } }>(scope.account, "GET", "/me");
+          if (self?.user?.id !== heldDraftScope.author) {
+            if (isCurrent()) setError("The Portal account changed. The private draft is still saved and nothing was sent.");
+            await releaseWithoutPublication(address);
+            return;
+          }
+        }
+        if (!heldDraftScope && (await hasDraftPreparation(mini.kv, scope) || !await noSavedCopy())) {
+          await releaseWithoutPublication(address);
+          return;
+        }
+        if (!unchanged()) {
+          if (isCurrent()) setError(changed);
+          await releaseWithoutPublication(address);
+          return;
+        }
+        posted = true;
+        const receipt = await publishPacket(mini.portal, scope.account, address, plan.packet);
+        if (isCurrent()) {
+          setPending(address);
+          setSaved({ projectName: target.projectName, revision: receipt.revision, readable: receipt.readable });
+        }
+      } else {
+        if (await hasDraftPreparation(mini.kv, scope) || !await noSavedCopy() || !unchanged()) return;
+        const legacy = await sendPacket(mini.portal, scope.account, target.orgId, plan.request);
+        if (isCurrent()) setSaved({ projectName: target.projectName, legacy, readable: true });
+      }
+    } catch (e) {
+      const status = statusOf(e);
+      if (!attempt && !proposedHold && target.recoverablePacketPrepare && isCurrent()) {
+        const owner = draftScopeFor(target);
+        const marker = owner && await readDraftPreparation(mini.kv, owner).catch(() => undefined);
+        if (marker && isCurrent()) {
+          setPreparation(marker);
+          setError("Mini didn’t get a preparation confirmation. Check the preparation before sending. Nothing was sent.");
+          return;
+        }
+      }
+      if (!attempt && proposedHold && isCurrent()) {
+        // The local transaction may have committed before its response was lost. Do not send or discard it.
+        const pending = await readPacketSend(mini.kv, scope).catch(() => undefined);
+        if (pending && isCurrent()) setPending(pending);
+      }
+      // The versioned Portal's specific stale-revision reply proves this review was refused, not merely unconfirmed.
+      const refusedStaleRevision = !!revisionLink && staleBase(e);
+      if (attempt && posted && !refusedStaleRevision && (heldDraftScope || status < 400 || status === 408 || status >= 500)) {
+        if (isCurrent()) {
+          setPending(attempt);
+          setError("Mini didn’t get a confirmation. Check what Portal saved before sending another packet.");
+        }
+      } else {
+        // A definite refusal releases this reservation. A failed local clear never releases a different send.
+        if (attempt) {
+          try { await releaseWithoutPublication(attempt); }
+          catch { if (isCurrent()) setPending(attempt); }
+        }
+        if (isCurrent()) {
+          if (refusedStaleRevision) {
+            setStale(true);
+            setError("Portal did not save this revision. Your draft is still here. Review the latest copy in Shared before trying again.");
+          } else setError(messageOf(e));
+        }
+      }
+    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function currentHeldDraftOwner(binding: PacketSendScope, address: PacketAddress) {
+    const self = await mini.portal.request<{ user?: { id?: string } }>(binding.account, "GET", "/me");
+    if (!isCurrent()) throw new Error("The Browser workspace changed.");
+    const owner = self?.user?.id && { ...binding, author: self.user.id };
+    if (!owner || !await readPacketDraftSendHold(mini.kv, owner, address) || !isCurrent()) {
+      throw new Error("Mini couldn’t verify the original owner of this saved draft.");
+    }
+    return owner;
+  }
+
+  async function checkSend() {
+    if (!scope || !checking || submitting.current || !isCurrent()) return;
+    submitting.current = true; setBusy(true); setError(null); setNotFound(false); setConfirmForget(false);
+    let mayForget = false;
+    try {
+      const held = await hasPacketDraftSendHold(mini.kv, scope, checking);
+      if (!isCurrent()) return;
+      if (held) await currentHeldDraftOwner(scope, checking);
+      else mayForget = true;
+      if (!isCurrent()) return;
+      const receipt = await lookupPacket(mini.portal, scope.account, checking);
+      if (isCurrent()) setSaved({ projectName: checkedProject, revision: receipt.revision, readable: receipt.readable });
+    } catch (e) {
+      if (!isCurrent()) return;
+      const absent = statusOf(e) === 404;
+      setNotFound(absent && mayForget);
+      setError(absent
+        ? "Portal couldn’t confirm this send. It may not have saved yet, or you may no longer have access. Nothing was sent again."
+        : "Mini couldn’t check with Portal. You can check again without sending the packet.");
+    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  async function finishCheck() {
+    if (submitting.current) return;
+    if (!scope || !checking) { onClose(); return; }
+    if (!isCurrent()) return;
+    submitting.current = true; setBusy(true); setError(null);
+    try {
+      const held = await hasPacketDraftSendHold(mini.kv, scope, checking);
+      if (!isCurrent()) return;
+      if (held) {
+        if (!sent) throw new Error("The draft is still held until Portal confirms the send.");
+        const owner = await currentHeldDraftOwner(scope, checking);
+        if (!await releasePacketDraftSend(mini, owner, checking, "confirmed")) {
+          throw new Error("The saved draft or send check changed.");
+        }
+      } else await clearPacketSend(mini.kv, scope, checking);
+      if (isCurrent()) onClose();
+    } catch {
+      if (isCurrent()) setError("Mini couldn't clear the local check. You can close and check again later.");
+    } finally { submitting.current = false; if (mounted.current) setBusy(false); }
+  }
+
+  if (sent) {
+    const legacy = sent.legacy;
+    const projectLabel = sent.projectName ? `“${sent.projectName}”` : "the project";
+    return (
+      <Dialog title={sent.readable ? "Packet sent" : "Packet was saved"} sub={sent.readable
+        ? `Everyone who can view ${projectLabel} can open it, read-only, from Shared in the Portal.`
+        : `Portal confirmed the send to ${projectLabel}, but that revision is no longer available.`} width={480} {...(busy ? {} : { onClose })}
+        footer={<>{legacy && <Button onClick={async () => await copyAndToast(legacy.url ?? legacy.path, "Link copied", "Couldn't copy the link")}>Copy link</Button>}<Button kind="primary" disabled={busy} onClick={() => void finishCheck()}>Done</Button></>}>
+        <div style={{ fontSize: "var(--fs-sm)" }}>{sent.revision === undefined
+          ? "This standalone packet can’t be edited. It stays as it was until it expires or you revoke it in Shared."
+          : `This is revision ${sent.revision}. The copy saved in Shared can’t be edited.`}</div>
+        {error && <div role="alert">{error}</div>}
+      </Dialog>
+    );
+  }
+
+  if (checking && isManagedPacketId(checking.submissionId)) return <PacketSendChecks onClose={onClose} />;
+
+  if (checking) return (
+    <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
+      width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
+      <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the packet again. You can close this and check again in this workspace later.</div>
+      {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
+      {notFound && <div style={{ marginTop: "var(--sp-2)" }}>
+        {confirmForget && <div role="status">Forgetting removes only Mini’s local check. It does not cancel the earlier send or prove that nothing was saved.</div>}
+        <Button disabled={busy} onClick={() => {
+          if (confirmForget !== activeForget.current || !isCurrent() || submitting.current) return;
+          if (!confirmForget) { setConfirmForget(true); return; }
+          setConfirmForget(false);
+          void finishCheck();
+        }}>{confirmForget ? "Forget local check" : "Forget this check…"}</Button>
+        {confirmForget && <Button disabled={busy} onClick={() => setConfirmForget(false)}>Keep check</Button>}
+      </div>}
     </Dialog>
   );
 
+  // Copy only the note and page reference from the visible review, never captured page text.
+  const draftNotes = stale ? plan?.packet.entries.flatMap(entry => entry.note
+    ? [[entry.title, entry.url, entry.note].join("\n")] : []).join("\n\n") : undefined;
+  async function copyDraftNotes() {
+    if (!draftNotes || !isCurrent()) return;
+    const copied = await copyText(draftNotes);
+    if (isCurrent()) setCopyStatus(copied ? "Draft notes copied. Open the latest revision in Portal Shared to apply them."
+      : "Couldn’t copy the draft notes. Your notes are still visible below.");
+  }
+
+  const editingDisabled = busy || (!!revisionLink && !base);
+  const dismiss = () => {
+    if (!mounted.current || submitting.current) return;
+    mounted.current = false;
+    onClose();
+  };
   return (
-    <Dialog title="Send research packet" sub="A reading list for a Portal project: links, with your notes." width={560} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!plan || busy} onClick={() => void send()}>{busy ? "Sending…" : revision > 1 ? `Send as new version (v${revision})` : "Send"}</Button></>}>
-      {!account && <div role="status" style={{ fontSize: 12 }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
-      {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: 12 }}>You are not in any Portal project yet.</div>}
-      {choices && choices.length > 0 && (
-        <Select label="Project" value={project} options={choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))} onChange={setProject} />
+    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
+      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
+        : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
+      {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
+      {activePreparation && <div>
+        <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
+        <Button disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
+        <Button disabled={busy} onClick={() => confirmDiscardPreparation ? void recoverPreparation("discard") : setConfirmDiscardPreparation(true)}>
+          {confirmDiscardPreparation ? "Discard preparation only" : "Review discarding preparation"}
+        </Button>
+        {confirmDiscardPreparation && <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>}
+      </div>}
+      {stale && draftNotes && <div style={{ marginBottom: "var(--sp-2)" }}>
+        <p>Copy the notes and page links before you close this draft. This won’t copy excerpts or send anything to Portal.</p>
+        <Button onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
+        {copyStatus && <div role="status">{copyStatus}</div>}
+      </div>}
+      {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
+      {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
+      {revisionLink && baseError && <div role="alert">{baseError}</div>}
+      {revisionLink && !base && !baseError && <div role="status">Checking the packet you opened in Portal…</div>}
+      {revisionLink && base && !target?.versionedPackets && <div role="status">
+        This destination cannot accept packet revisions right now. Your draft is still here.{" "}
+        <Button disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
+      </div>}
+      {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
+      {!revisionLink && choices && choices.length > 0 && (
+        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
-      <Field label="Title" value={title} onInput={setTitle} />
-      <Checkbox checked={excerpts} onChange={setExcerpts} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
-      <div role="group" aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "8px 0" }}>
+      {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
+        <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
+        <Button size="sm" disabled={busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
+        {savedDraft && <>
+          <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
+          <Button size="sm" disabled={busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
+          <Button size="sm" disabled={busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
+            const copied = await copyText(savedDraft.pages.map(p => p.note).filter(Boolean).join("\n\n"));
+            if (current()) setDraftStatus({ key: draftKey, message: copied ? "Private notes copied." : "Could not copy private notes." });
+          })}>Copy saved notes</Button>
+        </>}
+        {draftStatus?.key === draftKey && <div role="status">{draftStatus.message}</div>}
+      </section>}
+      <Field label="Title" value={title} disabled={editingDisabled} onInput={value => editPacket(() => setTitle(value))} />
+      <Checkbox checked={excerpts} disabled={editingDisabled} onChange={value => editPacket(() => setExcerpts(value))} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
+      {missing.length > 0 && <section aria-label="Selected pages that changed">
+        <p role="status">A selected page changed, closed, or has a different excerpt. To send, remove it or return to what you picked.</p>
+        {missing.map(page => <div key={pageKey(page)} style={{ overflowWrap: "anywhere", marginBottom: "var(--sp-2)" }}>
+          <strong>{page.title || page.url}</strong><div>{page.url}</div>
+          {(notes[pageKey(page)] ?? page.note) && <div>Note: {notes[pageKey(page)] ?? page.note}</div>}
+          <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
+        </div>)}
+      </section>}
+      <fieldset aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
-          <div key={r.id} style={{ padding: "3px 0" }}>
-            <Checkbox checked={picked.includes(r.id)} onChange={() => toggle(r.id)} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : "Bookmark"} · ${r.url}`} />
-            {picked.includes(r.id) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[r.id] ?? ""} onInput={(v) => setNotes((n) => ({ ...n, [r.id]: v }))} placeholder="Why it matters (optional)" />}
+          <div key={pageKey(r)} style={{ padding: "3px 0" }}>
+            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={() => editPacket(() => toggle(r))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
+            {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))} placeholder="Why it matters (optional)" />}
           </div>
         ))}
-      </div>
-      {picked.length > PACKET_MAX_ENTRIES && <div role="status" style={{ fontSize: 12 }}>Only the first {PACKET_MAX_ENTRIES} pages go in a packet.</div>}
+      </fieldset>
+      {picked.length > PACKET_MAX_ENTRIES && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Only the first {PACKET_MAX_ENTRIES} pages go in a packet.</div>}
       {plan ? (
-        <div role="region" aria-label="What will be sent" style={{ fontSize: 12, lineHeight: 1.45 }}>
-          {plan.confirm.map((l, i) => <div key={i} style={{ paddingTop: 2 }}>{l}</div>)}
-        </div>
-      ) : picked.length > 0 && target ? <div role="status" style={{ fontSize: 12 }}>Nothing is left to send: every page you picked was left out (private, not a web page, or it looks like it carries a secret).</div> : null}
-      {error && <div role="alert" style={{ fontSize: 12, color: "var(--danger-ink)", marginTop: 6 }}>{error}</div>}
+        <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
+          {plan.confirm.slice(0, -1).map((l, i) => <div key={i} style={{ paddingTop: "var(--sp-05)" }}>{l}</div>)}
+          <div style={{ paddingTop: "var(--sp-05)" }}>{revisionLink ? "The earlier revision will stay exactly as it was." : target?.versionedPackets ? "This starts a new packet, even if another has the same title." : "This Portal shares a standalone copy, not a revision history."}</div>
+          <ol style={{ paddingInlineStart: "var(--sp-5)" }}>
+            {plan.packet.entries.map((entry, i) => (
+              <li key={i} style={{ marginBlock: "var(--sp-2)", overflowWrap: "anywhere" }}>
+                <strong>{entry.title}</strong>
+                <div>{entry.url}</div>
+                {entry.note && <div>Note: {entry.note}</div>}
+                {entry.excerpt ? <blockquote style={{ marginInline: "var(--sp-3)" }}>Saved excerpt: {entry.excerpt}</blockquote> : <div>Link only. No excerpt saved.</div>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : picked.length > 0 && missing.length === 0 && target ? <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Nothing is left to send: every page you picked was left out (private, not a web page, or it looks like it carries a secret).</div> : null}
+      {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
     </Dialog>
   );
 }

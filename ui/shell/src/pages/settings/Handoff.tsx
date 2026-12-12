@@ -1,0 +1,81 @@
+// Settings › Hand-off: Cairn's home in Settings (docs/design/mini-vision/settings.html#handoff). "Keep my stones" (off by
+// default), each kept stone and where it waits, and the paired devices with a way to cut one off. Stones stay on this Mac for
+// now: no channel to a paired device carries them yet, so the page says so and sends nothing. The devices listed are Mini
+// Relay's remembered devices (pages/relay/Devices.tsx); revoking one is the same "Forget" Relay offers.
+import { Banner, Button, ErrorNote, Section, Toggle } from "@mini/kit";
+import { api } from "../../api/client";
+import { labCairn } from "../../state/labs";
+import { fadesAt, triggerText, whereLine } from "../../state/cairn";
+import { cairnNow, forget, keepMyStones, setKeepMyStones, stoneClock, stones, stonesOpen } from "../../state/cairnStore";
+import { useAction, useLoad } from "../common/hooks";
+import type { PageProps } from "../common/shell";
+import { saveSetting, useCoreSettings } from "./core";
+import { Setting, SettingGroup } from "./SettingsUi";
+import { labRowId } from "./Labs";
+
+export const HANDOFF_STAY = "Stones stay on this Mac for now. No paired device receives them yet, and Mini never sends a stone you did not keep.";
+
+export function Handoff(props: PageProps) {
+  const core = useCoreSettings();
+  const act = useAction();
+  const on = labCairn.value;
+  const keepOn = core.data ? core.get<unknown>("cairn.keepStones", false) === true : keepMyStones.value;
+  const list = stones.value;
+  const keptList = list.filter((s) => s.state === "kept");
+  const draftCount = list.length - keptList.length;
+  const now = cairnNow.value;
+
+  const flip = async (next: boolean) => {
+    const ok = await act.run(async () => { await setKeepMyStones(next, saveSetting); return true; });
+    await core.reload();
+    if (ok !== undefined) props.toast(next ? "Keep my stones is on. Every stone Mini drafts is kept at once." : "Keep my stones is off. A stone is kept only when you press Keep.");
+  };
+
+  return (
+    <>
+      <Section title="Hand-off" sub="Where your kept stones wait. When you leave a pane, Mini drafts a stone of where you were and what you were about to do. A draft stays on this Mac until you keep it. Private windows never draft a stone.">
+        {!on && (
+          <Banner tone="info" role="note" action={<Button size="sm" onClick={() => props.navigate("settings", { section: "labs", row: labRowId("cairn") })}>Turn it on in Labs</Button>}>Cairn is off, so Mini drafts no stones.</Banner>
+        )}
+        <Banner tone="info" role="note">{HANDOFF_STAY}</Banner>
+        <SettingGroup id="handoff">
+          <Setting id="keep-stones" title="Keep my stones" sub={keepOn ? "On. Every stone Mini drafts is kept at once." : "Off. A stone is kept only when you press Keep."}
+            help="Off by default. With it off, a draft stays a draft until you press Keep on it, and it goes at midnight if you do not."
+            control={<Toggle label="Keep my stones" on={keepOn} disabled={!core.data || act.busy} onChange={(next) => void flip(next)} />} />
+        </SettingGroup>
+        <ErrorNote error={act.error ?? core.error} />
+      </Section>
+
+      <Section title="Kept stones" sub={draftCount ? `${draftCount} ${draftCount === 1 ? "draft waits" : "drafts wait"} on this Mac for you to keep or let go.` : "Each stone you kept, and where it waits."}>
+        <SettingGroup id="kept-stones">
+          {keptList.length ? keptList.map((s) => (
+            <Setting key={s.id} title={s.about} sub={`${whereLine(s)} · waits on this Mac${s.trigger ? `, back ${triggerText(s.trigger, now, stoneClock)}` : `, goes ${new Date(fadesAt(s)).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}`}
+              control={<Button onClick={() => forget(s.id)}>Forget</Button>} />
+          )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>No kept stones.</div>}
+        </SettingGroup>
+        {on && <div><Button onClick={() => { stonesOpen.value = true; }}>Open stones</Button></div>}
+      </Section>
+
+      <PairedDevices navigate={props.navigate} />
+    </>
+  );
+}
+
+/** Mini Relay's remembered devices: the devices that could hold a stone once stones travel. Forgetting one cuts it off. */
+function PairedDevices({ navigate }: { navigate: PageProps["navigate"] }) {
+  const load = useLoad(() => api.relayDevices().catch(() => ({ devices: [] })), []);
+  const action = useAction();
+  const devices = load.data?.devices ?? [];
+  const revoke = (id: string) => action.run(async () => { await api.forgetRelayDevice(id); await load.reload(); });
+  return (
+    <Section title="Paired devices" sub="Devices paired with this Mac through Mini Relay. Revoking one means it must pair again before it can reach this Mac. Until it next connects, it keeps what it already had.">
+      <ErrorNote error={action.error} />
+      <SettingGroup id="paired-devices">
+        {devices.length ? devices.map((d) => (
+          <Setting key={d.id} title={d.label || "Unnamed device"} sub={`${d.scope === "full" ? "Full access" : "Read only"} · holds no stones · last used ${new Date(d.lastUsedAt).toLocaleString()}`}
+            control={<Button disabled={action.busy} onClick={() => void revoke(d.id)}>Revoke {d.label || "device"}</Button>} />
+        )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>No paired devices. <Button onClick={() => navigate("settings", { section: "relay" })}>Pair one in Mini Relay</Button></div>}
+      </SettingGroup>
+    </Section>
+  );
+}

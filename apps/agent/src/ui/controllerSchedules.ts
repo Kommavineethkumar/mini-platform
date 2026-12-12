@@ -1,9 +1,10 @@
+import { readWorkspaceRules, withWorkspaceRules } from "../core/workspace-rules";
 import { Scheduler, nextRun, scheduleExpression } from "../core/scheduler";
 import { loadFileCommands } from "../core/file-commands";
 import { expandSlashTemplate } from "../core/skills";
 import { parseGoalCommand } from "../core/templates";
 import { createGoal } from "../core/goal";
-import { runTurn, errMessage } from "../core/loop";
+import { errMessage, loadEngine } from "../core/session";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
 import { scheduleArgsFromHint } from "./bot";
@@ -85,7 +86,7 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
       // a bot's schedule is the host's (it goes through the bot's work gate in the worker), never fired from a view
       if (chat.bot) return;
       let text = schedule.prompt;
-      const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: chat.permissionRules, scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
+      const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: withWorkspaceRules(chat.permissionRules, await readWorkspaceRules(h.platform.store)), scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
       const expanded = expandSlashTemplate(text, files.commands);
       if (expanded) text = expanded.text;
       const goal = parseGoalCommand(text);
@@ -108,7 +109,7 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
       options.cause = { kind: "schedule", ref: schedule.id, text: schedule.expression };
       if (expanded?.template.mode) options.mode = stricterMode(options.mode, expanded.template.mode);
       if (expanded?.template.model) Object.assign(options, parseModelKey(expanded.template.model));
-      await runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });
+      await (await loadEngine()).runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });
       if (h.state.conv?.id === chat.id) await h.reload(chat.id);
     },
     error: e => h.note(errMessage(e)),

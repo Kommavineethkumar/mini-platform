@@ -3,7 +3,7 @@
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { EmptyPanel, Icon, Toggle } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -126,7 +126,7 @@ export function Menu({ name, label, opener, focusFirst = false, children }: { na
 
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => { const n = Number(draft); setDraft(null); if (Number.isFinite(n) && n >= 1) p.onPage(Math.min(p.pages, Math.floor(n))); };
+  const composingPage = useRef(false);
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
   const pageOnly = p.view === "page";
@@ -149,8 +149,20 @@ export function Bar(p: BarProps) {
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
-            onFocus={(e) => (e.currentTarget as HTMLInputElement).select()} onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value.replace(/\D/g, ""))}
-            onBlur={() => setDraft(null)} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.currentTarget as HTMLInputElement).blur(); } else if (e.key === "Escape") { setDraft(null); (e.currentTarget as HTMLInputElement).blur(); } e.stopPropagation(); }} />
+            onFocus={(e) => e.currentTarget.select()}
+            onCompositionStart={() => { composingPage.current = true; }}
+            onCompositionEnd={(e) => { composingPage.current = false; setDraft(e.currentTarget.value.replace(/\D/g, "")); }}
+            onInput={(e) => setDraft(composingPage.current ? e.currentTarget.value : e.currentTarget.value.replace(/\D/g, ""))}
+            onBlur={() => { composingPage.current = false; setDraft(null); }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (composingPage.current || e.isComposing || e.keyCode === 229 || e.repeat) return;
+              if (e.key === "Enter") {
+                const page = Number(e.currentTarget.value.replace(/\D/g, ""));
+                if (Number.isFinite(page) && page >= 1) p.onPage(Math.min(p.pages, page));
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") e.currentTarget.blur();
+            }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
         <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />
@@ -218,11 +230,11 @@ export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; v
       <div class="pop-sec" role="radiogroup" aria-label="Reading mode">
         {MODES.map((m) => (
           <button type="button" key={m.id} role="radio" aria-checked={prefs.mode === m.id} class={`mode ${m.swatch}${prefs.mode === m.id ? " on" : ""}`} onClick={() => onChange({ mode: m.id })}>
-            <span class="swatch" aria-hidden="true">Aa</span>{m.label}
+            <span class="swatch" aria-hidden="true">{m.id === "auto" ? <span class="aa">Aa</span> : "Aa"}</span>{m.label}
           </button>
         ))}
       </div>
-      <label class="pop-row"><span>HDR contrast</span><input type="checkbox" role="switch" checked={prefs.hdr} onChange={(e) => onChange({ hdr: (e.currentTarget as HTMLInputElement).checked })} /></label>
+      <label class="pop-row"><span>HDR contrast</span><Toggle on={prefs.hdr} onChange={(v) => onChange({ hdr: v })} label="HDR contrast" /></label>
       <div class="pop-sec col">
         <div class="pop-row"><span>Text size</span>
           <span class="stepper"><button type="button" aria-label="Smaller text" disabled={prefs.fontPx <= FONT_MIN} onClick={() => onChange((p) => ({ fontPx: p.fontPx - FONT_STEP }))}>A−</button><output aria-live="polite">{prefs.fontPx}</output><button type="button" aria-label="Larger text" disabled={prefs.fontPx >= FONT_MAX} onClick={() => onChange((p) => ({ fontPx: p.fontPx + FONT_STEP }))}>A+</button></span></div>
@@ -288,9 +300,9 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
                 </li>
               ))}
             </ul>
-          ) : <p class="empty">{p.textReady ? "This PDF has no outline and no headings could be found." : p.progress}</p>
-        ) : !p.query ? <p class="empty">Search the PDF with Find (Ctrl+F).</p>
-          : !p.textReady ? <p class="empty">{p.progress}</p>
+          ) : <EmptyPanel size="compact" icon={null} title={p.textReady ? "This PDF has no outline and no headings could be found." : p.progress} />
+        ) : !p.query ? <EmptyPanel size="compact" icon={null} title="Search the PDF with Find (Ctrl+F)." />
+          : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (
             <ul class="results">
               {p.hits.map((h, i) => <li key={i}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
@@ -298,7 +310,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
                 : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
                 : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
             </ul>
-          ) : <p class="empty">{p.searching || `No matches for “${p.query}”.`}</p>}
+          ) : <EmptyPanel size="compact" icon={null} title={p.searching || `No matches for “${p.query}”.`} />}
       </div>
     </aside>
   );

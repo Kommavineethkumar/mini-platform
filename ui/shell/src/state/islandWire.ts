@@ -9,6 +9,8 @@ import { ISLAND_HINT_KEY, islandSwitch, switchNotice } from "./islandChoice";
 import { apps, eventTaps, toast } from "./store";
 import { callFrame, frameById, handleCentrally, post, type FrameCtx } from "../frame/bridge";
 import type { AppMessage } from "./bridgeMsg";
+import { wireTalkPoint } from "./talkPointLive";
+import { wireSayIt } from "./sayItStore";
 
 /** What the shell's built-in presenter can do; the Island app advertises its own list. */
 export const BUILTIN_PRESENTER = { link: "island.activities", version: "1.0.0", features: ["actions", "compact", "expanded"] };
@@ -63,11 +65,15 @@ export function wireIsland() {
   });
   // heartbeat and housekeeping: once a second, only while there is something to look after
   setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden) return;
     broker.tick();
-    if (Object.keys(activityState.value.items).length) sweepNow();
+    const items = activityState.peek().items;
+    for (const _ in items) { sweepNow(); break; }
   }, 1000);
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
   watchIslandSwitch();
+  wireTalkPoint(broker); // Talk and point (Labs): follows Voice's session to know when it listens
+  wireSayIt(broker); // Say it, see it (Labs): follows Voice's session for the command bar's spoken mode
 }
 
 /**

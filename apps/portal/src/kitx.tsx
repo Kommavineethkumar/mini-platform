@@ -1,31 +1,39 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
+import { avatarLook, initialsOf } from "./avatar";
+import { missingRouteToast, premendedOn, usePremended } from "./premended";
+import { PremendedError } from "./premendedCard";
 
 // ---------------------------------------------------------------- toasts
 
-interface ToastItem { id: number; text: string; icon: string }
+interface ToastUndo { label: string; run: () => unknown }
+interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo }
 let toasts: ToastItem[] = [];
 let toastSeq = 0;
 const toastSubs = new Set<() => void>();
 const emitToasts = () => toastSubs.forEach((f) => f());
 
-export function toast(text: string, kind: "ok" | "error" = "ok") {
+/** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
+export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn" }];
+  const next: ToastItem = { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo };
+  // Saying the same thing again replaces the one showing instead of stacking a copy under it.
+  toasts = [...toasts.filter((t) => t.undo || t.text !== next.text || t.icon !== next.icon).slice(-3), next];
   emitToasts();
-  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, kind === "ok" ? 4000 : 7000);
+  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
 }
 
 export function ToastHost() {
   const [, tick] = useState(0);
   useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
   return (
-    <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 60, pointerEvents: "none" }}>
-      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action="Dismiss" onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); }} /></div>)}
+    <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--sp-2)", zIndex: 60, pointerEvents: "none" }}>
+      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
     </div>
   );
 }
@@ -36,11 +44,27 @@ interface ConfirmReq { title: string; body?: ComponentChildren; confirmLabel: st
 let confirmReq: ConfirmReq | null = null;
 const confirmSubs = new Set<() => void>();
 
-/** Ask before a destructive action. Resolves true when the person confirms. */
-export function confirmDialog(o: { title: string; body?: ComponentChildren; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+/** Ask before a destructive action. An aborted scope dismisses only its own confirmation. */
+export function confirmDialog(o: { title: string; body?: ComponentChildren; confirmLabel?: string; danger?: boolean; signal?: AbortSignal }): Promise<boolean> {
+  const signal = o.signal;
+  if (signal?.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
+    const request: ConfirmReq = {
+      title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Confirm", danger: o.danger ?? true,
+      resolve: (ok) => {
+        signal?.removeEventListener("abort", dismiss);
+        resolve(ok);
+      },
+    };
+    const dismiss = () => {
+      if (confirmReq !== request) return;
+      confirmReq = null;
+      request.resolve(false);
+      confirmSubs.forEach((f) => f());
+    };
     confirmReq?.resolve(false);
-    confirmReq = { title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Confirm", danger: o.danger ?? true, resolve };
+    confirmReq = request;
+    signal?.addEventListener("abort", dismiss, { once: true });
     confirmSubs.forEach((f) => f());
   });
 }
@@ -50,18 +74,22 @@ export function ConfirmHost() {
   useEffect(() => { const f = () => tick((n) => n + 1); confirmSubs.add(f); return () => { confirmSubs.delete(f); }; }, []);
   const r = confirmReq;
   if (!r) return null;
-  const done = (ok: boolean) => { confirmReq = null; r.resolve(ok); tick((n) => n + 1); };
+  const done = (ok: boolean) => { if (confirmReq !== r) return; confirmReq = null; r.resolve(ok); tick((n) => n + 1); };
   return (
     <Dialog title={r.title} width={440} onClose={() => done(false)}
       footer={<><Button onClick={() => done(false)}>Cancel</Button><Button kind={r.danger ? "danger" : "primary"} onClick={() => done(true)}>{r.confirmLabel}</Button></>}>
-      <div class="muted" style={{ fontSize: 13 }}>{r.body}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{r.body}</div>
     </Dialog>
   );
 }
 
 // ---------------------------------------------------------------- data
 
-export interface Resource<T> { data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void }
+export interface Resource<T> {
+  data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void;
+  /** When `data` was loaded or set (ms since epoch); kept while a reload fails, so a page can say how old it is. */
+  loadedAt?: number;
+}
 
 /**
  * Whether a `mini:portal.invalidate` flush (its `detail`) should reload a resource that declared `live`. Without a
@@ -81,7 +109,7 @@ export function flushReloads(detail: unknown, live: readonly LiveScope[] | undef
  * declare it, so that a change to tasks does not refetch the catalog.
  */
 export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> {
-  const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean }>({ error: null, loading: !skip });
+  const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean; loadedAt?: number }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
@@ -92,9 +120,9 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fnRef.current();
-      if (mine === seq.current) setState({ data, error: null, loading: false });
+      if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
     } catch (e) {
-      if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false }));
+      if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
     }
   }, []);
   useEffect(() => {
@@ -103,16 +131,16 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     window.addEventListener("mini:portal.invalidate", onPortalChange);
     return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
   }, [...deps, skip]);
-  return { data: state.data, error: state.error, loading: state.loading, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false }) };
+  return { data: state.data, error: state.error, loading: state.loading, loadedAt: state.loadedAt, reload: load, set: (v: T) => setState({ data: v, error: null, loading: false, loadedAt: Date.now() }) };
 }
 
 /** Standard loading, error and empty handling around a resource. */
 export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Resource<T>; children: (data: T) => ComponentChildren; isEmpty?: (d: T) => boolean; empty?: ComponentChildren; rows?: number }) {
-  if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} />;
+  if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} read />;
   if (res.data === undefined) return <LoadingRows rows={rows} />;
   return (
     <>
-      {res.error && <div style={{ marginBottom: 10 }}><ErrorState error={res.error} onRetry={res.reload} /></div>}
+      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
       {isEmpty?.(res.data) && empty ? empty : children(res.data)}
     </>
   );
@@ -120,16 +148,23 @@ export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Res
 
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "6px 2px" }}>
+    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)", padding: "var(--sp-15) var(--sp-05)" }}>
       {Array.from({ length: rows }, (_, i) => <div key={i} style={{ display: "flex", flexDirection: "column", gap: 7 }}><Skeleton width={`${62 - (i % 3) * 14}%`} height={11} /><Skeleton width={`${38 + (i % 2) * 12}%`} height={9} /></div>)}
     </div>
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: PortalError | string; onRetry?: () => void }) {
+/**
+ * A failed load. With Pre-mended on (the shell's word, premended.ts), a portal failure is the three-part card: what happened,
+ * what is safe (`read`: a failed read changed nothing; `loadedAt`: the page still shows data from then), and the one thing
+ * to do. A caller's own sentence (a string) keeps today's line either way.
+ */
+export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalError | string; onRetry?: () => void; read?: boolean; loadedAt?: number }) {
+  const mended = usePremended();
+  if (mended && typeof error !== "string") return <PremendedError error={error} onRetry={onRetry ? () => onRetry() : undefined} read={read} loadedAt={loadedAt} />;
   const e = typeof error === "string" ? { message: error, code: "" } : error;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
       <div style={{ flex: 1 }}><ErrorNote error={plainText(e.message)} /></div>
       {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
     </div>
@@ -138,15 +173,19 @@ export function ErrorState({ error, onRetry }: { error: PortalError | string; on
 
 export const EmptyState = Empty;
 
-/** Run a mutation: shows the result as a toast and refreshes. Returns true on success. */
-export async function run<T>(what: { doing?: string; done: string | ((r: T) => string) }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
+/** Run a mutation: shows the result and refreshes unless its UI scope ended. Returns true on success. */
+export async function run<T>(what: { doing?: string; done: string | ((r: T) => string); undo?: ToastUndo; signal?: AbortSignal; /** Words a refusal for this action in place of the portal's generic text. */ fail?: (e: unknown) => string }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
   try {
     const r = await fn();
-    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok");
+    if (what.signal?.aborted) return true;
+    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
-    toast(toPortalError(e).message, "error");
+    if (what.signal?.aborted) return false;
+    // Pre-mended (STA-06): a route this portal does not have says so, instead of the portal's bare "No such endpoint.".
+    const pe = toPortalError(e);
+    toast(what.fail ? what.fail(e) : (premendedOn() && missingRouteToast(pe)) || pe.message, "error");
     return false;
   }
 }
@@ -154,7 +193,8 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
 /** Re-render on an interval (countdowns). */
 export function useNow(ms = 30_000): number {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  // A frame the shell has parked ticks nothing; becoming visible again re-renders at once, then resumes.
+  useEffect(() => mini.activeInterval(() => setNow(Date.now()), ms, { resume: "always" }), [ms]);
   return now;
 }
 
@@ -169,14 +209,19 @@ export function useBusy(): [boolean, <T>(fn: () => Promise<T>) => Promise<T | un
 
 export async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* sandboxed frames may refuse; fall back below */ }
+  if (typeof document === "undefined") return false;
+  const previousFocus = document.activeElement;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
     document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch { return false; }
+  finally {
+    const hadFocus = document.activeElement === ta;
+    ta.remove();
+    if (hadFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+  }
 }
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -187,11 +232,21 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
   return <Button size="sm" icon="copy" onClick={onClick}>{label}</Button>;
 }
 
+/** A person's initials on a colour whose text clears 4.5:1 (the kit's own avatar does not; see ./avatar). */
+export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
+  const { bg, fg } = avatarLook(name);
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: bg, color: fg, fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initialsOf(name)}</span>;
+}
+
+export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+}
+
 export function StatusPill({ status }: { status: string }) {
   const map: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
     active: ["ok", "Active"], approved: ["ok", "Approved"], allowed: ["ok", "Allowed"], pending: ["warn", "Pending"], offboarding: ["warn", "Offboarding"],
-    rejected: ["danger", "Rejected"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
-    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Available"],
+    rejected: ["danger", "Sent back"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
+    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Suggested"],
   };
   const [kind, label] = map[status] ?? ["neutral", status.charAt(0).toUpperCase() + status.slice(1)];
   return <Pill kind={kind} dot>{label}</Pill>;
@@ -201,8 +256,12 @@ export function RiskPill({ risk }: { risk: string }) {
   return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
 }
 
-export function Note({ children, icon = "info" }: { children?: ComponentChildren; icon?: string }) {
-  return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+const NOTE_TONE = { neutral: ["var(--wash)", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
+
+/** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok; neutral is the plain wash. */
+export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
+  const [bg, fg] = NOTE_TONE[tone];
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
 type PageHeadProps = Parameters<typeof KitPageHead>[0];

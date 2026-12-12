@@ -7,6 +7,7 @@ export type Cap = <T = any>(capability: string, op: string, args?: unknown) => P
 /** Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, and small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`). */
 export interface Store {
   get<T>(key: string): Promise<T | undefined>;
+  getPrefix?<T>(prefix: string, limit?: number): Promise<{ key: string; value: T }[]>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
   list(prefix: string): Promise<string[]>;
@@ -34,9 +35,17 @@ export interface Services {
   listActions(): Promise<{ id: string; title: string; app?: string }[]>;
 }
 
+/** Moldable's Labs switches (its own manifest settings), followed live. */
+export interface Labs {
+  /** Moldable by talking: describe a change to a saved table view and accept it part by part (core/molds.ts). */
+  moldTalk: boolean;
+}
+
 /** What every surface (Play, Notebook, Examples, Code, Tools) receives from the app shell. */
 export interface SurfaceProps {
   services: Services;
+  /** Absent means every lab is off. */
+  labs?: Labs;
   /** Opens a value in the inspector dock. `label` names the pane (defaults to a preview of the value). */
   inspect(value: unknown, label?: string): void;
   /** Opens a script in the Play surface (used by "Open in Play"). */

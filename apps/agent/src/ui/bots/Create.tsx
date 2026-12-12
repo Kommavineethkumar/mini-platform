@@ -9,7 +9,7 @@ import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import type { BotPersonaPreset, Mode } from "../../core/types";
 import { MODE_CHOICES, newBotSeed } from "../bot";
-import { toast } from "../common";
+import { toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
 import { Advanced } from "./Advanced";
@@ -49,7 +49,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [step, setStep] = useState<Step>("start");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [taken, setTaken] = useState<BotNameTaken | undefined>();
+  const reviewedConflict = useRef<BotNameTaken>();
+  const dismissConflict = () => { reviewedConflict.current = undefined; setTaken(undefined); };
   const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
   // "Describe your bot"
   const [about, setAbout] = useState("");
@@ -134,27 +137,33 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const removePicture = () => { setPicture(undefined); edit({ picture: false }); };
 
   const create = async (onTaken?: "replace" | "both") => {
-    if (busy) return;
+    if (creating.current) return;
     const problem = draftProblem(d);
     if (problem) {
       setError(problem);
       if (!d.name.trim()) { setStep("identity"); focus("name"); }
       return;
     }
+    creating.current = true;
     setBusy(true);
     setError("");
-    setTaken(undefined);
+    dismissConflict();
     try {
       const made = await createBotFromDraft(c, d, onTaken);
       // The bot exists; a picture that cannot be kept leaves it with the drawn face, and says so.
-      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toast(c, `The picture was not kept: ${errText(e)}`));
+      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
       onCreated(made);
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof BotNameTaken) setTaken(e);
+      if (e instanceof BotNameTaken) { reviewedConflict.current = e; setTaken(e); }
       else setError(errText(e));
+      creating.current = false;
       setBusy(false);
     }
+  };
+  const resolveConflict = (review: BotNameTaken, choice: "replace" | "both") => {
+    if (reviewedConflict.current !== review) return;
+    void create(choice);
   };
   const submit = (e: Event) => {
     e.preventDefault();
@@ -279,8 +288,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
       </aside>
 
       {taken && (
-        <Dialog alert title={`A bot named "${taken.title}" already exists`} width={440} onClose={() => setTaken(undefined)}
-          footer={<><Button kind="primary" onClick={() => void create("replace")}>Replace it</Button><Button onClick={() => void create("both")}>Keep both</Button><Button onClick={() => setTaken(undefined)}>Cancel</Button></>}>
+        <Dialog alert title={`A bot named "${taken.title}" already exists`} width={440} onClose={dismissConflict}
+          footer={<><Button kind="primary" onClick={() => resolveConflict(taken, "replace")}>Replace it</Button><Button onClick={() => resolveConflict(taken, "both")}>Keep both</Button><Button onClick={dismissConflict}>Cancel</Button></>}>
           <p class="bot-create-ask">Replace it gives that bot this template's settings, triggers and test cases. Keep both makes a new bot under a name of its own. Nothing has been changed yet.</p>
         </Dialog>
       )}

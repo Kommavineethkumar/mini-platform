@@ -1,0 +1,279 @@
+// One surface (labs `surface`, core setting `labs.surface`; CONTRACT § 5 "One surface"). A note in Notes, a sticky on a
+// Canvas board and a card on the Team board's personal board can be one object shown up to three ways: editing it in one place
+// updates the others, and each place shows where else it lives. The shell keeps which items are the same object, on this device only; each app keeps its own item as it always
+// did and is told the object's text. Shared by `@mini/sdk` (`mini.surface`) and the shell, which checks every message here.
+//
+// App → shell (posted, no answer):
+//   surface.hello                         this view can show linked items now (and can take one); send me the state
+//   surface.put   {place, text, to}       put my item on `to` (another app) as the same object, not a copy
+//   surface.edit  {id, text}              my item of object `id` changed to `text`
+//   surface.seen  {id, rev}               my item now shows object `id` as of `rev`
+//   surface.unlink {id, why}              my item is no longer part of `id` ("copy": made a separate copy; "deleted")
+//   surface.restore {id, place}           my item deleted from `id` is back (the person's Undo): let it rejoin, if it still can
+//   surface.open  {id, app}               the person pressed "Also on …": open the object in `app`
+// Shell → app (commands, `mini.handle`):
+//   surface.state {on, objects}           every object with an item in this app, its text and where else it lives
+//   surface.take  {id, text}              make an item for object `id` with `text`; answer {place} or {refused}
+
+/** Apps that take part, by app id: Notes, Canvas and the Team board (its personal board on this device only). */
+export const SURFACE_APPS: readonly string[] = ["dev.mini.notes", "dev.mini.canvas", "dev.mini.teamboard"];
+export const isSurfaceApp = (app: unknown): app is string => typeof app === "string" && SURFACE_APPS.includes(app);
+
+/** The longest text an object carries: what a Canvas sticky holds (apps/canvas model MAX_TEXT). */
+export const SURFACE_TEXT_MAX = 4000;
+/**
+ * How long the shell waits for an app to answer `surface.take`. An app may ask the person first (the Team board asks which
+ * column the card goes in), so it closes its own question before this and answers `{refused}`.
+ */
+export const SURFACE_TAKE_WAIT_MS = 120_000;
+/** The longest name of where an item lives ("Launch canvas"). */
+export const SURFACE_WHERE_MAX = 60;
+const ID_MAX = 200;
+const OBJ_ID = /^obj_[a-z0-9]{4,24}$/;
+const PARAM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
+/** View param values are ids only: letters, digits and `_ . : -`, never words, an address or a path. */
+const PARAM_TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this strips
+const CONTROL = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+const CONTROLS = new RegExp(CONTROL.source, "g");
+
+export const isSurfaceId = (v: unknown): v is string => typeof v === "string" && OBJ_ID.test(v);
+
+/** The view params that open an item in its app: at most two fields, ids only. */
+export type SurfaceParams = Record<string, string>;
+
+/** Where an item lives in its app: the app's own scope (a workspace, a board), the item's id, a short name, and how to open it. */
+export interface SurfacePlaceIn { scope: string; item: string; where: string; params: SurfaceParams }
+
+/** One object as an app is told it. `here` are this app's items of it; `elsewhere` the other apps' items, by name only. */
+export interface SurfaceView {
+  id: string;
+  text: string;
+  rev: number;
+  here: { scope: string; item: string; rev: number }[];
+  elsewhere: { app: string; appName: string; where: string }[];
+  /** An app it is on its way to (the person pressed "Put on …" and that app has not taken it yet). */
+  pending?: { app: string; appName: string };
+}
+export interface SurfaceState { on: boolean; objects: SurfaceView[] }
+
+export type SurfaceMessage =
+  | { type: "surface.hello" }
+  | { type: "surface.put"; place: SurfacePlaceIn; text: string; to: string }
+  | { type: "surface.edit"; id: string; text: string }
+  | { type: "surface.seen"; id: string; rev: number }
+  | { type: "surface.unlink"; id: string; why: "copy" | "deleted" }
+  | { type: "surface.open"; id: string; app: string }
+  | { type: "surface.restore"; id: string; place: SurfacePlaceIn };
+export type SurfaceMessageType = SurfaceMessage["type"];
+export const SURFACE_MESSAGE_TYPES: readonly SurfaceMessageType[] = ["surface.hello", "surface.put", "surface.edit", "surface.seen", "surface.unlink", "surface.open", "surface.restore"];
+
+export const SURFACE_STATE = "surface.state";
+export const SURFACE_TAKE = "surface.take";
+
+/** Text as an object carries it: a string of at most SURFACE_TEXT_MAX characters, else null (never cut: a cut would lose words). */
+export function surfaceText(v: unknown): string | null {
+  return typeof v === "string" && v.length <= SURFACE_TEXT_MAX ? v : null;
+}
+
+/** A short name: one line, hidden characters out, trimmed and cut to SURFACE_WHERE_MAX; "" when nothing is left. */
+export function surfaceWhere(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const one = v.replace(CONTROLS, " ").replace(/\s+/g, " ").trim();
+  return one.length > SURFACE_WHERE_MAX ? `${one.slice(0, SURFACE_WHERE_MAX - 1).trimEnd()}…` : one;
+}
+
+const idOf = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= ID_MAX && !CONTROL.test(v) ? v : null);
+
+/** Clean view params (at most two fields, ids only), or null. */
+export function parseSurfaceParams(raw: unknown): SurfaceParams | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (!entries.length || entries.length > 2) return null;
+  const out: SurfaceParams = {};
+  for (const [k, v] of entries) {
+    if (!PARAM_KEY.test(k) || typeof v !== "string" || !PARAM_TOKEN.test(v)) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+export function parseSurfacePlace(raw: unknown): SurfacePlaceIn | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const scope = idOf(r.scope);
+  const item = idOf(r.item);
+  const where = surfaceWhere(r.where);
+  const params = parseSurfaceParams(r.params);
+  return scope && item && where && params ? { scope, item, where, params } : null;
+}
+
+/** An app → shell message, checked; null when it is not one. Any other field is dropped. */
+export function parseSurfaceMessage(raw: unknown): SurfaceMessage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Record<string, unknown>;
+  switch (d.type) {
+    case "surface.hello":
+      return { type: "surface.hello" };
+    case "surface.put": {
+      const place = parseSurfacePlace(d.place);
+      const text = surfaceText(d.text);
+      return place && text !== null && isSurfaceApp(d.to) ? { type: "surface.put", place, text, to: d.to } : null;
+    }
+    case "surface.edit": {
+      const text = surfaceText(d.text);
+      return isSurfaceId(d.id) && text !== null ? { type: "surface.edit", id: d.id, text } : null;
+    }
+    case "surface.seen":
+      return isSurfaceId(d.id) && Number.isSafeInteger(d.rev) && (d.rev as number) >= 0 ? { type: "surface.seen", id: d.id, rev: d.rev as number } : null;
+    case "surface.unlink":
+      return isSurfaceId(d.id) && (d.why === "copy" || d.why === "deleted") ? { type: "surface.unlink", id: d.id, why: d.why } : null;
+    case "surface.open":
+      return isSurfaceId(d.id) && isSurfaceApp(d.app) ? { type: "surface.open", id: d.id, app: d.app } : null;
+    case "surface.restore": {
+      const place = parseSurfacePlace(d.place);
+      return isSurfaceId(d.id) && place ? { type: "surface.restore", id: d.id, place } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The shell's `surface.state`, checked by the app: anything malformed is left out, and a bad message reads as off. */
+export function parseSurfaceState(raw: unknown): SurfaceState {
+  if (!raw || typeof raw !== "object") return { on: false, objects: [] };
+  const r = raw as Record<string, unknown>;
+  if (r.on !== true || !Array.isArray(r.objects)) return { on: false, objects: [] };
+  const objects: SurfaceView[] = [];
+  for (const o of r.objects as unknown[]) {
+    if (!o || typeof o !== "object") continue;
+    const v = o as Record<string, unknown>;
+    const text = surfaceText(v.text);
+    if (!isSurfaceId(v.id) || text === null || !Number.isSafeInteger(v.rev) || !Array.isArray(v.here) || !Array.isArray(v.elsewhere)) continue;
+    const here = (v.here as unknown[]).flatMap((h) => {
+      const x = h as Record<string, unknown> | null;
+      const scope = idOf(x?.scope);
+      const item = idOf(x?.item);
+      const rev = x?.rev;
+      return scope && item && typeof rev === "number" && Number.isSafeInteger(rev) ? [{ scope, item, rev }] : [];
+    });
+    const elsewhere = (v.elsewhere as unknown[]).flatMap((e) => {
+      const x = e as Record<string, unknown> | null;
+      const where = surfaceWhere(x?.where), appName = surfaceWhere(x?.appName);
+      const app = x?.app;
+      return isSurfaceApp(app) && where && appName ? [{ app, appName, where }] : [];
+    });
+    const p = v.pending as Record<string, unknown> | undefined;
+    const pendingName = surfaceWhere(p?.appName);
+    objects.push({ id: v.id, text, rev: v.rev as number, here, elsewhere, ...(p && isSurfaceApp(p.app) && pendingName ? { pending: { app: p.app, appName: pendingName } } : {}) });
+  }
+  return { on: true, objects };
+}
+
+/** The shell's `surface.take`, checked by the app; null when it is not one. */
+export function parseSurfaceTake(raw: unknown): { id: string; text: string } | null {
+  const r = raw as Record<string, unknown> | null;
+  const text = surfaceText(r?.text);
+  return r && isSurfaceId(r.id) && text !== null ? { id: r.id, text } : null;
+}
+
+/** An app's answer to `surface.take`, checked by the shell. */
+export type SurfaceTakeAnswer = { place: SurfacePlaceIn } | { refused: string };
+export function parseSurfaceTakeAnswer(raw: unknown): SurfaceTakeAnswer | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return null;
+  if ("refused" in r) { const why = surfaceWhere(r.refused); return why ? { refused: why } : null; }
+  const place = parseSurfacePlace(r.place);
+  return place ? { place } : null;
+}
+
+/** What putting an item in each app is called, on a button or in a menu ("Put in Notes", "Put on a canvas", "Put on a board"). */
+export const SURFACE_PUT_WORDS: Readonly<Record<string, string>> = {
+  "dev.mini.notes": "Put in Notes",
+  "dev.mini.canvas": "Put on a canvas",
+  "dev.mini.teamboard": "Put on a board",
+};
+
+/** One place an item can be put: the app, the words, and where it already is there (or that it is on its way). */
+export interface SurfaceTarget { app: string; put: string; where?: string; pending?: true }
+
+/**
+ * The places `from`'s item can be put, in the shell's order (SURFACE_APPS): every other app that takes part, of `offer` when
+ * given. Each says where the item already is there, or that it is on its way; the rest can be put. Only apps that take part
+ * are ever offered, so nothing reaches past this device's notes, canvases and personal board.
+ */
+export function surfaceTargets(from: string, link?: Pick<SurfaceView, "elsewhere" | "pending">, offer: readonly string[] = SURFACE_APPS): SurfaceTarget[] {
+  return SURFACE_APPS.filter((a) => a !== from && offer.includes(a)).map((app) => {
+    const there = link?.elsewhere.find((e) => e.app === app);
+    const put = SURFACE_PUT_WORDS[app] ?? `Put in ${app}`;
+    return there ? { app, put, where: there.where } : link?.pending?.app === app ? { app, put, pending: true as const } : { app, put };
+  });
+}
+
+/** "Also on: Launch canvas" as one line for a view: the names of the other places, or "" when there are none. */
+export function alsoOnLine(v: Pick<SurfaceView, "elsewhere">): string {
+  return v.elsewhere.length ? `Also on: ${v.elsewhere.map((e) => e.where).join(", ")}` : "";
+}
+
+// ---------------------------------------------------------------- following the object, in the app
+
+/** What an app does for one of its items: show the object's newer text, tell the shell its own change, or say it is in step. */
+export type SurfaceStep =
+  | { kind: "apply"; id: string; item: string; text: string; rev: number }
+  | { kind: "push"; id: string; item: string; text: string }
+  | { kind: "seen"; id: string; item: string; rev: number };
+
+export interface SurfaceSync {
+  /** Per object: the text this app and the object last agreed on (what it showed or sent). */
+  base: ReadonlyMap<string, string>;
+  /** Per item: text being written into it now; the item is left alone until it reads that. */
+  applying: ReadonlyMap<string, string>;
+  /** An item to leave alone now (its text is being typed and not saved yet). */
+  hold?: (item: string) => boolean;
+}
+
+/**
+ * The steps that bring this app's items in `scope` in line with the objects. An item the app cannot read now (`textOf` gives
+ * undefined) is left alone: being absent is never read as a delete. When both changed since they last agreed, the change made
+ * here wins, as the newest. An item longer than SURFACE_TEXT_MAX is never sent.
+ */
+export function surfaceSteps(objects: readonly SurfaceView[], scope: string, textOf: (item: string) => string | undefined, sync: SurfaceSync): SurfaceStep[] {
+  const out: SurfaceStep[] = [];
+  for (const o of objects) {
+    for (const h of o.here) {
+      if (h.scope !== scope || sync.hold?.(h.item)) continue;
+      const local = textOf(h.item);
+      if (local === undefined) continue;
+      const writing = sync.applying.get(h.item);
+      if (writing !== undefined && local !== writing) continue;
+      if (local === o.text) { if (h.rev < o.rev) out.push({ kind: "seen", id: o.id, item: h.item, rev: o.rev }); continue; }
+      const base = sync.base.get(o.id);
+      const mineChanged = h.rev >= o.rev || (base !== undefined && local !== base);
+      if (!mineChanged) out.push({ kind: "apply", id: o.id, item: h.item, text: o.text, rev: o.rev });
+      else if (local.length <= SURFACE_TEXT_MAX) out.push({ kind: "push", id: o.id, item: h.item, text: local });
+    }
+  }
+  return out;
+}
+
+/** The state as it stands once `steps` are done, so they are not done twice before the shell's next `surface.state`. */
+export function afterSteps(s: SurfaceState, steps: readonly SurfaceStep[]): SurfaceState {
+  if (!steps.length) return s;
+  return {
+    ...s,
+    objects: s.objects.map((o) => {
+      let v = o;
+      for (const st of steps) {
+        if (st.id !== o.id) continue;
+        if (st.kind === "push") v = { ...v, text: st.text, rev: v.rev + 1, here: v.here.map((h) => (h.item === st.item ? { ...h, rev: v.rev + 1 } : h)) };
+        else v = { ...v, here: v.here.map((h) => (h.item === st.item ? { ...h, rev: st.rev } : h)) };
+      }
+      return v;
+    }),
+  };
+}
+
+/** The object `item` in `scope` belongs to, if any. */
+export function surfaceOf(s: SurfaceState, scope: string, item: string): SurfaceView | undefined {
+  return s.on ? s.objects.find((o) => o.here.some((h) => h.scope === scope && h.item === item)) : undefined;
+}

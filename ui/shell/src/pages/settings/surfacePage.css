@@ -1,3 +1,3 @@
-.surface-page { position: relative; height: max(460px, calc(100 * var(--dvh) - 240px)); border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; background: var(--ground); }
+.surface-page { position: relative; height: max(460px, calc(100 * var(--dvh) - 240px)); border: 1px solid var(--hair); border-radius: var(--r-xl); overflow: hidden; background: var(--ground); }
 .surface-page > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .surface-page > .frame-note { position: absolute; inset: 0; }

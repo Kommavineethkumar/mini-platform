@@ -123,7 +123,7 @@ describe("capabilities", () => {
     expect(capabilityInfo("net.fetch", { hosts: ["*"] }).sensitive).toBe(true);
     expect(capabilityInfo("storage.kv").sentence).toMatch(/own data/);
     expect(capabilityInfo("host.process", { commands: ["git", "node", "npm", "cargo"] }).sentence).toBe("Run programs on this Mac: git, node, npm and 1 more");
-    expect(capabilityInfo("something.new", { reason: "Because" }).sentence).toBe("Because");
+    expect(capabilityInfo("something.new", { reason: "Because" })).toMatchObject({ sensitive: true, sentence: "Not recognised by this version of Mini, so it cannot say what this reaches. The app says: Because" });
   });
   it("reads constraints given under `constraints` (install reviews)", () => {
     expect(capabilityInfo("net.fetch", { constraints: { hosts: ["a.test"] } } as never).sentence).toContain("a.test");

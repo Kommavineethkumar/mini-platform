@@ -24,14 +24,14 @@ export function OrgChart({ roots, q, meId, onOpen }: { roots: ChartNode[]; q: st
             ? <IconButton icon={open ? "down" : "right"} size={14} expanded={open} label={`${open ? "Hide" : "Show"} the ${plural(n.below, "person", "people")} under ${p.name}`} onClick={() => toggle(p.userId)} />
             : <span class="portal-chart-spacer" aria-hidden="true" />}
           {/* In a narrow pane the lead pill and the count wrap under the name instead of squeezing it. */}
-          <button type="button" class="portal-rowbtn" style={{ flexWrap: "wrap", rowGap: 2 }} onClick={() => onOpen(p)}>
+          <button type="button" class="portal-rowbtn" style={{ flexWrap: "wrap", rowGap: "var(--sp-05)" }} onClick={() => onOpen(p)}>
             <Avatar name={p.name} size={26} />
             <span style={{ flex: "1 1 120px", minWidth: 0 }}>
-              <span class="ell" style={{ display: "block", fontWeight: 600 }}>{p.name}{p.userId === meId ? " (you)" : ""}</span>
+              <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{p.name}{p.userId === meId ? " (you)" : ""}</span>
               <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{[p.title, teams.map((t) => t.name).join(", ")].filter(Boolean).join(" · ") || "No title yet"}</span>
             </span>
             {(teams.some((t) => t.lead) || n.reports.length > 0) && (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, marginLeft: "auto", flex: "none" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", marginLeft: "auto", flex: "none" }}>
                 {teams.some((t) => t.lead) && <Pill kind="progress">Leads {teams.filter((t) => t.lead).map((t) => t.name).join(", ")}</Pill>}
                 {n.reports.length > 0 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{plural(n.reports.length, "report")}</span>}
               </span>

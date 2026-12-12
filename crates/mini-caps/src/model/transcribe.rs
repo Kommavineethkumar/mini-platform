@@ -4,7 +4,7 @@
 //! (`openai_compatible` providers: whisper.cpp's server, faster-whisper-server, LocalAI, …).
 //! The audio arrives base64-encoded in the call, is limited to 25 MB (OpenAI's own limit), and is
 //! sent as `multipart/form-data`. API keys are read from the vault in this process and never leave it.
-use super::{agent_for, route_of, Kind, Provider, MAX_ERROR_BODY};
+use super::{route_of, Kind, Provider, MAX_ERROR_BODY};
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
@@ -122,12 +122,9 @@ fn too_large() -> MiniError {
         .with_detail(json!({ "maxBytes": MAX_AUDIO_BYTES }))
 }
 
-fn can_transcribe(kind: Kind) -> bool {
-    matches!(kind, Kind::OpenAi | Kind::OpenAiCompatible)
-}
-
-/// Choose provider and model for a transcription: explicit request → routing task `transcribe` → an OpenAI
-/// provider or an OpenAI-compatible one that lists a speech model (default provider first).
+/// Choose provider and model for a transcription: explicit request → routing task `transcribe` → a provider that
+/// declares `speech.transcribe` → an OpenAI provider or an OpenAI-compatible one whose model list has a name that
+/// looks like a speech model (default provider first within each step).
 /// A provider that cannot transcribe is only used when the caller names it.
 pub fn select_transcriber<'a>(
     providers: &'a [Provider],
@@ -160,7 +157,7 @@ pub fn select_transcriber<'a>(
     let provider = match &prov {
         Some(id) => {
             let p = find(id)?;
-            if !can_transcribe(p.kind) {
+            if !p.speaks_openai_audio() {
                 return Err(MiniError::invalid(format!(
                     "provider `{}` cannot transcribe audio; use an OpenAI or OpenAI-compatible provider",
                     p.id
@@ -169,16 +166,18 @@ pub fn select_transcriber<'a>(
             p
         }
         None => {
-            let auto = |p: &&Provider| match p.kind {
+            // A provider that declares its speech-to-text model wins over one whose model is only guessed by name.
+            let declared = |p: &&Provider| p.speaks_openai_audio() && p.speech.transcribe.is_some();
+            let guessed = |p: &&Provider| match p.kind {
                 Kind::OpenAi => true,
                 Kind::OpenAiCompatible => p.models.iter().any(|m| is_speech_model(m)),
                 _ => false,
             };
-            providers
-                .iter()
-                .filter(auto)
-                .find(|p| p.default)
-                .or_else(|| providers.iter().find(auto))
+            let first = |pick: &dyn Fn(&&Provider) -> bool| {
+                providers.iter().filter(|p| pick(p)).find(|p| p.default).or_else(|| providers.iter().find(|p| pick(p)))
+            };
+            first(&declared)
+                .or_else(|| first(&guessed))
                 .ok_or_else(|| {
                     MiniError::not_found(
                         "no voice model is set up yet; add an OpenAI provider, or an OpenAI-compatible one with a speech model such as whisper-1, in Settings › Models",
@@ -187,6 +186,7 @@ pub fn select_transcriber<'a>(
         }
     };
     let model = model
+        .or_else(|| provider.speech.transcribe.clone())
         .or_else(|| provider.models.iter().find(|m| is_speech_model(m)).cloned())
         .or_else(|| match provider.kind {
             Kind::OpenAi => Some(OPENAI_DEFAULT_MODEL.to_string()),
@@ -236,33 +236,8 @@ pub fn plan_for(
     req: &TranscribeRequest,
     env: &dyn HostEnv,
 ) -> MiniResult<Plan> {
-    let key = match &p.api_key_item {
-        Some(item) => Some(env.vault_secret(item, "key")?),
-        None if p.kind == Kind::OpenAiCompatible => None,
-        None => {
-            return Err(MiniError::invalid(format!(
-                "provider `{}` has no API key; add one in Settings › Models",
-                p.id
-            )))
-        }
-    };
-    let base = match (&p.base_url, p.kind) {
-        (Some(b), _) => b.clone(),
-        (None, Kind::OpenAi) => "https://api.openai.com/v1".to_string(),
-        _ => {
-            return Err(MiniError::invalid(format!(
-                "provider `{}` needs a baseUrl",
-                p.id
-            )))
-        }
-    };
-    let url = format!("{base}/audio/transcriptions");
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return Err(MiniError::invalid(format!(
-            "provider `{}` has an invalid baseUrl",
-            p.id
-        )));
-    }
+    let key = p.credential(env)?;
+    let url = p.audio_url("/audio/transcriptions")?;
     let boundary = format!("----mini{:016x}{:016x}", rand::random::<u64>(), rand::random::<u64>());
     Ok(Plan {
         provider_id: p.id.clone(),
@@ -291,8 +266,9 @@ pub fn parse_response(body: &str) -> MiniResult<String> {
     }
 }
 
-/// Send the request and return the transcript. Blocking: call it from `spawn_blocking`.
-pub fn run(plan: Plan) -> MiniResult<String> {
+/// Send the request with `agent` and return the transcript. Blocking: call it from `spawn_blocking`, and keep the
+/// agent's `Hangup` where the caller waits, so a caller that leaves closes the connection.
+pub fn run(agent: &ureq::Agent, plan: Plan) -> MiniResult<String> {
     let mut b = ureq::http::Request::builder()
         .method("POST")
         .uri(plan.url.as_str())
@@ -304,7 +280,7 @@ pub fn run(plan: Plan) -> MiniResult<String> {
     let req = b
         .body(plan.body)
         .map_err(|e| MiniError::invalid(format!("bad request: {e}")))?;
-    let mut resp = agent_for(&plan.url).run(req).map_err(|e| {
+    let mut resp = agent.run(req).map_err(|e| {
         let code = if matches!(e, ureq::Error::Timeout(_)) {
             ErrorCode::Timeout
         } else {

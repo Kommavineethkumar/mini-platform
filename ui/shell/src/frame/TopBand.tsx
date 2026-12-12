@@ -1,12 +1,13 @@
+import { BandRim } from "./Rim";
+import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
-import { columns } from "../state/layout";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -15,14 +16,23 @@ import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
+import { OfflineChip } from "./OfflineChip";
+import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
+import { RecdoPill } from "./Recdo";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
-import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
-import { DND_DURATIONS } from "../state/proactiveModel";
+import { labGlance } from "../state/labSignals";
+import { GlanceChip } from "./GlanceSafe";
+import { dnd, dndEnds, setDnd, setDndUntil, wireProactive } from "../state/proactive";
+import { dndChoices, dndEndText } from "../state/proactiveModel";
+import { QuietChip, QuietMenuItems } from "./QuietHour";
+import { FocusChip, FocusMenuItems } from "./FocusDim";
+import { focusDimActive } from "../state/focusDimSignals";
+import { quietActive } from "../state/quietSignals";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
 import { WindowCaption } from "./WindowCaption";
@@ -32,9 +42,14 @@ import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabS
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { useRelayStatus } from "../pages/relay/useRelayStatus";
-import { navigate } from "../state/store";
-import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
+import { navigate, paletteOpen, toast, topbarRelayChip, topbarSearchEntry } from "../state/store";
+import { packById, themePackPref } from "../state/themePack";
+import { frameSupports } from "./frames/capabilities";
+import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
+import { centredRoom } from "./voice/geometry";
+import { SeasonChip } from "./SeasonChip";
+import { TabletRoomsButton } from "./TabletRooms";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -96,16 +111,25 @@ function ActiveChips() {
   const dndOn = dnd.value;
   const until = dndEnds.value;
   const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  if (!presentingOn && !dndOn) return null;
+  // Glance-safe (Labs) draws its own audience chip, which says "Sharing" while Presenting is on, so the Presenting chip steps aside.
+  const glance = labGlance.value;
+  // A running quiet hour (labs.quiet) is a timed Do Not Disturb: its chip stands in for the Do Not Disturb one.
+  const quiet = quietActive.value;
+  // A running focus block (labs.focusdim) has its own chip, with the soft dot for what waits for you.
+  const focusOn = focusDimActive.value;
+  if (!glance && !presentingOn && !dndOn && !focusOn) return null;
   return (
     <>
-      {presentingOn && (
+      {focusOn && <FocusChip />}
+      {glance && <GlanceChip />}
+      {presentingOn && !glance && (
         <button type="button" class="tb-chip tb-pres-chip nodrag" aria-pressed="true" title="Presenting: private details are hidden. Press to show them again." aria-label="Stop presenting: show private details again" onClick={() => setPresenting(false)}>
           <Icon name="eyeoff" size={12} />Presenting
         </button>
       )}
-      {dndOn && (
-        <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
+      {quiet && <QuietChip />}
+      {dndOn && !quiet && (
+        <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on ${dndEndText(until, Date.now())}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
           <Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}
         </button>
       )}
@@ -115,16 +139,17 @@ function ActiveChips() {
 
 /**
  * One calm Controls button for the band's secondary switches: Presenting, Do Not Disturb, windows and runtimes, the relay when it
- * is idle. Each shows its state inside the menu; the ones that are on also show as a chip in the band (ActiveChips), and a dot on
+ * is idle or its chip is hidden. Each shows its state inside the menu; the ones that are on also show as a chip in the band (ActiveChips), and a dot on
  * the button says something inside is on.
  */
-function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; others: number; relayIdle: boolean }) {
+function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean; others: number; relayInMenu: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dndPick, setDndPick] = useState(false);
+  const [quietPick, setQuietPick] = useState(false);
   const presentingOn = presenting.value;
   const dndOn = dnd.value;
   const live = presentingOn || dndOn;
-  const close = () => { setAt(null); setDndPick(false); };
+  const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const open = (e: MouseEvent) => {
     if (at) { close(); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -141,22 +166,79 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
         <Popover x={at.x} y={at.y} width={248} label="Controls" onClose={close}>
           <MenuItem icon={presentingOn ? "eyeoff" : "eye"} check={presentingOn} sub={presentingOn ? "On: private details are hidden" : "Hide private details while you share your screen"} onClick={() => { close(); setPresenting(!presentingOn); }}>Presenting</MenuItem>
           {dndOn
-            ? <MenuItem icon="bell" check sub="On: only urgent alerts come through" onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
+            ? <MenuItem icon="bell" check sub={`On ${dndEndText(dndEnds.value, Date.now())}: only urgent alerts come through`} onClick={() => { close(); void setDnd(false); }}>Do Not Disturb</MenuItem>
             : dndPick
-              ? DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)
+              ? dndChoices(Date.now()).map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDndUntil(d.until); }}>{d.label}</MenuItem>)
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
+          {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
+          {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
           {!focusMode && <MenuItem icon="columns" sub={others ? `${others} other open` : undefined} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows and runtimes</MenuItem>}
-          {relayIdle && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
+          {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
         </Popover>
       )}
     </span>
   );
 }
 
+/**
+ * The band's Search entry (Settings › Appearance › Top bar, SET-09): opens the bar, as ⌘K does. Off unless the person turns it
+ * on, since the sidebar's search pill already does the same.
+ */
+export function BandSearch() {
+  if (!topbarSearchEntry.value) return null;
+  return (
+    <button type="button" class="tb-st tb-search nodrag" data-testid="band-search" aria-label={`Search, open or ask (${formatShortcut("Mod+K")})`} title={`Search, open or ask (${formatShortcut("Mod+K")})`}
+      onClick={() => { paletteOpen.value = true; }}>
+      <Icon name="search" size={15} /><span class="tb-st-t">Search {formatShortcut("Mod+K")}</span>
+    </button>
+  );
+}
+
 const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+/** One of the 1, 2, 3 pane buttons: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function PaneCountButton({ m, on }: { m: 1 | 2 | 3; on: boolean }) {
+  const label = `${m} pane${m > 1 ? "s" : ""}`;
+  const disabled = m > maxPanes.value;
+  const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
+  return (
+    <>
+      <button type="button" class="ib" aria-label={label} aria-pressed={layout.value.mode === m} {...anchor}
+        disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
+        </svg>
+      </button>
+      {tip}
+    </>
+  );
+}
+
+/** The Edit layout button: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function EditLayoutButton() {
+  const label = isEditing.value ? "Stop editing the layout" : "Edit layout";
+  const { anchor, tip } = useTooltip({ label, shortcut: "Mod+Shift+E" });
+  return (
+    <>
+      <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={label} aria-pressed={isEditing.value}
+        aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} {...anchor} onClick={toggleEditMode}
+        style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
+        <EdIcon name="layout" size={15} />
+      </button>
+      {tip}
+    </>
+  );
+}
+
 export function toggleSidebar() {
+  // A theme pack's frame draws its own side surface and has no hidden state (frames/capabilities.ts): say so rather
+  // than doing nothing, so Mod+\ and the palette command are never silent.
+  const pack = packById(themePackPref.value);
+  if (pack && pack.frame !== "classic" && !frameSupports(pack.frame, "collapse")) {
+    toast(`${pack.name} keeps its sidebar in view. Switch to the Classic look to hide it.`, { icon: "sidebar" });
+    return;
+  }
   if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
   else if (sidebarMode.value === "full") sidebarCollapsed.value = true;
   else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;
@@ -172,8 +254,7 @@ export function TopBand() {
   const title = focused.value ? workspace : "Mini";
   const sub = focused.value ? "" : workspace;
   const mode = Math.min(layout.value.mode, maxPanes.value);
-  const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
-  void paletteOpen.value;
+  const agentOpen = agentPanelOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
   const skin = shellSkin.value;
@@ -195,12 +276,17 @@ export function TopBand() {
     visibility();
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 30_000 });
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 60_000 });
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);
+  // The person hid the Relay chip (Settings › Appearance › Top bar): Mini Relay stays one press away in Controls.
+  const relayChip = topbarRelayChip.value;
+  const relayLive = !lockedNow.value && !relay.unavailable && !relay.error && !!relay.data?.status && relay.data.status.state !== "stopped";
+  const relayInMenu = relayIdle || (!relayChip && relayLive);
   const rightRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
+  const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
   const bv = bandView.value;
@@ -212,19 +298,30 @@ export function TopBand() {
   useEffect(() => {
     const el = rightRef.current;
     if (!el) return;
-    const write = () => document.documentElement.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+    const root = document.documentElement;
+    const free = spaceRef.current, band = headerRef.current;
+    const write = () => {
+      root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+      // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
+      if (free && band) root.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
+    };
     write();
-    if (typeof ResizeObserver === "undefined") return;
+    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
+    const clear = () => { root.style.removeProperty("--tb-right-w"); root.style.removeProperty("--tb-room-w"); };
+    if (typeof ResizeObserver === "undefined") return clear;
     const ro = new ResizeObserver(write);
     ro.observe(el);
-    return () => ro.disconnect();
+    if (free) ro.observe(free);
+    return () => { ro.disconnect(); clear(); };
   }, []);
   return (
     <>
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} onClick={toggleSidebar} />
+        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+        {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
+        <TabletRoomsButton />
         {bv ? (
           <BandLeft key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} />
         ) : solo ? (
@@ -236,12 +333,16 @@ export function TopBand() {
           </div>
         ) : null}
       </div>
+      {/* Ambient rim (labs.rim) for the one view on the stage: it has no header, so the bar's bottom edge carries its light. */}
+      {solo && <BandRim id={solo.id} />}
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
-      <span class="window-drag-space" style={{ flex: 1 }} />
+      <span ref={spaceRef} class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      <OfflineChip />
+      <BandSearch />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}
       {focusMode && (
         <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title={`Show the workspace (${formatShortcut("Mod+K")} for anything else)`}>
@@ -250,7 +351,10 @@ export function TopBand() {
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
-      {!relayIdle && <RelayIndicator load={relay} />}
+      <AppUpdateBand />
+      {!relayIdle && relayChip && <RelayIndicator load={relay} />}
+      {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
+      <RecdoPill />
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}
@@ -258,26 +362,16 @@ export function TopBand() {
         </span>
       )}
       <StatusItems />
+      <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
-        {([1, 2, 3] as const).map((m) => (
-          <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
-            disabled={m > maxPanes.value} onClick={() => setMode(m)} data-on={mode === m ? "1" : undefined}>
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
-            </svg>
-          </button>
-        ))}
+        {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
-      <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={isEditing.value ? "Stop editing the layout" : "Edit layout"} aria-pressed={isEditing.value}
-        aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} title={`${isEditing.value ? "Stop editing the layout" : "Edit layout"} (${editShortcut()})`} onClick={toggleEditMode}
-        style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
-        <EdIcon name="layout" size={15} />
-      </button>
-      <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
-      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent)" active={agentOpen} onClick={toggleAgentPanel} />
+      <EditLayoutButton />
+      <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} />
+      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
       <WindowCaption />

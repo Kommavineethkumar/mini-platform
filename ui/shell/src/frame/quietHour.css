@@ -1,0 +1,13 @@
+/* Quiet hour (Labs): the account dialog (frame/QuietHour.tsx). The band chip wears topbarActions.css's Do Not Disturb chip. */
+.qh-account { display: flex; flex-direction: column; gap: var(--sp-3); max-height: min(calc(60 * var(--dvh)), 560px); overflow: auto; }
+.qh-head { margin: 0; color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; }
+.qh-sec h3 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
+.qh-n { font-variant-numeric: tabular-nums; color: var(--ink); }
+.qh-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.qh-row { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink); }
+.qh-row[data-outcome="through"] { border-left: 2px solid var(--agent-ink); }
+.qh-when { flex: 0 0 auto; min-width: 5.5em; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.qh-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qh-why { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.qh-empty, .qh-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .qh-row { border: 1px solid CanvasText; } .qh-row[data-outcome="through"] { border-left-width: 3px; } }

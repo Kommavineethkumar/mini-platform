@@ -43,7 +43,7 @@ export function AgentStatus({ state, text, progress, showProgress }: { state: Ag
     : state === "needs" ? <NeedsRing><Breath still color={STATE_COLOR[state]} /></NeedsRing>
     : <Breath still={!live} color={STATE_COLOR[state]} />;
   return (
-    <span style={{ display: "inline-flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+    <span style={{ display: "inline-flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <span class="mini-status">
         {mark}
         <span class="tx" style={{ color: state === "needs" || state === "blocked" ? STATE_COLOR[state] : undefined }}>

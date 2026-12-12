@@ -30,7 +30,7 @@ it("opens the picker with opt-in sources and builds only picked items", async ()
   expect(box("Board shipped").checked).toBe(true);
   for (const n of ["Agent refactor", "Focus deep work", "Note plan"]) expect(box(n).checked).toBe(false);
   expect(host.querySelectorAll('[role="group"]').length).toBe(4);
-  expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toMatch(/Team board, 3 items/);
+  expect(host.querySelector('[role="group"]')?.getAttribute("aria-label")).toMatch(/Board, 3 items/);
   await act(async () => { box("Board next").click(); box("Agent refactor").click(); box("Note plan").click(); });
   await act(async () => { button("Build draft from selection").click(); });
   expect(area("Completed").value).toBe("- Board shipped\n- Agent refactor");

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
-import { Icon, IconButton, Segmented, Tabs } from "@mini/kit";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
 import { previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -10,33 +10,45 @@ import { WidgetSimulator } from "./WidgetTile";
 
 const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
-export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void }) {
+/** `only` shows that one tab and no tab bar: the Widget and Bot sections of the side nav each own one stage of the preview. */
+export function PreviewPane({ draft, theme, onTheme, active = true, only, saves = 0, onSaveReload }: {
+  draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void; active?: boolean; only?: PreviewTab; saves?: number;
+  /** Told when the rebuild a save asked for has loaded: which save (the `saves` count) and how long it took. */
+  onSaveReload?: (r: { saves: number; ms: number }) => void;
+}) {
   const [endpointUp, setEndpointUp] = useState(true);
-  const tabs = previewTabs(draft);
+  const tabs = previewTabs(draft).filter((t) => !only || t === only);
   const [tab, setTab] = useState<PreviewTab>(tabs[0] ?? "skill");
   useEffect(() => { if (!tabs.includes(tab)) setTab(tabs[0] ?? "skill"); }, [tabs.join(",")]);
-  const p = usePreview(draft, theme, endpointUp);
+  const p = usePreview(draft, theme, endpointUp, active, saves);
+  useEffect(() => { if (p.saveReload) onSaveReload?.(p.saveReload); }, [p.saveReload]);
   const usesNet = draft.capabilities.some((c) => c.id === "net.fetch");
-  const manifest = draftToManifest(draft) as Manifest;
+  // Typing in a file swaps `files` on every key; the manifest reads none of the files but the worker (a visual project keeps the
+  // blueprint actions its worker still defines), so it is rebuilt only when what it reads changes.
+  const manifest = useMemo(
+    () => draftToManifest(draft) as Manifest,
+    [draft.blueprint, draft.tailor, draft.surfaces, draft.visual, draft.widgetDesign, draft.visual ? draft.files.worker : "", draft.id, draft.name, draft.version, draft.description, draft.publisherId, draft.publisherName, draft.capabilities],
+  );
 
   return (
     <section class="preview" aria-label="Live preview">
       <div class="pv-bar">
-        {tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
+        {only ? <b class="pv-name">{TAB_LABEL[only]}</b> : tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
         <span class="grow" />
+        {p.reloadMs !== null && <span role="status" class="pv-reload"><Chip tone="ok" size="sm">Reloaded in {p.reloadMs} ms</Chip></span>}
         <Segmented label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         <IconButton icon="refresh" label="Reload preview" onClick={p.reload} />
       </div>
 
       <div class="stage" hidden={tab !== "view"}>
         {/* Opaque origin, scripts only: the person's code cannot reach Builder or the real Mini. */}
-        <iframe ref={p.frame} title="Preview of the app's main view" sandbox="allow-scripts" srcDoc={p.doc} class="frame" />
+        <iframe ref={p.frame} title="Preview of the app's main view" sandbox="allow-scripts" srcDoc={p.doc} class="frame" onLoad={p.loaded} />
       </div>
       {tab === "view" && !draft.surfaces.includes("main") && <p class="muted pad">The main view is off.</p>}
 
       {tab === "widget" && <WidgetSimulator widgets={manifest.widgets ?? []} run={p.run} />}
       {tab === "command" && <CommandStage manifest={manifest} run={p.run} view={draft.surfaces.includes("main")} />}
-      {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} draft={draft} />}
+      {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} />}
       {tab === "skill" && <SkillStage md={draft.files.skill} />}
       {tab === "simulator" && <BotSimulator draft={draft} />}
 
@@ -86,9 +98,7 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
     <div class="stage pad">
       <div class="palette" role="group" aria-label="Command palette">
         <div class="pal-in"><Icon name="search" size={14} /><span class="muted">Type a command</span></div>
-        <button type="button" class="pal-row" onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`}>
-          <Icon name="zap" size={14} /><span class="ell">{a.title}</span><span class="muted mono ell">{a.id}</span><kbd class="kbd">↵</kbd>
-        </button>
+        <ListRow icon="zap" title={a.title} meta={<><span class="mono">{a.id}</span> <kbd class="kbd">↵</kbd></>} onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`} />
       </div>
       {!view && <p class="muted">The command runs in the main view, which is off.</p>}
       {res && (res.ok ? <p class="ok" role="status"><Icon name="check" size={13} /> {JSON.stringify(res.output)}</p> : <p class="danger" role="alert">{res.error?.message}</p>)}
@@ -97,10 +107,10 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
   );
 }
 
-function AlertStage({ manifest, run, up, setUp, draft }: { manifest: Manifest; run: Run; up: boolean; setUp: (v: boolean) => void; draft: Draft }) {
+function AlertStage({ manifest, run, up, setUp }: { manifest: Manifest; run: Run; up: boolean; setUp: (v: boolean) => void }) {
   const act = manifest.topbar?.activities?.[0];
   const [res, setRes] = useState<RunResult | null>(null);
-  const bg = (draftToManifest(draft) as any).background?.triggers?.find((t: any) => t.on === "schedule" || t.on === "startup");
+  const bg = (manifest as any).background?.triggers?.find((t: any) => t.on === "schedule" || t.on === "startup");
   if (!act) return <p class="muted pad">No alert yet. Turn on the background check.</p>;
   const failed = res && !res.ok;
   const go = async () => setRes(await run(bg?.action ?? manifest.actions?.[0]?.id ?? ""));

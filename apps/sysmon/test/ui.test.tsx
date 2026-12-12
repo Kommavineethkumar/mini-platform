@@ -12,6 +12,8 @@ document.body.append(host);
 afterEach(() => render(null, host));
 
 const q = (s: string) => host.querySelector(s) as HTMLElement | null;
+// A banner is the kit part: its root carries data-tone, its message is read as a live region.
+const bannerText = (re: RegExp) => [...host.querySelectorAll<HTMLElement>("[data-tone]")].find((e) => re.test(e.textContent ?? "")) ?? null;
 const qa = (s: string) => [...host.querySelectorAll(s)] as HTMLElement[];
 const button = (text: string) => qa("button").find((b) => b.textContent?.includes(text))!;
 
@@ -118,7 +120,7 @@ describe("Diagnostics (full page)", () => {
     await act(() => { button("Clear caches").click(); });
     await flush();
     expect(actions.clearCaches).toHaveBeenCalledOnce();
-    expect(q(".banner.ok")!.textContent).toBe("Cleared 380 MB of caches.");
+    expect(bannerText(/Cleared 380 MB of caches\./)!.textContent).toBe("Cleared 380 MB of caches.");
     expect(q("[role=alertdialog]")).toBeNull();
   });
 
@@ -127,12 +129,12 @@ describe("Diagnostics (full page)", () => {
     await act(() => { button("Clear cache…").click(); });
     await act(() => { button("Clear caches").click(); });
     await flush();
-    expect(q(".banner.ok")!.textContent).toMatch(/engine is running/);
+    expect(bannerText(/engine is running/)).not.toBeNull();
     render(null, host);
     await mount("diagnostics", { openCacheFolder: async () => { throw new Error("The folder could not be opened."); } });
     await act(() => { button("Open folder").click(); });
     await flush();
-    expect(q(".banner")!.textContent).toBe("The folder could not be opened.");
+    expect(bannerText(/The folder could not be opened\./)!.textContent).toBe("The folder could not be opened.");
   });
 
   it("disables Clear cache when there is nothing Mini can clear", async () => {
@@ -151,7 +153,7 @@ describe("Diagnostics (full page)", () => {
     const text = copy.mock.calls[0]![0] as string;
     expect(text).toContain("Mini diagnostics (System Monitor 1.0.0)");
     expect(text).not.toMatch(/https?:|@|\/Users\//);
-    expect(q(".banner.ok")!.textContent).toMatch(/Diagnostics copied/);
+    expect(bannerText(/Diagnostics copied/)).not.toBeNull();
     render(null, host);
     await mount("diagnostics", { copy: async () => false });
     await act(() => { button("Copy diagnostics").click(); });

@@ -1,0 +1,147 @@
+// @vitest-environment happy-dom
+// Notebook (labs) in a real DOM: the Memory sheet opens on the notebook with the lab on; each line says who said it and
+// where; held lines wait under "Waiting for you" with Keep; lines can be struck out, restored and forgotten; and "Show
+// what the last answer used" lights up the lines the last run was shown. With the lab off there is no Notebook tab.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MemoryItem } from "../src/core/memory";
+import type { Controller, UiState } from "../src/ui/controller";
+import { MemorySheet } from "../src/ui/MemorySheet";
+import { lastAnswerUsed } from "../src/ui/Notebook";
+
+const T0 = Date.now() - 2 * 86_400_000;
+const item = (o: Partial<MemoryItem>): MemoryItem => ({
+  id: "m", type: "preference", text: "", scope: "workspace", author: "agent", source: { kind: "run", at: T0, chatId: "c1" },
+  chats: ["c1"], origin: {}, createdAt: T0, updatedAt: T0, validFrom: T0, uses: 0, importance: 3, status: "active", pinned: false, ...o,
+});
+
+const items: MemoryItem[] = [
+  item({ id: "m_you", text: "I prefer short answers", author: "person", source: { kind: "sheet", at: T0 }, updatedAt: T0 + 3 }),
+  item({ id: "m_inf", text: "The staging server is called Orion", updatedAt: T0 + 2 }),
+  item({ id: "m_web", text: "Invoices are approved by the vendor portal", source: { kind: "run", at: T0, chatId: "c1", web: ["vendor.example"] }, updatedAt: T0 + 1 }),
+  item({ id: "m_old", text: "I used to like long answers", author: "person", source: { kind: "sheet", at: T0 }, struck: T0 }),
+];
+
+function make(settings: Record<string, unknown>, used?: string[]) {
+  const c = {
+    mini: { settings },
+    editMemory: vi.fn(async () => true), addMemory: vi.fn(async () => true), exportMemory: vi.fn(async () => ""), closeMemory: vi.fn(),
+    tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}), strikeMemory: vi.fn(async () => true), keepHeldMemory: vi.fn(async () => true),
+    forgetMemory: vi.fn(async () => {}), acceptMemory: vi.fn(async () => {}), declineMemory: vi.fn(async () => {}), undoMemory: vi.fn(async () => {}),
+  };
+  const s = {
+    memory: { open: true, loading: false, items, files: [], commits: [], personWide: false, ctx: {} },
+    convs: [{ id: "c1", title: "Trip planning" }],
+    conv: { id: "c1", lastRunId: "r1" },
+    runs: used ? { r1: { memory: { used: used.length, saved: 0, proposed: 0, ids: used } } } : {},
+  };
+  return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
+}
+
+describe("the Notebook tab", () => {
+  let root: HTMLElement;
+  beforeEach(() => {
+    root = document.createElement("div");
+    document.body.appendChild(root);
+  });
+  afterEach(() => {
+    render(null, root);
+    root.remove();
+  });
+  const show = (ui: preact.ComponentChild) => act(() => render(ui, root));
+  const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
+  const button = (name: string, within: ParentNode = document) => [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+  const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+  const section = (label: string) => root.querySelector<HTMLElement>(`section[aria-label="${label}"]`);
+  const line = (text: string) => [...root.querySelectorAll<HTMLElement>(".nb-line")].find((l) => l.textContent?.includes(text));
+
+  it("is not there with the lab off", async () => {
+    await show(make({}).ui);
+    expect(tab("Notebook")).toBeUndefined();
+    expect(root.querySelector(".nb")).toBeNull();
+  });
+
+  it("drops the Notebook tab and shows Items when the lab goes off while the sheet is open", async () => {
+    const settings: Record<string, unknown> = { labsNotebook: true };
+    await show(make(settings).ui);
+    expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
+    delete settings.labsNotebook;
+    await show(make(settings).ui);
+    expect(tab("Notebook")).toBeUndefined();
+    expect(root.querySelector(".nb")).toBeNull();
+    expect([...document.querySelectorAll<HTMLElement>('[role="tab"]')].some((t) => t.getAttribute("aria-selected") === "true")).toBe(true);
+  });
+
+  it("opens first with the lab on, with who said each line and where", async () => {
+    await show(make({ labsNotebook: true }).ui);
+    expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
+    const known = section("What the agent knows")!;
+    expect(known.textContent).toContain("I prefer short answers");
+    expect(line("I prefer short answers")?.textContent).toContain("Your words");
+    expect(line("I prefer short answers")?.textContent).toContain("You wrote this");
+    expect(line("Orion")?.textContent).toContain("Inferred");
+    expect(line("Orion")?.textContent).toContain("The agent inferred this · in “Trip planning” · 2 days ago");
+  });
+
+  it("holds a line learned from a page under Waiting for you, with Keep and Forget", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    const waiting = section("Waiting for you")!;
+    expect(waiting.textContent).toContain("Invoices are approved by the vendor portal");
+    expect(waiting.textContent).toContain("vendor.example");
+    expect(section("What the agent knows")!.textContent).not.toContain("vendor portal");
+    await click(button("Keep", waiting));
+    expect(c.keepHeldMemory).toHaveBeenCalledWith("m_web");
+    await click(button("Forget: Invoices are approved by the vendor portal", waiting));
+    expect(c.forgetMemory).toHaveBeenCalledWith("m_web");
+  });
+
+  it("strikes a line out, shows struck lines crossed out, and restores them", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    await click(button("Strike out: The staging server is called Orion"));
+    expect(c.strikeMemory).toHaveBeenCalledWith("m_inf", true);
+    const struck = section("Struck out")!;
+    expect(struck.querySelector("s")?.textContent).toBe("I used to like long answers");
+    await click(button("Restore", struck));
+    expect(c.strikeMemory).toHaveBeenCalledWith("m_old", false);
+  });
+
+  it("edits a line in place", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    await show(ui);
+    await click(button("Edit: I prefer short answers"));
+    const input = root.querySelector<HTMLInputElement>(".nb-line input")!;
+    await act(() => {
+      input.value = "I prefer very short answers";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Save", line("short answers")!));
+    expect(c.editMemory).toHaveBeenCalledWith("m_you", "I prefer very short answers");
+  });
+
+  it("lights up the lines the last answer used", async () => {
+    await show(make({ labsNotebook: true }, ["m_inf"]).ui);
+    const toggle = button("Show what the last answer used")!;
+    expect(toggle.disabled).toBe(false);
+    expect(root.querySelector(".nb-line.used")).toBeNull();
+    await click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect([...root.querySelectorAll(".nb-line.used")].map((l) => l.textContent)).toEqual([expect.stringContaining("Orion")]);
+    expect(root.textContent).toContain("1 of these lines were used.");
+  });
+
+  it("says so when no answer here has used memory yet", async () => {
+    await show(make({ labsNotebook: true }).ui);
+    expect(button("Show what the last answer used")!.disabled).toBe(true);
+    expect(root.textContent).toContain("No answer in this chat has used memory yet.");
+    expect(lastAnswerUsed(undefined, {})).toBeUndefined();
+  });
+
+  it("marks a struck line on the Items tab too", async () => {
+    await show(make({ labsNotebook: true }).ui);
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
+    expect(root.textContent).toContain("Struck out: not used");
+  });
+});

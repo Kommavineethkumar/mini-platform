@@ -25,15 +25,15 @@ function host(over: Partial<HostApi> = {}): HostApi {
 const kv = { async get() { return null; }, async set() {} };
 const buttons = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim());
 
-function draw(store: Store) {
-  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" state={{ status: "ok", data: { ok: true, requests: [request] } }} /></StoreCtx.Provider>, root);
+function draw(store: Store, requests: unknown[] = [request]) {
+  render(<StoreCtx.Provider value={store}><BuiltinView inst={{ id: "n", ref: { t: "builtin", id: "needs-you" }, size: "l" }} id="needs-you" state={{ status: "ok", data: { ok: true, requests } }} /></StoreCtx.Provider>, root);
 }
 
 describe("Needs you follows the inline approvals choice", () => {
-  it("Approve and Deny by default", async () => {
+  it("Allow once and Don't allow by default at low risk", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
     draw(s);
-    expect(buttons()).toEqual(expect.arrayContaining(["Approve", "Deny"]));
+    expect(buttons()).toEqual(expect.arrayContaining(["Don't allow", "Allow once"]));
     expect(buttons()).not.toContain("Review");
     s.dispose();
   });
@@ -43,7 +43,7 @@ describe("Needs you follows the inline approvals choice", () => {
     const s = new Store({ host: h, kv, settings: { inlineApprovals: true } }); await s.load();
     draw(s);
     expect(buttons()).toContain("Review");
-    expect(buttons()).not.toContain("Approve");
+    expect(buttons()).not.toContain("Allow once");
     expect(root.textContent).toContain("Your organization asks you to decide requests in Requests");
     [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!.click();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: undefined } }));
@@ -55,6 +55,59 @@ describe("Needs you follows the inline approvals choice", () => {
     draw(s);
     expect(buttons()).toContain("Review");
     expect(root.textContent).toContain("You chose to decide requests in Requests");
+    s.dispose();
+  });
+});
+
+describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-SPEC.md 5.11)", () => {
+  it.each(["medium", "high"] as const)("at %s risk offers Don't allow and Open, and no Allow once", async (risk) => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    draw(s, [{ ...request, risk }]);
+    expect(buttons()).toEqual(expect.arrayContaining(["Don't allow", "Open"]));
+    expect(buttons()).not.toContain("Allow once");
+    expect(buttons().some((b) => /allow for|always/i.test(b ?? ""))).toBe(false);
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Open")!.click();
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: undefined } }));
+    s.dispose();
+  });
+
+  it("the a key only opens a medium or high request; d still sends Don't allow", async () => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    await act(() => draw(s, [{ ...request, risk: "high" }]));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })); });
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: undefined } }));
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true })); });
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
+    s.dispose();
+  });
+});
+
+describe("Needs you shows the Agent ID quietly (Labs)", () => {
+  const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+  it("ends the row's second line with the agent, the whole sentence on hover, and offers the same buttons", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    for (const risk of ["low", "medium"] as const) {
+      draw(s, [{ ...request, risk }]);
+      expect(root.querySelector(".ny-agent")).toBeNull();
+      const before = buttons();
+      draw(s, [{ ...request, risk, agentId: { short: "agent/dev.mini.agent", text: SIGNS_IN } }]);
+      const agent = root.querySelector(".ny-agent");
+      expect(agent?.textContent).toBe(". Agent ID: agent/dev.mini.agent");
+      expect(agent?.getAttribute("title")).toBe(SIGNS_IN);
+      expect(agent?.closest(".li-s")).not.toBeNull();
+      expect(agent?.hasAttribute("data-outside")).toBe(false);
+      expect(buttons()).toEqual(before);
+    }
+    s.dispose();
+  });
+
+  it("says no agent ID here for an agent outside the fence", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    draw(s, [{ ...request, agentId: { short: "No agent ID here", text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", outside: true } }]);
+    expect(root.querySelector(".ny-agent")?.textContent).toContain("No agent ID here");
+    expect(root.querySelector(".ny-agent")?.hasAttribute("data-outside")).toBe(true);
     s.dispose();
   });
 });
@@ -106,4 +159,57 @@ it("shows Bot reports and triages the selected item with the keyboard", async ()
   await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "o", bubbles: true })); });
   expect(h.openView).not.toHaveBeenCalled();
   s.dispose();
+});
+
+describe("Approve and Deny answer on Mini's own card, and the row clears in place (NTF-05)", () => {
+  const pressButton = (t: string) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === t); expect(b).toBeTruthy(); b?.click(); };
+  /** A clock the test moves by hand. */
+  function manualClock() {
+    let t = 1_000; const timers: { at: number; fn: () => void }[] = [];
+    return {
+      clock: { now: () => t, setTimer: (fn: () => void, ms: number) => { const x = { at: t + ms, fn }; timers.push(x); return x; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); } },
+      async advance(ms: number) { t += ms; for (const x of timers.filter((y) => y.at <= t)) { timers.splice(timers.indexOf(x), 1); x.fn(); } for (let i = 0; i < 4; i++) await Promise.resolve(); },
+    };
+  }
+
+  it("Allow once asks the shell with the decision and watches that request until it has left the waiting list", async () => {
+    const mc = manualClock();
+    let waiting = [request];
+    const h = host({ requests: vi.fn(async () => ({ ok: true as const, requests: waiting })) });
+    const s = new Store({ host: h, kv, clock: mc.clock as never }); await s.load();
+    const refresh = vi.spyOn(s, "refresh");
+    draw(s);
+    pressButton("Allow once");
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: "approve" } }));
+    expect(s.announce.value).toContain("Mini's own card");
+    expect(s.watchingAnswer("r1")).toBe(true);
+    await mc.advance(2_000);
+    expect(refresh).not.toHaveBeenCalled(); // still waiting: nothing redraws
+    waiting = [];
+    await mc.advance(2_000);
+    expect(refresh).toHaveBeenCalledWith("n");
+    expect(s.watchingAnswer("r1")).toBe(false);
+    const calls = vi.mocked(h.requests).mock.calls.length;
+    await mc.advance(10_000);
+    expect(vi.mocked(h.requests).mock.calls.length).toBe(calls); // nothing left to look for
+    s.dispose();
+  });
+
+  it("stops looking on its own when nobody answers, and Open watches nothing", async () => {
+    const mc = manualClock();
+    const h = host({ requests: vi.fn(async () => ({ ok: true as const, requests: [request] })) });
+    const s = new Store({ host: h, kv, clock: mc.clock as never }); await s.load();
+    draw(s, [{ ...request, risk: "medium" }]);
+    pressButton("Open");
+    expect(s.watchingAnswer("r1")).toBe(false);
+    pressButton("Don't allow");
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
+    expect(s.watchingAnswer("r1")).toBe(true);
+    for (let i = 0; i < 100; i++) await mc.advance(2_000);
+    expect(s.watchingAnswer("r1")).toBe(false);
+    const calls = vi.mocked(h.requests).mock.calls.length;
+    await mc.advance(10_000);
+    expect(vi.mocked(h.requests).mock.calls.length).toBe(calls);
+    s.dispose();
+  });
 });

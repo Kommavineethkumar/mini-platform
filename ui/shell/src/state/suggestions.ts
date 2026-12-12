@@ -1,23 +1,25 @@
 // Widget suggestions in the shell (AK10, docs/design/app-kinds.md § 7.3 B, D29, D32). Signals, the host and the person's clicks; the
 // rules (ledger, limits, candidates) are in suggestionsModel.ts. Only the shell shows a suggestion; only a click adds anything.
+// The same shelf carries Mini's suggestion of a small app to build ("Build one" opens the Builder on a sentence of titles).
 //
 // Sources: an app's `mini.widgets.suggest` (bridge message `widgets.suggest`) and `relevance` rules on its widget surfaces; Mini's own
 // usage counters (`GET /api/v1/usage`: how often an app was opened or an action pressed, no content). Shelves: the Widget Gallery and
 // the Dashboard (a frame, which receives `suggestions` and answers `suggestion.act`).
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { SuggestionCard, SuggestionOp } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
 import { lockedNow, presenting } from "./audience";
-import { openBuilder } from "./builderHook";
+import { BUILDER_APP, openBuilder } from "./builderHook";
 import { loadUsage, usageInfo } from "./usage";
-import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, toast } from "./store";
+import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, failToast, toast } from "./store";
 import {
-  appCandidate, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
+  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
 } from "./suggestionsModel";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
 import { galleryWidgets } from "./widgetsModel";
+import { visibleInterval } from "./visibleInterval";
 
 export const suggestionState = signal<SuggestionState>(emptyState());
 /** The minute clock the shelf reads, so an expiry takes a card away without a click. */
@@ -124,6 +126,9 @@ export async function refreshSuggestions(): Promise<void> {
       ...relevanceCandidates(infos.values(), data, placed, Date.now()),
       ...(usage && usage.enabled ? usageCandidates(usage.apps, infos, placed) : []),
     ];
+    // An app to build, after the widgets: it is the larger ask, so it takes what is left of the day's six.
+    const toBuild = usage?.enabled ? appToBuild(usage.apps, infos, BUILDER_APP) : null;
+    if (toBuild) cands.push(toBuild);
     for (const c of cands) submit(c);
   } finally { refreshing = false; }
 }
@@ -136,19 +141,19 @@ export async function setUsageSuggestions(on: boolean): Promise<void> {
     await api.saveCoreSettings({ [USAGE_KEY]: on });
     await loadUsage();
     toast(on ? "Mini will suggest widgets from how you use it. Only counts are kept, on this computer." : "Usage suggestions are off, and the counters were deleted.");
-  } catch (e) { usageInfo.value = before; toast(explain(e), { icon: "warn" }); }
+  } catch (e) { usageInfo.value = before; failToast(e); }
 }
 
 /** Delete the counters without switching the suggestions off. */
 export async function clearUsageCounters(): Promise<void> {
-  try { await api.usageClear(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { toast(explain(e), { icon: "warn" }); }
+  try { await api.usageClear(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { failToast(e); }
 }
 
 // ---------------------------------------------------------------- what the person does
 
 /**
  * Act on a card. `add` places the widget (the Dashboard, else the sidebar, else the top bar: the first place it lists) and is the only way
- * anything is added. `build` opens the Builder prefilled. The rest only change the ledger.
+ * anything is added. `build` opens the Builder prefilled, with the app and action for a widget or a sentence for an app. The rest only change the ledger.
  */
 export async function act(id: string, op: SuggestionOp): Promise<void> {
   const st = suggestionState.peek();
@@ -157,14 +162,22 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
   const info = appInfos.peek().get(s.app);
   switch (op) {
     case "notNow": commit(notNow(st, id, Date.now())); return;
+    case "neverThis": commit(neverThis(st, id)); toast("Mini will not suggest this again."); return;
     case "neverApp": commit(neverForApp(st, s.app)); toast(`Mini will not suggest widgets from ${info?.name ?? "this app"}.`); return;
     case "neverUsage":
       commit(neverUsage(st));
       // Switching the counters off clears them on the host: "never" means nothing is kept either.
-      api.saveCoreSettings({ [USAGE_KEY]: false }).then(() => loadUsage()).catch((e) => toast(explain(e), { icon: "warn" }));
+      api.saveCoreSettings({ [USAGE_KEY]: false }).then(() => loadUsage()).catch((e) => failToast(e));
       toast("Mini will not suggest widgets from how you use it, and cleared its counters.");
       return;
     case "build": {
+      if (s.steps) {
+        // An app to build: the sentence is made here, from titles, when the person asks; the counters are not read for it.
+        const sentence = buildSentence(s.steps, appInfos.peek());
+        if (!sentence) { toast("Those actions are not available any more."); commit(markAdded(suggestionState.peek(), id)); return; }
+        openBuilder({ app: s.app, appName: info?.name ?? s.app, sentence, from: "suggestion" });
+        return;
+      }
       const a = s.action ? info?.actions.find((x) => x.id === s.action) : undefined;
       openBuilder({ app: s.app, appName: info?.name ?? s.app, action: s.action, actionTitle: a?.title, from: "suggestion" });
       return;
@@ -180,7 +193,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
         const msg = await placeWidget({ widget: w, target, size: w.defaultSize });
         commit(markAdded(suggestionState.peek(), id));
         toast(msg);
-      } catch (e) { toast(explain(e), { icon: "warn" }); }
+      } catch (e) { failToast(e); }
     }
   }
 }
@@ -212,13 +225,14 @@ export function wireSuggestions(): void {
   });
   // The Dashboard's frame hears every change; one that loads later asks (`suggestions.watch`).
   effect(() => { void cards.value; postToDashboard(); });
-  // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards.
-  setInterval(() => {
+  // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards. Both stop while
+  // the window is hidden and run at once on show if a period went by, so expiry and the Do Not Disturb check catch up then.
+  visibleInterval(() => {
     clock.value = Date.now();
     suggestionState.value = expire(suggestionState.peek(), clock.value);
     // A timed Do Not Disturb ends by itself: ask the host again while it is on.
     if (usageInfo.peek()?.focus) void loadUsage();
   }, 60_000);
-  setInterval(() => { if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) void refreshSuggestions(); }, 10 * 60_000);
+  visibleInterval(() => { if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) void refreshSuggestions(); }, 10 * 60_000);
 }
 

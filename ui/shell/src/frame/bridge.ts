@@ -1,7 +1,9 @@
 // Runtime side of the app bridge (CONTRACT § 5): a registry of live app iframes and one global `message` listener.
 // Validation lives in state/bridgeMsg.ts (pure, tested); this file only routes validated messages.
 import type { Context, MiniEvent } from "@mini/types";
-import { parseAppMessage, type AppMessage, type RawEvent } from "../state/bridgeMsg";
+import { parseAppMessage, type AppMessage, type FrameCommandReply, type RawEvent } from "../state/bridgeMsg";
+import { setRemoteEventInterest, type EventTopics, type EventTopicsSource } from "../state/events";
+import { setLiveFrames } from "../state/liveFrames";
 
 export interface FrameCtx {
   itemId: string;
@@ -22,6 +24,73 @@ export interface FrameCtx {
 const DEBUG_BRIDGE = (() => { try { return typeof localStorage !== "undefined" && localStorage.getItem("mini.debug.bridge") === "1"; } catch { return false; } })();
 
 const frames = new Map<Window, FrameCtx>();
+const byItemId = new Map<string, FrameCtx>();
+/** Mirror the registry into `state/liveFrames` (item id → app id) after each register and unregister. */
+const noteLiveFrames = () => setLiveFrames([...frames.values()].map((c) => [c.itemId, c.appId] as const));
+
+const REMOTE_APP_ID = "dev.mini.remote";
+
+// ---- what the shell's socket asks the host for (`events.sub`, crates/mini-host/src/ws.rs)
+/**
+ * High-rate host event types the shell itself never reads (`shellTopics.test.ts` keeps that true): the shell socket asks
+ * the host to leave them out unless a frame here subscribed to them. (`engine.progress` is read by Settings, but on its
+ * own socket, pages/settings/engineLive.ts.)
+ */
+export const SHELL_UNREAD_TYPES: readonly string[] = ["webview.event", "webview.frame", "engine.progress", "storage.changed", "app.event"];
+
+/**
+ * The shell socket's `events.sub`. Always `"*"`: the shell's own readers (`store.eventTaps`, `handleEvent`) are not a
+ * known list, so only the unread types can go, and only those no frame subscribed to. A frame that subscribed to `"*"`
+ * keeps everything. Every frame counts, ready or not: a frame between `hello` and `init` loses nothing.
+ */
+export function shellEventTopics(): EventTopics {
+  const wanted = new Set<string>();
+  for (const c of frames.values()) {
+    if (c.eventSubs.has("*")) return { types: ["*"] };
+    for (const t of c.eventSubs) wanted.add(t);
+  }
+  // A binary frame names only its page; its owner is learnt from the page's `webview.event`s (`notePageOwner`).
+  if (wanted.has("webview.frame")) wanted.add("webview.event");
+  const except = SHELL_UNREAD_TYPES.filter((t) => !wanted.has(t));
+  return except.length ? { types: ["*"], except } : { types: ["*"] };
+}
+
+const topicWatchers = new Set<() => void>();
+let topicsQueued = false;
+let lastTopics = JSON.stringify(shellEventTopics());
+
+/** A frame subscribed, unsubscribed, reloaded or left: recompute once at the end of the task, and tell the socket if it changed. */
+function topicsMayHaveChanged() {
+  if (topicsQueued) return;
+  topicsQueued = true;
+  queueMicrotask(() => {
+    topicsQueued = false;
+    const next = JSON.stringify(shellEventTopics());
+    if (next === lastTopics) return;
+    lastTopics = next;
+    for (const w of topicWatchers) { try { w(); } catch (e) { console.error("[mini] event topics watcher failed", e); } }
+  });
+}
+
+/** For the shell's events client (`createEventClient({ topics })`, state/store.ts). */
+export const shellTopics: EventTopicsSource = {
+  current: shellEventTopics,
+  watch(fn) {
+    topicWatchers.add(fn);
+    return () => { topicWatchers.delete(fn); };
+  },
+};
+
+function updateRemoteEventInterest() {
+  for (const frame of frames.values()) {
+    if (frame.appId === REMOTE_APP_ID && (frame.eventSubs.has("remote.state") || frame.eventSubs.has("*"))) {
+      setRemoteEventInterest(true);
+      return;
+    }
+  }
+  setRemoteEventInterest(false);
+}
+
 /** Messages the shell handles centrally instead of in the frame's own handler (intents: frame/IntentChooser.tsx). */
 const central = new Map<string, (ctx: FrameCtx, msg: AppMessage) => void>();
 export function handleCentrally<T extends AppMessage["type"]>(type: T, fn: (ctx: FrameCtx, msg: Extract<AppMessage, { type: T }>) => void) {
@@ -33,7 +102,7 @@ export function tapFrameMessages(fn: (ctx: FrameCtx, msg: AppMessage) => void): 
   taps.add(fn);
   return () => { taps.delete(fn); };
 }
-const pending = new Map<string, { ctx: FrameCtx; resolve: (r: { output?: unknown; error?: { code?: string; message?: string } }) => void; timer: ReturnType<typeof setTimeout> }>();
+const pending = new Map<string, { ctx: FrameCtx; resolve: (r: FrameCommandReply) => void; timer: ReturnType<typeof setTimeout> }>();
 let seq = 0;
 
 // ---- a `hello` that comes before its frame is registered
@@ -70,20 +139,31 @@ function handle(ctx: FrameCtx, ev: RawEvent) {
     if (p && p.ctx === ctx) {
       clearTimeout(p.timer);
       pending.delete(msg.re);
-      p.resolve({ output: msg.output, error: msg.error });
+      p.resolve({ output: msg.output, error: msg.error, handled: msg.handled });
     }
     return;
   }
   for (const t of taps) { try { t(ctx, msg); } catch (e) { console.error("[mini] bridge tap failed", e); } }
   const c = central.get(msg.type);
   try { if (c) c(ctx, msg); else ctx.handler(msg); } catch (e) { console.error("[mini] bridge handler failed", e); }
+  if (msg.type === "events.sub" || msg.type === "hello") {
+    // `hello` too: a new document starts with no subscriptions (frame/AppFrame.tsx clears them).
+    topicsMayHaveChanged();
+    if (ctx.appId === REMOTE_APP_ID) updateRemoteEventInterest();
+  }
 }
 
 if (typeof window !== "undefined") window.addEventListener("message", onMessage);
 
 export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "eventSubs">): { ctx: FrameCtx; unregister: () => void } {
   const full: FrameCtx = { ...ctx, ready: false, readyWaiters: [], eventSubs: new Set() };
+  const replacedRemote = frames.get(ctx.win)?.appId === REMOTE_APP_ID;
+  const replaced = frames.has(ctx.win);
   frames.set(ctx.win, full);
+  if (replaced) topicsMayHaveChanged();
+  if (replacedRemote) updateRemoteEventInterest();
+  byItemId.set(ctx.itemId, full);
+  noteLiveFrames();
   // The frame spoke first: answer it now that someone listens (after the caller has the registration in hand).
   const l = late.get(ctx.win);
   if (l) {
@@ -99,7 +179,13 @@ export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "ev
   return {
     ctx: full,
     unregister() {
-      if (frames.get(ctx.win) === full) frames.delete(ctx.win);
+      if (frames.get(ctx.win) === full) {
+        frames.delete(ctx.win);
+        noteLiveFrames();
+        topicsMayHaveChanged();
+        if (ctx.appId === REMOTE_APP_ID) updateRemoteEventInterest();
+      }
+      if (byItemId.get(ctx.itemId) === full) byItemId.delete(ctx.itemId);
       late.delete(ctx.win);
       for (const [id, p] of pending) if (p.ctx === full) { clearTimeout(p.timer); pending.delete(id); p.resolve({ error: { code: "internal", message: "The view was closed." } }); }
     },
@@ -146,6 +232,7 @@ function eventVisibleToApp(appId: string, ev: MiniEvent): boolean {
     case "context.changed":
     case "engine.changed":
     case "engine.progress":
+    case "memoryPressure": // `{ level }` only; mirrors `ws.rs::visible`.
       return true;
     case "models.changed":
       return appId === "dev.mini.agent";
@@ -171,6 +258,7 @@ function redactForApp(ev: MiniEvent): MiniEvent {
 
 /** Forward a host event from the shell's single WebSocket to every subscribed, authorised app frame. */
 export function forwardHostEvent(ev: MiniEvent) {
+  notePageOwner(ev);
   let redacted: MiniEvent | null = null;
   for (const c of frames.values()) {
     if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;
@@ -180,6 +268,55 @@ export function forwardHostEvent(ev: MiniEvent) {
   }
 }
 
+// ---- binary `webview.frame`s from the shell's socket (`?frames=binary`)
+// The host sends frames only to their own app's sockets today (ws.rs), so the shell socket gets none and each app's SDK
+// takes them on its own socket (sdk/js/src/events.ts). This is the path for a frame that subscribed to `webview.frame`
+// through the shell; a binary frame carries no app id, so it goes only to the app known to own its page, never to all.
+
+/** Page id → the app that owns it, learnt from the page's text events (`webview.event`, a text `webview.frame`). */
+const pageOwners = new Map<string, string>();
+const PAGE_OWNERS_MAX = 1024;
+
+function notePageOwner(ev: MiniEvent) {
+  if (ev.type !== "webview.event" && ev.type !== "webview.frame") return;
+  const { id, appId } = ev as { id?: unknown; appId?: unknown };
+  if (typeof id !== "string" || typeof appId !== "string" || pageOwners.get(id) === appId) return;
+  pageOwners.delete(id);
+  pageOwners.set(id, appId);
+  if (pageOwners.size > PAGE_OWNERS_MAX) {
+    const oldest = pageOwners.keys().next();
+    if (!oldest.done) pageOwners.delete(oldest.value);
+  }
+}
+
+const FRAME_HEADER_LEN = 36;
+const UTF8 = new TextDecoder();
+
+/** The page id of a binary frame (`MWF1` header, byte 6 = id length, id from byte 36); null when it is not one. */
+export function wireFramePage(buf: ArrayBuffer): string | null {
+  const b = new Uint8Array(buf);
+  if (b.length < FRAME_HEADER_LEN || b[0] !== 0x4d || b[1] !== 0x57 || b[2] !== 0x46 || b[3] !== 0x31) return null;
+  const end = FRAME_HEADER_LEN + (b[6] ?? 0);
+  return end > b.length ? null : UTF8.decode(b.subarray(FRAME_HEADER_LEN, end));
+}
+
+/**
+ * Hand a binary frame to the frames of its page's app that subscribed to `webview.frame`, as `host.frame {data}`. The
+ * buffer is transferred, not copied, to the last of them; the others get a copy. A frame whose page has no known owner
+ * is dropped.
+ */
+export function forwardHostBinary(buf: ArrayBuffer) {
+  const page = wireFramePage(buf);
+  const owner = page === null ? undefined : pageOwners.get(page);
+  if (!owner) return;
+  const to: FrameCtx[] = [];
+  for (const c of frames.values()) if (c.ready && c.appId === owner && c.eventSubs.has("webview.frame")) to.push(c);
+  to.forEach((c, i) => {
+    const data = i === to.length - 1 ? buf : buf.slice(0);
+    try { c.win.postMessage({ mini: 1, type: "host.frame", data }, "*", [data]); } catch { /* frame gone */ }
+  });
+}
+
 export function broadcastEventsStatus(connected: boolean) {
   broadcast({ type: "events.status", connected });
 }
@@ -187,10 +324,10 @@ export function broadcastEventsStatus(connected: boolean) {
 /** Every registered frame of this window. */
 export const allFrames = (): FrameCtx[] => [...frames.values()];
 export const framesOf = (appId: string) => [...frames.values()].filter((c) => c.appId === appId);
-export const frameById = (itemId: string) => [...frames.values()].find((c) => c.itemId === itemId);
+export const frameById = (itemId: string) => byItemId.get(itemId);
 
 /** Send a `command` and wait for the app's `commandResult` (matched by `re`). */
-export function callFrame(ctx: FrameCtx, name: string, args: unknown, timeoutMs = 30_000, task?: string, meta?: { actor?: unknown; context?: unknown }): Promise<{ output?: unknown; error?: { code?: string; message?: string } }> {
+export function callFrame(ctx: FrameCtx, name: string, args: unknown, timeoutMs = 30_000, task?: string, meta?: { actor?: unknown; context?: unknown }): Promise<FrameCommandReply> {
   const id = `c${++seq}_${Date.now().toString(36)}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => { pending.delete(id); resolve({ error: { code: "timeout", message: "The app did not answer in time." } }); }, timeoutMs);

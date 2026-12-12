@@ -230,7 +230,7 @@ export function weights(cols: ViewItem[]): number[] {
  */
 export function resizePair(widths: number[], i: number, delta: number, min = MIN_PANE): number[] {
   if (i < 0 || i >= widths.length - 1) return widths;
-  const a = widths[i]!, b = widths[i + 1]!;
+  const a = widths[i] ?? 0, b = widths[i + 1] ?? 0;
   const total = a + b;
   const lower = Math.min(min, total / 2);
   const na = Math.max(lower, Math.min(total - lower, a + delta));
@@ -261,6 +261,42 @@ export function setDockHeight(l: ShellLayout, height: number): ShellLayout {
 }
 
 /** How many columns fit a window width (S3/F5 breakpoints). */
+/**
+ * Whether `n` columns fit a stage `width` px wide with each at least `min` wide. They do not in a narrow window (or a
+ * frame whose chrome eats the width): then the stage shows one pane at a time (`shownColumn`) with a switcher, and the
+ * stored layout comes back untouched as soon as the stage is wide enough again. 0 (not measured yet) always fits.
+ */
+export function columnsFit(width: number, n: number, min = MIN_PANE, gap = PANE_GAP): boolean {
+  return n <= 1 || width <= 0 || width + 0.5 >= n * min + (n - 1) * gap;
+}
+
+/** The one view shown when the columns do not fit: the focused one if it is a column, else the first that holds a view. */
+export function shownColumn(slots: readonly (ViewItem | null)[], focusId: string | null): ViewItem | null {
+  return slots.find((c) => c && c.id === focusId) ?? slots.find((c) => c !== null) ?? null;
+}
+
+/**
+ * The column tracks in whole CSS pixels for a stage `stageW` wide: every column but the last gets its share rounded (and at
+ * least MIN_PANE); the last takes what is left, so the fraction lands in one pane and every edge, seam and grip sits on a
+ * whole pixel (fr tracks put them on fractions, which blur at 1x). Null before the stage is measured or for one column.
+ */
+export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_PANE, gap = PANE_GAP): string | null {
+  const n = colW.length;
+  if (n < 2 || stageW <= 0) return null;
+  const avail = Math.floor(stageW) - (n - 1) * gap;
+  const sum = colW.reduce((a, b) => a + b, 0) || n;
+  const out: string[] = [];
+  let used = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const room = avail - used - (n - 1 - i) * min; // what this column may take and still leave the rest their minimum
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * avail)));
+    used += px;
+    out.push(`${px}px`);
+  }
+  out.push(`minmax(${Math.max(0, Math.min(min, avail - used))}px, 1fr)`);
+  return out.join(` ${gap}px `);
+}
+
 export function maxPanesFor(width: number): Mode {
   if (width >= 1280) return 3;
   if (width >= 1100) return 2;
@@ -296,7 +332,7 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
   const m = Number(raw.mode);
   const mode: Mode = isMode(m) ? m : 1;
   const seen = new Set<string>();
-  const uid = (id?: string) => { let x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
+  const uid = (id?: string) => { const x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
   const items: ViewItem[] = [];
   for (const p of Array.isArray(raw.panes) ? raw.panes : []) {
     if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string") continue;
@@ -460,9 +496,10 @@ const paramsKey = (p: unknown) => { try { return JSON.stringify(p ?? null); } ca
  * Add transferred views at an edge. Fills free columns up to `maxCols`, then the dock if it is empty; the rest is
  * refused. Never closes an existing view. A view that is already open here (same app, view and params) is accepted
  * and not duplicated. `left` inserts before column 0 (keeping the transfers' order), `right` and `auto` append,
- * `dock` only fills an empty dock. `makeId` names the new items (a runtime window names them after itself).
+ * `dock` only fills an empty dock, `side` only an empty sidebar panel (one view; the caller checks the view declares
+ * that slot). `makeId` names the new items (a runtime window names them after itself).
  */
-export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "left" | "right" | "dock" | "auto", maxCols: Mode, makeId: () => string = newId): AbsorbResult {
+export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "left" | "right" | "dock" | "side" | "auto", maxCols: Mode, makeId: () => string = newId): AbsorbResult {
   const cap = Math.max(1, Math.min(3, maxCols));
   const hadSizes = columns(l).some((c) => typeof c.size === "number" && c.size > 0);
   const size = hadSizes ? Math.round(average(weights(columns(l))) * 10) / 10 : undefined;
@@ -472,10 +509,14 @@ export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "le
   const accepted: number[] = [], ids: string[] = [];
   views.forEach((v, k) => {
     if (!v || typeof v.appId !== "string" || typeof v.viewId !== "string") return;
-    const open = [...cols, ...rest].find((i) => i.appId === v.appId && i.viewId === v.viewId && paramsKey(i.params) === paramsKey(v.params));
+    // Docking in the sidebar panel is a request for that place: the same view in a column does not count as "already here".
+    const open = [...cols, ...rest].find((i) => (edge !== "side" || i.slot === "sidebar-panel") && i.appId === v.appId && i.viewId === v.viewId && paramsKey(i.params) === paramsKey(v.params));
     if (open) { accepted.push(k); ids.push(open.id); return; }
     const base = { id: makeId(), appId: v.appId, viewId: v.viewId, ...(v.params !== undefined ? { params: v.params } : {}) };
-    if (edge !== "dock" && cols.length < cap) {
+    if (edge === "side") {
+      if (rest.some((i) => i.slot === "sidebar-panel")) return;
+      rest = [...rest, { ...base, slot: "sidebar-panel" }];
+    } else if (edge !== "dock" && cols.length < cap) {
       const item: ViewItem = { ...base, slot: "pane", size };
       cols = edge === "left" ? [...cols.slice(0, left), item, ...cols.slice(left)] : [...cols, item];
       if (edge === "left") left++;

@@ -1,10 +1,10 @@
 /* Arrange and saved layouts (frame/LayoutPicker.tsx), and the layout glyph the sidebar's pinned layouts share. A Night
-   Shift smoked-glass popover over the kit's menu: --ns-* tokens come from @mini/kit (tokens.css) and turn opaque with
-   the materials setting. */
-.mini-menu:has(> .lp) { padding: 8px; background: var(--ns-glass, var(--sheet)); -webkit-backdrop-filter: var(--ns-glass-filter, none); backdrop-filter: var(--ns-glass-filter, none); border: 1px solid var(--ns-glass-border, var(--hair)); }
-.lp { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); }
-.lp-h { padding: 4px 4px 0; font-size: var(--fs-meta); font-weight: 600; color: var(--muted); letter-spacing: .01em; }
-.lp-empty { padding: 2px 4px 4px; color: var(--muted); line-height: 1.35; }
+   Shift popover over the kit's menu. Its surface is the kit's regular material (legible over live pages, opaque
+   when transparency is reduced); only the hairlines use the --ns-* tokens. */
+.mini-menu:has(.lp) { padding: var(--sp-2); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border: 1px solid var(--ns-glass-border, var(--hair)); }
+.lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
+.lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: 1.35; }
 
 /* the glyph: columns and dock as soft tiles */
 .lp-glyph { display: block; flex: none; color: inherit; }
@@ -12,57 +12,64 @@
 .lp-glyph .lp-dock { fill: color-mix(in srgb, currentColor 24%, transparent); }
 
 /* presets */
-.lp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.lp-preset { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 5px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; cursor: default;
+.lp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
+.lp-preset { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: 7px var(--sp-05) 5px; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--muted); font: inherit; cursor: default;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.lp-preset .lp-cap { font-size: var(--fs-xs, 10.5px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-preset .lp-cap { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lp-preset:hover:not(:disabled), .lp-preset:focus-visible { background: var(--ns-row-active, var(--hover)); color: var(--ink); outline: none; }
 .lp-preset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.lp-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--sys-accent); }
-.lp-preset:disabled { opacity: .35; }
+.lp-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--accent-text); }
+.lp-preset:disabled { opacity: var(--op-disabled); }
 
-.lp-quick { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px; }
-.lp-chip { display: inline-flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px; border: 1px solid var(--ns-glass-border, var(--hair)); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; cursor: default; }
+.lp-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-05); }
+.lp-chip { display: inline-flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px; border: 1px solid var(--ns-glass-border, var(--hair)); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; cursor: default; }
 .lp-chip:hover, .lp-chip:focus-visible { background: var(--ns-row-active, var(--hover)); outline: none; }
 .lp-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* saved layouts */
 .lp-saved { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow-y: auto; }
-.lp-row { display: flex; align-items: center; gap: 1px; border-radius: var(--r-md); }
+.lp-row { display: flex; align-items: center; gap: 1px; border-radius: var(--c-row-r, var(--r-md)); }
 .lp-row:hover, .lp-row:focus-within { background: var(--ns-row-active, var(--hover)); }
-.lp-row.on .lp-apply { color: var(--sys-accent); }
-.lp-apply { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: var(--menu-row, 28px); padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; border-radius: var(--r-md); cursor: default; }
+.lp-row.on .lp-apply { color: var(--accent-text); }
+.lp-apply { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--menu-row, 28px); padding: 0 var(--sp-15); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
 .lp-apply:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-badge { flex: none; font-size: var(--fs-xs, 10.5px); font-weight: 600; padding: 1px 6px; border-radius: 999px; color: var(--muted); box-shadow: inset 0 0 0 1px var(--ns-glass-border, var(--hair)); }
-.lp-badge.apps { color: var(--ns-emerald, var(--ok-ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ns-emerald, var(--ok)) 40%, transparent); }
-.lp-ib { flex: none; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; cursor: default; transition: opacity var(--dur-fast) var(--ease); }
+.lp-badge { flex: none; }
+.lp-ib { flex: none; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); opacity: 0; cursor: default; transition: opacity var(--dur-fast) var(--ease); }
 .lp-row:hover .lp-ib, .lp-row:focus-within .lp-ib, .lp-ib.pinned { opacity: 1; }
-.lp-ib.pinned { color: var(--sys-accent); }
+.lp-ib.pinned { color: var(--accent-text); }
 .lp-ib:hover, .lp-ib:focus-visible { background: var(--fill, var(--hover)); color: var(--ink); outline: none; }
 .lp-ib:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-ib.danger:hover, .lp-ib.danger:focus-visible { color: var(--danger-ink); }
 
+/* rename a saved layout in place (SHL-15): the row becomes a field, with the reason under it when a name is refused */
+.lp-rename { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); background: var(--ns-row-active, var(--hover)); }
+.lp-rename-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); }
+.lp-rename-err { color: var(--danger-ink); line-height: 1.35; }
+
 /* save current layout */
-.lp-save { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding: 8px 4px 2px; border-top: 1px solid var(--line, var(--hair)); }
-.lp-save-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lp-save { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-05); padding: var(--sp-2) var(--sp-1) var(--sp-05); border-top: 1px solid var(--line, var(--hair)); }
+.lp-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The two checks and the two buttons do not fit one 328px row: the buttons wrap onto their own line, kept right. */
+.lp-save-row .lp-savebtn.ghost { margin-left: auto; }
 .lp-save-glyph { color: var(--muted); display: flex; }
-.lp-input { flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 8px; border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: 7px; background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
+.lp-input { flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
 .lp-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .lp-check { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
 .lp-check.off { color: var(--faint); }
 .lp-check input { margin: 0; accent-color: var(--sys-accent); }
 .lp-save .grow { flex: 1; }
-.lp-savebtn { flex: none; min-height: var(--hit-sm, 26px); padding: 0 11px; border: 0; border-radius: 7px; background: var(--sys-accent); color: var(--on-accent, #fff); font: inherit; font-weight: 600; cursor: default; }
+.lp-savebtn { flex: none; min-height: var(--hit-sm, 26px); padding: 0 11px; border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: var(--accent-fill); color: var(--on-accent, #fff); font: inherit; font-weight: var(--fw-semibold); cursor: default; }
 .lp-savebtn:hover { filter: brightness(1.06); }
-.lp-savebtn.ghost { background: transparent; color: var(--sys-accent); box-shadow: inset 0 0 0 1px currentColor; }
-.lp-savebtn:disabled { opacity: .45; filter: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.lp-savebtn.ghost { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1px currentColor; }
+.lp-savebtn:disabled { opacity: var(--op-disabled); filter: none; }
 .lp-savebtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 :root[data-motion="reduced"] .lp-preset, :root[data-motion="reduced"] .lp-ib { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .lp-preset, :root:not([data-motion="full"]) .lp-ib { transition: none; } }
 @media (forced-colors: active) {
-  .mini-menu:has(> .lp) { background: Canvas; border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mini-menu:has(.lp) { background: Canvas; border-color: CanvasText; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .lp-preset.on, .lp-row.on .lp-apply { outline: 2px solid Highlight; }
   .lp-ib { opacity: 1; }
 }

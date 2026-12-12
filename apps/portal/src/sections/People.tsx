@@ -105,7 +105,7 @@ export function People() {
   const networkView = (data: NetworkData) => (
     <>
       <NetworkToolbar data={data} filter={filter} onFilter={setFilter} query={netQ} onQuery={setNetQ} />
-      <div style={{ display: "flex", minWidth: 0, height: "max(480px, calc(100dvh - 190px))", border: "1px solid var(--hair)", borderRadius: 12, overflow: "hidden" }}>
+      <div style={{ display: "flex", minWidth: 0, height: "max(480px, calc(100dvh - 190px))", border: "1px solid var(--hair)", borderRadius: "var(--r-xl)", overflow: "hidden" }}>
         <div style={{ flex: 1, minWidth: 0, display: "flex" }}>
           <NetworkCanvas data={data} selected={selected} onSelect={setSelected} onReassign={reassign} onOpenTask={openTask} filter={filter} query={netQ} />
         </div>

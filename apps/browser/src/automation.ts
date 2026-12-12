@@ -17,20 +17,84 @@ import { hostOf } from "./core/url";
 import { failAgentStep, setAgentStep } from "./live";
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
-import { forgetOverlay, pointAt } from "./overlay";
+import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
 import { assertNotBlocked, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
 import { wv, type InputArgs, type Performed } from "./webview";
 
 /** Timings the tests shorten; real values are for a person watching. */
-export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMs: 400, quietMs: 800 };
+export const tuning = { overlayLeadMs: 220, graceMs: 600, pollMinMs: 50, pollMs: 400, quietMs: 800 };
 
 // ---------------------------------------------------------------- the target of an action
 
 interface Target { tab: Tab; wvId: string; features: Automation | undefined }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Wait `ms`, or less when the tab's page record changes (a load starts or ends, the URL, title or progress moves) or
+ *  `dom` reports a change inside the page. */
+function nap(tabId: string, ms: number, dom?: DomSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const before = pages.value[tabId];
+    let unsubscribe: (() => void) | undefined;
+    let over = false;
+    const done = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      unsubscribe?.();
+      if (dom) dom.wake = undefined;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    unsubscribe = pages.subscribe((all) => { if (all[tabId] !== before) done(); });
+    if (dom) {
+      if (dom.changed) done();
+      else dom.wake = done;
+    }
+    if (over) unsubscribe();
+  });
+}
+
+/** A page's DOM-change signal for one wait: `changed` since the last check, and the nap to end when it comes. */
+interface DomSignal { changed: boolean; wake?: () => void; stop: () => void }
+
+/** Arm the page's DOM-change notices (`watch`, CONTRACT § 3.1.1) while a wait is pending; `stop` disarms them so an idle
+ *  page pays nothing. An engine without them simply never wakes the wait (the backoff checks still run). A navigation
+ *  takes the page's observer with the document, so a load starting or ending arms the document there is then. */
+function watchDom(tabId: string, wvId: string, deadline: number): DomSignal {
+  let stopped = false;
+  let loading = pages.value[tabId]?.loading;
+  // Best effort both ways: no notices (an older host, a page that is gone) only means the backoff checks do the work.
+  const send = (ms: number) => {
+    try { void wv.watch(wvId, ms).catch(() => {}); } catch { /* no DOM notices here */ }
+  };
+  const arm = () => send(Math.max(1, deadline - Date.now()));
+  const s: DomSignal = {
+    changed: false,
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      off();
+      unsubscribe();
+      send(0);
+    },
+  };
+  const off = wv.onEvent((e) => {
+    if (e.id !== wvId || e.event !== "domChanged") return;
+    s.changed = true;
+    s.wake?.();
+  });
+  const unsubscribe = pages.subscribe((all) => {
+    const now = all[tabId]?.loading;
+    if (stopped || now === loading) return;
+    loading = now;
+    arm();
+  });
+  arm();
+  return s;
+}
 const codeOf = (e: unknown) => {
   const error = e as { code?: unknown; detail?: { code?: unknown; reason?: unknown } } | null;
   return [error?.code, error?.detail?.code, error?.detail?.reason].includes("stale_ref") ? "stale_ref" : String(error?.code ?? "");
@@ -124,7 +188,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   const text = node ? `${verb} ${describeNode(node)}` : ref ? `${verb} element ${ref}` : verb;
   setAgentStep(t.tab.id, text);
   const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
-  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds) });
+  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;
 }
@@ -136,8 +200,11 @@ const withNotes = <T extends object>(t: Target, out: T): T & { notes?: string[] 
 
 /** The step failed: say so in the control bar, then pass the error on. */
 async function step<T>(t: Target | undefined, fn: () => Promise<T>): Promise<T> {
+  // Visible hands (Labs): the person's press target on the cursor is down while the agent acts, and back up after.
+  await holdGrab(t?.wvId);
   try { return await fn(); }
   catch (e) { if (t) failAgentStep(t.tab.id, (e as Error).message); throw e; }
+  finally { void actionDone(t?.wvId); }
 }
 
 // ---------------------------------------------------------------- shared output pieces
@@ -308,25 +375,37 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
     const timedOut = (what: string) => new MiniApiError("timeout", `Waited ${seconds} s for ${what}. It didn't happen. Call browser.snapshot.v1 to see where the page is.`);
     let matched: string;
 
-    /** Check `probe` every poll until it is true; Stop and a take-over end the wait. */
-    const until = async (probe: () => Promise<boolean>, what: string) => {
-      for (;;) {
-        await stillOk();
-        if (await probe()) return;
-        if (Date.now() >= deadline) throw timedOut(what);
-        await sleep(Math.min(tuning.pollMs, Math.max(1, deadline - Date.now())));
+    /** Check `probe` until it is true; Stop and a take-over end the wait. A change to the tab's page (a load, the URL,
+     *  title or progress) checks again at once, and so does a change inside the page when `dom` is set (the page's
+     *  DOM-change notices, armed only for this wait); otherwise checks start quick (most waits end within a few
+     *  hundred ms) and back off to `pollMs` so a long wait costs a page script only a couple of times a second. */
+    const until = async (probe: () => Promise<boolean>, what: string, dom = false) => {
+      const signal = dom ? watchDom(tabId, t.wvId, deadline) : undefined;
+      try {
+        let gap = tuning.pollMinMs;
+        for (;;) {
+          await stillOk();
+          // Cleared before the check: a change while it runs checks again.
+          if (signal) signal.changed = false;
+          if (await probe()) return;
+          if (Date.now() >= deadline) throw timedOut(what);
+          await nap(tabId, Math.min(gap, Math.max(1, deadline - Date.now())), signal);
+          gap = Math.min(gap * 2, tuning.pollMs);
+        }
+      } finally {
+        signal?.stop();
       }
     };
 
     if (input.text) {
       const want = input.text.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}”`);
-      await until(async () => { try { return !!(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}”`);
+      await until(async () => { try { return !!(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}”`, true);
       matched = "text";
     } else if (input.textGone) {
       const want = input.textGone.slice(0, 500);
       setAgentStep(tabId, `Waiting for “${clipText(want, 50)}” to go`);
-      await until(async () => { try { return !(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`);
+      await until(async () => { try { return !(await evalIn<boolean>(tabId, hasTextScript(want))); } catch { return false; } }, `the text “${clipText(want, 80)}” to disappear`, true);
       matched = "textGone";
     } else if (input.ref) {
       const ref = needRef(input.ref);
@@ -336,7 +415,7 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
         const s = await takeSnapshot(t);
         const there = s.nodes.some((n) => n.ref === ref);
         return gone ? !there : there;
-      }, gone ? `element ${ref} to disappear` : `element ${ref} to appear`);
+      }, gone ? `element ${ref} to disappear` : `element ${ref} to appear`, true);
       matched = gone ? "refGone" : "ref";
     } else if (input.navigation) {
       setAgentStep(tabId, "Waiting for the page to load");

@@ -127,3 +127,28 @@ fn members_read_only_the_published_policy() {
     let (stranger, _) = p.register("x@other.test", "X", None);
     assert_eq!(p.get(&format!("/orgs/{org}/policy"), &stranger).0, 404);
 }
+
+#[test]
+#[ignore = "requires a pinned provider-disabled Mini fixture and offline Agent dependencies"]
+fn installed_agent_keeps_listed_team_skill_version_through_an_update() {
+    for key in ["MINI_P18_HOST", "MINI_P18_HOST_SHA256", "MINI_P18_APP_SHA256"] {
+        assert!(std::env::var_os(key).is_some(), "Missing fixture setting {key}");
+    }
+    let p = start();
+    let c = crew(&p);
+    let other = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.eng), &c.w.op,
+        json!({"name":"Neighboring skill project"})));
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/agent", "exec", "vitest", "run", "test/skill-versions.test.ts",
+            "-t", "keeps team skill versions stable through a live Portal update"])
+        .current_dir(std::env::current_dir().unwrap().join("../.."))
+        .env("MINI_P18_PORTAL", &p.base)
+        .env("MINI_P18_OPERATOR", &c.w.op)
+        .env("MINI_P18_ORG", &c.w.org)
+        .env("MINI_P18_WORKSPACE", &c.w.eng)
+        .env("MINI_P18_PROJECT", &c.w.project)
+        .env("MINI_P18_OTHER_PROJECT", other["project"]["id"].as_str().unwrap())
+        .status().unwrap();
+    assert!(status.success(), "{status}");
+    assert_eq!(p.get(&format!("/projects/{}/skills/triage", c.w.project), &c.rahul).0, 404);
+}

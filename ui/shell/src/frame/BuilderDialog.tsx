@@ -2,27 +2,52 @@
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { builderInstallRequest } from "../state/builderHook";
-import { builderCommand, builderRequest, builderInstalled, closeBuilder, openBuilder } from "../state/builderHook";
+import { builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openBuilder } from "../state/builderHook";
 import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
+/** An app to build, when the Builder could not be opened: the sentence to start from, to copy or to try again with. */
+function AppToBuild({ sentence, retry }: { sentence: string; retry: () => void }) {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(sentence); shellToast("Sentence copied"); } catch { shellToast("Select the sentence and copy it.", undefined, "error"); }
+  };
+  return (
+    <Dialog title="Build a small app" sub="Start in the Builder from this sentence." width={520} onClose={closeBuilder}
+      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      <div data-testid="builder-sentence">
+        <p style={{ margin: 0, userSelect: "all" }}>{sentence}</p>
+        <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It names actions and their apps, nothing of yours. Paste it where the Builder asks you to describe the app.</p>
+      </div>
+    </Dialog>
+  );
+}
+
 export function BuilderDialog() {
+  if (builderLaunch.value) {
+    return (
+      <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
+        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
+        <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
+      </Dialog>
+    );
+  }
   const install = builderInstallRequest.value;
-  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
   if (!r) return null;
+  if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;
   const cmd = builderCommand(r);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it."); }
+    try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it.", undefined, "error"); }
   };
   return (
     <Dialog title="Build a widget" sub="Create a visual widget with your app and action already connected." width={520} onClose={closeBuilder}
       footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy scaffold command</Button><Button kind="primary" onClick={() => {if(builderInstalled())openBuilder(r);else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-prefill">
         <KV keyWidth={96} rows={[["App", r.appName], ["Action", r.action ? (r.actionTitle ? `${r.actionTitle} (${r.action})` : r.action) : "Choose one in the Builder"]]} />
-        <p class="muted" style={{ margin: "12px 0 6px", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>
-        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, overflowX: "auto", userSelect: "all", fontSize: "var(--fs-sm)" }}>{cmd}</pre>
-        <p class="muted" style={{ margin: "10px 0 0", fontSize: "var(--fs-sm)" }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
+        <p class="muted" style={{ margin: "var(--sp-3) 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>
+        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--r-md)", overflowX: "auto", userSelect: "all", fontSize: "var(--fs-sm)" }}>{cmd}</pre>
+        <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
       </div>
     </Dialog>
   );

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, insertPinned, movePinned, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
 
 const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolean; category?: string; description?: string; id?: string } = {}): InstalledApp => ({
@@ -8,7 +9,7 @@ const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolea
   scope: o.scope ?? { kind: "user" }, enabled: true, required: !!o.required, source: "catalog", sha256: "", installedAt: 0, dir: "",
 });
 const many = (n: number) => Array.from({ length: n }, (_, i) => app(`App ${String(i + 1).padStart(2, "0")}`));
-const ids = (xs: InstalledApp[]) => xs.map((a) => a.manifest.name);
+const ids = (xs: ShellApp[]) => xs.map((a) => a.manifest.name);
 
 describe("how many apps the sidebar shows", () => {
   it("is adaptive to the window height, one to four rows of four", () => {
@@ -273,5 +274,34 @@ describe("reordering pins", () => {
     state.reorderPin("zz", 0, state.pinned.value!); // not pinned: pinned at the front
     expect(save).toHaveBeenCalledTimes(2);
     expect(state.pinned.value).toEqual(["zz", "b", "c", "a", "d"]);
+  });
+});
+
+describe("the launcher's number keys (flow LIB-17)", () => {
+  it("numbers the first nine apps in the order drawn, once each", async () => {
+    const { numberedTiles } = await import("./launcherModel");
+    const apps = many(12);
+    const idAt = (i: number) => apps[i]?.id ?? "";
+    const first = idAt(0), second = idAt(1), sixth = idAt(5);
+    const g = groupApps(apps, { pinned: [sixth], recent: [second, sixth] });
+    const n = numberedTiles(g);
+    expect(n).toHaveLength(9);
+    expect(n.slice(0, 3).map((t) => [t.group, t.appId, t.digit])).toEqual([["pinned", sixth, 1], ["recent", second, 2], ["all", first, 3]]);
+    expect(new Set(n.map((t) => t.appId)).size).toBe(9);
+    expect(n.map((t) => t.digit)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+  it("numbers the search results alone while searching, and fewer apps get fewer numbers", async () => {
+    const { numberedTiles } = await import("./launcherModel");
+    const apps = many(3);
+    const g = groupApps(apps, { pinned: [], recent: [], query: "App 02" });
+    expect(numberedTiles(g).map((t) => [t.group, t.appId])).toEqual([["results", apps[1]?.id]]);
+    expect(numberedTiles(groupApps(apps, { pinned: [], recent: [] }))).toHaveLength(3);
+  });
+  it("reads the digit by key code, top row or keypad, 1 to 9 only", async () => {
+    const { tileDigit } = await import("./launcherModel");
+    expect(tileDigit("Digit1")).toBe(1);
+    expect(tileDigit("Numpad9")).toBe(9);
+    expect(tileDigit("Digit0")).toBeNull();
+    expect(tileDigit("KeyA")).toBeNull();
   });
 });

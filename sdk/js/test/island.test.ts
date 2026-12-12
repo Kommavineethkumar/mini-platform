@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BridgeEnv } from "../src/bridge";
-import { criticallyDamped, makeIsland, parseIslandModeEvent, sampleCurve, span } from "../src/island";
+import { ISLAND_HOLD, criticallyDamped, makeIsland, parseIslandModeEvent, parseIslandState, sampleCurve, span } from "../src/island";
 
 const rects = { bar: { x: 56, y: 0, w: 900, h: 48 }, stage: { x: 56, y: 0, w: 900, h: 700 } };
 const ev = (o: Record<string, unknown> = {}) => ({ mini: 1, type: "island.mode", mode: "bar", from: "rest", phase: "start", durationMs: 540, reduceMotion: false, safeLeft: 12, chip: { right: 196, width: 100 }, ...rects, ...o });
@@ -128,5 +128,27 @@ describe("island presenter messages", () => {
       { mini: 1, type: "island.act", op: "action", key: "a/b", action: "stop" },
       { mini: 1, type: "island.act", op: "dismiss", key: "a/b" },
     ]);
+  });
+  it("reads whether a hold opens the shell's controls: only an explicit true", () => {
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: true })?.hold).toBe(true);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false })?.hold).toBe(false);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: "yes" })?.hold).toBe(false);
+  });
+  it("posts a press and hold on the pill as a gesture only, and nothing for an unknown phase or outside Mini", () => {
+    const s = fakeShell();
+    const island = makeIsland(s.env, 200);
+    island.hold("start");
+    island.hold("held");
+    island.hold("end");
+    island.hold("later" as never);
+    expect(s.sent).toEqual([
+      { mini: 1, type: "island.hold", phase: "start" },
+      { mini: 1, type: "island.hold", phase: "held" },
+      { mini: 1, type: "island.hold", phase: "end" },
+    ]);
+    const top = makeIsland({ ...s.env, isTop: true }, 200);
+    top.hold("held");
+    expect(s.sent).toHaveLength(3);
+    expect(ISLAND_HOLD).toEqual({ ms: 500, slop: 8 });
   });
 });

@@ -3,7 +3,7 @@
 use super::*;
 use crate::scan::ScanResult;
 use mini_contract::ScopeKind;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn semver_of(v: &str) -> semver::Version {
     semver::Version::parse(v).unwrap_or_else(|_| semver::Version::new(0, 0, 0))
@@ -375,6 +375,9 @@ pub fn catalog_items(
     };
     let mut best: HashMap<String, Listing> = HashMap::new();
     let mut versions_cache: HashMap<(String, String), Option<PackageVersion>> = HashMap::new();
+    // operator-blocked versions this caller could otherwise see, per package: only the version and `blockedAt`
+    // (both public on the versions list); who blocked it stays in the audit log
+    let mut blocked: HashMap<String, BTreeMap<String, i64>> = HashMap::new();
     for l in listings {
         let key = (l.package_id.clone(), l.version.clone());
         let ver = if let Some(v) = versions_cache.get(&key) {
@@ -384,7 +387,13 @@ pub fn catalog_items(
             versions_cache.entry(key.clone()).or_insert(loaded)
         };
         // versions the portal operator blocked everywhere are not offered at all
-        if ver.as_ref().map(|v| v.blocked_at.is_some()).unwrap_or(true) {
+        if let Some(at) = ver.as_ref().and_then(|v| v.blocked_at) {
+            if !gate.held.contains(&key) {
+                blocked.entry(l.package_id.clone()).or_default().insert(l.version.clone(), at);
+            }
+            continue;
+        }
+        if ver.is_none() {
             continue;
         }
         if gate.held.contains(&key) {
@@ -437,6 +446,12 @@ pub fn catalog_items(
             "availability": l.availability, "sha256": v.sha256, "size": v.size, "manifest": v.manifest,
             "publishedAt": l.decided_at.unwrap_or(l.requested_at),
         });
+        // newest first; absent when none is blocked, so an older host sees the same entry as before
+        if let Some(b) = blocked.get(&p.id) {
+            let mut list: Vec<(&String, &i64)> = b.iter().collect();
+            list.sort_by_key(|a| std::cmp::Reverse(semver_of(a.0)));
+            item["blockedVersions"] = list.into_iter().map(|(v, at)| json!({"version": v, "blockedAt": at})).collect();
+        }
         // only where the caller should see the rollout; elsewhere the entry is the same as without one
         if let Some(n) = gate.notes.get(&p.id) {
             item["rollout"] = n.clone();

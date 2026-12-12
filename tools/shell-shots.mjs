@@ -239,7 +239,7 @@ try {
     check(await page.locator('.lc-panel section[aria-labelledby="lc-pinned"] .lc-row').count() > 0, "the launcher groups the pinned apps");
     // Pinned tiles are icon and name only (launcher.css hides their badges), so the origin is read off the All apps rows.
     const allRows = page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-row');
-    const badged = await allRows.evaluateAll((els) => els.filter((el) => { const b = el.querySelector(".lc-badge"); return !!b && b.getClientRects().length > 0 && !!b.textContent?.trim(); }).length);
+    const badged = await allRows.evaluateAll((els) => els.filter((el) => { const b = el.querySelector(".lc-badges .mini-chip"); return !!b && b.getClientRects().length > 0 && !!b.textContent?.trim(); }).length);
     check(badged === installed, "each app shows whether it is personal or from an organisation", `${badged} of ${installed}`);
     // Unpin two apps from the launcher: they leave the sidebar and are counted on the All apps button.
     for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();

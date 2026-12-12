@@ -584,3 +584,191 @@ fn only_project_managers_and_admins_can_force_past_blockers() {
     // a guest reads the board but neither writes nor forces
     assert_eq!(can_force(&c.lena), false);
 }
+
+#[test]
+#[ignore = "requires offline-installed Portal UI dependencies and Corepack"]
+fn rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal() {
+    let p = start();
+    let c = crew(&p);
+    let w = &c.w;
+    let other = p.ok(p.post(
+        &format!("/workspaces/{}/projects", w.support),
+        &w.op,
+        json!({"name": "Mini 1.4"}),
+    ));
+    let other_id = other["project"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args([
+            "pnpm",
+            "--filter",
+            "@mini-app/portal",
+            "exec",
+            "vitest",
+            "run",
+            "src/name-dialog.test.ts",
+            "src/projects-search-debounce.test.ts",
+            "-t",
+            "disposable Portal",
+        ])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P196_URL", &p.base)
+        .env("MINI_P196_ADMIN", &w.op)
+        .env("MINI_P196_ORG", &w.org)
+        .env("MINI_P196_ENG", &w.eng)
+        .env("MINI_P196_SUPPORT", &w.support)
+        .env("MINI_P196_PROJECT", &w.project)
+        .env("MINI_P196_OTHER", other_id)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let list = p.ok(p.get(&format!("/orgs/{}/workspaces", w.org), &w.op));
+    assert_eq!(
+        list["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|workspace| workspace["name"] == "Design team"
+                && workspace["slug"] == "design-team")
+            .count(),
+        1
+    );
+    let updates = p.ok(p.get(&format!("/projects/{}/updates", w.project), &w.op));
+    let updates = updates["updates"].as_array().unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0]["body"], "One recorded synthetic check-in");
+    let neighbour = p.ok(p.get(&format!("/projects/{other_id}/updates"), &w.op));
+    assert!(neighbour["updates"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn manual_checkin_operation_is_exact_and_removed_operation_cannot_recreate_update() {
+    let mut p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+    let route = format!("{project}/check-in-operations/fixture-checkin-operation-1");
+    let body = json!({"health":"on_track","body":"Synthetic update", "expectedAuthorId": c.rahul_id,
+        "expectedOrgId": c.w.org, "expectedWorkspaceId": c.w.eng});
+    assert_eq!(p.ok(p.get(&route, &c.rahul))["state"], "not_recorded");
+    assert_eq!(p.post(&route, &c.w.op, body.clone()).0, 403);
+    let mut moved = body.clone();
+    moved["expectedWorkspaceId"] = json!(c.w.support);
+    assert_eq!(p.post(&route, &c.rahul, moved).0, 409);
+    assert_eq!(p.ok(p.get(&route, &c.rahul))["state"], "not_recorded");
+    let held_original = body.clone();
+    let recorded = p.ok(p.post(&route, &c.rahul, body.clone()));
+    assert_eq!(recorded["state"], "recorded");
+    let id = recorded["update"]["id"].as_str().unwrap();
+    assert_eq!(p.ok(p.get(&route, &c.rahul)), recorded);
+    // Deliver the held original after the explicit retry. Both share the same operation.
+    assert_eq!(p.ok(p.post(&route, &c.rahul, held_original)), recorded);
+    let mut changed = body.clone();
+    changed["body"] = json!("Newer draft");
+    assert_eq!(p.post(&route, &c.rahul, changed).0, 409);
+    assert_eq!(p.get(&route, &c.lena).0, 403);
+    assert_eq!(p.ok(p.get(&route, &c.w.op))["state"], "not_recorded");
+
+    // A POST is already recorded when the reply is no longer available to the recovering reader.
+    let previous = p.portal.take().unwrap();
+    p.rt.block_on(previous.shutdown());
+    let p = start_at(p._dir.as_ref().unwrap().path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&route, &c.rahul)), recorded);
+    assert_eq!(p.ok(p.get(&format!("{project}/updates"), &c.rahul))["updates"].as_array().unwrap().len(), 1);
+    p.ok(p.delete(&format!("/project-updates/{id}"), &c.w.op));
+    let removed = p.ok(p.get(&route, &c.rahul));
+    assert_eq!(removed["state"], "removed");
+    assert!(removed.get("update").is_none());
+    assert_eq!(p.ok(p.post(&route, &c.rahul, body)), removed);
+    assert!(p.ok(p.get(&format!("{project}/updates"), &c.rahul))["updates"].as_array().unwrap().is_empty());
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.rahul_id), &c.w.op));
+    let denied = p.get(&route, &c.rahul);
+    assert!(matches!(denied.0, 401 | 403 | 404));
+    assert!(denied.1.get("state").is_none());
+}
+
+#[test]
+#[ignore = "requires offline-installed Check-ins UI dependencies and Corepack"]
+fn rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapshot() {
+    let portal = start();
+    let crew = crew(&portal);
+    let w = &crew.w;
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run", "test/receipt-recovery.ui.test.tsx",
+            "-t", "joins a delayed original"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P197_LOOPBACK", &portal.base)
+        .env("MINI_P197_AUTHOR", &crew.rahul)
+        .env("MINI_P197_READER", &crew.priya)
+        .env("MINI_P197_ORG", &w.org)
+        .env("MINI_P197_WORKSPACE", &w.eng)
+        .env("MINI_P197_PROJECT", &w.project)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let updates = portal.ok(portal.get(&format!("/projects/{}/updates", w.project), &crew.priya));
+    let rows = updates["updates"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0]["body"].as_str().unwrap().contains("Reviewed pending check-in"));
+    assert!(!rows[0]["body"].as_str().unwrap().contains("Newer private typing"));
+    let snapshots = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &w.op));
+    assert!(snapshots["snapshots"].as_array().unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "requires pinned earlier Mini CLI and offline Check-ins UI dependencies"]
+fn rendered_checkin_uses_earlier_portal_without_automatically_reposting() {
+    use sha2::{Digest, Sha256};
+    use std::{path::Path, process::{Child, Command, Stdio}, time::{Duration, Instant}};
+    struct StopOnDrop(Child);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let binary = std::fs::canonicalize(std::env::var_os("MINI_P197_EARLIER_BINARY").expect("earlier Mini CLI path")).unwrap();
+    let mut digest = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&binary).unwrap(), &mut digest).unwrap();
+    assert_eq!(format!("{:x}", digest.finalize()), std::env::var("MINI_P197_EARLIER_SHA256").expect("earlier fixture digest"));
+    let dir = tempfile::tempdir().unwrap();
+    let banner = dir.path().join("startup");
+    let _process = StopOnDrop(Command::new(binary)
+        .args(["portal", "--listen", "127.0.0.1:0", "--data"]).arg(dir.path())
+        .env_clear().env("HOME", dir.path()).env("MINI_LOG_DIR", dir.path())
+        .stdout(std::fs::File::create(&banner).unwrap()).stderr(Stdio::null()).stdin(Stdio::null())
+        .spawn().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let (url, code) = loop {
+        let out = std::fs::read_to_string(&banner).unwrap_or_default();
+        let url = out.lines().find_map(|line| line.strip_prefix("Mini portal running at ")).and_then(|rest| rest.split_whitespace().next());
+        let code = out.lines().find_map(|line| line.trim().strip_prefix("Setup code: "));
+        if let (Some(url), Some(code)) = (url, code) { break (url.to_owned(), code.to_owned()); }
+        assert!(Instant::now() < deadline, "earlier Portal must issue a disposable setup code and bind loopback");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(url.starts_with("http://127.0.0.1:"));
+    std::fs::remove_file(&banner).unwrap();
+    let portal = TestPortal {
+        rt: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
+        portal: None,
+        base: format!("{url}/portal/v1"),
+        agent: ureq::Agent::config_builder().http_status_as_error(false).proxy(None).timeout_global(Some(Duration::from_secs(6))).build().into(),
+        _dir: None, setup_code: Some(code),
+    };
+    let crew = crew(&portal);
+    let w = &crew.w;
+    assert!(Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run",
+            "test/receipt-recovery.ui.test.tsx", "-t", "against an earlier Portal"])
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P197_EARLIER_LOOPBACK", &portal.base)
+        .env("MINI_P197_AUTHOR", &crew.rahul)
+        .env("MINI_P197_READER", &crew.priya)
+        .env("MINI_P197_ORG", &w.org)
+        .env("MINI_P197_WORKSPACE", &w.eng)
+        .env("MINI_P197_PROJECT", &w.project)
+        .status().unwrap().success());
+    let updates = portal.ok(portal.get(&format!("/projects/{}/updates", w.project), &crew.priya));
+    assert_eq!(updates["updates"].as_array().unwrap().len(), 1);
+}

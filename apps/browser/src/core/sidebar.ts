@@ -1,13 +1,49 @@
 // What the Browser publishes to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and how it answers the sidebar's commands.
 // Pure: no DOM, no host calls, so the UI, the headless worker and the tests share it.
+import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import type { TabAction } from "./tabs";
-import type { Tab, TabsState } from "./types";
+import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
+import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
+import { ASKING_BADGE } from "./askPulse";
+import { foundLinkOf } from "./kinFound";
+import { closedToday, type ClosedTab } from "./closed";
+import { openedByLinkOf } from "./kinOpened";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
+
+/** The host keeps at most this many actions on one entry and refuses the entry past it (crates/mini-host/src/sidebar.rs). */
+export const MAX_ACTIONS = 32;
+
+/**
+ * Pins as places, more places on one page (core/place.ts `MorePlace`): `place:<id>` goes back to one, `movedPlace:<id>` is offered
+ * instead when its page lost the spot (and forgets it), `forgetPlace:<id>` forgets one and `restorePlace:<id>` is its Undo (both
+ * sent by Mini's Places section, never in the menu). `addPlace` keeps another place where the person is.
+ */
+export const MORE_PLACE_OPEN = "place:";
+export const MORE_PLACE_MOVED = "movedPlace:";
+export const MORE_PLACE_FORGET = "forgetPlace:";
+export const MORE_PLACE_RESTORE = "restorePlace:";
+export const ADD_PLACE = "addPlace";
+
+/**
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the moves to other groups go first (from the
+ * last), then the engine choices, then the end of the list.
+ */
+export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
+  if (out.length <= max) return out;
+  const drop = (pred: (a: SidebarAction) => boolean, list: SidebarAction[]) => {
+    const next = [...list];
+    for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
+    return next;
+  };
+  let next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", out);
+  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:"), next);
+  return next.slice(0, max);
+}
 export interface SidebarEntry {
   id: string;
   kind: "tab";
@@ -19,11 +55,16 @@ export interface SidebarEntry {
   url?: string;
   group?: { id: string; title: string; color?: string };
   parentId?: string;
+  /**
+   * Kin (CONTRACT § 3.4 `from`): the tab this one was opened from, as `opened`, the row in another app whose link opened it,
+   * as `opened` with that app, and for an agent tab the chat whose run opened it, as `found`. Never on or to a private tab.
+   */
+  from?: KinLink[];
   pinned?: boolean;
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; badge?: string };
   thumbnail?: string;
   order?: number;
   actions?: SidebarAction[];
@@ -53,7 +94,12 @@ export interface EntryEnv {
   thumbs?: Readonly<Record<string, string>>;
   /** Engines, site rules and where each tab runs, for "Reopen in Chromium" and "Always open … in …". */
   engines?: EngineMenuCtx;
-  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }>;
+  owners?: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }>;
+  /**
+   * Labs, Ask from where it asked: tab id -> "news.example is asking to use your camera" for a tab whose permission card waits for
+   * the person (core/askPulse.ts). The holder's owner entry says it for a page held in another view.
+   */
+  asking?: Readonly<Record<string, string>>;
   /** Whether the engine of this tab can open its web inspector; an engine that says it cannot hides "Inspect page". */
   inspect?: (tabId: string) => boolean;
   /**
@@ -72,7 +118,22 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
+  // Pins as places: a pinned tab away from the page it was pinned on offers the way back first, and can keep this page instead.
+  const away = isAway(t);
+  if (away) out.push({ id: "home", label: `Back to ${placeName(t)}` });
+  // At its place with a kept spot: back to where the person was on the page (the page may have been scrolled since).
+  else if (hasSpot(t) && atPlace(t) && !isMoved(t)) out.push({ id: "place", label: "Back to where you were" });
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
+  if (away) out.push({ id: "rehome", label: "Pin this page instead" });
+  if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
+  if (canAddPlace(t)) out.push({ id: ADD_PLACE, label: "Keep another place on this page" });
+  if (isMoved(t)) out.push({ id: "forgetSpot", label: "Forget the moved spot" });
+  // More places on the same page, each its own way back (or, when its page lost it, the way to forget it).
+  const names = morePlaceNames(t);
+  for (const p of morePlaces(t)) {
+    const name = names.get(p.id) ?? "";
+    out.push(p.moved ? { id: `${MORE_PLACE_MOVED}${p.id}`, label: `Forget the moved place ${name}` } : { id: `${MORE_PLACE_OPEN}${p.id}`, label: `Back to ${name}` });
+  }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
   if (!t.private) {
@@ -90,12 +151,20 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
-  return out;
+  return fitActions(out);
 }
 
-export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): SidebarEntry {
-  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
-  const parent = t.parentId && t.parentId !== t.id && s.tabs.some((x) => x.id === t.parentId) ? t.parentId : undefined;
+/** Id lookups for one state, built once per `buildEntries` so each entry is O(1) instead of a scan of every tab. */
+export interface StateIndex { tabs: ReadonlyMap<string, Tab>; groups: ReadonlyMap<string, Group> }
+
+export const indexState = (s: TabsState): StateIndex => ({
+  tabs: new Map(s.tabs.map((t) => [t.id, t])),
+  groups: new Map(s.groups.map((g) => [g.id, g])),
+});
+
+export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s)): SidebarEntry {
+  const g = t.group ? ix.groups.get(t.group) : undefined;
+  const parent = t.parentId && t.parentId !== t.id && ix.tabs.has(t.parentId) ? t.parentId : undefined;
   const e: SidebarEntry = {
     id: t.id,
     kind: "tab",
@@ -125,8 +194,26 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : "Agent";
   else if (t.sleeping && !e.subtitle) e.subtitle = "Sleeping";
   if (mute) e.subtitle = e.subtitle ? `${e.subtitle} · ${muteNote(mute)}` : muteNote(mute);
+  if (isAway(t)) e.subtitle = e.subtitle ? `Away from ${placeName(t)} · ${e.subtitle}` : `Away from ${placeName(t)}`;
+  else if (isMoved(t)) e.subtitle = e.subtitle ? `Your spot here moved · ${e.subtitle}` : "Your spot here moved";
   if (g && !t.private) e.group = { id: g.id, title: cut(g.name, 80), color: g.color };
   if (parent) e.parentId = parent;
+  // Kin: a tab opened from another tab (a pop-up, a link to a new tab, an agent's new tab) says which one. Ids only, and
+  // never for a private tab or towards one: the other side of a link must be a row anyone may see.
+  const opener = parent ? ix.tabs.get(parent) : undefined;
+  // An agent tab also names the chat whose run opened it (`found`, core/kinFound.ts), after its opener.
+  const found = foundLinkOf(t);
+  // A tab opened from a link in another app (`open.url`) names that app's row, as `opened` with its app (core/kinOpened.ts).
+  const openedBy = openedByLinkOf(t);
+  // A copy Passing paper's Copy opened names the tab it copied (`forked`), while that tab is open and neither is private.
+  const original = t.forkedFrom && t.forkedFrom !== t.id ? ix.tabs.get(t.forkedFrom) : undefined;
+  const from: KinLink[] = [
+    ...(original && !t.private && !t.agent && !original.private ? [{ rel: "forked" as const, id: original.id }] : []),
+    ...(opener && !t.private && !opener.private ? [{ rel: "opened" as const, id: opener.id }] : []),
+    ...(openedBy ? [openedBy] : []),
+    ...(found ? [found] : []),
+  ];
+  if (from.length) e.from = from;
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
   const state: NonNullable<SidebarEntry["state"]> = {};
@@ -135,6 +222,12 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): 
   // Hidden only once the mute is applied: a pending or failed mute still plays, and saying otherwise would mislead.
   if ((owner?.audible ?? env.audible?.has(t.id)) && !(t.muted && !mute)) state.audible = true;
   if (t.agent) state.agent = true;
+  // A permission card waits on this tab: the badge says so and the subtitle starts with who asks for what (CONTRACT § 3.4).
+  const asking = owner ? owner.asking : env.asking?.[t.id];
+  if (asking) {
+    state.badge = ASKING_BADGE;
+    e.subtitle = cut(e.subtitle ? `${asking} · ${e.subtitle}` : asking, 200);
+  }
   if (Object.keys(state).length) e.state = state;
   return e;
 }
@@ -146,26 +239,71 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
     const keep = new Set([...tabs].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive).slice(0, MAX_ENTRIES).map((t) => t.id));
     tabs = tabs.filter((t) => keep.has(t.id));
   }
-  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env));
+  const ix = indexState(s);
+  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env, ix));
   let budget = MAX_THUMBS_BYTES;
   for (const e of [...entries].sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
     const th = env.thumbs?.[e.id];
-    const tab = s.tabs.find((t) => t.id === e.id);
-    if (!th || tab?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
+    if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
     budget -= th.length;
     e.thumbnail = th;
   }
   return entries;
 }
 
-/** What to send to move the host's copy of our entries from `prev` (id -> JSON of what we sent) to `next`. */
-export function diffEntries(prev: ReadonlyMap<string, string>, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, string> } {
-  const json = new Map<string, string>();
+// ---------------------------------------------------------------- today's closed tabs (flows TAB-33, TAB-11)
+
+/** The words a closed tab's entry carries; also what an older shell, which does not know `closed:` entries, shows under it. */
+export const CLOSED_SUBTITLE = "Closed";
+/** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
+export const REOPEN_ACTION = "reopen";
+const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+
+/**
+ * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and
+ * say what was open at an hour of the day. Built from the closed ring only, which never holds a private tab, an agent tab or
+ * a blank page; at most `room` of them, so live tabs and closed ones together stay within the host's limit.
+ */
+export function closedEntries(list: readonly ClosedTab[], env: { now: number; icons?: Readonly<Record<string, string>>; room?: number }): SidebarEntry[] {
+  const room = Math.max(0, env.room ?? MAX_ENTRIES);
+  return closedToday(list, env.now).slice(0, room).map(({ id, tab }) => {
+    const host = hostOf(tab.url);
+    const real = host ? env.icons?.[host] : undefined;
+    const color = tab.group ? groupColor(tab.group.color) : undefined;
+    const e: SidebarEntry = {
+      id,
+      kind: "tab",
+      title: cut(pageTitle(tab), 200),
+      subtitle: CLOSED_SUBTITLE,
+      url: cut(tab.url, 2000),
+      icon: validIcon(real) ? real : fallbackIcon(tab.url, { title: tab.title }),
+      openedAt: tab.openedAt ?? tab.closedAt,
+      lastActiveAt: tab.closedAt,
+      actions: [{ id: REOPEN_ACTION, label: "Reopen tab" }],
+    };
+    if (tab.group) e.group = { id: tab.group.id, title: cut(tab.group.name, 80), ...(color ? { color } : {}) };
+    return e;
+  });
+}
+
+/**
+ * What the host holds for one entry: the entry's JSON without its thumbnail, plus the thumbnail string itself. The
+ * thumbnail is most of an entry's bytes and rarely changes, so it is compared by reference (the same `thumbs` string
+ * publish after publish compares in O(1)) instead of being serialised again on every publish.
+ */
+export interface SentEntry { body: string; thumb?: string }
+export type SentEntries = ReadonlyMap<string, SentEntry>;
+
+/** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
+export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
+  const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (const e of next) {
-    const j = JSON.stringify(e);
-    json.set(e.id, j);
-    if (prev.get(e.id) !== j) upsert.push(e);
+    const { thumbnail, ...rest } = e;
+    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail };
+    json.set(e.id, sent);
+    const was = prev.get(e.id);
+    if (!was || was.body !== sent.body || was.thumb !== sent.thumb) upsert.push(e);
   }
   const remove = [...prev.keys()].filter((id) => !json.has(id));
   return { upsert, remove, json };
@@ -194,10 +332,24 @@ export type Effect =
   | { kind: "resume"; id: string }
   /** Open the tab's address again in `engine` (CONTRACT § 3.6). */
   | { kind: "reopen"; id: string; engine: string }
+  /** Pins as places: load the pinned tab's place (`url`) in it again, then bring the page back to its kept `spot`. */
+  | { kind: "home"; id: string; url: string; spot?: Spot; placeId?: string }
+  /** Pins as places: bring the page the tab is on (its place) back to the kept `spot` (one of the more places with `placeId`). */
+  | { kind: "place"; id: string; spot: Spot; placeId?: string }
+  /** Pins as places: read where the person is on the place's page and keep it; `quiet` when it rides on a pin; `add` keeps it as another place. */
+  | { kind: "spot"; id: string; quiet?: boolean; add?: boolean }
   /** Save (or with null remove) the site rule for the tab's address. */
   | { kind: "siteRule"; id: string; engine: string | null };
 
-export interface Plan { actions: TabAction[]; effects: Effect[] }
+export interface Plan {
+  actions: TabAction[];
+  effects: Effect[];
+  /**
+   * What the command answers besides `ok`: a stack from kin answers its new group's id and the tabs it holds; unpinning a place
+   * or "Pin this page instead" answers `undo`, the action that brings the place back for a minute (`undoPlace`).
+   */
+  result?: { groupId?: string; ids?: string[]; undo?: string };
+}
 
 const str = (v: unknown, what: string, max = 200): string => {
   if (typeof v !== "string" || !v || v.length > max) throw new CommandError("invalid_input", `${what} must be a text of 1 to ${max} characters.`);
@@ -247,10 +399,120 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
       return { actions: [act], effects: [] };
     }
     case "sidebar.action":
-      return planAction(s, findTab(s, str(a.id, "id")), str(a.action, "action", 120), env);
+      return planAction(s, findTab(s, str(a.id, "id")), str(a.action, "action", 120), env, a);
     default:
       throw new CommandError("not_found", `Unknown command ${name}.`);
   }
+}
+
+// ---------------------------------------------------------------- Kin: a stack from a pulled thread (labs.kin, ROOMS-SPEC 3.8)
+
+/** `sidebar.action {id, action: "kin:stack", with: [tab ids]}`: put the tab and those tabs in a new group, on the person's press. */
+export const KIN_STACK_ACTION = "kin:stack";
+/** `sidebar.action {id, action: "kin:unstack:<groupId>", expect: [tab ids]}`: Undo of the above, only while it still holds exactly those tabs. */
+export const KIN_UNSTACK_ACTION = "kin:unstack:";
+/**
+ * `sidebar.action {id: <closed tab id>, action: "kin:reopen"}`: bring back a closed relative of a pulled thread, on the
+ * person's press, with the same id (tabActions.ts `reopenKinTab`; handled before `planCommand`, since the tab is not open).
+ */
+export const KIN_REOPEN_ACTION = "kin:reopen";
+/**
+ * `sidebar.action {id, action: "kin:kept", ids: [closed tab ids]}`: which of these closed tabs "Reopen" could still bring back,
+ * answered `{ok: true, kept: [ids]}` (core/closed.ts `keptClosedIds`, tabActions.ts `keptKinTabs`). The shell asks when a thread
+ * is pulled and again when the Browser publishes, so Reopen shows only on a tab the Browser still keeps. Ids in, ids out; it
+ * reads the recently closed tabs and changes nothing (no tab opens, nothing is taken out, nothing is published). Handled before
+ * `planCommand`, as `kin:reopen` is. An older Browser answers `not_found`, and the shell then offers Reopen as before.
+ */
+export const KIN_KEPT_ACTION = "kin:kept";
+/** `sidebar.action {id, action: "kin:reclose:<openedAt>"}`: Undo of the above, only while it is the tab that press opened. */
+export const KIN_RECLOSE_ACTION = "kin:reclose:";
+/** The tab the press was on and at most this many more (spec 3.8: up to 3 back and 12 on). */
+export const MAX_KIN_STACK = 15;
+
+/**
+ * A tab a stack from kin may take: open, not private, not pinned (a group would unpin it), in no group (the person's own
+ * grouping is never undone) and not driven by an agent.
+ */
+const stackable = (t: Tab) => !t.private && !t.pinned && !t.group && !(t.agent && t.control !== "person");
+
+function idList(v: unknown, what: string): string[] {
+  if (!Array.isArray(v) || v.length > MAX_KIN_STACK) throw new CommandError("invalid_input", `${what} must be a list of at most ${MAX_KIN_STACK} tab ids.`);
+  return [...new Set(v.map((x) => str(x, what)))];
+}
+
+/**
+ * The new group is named after the tab the stack starts from ("Ring buffers thread"); the shell sends ids only. A tab that
+ * closed, went private, was pinned or grouped since the shell looked is left out; fewer than two left is refused.
+ */
+function kinStackPlan(s: TabsState, t: Tab, withIds: unknown, env: PlanEnv): Plan {
+  return groupPlan(s, t, withIds, `${cut(pageTitle(t), 40)} thread`, 2, env);
+}
+
+/** The tab and those tabs, in one new group of that name: the tabs a group may take, the press's tab first. */
+function groupPlan(s: TabsState, t: Tab, withIds: unknown, name: string, least: number, env: PlanEnv): Plan {
+  const rest = idList(withIds, "with").filter((id) => id !== t.id);
+  const tabs = [t, ...rest.flatMap((id) => s.tabs.filter((x) => x.id === id))].filter(stackable);
+  if (!tabs.some((x) => x.id === t.id) || tabs.length < least) {
+    throw new CommandError("conflict", least > 1 ? "There are not two tabs left to stack: pinned, private and grouped tabs stay where they are." : "This tab can't go in a stack: pinned, private and grouped tabs stay where they are.");
+  }
+  const groupId = env.uid("g");
+  const actions: TabAction[] = [{ type: "createGroup", id: groupId, name, tabId: t.id }];
+  for (const x of tabs.slice(1)) actions.push({ type: "setGroup", id: x.id, group: groupId });
+  return { actions, effects: [], result: { groupId, ids: tabs.map((x) => x.id) } };
+}
+
+/**
+ * `sidebar.action {id, action: "stack:make", with: [tab ids], name}` (flow TAB-05, "Make a stack…"): the person named a stack
+ * and picked its tabs. The tab and those tabs go in one new group under that name; the answer is the group's id and the tabs
+ * it holds, and Undo is `kin:unstack:<groupId>` (taken back only while it holds exactly those tabs). The same tabs a stack from
+ * kin may take: a pinned, private, grouped or agent-driven tab is left where it is.
+ */
+export const MAKE_STACK_ACTION = "stack:make";
+/** A stack's name, at most this long (longer is cut). */
+export const MAX_STACK_NAME = 60;
+
+function makeStackPlan(s: TabsState, t: Tab, withIds: unknown, name: unknown, env: PlanEnv): Plan {
+  const n = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+  if (!n || n.length > 200) throw new CommandError("invalid_input", "Give the stack a name.");
+  return groupPlan(s, t, withIds ?? [], cut(n, MAX_STACK_NAME), 1, env);
+}
+
+/** Undo a stack from kin: the group goes and its tabs are loose again, only while it holds exactly the tabs it was made with. */
+function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
+  const want = new Set(idList(expect, "expect"));
+  const held = s.tabs.filter((x) => x.group === groupId).map((x) => x.id);
+  if (!s.groups.some((g) => g.id === groupId) || held.length !== want.size || held.some((id) => !want.has(id))) {
+    throw new CommandError("conflict", "The stack changed since, so it was left as it is.");
+  }
+  return { actions: [{ type: "removeGroup", id: groupId }], effects: [] };
+}
+
+/**
+ * Undo a "Reopen" from kin: close the tab again (it goes back to recently closed, as a close does), only while it is the tab
+ * that press opened (same `openedAt`) and no agent drives it.
+ */
+function kinReclosePlan(t: Tab, at: string): Plan {
+  if (!/^\d{1,16}$/.test(at) || t.openedAt !== Number(at)) throw new CommandError("conflict", "The tab changed since, so it was left open.");
+  if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab, so it was left open.");
+  return { actions: [], effects: [{ kind: "close", id: t.id }] };
+}
+
+/** Going back to, forgetting, or bringing back one of the more places on a pinned page (core/place.ts). */
+function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
+  const colon = action.indexOf(":");
+  const verb = action.slice(0, colon + 1);
+  const id = str(action.slice(colon + 1), "place", 40);
+  if (verb === MORE_PLACE_RESTORE) {
+    if (!canRestorePlace(t, id, env.now)) throw new CommandError("conflict", "That place can't be brought back now.");
+    return { actions: [{ type: "placeRestore", id: t.id, placeId: id, now: env.now }], effects: [] };
+  }
+  const p = morePlaces(t).find((x) => x.id === id);
+  if (!p || !t.home) throw new CommandError("not_found", "That place is no longer kept on this tab.");
+  if (verb !== MORE_PLACE_OPEN) return { actions: [{ type: "placeForget", id: t.id, placeId: id, now: env.now }], effects: [] };
+  const activate: TabAction = { type: "activate", id: t.id, now: env.now };
+  return isAway(t)
+    ? { actions: [activate], effects: [{ kind: "home", id: t.id, url: t.home.url, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] }
+    : { actions: [activate], effects: [{ kind: "place", id: t.id, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] };
 }
 
 function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
@@ -258,8 +520,12 @@ function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
 }
 
-export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): Plan {
+export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
+  if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
+  if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
+  if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
+  if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
   if (action.startsWith("snooze:")) {
     const p = action.slice(7);
     if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);
@@ -277,14 +543,46 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
     if (t.agent) throw new CommandError("conflict", "The agent is using this tab. Take over first, or reopen it later.");
     return { actions: [], effects: [{ kind: "reopen", id: t.id, engine: str(action.slice(7), "engine") }] };
   }
+  if (action.startsWith(MORE_PLACE_OPEN) || action.startsWith(MORE_PLACE_MOVED) || action.startsWith(MORE_PLACE_FORGET) || action.startsWith(MORE_PLACE_RESTORE)) {
+    return morePlacePlan(t, action, env);
+  }
   if (action.startsWith("site:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs don't save site rules.");
     const e = action.slice(5);
     return { actions: [], effects: [{ kind: "siteRule", id: t.id, engine: e === "none" ? null : str(e, "engine") }] };
   }
   switch (action) {
-    case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return one({ type: "pin", id: t.id, pinned: true });
-    case "unpin": return one({ type: "pin", id: t.id, pinned: false });
+    // Pinning keeps where the person is on the page as the place's spot (quietly: a sleeping page has none to read).
+    case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return { actions: [{ type: "pin", id: t.id, pinned: true }], effects: t.private ? [] : [{ kind: "spot", id: t.id, quiet: true }] };
+    // Unpinning ends the place; it is kept a minute, and the answer names the way to bring it back (Mini offers Undo).
+    case "unpin": {
+      const place = t.pinned && !t.private && !t.agent && !!t.home;
+      return { actions: [{ type: "pin", id: t.id, pinned: false, now: env.now }], effects: [], ...(place ? { result: { undo: UNDO_PLACE } } : {}) };
+    }
+    case UNDO_PLACE:
+      if (!canTakeBackPlace(t, env.now)) throw new CommandError("conflict", "That place can't be brought back now.");
+      return { actions: [{ type: "placeBack", id: t.id, now: env.now }], effects: [] };
+    case "home": {
+      if (!t.home || !isAway(t)) throw new CommandError("conflict", "This tab is already at the page it was pinned on.");
+      const spot = t.home.spot;
+      return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "home", id: t.id, url: t.home.url, ...(spot ? { spot } : {}) }, { kind: "activate", id: t.id }] };
+    }
+    case "rehome":
+      if (!t.pinned || t.private) throw new CommandError("conflict", "Only a pinned tab keeps a page.");
+      return { actions: [{ type: "rehome", id: t.id, now: env.now }], effects: [{ kind: "spot", id: t.id, quiet: true }], ...(isAway(t) ? { result: { undo: UNDO_PLACE } } : {}) };
+    case "place": {
+      if (!t.home?.spot || !atPlace(t)) throw new CommandError("conflict", "This tab keeps no spot on the page it shows.");
+      return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "place", id: t.id, spot: t.home.spot }, { kind: "activate", id: t.id }] };
+    }
+    case "spot":
+      if (!atPlace(t)) throw new CommandError("conflict", "Only a pinned tab on the page it was pinned on keeps a spot.");
+      return { actions: [], effects: [{ kind: "spot", id: t.id }] };
+    case "forgetSpot": return one({ type: "placeSpot", id: t.id, spot: null });
+    case ADD_PLACE:
+      if (!canAddPlace(t)) {
+        throw new CommandError("conflict", atPlace(t) && hasSpot(t) ? "This page already keeps four places. Forget one to keep another." : "Keep a spot on the page it was pinned on first.");
+      }
+      return { actions: [], effects: [{ kind: "spot", id: t.id, add: true }] };
     case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };

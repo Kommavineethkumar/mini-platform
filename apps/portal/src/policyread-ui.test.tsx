@@ -1,0 +1,326 @@
+// @vitest-environment happy-dom
+// Policy you can read (Labs): members read the published policy as sentences on Home; an admin editing a policy sees the
+// same sentences rewrite themselves live, and editing changes only the form on screen (no request is sent until the
+// editor's own Save draft or Publish, which this feature does not touch).
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Policies } from "./sections/Policies";
+import { Home } from "./sections/Home";
+import { PolicyReadsAs, PolicyYouCanRead, usePolicyReadSwitch } from "./sections/PolicyRead";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { defaultValues, jsonToForm } from "./policy";
+
+const state = vi.hoisted(() => ({
+  settings: { labsPolicyRead: true } as Record<string, unknown>,
+  listeners: [] as ((s: Record<string, unknown>) => void)[],
+  writes: [] as { method: string; path: string; body?: unknown }[],
+  agentPublished: { allowFull: false } as Record<string, unknown>,
+  effective: { dashboard: { version: 3, json: { startPage: "dashboard" } } } as Record<string, unknown>,
+  effectiveFails: false,
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      get settings() { return state.settings; },
+      on: (ev: string, fn: (s: Record<string, unknown>) => void) => { if (ev === "settings") state.listeners.push(fn); return () => {}; },
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body?: unknown) {
+          if (method !== "GET") { state.writes.push({ method, path, body }); return {}; }
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (path === "/orgs/acme/policy" && state.effectiveFails) throw new Error("offline");
+          if (path === "/orgs/acme/policy") return { orgId: "acme", policies: state.effective };
+          if (path === "/orgs/acme/policies") return { policies: [{ area: "agent", published: { area: "agent", version: 2, isDraft: false, json: state.agentPublished, publishedAt: 1 }, draft: null }] };
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const panel = () => root.querySelector<HTMLElement>('section[aria-label="What members will read"]');
+const line = (id: string) => root.querySelector<HTMLElement>(`[data-sentence="${id}"]`);
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "policies", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(Policies, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+
+beforeEach(() => { state.effectiveFails = false; state.settings = { labsPolicyRead: true }; state.listeners = []; state.writes = []; document.body.append(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("Policies editor with the lab on", () => {
+  it("reads the policy in force as sentences, then rewrites them live as the admin edits, sending nothing", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    expect(line("agent.allowFull")?.textContent).toContain("You can't use the agent's Full mode.");
+    expect(panel()!.textContent).toContain("Reads the same as the version in force.");
+
+    await flush();
+    const full = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Full mode"]')!;
+    expect(full.disabled).toBe(false);
+    await act(() => { full.click(); });
+    await flush();
+    expect(line("agent.allowFull")?.textContent).toContain("You may use the agent's Full mode");
+    expect(line("agent.allowFull")?.getAttribute("data-change")).toBe("looser");
+    expect(line("agent.allowFull")?.textContent).toContain("Was: You can't use the agent's Full mode.");
+    expect(panel()!.textContent).toContain("1 line looser than the version in force.");
+    expect(panel()!.textContent).toContain("Looser lines let members, or their agents, do more");
+
+    const read = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]')!;
+    await act(() => { read.click(); });
+    expect(line("agent.allowRead")?.getAttribute("data-change")).toBe("tighter");
+    expect(panel()!.textContent).toContain("1 line tighter, 1 line looser");
+
+    await flush();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("does not publish after Cancel and uses one current audit note on a fresh confirmation", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(panel()).toBeTruthy());
+    const button = (label: string) => {
+      const found = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+      if (!found) throw new Error(`Missing policy action: ${label}`);
+      return found;
+    };
+    // Under a full run's load the editor can still be settling, so click the switch only once it is ready, as the test above does.
+    await flush();
+    const toggle = await vi.waitFor(() => {
+      const found = root.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Read mode"]');
+      if (!found || found.disabled) throw new Error("Missing fixture policy switch");
+      return found;
+    }, { timeout: 3000 });
+    await act(() => toggle.click());
+    // Publish… stays disabled until the switch counts as a change; under a full run's load that can be a beat late.
+    await vi.waitFor(() => expect(button("Publish…").disabled).toBe(false), { timeout: 3000 });
+    await act(() => button("Publish…").click());
+    // The dialog's version comes after a read; under a full run's load it can be late, so wait for it and keep the button found.
+    const stale = await vi.waitFor(() => button("Publish v3"), { timeout: 3000 });
+    await act(async () => { button("Cancel").click(); stale.click(); });
+    await flush();
+    expect(state.writes).toEqual([]);
+
+    await act(() => button("Publish…").click());
+    const publish = await vi.waitFor(() => button("Publish v3"), { timeout: 5000 });
+    const note = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="Why this changes"]');
+    if (!note) throw new Error("Missing audit note");
+    await act(async () => {
+      note.value = "Current fixture note";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+      publish.click();
+      publish.click();
+    });
+    await flush();
+    expect(state.writes).toHaveLength(2);
+    expect(state.writes.filter(w => w.path.endsWith("/publish"))).toEqual([
+      { method: "POST", path: "/orgs/acme/policies/agent/publish", body: { note: "Current fixture note" } },
+    ]);
+  });
+
+  it("shows text from web pages in its longer form with who approves and the SLA, and saves the plain word for the defaults", async () => {
+    const was = state.agentPublished;
+    state.agentPublished = { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } };
+    try {
+      render(h(Harness, {}), root);
+      await vi.waitFor(() => expect(panel()).toBeTruthy());
+      await flush();
+      const decision = root.querySelector<HTMLSelectElement>('select[aria-label="Text from web pages"]');
+      if (!decision) throw new Error("Missing the Text from web pages select");
+      const route = () => root.querySelector<HTMLSelectElement>('select[aria-label="Goes to"]');
+      const need = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Missing a control"); return el; };
+      const sla = () => root.querySelector<HTMLInputElement>('input[aria-label="SLA in minutes"]');
+      expect(decision.value).toBe("admin");
+      expect(route()?.value).toBe("admins");
+      expect(sla()?.value).toBe("15");
+      // Three controls are wider than a narrow pane: the row lets them drop under its text, which keeps room for itself, and
+      // the controls wrap among themselves. (Widths are measured in the live script; here, that the row is laid out to wrap.)
+      const row = need(decision.closest<HTMLElement>("[data-policy-row]"));
+      expect(row.style.flexWrap).toBe("wrap");
+      expect(need(row.firstElementChild as HTMLElement).style.flex).toContain("16em");
+      expect(need(sla()?.closest<HTMLElement>("span[style*='inline-flex']")).style.flexWrap).toBe("wrap");
+      expect(root.textContent).not.toContain("[object Object]");
+      expect(line("agent.stain")?.textContent).toContain("an admin must approve it first");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 15 minutes");
+
+      const type = async (v: string) => { const el = need(sla()); await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+      const save = () => need([...root.querySelectorAll("button")].find((el) => el.textContent?.trim() === "Save draft"));
+      await type("0");
+      await act(() => { save().click(); });
+      await flush();
+      expect(root.textContent).toContain("The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
+      expect(state.writes).toEqual([]);
+      // An emptied field stays empty (it does not turn into 0) and is still refused.
+      await type("");
+      expect(sla()?.value).toBe("");
+      // ...and the plain words never read the empty field out: they say the wait the host falls back to.
+      expect(line("agent.stain")?.textContent).not.toContain("NaN");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 30 minutes");
+      await act(() => { save().click(); });
+      await flush();
+      // Refused twice running: one note to fix the fields, not a stack of the same one.
+      expect(root.textContent?.split("Fix the highlighted fields first.").length).toBe(2);
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain("from 10 minutes to 24 hours");
+      expect(sla()?.getAttribute("aria-invalid")).toBe("true");
+      expect(state.writes).toEqual([]);
+      // Member decides and back: the route and the SLA come back as they were left.
+      await type("45");
+      await act(() => { decision.value = "member"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()).toBeNull();
+      await act(() => { decision.value = "admin"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()?.value).toBe("admins");
+      expect(sla()?.value).toBe("45");
+      expect(line("agent.stain")?.textContent).toContain("aim to answer within 45 minutes");
+
+      await type("30");
+      await act(() => { const el = need(route()); el.value = "approvers"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(line("agent.stain")?.getAttribute("data-change")).toBe("changed");
+      await act(() => { save().click(); });
+      await flush();
+      expect(state.writes).toHaveLength(1);
+      expect((state.writes[0].body as { json: Record<string, unknown> }).json.stain).toBe("admin");
+
+      await act(() => { decision.value = "member"; decision.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(route()).toBeNull();
+      expect(sla()).toBeNull();
+    } finally { state.agentPublished = was; }
+  });
+
+  it("is absent with the lab off, and appears when the Portal's setting turns on", async () => {
+    state.settings = {};
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('button[role="switch"][aria-label="Full mode"]')).toBeTruthy());
+    await flush();
+    expect(panel()).toBeNull();
+    state.settings = { labsPolicyRead: true };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    await flush();
+    expect(panel()).toBeTruthy();
+    state.settings = { labsPolicyRead: false };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    expect(panel()).toBeNull();
+  });
+});
+
+describe("PolicyReadsAs", () => {
+  it("can narrow to only what changed", async () => {
+    const values = { ...jsonToForm("agent", { allowFull: false }).values, allowFull: true };
+    render(h(PolicyReadsAs, { area: "agent", publishedJson: { allowFull: false }, published: true, values, orgName: "Acme" }), root);
+    const before = root.querySelectorAll("[data-sentence]").length;
+    const only = [...root.querySelectorAll("button")].find((b) => b.textContent === "Only what changed")!;
+    await act(() => { only.click(); });
+    expect(root.querySelectorAll("[data-sentence]").length).toBe(1);
+    expect(before).toBeGreaterThan(1);
+  });
+
+  it("with nothing published, compares with Mini's defaults", () => {
+    render(h(PolicyReadsAs, { area: "dashboard", publishedJson: undefined, published: false, values: { ...defaultValues("dashboard"), startPage: "dashboard" }, orgName: "Acme" }), root);
+    expect(root.textContent).toContain("1 line tighter than Mini's defaults.");
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+  });
+});
+
+describe("PolicyYouCanRead on Home", () => {
+  const policies = {
+    dashboard: { version: 3, publishedAt: Date.UTC(2026, 11, 2, 10), publishedBy: { id: "u", name: "Priya Nair" }, json: { startPage: "dashboard" } },
+    agent: { version: 1, json: { domains: ["*.acme.com"] } },
+  };
+
+  it("shows what the organisation set, with what it changes for you and where it comes from", () => {
+    render(h(PolicyYouCanRead, { policies, orgName: "Acme" }), root);
+    const start = line("dashboard.startPage")!;
+    expect(start.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    expect(start.textContent).toContain("For you: Your start page is fixed by your organisation");
+    expect(start.textContent).toContain("Acme · Dashboard policy v3, published");
+    expect(start.textContent).toContain("by Priya Nair");
+    expect(start.textContent).toContain("Enforced by the app on members' devices.");
+    expect(line("agent.domains")?.textContent).toContain("The agent may act only on *.acme.com.");
+    expect(line("agent.allowAsk")).toBeNull();
+    expect(root.textContent).toContain("2 things set");
+  });
+
+  it("can show Mini's defaults too, and says so plainly when nothing is set", async () => {
+    render(h(PolicyYouCanRead, { policies, orgName: "Acme" }), root);
+    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show Mini's defaults too")!;
+    await act(() => { btn.click(); });
+    const all = [...root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show all"));
+    await act(() => { all?.click(); });
+    expect(line("agent.allowAsk")?.textContent).toContain("Ask mode");
+    expect(line("models.allowedProviders")?.textContent).toContain("Mini's default · nothing published for models");
+    render(null, root);
+    render(h(PolicyYouCanRead, { policies: {}, orgName: "Acme" }), root);
+    expect(root.textContent).toContain("Acme has not set anything away from Mini's defaults.");
+  });
+});
+
+describe("Home, through the real page", () => {
+  function HomeHarness() {
+    const { boot } = useBoot("acct", "acme", { section: "home", params: {} }, () => {});
+    if (boot.state !== "ready") return null;
+    return h(SessionProvider, { session: boot.session }, h(Home, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  }
+  const heading = () => [...root.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "What your organisation sets");
+
+  it("shows the published policy as sentences with the lab on, and nothing with it off or once it is switched off", async () => {
+    state.settings = {};
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeUndefined();
+    expect(line("dashboard.startPage")).toBeNull();
+    state.settings = { labsPolicyRead: true };
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    await flush();
+    expect(heading()).toBeTruthy();
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    state.settings = {};
+    await act(() => { for (const fn of state.listeners) fn(state.settings); });
+    expect(heading()).toBeUndefined();
+    expect(line("dashboard.startPage")).toBeNull();
+    expect(state.writes).toEqual([]);
+  });
+
+  it("says so when the policy cannot be loaded, and shows the sentences once Try again works", async () => {
+    state.effectiveFails = true;
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeTruthy();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Portal could not load what Acme sets");
+    expect(line("dashboard.startPage")).toBeNull();
+    const retry = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Try again");
+    expect(retry).toBeTruthy();
+    state.effectiveFails = false;
+    await act(() => retry?.click());
+    await flush();
+    expect(line("dashboard.startPage")?.textContent).toContain("Mini opens on the Dashboard for everyone.");
+    expect([...root.querySelectorAll('[role="alert"]')].some((e) => e.textContent?.includes("could not load"))).toBe(false);
+    expect(state.writes).toEqual([]);
+  });
+
+  it("shows no failure line with the lab off", async () => {
+    state.effectiveFails = true;
+    state.settings = {};
+    render(h(HomeHarness, {}), root);
+    await flush();
+    expect(heading()).toBeUndefined();
+  });
+});
+
+describe("usePolicyReadSwitch", () => {
+  it("reads as off when the host has no settings yet", () => {
+    let seen: boolean | undefined;
+    const Probe = () => { seen = usePolicyReadSwitch({ get settings(): Record<string, unknown> { throw new Error("not ready"); }, on: () => () => {} }); return null; };
+    render(h(Probe, {}), root);
+    expect(seen).toBe(false);
+  });
+});

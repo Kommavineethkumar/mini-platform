@@ -421,6 +421,194 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
     Ok(json!({"handoff": view(tx, user, &h, now_ms())?}))
 }
 
+fn accepted_for_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<HandoffRow> {
+    let org = find_org(tx, org_key)?;
+    let missing = || MiniError::not_found("This handoff is not available to continue.");
+    let h = tx.handoff_by_id(id)?
+        .filter(|h| h.org_id == org.id && h.to_user_id == user.id && h.status == HandoffStatus::Accepted)
+        .ok_or_else(missing)?;
+    if !can_run(project_role(tx, &org.id, &h.project_id, &user.id)?) {
+        return Err(missing());
+    }
+    for evidence in evidence_ids(&h) {
+        if !can_open(tx, user, &org.id, &evidence)? {
+            return Err(MiniError::forbidden("You can no longer open the shared evidence. Ask for access before continuing."));
+        }
+    }
+    Ok(h)
+}
+
+fn preparation(p: &HandoffPreparation) -> Value {
+    let state = if p.finished_at.is_some() { "completed" } else if p.started_at.is_some() { "unconfirmed" } else { "prepared" };
+    json!({"successorId": p.id, "preparedAt": p.prepared_at, "instruction": p.instruction, "state": state,
+        "startedAt": p.started_at, "finishedAt": p.finished_at, "output": p.output})
+}
+
+fn closed_attempt(p: &HandoffPreparation) -> Value {
+    json!({"successorId": p.id, "state": "closed_unconfirmed", "startedAt": p.started_at, "closedAt": p.canceled_at})
+}
+
+fn missing_closed_attempt() -> MiniError {
+    MiniError::not_found("Portal has no closed attempt with this identity.")
+}
+
+/// Check an exact closure without replaying a write or returning a dispatch receipt.
+pub fn read_closed_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, successor: &str) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    let row = tx.closed_handoff_attempt(&h.id, Some(successor))?.ok_or_else(missing_closed_attempt)?;
+    Ok(json!({"closedAttempt": closed_attempt(&row)}))
+}
+
+/// Recipient-only preview. Viewing an offer cannot reserve or start a successor.
+pub fn continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    let prepared = tx.handoff_preparation(id)?.as_ref().map(preparation);
+    let closed = tx.closed_handoff_attempt(&h.id, None)?.as_ref().map(closed_attempt);
+    let recorded = h.choice.as_deref().filter(|text| redact::scan(text).is_empty());
+    let next_step = h.continue_step.as_deref().and_then(|id| {
+        h.next_steps.as_array()?.iter().find(|step| step["id"].as_str() == Some(id) && step["localOnly"] == false)
+            .and_then(|step| step["title"].as_str())
+    });
+    Ok(json!({"preview": {
+        "handoffId": h.id, "orgId": h.org_id, "projectId": h.project_id, "version": h.version,
+        "task": h.title, "note": h.summary, "decision": h.decision["question"], "answer": recorded,
+        "completedSteps": h.completed_steps, "nextStep": next_step, "evidenceCount": evidence_ids(&h).len(),
+    }, "preparation": prepared, "supportsCloseUnconfirmed": true, "closedAttempt": closed}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrepareContinuationIn {
+    version: i64,
+    request_id: String,
+    instruction: String,
+    after_closed_successor_id: Option<String>,
+    via: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CancelContinuationIn {
+    version: i64,
+    successor_id: String,
+    via: Option<String>,
+}
+
+/// Explicit recipient preparation, stored atomically. No tools, model calls, or dispatch are authorized here.
+pub fn prepare_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PrepareContinuationIn) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
+    if input.version != h.version { return Err(stale(&h)); }
+    let key = clean_id(&input.request_id, "The preparation request ID")?;
+    let instruction = clean_text(&input.instruction, 2000, "The next step")?;
+    if !redact::scan(&instruction).is_empty() {
+        return Err(refusal(ErrorCode::InvalidInput, "secrets_detected", "Remove credentials from the next step before preparing it."));
+    }
+    if let Some(previous) = tx.handoff_preparation_by_request(id, &key)? {
+        if previous.canceled_at.is_some() {
+            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was canceled."));
+        }
+        if previous.instruction != instruction {
+            return Err(refusal(ErrorCode::Conflict, "preparation_changed", "This request already names a different reviewed step."));
+        }
+        return Ok(json!({"preparation": preparation(&previous), "replayed": true}));
+    }
+    if tx.handoff_preparation(id)?.is_some() {
+        return Err(refusal(ErrorCode::Conflict, "already_prepared", "Another view already prepared a next step. Reopen the preview to see it."));
+    }
+    let last_closed = tx.closed_handoff_attempt(id, None)?;
+    if last_closed.as_ref().map(|row| row.id.as_str()) != input.after_closed_successor_id.as_deref() {
+        return Err(refusal(ErrorCode::Conflict, "review_closed_attempt", "Check the exact closed attempt before preparing a separate step."));
+    }
+    let prepared = HandoffPreparation {
+        id: new_id("succ"), handoff_id: h.id.clone(), request_id: key, instruction, prepared_at: now_ms(), canceled_at: None,
+        dispatch_id: None, started_at: None, finished_at: None, output: None,
+    };
+    tx.insert_handoff_preparation(&prepared)?;
+    audit(tx, Some(&h.org_id), Some(user), "handoff.prepare", "handoff", &h.id, json!({"successorId": prepared.id}))?;
+    Ok(json!({"preparation": preparation(&prepared), "replayed": false}))
+}
+
+/// Cancel only the exact inert preparation the recipient saw. This is not an undo of any Agent run.
+pub fn cancel_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
+    if input.version != h.version { return Err(stale(&h)); }
+    if !tx.cancel_handoff_preparation(id, &input.successor_id, now_ms())? {
+        return Err(refusal(ErrorCode::Conflict, "preparation_changed", "This preparation changed. Reopen the preview."));
+    }
+    audit(tx, Some(&h.org_id), Some(user), "handoff.cancel_prepare", "handoff", &h.id, json!({"successorId": input.successor_id}))?;
+    Ok(json!({"preparation": null, "canceledSuccessorId": input.successor_id}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartContinuationIn {
+    version: i64,
+    successor_id: String,
+    dispatch_id: String,
+    via: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FinishContinuationIn {
+    version: i64,
+    successor_id: String,
+    dispatch_id: String,
+    output: String,
+    via: Option<String>,
+}
+
+/// Explicitly close a previously started but unconfirmed attempt. It is not a cancellation or proof that the model did not run.
+pub fn close_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: CancelContinuationIn) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
+    if input.version != h.version { return Err(stale(&h)); }
+    let successor = clean_id(&input.successor_id, "The successor ID")?;
+    if tx.close_handoff_attempt(&h.id, &successor, now_ms())? {
+        audit(tx, Some(&h.org_id), Some(user), "handoff.close_unconfirmed", "handoff", &h.id, json!({"successorId": successor}))?;
+    }
+    let row = tx.closed_handoff_attempt(&h.id, Some(&successor))?.ok_or_else(||
+        refusal(ErrorCode::Conflict, "attempt_not_unconfirmed", "This attempt is not unconfirmed. Check Portal for its latest result."))?;
+    Ok(json!({"closedAttempt": closed_attempt(&row)}))
+}
+
+/// A one-use receipt, never returned from a read or replay. A lost receipt cannot trigger a second start.
+pub fn start_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: StartContinuationIn) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
+    if input.version != h.version { return Err(stale(&h)); }
+    let dispatch = clean_id(&input.dispatch_id, "The dispatch ID")?;
+    let live = tx.handoff_preparation(id)?.filter(|p| p.id == input.successor_id)
+        .ok_or_else(|| refusal(ErrorCode::Conflict, "preparation_changed", "This preparation changed. Reopen the preview."))?;
+    let at = now_ms();
+    if !tx.start_handoff_preparation(id, &live.id, &dispatch, at)? {
+        return Err(refusal(ErrorCode::Conflict, "dispatch_already_reserved", "This step already has a start receipt; it cannot run again."));
+    }
+    audit(tx, Some(&h.org_id), Some(user), "handoff.start", "handoff", &h.id, json!({"successorId": live.id}))?;
+    Ok(json!({"dispatch": {"successorId": live.id, "dispatchId": dispatch, "instruction": live.instruction, "startedAt": at}}))
+}
+
+/// Save a confirmed text-only result. An absent result remains uncertain; it never frees the claim.
+pub fn finish_continuation(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: FinishContinuationIn) -> MiniResult<Value> {
+    let h = accepted_for_continuation(tx, user, org_key, id)?;
+    if let Some(e) = via_refusal(input.via.as_deref()) { return Err(e); }
+    if input.version != h.version { return Err(stale(&h)); }
+    let text = clean_text(&input.output, 16000, "The text result")?;
+    if !redact::scan(&text).is_empty() {
+        return Err(refusal(ErrorCode::InvalidInput, "secrets_detected", "The result looks like it contains a credential and was not saved."));
+    }
+    let current = || refusal(ErrorCode::Conflict, "dispatch_changed", "This start receipt cannot record a result.");
+    let at = now_ms();
+    if !tx.finish_handoff_preparation(id, &input.successor_id, &input.dispatch_id, &text, at)? {
+        return Err(current());
+    }
+    let done = tx.handoff_preparation(id)?.ok_or_else(current)?;
+    audit(tx, Some(&h.org_id), Some(user), "handoff.finish", "handoff", &h.id, json!({"successorId": done.id}))?;
+    Ok(json!({"preparation": preparation(&done)}))
+}
+
 /// `POST /orgs/{org}/handoffs/{id}/accept`: the teammate takes the run over.
 pub fn accept(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: AcceptIn) -> Outcome {
     let choice = clean_opt(input.choice.as_deref(), 1000, "The choice")?;
@@ -472,6 +660,9 @@ fn accept_refusal(tx: &mut dyn Tx, user: &User, h: &HandoffRow, c: &Closing) -> 
         ));
     }
     if let Some(choice) = &c.choice {
+        if !redact::scan(choice).is_empty() {
+            return Ok(Some(refusal(ErrorCode::InvalidInput, "secrets_detected", "Remove credentials from the answer before sharing it.")));
+        }
         let options: Vec<&str> = h.decision["options"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if !options.is_empty() && !options.contains(&choice.as_str()) {
             return Ok(Some(refusal(ErrorCode::InvalidInput, "unknown_choice", "Choose one of the decision's options.")));
@@ -541,7 +732,7 @@ fn transition(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, act: Act, c
     if !won {
         return refuse(tx, &org.id, user, target, act.name(), stale(&current));
     }
-    let detail = json!({"runId": h.run_id, "choice": c.choice, "continueStep": c.step, "reason": c.reason});
+    let detail = json!({"runId": h.run_id, "answered": c.choice.is_some(), "continueStep": c.step, "reason": c.reason});
     audit(tx, Some(&org.id), Some(user), &format!("handoff.{}", act.name()), "handoff", &h.id, detail)?;
     Ok(Ok(json!({"handoff": view(tx, user, &current, now)?})))
 }

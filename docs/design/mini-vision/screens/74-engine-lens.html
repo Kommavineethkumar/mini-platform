@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 74 Engine as a lens</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The lens: a ring on the Browser's own address pill (.bb-pill, ui/shell/src/frame/browserBand.css) and on each Browser pane head.
+   Engine colours map to existing kit tokens: WebKit = --progress, Chromium = --ok, Built-in = --ink2. */
+.bb-pill.mk-lens { box-shadow: inset 0 0 0 1.5px var(--lens); transition: box-shadow var(--dur-base) var(--ease); }
+.lens-chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 11px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--lens); color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-weight: 600; cursor: default; }
+.lens-chip:hover { background: var(--hover); }
+.lens-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--lens); }
+.lens-why { font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.lens-pop { padding: 6px 4px 4px; }
+.lens-pop .h { padding: 2px 8px 6px; font-size: var(--fs-sm); color: var(--muted); }
+.lens-pop .mi .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.lens-pop label { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px; font-size: var(--fs-sm); border-top: 1px solid var(--hair); margin-top: 4px; }
+.mk-web.mk-chrome-only .w-fig { background: repeating-linear-gradient(45deg, var(--fill2) 0 10px, transparent 10px 20px); }
+.mk-callbox { margin: 14px 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: 13px; color: var(--ink2); }
+@media (prefers-reduced-motion: reduce) { .bb-pill.mk-lens { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const ENG = {
+    webkit: { name: "WebKit", c: "var(--progress)" },
+    chromium: { name: "Chromium", c: "var(--ok)" },
+    builtin: { name: "Built-in", c: "var(--ink2)" },
+  };
+  // Two Browser panes, each with its own lens.
+  const P = [
+    { site: "harbourline.example", url: "harbourline.example/ferries/winter", title: "The ferry that taught a harbour town to wait", eng: "webkit", why: "Default for this window", rule: false },
+    { site: "meet.cobaltworks.example", url: "meet.cobaltworks.example/r/atlas-weekly", title: "Atlas weekly · call", eng: "chromium", why: "Site rule: this call needs Chromium", rule: true },
+  ];
+  const page0 = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: ${esc(P[0].title)}"><div class="w-nav"><b>Harbourline Times</b><span>World</span><span>Local</span><span>Sea</span></div><article><div class="w-kicker">Local · Winter timetable</div><h1>${esc(P[0].title)}</h1><div class="w-by">By Oona Hale · 6 min read</div><div class="w-fig" role="img" aria-label="Illustration of a ferry at the quay"></div><p>When the winter timetable cut the crossings to four a day, the town did something unexpected: it slowed down with the boat. The bakery opens with the first sailing; the library stays open for the last.</p><p>Nobody planned it. The schedule simply became the clock everyone kept.</p></article></div></div>`;
+  const page1 = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: ${esc(P[1].title)}" id="call-page"><div class="w-nav"><b>Cobalt Meet</b><span>Atlas weekly</span></div><article><div class="w-kicker">Call · 6 people</div><h1>Atlas weekly</h1><div class="w-by">Starts in 4 minutes</div><div class="w-fig" role="img" aria-label="Camera preview"></div><div class="mk-callbox" id="call-state">Camera and microphone ready. Screen sharing available.</div></article></div></div>`;
+  const chip = (i) => `<button type="button" class="lens-chip" data-lens="${i}" aria-haspopup="dialog" title="Engine for this pane (⌥⌘E to turn the lens)" style="--lens:${ENG[P[i].eng].c}"><i aria-hidden="true"></i><span>${ENG[P[i].eng].name}</span></button>`;
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "schedule", "terminal"],
+      sections: [
+        { title: "Tabs", rows: [
+          { icon: "globe", title: P[0].title, sub: P[0].site, sel: true, meta: "WebKit" },
+          { icon: "globe", title: P[1].title, sub: P[1].site, meta: "Chromium" },
+          { icon: "globe", title: "Expenses · intranet", sub: "hr.cobaltworks.example", meta: "Built-in" },
+        ] },
+        { title: "Notes", count: 1, rows: [{ app: "notes", title: "Atlas agenda" }] },
+      ],
+    },
+    band: { url: P[0].url, secure: true, width: 360 },
+    island: null,
+    panes: [
+      { app: "browser", title: "Harbourline Times", html: page0, actions: chip(0) },
+      { app: "browser", title: "Atlas weekly", html: page1, actions: chip(1) },
+    ],
+    focus: 0,
+  });
+  let focus = 0;
+  const pill = f.band.querySelector(".bb-pill");
+  pill.classList.add("mk-lens");
+  const why = document.createElement("button");
+  why.type = "button"; why.className = "lens-why nodrag"; why.title = "Engine for this site";
+  why.style.cssText = "border:0;background:transparent;font:inherit;font-size:var(--fs-meta);color:var(--muted);margin-left:8px;padding:0 4px;border-radius:6px";
+  pill.after(why);
+  const rows = [...f.sidebar.querySelectorAll(".sb-item")];
+
+  function draw() {
+    const p = P[focus], e = ENG[p.eng];
+    pill.style.setProperty("--lens", e.c);
+    const tx = pill.querySelector(".bb-text"); if (tx) tx.setAttribute("aria-label", `Address: ${p.url}. Rendered by ${e.name}`);
+    why.textContent = `${e.name} · ${p.why}`;
+    P.forEach((q, i) => {
+      const b = f.panes[i].querySelector(".lens-chip");
+      b.style.setProperty("--lens", ENG[q.eng].c); b.querySelector("span").textContent = ENG[q.eng].name;
+      b.setAttribute("aria-label", `Engine: ${ENG[q.eng].name}. ${q.why}. Change engine`);
+      const m = rows[i] && rows[i].querySelector(".sb-meta"); if (m) m.textContent = ENG[q.eng].name;
+    });
+    const cs = f.bodies[1].querySelector("#call-state");
+    cs.textContent = P[1].eng === "chromium" ? "Camera and microphone ready. Screen sharing available." : `Screen sharing is not available in ${ENG[P[1].eng].name} on this site. Turn the lens to Chromium to share.`;
+    cs.style.boxShadow = P[1].eng === "chromium" ? "" : "inset 0 0 0 1px var(--warn-ink)";
+  }
+  function setFocus(i) {
+    focus = i;
+    f.panes.forEach((q, j) => q.toggleAttribute("data-focus", j === i));
+    const p = P[i]; const tx = pill.querySelector(".bb-text");
+    const t = pill.querySelector(".bb-t"); if (t) t.textContent = p.url;
+    draw();
+  }
+  function setEng(i, eng, rule) {
+    const p = P[i], before = { eng: p.eng, why: p.why, rule: p.rule };
+    if (p.eng === eng && rule === undefined) return;
+    p.eng = eng;
+    if (rule !== undefined) p.rule = rule;
+    p.why = p.rule ? `Site rule: always ${ENG[eng].name} on ${p.site}` : eng === "webkit" ? "Default for this window" : `Chosen for this tab only`;
+    draw();
+    Mini.toast({ text: `${p.site} now renders in ${ENG[eng].name}`, sub: p.rule ? "Saved as a site rule. Notes and Agent links open here too." : "This tab only. Reloaded in place.", icon: "globe", undo: () => { Object.assign(p, before); draw(); }, ms: 8000 });
+  }
+  function openLens(i, anchor) {
+    const p = P[i];
+    const html = `<div class="lens-pop" role="group" aria-label="Engine for ${esc(p.site)}"><div class="h">Render ${esc(p.site)} with</div>${Object.keys(ENG).map((k) => `<button type="button" class="mi${k === p.eng ? " sel" : ""}" role="menuitemradio" aria-checked="${k === p.eng}" data-eng="${k}"><span class="dot" style="background:${ENG[k].c}" aria-hidden="true"></span><span class="t">${ENG[k].name}</span><span class="mi-sub">${k === "webkit" ? "Fast, low power" : k === "chromium" ? "Calls and screen share" : "System web view"}</span>${k === p.eng ? `<span class="mi-ic">${I("check", 13)}</span>` : ""}</button>`).join("")}<label><input type="checkbox" id="lens-rule-${i}"${p.rule ? " checked" : ""}> Always open this site in this engine</label></div>`;
+    const pop = Mini.popover({ anchor, html, width: 300, label: "Engine" });
+    const rule = pop.el.querySelector(`#lens-rule-${i}`);
+    pop.el.querySelectorAll("[data-eng]").forEach((b) => b.addEventListener("click", () => { pop.close(); setEng(i, b.dataset.eng, rule.checked); }));
+    rule.addEventListener("change", () => { setEng(i, p.eng, rule.checked); });
+    const first = pop.el.querySelector(".mi.sel") || pop.el.querySelector(".mi"); first && first.focus();
+  }
+  f.shell.addEventListener("click", (e) => {
+    const c = e.target.closest(".lens-chip"); if (c) { setFocus(+c.dataset.lens); openLens(+c.dataset.lens, c); return; }
+    if (e.target.closest(".bb-lock")) openLens(focus, pill);
+  });
+  f.panes.forEach((p, i) => p.addEventListener("pointerdown", () => setFocus(i)));
+  // ⌥⌘E (or Alt+Ctrl+E) turns the lens of the focused pane: WebKit → Chromium → Built-in.
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === "e" || e.key === "E" || e.code === "KeyE")) {
+      e.preventDefault(); const ks = Object.keys(ENG); setEng(focus, ks[(ks.indexOf(P[focus].eng) + 1) % ks.length]);
+    }
+  });
+  why.addEventListener("click", () => openLens(focus, pill));
+  draw();
+})();
+</script>
+</body>
+</html>

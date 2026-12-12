@@ -65,6 +65,9 @@ pub struct ReviseIn {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommentIn {
+    /// One explicit send, scoped to this author and review. Legacy callers omit it.
+    #[serde(default)]
+    pub request_id: Option<String>,
     pub revision: i64,
     /// The revision's `sha256`, as the writer received it.
     pub content_hash: String,
@@ -81,6 +84,8 @@ pub struct CommentIn {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReplyIn {
+    #[serde(default)]
+    pub request_id: Option<String>,
     pub body: String,
 }
 
@@ -369,9 +374,42 @@ pub fn revise(tx: &mut dyn Tx, user: &User, id: &str, input: ReviseIn) -> MiniRe
     view(tx, user, &review.id)
 }
 
+fn request_row_id(domain: &str, review: &DocReview, user: &User, request: &str) -> Option<String> {
+    if !(16..=80).contains(&request.len()) || !request.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    // Indexed by the existing immutable comment ID. Domain and tuple encoding prevent overlap
+    // with legacy generated IDs or with another author's/document's request.
+    let key = json!([domain, review.id, user.id, request]).to_string();
+    Some(format!("drc_r_{}", hex_sha(key.as_bytes())))
+}
+
+fn request_comment_id(review: &DocReview, user: &User, request: &str) -> Option<String> {
+    request_row_id("mini.document-comment-request.v1", review, user, request)
+}
+
+fn request_reply_id(review: &DocReview, user: &User, request: &str) -> Option<String> {
+    request_row_id("mini.document-reply-request.v1", review, user, request)
+}
+
+/// Private confirmation of one attempted send, not a search for matching text.
+pub fn read_comment_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+    let review = load(tx, user, id)?;
+    let missing = || MiniError::not_found("Review comment request not found.");
+    let id = request_comment_id(&review, user, request).ok_or_else(missing)?;
+    let saved = tx.dr_comment(&id)?
+        .filter(|c| c.review_id == review.id && c.author_id == user.id && c.parent_id.is_none())
+        .ok_or_else(missing)?;
+    Ok(json!({"requestId": request, "commentId": saved.id, "revision": saved.revision,
+        "contentHash": saved.content_hash, "page": saved.page}))
+}
+
 /// `POST /document-reviews/{id}/comments`: a note on a page, or a passage of a page, of the revision the writer saw.
 pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     let review = load(tx, user, id)?;
+    let keyed_id = input.request_id.as_deref().map(|r| {
+        request_comment_id(&review, user, r).ok_or_else(|| MiniError::invalid("Provide a stable request ID for this comment."))
+    }).transpose()?;
     let rev = tx
         .dr_revisions(&review.id)?
         .into_iter()
@@ -410,7 +448,7 @@ pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> Mini
     }
     refuse_secrets(&[("body".into(), body.as_str())])?;
     let c = DocComment {
-        id: new_id("drc"),
+        id: keyed_id.clone().unwrap_or_else(|| new_id("drc")),
         review_id: review.id.clone(),
         revision: rev.revision,
         content_hash: rev.sha256.clone(),
@@ -424,19 +462,51 @@ pub fn comment(tx: &mut dyn Tx, user: &User, id: &str, input: CommentIn) -> Mini
         author_id: user.id.clone(),
         created_at: now_ms(),
     };
-    tx.dr_insert_comment(&c)?;
-    audit(
-        tx,
-        Some(&review.org_id),
-        Some(user),
-        "document_review.comment",
-        "document_review",
-        &review.id,
-        json!({"comment": c.id, "revision": c.revision, "page": c.page, "passage": c.quote.is_some()}),
-    )?;
+    let saved = match keyed_id {
+        Some(id) => tx.dr_comment(&id)?,
+        None => None,
+    };
+    let (c, created) = if let Some(saved) = saved {
+        if saved.review_id != c.review_id || saved.author_id != c.author_id || saved.parent_id.is_some()
+            || saved.revision != c.revision || saved.content_hash != c.content_hash || saved.page != c.page
+            || saved.quote != c.quote || saved.prefix != c.prefix || saved.suffix != c.suffix || saved.body != c.body
+        {
+            return Err(conflict("comment_request_conflict", "This request ID already identifies a different review comment.", json!({})));
+        }
+        (saved, false)
+    } else {
+        tx.dr_insert_comment(&c)?;
+        audit(
+            tx,
+            Some(&review.org_id),
+            Some(user),
+            "document_review.comment",
+            "document_review",
+            &review.id,
+            json!({"comment": c.id, "revision": c.revision, "page": c.page, "passage": c.quote.is_some()}),
+        )?;
+        (c, true)
+    };
     let latest = tx.dr_revisions(&review.id)?.last().cloned().unwrap_or(rev);
     let latest_text = if latest.revision == c.revision { None } else { revision_content(tx, &latest)?.as_ref().map(page_texts) };
-    Ok(json!({"comment": comment_json(tx, &review, &c, &latest, latest_text.as_deref(), &[])?}))
+    let mut result = json!({"comment": comment_json(tx, &review, &c, &latest, latest_text.as_deref(), &[])?});
+    if let Some(request) = input.request_id {
+        result["requestId"] = json!(request);
+        result["created"] = json!(created);
+    }
+    Ok(result)
+}
+
+/// Private confirmation of a reply to one exact thread, without its contents.
+pub fn read_reply_request(tx: &mut dyn Tx, user: &User, id: &str, request: &str) -> MiniResult<Value> {
+    let review = load(tx, user, id)?;
+    let missing = || MiniError::not_found("Review reply request not found.");
+    let id = request_reply_id(&review, user, request).ok_or_else(missing)?;
+    let saved = tx.dr_comment(&id)?
+        .filter(|r| r.review_id == review.id && r.author_id == user.id && r.parent_id.is_some())
+        .ok_or_else(missing)?;
+    Ok(json!({"requestId": request, "replyId": saved.id, "commentId": saved.parent_id,
+        "revision": saved.revision, "contentHash": saved.content_hash, "page": saved.page}))
 }
 
 /// `POST /document-reviews/{id}/comments/{c}/replies`: answer a note. The reply cites the note's revision and passage.
@@ -448,25 +518,47 @@ pub fn reply(tx: &mut dyn Tx, user: &User, id: &str, comment_id: &str, input: Re
         .ok_or_else(|| MiniError::not_found("Comment not found."))?;
     let body = clean_body(&input.body)?;
     refuse_secrets(&[("body".into(), body.as_str())])?;
-    let r = DocComment {
-        id: new_id("drc"),
-        parent_id: Some(parent.id.clone()),
-        body,
-        author_id: user.id.clone(),
-        created_at: now_ms(),
-        ..parent.clone()
+    let key = input.request_id.as_deref().map(|request| {
+        request_reply_id(&review, user, request).ok_or_else(|| MiniError::invalid("Provide a stable request ID for this reply."))
+    }).transpose()?;
+    let saved = match key.as_deref() {
+        Some(id) => tx.dr_comment(id)?,
+        None => None,
     };
-    tx.dr_insert_comment(&r)?;
-    audit(
-        tx,
-        Some(&review.org_id),
-        Some(user),
-        "document_review.reply",
-        "document_review",
-        &review.id,
-        json!({"comment": parent.id, "reply": r.id, "revision": r.revision}),
-    )?;
-    Ok(json!({"reply": reply_json(tx, &review, &r)?}))
+    let (reply, created) = if let Some(saved) = saved {
+        if saved.review_id != review.id || saved.author_id != user.id
+            || saved.parent_id.as_deref() != Some(parent.id.as_str()) || saved.body != body
+        {
+            return Err(conflict("reply_request_conflict", "This request ID already identifies a different review reply.", json!({})));
+        }
+        (saved, false)
+    } else {
+        let r = DocComment {
+            id: key.unwrap_or_else(|| new_id("drc")),
+            parent_id: Some(parent.id.clone()),
+            body,
+            author_id: user.id.clone(),
+            created_at: now_ms(),
+            ..parent.clone()
+        };
+        tx.dr_insert_comment(&r)?;
+        audit(
+            tx,
+            Some(&review.org_id),
+            Some(user),
+            "document_review.reply",
+            "document_review",
+            &review.id,
+            json!({"comment": parent.id, "reply": r.id, "revision": r.revision}),
+        )?;
+        (r, true)
+    };
+    let mut result = json!({"reply": reply_json(tx, &review, &reply)?});
+    if let Some(request) = input.request_id {
+        result["requestId"] = json!(request);
+        result["created"] = json!(created);
+    }
+    Ok(result)
 }
 
 // ------------------------------------------------------------------------------------------------ reads
@@ -548,6 +640,8 @@ pub fn view(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
         },
         "revisions": revs,
         "comments": out,
+        "commentReceipts": 1,
+        "replyReceipts": 1,
     }))
 }
 

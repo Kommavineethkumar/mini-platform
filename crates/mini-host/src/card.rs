@@ -1,0 +1,1589 @@
+//! Trust (TRUST-SPEC.md 5.2 to 5.8, TRUST-HOST.md Part 2): the approval card the host builds for a request it raises,
+//! stored at `detail.card`. Mini states the four cells (What, Where, Cost, Undo) from the action definition, the
+//! validated input and its own stores; agent text never fills a cell. Unknown is pessimistic: an unknown Undo is "Can't be
+//! undone", a pay with no stated amount is blocked, an unknown recipient, place or size leaves only Allow once and Don't
+//! allow. The cells use the shell's words (`buildCard` in `ui/shell/src/state/trustModel.ts`) where the shell words a kind.
+
+use crate::state::HostState;
+use crate::trust_model::{self, middle_ellipsis, offers_for, OfferOpts};
+use mini_contract::card::{CardBecause, CardPreview, CardWho, CellSource};
+use mini_contract::{
+    ActionDef, ActionKind, Actor, ApprovalCard, ApprovalRequest, CardCell, CardFlag, Context, InstalledApp, OfferId, RequestKind, Risk, SideEffect, Stain,
+    UndoCell, UndoState,
+};
+use serde_json::Value;
+
+// ---------------------------------------------------------------- the person's own places
+
+/// The person's own addresses and their organization's mail domains, for telling a recipient inside from one outside
+/// (spec 5.3, `send_publish`). Known from the signed-in Portal accounts: each account's address, and its domain when the call
+/// is in a workspace of one of that account's organizations. Nothing known: every recipient is outside.
+#[derive(Debug, Clone, Default)]
+pub struct Own {
+    pub addresses: Vec<String>,
+    pub domains: Vec<String>,
+}
+
+impl Own {
+    /// Is `address` the person's own, or at their organization's domain (compared exactly, case-insensitively)?
+    pub fn inside(&self, address: &str) -> bool {
+        let a = address.trim().to_ascii_lowercase();
+        if self.addresses.contains(&a) {
+            return true;
+        }
+        a.rsplit_once('@').is_some_and(|(_, d)| self.domains.iter().any(|x| x == d))
+    }
+}
+
+/// [`Own`] for a call in `ctx`.
+pub fn own_of(state: &HostState, ctx: &Context) -> Own {
+    let mut own = Own::default();
+    let Ok(accounts) = state.store.account_list() else { return own };
+    for a in accounts {
+        let Some(email) = a.user["email"].as_str().map(|e| e.trim().to_ascii_lowercase()).filter(|e| e.contains('@')) else { continue };
+        let in_org = ctx.org.as_deref().is_some_and(|org| a.me["orgs"].as_array().into_iter().flatten().any(|o| o["id"].as_str() == Some(org)));
+        if in_org {
+            if let Some((_, d)) = email.rsplit_once('@') {
+                own.domains.push(d.to_string());
+            }
+        }
+        own.addresses.push(email);
+    }
+    own
+}
+
+// ---------------------------------------------------------------- copy helpers (spec 5.5)
+
+/// The message a stained card shows under its cells. In brackets, words only: that a send goes only to the person's own
+/// address (`to_self`, which the host knows from the signed-in accounts), and what the person washed earlier in the run.
+pub fn stain_note(s: &Stain, to_self: bool) -> String {
+    let mut also = Vec::new();
+    if to_self {
+        also.push("it goes only to your own address".to_string());
+    }
+    match s.washed {
+        Some(w) if w.count == w.of && w.of == 1 => also.push("you washed its marked value earlier in this run".to_string()),
+        Some(w) if w.count == w.of => also.push(format!("you washed all {} of its marked values earlier in this run", w.of)),
+        Some(w) => also.push(format!("you washed {} of its {} marked values earlier in this run", w.count, w.of)),
+        None => {}
+    }
+    match s.vouched {
+        Some(v) if v.count == v.of && v.of == 1 => also.push("you vouched for its marked value for this send only".to_string()),
+        Some(v) if v.count == v.of => also.push(format!("you vouched for all {} of its marked values for this send only", v.of)),
+        Some(v) => also.push(format!("you vouched for {} of its {} marked values for this send only", v.count, v.of)),
+        None => {}
+    }
+    let also = if also.is_empty() { String::new() } else { format!(" ({})", also.join("; ")) };
+    format!("Has text from {} that would be sent to {}{also}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+}
+
+/// The longest site a Stain hint names (`STAIN_HINT_SITE_MAX` in the shell's trustModel.ts).
+pub const STAIN_HINT_SITE_MAX: usize = 32;
+
+/// A site cut to `max` characters from the left, so "…pay.example" still ends in the site's own name.
+fn short_site(site: &str, max: usize) -> String {
+    let n = site.chars().count();
+    if n <= max {
+        return site.to_string();
+    }
+    let keep = max.saturating_sub(1).max(1);
+    format!("…{}", site.chars().skip(n - keep).collect::<String>())
+}
+
+/// Labs Stain outside the approval card: the short line a surface that lists or announces a waiting request shows before its
+/// card is opened (the phone, a native notification): "Carries a value from shop.example", "Carries 3 values from
+/// shop.example and 1 more site". Only for a stain that lists the values the host matched (`values`); it names the site a
+/// value came from, never a value. Worded as `stainHint` in the shell's trustModel.ts. Display only: it changes no offer.
+pub fn stain_hint(s: &Stain, site_max: usize) -> Option<String> {
+    let values = s.values.as_deref().filter(|v| !v.is_empty())?;
+    let mut sites: Vec<&str> = Vec::new();
+    for v in values {
+        for f in &v.from {
+            if !sites.contains(&f.as_str()) {
+                sites.push(f);
+            }
+        }
+    }
+    let first = sites.first()?;
+    let n = values.len() + s.more.map_or(0, |m| m as usize);
+    let what = if n == 1 { "a value".to_string() } else { format!("{n} values") };
+    let others = sites.len() - 1;
+    let tail = match others {
+        0 => String::new(),
+        1 => " and 1 more site".to_string(),
+        k => format!(" and {k} more sites"),
+    };
+    Some(format!("Carries {what} from {}{tail}", short_site(first, site_max)))
+}
+
+/// [`stain_hint`] for a stored request's `detail`, only while Labs Stain is on (`stain_origins::lab_on`). A stain of another
+/// shape, or none, gives none.
+pub fn request_stain_hint(state: &HostState, detail: &Value) -> Option<String> {
+    let stain = detail.get("stain").filter(|v| !v.is_null())?;
+    let stain = Stain::parse_stored(stain).ok()?;
+    stain.values.as_ref().filter(|v| !v.is_empty())?;
+    crate::stain_origins::lab_on(state).then(|| stain_hint(&stain, STAIN_HINT_SITE_MAX)).flatten()
+}
+
+fn is_tok(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// A run of `min` or more characters from `ok` at the start of `s`.
+fn run_of(s: &str, min: usize, ok: impl Fn(char) -> bool) -> bool {
+    s.chars().take_while(|c| ok(*c)).count() >= min
+}
+
+/// The text looks like a secret (`looksLikeSecret` in the shell): a known token shape, a private key, or a word such as
+/// "password" or "token" followed by `:` or `=`.
+pub fn looks_like_secret(text: &str) -> bool {
+    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    for (i, _) in text.char_indices() {
+        let at_word = i == 0 || !(bytes[i - 1] as char).is_ascii_alphanumeric() && bytes[i - 1] != b'_';
+        if !at_word {
+            continue;
+        }
+        let rest = &text[i..];
+        let alnum = |c: char| c.is_ascii_alphanumeric();
+        let shapes = rest.strip_prefix("sk-").is_some_and(|r| run_of(r, 16, is_tok))
+            || ["sk_live_", "sk_test_"].iter().any(|p| rest.strip_prefix(p).is_some_and(|r| run_of(r, 16, alnum)))
+            || ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].iter().any(|p| rest.strip_prefix(p).is_some_and(|r| run_of(r, 20, alnum)))
+            || rest.strip_prefix("github_pat_").is_some_and(|r| run_of(r, 20, |c| c.is_ascii_alphanumeric() || c == '_'))
+            || rest.strip_prefix("AKIA").is_some_and(|r| run_of(r, 16, |c| c.is_ascii_uppercase() || c.is_ascii_digit()))
+            || ["xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-"]
+                .iter()
+                .any(|p| rest.strip_prefix(p).is_some_and(|r| run_of(r, 10, |c| c.is_ascii_alphanumeric() || c == '-')))
+            || rest.strip_prefix("AIza").is_some_and(|r| run_of(r, 35, is_tok))
+            || rest.strip_prefix("eyJ").is_some_and(|r| {
+                let parts: Vec<&str> = r.splitn(3, '.').collect();
+                parts.len() == 3 && run_of(parts[0], 8, is_tok) && run_of(parts[1], 8, is_tok) && run_of(parts[2], 8, is_tok)
+            });
+        if shapes {
+            return true;
+        }
+        let lower = rest.to_ascii_lowercase();
+        for word in ["password", "passcode", "pass", "pin", "otp", "2fa", "secret", "token", "api key", "api_key", "api-key", "apikey"] {
+            if let Some(after) = lower.strip_prefix(word) {
+                if after.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                    continue;
+                }
+                if after.trim_start().starts_with([':', '=']) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub const SECRET_HIDDEN: &str = "(looks like a secret, hidden)";
+
+/// A value for a cell or a preview: never a secret.
+pub fn safe_text(text: &str) -> String {
+    if looks_like_secret(text) {
+        SECRET_HIDDEN.into()
+    } else {
+        text.to_string()
+    }
+}
+
+/// A name with mixed scripts or a punycode label: shown raw and flagged (spec 5.5 rule 4).
+pub fn is_mixed_script(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if lower.starts_with("xn--") || lower.contains(".xn--") {
+        return true;
+    }
+    host.chars().any(|c| c.is_ascii_alphabetic()) && !host.is_ascii()
+}
+
+/// Control characters made visible, so a command in the preview is the exact thing (spec 5.5 rule 6).
+pub fn visible_controls(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\t' | '\n' => c.to_string(),
+            '\x1b' => "␛".into(),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => format!("^{}", char::from_u32(((c as u32) + 64) & 0x7f).unwrap_or('?')),
+            c => c.to_string(),
+        })
+        .collect()
+}
+
+fn cell(text: &str, sub: Option<&str>, unknown: bool, max: usize) -> CardCell {
+    CardCell {
+        text: middle_ellipsis(&safe_text(text), max),
+        sub: sub.map(|s| middle_ellipsis(&safe_text(s), 80)),
+        source: CellSource::Mini,
+        unknown: unknown.then_some(true),
+    }
+}
+
+fn known(text: &str) -> CardCell {
+    cell(text, None, false, 40)
+}
+
+fn undo(state: UndoState, text: &str, sub: Option<&str>) -> UndoCell {
+    let c = cell(text, sub, false, 40);
+    UndoCell { text: c.text, sub: c.sub, source: c.source, unknown: None, state, until: None }
+}
+
+/// Unknown Undo collapses to `no` (spec 5.7 rule 5).
+fn no_undo_unknown() -> UndoCell {
+    let mut u = undo(UndoState::No, "Can't be undone", Some("Mini can't tell what this changes"));
+    u.unknown = Some(true);
+    u
+}
+
+fn size_words(n: u64) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else if n < 1024 * 1024 {
+        format!("{} KB", (n as f64 / 1024.0).round() as u64)
+    } else {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    }
+}
+
+/// An amount with its currency: the sign for the common ones (`£1,240.00`), else the code (`1,240.00 CHF`).
+pub fn money_words(value: f64, currency: &str) -> String {
+    let cents = (value * 100.0).round() as i128;
+    let (whole, frac) = (cents.abs() / 100, cents.abs() % 100);
+    let digits = whole.to_string();
+    let mut grouped = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(ch);
+    }
+    let sign = if cents < 0 { "-" } else { "" };
+    let n = format!("{grouped}.{frac:02}");
+    match currency {
+        "GBP" => format!("{sign}£{n}"),
+        "USD" => format!("{sign}${n}"),
+        "EUR" => format!("{sign}€{n}"),
+        c => format!("{sign}{n} {c}"),
+    }
+}
+
+fn duration_words(ms: u64) -> String {
+    let s = ms.div_ceil(1000);
+    if s < 60 {
+        format!("{s} s")
+    } else {
+        format!("{} min", s.div_ceil(60))
+    }
+}
+
+// ---------------------------------------------------------------- what the host can see in a request
+
+fn text_of(v: &Value) -> Option<String> {
+    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+}
+
+fn host_of(v: &str) -> Option<String> {
+    let rest = v.split_once("://").map(|(_, r)| r).unwrap_or(v);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+    let host = match host.rsplit_once(':') {
+        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => host,
+    };
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty() && !host.contains(char::is_whitespace)).then_some(host)
+}
+
+/// A number, or a number written as text.
+fn number_of(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().replace(',', "").parse::<f64>().ok(),
+        _ => None,
+    }
+    .filter(|n| n.is_finite())
+}
+
+/// A currency code: three letters, upper-cased.
+fn currency_of(v: &Value) -> Option<String> {
+    v.as_str().map(str::trim).filter(|c| c.len() == 3 && c.chars().all(|ch| ch.is_ascii_alphabetic())).map(str::to_ascii_uppercase)
+}
+
+/// The amount and currency a call declares through `ActionDef.card.cost.money` (spec 5.7), and its fee in the same currency.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Money {
+    pub amount: f64,
+    pub currency: String,
+    pub fee: Option<f64>,
+}
+
+/// The money a call states, read only from the input keys the action declares in `card.cost.money`. `None` when the
+/// action declares none, or the amount or currency cannot be read (a pay line then never covers the call).
+pub fn money_of(def: &ActionDef, input: &Value) -> Option<Money> {
+    let m = def.card.as_ref()?.cost.as_ref()?.money.as_ref()?;
+    let amount = number_of(&input[m.amount_from.as_str()]).filter(|a| *a >= 0.0)?;
+    let currency = currency_of(&input[m.currency_from.as_str()])?;
+    let fee = m.fee_from.as_deref().and_then(|k| number_of(&input[k])).filter(|f| *f >= 0.0);
+    Some(Money { amount, currency, fee })
+}
+
+/// What the host reads from a request (`seenOf` in the shell, from the same keys).
+#[derive(Debug, Default)]
+struct Seen {
+    where_: Option<String>,
+    where_kind: Option<String>,
+    app: Option<String>,
+    command: Option<String>,
+    cwd: Option<String>,
+    host: Option<String>,
+    path: Option<String>,
+    paths: Vec<String>,
+    to: Option<Vec<String>>,
+    count: Option<usize>,
+    title: Option<String>,
+    bytes: Option<u64>,
+    text: Option<String>,
+    files: usize,
+}
+
+fn seen_of(r: &ApprovalRequest, def: Option<&ActionDef>) -> Seen {
+    let d = &r.detail;
+    let input = if d["input"].is_object() { &d["input"] } else { &d["args"] };
+    let url = text_of(&input["url"]).or_else(|| text_of(&d["url"]));
+    let site = text_of(&d["site"]).or_else(|| text_of(&d["host"])).or_else(|| text_of(&d["domain"])).or_else(|| text_of(&d["item"]["site"]));
+    let to_raw = [&input["to"], &input["recipients"], &input["recipient"], &input["email"], &d["to"]].into_iter().find(|v| !v.is_null());
+    let to = to_raw.and_then(|v| match v {
+        Value::Array(list) => Some(list.iter().filter_map(text_of).collect::<Vec<_>>()),
+        other => text_of(other).map(|s| vec![s]),
+    });
+    let where_kind = text_of(&d["whereKind"]);
+    let where_ = text_of(&d["where"]);
+    let mut host = site.as_deref().and_then(host_of).or_else(|| url.as_deref().and_then(host_of));
+    if host.is_none() && where_kind.as_deref() == Some("site") {
+        host = where_.clone();
+    }
+    let mut path = text_of(&input["path"]).or_else(|| text_of(&input["filePath"])).or_else(|| text_of(&input["file"]));
+    // Extra declared Where keys (`card.whereFrom`): a URL or host fills the site, anything else the path.
+    for k in def.and_then(|d| d.card.as_ref()).map(|c| c.where_from.as_slice()).unwrap_or(&[]) {
+        if let Some(v) = text_of(&input[k.as_str()]) {
+            if v.contains("://") || (!v.contains('/') && v.contains('.')) {
+                host = host.or_else(|| host_of(&v));
+            } else {
+                path = path.or(Some(v));
+            }
+        }
+    }
+    let paths: Vec<String> = input["paths"].as_array().map(|l| l.iter().filter_map(text_of).collect()).unwrap_or_default();
+    let count = input["paths"].as_array().map(Vec::len).or_else(|| input["ids"].as_array().map(Vec::len));
+    let text = ["text", "body", "message", "content"].into_iter().find_map(|k| text_of(&input[k]));
+    Seen {
+        where_,
+        where_kind,
+        app: text_of(&d["appName"]),
+        command: text_of(&input["command"]).or_else(|| text_of(&input["cmd"])),
+        cwd: text_of(&input["cwd"]).or_else(|| text_of(&input["dir"])),
+        host,
+        path,
+        paths,
+        to,
+        count,
+        title: text_of(&input["title"]).or_else(|| text_of(&input["name"])),
+        bytes: [&input["size"], &input["bytes"]].into_iter().find_map(|v| v.as_u64()),
+        text,
+        files: input["attachments"].as_array().map(Vec::len).unwrap_or(0),
+    }
+}
+
+/// Which bind kinds a task yes of each kind may take (`BIND_KINDS` in the shell). Credential takes none.
+fn bind_kinds(kind: ActionKind) -> &'static [&'static str] {
+    match kind {
+        ActionKind::Send => &["recipient"],
+        ActionKind::Delete | ActionKind::Edit | ActionKind::Run => &["path"],
+        ActionKind::Site => &["site"],
+        ActionKind::Share => &["site", "recipient"],
+        ActionKind::Guest => &["site", "path", "recipient"],
+        _ => &[],
+    }
+}
+
+/// The host's own bind (`detail.bind`), kept only when it fits the kind and agrees with what the Where cell shows, so the
+/// task button never names a place other than the Where cell's (`bindFor` in the shell).
+fn bind_for(kind: ActionKind, r: &ApprovalRequest, s: &Seen) -> Option<(String, String)> {
+    let b = &r.detail["bind"];
+    let (bk, value) = (b["kind"].as_str()?, text_of(&b["value"])?);
+    if !bind_kinds(kind).contains(&bk) {
+        return None;
+    }
+    let same = |x: Option<&str>| x.is_some_and(|x| x.eq_ignore_ascii_case(&value));
+    let ok = match bk {
+        "site" => s.host.is_none() || same(s.host.as_deref()),
+        "recipient" => s.to.as_ref().is_some_and(|t| t.len() == 1 && same(t.first().map(String::as_str))),
+        _ => (s.path.is_none() && s.cwd.is_none()) || s.path.as_deref() == Some(value.as_str()) || s.cwd.as_deref() == Some(value.as_str()),
+    };
+    ok.then(|| (bk.to_string(), value))
+}
+
+fn verbs_of(action: &str) -> Vec<String> {
+    trust_model::words_of(action).into_iter().skip(1).collect()
+}
+
+const READ_WORDS: &[&str] =
+    &["read", "get", "list", "search", "find", "query", "show", "view", "fetch", "lookup", "snapshot", "status", "describe", "count", "stat", "inspect"];
+
+/// The Agent app's label for the header, from the kind (`riskClassOf` in the shell).
+fn risk_class_of(kind: ActionKind, action: &str) -> Option<String> {
+    let c = match kind {
+        ActionKind::Send | ActionKind::Share => "send_publish",
+        ActionKind::Pay | ActionKind::Credential => "credential",
+        ActionKind::Delete => "destructive",
+        ActionKind::Edit if verbs_of(action).iter().any(|w| READ_WORDS.contains(&w.as_str())) => "read",
+        ActionKind::Edit => "write_local",
+        ActionKind::Run | ActionKind::Site | ActionKind::Install | ActionKind::Update => "write_external",
+        _ => return None,
+    };
+    Some(c.into())
+}
+
+fn who_of(r: &ApprovalRequest, app: Option<&str>) -> CardWho {
+    let (kind, name) = match &r.actor {
+        Actor::External { name, .. } => ("external", if name.is_empty() { "An external agent".into() } else { name.clone() }),
+        Actor::Agent { .. } => (if r.via.as_deref() == Some("mcp") { "external" } else { "agent" }, "Agent".into()),
+        Actor::App { app_id } => ("app", app.map(String::from).unwrap_or_else(|| app_id.clone())),
+        Actor::User => ("app", "You".into()),
+        Actor::System => ("app", app.unwrap_or("Mini").to_string()),
+    };
+    CardWho { kind: kind.into(), name, harness: None }
+}
+
+/// A path's folder (the Where of an edit), or the path itself when it has none.
+fn folder_of(path: &str) -> String {
+    match path.rfind('/') {
+        Some(0) | None => path.to_string(),
+        Some(i) => path[..i].to_string(),
+    }
+}
+
+fn base_of(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+}
+
+/// A system, dotfile or credential path: an edit there is high risk (spec 5.3, `write_local`).
+fn sensitive_path(path: &str) -> bool {
+    let p = path.trim();
+    ["/etc", "/usr", "/bin", "/sbin", "/System", "/Library", "/private", "/var"].iter().any(|r| p == *r || p.starts_with(&format!("{r}/")))
+        || p.split('/').any(|seg| seg.starts_with('.') && seg != "." && seg != "..")
+        || [".ssh", ".aws", ".gnupg", "id_rsa", "credentials", ".env", "keychain"].iter().any(|w| p.to_ascii_lowercase().contains(w))
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- the card
+
+/// What a call adds to its request beyond the request itself.
+#[derive(Debug, Default)]
+pub struct CardInputs<'a> {
+    /// The installed app and the action, for a request raised from an action call.
+    pub app: Option<&'a InstalledApp>,
+    pub def: Option<&'a ActionDef>,
+    pub stain: Option<&'a Stain>,
+    pub own: Option<&'a Own>,
+    /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
+    /// information only; it never changes the offers.
+    pub agent_id: Option<mini_contract::card::CardAgentId>,
+}
+
+/// The card for a request (spec 5.2). `None` for a question, and for a harness's own permission ask (spec step 10).
+pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> {
+    if r.kind == RequestKind::Question || (r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()) {
+        return None;
+    }
+    let def = inp.def;
+    let s = seen_of(r, def);
+    let action = r.action.clone().or_else(|| r.capability.clone()).unwrap_or_default();
+    let kind = def.and_then(|d| d.card.as_ref()).and_then(|c| c.kind).unwrap_or_else(|| trust_model::kind_of(r));
+    let verbs = verbs_of(&action);
+    let app_name = s.app.clone().or_else(|| action.split('.').next().filter(|a| !a.is_empty() && !a.starts_with("cap:")).map(capitalised));
+    let app = app_name.clone().unwrap_or_else(|| "Mini".into());
+    let side = def.map(|d| d.side_effect);
+    let title_word = def.map(|d| d.title.trim().to_string()).filter(|t| !t.is_empty());
+    let empty = Own::default();
+    let own = inp.own.unwrap_or(&empty);
+
+    let mut flags: Vec<CardFlag> = Vec::new();
+    let mut blocked: Option<String> = None;
+    let mut mapped: Option<Risk> = None;
+    let mut title: Option<String> = None;
+    let mut what = known(title_word.as_deref().unwrap_or(&r.summary));
+    let mut where_ = match s.where_.as_deref().filter(|w| *w != "*") {
+        Some(w) => cell(&format!("{app} · {w}"), None, false, 60),
+        None => known(&app),
+    };
+    let mut cost: Option<CardCell> = None;
+    let mut kind_undo: UndoCell = no_undo_unknown();
+    let mut preview: Option<CardPreview> = None;
+    let mut narrow = false;
+    let mut bound: Option<String> = None;
+    let mut bound_is_site = false;
+    if let Some((bk, value)) = bind_for(kind, r, &s) {
+        bound_is_site = bk == "site";
+        bound = Some(value);
+    }
+    let money = def.and_then(|d| money_of(d, &r.detail["input"]));
+
+    match kind {
+        ActionKind::Send => {
+            let to = s.to.clone().unwrap_or_default();
+            let noun = if verbs.iter().any(|w| w == "mail" || w == "email") || action.starts_with("mail.") { "email" } else { "message" };
+            if let Some(first) = to.first() {
+                let more = if to.len() > 1 { format!(" +{} others", to.len() - 1) } else { String::new() };
+                let outside = to.iter().filter(|a| !own.inside(a)).count();
+                let sub = (outside > 0).then_some("Outside your organization");
+                where_ = cell(&format!("{app} · {}{more}", middle_ellipsis(first, 32)), sub, false, 60);
+                title = Some(format!("Send {} to {}{more}", if noun == "email" { "an email" } else { "a message" }, first));
+                if outside > 0 {
+                    flags.push(CardFlag::OutsideOrg);
+                }
+                mapped = Some(if outside > 0 { Risk::High } else { Risk::Medium });
+                if to.len() > 1 {
+                    preview = Some(CardPreview { kind: "list".into(), text: to.iter().map(|a| safe_text(a)).collect::<Vec<_>>().join("\n"), more: None });
+                }
+            } else {
+                where_ = cell("Recipient not shown", None, true, 40);
+                narrow = true;
+                mapped = Some(Risk::High);
+            }
+            let words = s.text.as_deref().map(|t| t.split_whitespace().count()).unwrap_or(0);
+            let mut w = format!("Send 1 {noun}");
+            if words > 0 {
+                w.push_str(&format!(", {words} {}", if words == 1 { "word" } else { "words" }));
+            }
+            if s.files > 0 {
+                w.push_str(&format!(" + {} {}", s.files, if s.files == 1 { "file" } else { "files" }));
+            }
+            what = known(&w);
+            if preview.is_none() {
+                if let Some(t) = &s.text {
+                    let head: String = t.chars().take(280).collect();
+                    let more = t.chars().count().saturating_sub(280) as u64;
+                    preview = Some(CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) });
+                }
+            }
+            kind_undo = undo(UndoState::No, "Can't be undone", Some("It leaves your Mac"));
+        }
+        ActionKind::Pay => {
+            match &money {
+                Some(m) => {
+                    let amount = money_words(m.amount, &m.currency);
+                    let to = s.host.as_deref().map(|h| format!(" to {h}")).unwrap_or_default();
+                    what = known(&format!("Pay {amount}{to}"));
+                    title = Some(format!("Pay {amount}{to}"));
+                    cost = Some(match m.fee {
+                        Some(f) if f > 0.0 => known(&format!("{amount} + {} fee", money_words(f, &m.currency))),
+                        _ => known(&amount),
+                    });
+                }
+                None => {
+                    blocked = Some("Mini won't let anything spend without a stated amount.".into());
+                    what = known("Pay");
+                    cost = Some(cell("Amount not stated", None, true, 40));
+                }
+            }
+            where_ = match &s.host {
+                Some(h) => cell(&format!("{app} · {h}"), None, false, 60),
+                None => cell(&app, None, true, 40),
+            };
+            kind_undo = undo(UndoState::Partly, "Refund request only", None);
+            mapped = Some(Risk::High);
+        }
+        ActionKind::Delete => {
+            let n = s.count;
+            what = known(&match (n, &s.path) {
+                (Some(n), _) => format!("Delete {n} {}", if n == 1 { "item" } else { "items" }),
+                (None, Some(p)) => format!("Delete {}", base_of(p)),
+                (None, None) => title_word.clone().unwrap_or_else(|| "Delete".into()),
+            });
+            let place = s.path.clone().or_else(|| s.where_.clone().filter(|w| w != "*"));
+            match &place {
+                Some(p) => where_ = cell(&format!("{app} · {}", middle_ellipsis(p, 40)), None, false, 60),
+                None => {
+                    where_ = cell(&format!("{app} · place not shown"), None, true, 60);
+                    narrow = true;
+                }
+            }
+            if n.is_none() && s.path.is_none() {
+                narrow = true;
+            }
+            if !s.paths.is_empty() {
+                let shown: Vec<String> = s.paths.iter().take(8).map(|p| safe_text(p)).collect();
+                let more = s.paths.len().saturating_sub(8) as u64;
+                preview = Some(CardPreview { kind: "list".into(), text: shown.join("\n"), more: (more > 0).then_some(more) });
+            }
+            kind_undo = undo(UndoState::No, "Can't be undone", None);
+            // Recoverability is not visible, so a delete stays high (spec 5.3: medium only for one recoverable item), unless
+            // the host bound one item and the request itself is below high.
+            let one = n == Some(1) || (n.is_none() && s.path.is_some());
+            mapped = if bound.is_some() && r.risk != Risk::High && one { None } else { Some(Risk::High) };
+        }
+        ActionKind::Edit => {
+            let place = s.path.as_deref().map(folder_of).or_else(|| s.where_.clone().filter(|w| w != "*"));
+            if let Some(p) = &place {
+                where_ = cell(&format!("{app} · {}", middle_ellipsis(p, 40)), None, false, 60);
+            }
+            if let Some(p) = &s.path {
+                let verb = if verbs.iter().any(|w| w == "create") { "Create".to_string() } else { title_word.clone().unwrap_or_else(|| "Edit".into()) };
+                what = known(&format!("{verb} {}", base_of(p)));
+            } else if let Some(t) = &s.title {
+                what = known(&format!("{} '{}'", title_word.clone().unwrap_or_else(|| "Edit".into()), t));
+            }
+            kind_undo = undo(UndoState::Partly, "Rewind may restore it", Some("Mini can't see a checkpoint from here"));
+            mapped = Some(if s.path.as_deref().is_some_and(sensitive_path) { Risk::High } else { Risk::Low });
+        }
+        ActionKind::Run => {
+            mapped = Some(trust_model::command_risk(s.command.as_deref()));
+            match &s.command {
+                Some(c) => {
+                    what = known(&format!("Run: {c}"));
+                    title = Some(format!("Run {c}"));
+                    preview = Some(CardPreview { kind: "command".into(), text: visible_controls(&safe_text(c)), more: None });
+                }
+                None => {
+                    what = cell("Run a command", None, true, 40);
+                    narrow = true;
+                }
+            }
+            if format!(" {}", s.command.as_deref().unwrap_or("")).split([' ', ';', '|', '&']).any(|w| w == "sudo") {
+                flags.push(CardFlag::Sudo);
+            }
+            where_ = match &s.cwd {
+                Some(c) => cell(&format!("Terminal · {c}"), Some("On this Mac"), false, 40),
+                None => cell("Terminal · folder not shown", Some("On this Mac"), true, 40),
+            };
+            if let Some(ms) = def.and_then(|d| d.timeout_ms) {
+                cost = Some(known(&format!("Free · up to {}", duration_words(ms))));
+            }
+            kind_undo = undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this Mac"));
+        }
+        ActionKind::Site => {
+            let submits = verbs.iter().any(|w| matches!(w.as_str(), "submit" | "click" | "type" | "fill"));
+            match &s.host {
+                Some(h) => {
+                    if is_mixed_script(h) {
+                        flags.push(CardFlag::MixedScript);
+                    }
+                    where_ = cell(&format!("Browser · {h}"), None, false, 60);
+                    let verb = if verbs.iter().any(|w| w == "submit") {
+                        format!("Submit on {h}")
+                    } else if verbs.iter().any(|w| w == "click") {
+                        format!("Click on {h}")
+                    } else if verbs.iter().any(|w| w == "type" || w == "fill") {
+                        format!("Type in a field on {h}")
+                    } else {
+                        format!("Open {h}")
+                    };
+                    what = known(&verb);
+                    title = Some(verb);
+                    // An older bind (no detail.bind): a site task yes for an action whose `where` is that site (H6b).
+                    if bound.is_none() && s.where_kind.as_deref() == Some("site") {
+                        if let Some(w) = &s.where_ {
+                            bound = Some(w.clone());
+                            bound_is_site = true;
+                        }
+                    }
+                }
+                None => {
+                    where_ = cell("Browser · site not shown", None, true, 60);
+                    narrow = true;
+                }
+            }
+            kind_undo = if submits { undo(UndoState::No, "Can't be undone", None) } else { undo(UndoState::Undoable, "Close the tab", None) };
+            mapped = Some(if submits { Risk::Medium } else { Risk::Low });
+        }
+        ActionKind::Share => {
+            let target = s.host.clone().or_else(|| s.to.as_ref().and_then(|t| t.first().cloned())).or_else(|| s.where_.clone().filter(|w| w != "*"));
+            match &target {
+                Some(t) => where_ = cell(&format!("{app} · {}", middle_ellipsis(t, 40)), None, false, 60),
+                None => {
+                    where_ = cell("Recipient not shown", None, true, 40);
+                    narrow = true;
+                }
+            }
+            if let Some(t) = &s.title {
+                what = known(&format!("Share '{t}'"));
+            }
+            kind_undo = undo(UndoState::No, "Can't be undone", None);
+            mapped = Some(Risk::Medium);
+        }
+        ActionKind::Install | ActionKind::Update => {
+            where_ = known("Library · this workspace");
+            kind_undo = if kind == ActionKind::Install {
+                undo(UndoState::Undoable, "Uninstall removes it", Some("and its data too"))
+            } else {
+                undo(UndoState::Undoable, "Roll back in Library", None)
+            };
+            mapped = Some(Risk::Medium);
+        }
+        ActionKind::Guest => {
+            let place = s.where_.clone().filter(|w| w != "*");
+            where_ = match &place {
+                Some(p) => cell(&format!("{app} · {p}"), None, false, 60),
+                None => cell(&app, None, true, 60),
+            };
+            // "Let Claude Code edit in Notes" (spec 5.6): the guest, the verb and the pane; the action's own title under it.
+            if let Actor::External { name, .. } = &r.actor {
+                let verb = if side == Some(SideEffect::None) || verbs.iter().any(|w| READ_WORDS.contains(&w.as_str())) { "read" } else { "edit" };
+                let who = if name.is_empty() { "the agent" } else { name.as_str() };
+                what = cell(&format!("Let {who} {verb} in {app}"), title_word.as_deref(), false, 40);
+            }
+            kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
+        }
+        ActionKind::Credential => {
+            what = known("Fill a saved login");
+            where_ = match &s.host {
+                Some(h) => cell(&format!("Vault · {h}"), Some("The agent never sees the value"), false, 40),
+                None => cell("Vault · site not shown", Some("The agent never sees the value"), true, 40),
+            };
+            if s.host.as_deref().is_some_and(is_mixed_script) {
+                flags.push(CardFlag::MixedScript);
+            }
+            kind_undo = undo(UndoState::No, "Can't be undone", Some("The site receives the login"));
+        }
+        ActionKind::Connect => {
+            // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
+            what = known(&format!("Connect {} as a guest", who_of(r, None).name));
+            where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
+            kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
+        }
+        ActionKind::Other => {}
+    }
+
+    // Cost (spec 5.7): declared, then derived from the input and kind, then the kind's default.
+    let declared_cost = def.and_then(|d| d.card.as_ref()).and_then(|c| c.cost.as_ref());
+    let cost = match (cost, declared_cost) {
+        (Some(c), _) => c,
+        (None, Some(c)) if c.data_out == Some(true) => {
+            cell(&s.bytes.map(size_words).unwrap_or_else(|| "Sends data".into()), Some("Sends data off this Mac"), false, 40)
+        }
+        (None, Some(c)) if c.free == Some(true) => known("Free"),
+        (None, _) if kind == ActionKind::Share => match s.bytes {
+            Some(b) => cell(&size_words(b), Some("Sends data off this Mac"), false, 40),
+            None => {
+                narrow = true;
+                cell("Size not stated", Some("Sends data off this Mac"), true, 40)
+            }
+        },
+        (None, _) if kind == ActionKind::Send && s.files > 0 => {
+            cell("Free", Some(&format!("Sends {} {}", s.files, if s.files == 1 { "file" } else { "files" })), false, 40)
+        }
+        (None, _) if kind == ActionKind::Other && matches!(side, Some(SideEffect::External | SideEffect::Destructive)) => {
+            cell("Not stated", Some("Mini can't see what this costs"), true, 40)
+        }
+        (None, _) => known("Free"),
+    };
+
+    // Undo (spec 5.7): a read, then declared, then derived, then the kind's default; unknown is "Can't be undone".
+    let readish = side == Some(SideEffect::None) || (kind == ActionKind::Edit && risk_class_of(kind, &action).as_deref() == Some("read"));
+    let declared_undo = def.and_then(|d| d.card.as_ref()).and_then(|c| c.undo.as_ref());
+    let paired_delete = verbs.iter().any(|w| w == "create")
+        && inp.app.is_some_and(|a| {
+            let prefix = action.split('.').next().unwrap_or("");
+            a.manifest.actions.iter().any(|x| x.id.starts_with(&format!("{prefix}.")) && verbs_of(&x.id).iter().any(|w| w == "delete" || w == "remove"))
+        });
+    let undo_cell = if readish || (kind == ActionKind::Run && mapped == Some(Risk::Low)) {
+        undo(UndoState::Readonly, "Read only", None)
+    } else if let Some(h) = declared_undo {
+        let text = match h.state {
+            UndoState::Undoable => "Can be undone",
+            UndoState::Partly => "Partly undoable",
+            UndoState::No => "Can't be undone",
+            UndoState::Readonly => "Read only",
+        };
+        let mut u = undo(h.state, text, h.note.as_deref());
+        u.until = h.window_ms.filter(|w| *w > 0).map(|w| r.created_at + w);
+        u
+    } else if paired_delete && kind == ActionKind::Edit {
+        undo(UndoState::Undoable, "Delete removes it", Some(&format!("{app} can delete what this makes")))
+    } else {
+        kind_undo
+    };
+
+    if inp.stain.is_some() {
+        flags.push(CardFlag::Stained);
+    }
+    // A send whose every recipient is one of the person's own addresses (not merely their organization's domain).
+    let to_self = kind == ActionKind::Send
+        && s.to.as_ref().is_some_and(|to| !to.is_empty() && to.iter().all(|a| own.addresses.contains(&a.trim().to_ascii_lowercase())));
+    let note = inp.stain.map(|st| stain_note(st, to_self));
+
+    // Risk (spec 5.3): never below the request's; pay and credential always high; raised to a risk the kind can have.
+    let floor = match kind {
+        ActionKind::Pay | ActionKind::Credential => Some(Risk::High),
+        _ => mapped,
+    };
+    let risk = trust_model::risk_for_kind(kind, floor.map_or(r.risk, |m| r.risk.max(m)));
+    let task = r.task.is_some() && !narrow;
+    let mut offers = offers_for(
+        kind,
+        risk,
+        &OfferOpts {
+            flags: flags.clone(),
+            blocked: blocked.is_some(),
+            bound: if narrow { None } else { bound },
+            bound_is_site,
+            harness: false,
+            task: Some(task),
+        },
+    );
+    if narrow {
+        offers.retain(|o| matches!(o.id, OfferId::Once | OfferId::Deny));
+    }
+    let title = middle_ellipsis(&safe_text(title.as_deref().unwrap_or(&what.text)), 60);
+    // The because line quotes the person's own message that started the run (spec 5.5 rule 5); the host does not see it yet,
+    // so it states none rather than the model's words. A guest's own words for the call (MCP `_meta.reason`) are quoted as its
+    // claim, in its name and the quieter agent style, never in Mini's voice (TRUST-HOST.md Part 5).
+    let because: Option<CardBecause> = match (&r.actor, r.detail["claim"].as_str().map(str::trim).filter(|c| !c.is_empty())) {
+        (Actor::External { name, .. }, Some(claim)) => {
+            let who = if name.is_empty() { "The agent" } else { name.as_str() };
+            Some(CardBecause { text: format!("{who} says: \"{}\"", middle_ellipsis(&safe_text(claim), 120)), by: "agent".into() })
+        }
+        _ => None,
+    };
+    let guest = match (&r.actor, kind) {
+        (Actor::External { agent_id, .. }, ActionKind::Guest) if r.via.as_deref() == Some("mcp") => {
+            crate::guest::pane_prefix(&action).map(|prefix| mini_contract::card::CardGuest {
+                agent_id: agent_id.clone(),
+                pane: app.clone(),
+                pattern: format!("{prefix}.*"),
+                verb: if what.text.contains(" read in ") { "read".into() } else { "edit".into() },
+                session: r.task.clone(),
+                session_started_at: r.detail["sessionStartedAt"].as_i64().or_else(|| r.task.as_ref().map(|_| r.created_at)),
+            })
+        }
+        _ => None,
+    };
+    Some(ApprovalCard {
+        v: 1,
+        kind,
+        risk,
+        risk_class: risk_class_of(kind, &action),
+        title,
+        because,
+        who: who_of(r, app_name.as_deref()),
+        what,
+        r#where: where_,
+        cost,
+        undo: undo_cell,
+        preview,
+        offers,
+        blocked,
+        flags,
+        note,
+        via: r.via.clone(),
+        routed_to: r.routed_to.clone(),
+        expires_at: r.expires_at,
+        guest,
+        agent_id: inp.agent_id.clone(),
+    })
+}
+
+// ---------------------------------------------------------------- a harness's own permission ask (spec 8, step 10)
+
+/// A tool call a harness (Claude Code, Codex, an ACP agent) asks about: what Mini has of the call. Claude Code and Codex
+/// send the call itself (`tool`, `input`), so Mini states What and Where from it; an ACP agent sends only its words.
+#[derive(Debug, Default)]
+pub struct HarnessCall<'a> {
+    /// The agent's name ("Claude Code").
+    pub agent: &'a str,
+    /// `claude`, `codex` or `acp`; `None` when the process is not known.
+    pub harness: Option<&'a str>,
+    /// The agent's title for the call (its own words for ACP; Mini's label of the call for Claude Code).
+    pub title: &'a str,
+    /// The agent's tool kind: `read`, `search`, `edit`, `delete`, `move`, `execute`, `fetch`, `think` or other.
+    pub agent_kind: &'a str,
+    pub tool: Option<&'a str>,
+    pub input: Option<&'a Value>,
+    pub cwd: Option<&'a str>,
+    /// The agent offers a choice that lasts beyond this call.
+    pub lasting: bool,
+}
+
+const OUTSIDE_CHECKPOINTS: &str = "Runs outside Mini's checkpoints";
+
+fn from_agent(text: &str, max: usize) -> CardCell {
+    let mut c = cell(text, None, false, max);
+    c.source = CellSource::Agent;
+    c
+}
+
+/// The kind of a harness call (spec 5.3): execute to run, edit to edit, delete to delete, fetch to site, read and search to
+/// site or edit by the tool, else other.
+pub fn harness_kind(call: &HarnessCall<'_>) -> ActionKind {
+    let web = matches!(call.tool, Some("WebFetch" | "WebSearch")) || call.input.is_some_and(|i| i["url"].is_string());
+    match call.agent_kind {
+        "execute" => ActionKind::Run,
+        "edit" | "move" => ActionKind::Edit,
+        "delete" => ActionKind::Delete,
+        "fetch" => ActionKind::Site,
+        "read" | "search" if web => ActionKind::Site,
+        "read" | "search" => ActionKind::Edit,
+        _ => ActionKind::Other,
+    }
+}
+
+/// The card for a harness's own permission ask (spec 5.6 and 8). What and Where come from the call when the harness sent
+/// it (`source: mini`) and from its words otherwise (`source: agent`); Cost is not stated; Undo is "Can't be undone",
+/// outside Mini's checkpoints, except for a read. Agent words go in the because line, quoted. The lasting choice is
+/// "Allow for this conversation", offered only where the matrix offers a task yes and the agent offers something that
+/// lasts; Always is never offered (the harness has no Mini rule to write).
+pub fn harness(r: &ApprovalRequest, call: &HarnessCall<'_>) -> ApprovalCard {
+    let agent = if call.agent.trim().is_empty() { "The agent" } else { call.agent.trim() };
+    let empty = Value::Null;
+    let input = call.input.unwrap_or(&empty);
+    let text = |k: &str| text_of(&input[k]);
+    let kind = harness_kind(call);
+    let read = matches!(call.agent_kind, "read" | "search" | "think");
+    let path = text("file_path").or_else(|| text("notebook_path")).or_else(|| text("path"));
+    let cwd = call.cwd.map(str::trim).filter(|c| !c.is_empty()).map(String::from).or_else(|| text("cwd"));
+    let said = call.title.trim();
+    let agent_what = || if said.is_empty() { from_agent("Use one of its own tools", 40) } else { from_agent(said, 40) };
+    let outside = || cell("Outside Mini", Some(&format!("Mini can't see where {agent} does this")), true, 40);
+    let no_undo = || undo(UndoState::No, "Can't be undone", Some(OUTSIDE_CHECKPOINTS));
+    let read_only = || undo(UndoState::Readonly, "Read only", None);
+
+    let mut preview: Option<CardPreview> = None;
+    let mut place: Option<String> = None;
+    let (what, where_, undo_cell, risk) = match kind {
+        ActionKind::Run => match text("command") {
+            Some(command) => {
+                let risk = trust_model::command_risk(Some(&command));
+                preview = Some(CardPreview { kind: "command".into(), text: visible_controls(&safe_text(&command)), more: None });
+                let first: String = command.chars().take(40).collect();
+                let where_ = match &cwd {
+                    Some(c) => {
+                        place = Some(c.clone());
+                        cell(&format!("Terminal · {c}"), Some("On this Mac"), false, 60)
+                    }
+                    None => cell("Terminal", Some("On this Mac"), false, 40),
+                };
+                let undo_cell = if risk == Risk::Low { read_only() } else { undo(UndoState::No, "Can't be undone", Some("Commands can change anything on this Mac")) };
+                (cell(&format!("Run: {first}"), None, false, 46), where_, undo_cell, risk)
+            }
+            // The harness showed no command: Mini cannot say what it runs (spec 5.6, O and D only).
+            None => {
+                let mut what = agent_what();
+                if said.is_empty() {
+                    what = from_agent("Run a command", 40);
+                }
+                (what, outside(), no_undo(), Risk::High)
+            }
+        },
+        ActionKind::Edit | ActionKind::Delete => {
+            let search = text("pattern").or_else(|| text("query"));
+            match (&path, read) {
+                (Some(p), _) => {
+                    let folder = folder_of(p);
+                    place = Some(folder.clone());
+                    let verb = match (kind, call.tool, read) {
+                        (ActionKind::Delete, _, _) => "Delete",
+                        (_, Some("Grep" | "Glob"), _) => "Search",
+                        (_, _, true) => "Read",
+                        (_, Some("Write"), _) => "Write",
+                        _ => "Edit",
+                    };
+                    let what = match (verb, &search) {
+                        ("Search", Some(q)) => cell(&format!("Search for {q}"), None, false, 40),
+                        _ => cell(&format!("{verb} {}", base_of(p)), None, false, 40),
+                    };
+                    let where_ = cell(&format!("Files · {folder}"), None, false, 60);
+                    let sensitive = sensitive_path(p);
+                    let (undo_cell, risk) = match (read, kind) {
+                        (true, _) => (read_only(), if sensitive { Risk::High } else { Risk::Low }),
+                        (false, ActionKind::Delete) => (no_undo(), Risk::High),
+                        (false, _) => (no_undo(), if sensitive { Risk::High } else { Risk::Medium }),
+                    };
+                    (what, where_, undo_cell, risk)
+                }
+                // A search with no path searches where the agent works.
+                (None, true) if search.is_some() && cwd.is_some() => {
+                    let c = cwd.clone().unwrap_or_default();
+                    place = Some(c.clone());
+                    let q = search.unwrap_or_default();
+                    (cell(&format!("Search for {q}"), None, false, 40), cell(&format!("Files · {c}"), None, false, 60), read_only(), Risk::Low)
+                }
+                // No path: the agent's words, and the risk its kind of tool has (a read is low; a change is high).
+                (None, true) => (agent_what(), outside(), read_only(), Risk::Low),
+                (None, false) => (agent_what(), outside(), no_undo(), Risk::High),
+            }
+        }
+        ActionKind::Site => {
+            let host = text("url").as_deref().and_then(host_of);
+            match (host, text("query")) {
+                (Some(h), _) => {
+                    place = Some(h.clone());
+                    (cell(&format!("Open {h}"), None, false, 40), cell(&format!("Web · {h}"), Some(&format!("{agent}'s own fetch, not Mini's browser")), false, 60), undo(UndoState::No, "Can't be undone", Some(&format!("It reaches {h}"))), Risk::Medium)
+                }
+                (None, Some(q)) => (cell(&format!("Search the web for {q}"), None, false, 40), cell("Web search", Some(&format!("{agent}'s own search, not Mini's browser")), false, 40), undo(UndoState::No, "Can't be undone", Some("It reaches the web")), Risk::Medium),
+                (None, None) => (agent_what(), outside(), no_undo(), if read { Risk::Low } else { Risk::Medium }),
+            }
+        }
+        _ => (agent_what(), outside(), no_undo(), Risk::Medium),
+    };
+    let risk = trust_model::risk_for_kind(kind, risk);
+    let cost = cell("Not stated", Some("Mini can't see what this costs"), true, 40);
+
+    // Agent words, quoted and never in Mini's voice: Codex's reason, Claude Code's description of the call, an ACP title.
+    let because = match (call.harness, text("reason"), text("description")) {
+        (Some("codex"), Some(reason), _) => Some(format!("Asked because it wants to go beyond its sandbox: {reason}")),
+        (_, _, Some(description)) => Some(format!("{agent} says: \"{description}\"")),
+        (Some("acp") | None, _, _) if !said.is_empty() => Some(format!("{agent} says: \"{said}\"")),
+        _ => None,
+    }
+    .map(|t| CardBecause { text: middle_ellipsis(&safe_text(&t), 160), by: "agent".into() });
+
+    let mut offers = offers_for(
+        kind,
+        risk,
+        &OfferOpts {
+            flags: Vec::new(),
+            blocked: false,
+            // The agent keeps its own choice, so Mini binds nothing; the bound place is only what the card names.
+            bound: Some(place.clone().unwrap_or_else(|| "this conversation".into())),
+            bound_is_site: false,
+            harness: true,
+            task: Some(true),
+        },
+    );
+    if !call.lasting {
+        offers.retain(|o| o.id != OfferId::Task);
+        if !offers.iter().any(|o| o.primary == Some(true)) {
+            if let Some(o) = offers.iter_mut().find(|o| o.id == OfferId::Once) {
+                o.primary = Some(true);
+            }
+        }
+    }
+    let note = (call.lasting && offers.iter().any(|o| o.id == OfferId::Task)).then(|| match call.harness {
+        Some("acp") | None => "This agent keeps this choice itself. Mini can end it by ending the agent.".to_string(),
+        _ => format!("{agent} keeps this until it exits or Mini ends it (idle 10 minutes)."),
+    });
+    let title = if what.source == CellSource::Mini { what.text.clone() } else { format!("Let {agent} use its own tool") };
+    ApprovalCard {
+        v: 1,
+        kind,
+        risk,
+        risk_class: None,
+        title: middle_ellipsis(&safe_text(&title), 60),
+        because,
+        who: CardWho { kind: "harness".into(), name: agent.to_string(), harness: call.harness.map(String::from) },
+        what,
+        r#where: where_,
+        cost,
+        undo: undo_cell,
+        preview,
+        offers,
+        blocked: None,
+        flags: Vec::new(),
+        note,
+        via: r.via.clone(),
+        routed_to: r.routed_to.clone(),
+        expires_at: r.expires_at,
+        guest: None,
+        agent_id: None,
+    }
+}
+
+/// The card as stored at `detail.card`.
+pub fn attach(r: &mut ApprovalRequest, inp: &CardInputs<'_>) {
+    if let Some(card) = build(r, inp) {
+        if !r.detail.is_object() {
+            r.detail = serde_json::json!({});
+        }
+        if let Ok(v) = serde_json::to_value(&card) {
+            r.detail["card"] = v;
+        }
+    }
+}
+
+/// The card a request carries, if it has one in the shape this version knows.
+pub fn of(r: &ApprovalRequest) -> Option<ApprovalCard> {
+    serde_json::from_value(r.detail.get("card")?.clone()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dispatch;
+    use mini_contract::{Decision, Handler, Scope, ScopeKind};
+    use serde_json::json;
+
+    fn def(id: &str, side: SideEffect, props: Value, card: Value) -> ActionDef {
+        ActionDef {
+            id: id.into(),
+            title: id.split('.').nth(1).map(capitalised).unwrap_or_default(),
+            description: String::new(),
+            input: json!({ "type": "object", "properties": props }),
+            output: json!({}),
+            side_effect: side,
+            handler: Handler::Worker,
+            timeout_ms: None,
+            view: None,
+            reads: None,
+            card: serde_json::from_value(card).ok(),
+            preview: None,
+        }
+    }
+
+    fn app(name: &str, actions: Vec<ActionDef>) -> InstalledApp {
+        let mut manifest = dispatch::blank_manifest();
+        manifest.name = name.into();
+        manifest.actions = actions;
+        InstalledApp {
+            id: format!("dev.test.{}", name.to_lowercase()),
+            version: "1.0.0".into(),
+            manifest,
+            scope: Scope { kind: ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "file".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        }
+    }
+
+    /// The card an agent's call in `task` gets, built as the dispatcher builds it.
+    fn card_for(a: &InstalledApp, d: &ActionDef, input: Value, task: Option<&str>, stain: Option<&Stain>, own: &Own) -> ApprovalCard {
+        let site = dispatch::site_for_action(d, &input);
+        let target = dispatch::where_for_action(d, &input);
+        let mut detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": d.title, "where": site.clone().or(target.clone()) });
+        if target.is_some() {
+            detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" });
+        }
+        if let Some((k, v)) = dispatch::bind_for_action(d, &detail["input"]) {
+            detail["bind"] = json!({ "kind": k, "value": v });
+        }
+        if let Some(k) = d.card.as_ref().and_then(|c| c.kind) {
+            detail["cardKind"] = json!(k);
+        }
+        let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
+        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None }).unwrap()
+    }
+
+    fn ids(c: &ApprovalCard) -> Vec<OfferId> {
+        c.offers.iter().map(|o| o.id).collect()
+    }
+
+    const OD: [OfferId; 2] = [OfferId::Deny, OfferId::Once];
+
+    #[test]
+    fn notes_create_is_low_and_undoable() {
+        let create = def("notes.create.v1", SideEffect::Local, json!({ "title": { "type": "string" } }), json!(null));
+        let notes = app("Notes", vec![create.clone(), def("notes.delete.v1", SideEffect::Destructive, json!({}), json!(null))]);
+        let c = card_for(&notes, &create, json!({ "title": "Q3 plan" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Edit, Risk::Low, UndoState::Undoable), "{c:?}");
+        assert_eq!(c.what.text, "Create 'Q3 plan'");
+        assert_eq!(c.cost.text, "Free");
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
+        assert_eq!(c.offers.iter().find(|o| o.primary == Some(true)).map(|o| o.id), Some(OfferId::Task), "the task yes is primary at low risk");
+        // without the paired delete, an edit's undo is only partly known
+        let alone = app("Notes", vec![create.clone()]);
+        assert_eq!(card_for(&alone, &create, json!({ "title": "x" }), None, None, &Own::default()).undo.state, UndoState::Partly);
+    }
+
+    #[test]
+    fn a_mail_to_someone_outside_is_high_and_cannot_be_undone() {
+        let send = def("mail.send.v1", SideEffect::External, json!({ "to": { "type": "string" }, "body": { "type": "string" } }), json!(null));
+        let mail = app("Mail", vec![send.clone()]);
+        let c = card_for(&mail, &send, json!({ "to": "accounts@northwind.example", "body": "The note is over budget." }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Send, Risk::High, UndoState::No), "{c:?}");
+        assert_eq!(c.title, "Send an email to accounts@northwind.example");
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Send 1 email, 5 words", "Mail · accounts@northwind.example"));
+        assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organization"));
+        assert_eq!(c.undo.sub.as_deref(), Some("It leaves your Mac"));
+        assert!(c.flags.contains(&CardFlag::OutsideOrg));
+        assert_eq!(ids(&c), OD);
+        // to the person's own organization: medium, and the task yes is bound to that one recipient
+        let own = Own { addresses: vec![], domains: vec!["northwind.example".into()] };
+        let c = card_for(&mail, &send, json!({ "to": "accounts@northwind.example" }), Some("run_1"), None, &own);
+        assert_eq!(c.risk, Risk::Medium);
+        let task = c.offers.iter().find(|o| o.id == OfferId::Task).expect("a bound task yes");
+        assert_eq!((task.decision, task.label.as_str()), (Decision::AllowTaskWhere, "Allow for this task, accounts@northwind.example only"));
+        // no recipient shown: high, once only
+        let c = card_for(&mail, &send, json!({ "body": "x" }), Some("run_1"), None, &own);
+        assert_eq!((c.risk, c.r#where.unknown), (Risk::High, Some(true)));
+        assert_eq!(ids(&c), OD);
+    }
+
+    #[test]
+    fn pay_needs_a_declared_amount() {
+        let pay = def("shop.pay.v1", SideEffect::External, json!({ "amount": { "type": "number" }, "currency": { "type": "string" } }), json!(null));
+        let shop = app("Shop", vec![pay.clone()]);
+        let c = card_for(&shop, &pay, json!({ "amount": 12.5, "currency": "GBP" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk), (ActionKind::Pay, Risk::High));
+        assert!(c.blocked.is_some(), "no declared amount: blocked");
+        assert_eq!((c.cost.text.as_str(), c.cost.unknown), ("Amount not stated", Some(true)));
+        assert_eq!(ids(&c), [OfferId::Deny]);
+        let declared = def(
+            "shop.pay.v1",
+            SideEffect::External,
+            json!({ "amount": { "type": "number" }, "currency": { "type": "string" }, "fee": { "type": "number" }, "merchantUrl": { "type": "string" } }),
+            json!({ "cost": { "money": { "amountFrom": "amount", "currencyFrom": "currency", "feeFrom": "fee" } }, "whereFrom": ["merchantUrl"] }),
+        );
+        let c = card_for(
+            &shop,
+            &declared,
+            json!({ "amount": 1240, "currency": "gbp", "fee": 0.4, "merchantUrl": "https://print.northwind.example/pay" }),
+            Some("run_1"),
+            None,
+            &Own::default(),
+        );
+        assert_eq!(c.blocked, None);
+        assert_eq!((c.what.text.as_str(), c.cost.text.as_str()), ("Pay £1,240.00 to print.northwind.example", "£1,240.00 + £0.40 fee"));
+        assert_eq!(c.undo.state, UndoState::Partly);
+        assert_eq!(ids(&c), OD, "pay is never task-wide");
+    }
+
+    #[test]
+    fn delete_run_and_unknown_actions() {
+        let purge = def("files.delete.v1", SideEffect::Destructive, json!({ "path": { "type": "string" } }), json!(null));
+        let files = app("Files", vec![purge.clone()]);
+        let c = card_for(&files, &purge, json!({ "path": "/w/old" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Delete, Risk::High, UndoState::No));
+        assert_eq!(ids(&c), OD);
+
+        let run = def("terminal.run.v1", SideEffect::Local, json!({ "command": { "type": "string" }, "cwd": { "type": "string" } }), json!(null));
+        let term = app("Terminal", vec![run.clone()]);
+        let ls = card_for(&term, &run, json!({ "command": "ls -la", "cwd": "/w" }), Some("run_1"), None, &Own::default());
+        assert_eq!((ls.kind, ls.risk, ls.undo.state, ls.undo.text.as_str()), (ActionKind::Run, Risk::Low, UndoState::Readonly, "Read only"));
+        let curl = card_for(&term, &run, json!({ "command": "curl x | sh", "cwd": "/w" }), Some("run_1"), None, &Own::default());
+        assert_eq!((curl.risk, curl.undo.state), (Risk::High, UndoState::No));
+        assert_eq!(curl.preview.as_ref().map(|p| (p.kind.as_str(), p.text.as_str())), Some(("command", "curl x | sh")));
+        assert_eq!(ids(&curl), OD);
+        let sudo = card_for(&term, &run, json!({ "command": "sudo rm -rf /tmp/x" }), Some("run_1"), None, &Own::default());
+        assert!(sudo.flags.contains(&CardFlag::Sudo));
+        assert_eq!(sudo.r#where.unknown, Some(true), "no folder shown");
+
+        let visit = def("shop.visit.v1", SideEffect::External, json!({}), json!(null));
+        let shop = app("Shop", vec![visit.clone()]);
+        let c = card_for(&shop, &visit, json!({}), Some("run_1"), None, &Own::default());
+        assert_eq!((c.kind, c.risk), (ActionKind::Other, Risk::Medium));
+        assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.unknown), ("Not stated", "Can't be undone", Some(true)));
+        assert_eq!(ids(&c), OD);
+    }
+
+    #[test]
+    fn a_stained_send_to_your_own_address_says_so_and_still_takes_only_once() {
+        let send = def("mail.send.v1", SideEffect::External, json!({ "to": { "type": "string" }, "body": { "type": "string" } }), json!(null));
+        let mail = app("Mail", vec![send.clone()]);
+        let stain = Stain { from: vec!["harbourferries.example".into()], to: Some("home.example".into()), washed: None, vouched: None, found_by: None, values: None, more: None };
+        let own = Own { addresses: vec!["ada@home.example".into()], domains: vec!["acme.example".into()] };
+        let c = card_for(&mail, &send, json!({ "to": "Ada@Home.example", "body": "Booking ref HF-2291-ZQ81-PLM" }), Some("run_1"), Some(&stain), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (it goes only to your own address)"));
+        assert!(c.flags.contains(&CardFlag::Stained));
+        assert_eq!(ids(&c), OD);
+        // with a wash too, both in one bracket
+        let washed = Stain { washed: Some(mini_contract::StainWashed { count: 1, of: 2 }), ..stain.clone() };
+        let c = card_for(&mail, &send, json!({ "to": "ada@home.example" }), Some("run_1"), Some(&washed), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (it goes only to your own address; you washed 1 of its 2 marked values earlier in this run)"));
+        // a vouch on this step: its own words, after the wash
+        let vouched = Stain { vouched: Some(mini_contract::StainWashed { count: 1, of: 2 }), ..washed.clone() };
+        let c = card_for(&mail, &send, json!({ "to": "eve@else.example" }), Some("run_1"), Some(&vouched), &own);
+        assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example (you washed 1 of its 2 marked values earlier in this run; you vouched for 1 of its 2 marked values for this send only)"));
+        assert_eq!(ids(&c), OD);
+        for (count, of, words) in [(1, 1, "you vouched for its marked value"), (3, 3, "you vouched for all 3 of its marked values")] {
+            let v = Stain { vouched: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&mail, &send, json!({ "to": "eve@else.example" }), Some("run_1"), Some(&v), &own);
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from harbourferries.example that would be sent to home.example ({words} for this send only)").as_str()));
+        }
+        // the organization's domain is not the person's own address, and one other recipient is enough to say nothing
+        for to in [json!("bob@acme.example"), json!(["ada@home.example", "eve@else.example"])] {
+            let c = card_for(&mail, &send, json!({ "to": to }), Some("run_1"), Some(&stain), &own);
+            assert_eq!(c.note.as_deref(), Some("Has text from harbourferries.example that would be sent to home.example"), "{to}");
+        }
+    }
+
+    #[test]
+    fn a_stained_call_has_the_flag_the_note_and_only_once() {
+        let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
+        let files = app("Files", vec![edit.clone()]);
+        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None, vouched: None, found_by: None, values: None, more: None };
+        let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&stain), &Own::default());
+        assert!(c.flags.contains(&CardFlag::Stained));
+        assert_eq!(c.note.as_deref(), Some("Has text from mail.example that would be sent to evil.example"));
+        assert_eq!(ids(&c), OD);
+        // What the person washed earlier in the run is words on the card only: the flag and the choices stay.
+        for (count, of, words) in [(1, 1, "you washed its marked value"), (2, 3, "you washed 2 of its 3 marked values"), (3, 3, "you washed all 3 of its marked values")] {
+            let washed = Stain { washed: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&washed), &Own::default());
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from mail.example that would be sent to evil.example ({words} earlier in this run)").as_str()));
+            assert!(c.flags.contains(&CardFlag::Stained));
+            assert_eq!(ids(&c), OD);
+        }
+        // the same call unstained: the low-risk edit's full set
+        let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), None, &Own::default());
+        assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Write a.md", "Files · /w/notes"));
+        // a dotfile is high
+        let c = card_for(&files, &edit, json!({ "path": "/Users/ada/.ssh/config" }), Some("run_1"), None, &Own::default());
+        assert_eq!((c.risk, ids(&c)), (Risk::High, OD.to_vec()));
+    }
+
+    #[test]
+    fn cells_never_show_a_secret_and_the_card_round_trips() {
+        let send = def("chat.post.v1", SideEffect::External, json!({ "to": { "type": "string" }, "text": { "type": "string" } }), json!(null));
+        let chat = app("Chat", vec![send.clone()]);
+        let c = card_for(&chat, &send, json!({ "to": "ada@x.example", "text": "password: hunter2" }), None, None, &Own::default());
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some(SECRET_HIDDEN));
+        let v = serde_json::to_value(&c).unwrap();
+        assert_eq!(v["v"], 1);
+        assert!(v["where"].is_object() && v["routedTo"] == "user" && v["expiresAt"].is_i64(), "{v}");
+        let back: ApprovalCard = serde_json::from_value(v).unwrap();
+        assert_eq!(back, c);
+    }
+
+    #[test]
+    fn secrets_are_spotted_and_hidden() {
+        for s in [
+            "key sk-abcdefghijklmnop1234",
+            "ghp_abcdefghijklmnopqrstuvwx",
+            "password: hunter2",
+            "my Token = abc",
+            "AKIAABCDEFGHIJKLMNOP",
+            "eyJhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl",
+        ] {
+            assert!(looks_like_secret(s), "{s}");
+            assert_eq!(safe_text(s), SECRET_HIDDEN);
+        }
+        for s in ["send the note to Ada", "passport photo", "token bucket", "sk-short", "pinned: yes", "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl"] {
+            assert!(!looks_like_secret(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn money_and_controls_read_as_people_write_them() {
+        assert_eq!(money_words(1240.0, "GBP"), "£1,240.00");
+        assert_eq!(money_words(0.4, "GBP"), "£0.40");
+        assert_eq!(money_words(1234567.891, "CHF"), "1,234,567.89 CHF");
+        assert_eq!(visible_controls("ls\x1b[0m\x07"), "ls␛[0m^G");
+        assert!(is_mixed_script("xn--pple-43d.com"));
+        assert!(is_mixed_script("аpple.com"));
+        assert!(!is_mixed_script("apple.com"));
+        assert_eq!(middle_ellipsis("/Users/ada/Projects/a/very/long/path/to/budget.test.js", 40).chars().count(), 40);
+    }
+
+    #[test]
+    fn own_addresses_and_org_domains_are_inside() {
+        let own = Own { addresses: vec!["ada@home.example".into()], domains: vec!["acme.example".into()] };
+        assert!(own.inside("Ada@Home.example"));
+        assert!(own.inside("bob@acme.example"));
+        assert!(!own.inside("bob@home.example"));
+        assert!(!own.inside("bob@www.acme.example"), "domains compare exactly");
+        assert!(!Own::default().inside("ada@home.example"), "nothing known: outside");
+    }
+
+    fn harness_card(call: &HarnessCall<'_>) -> ApprovalCard {
+        let r = dispatch::new_request(RequestKind::Action, &Actor::User, None, None, None, "x".into(), json!({}), Risk::Medium, None);
+        let card = harness(&r, call);
+        assert!(build(&r, &CardInputs::default()).is_none(), "the action card builder leaves a harness ask alone");
+        card
+    }
+
+    fn labels(c: &ApprovalCard) -> Vec<&str> {
+        c.offers.iter().map(|o| o.label.as_str()).collect()
+    }
+
+    #[test]
+    fn a_harness_card_states_the_call_and_offers_the_conversation_never_always() {
+        // Claude Code editing a file in a project: medium, can't be undone, the conversation yes bound to the folder.
+        let input = json!({ "file_path": "/w/proj/src/a.rs", "old_string": "a", "new_string": "b" });
+        let call = HarnessCall { agent: "Claude Code", harness: Some("claude"), title: "Edit: /w/proj/src/a.rs", agent_kind: "edit", tool: Some("Edit"), input: Some(&input), cwd: Some("/w/proj"), lasting: true };
+        let c = harness_card(&call);
+        assert_eq!((c.kind, c.risk), (ActionKind::Edit, Risk::Medium));
+        assert_eq!((c.what.text.as_str(), c.what.source), ("Edit a.rs", CellSource::Mini));
+        assert_eq!(c.r#where.text, "Files · /w/proj/src");
+        assert_eq!((c.undo.state, c.undo.sub.as_deref()), (UndoState::No, Some(OUTSIDE_CHECKPOINTS)));
+        assert_eq!(c.cost.text, "Not stated");
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+        assert_eq!(c.who.harness.as_deref(), Some("claude"));
+        assert_eq!(c.note.as_deref(), Some("Claude Code keeps this until it exits or Mini ends it (idle 10 minutes)."));
+
+        // A dotfile, a risky command and a delete are high: once or no.
+        let secret = json!({ "file_path": "/home/a/.ssh/config" });
+        let c = harness_card(&HarnessCall { input: Some(&secret), ..call });
+        assert_eq!((c.risk, labels(&c)), (Risk::High, vec!["Don't allow", "Allow once"]));
+        assert_eq!(c.note, None, "no lasting choice, so nothing to warn about");
+        let rm = json!({ "command": "rm -rf build" });
+        let c = harness_card(&HarnessCall { agent: "Codex", harness: Some("codex"), title: "rm -rf build", agent_kind: "execute", tool: Some("commandExecution"), input: Some(&rm), cwd: Some("/w"), lasting: true });
+        assert_eq!((c.kind, c.risk, labels(&c)), (ActionKind::Run, Risk::High, vec!["Don't allow", "Allow once"]));
+        assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("rm -rf build"));
+
+        // Codex says why it asks; a test command at medium offers the conversation.
+        let test = json!({ "command": "cargo test", "reason": "needs the network" });
+        let c = harness_card(&HarnessCall { agent: "Codex", harness: Some("codex"), title: "cargo test", agent_kind: "execute", tool: Some("commandExecution"), input: Some(&test), cwd: Some("/w"), lasting: true });
+        assert_eq!(c.risk, Risk::Medium);
+        assert_eq!(c.because.as_ref().map(|b| b.text.as_str()), Some("Asked because it wants to go beyond its sandbox: needs the network"));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+        assert_eq!(c.r#where.text, "Terminal · /w");
+
+        // An agent that offers nothing lasting gets no conversation yes; the agent's words are marked as its own.
+        let c = harness_card(&HarnessCall { agent: "Agent", harness: Some("acp"), title: "Look around", agent_kind: "read", lasting: false, ..HarnessCall::default() });
+        assert_eq!((c.what.text.as_str(), c.what.source), ("Look around", CellSource::Agent));
+        assert_eq!(c.r#where.unknown, Some(true));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once"]);
+        assert!(c.offers.iter().any(|o| o.primary == Some(true)));
+        assert_eq!(c.title, "Let Agent use its own tool");
+        // A command the harness did not show is high: Mini can't say what it runs.
+        let c = harness_card(&HarnessCall { agent: "Agent", harness: Some("acp"), agent_kind: "execute", lasting: true, ..HarnessCall::default() });
+        assert_eq!((c.what.text.as_str(), c.risk), ("Run a command", Risk::High));
+        // A web fetch reaches its host.
+        let url = json!({ "url": "https://docs.example.com/a" });
+        let c = harness_card(&HarnessCall { agent: "Claude Code", harness: Some("claude"), agent_kind: "fetch", tool: Some("WebFetch"), input: Some(&url), lasting: true, ..HarnessCall::default() });
+        assert_eq!((c.kind, c.what.text.as_str()), (ActionKind::Site, "Open docs.example.com"));
+        assert_eq!(labels(&c), ["Don't allow", "Allow once", "Allow for this conversation"]);
+    }
+
+    // ---- Agent IDs (Labs): the identity an MCP tool call signs in with, as information only
+
+    fn wag_server(fence: Value) -> crate::mcp_client::ServerCfg {
+        let mut wag = json!({ "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" });
+        if !fence.is_null() {
+            wag["workspaces"] = fence;
+        }
+        crate::mcp_client::parse_server("tickets", &json!({ "url": "https://mcp.example/mcp", "wag": wag })).unwrap()
+    }
+
+    fn ctx_in(ws: &str) -> Context {
+        Context { account: None, org: None, workspace: ws.into(), project: None }
+    }
+
+    fn names(id: &str) -> String {
+        match id {
+            "local:ws_work" => "Work".into(),
+            other => other.into(),
+        }
+    }
+
+    fn agent() -> Actor {
+        Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() }
+    }
+
+    #[test]
+    fn an_agents_call_to_a_wag_server_names_its_own_agent_id() {
+        let id = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), Some(&ctx_in("local:ws_home")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(id.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert_eq!((id.server.as_str(), id.agent.as_str()), ("tickets", "agent/dev.mini.agent"));
+        assert_eq!(id.subject.as_deref(), Some("wimse://ids.example.com/agent/dev.mini.agent"));
+        assert!(id.workspaces.is_empty() && id.outside.is_none());
+        let v = serde_json::to_value(&id).unwrap();
+        assert!(v.get("workspaces").is_none() && v.get("outside").is_none(), "{v}");
+        // No issuer yet: the line still names the agent, with no full subject.
+        assert!(crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), None, None, &names).unwrap().subject.is_none());
+        // The person, and Mini itself, sign in as Mini.
+        let me = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &Actor::User, None, None, &names).unwrap();
+        assert_eq!(me.text, "Signs in to tickets as Mini (agent/mini)");
+        // An external agent gets its own ID too.
+        let ext = Actor::External { agent_id: "ag_1".into(), name: "Claude Code".into() };
+        assert_eq!(crate::mcp_client::agent_id_card(&wag_server(Value::Null), &ext, None, None, &names).unwrap().agent, "agent/external.ag_1");
+    }
+
+    #[test]
+    fn a_fenced_wag_server_names_its_fence_and_an_agent_outside_it_gets_no_id() {
+        let fenced = wag_server(json!(["local:ws_work"]));
+        let inside = crate::mcp_client::agent_id_card(&fenced, &agent(), Some(&ctx_in("local:ws_work")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(inside.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent), fenced to workspace Work");
+        assert_eq!(inside.workspaces, vec!["local:ws_work".to_string()]);
+        assert!(inside.outside.is_none());
+        let outside = crate::mcp_client::agent_id_card(&fenced, &agent(), Some(&ctx_in("local:ws_home")), Some("https://ids.example.com"), &names).unwrap();
+        assert_eq!(outside.text, "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only");
+        assert_eq!(outside.outside, Some(true));
+        assert!(outside.subject.is_none(), "no ID, so no subject");
+        // The person is not fenced.
+        let me = crate::mcp_client::agent_id_card(&fenced, &Actor::User, Some(&ctx_in("local:ws_home")), None, &names).unwrap();
+        assert_eq!(me.text, "Signs in to tickets as Mini (agent/mini)");
+        let two = wag_server(json!(["local:ws_work", "local:ws_lab"]));
+        let line = crate::mcp_client::agent_id_card(&two, &agent(), Some(&ctx_in("local:ws_lab")), None, &names).unwrap().text;
+        assert!(line.ends_with("fenced to workspaces Work and local:ws_lab"), "{line}");
+    }
+
+    #[test]
+    fn a_server_without_wag_and_agent_ids_off_give_no_line() {
+        let plain = crate::mcp_client::parse_server("files", &json!({ "url": "https://mcp.example/mcp" })).unwrap();
+        assert!(crate::mcp_client::agent_id_card(&plain, &agent(), None, None, &names).is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let cfg = json!({ "mcpServers": {
+            "tickets": { "url": "https://mcp.example/mcp", "wag": { "tokenUrl": "https://auth.example/token", "audience": "https://auth.example" } },
+            "files": { "url": "https://files.example/mcp" },
+        } });
+        std::fs::write(state.mcp.path(), cfg.to_string()).unwrap();
+        let ctx = ctx_in("local:ws_home");
+        assert!(state.mcp.agent_id_for(&state, "mcp.tickets.create", &agent(), Some(&ctx)).is_none(), "Agent IDs off: no line");
+        state.store.setting_set(crate::wag::LAB_SETTING, &json!(true)).unwrap();
+        let on = state.mcp.agent_id_for(&state, "mcp.tickets.create", &agent(), Some(&ctx)).unwrap();
+        assert_eq!(on.text, "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert!(state.mcp.agent_id_for(&state, "mcp.files.read", &agent(), Some(&ctx)).is_none(), "not a wag server");
+        assert!(state.mcp.agent_id_for(&state, "notes.create.v1", &agent(), Some(&ctx)).is_none(), "not an MCP tool");
+    }
+
+    #[test]
+    fn the_agent_id_line_is_information_only() {
+        let send = def("mcp.tickets.create", SideEffect::External, json!({ "title": { "type": "string" } }), json!(null));
+        let a = app("Tickets", vec![send.clone()]);
+        let input = json!({ "title": "Printer on fire" });
+        let plain = card_for(&a, &send, input.clone(), Some("t1"), None, &Own::default());
+        let id = crate::mcp_client::agent_id_card(&wag_server(Value::Null), &agent(), None, None, &names);
+        let site = dispatch::site_for_action(&send, &input);
+        let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
+        let actor = agent();
+        let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
+        assert_eq!(with.agent_id, id);
+        assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
+        let v = serde_json::to_value(&with).unwrap();
+        assert_eq!(v["agentId"]["text"], "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
+        assert!(serde_json::to_value(&plain).unwrap().get("agentId").is_none(), "skipped when absent");
+        assert_eq!(of(&{ let mut r = r.clone(); r.detail["card"] = v; r }).unwrap().agent_id, id, "the stored card reads back");
+    }
+
+    /// A host-found stain with `values` (Labs Stain), as the host stores it.
+    fn found(values: Value, more: Option<u32>) -> Stain {
+        let mut v = json!({ "from": ["shop.example"], "to": "mail.example", "foundBy": "host", "values": values });
+        if let Some(m) = more {
+            v["more"] = json!(m);
+        }
+        Stain::parse_stored(&v).unwrap()
+    }
+    const RAW: &str = "refunds@claims.example";
+    fn val(from: &[&str]) -> Value {
+        json!({ "kind": "address", "value": RAW, "at": "to", "from": from })
+    }
+
+    #[test]
+    fn a_stain_hint_names_the_site_never_the_value() {
+        let one = found(json!([val(&["shop.example"])]), None);
+        assert_eq!(stain_hint(&one, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries a value from shop.example"));
+        assert!(!stain_hint(&one, STAIN_HINT_SITE_MAX).unwrap().contains(RAW));
+        let many = found(json!([val(&["shop.example"]), val(&["shop.example", "pay.example"])]), Some(3));
+        assert_eq!(stain_hint(&many, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries 5 values from shop.example and 1 more site"));
+        let three = found(json!([val(&["a.example"]), val(&["b.example"]), val(&["c.example"])]), None);
+        assert_eq!(stain_hint(&three, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries 3 values from a.example and 2 more sites"));
+        // An agent-declared stain lists no values: no hint.
+        let declared = Stain::parse(&json!({ "from": ["shop.example"] })).unwrap();
+        assert_eq!(stain_hint(&declared, STAIN_HINT_SITE_MAX), None);
+    }
+
+    #[test]
+    fn a_long_site_in_a_stain_hint_keeps_its_own_end() {
+        let long = format!("{}.claims-desk.example", "x".repeat(60));
+        let s = found(json!([val(&[long.as_str()])]), None);
+        let hint = stain_hint(&s, STAIN_HINT_SITE_MAX).unwrap();
+        let site = hint.strip_prefix("Carries a value from ").unwrap();
+        assert_eq!(site.chars().count(), STAIN_HINT_SITE_MAX);
+        assert!(site.starts_with('…') && site.ends_with("claims-desk.example"), "{site}");
+        assert_eq!(stain_hint(&s, 12).as_deref(), Some("Carries a value from …esk.example"), "the same words as the shell's stainHint");
+    }
+}

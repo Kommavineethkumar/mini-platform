@@ -1,12 +1,17 @@
-// About: version and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
+// About: this build (version, build, host, engine, Copy version: SET-31), updates (manual today: UPD-03) and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
-import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, textPx } from "@mini/kit";
-import { hostUrl } from "../../api/client";
+import { useEffect, useState } from "preact/hooks";
+import { Button, EmptyPanel, ErrorNote, Field, Toggle, textPx } from "@mini/kit";
+import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
-import { useLoad } from "../common/hooks";
+import { useAction, useLoad } from "../common/hooks";
 import { Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { useCoreSettings } from "./core";
+import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, refreshAppUpdate } from "../../state/appUpdate";
+import { DataLocation, realDeps as dataDeps } from "./AboutData";
+import { NO_RELEASE_PAGE, UPDATES_MANUAL, buildLine, engineLine, hostLine, releasePage, versionLine, versionText } from "./aboutModel";
+import type { ShellOs } from "./dataLocationModel";
 
 export interface LicenseComponent {
   kind: string; name: string; version: string; declaredLicense: string; licenseRelied?: string[]; repository?: string; homepage?: string;
@@ -51,19 +56,19 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
   return (
     <div style={{ borderTop: "1px solid var(--line, rgba(128,128,128,.18))" }} data-name={c.name}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        style={{ display: "flex", width: "100%", gap: 10, alignItems: "baseline", border: 0, background: "none", padding: "8px 0", textAlign: "left", color: "inherit", font: "inherit" }}>
-        <span style={{ flex: 1, fontWeight: 600, fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: 400 }}>{c.version}</span></span>
+        style={{ display: "flex", width: "100%", gap: "var(--sp-25)", alignItems: "baseline", border: 0, background: "none", padding: "var(--sp-2) 0", textAlign: "left", color: "inherit", font: "inherit" }}>
+        <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
         {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.declaredLicense}</span>
       </button>
       {open && (
-        <div style={{ padding: "0 0 12px", display: "grid", gap: 8, fontSize: textPx(12.5) }}>
+        <div style={{ padding: "0 0 var(--sp-3)", display: "grid", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
           {c.copyright?.length ? <div>{c.copyright.map((l) => <div>{l}</div>)}</div> : <div class="muted">No copyright line is published for this package.</div>}
           {c.copyleft?.length && link ? <div>{c.copyleft.join(", ")} applies to this package's own files. Unmodified; its source is at <span class="mono">{link}</span>.</div> : link ? <div class="muted mono">{link}</div> : null}
           {(c.texts ?? []).map((id) => texts[id] && (
             <details>
               <summary>{texts[id].license} text</summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
+              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
             </details>
           ))}
         </div>
@@ -79,22 +84,22 @@ export function Licences({ data }: { data: Licenses }) {
   return (
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 0 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
           <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
           {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
-          {!hits.length && <div class="muted">No package matches "{q}".</div>}
+          {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No package matches "{q}".</>} />}
         </div>
       </SettingGroup>
       <SettingGroup id="engine-packs" title="Engine packs">
-        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{CHROMIUM_NOTICE}</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
         </div>
       </SettingGroup>
       <SettingGroup id="system-components" title="System components">
-        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
           {data.notBundled.map((n) => (
             <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
@@ -102,6 +107,83 @@ export function Licences({ data }: { data: Licenses }) {
         </div>
       </SettingGroup>
     </>
+  );
+}
+
+export interface BuildDeps {
+  /** The rows of `GET /api/v1/engines`, or [] when the host has none to give. */
+  engines: () => Promise<EngineInfo[]>;
+  copy: (text: string) => Promise<void>;
+  shellOs: () => ShellOs;
+}
+export const realBuildDeps: BuildDeps = {
+  engines: async () => normalizeEngines(await api.enginesRaw()),
+  copy: (text) => navigator.clipboard.writeText(text),
+  shellOs: dataDeps.shellOs,
+};
+
+/** SET-31: Version (with Copy version), Build, Host and Engine, from what the shell already knows. Copy goes to the clipboard only. */
+export function BuildRows({ deps = realBuildDeps }: { deps?: BuildDeps }) {
+  const st = statusSignal.value;
+  const [engines, setEngines] = useState<EngineInfo[] | undefined>();
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    let live = true;
+    deps.engines().then((l) => { if (live) setEngines(l); }, () => { if (live) setEngines([]); });
+    return () => { live = false; };
+  }, [deps]);
+  const facts = { version: st?.version, api: st?.api, shellBuild: st?.shellBuild, role: st?.role, dev: st?.dev };
+  const os = deps.shellOs();
+  const engine = engineLine(engines);
+  const copy = async () => {
+    try { await deps.copy(versionText(facts, os, engine)); setSaid("Copied the version and build."); } catch { setSaid("Mini could not copy to the clipboard."); }
+  };
+  return (
+    <SettingGroup id="build-group" title="This build">
+      <Setting id="about-version" title="Version" sub={versionLine(facts)}
+        control={<Button icon="copy" onClick={() => void copy()}>Copy version</Button>} />
+      <Setting id="about-build" title="Build" sub={buildLine(facts, os)} />
+      <Setting id="about-host" title="Host" sub={hostLine(facts)} />
+      {engine && <Setting id="about-engine" title="Engine" sub={engine} />}
+      {said ? <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{said}</div> : null}
+    </SettingGroup>
+  );
+}
+
+/** Mini's own updates: the newer version if the host found one, a link to its release page, and the off switch. */
+function Updates() {
+  const cs = useCoreSettings();
+  const act = useAction();
+  const [checking, setChecking] = useState(false);
+  const s = appUpdate.value;
+  useEffect(() => { void refreshAppUpdate(); }, []);
+  const check = async () => { setChecking(true); try { await checkAppUpdate(); } finally { setChecking(false); } };
+  return (
+    <SettingGroup id="updates-group" title="Updates">
+      <ManualUpdates available={s?.available} />
+      <Setting id="app-update" title="Mini updates" sub={appUpdateLine(s) || "Looks at the release page for a newer Mini."}
+        help="Mini only tells you about a new version and links to its release page. It does not download or install anything by itself."
+        control={
+          <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
+            {s?.available && <a class="btn" href={s.available.url} target="_blank" rel="noopener noreferrer">See Mini {s.available.version}</a>}
+            {s?.configured !== false && <Button disabled={checking} onClick={() => void check()}>{checking ? "Checking..." : "Check now"}</Button>}
+          </span>} />
+      {s?.configured !== false && (
+        <Setting id="app-update-auto" title="Check automatically" sub="About once a day, and quietly when you are offline."
+          control={<Toggle label="Check for Mini updates automatically" on={cs.get<boolean>(APP_UPDATE_SETTING, true) !== false} disabled={act.busy}
+            onChange={(on) => void act.run(async () => { await cs.save(APP_UPDATE_SETTING, on); await refreshAppUpdate(); })} />} />
+      )}
+      <ErrorNote error={act.error} />
+    </SettingGroup>
+  );
+}
+
+/** UPD-03: updates are installed by hand; Open release page uses the link About already has (or the newer version's page). */
+export function ManualUpdates({ available, repo = releaseRepo }: { available?: { url: string } | null; repo?: string }) {
+  const page = releasePage(repo, available);
+  return (
+    <Setting id="app-update-manual" title="How updates install" sub={page ? UPDATES_MANUAL : NO_RELEASE_PAGE}
+      control={page ? <a class="btn" href={page} target="_blank" rel="noopener noreferrer">Open release page</a> : undefined} />
   );
 }
 
@@ -115,15 +197,17 @@ export function About() {
   const d = notices.data;
   return (
     <>
-      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"}
-        right={releaseRepo && <a href={`https://github.com/${releaseRepo}/releases`} target="_blank" rel="noopener noreferrer">View desktop releases</a>} />
+      <SectionHead title="About" sub={st?.version ? `Mini ${st.version}` : "Mini"} />
+      <BuildRows />
       <SettingGroup id="licence-group" title="Licence">
         <Setting id="licence" title="Mini licence" sub="Mini is open software under the Apache License 2.0."
           control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
         <Setting id="notice" title="Notice" sub="Credits and attributions that ship with Mini."
           control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
-        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 14px", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </SettingGroup>
+      <Updates />
+      <DataLocation />
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />
       {d && <Licences data={d.third} />}

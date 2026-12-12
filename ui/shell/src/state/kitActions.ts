@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { api, explain } from "../api/client";
 import { emptyLayout } from "./layout";
 import { bundleEnv, savedLayoutFor, savedLayouts } from "./savedLayouts";
-import { activeWorkspaceId, appById, layout, refreshContexts, replaceLayout, status, switchContext, toast, writeWorkspaceLayout } from "./store";
+import { activeWorkspaceId, appById, layout, refreshContexts, replaceLayout, status, switchContext, failToast, toast, writeWorkspaceLayout } from "./store";
 import { exportKit, diffKits, kitAsRecipe, planKit, type KitBody, type KitDeclined, type KitDiff, type KitExportInput, type KitPlan, type KitEnv } from "./workspaceKit";
 
 /** A kit as the Portal lists it (no body). */
@@ -59,6 +59,28 @@ export async function publishKit(t: KitTeam, name: string, description: string, 
   }
 }
 
+/**
+ * The version Portal will give the next publish under `name` (flow ACC-11). Portal's publish takes no version field: it
+ * numbers versions itself, one past the highest it has had under that name. Read from the live list (`listKits`), so a
+ * name that exists gives its latest + 1. A name not in the list gives 1, but Portal continues the numbering of a kit
+ * that was retracted, which the list does not show (`afterRetract`). Undefined while the list is not read.
+ */
+export function nextKitVersion(kits: readonly KitSummary[] | null | undefined, name: string): { version: number; republish: boolean } | undefined {
+  if (!kits || !name) return undefined;
+  const latest = kits.find((k) => k.name === name);
+  return latest ? { version: latest.version + 1, republish: true } : { version: 1, republish: false };
+}
+
+/** The read-only version line under the kit's name: the number and why it cannot be typed. */
+export function kitVersionText(next: { version: number; republish: boolean } | undefined, loadFailed: boolean): { value: string; note: string } {
+  const why = "Portal numbers each published version itself and takes no version from Mini, so this cannot be changed here.";
+  if (!next) return loadFailed
+    ? { value: "Assigned by Portal", note: `Mini could not read the kits already published. ${why}` }
+    : { value: "Reading…", note: why };
+  if (next.republish) return { value: `Version ${next.version}`, note: `${why} If nothing changed since version ${next.version - 1}, Portal keeps version ${next.version - 1}.` };
+  return { value: "Version 1", note: `${why} A kit by this name that was retracted continues from its last number.` };
+}
+
 function kitEnv(): KitEnv {
   return {
     ...bundleEnv(),
@@ -93,7 +115,7 @@ export async function applyKit(t: KitTeam, kit: KitVersion, input: { workspace: 
     toast(`Workspace “${w.name}” opened from the kit “${kit.name}”.${left}`, { icon: left ? "warn" : "check" });
     return { ok: true, workspace: w.id, plan };
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return { ok: false, plan };
   }
 }
@@ -154,7 +176,7 @@ export async function adoptKitUpdate(workspace: string, update: KitUpdate): Prom
     toast(`Updated to version ${latest.version} of “${latest.name}”.`, { icon: "check" });
     return true;
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return false;
   }
 }

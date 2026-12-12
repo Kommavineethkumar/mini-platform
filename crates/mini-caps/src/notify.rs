@@ -400,6 +400,20 @@ fn toast_view(args: &Value, caller: &str) -> MiniResult<Option<Value>> {
     Ok(Some(out))
 }
 
+/// Store `count` as the app's badge unless the store already holds exactly that; `Ok(true)` when it wrote. Apps often
+/// re-send an unchanged count, and a read is far cheaper than a write (each `kv_set` is an encrypted SQLite write plus
+/// WAL traffic). The comparison is against the stored row, not a copy in memory, so it is right after a restart (the
+/// row survived) and after a reset, purge or uninstall (the row is gone, so the next badge writes again).
+fn persist_badge(env: &dyn HostEnv, app: &str, count: u64) -> MiniResult<bool> {
+    let value = json!(count);
+    // A failed read falls through to the write, as before.
+    if env.kv_get("core:badges", app).ok().flatten().as_ref() == Some(&value) {
+        return Ok(false);
+    }
+    env.kv_set("core:badges", app, &value)?;
+    Ok(true)
+}
+
 impl Capability for NotifyCap {
     fn id(&self) -> &'static str {
         "notify"
@@ -476,7 +490,8 @@ impl Capability for NotifyCap {
                             )
                         })?;
                     // Persist so the shell can restore badges after a reload; failure is not fatal.
-                    let _ = call.env.kv_set("core:badges", &app, &json!(count));
+                    let (env, key) = (call.env.clone(), app.to_string());
+                    let _ = blocking(move || persist_badge(env.as_ref(), &key, count)).await;
                     call.env.emit(
                         Event::new("badge", json!({ "appId": app, "count": count })).for_app(&app),
                     );
@@ -495,5 +510,46 @@ impl Capability for NotifyCap {
             }
             json(json!({ "ok": true }))
         })
+    }
+}
+
+#[cfg(test)]
+mod badge_tests {
+    use super::*;
+    use crate::testutil::*;
+
+    #[test]
+    fn an_unchanged_badge_is_not_written_again() {
+        let env = FakeEnv::temp();
+        assert!(persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+        assert!(!persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+        assert!(persist_badge(env.as_ref(), "dev.t", 4).unwrap());
+        assert!(persist_badge(env.as_ref(), "dev.u", 4).unwrap(), "one app's badge says nothing about another's");
+        assert!(persist_badge(env.as_ref(), "dev.t", 0).unwrap());
+        assert!(!persist_badge(env.as_ref(), "dev.t", 0).unwrap());
+    }
+
+    #[test]
+    fn a_reset_or_a_restart_with_other_data_writes_again() {
+        let env = FakeEnv::temp();
+        assert!(persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+        // Reset, purge or uninstall removed the row: the same count is stored again.
+        env.kv_delete("core:badges", "dev.t").unwrap();
+        assert!(persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+        assert_eq!(env.kv_get("core:badges", "dev.t").unwrap(), Some(json!(3)));
+        // A fresh process keeps no memory of its own: the stored row decides (here it differs, so it writes).
+        env.kv_set("core:badges", "dev.t", &json!(7)).unwrap();
+        assert!(persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+        assert!(!persist_badge(env.as_ref(), "dev.t", 3).unwrap());
+    }
+
+    #[tokio::test]
+    async fn every_badge_call_still_reaches_the_shell() {
+        let env = FakeEnv::temp();
+        for _ in 0..2 {
+            call_cap(&env, &NotifyCap, Some("dev.t"), "w", "badge", json!({"count": 5}), json!({})).await.unwrap();
+        }
+        assert_eq!(env.events_of("badge").len(), 2);
+        assert_eq!(env.kv_get("core:badges", "dev.t").unwrap(), Some(json!(5)));
     }
 }

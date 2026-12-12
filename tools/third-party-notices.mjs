@@ -45,6 +45,7 @@ export const POLICY = {
   // Per-package exceptions: package name -> extra SPDX ids that are accepted for that package only.
   exceptions: {
     "webpki-roots": ["CDLA-Permissive-2.0"], // Mozilla's CA list as data; permissive, attribution only
+    "libbz2-rs-sys": ["bzip2-1.0.6"], // bzip2 in Rust, to unpack the speech downloads; permissive (keep the notice, do not misrepresent the origin)
   },
   // Licences with obligations beyond "keep the notice": reported in the notices file and the audit.
   copyleft: {
@@ -60,11 +61,11 @@ export const POLICY = {
 const RANK = {
   "MIT-0": 0, "0BSD": 0, "Unlicense": 0, "CC0-1.0": 0, "LicenseRef-PublicDomain-SQLite": 0,
   "MIT": 1, "ISC": 1, "BSD-2-Clause": 1, "BSD-3-Clause": 1, "Zlib": 1, "Unicode-3.0": 1, "Unicode-DFS-2016": 1, "BSL-1.0": 1,
-  "CDLA-Permissive-2.0": 1, "Apache-2.0": 2, "Apache-2.0 WITH LLVM-exception": 2, "MPL-2.0": 3,
+  "CDLA-Permissive-2.0": 1, "bzip2-1.0.6": 1, "Apache-2.0": 2, "Apache-2.0 WITH LLVM-exception": 2, "MPL-2.0": 3,
 };
 // Tie-break among equal ranks (MIT first because its text is the shortest to carry).
 const PREFER = ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "BSL-1.0", "Apache-2.0"];
-const GROUP_ORDER = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "BSL-1.0", "MPL-2.0", "CDLA-Permissive-2.0", "OFL-1.1", "LicenseRef-PublicDomain-SQLite"];
+const GROUP_ORDER = ["MIT", "Apache-2.0", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "0BSD", "CC0-1.0", "BSL-1.0", "MPL-2.0", "CDLA-Permissive-2.0", "bzip2-1.0.6", "OFL-1.1", "LicenseRef-PublicDomain-SQLite"];
 
 // Rust targets that ship, and how they are named in the output.
 const TARGETS = [
@@ -105,23 +106,23 @@ const NATIVE = [
   // may keep the upstream name (OFL-1.1 condition 3).
   {
     name: "Google Sans", ecosystem: "native", source: "font", license: "OFL-1.1",
-    via: "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
+    via: "Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2",
     platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit", "tools/relay-web"],
     version: () => "14.000",
     repository: "https://github.com/googlefonts/googlesans",
-    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSans.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSans.txt"],
-    assets: ["ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2"],
+    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSans.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSans.txt", "tools/site-web/public/vendor/fonts/OFL-GoogleSans.txt"],
+    assets: ["ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2", "tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2"],
     sha256: "215cc18cf3c463e59219e851b705583d77198ab8c5fb79bd8fd2cdd579ad6bd8",
     note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
   },
   {
     name: "Google Sans Code", ecosystem: "native", source: "font", license: "OFL-1.1",
-    via: "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
+    via: "Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2",
     platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit", "tools/relay-web"],
     version: () => "7.001",
     repository: "https://github.com/googlefonts/googlesans-code",
-    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSansCode.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSansCode.txt"],
-    assets: ["ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2"],
+    licenceFiles: ["ui/kit/src/fonts/OFL-GoogleSansCode.txt", "tools/relay-web/public/vendor/fonts/OFL-GoogleSansCode.txt", "tools/site-web/public/vendor/fonts/OFL-GoogleSansCode.txt"],
+    assets: ["ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2", "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2", "tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2"],
     sha256: "98eee6fe6dc8f6341f80caf9c7e72a5241dd78188d403a12bc6aeb23a3e8c1a3",
     note: "SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.",
   },
@@ -146,6 +147,9 @@ const NOT_BUNDLED = [
   { name: "WebView2 runtime (Evergreen)", where: "Windows", license: "Microsoft WebView2 Runtime licence terms", how: "Installed by Microsoft's bootstrapper, which the NSIS installer carries (or downloads). The runtime itself is not part of Mini's files.", change: "A fixed-version runtime inside Mini's files would make Mini a redistributor of the Edge/Chromium notices; do not do that without reading Microsoft's redistribution terms." },
   { name: "WebKit (WKWebView)", where: "macOS", license: "part of macOS", how: "System framework; nothing of it is copied into Mini.app.", change: "None." },
   { name: "Chrome for Testing (the Chromium engine pack)", where: "all desktop platforms, only when the user chooses it", license: "Google Chrome terms of service; Chromium and third-party notices inside the download", how: "Mini downloads it straight from Google on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Its own open-source notices are in the download (chrome://credits in that browser).", change: "A Mini-built or Mini-hosted engine would be redistribution: it needs its own notices bundle (Chromium's credits page) and a licence review." },
+  { name: "sherpa-onnx 2.0.3 (speech engine, with ONNX Runtime)", where: "macOS, only when the user installs a speech model in Voice settings", license: "Apache-2.0 (ONNX Runtime: MIT)", how: "Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Its licence file is in the download.", change: "None." },
+  { name: "Whisper base.en speech-to-text model (OpenAI, converted by sherpa-onnx)", where: "macOS, only when the user installs a speech model in Voice settings", license: "MIT", how: "Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it.", change: "None." },
+  { name: "Pocket TTS text-to-speech model and its sample voice (Kyutai)", where: "macOS, only when the user installs a speech model in Voice settings", license: "CC-BY-4.0", how: "Mini downloads it straight from the sherpa-onnx project's release page on the user's request and verifies its SHA-256. Mini never hosts or redistributes it. Voice settings shows the attribution next to the model, and the licence file is in the download.", change: "None." },
   { name: "Microsoft Edge WebView2 Evergreen bootstrapper", where: "Windows installer", license: "Microsoft redistribution terms", how: "The NSIS installer embeds Microsoft's unmodified MicrosoftEdgeWebview2Setup.exe, which Microsoft permits applications to redistribute.", change: "Keep it unmodified and from Microsoft's fwlink." },
 ];
 
@@ -222,6 +226,7 @@ export function detect(text) {
   if (/Mozilla Public License,? (Version|v\.?) ?2\.0/i.test(t)) return "MPL-2.0"; // mentions the GPL as a "secondary licence"
   if (/GNU (Lesser |Library |Affero )?General Public License/i.test(t)) return "GPL-family";
   if (/Community Data License Agreement - Permissive - Version 2\.0/i.test(t)) return "CDLA-Permissive-2.0";
+  if (/The origin of this software must not be misrepresented/i.test(t) && /name of the author may not be used to endorse/i.test(t)) return "bzip2-1.0.6";
   if (/UNICODE LICENSE V3/i.test(t)) return "Unicode-3.0";
   if (/Unicode Data Files and Software License|UNICODE, INC\. LICENSE AGREEMENT/i.test(t)) return "Unicode-DFS-2016";
   if (/Boost Software License/i.test(t)) return "BSL-1.0";
@@ -462,8 +467,10 @@ function collectVendoredJs(problems) {
 const VENDORED_ACK = {
   "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
+  "tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
   "tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
+  "tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2": "Google Sans Code, variable Latin subset, OFL-1.1 (NATIVE: Google Sans Code)",
   "ui/kit/src/fonts/OFL-GoogleSans.txt": "the licence text of Google Sans (reproduced in the notices)",
   "ui/kit/src/fonts/OFL-GoogleSansCode.txt": "the licence text of Google Sans Code (reproduced in the notices)",
 };

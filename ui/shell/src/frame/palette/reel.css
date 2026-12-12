@@ -1,0 +1,163 @@
+/* Reel (Labs: labs.reel): the rolling first word, the search pill, and finds that land as cards. */
+.pal-reel {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: ns-resize;
+  overflow: visible;
+}
+
+.pal-reel:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+.pal-reel-win {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pal-reel-on {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.pal-reel[data-dir="down"] .pal-reel-on { animation: pal-reel-in-down 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
+.pal-reel[data-dir="up"] .pal-reel-on { animation: pal-reel-in-up 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
+
+/* The neighbours, faded and blurred above and below, like the next symbols on a reel. */
+.pal-reel-ghost {
+  position: absolute;
+  left: 17px;
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  color: var(--muted);
+  opacity: 0.4;
+  filter: blur(1.2px);
+  pointer-events: none;
+}
+
+.pal-reel-ghost.up { bottom: calc(100% + 3px); }
+.pal-reel-ghost.down { top: calc(100% + 3px); }
+
+@keyframes pal-reel-in-down {
+  from { transform: translateY(70%); opacity: 0.15; filter: blur(3px); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+
+@keyframes pal-reel-in-up {
+  from { transform: translateY(-70%); opacity: 0.15; filter: blur(3px); }
+  to { transform: none; opacity: 1; filter: none; }
+}
+
+.pal-reel-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+  height: 24px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  animation: pal-reel-pill-in 200ms ease-out;
+}
+
+.pal-reel-pill.searching {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.pal-reel-spin {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-round);
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  animation: pal-reel-spin 0.8s linear infinite;
+}
+
+@keyframes pal-reel-pill-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes pal-reel-spin { to { transform: rotate(360deg); } }
+
+/* Finds land as cards, one after another, each under the name of the app it came from. */
+.pal-item.pal-reel-card {
+  margin: var(--sp-1) var(--sp-2);
+  width: calc(100% - 2 * var(--sp-2));
+  border: 1px solid var(--hair);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--sheet) 70%, transparent);
+  animation: pal-reel-land 320ms cubic-bezier(0.2, 0.9, 0.25, 1.1) both;
+  animation-delay: var(--reel-delay, 0ms);
+}
+
+/* The selected card keeps the palette's selection fill: its words are drawn in the ink that goes on that fill (native.css),
+   so the card's own pale ground under them would leave the title and the line below it unreadable. */
+.pal-item.pal-reel-card[aria-selected="true"] {
+  background: var(--accent-fill);
+  border-color: transparent;
+}
+
+.pal-reel-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+.pal-item.pal-reel-card[aria-selected="true"] .pal-reel-owner { color: var(--on-accent); }
+
+@keyframes pal-reel-land {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.pal-reel-pill.trying {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* Themes stop: each card shows the theme's ground, surface, text and accent as a strip of chips. */
+.pal-reel-swatch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.pal-reel-swatch i { flex: 1; }
+
+.pal-reel-swatch.mini {
+  background: linear-gradient(135deg, var(--ground) 0 50%, var(--accent) 50% 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .pal-reel-on,
+  :root:not([data-motion="full"]) .pal-reel-pill,
+  :root:not([data-motion="full"]) .pal-item.pal-reel-card { animation: none; }
+  :root:not([data-motion="full"]) .pal-reel-spin { animation-duration: 2.4s; }
+}
+
+:root[data-motion="reduced"] .pal-reel-on,
+:root[data-motion="reduced"] .pal-reel-pill,
+:root[data-motion="reduced"] .pal-item.pal-reel-card { animation: none; }
+:root[data-motion="reduced"] .pal-reel-spin { animation-duration: 2.4s; }

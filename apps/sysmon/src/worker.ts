@@ -44,7 +44,10 @@ export default defineWorker<Actions>({
   },
 
   async "sysmon.widget.summary.v1"(_input, ctx) {
-    const [snap, hist] = [await ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", {}), await ctx.cap<MetricsHistory>("host.metrics", "history", {})];
+    const [snap, hist] = await Promise.all([
+      ctx.cap<MetricsSnapshot>("host.metrics", "snapshot", {}),
+      ctx.cap<MetricsHistory>("host.metrics", "history", {}),
+    ]);
     return summaryWidget(snap, hist);
   },
 

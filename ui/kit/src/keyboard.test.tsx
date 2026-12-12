@@ -4,7 +4,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
-import { Dialog, MenuItem, Popover, Table, ToastStack, setOverlayHold, setOverlayReady } from "./index";
+import { Dialog, MenuItem, Popover, Portal, Table, ToastStack, setOverlayHold, setOverlayReady } from "./index";
+
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
 
 let root: HTMLElement;
 let tick = 0;
@@ -62,7 +68,7 @@ describe("menu typeahead", () => {
     key("ArrowDown");
     key("o");
     expect(focused()).toBe("Open");
-    const field = document.querySelector<HTMLInputElement>('input[aria-label="Filter"]')!;
+    const field = present(document.querySelector<HTMLInputElement>('input[aria-label="Filter"]'));
     field.focus();
     expect(key("s", field).defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(field);
@@ -71,10 +77,55 @@ describe("menu typeahead", () => {
   it("does not take shortcuts or Space", () => {
     menu();
     const ev = new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true });
-    act(() => { document.activeElement!.dispatchEvent(ev); });
+    act(() => { present(document.activeElement).dispatchEvent(ev); });
     expect(focused()).toBe("Open");
     key(" ");
     expect(focused()).toBe("Open");
+  });
+});
+
+describe("one menu row lit at a time", () => {
+  const menu = () => act(() => {
+    render(<Popover x={10} y={10} onClose={() => {}} label="Actions"><input aria-label="Filter" /><MenuItem>Open</MenuItem><MenuItem disabled>Save</MenuItem><MenuItem>Share</MenuItem></Popover>, root);
+  });
+  const el = () => present(document.querySelector<HTMLElement>(".mini-menu"));
+  const item = (name: string) => present([...el().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent === name));
+  const move = (target: Element, x: number, y: number) => act(() => { target.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: x, clientY: y })); });
+
+  it("the row the pointer moves over takes focus; a pointer that has not moved takes nothing", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Share"), 40, 80); // the first report only says where the pointer is
+    expect(focused()).toBe("Open");
+    move(item("Share"), 40, 80);
+    expect(focused()).toBe("Open");
+    move(item("Share"), 41, 81);
+    expect(focused()).toBe("Share");
+  });
+
+  it("a key hands the lead to the keyboard, and the pointer takes it back by moving", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Share"), 40, 80);
+    key("ArrowDown");
+    expect(el().hasAttribute("data-keys")).toBe(true);
+    move(item("Share"), 40, 80);
+    expect(el().hasAttribute("data-keys")).toBe(true);
+    move(item("Open"), 44, 60);
+    expect(el().hasAttribute("data-keys")).toBe(false);
+    expect(focused()).toBe("Open");
+  });
+
+  it("leaves a disabled row and a filter field the person is typing in alone", () => {
+    menu();
+    act(() => item("Open").focus());
+    move(item("Save"), 40, 70);
+    move(item("Save"), 41, 71);
+    expect(focused()).toBe("Open");
+    const field = present(el().querySelector<HTMLInputElement>("input"));
+    act(() => field.focus());
+    move(item("Share"), 50, 90);
+    expect(document.activeElement).toBe(field);
   });
 });
 
@@ -89,19 +140,19 @@ describe("Table rows from the keyboard", () => {
 
   it("is one Tab stop on the selected row; arrows, Home and End move between rows", () => {
     act(() => { render(<Table rows={people} columns={columns} onRowClick={() => {}} selected={(p) => p.id === "b"} label="People" />, root); });
-    expect(root.querySelector("table")!.getAttribute("aria-label")).toBe("People");
+    expect(present(root.querySelector("table")).getAttribute("aria-label")).toBe("People");
     expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
-    act(() => { rows()[1]!.focus(); });
-    key("ArrowDown", rows()[1]!);
+    act(() => { present(rows()[1]).focus(); });
+    key("ArrowDown", present(rows()[1]));
     expect(document.activeElement).toBe(rows()[2]);
     expect(rows().map((r) => r.tabIndex)).toEqual([-1, -1, 0]);
-    key("ArrowDown", rows()[2]!);
+    key("ArrowDown", present(rows()[2]));
     expect(document.activeElement).toBe(rows()[2]);
-    key("Home", rows()[2]!);
+    key("Home", present(rows()[2]));
     expect(document.activeElement).toBe(rows()[0]);
-    key("End", rows()[0]!);
+    key("End", present(rows()[0]));
     expect(document.activeElement).toBe(rows()[2]);
-    key("ArrowUp", rows()[2]!);
+    key("ArrowUp", present(rows()[2]));
     expect(document.activeElement).toBe(rows()[1]);
   });
 
@@ -109,10 +160,10 @@ describe("Table rows from the keyboard", () => {
     const open = vi.fn();
     act(() => { render(<Table rows={people} columns={columns} onRowClick={open} />, root); });
     expect(rows().map((r) => r.tabIndex)).toEqual([0, -1, -1]);
-    expect(key("Enter", rows()[0]!).defaultPrevented).toBe(true);
-    expect(key(" ", rows()[1]!).defaultPrevented).toBe(true);
+    expect(key("Enter", present(rows()[0])).defaultPrevented).toBe(true);
+    expect(key(" ", present(rows()[1])).defaultPrevented).toBe(true);
     expect(open.mock.calls.map(([p]) => p.id)).toEqual(["a", "b"]);
-    const star = root.querySelector<HTMLButtonElement>('button[aria-label="Star Cy"]')!;
+    const star = present(root.querySelector<HTMLButtonElement>('button[aria-label="Star Cy"]'));
     act(() => { star.focus(); });
     expect(key("Enter", star).defaultPrevented).toBe(false);
     expect(key("ArrowDown", star).defaultPrevented).toBe(false);
@@ -129,7 +180,7 @@ describe("Table rows from the keyboard", () => {
 describe("toast live region", () => {
   it("stays mounted while empty, so the first toast is announced, and is named only when it holds toasts", () => {
     act(() => { render(<ToastStack items={[]} onDismiss={() => {}} />, root); });
-    const region = root.querySelector<HTMLElement>("section.mini-toasts")!;
+    const region = present(root.querySelector<HTMLElement>("section.mini-toasts"));
     expect(region.getAttribute("aria-live")).toBe("polite");
     expect(region.hasAttribute("aria-label")).toBe(false);
     act(() => { render(<ToastStack items={[{ id: 1, text: "Installed Notes" }]} onDismiss={() => {}} />, root); });
@@ -143,20 +194,90 @@ describe("Scrim", () => {
   it("is hidden from screen readers; Escape closes the dialog instead", () => {
     const close = vi.fn();
     act(() => { render(<Dialog title="Rename" onClose={close}><input aria-label="Name" /></Dialog>, root); });
-    expect(root.querySelector(".mini-scrim")!.getAttribute("aria-hidden")).toBe("true");
+    expect(present(root.querySelector(".mini-scrim")).getAttribute("aria-hidden")).toBe("true");
     key("Escape");
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("Dialog", () => {
+  it("Escape closes only the dialog opened last; the one under it takes the next Escape", () => {
+    const under = vi.fn(), over = vi.fn();
+    act(() => { render(<><Dialog title="Under" onClose={under}>a</Dialog><Dialog title="Over" onClose={over}>b</Dialog></>, root); });
+    key("Escape");
+    expect(over).toHaveBeenCalledTimes(1);
+    expect(under).not.toHaveBeenCalled();
+    act(() => { render(<Dialog title="Under" onClose={under}>a</Dialog>, root); });
+    key("Escape");
+    expect(under).toHaveBeenCalledTimes(1);
+    expect(over).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Tab in the dialog opened last, also one drawn outside the one under it; the one under it traps again once it goes", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      const under = (over: boolean) => (
+        <Dialog title="Under" onClose={() => {}} footer={<><button type="button">U1</button><button type="button">U2</button></>}>
+          a
+          {over && <Portal><Dialog title="Over" onClose={() => {}} footer={<><button type="button">O1</button><button type="button">O2</button></>}>b</Dialog></Portal>}
+        </Dialog>
+      );
+      // Opened over it later, as a layer is (one mounted in the same commit as the one under it registers first, for Escape too).
+      act(() => { render(under(false), root); });
+      act(() => { render(under(true), root); });
+      const over = present([...document.querySelectorAll<HTMLElement>(".mini-dialog")].find((d) => d.getAttribute("aria-label") === "Over"));
+      const lower = present(root.querySelector<HTMLElement>(".mini-dialog"));
+      expect(lower.contains(over)).toBe(false);
+      const [oClose, o1, o2] = [...over.querySelectorAll<HTMLButtonElement>("button")];
+      const tab = (shiftKey = false) => { const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }); act(() => { (document.activeElement ?? document.body).dispatchEvent(ev); }); return ev; };
+      // In the middle, Tab is the browser's: the dialog under it does not pull the focus out to itself.
+      act(() => { present(o1).focus(); });
+      expect(tab().defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(o1);
+      act(() => { present(o2).focus(); });
+      expect(tab().defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(oClose);
+      expect(tab(true).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(o2);
+      // Gone: Tab is the lower dialog's again, and focus that is not in it comes in.
+      act(() => { render(under(false), root); });
+      const [uClose, , u2] = [...lower.querySelectorAll<HTMLButtonElement>("button")];
+      act(() => { present(u2).focus(); });
+      tab();
+      expect(document.activeElement).toBe(uClose);
+    } finally { spy.mockRestore(); }
+  });
+
   it("is a dialog, and an alert dialog when it asks before something that cannot be undone", () => {
     act(() => { render(<Dialog title="Rename" onClose={() => {}}>b</Dialog>, root); });
-    expect(root.querySelector(".mini-dialog")!.getAttribute("role")).toBe("dialog");
+    expect(present(root.querySelector(".mini-dialog")).getAttribute("role")).toBe("dialog");
     act(() => { render(<Dialog alert title="Delete Scout?" label="Delete Scout" onClose={() => {}}>b</Dialog>, root); });
-    const dialog = root.querySelector(".mini-dialog")!;
+    const dialog = present(root.querySelector(".mini-dialog"));
     expect(dialog.getAttribute("role")).toBe("alertdialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.getAttribute("aria-label")).toBe("Delete Scout");
+  });
+});
+
+describe("toast anatomy", () => {
+  it("has an icon, a title, an optional one-line detail, an optional action and a close button", () => {
+    const ran: string[] = [];
+    const gone: (string | number)[] = [];
+    act(() => {
+      render(<ToastStack items={[{ id: 7, kind: "danger", text: "Could not save", sub: "The disk is full", actions: [{ label: "Retry", run: () => { ran.push("retry"); } }] }]} onDismiss={(id) => gone.push(id)} />, root);
+    });
+    const card = root.querySelector<HTMLElement>(".mini-toast");
+    if (!card) throw new Error("no toast");
+    expect(card.querySelector(".ti svg")).not.toBeNull();
+    expect(card.querySelector(".tt")?.firstChild?.textContent).toBe("Could not save");
+    expect(card.querySelector(".tt .ts")?.textContent).toBe("The disk is full");
+    act(() => { card.querySelector<HTMLButtonElement>(".ta button")?.click(); });
+    expect(ran).toEqual(["retry"]);
+    expect(card.querySelector<HTMLButtonElement>("button.tx")?.getAttribute("aria-label")).toBe("Dismiss");
+  });
+  it("shows no detail or action rows when none are given", () => {
+    act(() => { render(<ToastStack items={[{ id: 8, text: "Saved" }]} onDismiss={() => {}} />, root); });
+    expect(root.querySelector(".mini-toast .ts")).toBeNull();
+    expect(root.querySelector(".mini-toast .ta")).toBeNull();
   });
 });

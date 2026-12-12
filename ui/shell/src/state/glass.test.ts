@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import {
-  effectiveLook, GLASS_DEFAULTS, glassClarity, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
-  reflectionPreset, setGlassClarity, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs,
+  batterySaver, effectiveLook, liquidBlocked, GLASS_DEFAULTS, glassFog, setGlassFog, glassClarity, glassFromSettings, glassReflection, glassSnapshot, glassTintStrength, lookPref, materialField, reduceTransparency, REFLECTION_PRESETS,
+  reflectionPreset, setGlassClarity, setGlassReflection, setGlassSupported, setGlassTintStrength, setGlassWallpaper, setLook, syncGlassPrefs, transparencyReduced,
 } from "./glass";
+import { transparencyPref } from "./appearance";
 import "./store";
 
 vi.mock("../api/client", async (orig) => {
@@ -49,7 +50,7 @@ describe("glass settings", () => {
       "appearance.glass.tintStrength": 0, "appearance.glass.clarity": 100, "appearance.glass.motion": "reduced", "appearance.glass.reflection.rim": 10, "appearance.glass.reflection.sheen": 20,
       "appearance.glass.reflection.bloom": 30, "appearance.glass.reflection.angle": 360, "appearance.glass.reflection.follow": false,
     })).toEqual({
-      look: "liquid", wallpaper: "/pics/dunes.jpg", style: "clear", tint: "accent", tintStrength: 0, clarity: 100, motion: "reduced",
+      look: "liquid", wallpaper: "/pics/dunes.jpg", style: "clear", tint: "accent", tintStrength: 0, clarity: 100, motion: "reduced", fog: "auto",
       reflection: { rim: 10, sheen: 20, bloom: 30, angle: 360, follow: false },
     });
   });
@@ -100,6 +101,18 @@ describe("saving", () => {
   });
 });
 
+describe("fog", () => {
+  it("is on (auto) by default, reads off, and saves the choice", async () => {
+    expect(GLASS_DEFAULTS.fog).toBe("auto");
+    expect(glassFromSettings({ "appearance.glass.fog": "off" }).fog).toBe("off");
+    expect(glassFromSettings({ "appearance.glass.fog": "thick" }).fog).toBe("auto");
+    setGlassFog("off");
+    expect(glassFog.value).toBe("off");
+    await flush();
+    expect(saved()).toContainEqual({ "appearance.glass.fog": "off" });
+  });
+});
+
 describe("the look actually shown", () => {
   it("is Liquid Glass only when picked, supported and transparency is not reduced", () => {
     syncGlassPrefs({ "appearance.look": "liquid" }, glassSnapshot());
@@ -111,6 +124,39 @@ describe("the look actually shown", () => {
     reduceTransparency.value = false;
     syncGlassPrefs({ "appearance.look": "classic" }, glassSnapshot());
     expect(effectiveLook.value).toBe("classic");
+  });
+
+  it("keeps Classic's glass, not Liquid Glass, under the OS's Reduce transparency when the person chose Off", () => {
+    syncGlassPrefs({ "appearance.look": "liquid" }, glassSnapshot());
+    setGlassSupported(true);
+    reduceTransparency.value = true;
+    expect(transparencyReduced.value).toBe(true);
+    transparencyPref.value = "full";
+    expect(transparencyReduced.value).toBe(false);
+    expect(liquidBlocked.value).toBe(true); // native Liquid Glass cannot be drawn under the system setting
+    expect(effectiveLook.value).toBe("classic");
+    reduceTransparency.value = false;
+    expect(effectiveLook.value).toBe("liquid");
+    reduceTransparency.value = true;
+    transparencyPref.value = "reduced";
+    expect(transparencyReduced.value).toBe(true);
+    reduceTransparency.value = false;
+    transparencyPref.value = "full";
+    expect(transparencyReduced.value).toBe(false);
+    transparencyPref.value = "system";
+  });
+
+  it("is Classic under Mini's own Reduce transparency and on battery saver, which the desktop is told too", () => {
+    syncGlassPrefs({ "appearance.look": "liquid" }, glassSnapshot());
+    setGlassSupported(true);
+    expect(effectiveLook.value).toBe("liquid");
+    transparencyPref.value = "reduced";
+    expect(effectiveLook.value).toBe("classic");
+    transparencyPref.value = "system";
+    batterySaver.value = true;
+    expect(effectiveLook.value).toBe("classic");
+    batterySaver.value = false;
+    expect(effectiveLook.value).toBe("liquid");
   });
 
   it("marks the shell's root and the apps' material field only under Liquid Glass", () => {

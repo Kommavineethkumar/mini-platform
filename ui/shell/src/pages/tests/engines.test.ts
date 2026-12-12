@@ -4,7 +4,7 @@ import { api, mergeCatalogEngines, normalizeEngines } from "../../api/client";
 import { createEngineBus, createSwitchWatcher, type EngineEvent } from "../settings/engineLive";
 import {
   PENDING_KEY, applyProgress, currentEngineId, engineStatus, engineTitle, featureRows, featureSummary, kindOf, loadPending, onboardingCards, pickLabel, pickPlan, platformOf,
-  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, startProblem, switchCopy, switchToast, switchWarnings,
+  progressFraction, progressText, ramNote, savePending, sellingPoint, shortName, sizeText, startProblem, switchCopy, switchResultLine, switchWarnings,
 } from "../settings/engineLogic";
 
 const MB = 1024 * 1024;
@@ -18,6 +18,7 @@ describe("names and sizes", () => {
     expect(engineTitle(system(), "linux")).toBe("Built-in · WebKit (GTK)");
     expect(engineTitle(system({ family: "chromium" }), "windows")).toBe("Built-in · WebView2 (Microsoft Edge's engine)");
     expect(engineTitle(system({ label: "WebKitGTK 2.52" }), "linux")).toBe("Built-in · WebKitGTK 2.52");
+    expect(engineTitle(system({ label: "WebKit (built in)" }), "mac")).toBe("Built-in · WebKit");
     expect(engineTitle(system({ label: "Built-in · Custom" }), "mac")).toBe("Built-in · Custom");
   });
   it("names the packs", () => {
@@ -140,13 +141,22 @@ describe("switching copy", () => {
     expect(c.lead).toContain("New tabs will use Chromium");
     expect(c.lead).toContain("keep their current engine");
   });
-  it("words the result toast", () => {
-    const r = (moved: number): SwitchResult => ({ cookies: { moved, skipped: 0 }, notMoved: ["localStorage"], warnings: [] });
-    expect(switchToast(r(214))).toBe("Moved 214 cookies · some sites may ask you to sign in again");
-    expect(switchToast(r(1))).toBe("Moved 1 cookie · some sites may ask you to sign in again");
-    expect(switchToast(r(0), system())).toBe("Switched to Built-in · some sites may ask you to sign in again");
-    expect(switchToast(undefined)).toBe("Engine switched · some sites may ask you to sign in again");
-    expect(switchWarnings({ ...r(1), warnings: ["3 cookies skipped", " "] })).toEqual(["3 cookies skipped"]);
+  it("words the result line from the host's counts, also when nothing moved (ENG-03)", () => {
+    const r = (moved: number, skipped: number, notMoved = ["localStorage", "indexedDB", "serviceWorkers", "cache"]): SwitchResult => ({ cookies: { moved, skipped }, notMoved, warnings: [] });
+    expect(switchResultLine(r(412, 9), chromium())).toBe("Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local storage, IndexedDB, service workers and cache.");
+    expect(switchResultLine(r(1, 0, ["localStorage"]), chromium())).toBe("Switched to Chromium. Moved 1 cookie; none skipped. Not moved: local storage.");
+    // Nothing moved is still said, with the skipped count.
+    expect(switchResultLine(r(0, 0, []), system())).toBe("Switched to Built-in. No cookies moved; none skipped.");
+    expect(switchResultLine(r(0, 37, []), chromium())).toBe("Switched to Chromium. No cookies moved; 37 skipped.");
+    // No cookies were asked for (Use Built-in).
+    expect(switchResultLine(r(0, 0, ["cache"]), system(), false)).toBe("Switched to Built-in. Cookies were not carried over. Not moved: cache.");
+    // A count the host did not send is said to be missing, never worked out.
+    const noSkip = { cookies: { moved: 5 }, notMoved: [], warnings: [] } as unknown as SwitchResult;
+    expect(switchResultLine(noSkip, chromium())).toBe("Switched to Chromium. Moved 5 cookies; Mini did not say how many were skipped.");
+    expect(switchResultLine(undefined)).toBe("Engine switched. Mini did not say how many cookies moved or were skipped.");
+    expect(switchResultLine({ cookies: { skipped: 2 }, notMoved: ["somethingNew"], warnings: [] } as unknown as SwitchResult, chromium())).toBe("Switched to Chromium. Mini did not say how many cookies moved; 2 skipped. Not moved: somethingNew.");
+    const r1 = r(1, 0);
+    expect(switchWarnings({ ...r1, warnings: ["3 cookies skipped", " "] })).toEqual(["3 cookies skipped"]);
   });
 });
 
@@ -206,6 +216,7 @@ describe("switch when ready", () => {
     await vi.waitFor(() => expect(s.switchEngine).toHaveBeenCalledWith("dev.mini.engine.chromium", true));
     await vi.waitFor(() => expect(s.toast).toHaveBeenCalled());
     expect(s.toast.mock.calls[0]![0]).toMatch(/Chromium is ready/);
+    expect(String(s.toast.mock.calls[0]?.[0])).toMatch(/cookies? moved|Moved \d+ cookies?/);
     expect(s.storage.m.has(PENDING_KEY)).toBe(false);
     expect(s.off).toHaveBeenCalled();
   });

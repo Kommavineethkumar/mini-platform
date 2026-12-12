@@ -1,30 +1,39 @@
 // Saved layouts pinned to the sidebar (state/savedLayouts.ts): one click brings back a whole arrangement, with its apps
 // for a bundle. Full sidebar: a list under the favourites, each row with its glyph, name and hint, a ⋯ / right-click menu.
 // Rail: icon buttons with the glyph. From the launcher strip, applying one attaches the stage first.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { openOnStage } from "../../state/stageMode";
-import { applySavedLayout, deleteSavedLayout, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
-import { SavedGlyph } from "../LayoutPicker";
+import { applySavedLayout, deleteSavedLayoutUndoable, layoutHint, pinnedLayouts, togglePinLayout, updateSavedLayout, isLayoutActive, type SavedLayout } from "../../state/savedLayouts";
+import { RenameField, SavedGlyph } from "../LayoutPicker";
 
 type At = { s: SavedLayout; x: number; y: number } | null;
 
-function LayoutMenu({ at, onClose }: { at: NonNullable<At>; onClose: () => void }) {
+function LayoutMenu({ at, onClose, onRename }: { at: NonNullable<At>; onClose: () => void; onRename?: (s: SavedLayout) => void }) {
   const { s } = at;
   const run = (f: () => void) => () => { onClose(); f(); };
   return (
     <Popover x={at.x} y={at.y} width={244} onClose={onClose} label={`Layout ${s.name}`}>
       <MenuItem icon="columns" sub={layoutHint(s)} onClick={run(() => openOnStage(() => applySavedLayout(s.id)))}>Apply</MenuItem>
       <MenuItem icon="refresh" onClick={run(() => updateSavedLayout(s.id))}>{s.kind === "bundle" ? "Update with current views" : "Update with current layout"}</MenuItem>
+      {onRename && <MenuItem icon="edit" onClick={run(() => onRename(s))}>Rename…</MenuItem>}
       <MenuItem icon="pin" onClick={run(() => togglePinLayout(s.id))}>Unpin from sidebar</MenuItem>
       <MenuSep />
-      <MenuItem icon="trash" danger onClick={run(() => deleteSavedLayout(s.id))}>Delete</MenuItem>
+      <MenuItem icon="trash" danger onClick={run(() => deleteSavedLayoutUndoable(s.id))}>Delete</MenuItem>
     </Popover>
   );
 }
 
 export function PinnedLayouts({ rail }: { rail?: boolean }) {
   const [menu, setMenu] = useState<At>(null);
+  // SHL-15: Rename from the sidebar. The row turns into the picker's own name field (same refusals, Enter saves, Escape
+  // cancels); leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const endRename = (id: string) => () => {
+    setRenaming(null);
+    setTimeout(() => [...(listRef.current?.querySelectorAll<HTMLElement>("[data-more]") ?? [])].find((b) => b.dataset.more === id)?.focus({ preventScroll: true }), 0);
+  };
   const list = pinnedLayouts.value;
   if (!list.length) return null;
   const active = list.find(isLayoutActive)?.id ?? null;
@@ -33,7 +42,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
   const key = (s: SavedLayout) => (e: KeyboardEvent) => {
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom }); }
   };
-  const menuEl = menu && <LayoutMenu at={menu} onClose={() => setMenu(null)} />;
+  const menuEl = menu && <LayoutMenu at={menu} onClose={() => setMenu(null)} onRename={rail ? undefined : (s) => setRenaming(s.id)} />;
 
   if (rail) {
     return (
@@ -51,8 +60,10 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
   return (
     <div class="sb-lays" role="group" aria-label="Pinned layouts">
       <div class="sb-lays-h">Layouts</div>
-      <ul class="sb-lays-list">
-        {list.map((s) => (
+      <ul ref={listRef} class="sb-lays-list">
+        {list.map((s) => renaming === s.id ? (
+          <li key={s.id} class="sb-lay sb-lay-rename"><RenameField s={s} onDone={endRename(s.id)} /></li>
+        ) : (
           <li key={s.id} class={`sb-lay${active === s.id ? " sel" : ""}`}>
             <button type="button" class="sb-lay-go" aria-current={active === s.id ? "true" : undefined} aria-label={`Apply layout ${s.name}, ${layoutHint(s)}`} title={layoutHint(s)}
               onClick={() => apply(s)} onContextMenu={ctx(s) as never} onKeyDown={key(s) as never}>
@@ -60,7 +71,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
               <span class="t">{s.name}</span>
               <span class="sb-meta">{layoutHint(s).split(" · ")[0]}</span>
             </button>
-            <button type="button" class="sb-x sb-lay-more" aria-label={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
+            <button type="button" class="sb-x sb-lay-more" data-more={s.id} aria-label={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
               <Icon name="more" size={13} />
             </button>
           </li>

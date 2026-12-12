@@ -1,0 +1,62 @@
+/* Rooms on a tablet (labs.tabletrooms; frame/TabletRooms.tsx, frame/Panes.tsx). Everything here hangs off
+   html[data-tablet-rooms] (set only while the mode is on), .panes[data-tablet] or the mode's own elements, so with the lab
+   off, or in a wide window with a mouse, nothing here applies. */
+
+/* Hit targets: at least 44 px for every control in the mode, also with a mouse in a tablet-sized window (the kit's own
+   finger density is 40 to 48 px; this lifts its 40s). html:root outranks the kit's :root[data-pointer] rules. */
+html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --icon-hit: 44px; --row: 44px; --field-h: 44px; --menu-row: 44px; --seg-h: 44px; --field-fs: max(16px, var(--fs-body)); }
+
+/* Two panes side by side. The shell's reflow rules key on data-cols; in the mode Panes writes data-tablet instead, so two
+   columns stay side by side from 640 px (2 x 280 px and the 68 px rail fit) and never stack. */
+.panes[data-tablet] { --tr-slide-w: min(max(280px, 42%), 420px); }
+
+/* The third column waits as the slide-over on the trailing edge: out of the grid, over the right pane. Shut, it is not
+   drawn at all, so its frame is hidden (not reloaded) by the frame layer; out, its frame rides above (layer/geometry.ts "over"). */
+.panes[data-tablet] > .pane[data-slide-over] { position: absolute; top: 0; bottom: 0; right: 0; width: var(--tr-slide-w); z-index: 4; box-shadow: var(--win-shadow); border-radius: var(--pane-r, var(--r-xl)); } /* style-ok: over the grips (3), under the slide-over's frame (5) */
+.panes[data-tablet] > .pane[data-slide-over="shut"] { display: none; }
+.panes[data-tablet] > .pane[data-slide-over="open"] { animation: tr-slide-in var(--dur-enter) var(--ease) both; }
+@keyframes tr-slide-in { from { transform: translateX(calc(100% + var(--sp-3))); } }
+
+/* The tab that brings it out, on the trailing edge at mid-height, and the bar on its leading edge when it is out. */
+.tr-slide-tab { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 4; min-width: var(--hit); min-height: calc(2 * var(--hit)); max-width: 44px; padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-lg) 0 0 var(--r-lg); background: var(--raised, var(--pill)); box-shadow: var(--pop-shadow); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); font-size: var(--fs-meta); cursor: default; } /* style-ok: over the panes and grips, as the slide-over itself */
+.tr-slide-tab > span { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-slide-bar { position: absolute; top: var(--sp-3); right: calc(var(--tr-slide-w) + var(--sp-1)); z-index: 4; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised, var(--pill)); box-shadow: var(--pop-shadow); animation: mini-fade var(--dur-enter) var(--ease) both; } /* style-ok: beside the slide-over, over the right pane */
+.tr-slide-btn { min-width: 44px; min-height: 44px; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); cursor: default; }
+.tr-slide-btn:hover, .tr-slide-tab:hover { background: var(--fill, var(--wash)); }
+
+/* The band at 44 px a control: eleven controls on the right no longer fit beside the centred pill and a full sidebar under 1440 px (they ran
+   under it at 820 and 1024 px), so the pane-count switch steps aside as it already does under 720 px. The palette keeps
+   its commands, and the mode's own two-pane split and slide-over do the arranging. */
+@media (max-width: 1439px) { html[data-tablet-rooms] .tb-layouts { display: none; } }
+
+/* The Rooms button in the top band. */
+.tr-band-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: default; -webkit-app-region: no-drag; }
+.tr-band-btn:hover, .tr-band-btn[aria-expanded="true"] { background: var(--fill, var(--wash)); }
+
+/* The Rooms sheet: rises from the bottom, cards in rows, above the panes and their frames. */
+.tr-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); } /* style-ok: under the sheet, as the sidebar sheet's scrim */
+.tr-sheet { position: fixed; left: calc(var(--sp-2) + var(--safe-left)); right: calc(var(--sp-2) + var(--safe-right)); bottom: calc(var(--sp-2) + var(--bottom-inset)); max-height: min(calc(72 * var(--dvh)), 640px); z-index: 45; display: flex; flex-direction: column; border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--ground); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); padding: 0 var(--sp-4) var(--sp-4); overflow: hidden; animation: tr-rise var(--dur-enter) var(--ease) both; } /* style-ok: the sidebar sheet's place in the stack */
+.tr-sheet:not([data-ready]) { opacity: 0; }
+@keyframes tr-rise { from { opacity: 0; transform: translateY(var(--sp-6)); } }
+.tr-grab { align-self: center; min-width: 88px; min-height: 44px; border: 0; background: transparent; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.tr-grab > span { width: 40px; height: 5px; border-radius: var(--r-pill); background: var(--hair2, var(--hair)); }
+.tr-head { display: flex; align-items: center; gap: var(--sp-2); }
+.tr-head h2 { flex: 1; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.tr-actions { display: flex; gap: var(--sp-2); }
+.tr-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--pill); box-shadow: var(--pill-shadow); color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); cursor: default; }
+.tr-sub { margin: var(--sp-1) 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.tr-cards { list-style: none; margin: 0; padding: var(--sp-05); display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--sp-3); overflow-y: auto; min-height: 0; }
+.tr-card { width: 100%; min-height: 44px; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--wash, var(--fill)); color: var(--ink); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); text-align: left; cursor: default; }
+.tr-card:hover { background: var(--fill, var(--wash)); }
+.tr-card[aria-current="true"] { box-shadow: inset 0 0 0 var(--bw-md, 2px) var(--accent); }
+.tr-card .rm-mini.small { width: 100%; height: 72px; }
+/* A three-pane room's third pane is the slide-over here: drawn apart, dashed. */
+.tr-card .rm-mini.small .rm-cell[data-key$=":c2"] { opacity: .6; outline: 1px dashed var(--muted); outline-offset: -1px; }
+.tr-name { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.tr-what { color: var(--muted); font-size: var(--fs-sm); }
+
+/* Reduced motion: no slide, no rise; things appear in place. */
+:root[data-motion="reduced"] :is(.panes[data-tablet] > .pane[data-slide-over="open"], .tr-sheet, .tr-slide-bar, .tr-scrim) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.panes[data-tablet] > .pane[data-slide-over="open"], .tr-sheet, .tr-slide-bar, .tr-scrim) { animation: none; }
+}

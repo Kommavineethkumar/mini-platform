@@ -1,11 +1,13 @@
-// The Dashboard's first-run checklist and its pulse strip, as pure functions of what the Dashboard already reads
-// (the layout, Needs you's requests, recent activity). No extra capability: nothing here asks the host for more.
-import type { ActivityRow, RequestsResult } from "../client";
+// The Dashboard's first-run checklist (flow ONB-14) and its pulse strip, as pure functions of what the Dashboard already
+// reads (its own saved flags, the workspace context, the Agent's runs, recent activity). No extra capability: nothing here
+// asks the host for more.
+import type { ActivityRow, OpenArgs, RequestsResult } from "../client";
 import type { Doc } from "./types";
+import { runsNeedingYou } from "./needs";
 
 /** Kept in `storage.kv` (per workspace). Dismissed hides the checklist for good. */
 export const SETUP_DISMISSED_KEY = "dashboard.setupChecklist.dismissed";
-/** Steps the layout cannot show by itself: the person asked the agent, or looked through the widgets. */
+/** What the Dashboard saw the person do that no host state shows: asked the agent, looked through the widgets. */
 export const SETUP_PROGRESS_KEY = "dashboard.setupChecklist.progress";
 
 export interface SetupFlags { dismissed: boolean; asked: boolean; explored: boolean }
@@ -16,35 +18,45 @@ export function readSetup(dismissed: unknown, progress: unknown): SetupFlags {
   return { dismissed: dismissed === true, asked: p.asked === true, explored: p.explored === true };
 }
 
-export type SetupStepId = "ask" | "widgets" | "customize" | "requests";
-export interface SetupStep { id: SetupStepId; title: string; detail: string; done: boolean; actionLabel: string }
+export type SetupStepId = "recovery" | "model" | "engine" | "team" | "agent";
+/**
+ * One step of the checklist. `known: false`: the Dashboard cannot read whether it is done (the host keeps that state for
+ * the shell only), so the step never ticks here and its detail says where to look. `open` is the Settings page it opens;
+ * a step without one acts in the Dashboard itself.
+ */
+export interface SetupStep { id: SetupStepId; title: string; detail: string; done: boolean; known: boolean; actionLabel: string; open?: OpenArgs }
 
-export interface SetupInput { flags: SetupFlags; doc: Doc; fixed: boolean; requests: RequestsResult | null }
+export interface SetupInput {
+  flags: SetupFlags;
+  /** The workspace belongs to an organisation (the SDK's context names an account or org). */
+  inOrg: boolean;
+  /** `agent.runs.list.v1`'s runs, when the Agent is there. */
+  runs?: unknown[] | null;
+  activity?: ActivityRow[] | null;
+}
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const settings = (section: string, row?: string): OpenArgs => ({ app: "core", view: "settings", params: { section, ...(row ? { row } : {}) } });
 
-/** Three or four steps, each something the person can do here now. A fixed (org-set) layout drops the layout steps. */
-export function setupSteps({ flags, doc, fixed, requests }: SetupInput): SetupStep[] {
-  const steps: SetupStep[] = [
-    { id: "ask", title: "Ask the agent something", detail: "Type a question in the box on your dashboard, or open the Agent.", done: flags.asked, actionLabel: "Ask" },
+/** The agent was tried: the person asked from here, or the Agent has a run, or something the agent did shows in activity. */
+export const agentTried = (i: Pick<SetupInput, "flags" | "runs" | "activity">): boolean =>
+  i.flags.asked || (Array.isArray(i.runs) && i.runs.length > 0) || !!i.activity?.some((a) => a.actorKind === "agent");
+
+/** The five first-run steps, in the order setup's own Done screen names them: recovery key, model, engine, team, agent. */
+export function setupSteps(i: SetupInput): SetupStep[] {
+  return [
+    { id: "recovery", title: "Save your recovery key", detail: "The only way back into sealed items. Settings, Privacy and data shows whether it is saved.", done: false, known: false, actionLabel: "Open", open: settings("privacy", "recovery-key") },
+    { id: "model", title: "Connect a model", detail: "Choose what the agent thinks with. Settings, Models shows what is connected.", done: false, known: false, actionLabel: "Open", open: settings("models", "providers") },
+    { id: "engine", title: "Choose a browser engine", detail: "Built-in suits most people. Settings, Browser engine shows the one in use.", done: false, known: false, actionLabel: "Open", open: settings("engine", "default-engine") },
+    i.inOrg
+      ? { id: "team", title: "Invite your team", detail: "This workspace belongs to a team.", done: true, known: true, actionLabel: "Open", open: settings("accounts", "account-status") }
+      : { id: "team", title: "Invite your team", detail: "Join a team portal or start one in Settings, Accounts.", done: false, known: true, actionLabel: "Open", open: settings("accounts", "connect-portal") },
+    { id: "agent", title: "Try the agent", detail: "Type a question in the box on your dashboard, or open the Agent.", done: agentTried(i), known: true, actionLabel: "Ask" },
   ];
-  if (!fixed) {
-    steps.push(
-      { id: "widgets", title: "Add a widget from your apps", detail: "Apps put live numbers and lists on your dashboard.", done: flags.explored || doc.items.some((i) => i.ref.t !== "builtin"), actionLabel: "Browse widgets" },
-      { id: "customize", title: "Make the layout yours", detail: "Move, resize or remove tiles to fit how you work.", done: doc.edited, actionLabel: "Customize" },
-    );
-  }
-  // Only when Dashboard may read requests: a step the person could never tick would be noise.
-  if (requests?.ok) {
-    const n = requests.requests.length;
-    steps.push({ id: "requests", title: "Clear what needs you", detail: n ? `${plural(n, "request")} waiting for your decision.` : "Nothing is waiting for your decision.", done: n === 0, actionLabel: "Review" });
-  }
-  return steps;
 }
 
 // ---------------------------------------------------------------- pulse
 
-export interface PulseData { requests: RequestsResult | null; activity: ActivityRow[] | null; at: number }
+export interface PulseData { requests: RequestsResult | null; activity: ActivityRow[] | null; at: number; /** `agent.runs.list.v1`'s runs, when the Agent is there. */ runs?: unknown[] | null }
 export interface PulsePart { label: string; value: number; share: number }
 export interface PulseMetric { id: "needs" | "widgets" | "activity"; label: string; value: number | null; status: "ok" | "warn" | "danger" | "agent" | "neutral"; parts: PulsePart[]; note: string }
 
@@ -62,10 +74,13 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
     const list = req.requests;
     const questions = list.filter((r) => QUESTION_KINDS.has(r.kind)).length;
     const high = list.filter((r) => r.risk === "high").length;
+    // The same count as the Needs you widget: requests plus agent runs that need you (core/needs.ts).
+    const runs = runsNeedingYou(pulse?.runs).length;
+    const total = list.length + runs;
     out.push({
-      id: "needs", label: "Needs you", value: list.length, status: high ? "danger" : list.length ? "warn" : "ok",
-      parts: list.length ? parts([["Approvals", list.length - questions], ["Questions", questions], ["High risk", high]], list.length) : [],
-      note: list.length ? "Requests waiting for your decision." : "Nothing is waiting for you.",
+      id: "needs", label: "Needs you", value: total, status: high ? "danger" : total ? "warn" : "ok",
+      parts: total ? parts([["Approvals", list.length - questions], ["Questions", questions], ["Agent runs", runs], ["High risk", high]], total) : [],
+      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "Nothing is waiting for you.",
     });
   } else {
     out.push({ id: "needs", label: "Needs you", value: null, status: "neutral", parts: [], note: req && !req.ok ? req.message : "Loading requests…" });

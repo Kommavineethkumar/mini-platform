@@ -1,7 +1,7 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
-import { useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -20,8 +20,8 @@ export function AccessReviews({ org }: { org: string }) {
   if (res.data === null) return <Note icon="info">This portal version does not run access reviews yet. Ask your operator to update it.</Note>;
   const list = [...(res.data ?? [])].sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed") || b.createdAt - a.createdAt);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the audit log.</span>
         {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
       </div>
@@ -35,7 +35,7 @@ export function AccessReviews({ org }: { org: string }) {
                 <li key={r.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => setOpenId(r.id)}>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span class="ell" style={{ display: "block", fontWeight: 600 }}>{r.title || reviewScopeLabel(r, s.org)}</span>
+                      <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{r.title || reviewScopeLabel(r, s.org)}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
                         {reviewScopeLabel(r, s.org)} · started {ago(r.createdAt)}{r.createdBy?.name ? ` by ${r.createdBy.name}` : ""}{r.dueAt && r.status !== "closed" ? ` · due ${fmtDate(r.dueAt)}` : ""}
                       </span>
@@ -75,7 +75,7 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
       <Select label="Review access to" value={scope} options={scopes} onChange={setScope} />
       <Field label="Name" value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
-      <Field label="Finish by" type="date" value={due} onInput={setDue} hint="Optional." />
+      <DateField label="Finish by" value={due} onInput={setDue} hint="Optional." />
     </Dialog>
   );
 }
@@ -87,6 +87,10 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const [filter, setFilter] = useState<"all" | "left">("left");
   const [busy, wrap] = useBusy();
   const r = res.data;
+  const account = api.getAccount();
+  const lifetime = useMemo(() => ({ controller: new AbortController(), pending: false }), [account, id]);
+  useLayoutEffect(() => () => lifetime.controller.abort(), [lifetime]);
+  const dismiss = () => { lifetime.controller.abort(); onClose(); };
   const items = r?.items ?? [];
   const p = reviewProgress(r?.items, r);
   const open = r?.status !== "closed";
@@ -94,13 +98,18 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const after = async () => { await res.reload(); await onChanged(); };
 
   const close = async () => {
-    if (!r) return;
-    if (!(await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the audit log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0 }))) return;
-    await wrap(() => run({ done: "Access review closed" }, () => api.closeAccessReview(r.id), after));
+    const { signal } = lifetime.controller;
+    if (!r || !canCloseReview(r, r.items) || signal.aborted || lifetime.pending || account !== api.getAccount()) return;
+    lifetime.pending = true;
+    try {
+      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the audit log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
+      if (!confirmed || signal.aborted || account !== api.getAccount()) return;
+      await wrap(() => run({ done: "Access review closed", signal }, () => api.closeAccessReview(r.id), after));
+    } finally { lifetime.pending = false; }
   };
 
   return (
-    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${ago(r.createdAt)}` : undefined} width={560} onClose={onClose}
+    <Sheet title={r?.title || (r ? reviewScopeLabel(r, s.org) : "Access review")} sub={r ? `${reviewScopeLabel(r, s.org)} · started ${ago(r.createdAt)}` : undefined} width={560} onClose={dismiss}
       footer={r ? <>
         <span class="muted num" style={{ fontSize: "var(--fs-sm)" }}>{p.left ? `${p.left} left to decide` : open ? "Everyone is decided" : `Closed ${r.closedAt ? ago(r.closedAt) : ""}`}</span>
         <span style={{ flex: 1 }} />
@@ -112,7 +121,7 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
             <div role="img" aria-label={`${p.decided} of ${p.total} decided: ${p.keep} keep, ${p.remove} remove`}>
               <SegBar height={6} parts={[[p.keep, "var(--ok)"], [p.remove, "var(--danger)"], [p.left, "var(--fill2)"]]} />
             </div>
-            <div class="muted num" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 10 }} aria-hidden="true">
+            <div class="muted num" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-25)" }} aria-hidden="true">
               <span>{p.keep} keep</span><span>{p.remove} remove</span><span style={{ marginLeft: "auto" }}>{p.decided} of {p.total} decided</span>
             </div>
           </div>
@@ -125,17 +134,17 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (
             <ul class="portal-list" aria-label="People in this review">
               {shown.map((i) => (
-                <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "8px 0" }}>
-                  <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-2) 0" }}>
+                  <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                     <Who name={i.name || i.email} sub={`${i.email} · ${ROLE_LABEL[i.role as OrgRole] ?? i.role}`} />
                     {i.decision && (
-                      <span class="muted" style={{ fontSize: "var(--fs-meta)", paddingLeft: 32 }}>
+                      <span class="muted" style={{ fontSize: "var(--fs-meta)", paddingLeft: "var(--sp-8)" }}>
                         <Pill kind={i.decision === "keep" ? "ok" : "danger"}>{i.decision === "keep" ? "Keep" : "Remove"}</Pill> {i.note}{i.decidedBy?.name ? ` · ${i.decidedBy.name}` : ""}
                       </span>
                     )}
                   </div>
                   {open && (
-                    <span style={{ display: "inline-flex", gap: 4, flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => setDeciding({ item: i, decision: "keep" })} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
                       <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => setDeciding({ item: i, decision: "remove" })} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
                     </span>
@@ -157,16 +166,25 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
   const [busy, wrap] = useBusy();
   const err = decisionError(decision, note);
   const who = item.name || item.email;
-  const save = () => wrap(async () => {
+  const account = api.getAccount();
+  const life = useMemo(() => ({ abort: new AbortController(), sending: false }), [account, review.id, item.userId, decision]);
+  useLayoutEffect(() => () => life.abort.abort(), [life]);
+  const close = () => { life.abort.abort(); onClose(); };
+  const save = async () => {
+    if (life.abort.signal.aborted || life.sending || account !== api.getAccount()) return;
     setShow(true);
     if (err) return;
-    await run({ done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` }, () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone);
-  });
+    life.sending = true;
+    try {
+      await wrap(() => run({ signal: life.abort.signal, done: decision === "keep" ? `${who} keeps access` : `${who} marked for removal` },
+        () => api.decideAccessReview(review.id, item.userId, { decision, note: note.trim() }), onDone));
+    } finally { life.sending = false; }
+  };
   return (
-    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
+    <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
       <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
-      <div class="hint" style={{ display: "flex", gap: 8 }}>
+      <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
         {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the audit log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>

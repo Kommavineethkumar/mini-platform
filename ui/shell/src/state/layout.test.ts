@@ -346,6 +346,20 @@ describe("absorb and release", () => {
     expect(dockOf(r.layout)).toMatchObject({ appId: "d", size: DEFAULT_DOCK });
     expect(absorb(r.layout, [t("e")], "auto", 3, ids_()).accepted).toEqual([]);
   });
+  it("docks one view in an empty sidebar panel and refuses when it is taken", () => {
+    const r = absorb(lay(1, it_("a")), [t("b", { params: { url: "https://example.com/" } }), t("c")], "side", 3, ids_());
+    expect(r.accepted).toEqual([0]);
+    expect(colIds(r.layout)).toEqual(["a1"]);
+    expect(r.layout.mode).toBe(1);
+    expect(sidePanelOf(r.layout)).toMatchObject({ id: "n1", appId: "b", slot: "sidebar-panel", params: { url: "https://example.com/" } });
+    expect(absorb(r.layout, [t("d")], "side", 3, ids_())).toMatchObject({ accepted: [], layout: r.layout });
+  });
+  it("docks in the sidebar panel even when the same view is open in a column, and only counts the panel as already there", () => {
+    const r = absorb(lay(1, it_("a")), [t("a")], "side", 3, ids_());
+    expect(r.ids).toEqual(["n1"]);
+    expect(sidePanelOf(r.layout)?.appId).toBe("a");
+    expect(absorb(r.layout, [t("a")], "side", 3, ids_())).toMatchObject({ accepted: [0], ids: ["n1"] });
+  });
   it("respects a narrow window's column limit", () => {
     const r = absorb(lay(1, it_("a")), [t("b")], "right", 1, ids_());
     expect(colIds(r.layout)).toEqual(["a1"]);

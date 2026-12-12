@@ -8,7 +8,7 @@ import { adapt, type PageProps } from "./common/shell";
 
 export type { PageProps } from "./common/shell";
 
-export interface PageEntry { title: string; icon: string; component: ComponentType<PageProps>; keywords?: string[]; group?: string }
+export interface PageEntry { title: string; icon: string; component: ComponentType<PageProps>; keywords?: string[]; group?: string; /** false: not listed in the palette (reached from its own entry points). */ palette?: boolean }
 
 function lazyPage<T extends ComponentType<any>>(load: () => Promise<T>): ComponentType<PageProps> {
   let loaded: ComponentType<PageProps> | null = null;
@@ -41,5 +41,10 @@ export const PAGES: Record<string, PageEntry> = {
   settings: { title: "Settings", icon: "gear", component: lazyPage(() => import("./settings").then((m) => m.SettingsPage)), keywords: ["preferences", "agent", "models", "vault", "accounts", "workspaces", "developer", "theme", "rules", "mcp"] },
   onboarding: { title: "Welcome to Mini", icon: "star", component: lazyPage(() => import("./onboarding").then((m) => m.OnboardingPage)), keywords: ["first run", "setup", "welcome"] },
   widgets: { title: "Widget gallery", icon: "layers", component: lazyPage(() => import("./widgets").then((m) => m.WidgetsPage)), keywords: ["widgets", "sidebar", "dashboard", "tiles", "gallery", "add widget"] },
+  themes: { title: "Themes", icon: "layers", component: lazyPage(() => import("./themes").then((m) => m.ThemesPage)), keywords: ["theme", "pack", "frame", "look", "gallery"] },
+  // Moving day (a lab): opened from Settings › General and the last first-run step, so not listed in the palette.
+  moving: { title: "Move in", icon: "box", component: lazyPage(() => import("./moving").then((m) => m.MovingPage)), keywords: ["import", "bookmarks", "move in", "another browser"], palette: false },
+  // Seasons (a lab): opened from the season chip, Settings › General and the palette's "Edit seasons", so not listed twice.
+  seasons: { title: "Seasons", icon: "cal", component: lazyPage(() => import("./seasons").then((m) => m.SeasonsPage)), keywords: ["season", "seasons", "work", "weekend", "schedule", "mode"], palette: false },
   map: { title: "Map", icon: "map", component: lazyPage(() => import("./map").then((m) => m.MapPage)), keywords: ["workspaces", "overview", "everything"] },
 };

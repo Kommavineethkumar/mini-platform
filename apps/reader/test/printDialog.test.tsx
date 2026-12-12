@@ -19,6 +19,10 @@ const radios = () => [...dialog().querySelectorAll<HTMLInputElement>('input[type
 const field = () => dialog().querySelector<HTMLInputElement>('input[aria-label="Page range"]')!;
 const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>(".df button")];
 const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const printBtn = () => button("Print")!;
 const type = (text: string) => act(async () => {
   const el = field();
@@ -68,6 +72,32 @@ describe("PrintDialog: choosing", () => {
     expect(field().placeholder).toBe("e.g. 3-7");
   });
 
+  it("uses the latest page range rather than all or stale pages before repaint", async () => {
+    const change = (value: string) => {
+      const input = field();
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => { change("3-5"); printBtn().click(); });
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([3, 4, 5]);
+    onPrint.mockClear();
+    await act(() => { change("3-11"); printBtn().click(); });
+    expect(onPrint).not.toHaveBeenCalled();
+  });
+
+  it("ignores a retained field Enter when the page choice has already changed", async () => {
+    await type("2-3");
+    const current = radios()[1];
+    if (!current) throw new Error("Current page control missing");
+    await act(() => {
+      current.click();
+      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onPrint).not.toHaveBeenCalled();
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+  });
+
   it("typing in the field selects Pages", async () => {
     await type("3");
     expect(radios().map((x) => x.checked)).toEqual([false, false, true]);
@@ -115,6 +145,46 @@ describe("PrintDialog: choosing", () => {
     expect(printBtn().disabled).toBe(false);
   });
 
+  it("leaves composition Enter alone and prints only on a separate deliberate keypress", async () => {
+    await type("2-3");
+    const input = field();
+    input.focus();
+    const enter = async (init: KeyboardEventInit, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      await act(async () => { input.dispatchEvent(event); });
+      return event;
+    };
+    expect((await enter({ isComposing: true })).defaultPrevented).toBe(false);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect((await enter({}, true)).defaultPrevented).toBe(false);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect((await enter({ repeat: true })).defaultPrevented).toBe(true);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("2-3");
+    await enter({});
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
+  });
+
+  it("does not use an inactive page range field to print another selection", async () => {
+    field().focus();
+    await key("Enter", field());
+    expect(onPrint).not.toHaveBeenCalled();
+    await type("2-3");
+    await click(radios()[1]);
+    field().focus();
+    await key("Enter", field());
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(field().value).toBe("2-3");
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+    onPrint.mockClear();
+    await click(radios()[2]);
+    await key("Enter", field());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
+  });
+
   it("Enter in the field prints when valid and not when invalid", async () => {
     await type("2-3");
     await key("Enter", field());
@@ -134,6 +204,26 @@ describe("PrintDialog: choosing", () => {
     await click(dialog().querySelector('button[aria-label="Close"]')!);
     expect(onClose).toHaveBeenCalledTimes(3);
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("does not print from a canceled dialog when its old controls fire before repaint", async () => {
+    await type("2-3");
+    const stalePrint = printBtn();
+    const staleRange = field();
+    const cancel = button("Cancel");
+    if (!cancel) throw new Error("Missing Print cancel button");
+    await act(() => {
+      cancel.click();
+      stalePrint.click();
+      staleRange.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onPrint).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await show();
+    await type("5-6");
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([5, 6]);
   });
 
   it("warns above PRINT_WARN_PAGES pages, not at it, for all pages and for a long range", async () => {
@@ -225,6 +315,25 @@ describe("PrintDialog: not available and failed", () => {
     expect(onSaveCopy).toHaveBeenCalledTimes(1);
     await click(button("Close"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot save a copy from the old print fallback after Close", async () => {
+    await show({ state: { phase: "unavailable" } });
+    const staleSave = must(button("Save a copy"), "the Save a copy button");
+    await act(() => {
+      must(button("Close"), "the Close button").click();
+      staleSave.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSaveCopy).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await show({ state: { phase: "unavailable" } });
+    await act(() => {
+      const save = must(button("Save a copy"), "the Save a copy button");
+      save.click();
+      save.click();
+    });
+    expect(onSaveCopy).toHaveBeenCalledTimes(1);
   });
 
   it("failed shows its message as an alert and Try again returns to choosing with the choice kept", async () => {

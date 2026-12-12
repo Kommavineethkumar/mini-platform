@@ -203,11 +203,15 @@ pub fn apply_template(tx: &mut dyn Tx, user: &User, org_key: &str, template_id: 
     let level_id = scope.level_id(level);
     let mut next = appconfig::load_layer(tx, &org.id, TEAMBOARD_ID, level, &level_id)?.unwrap_or_default();
     for (k, v) in &patch {
-        let def = schema.defs.iter().find(|d| &d.key == k).ok_or_else(|| MiniError::internal("Team board setting missing"))?;
+        let def = schema.defs.iter().find(|d| &d.key == k).ok_or_else(|| MiniError::internal("Board setting missing"))?;
         let v = appconfig::validate_value(def, v)?;
-        next.insert(k.clone(), boardcfg::normalize_setting(k, v)?);
+        next.insert(k.clone(), boardcfg::normalize_setting(k, v, next.get(k))?);
     }
 
+    // Existing review configurations are project-pinned and cannot be rewritten by a template.
+    if next.contains_key("reviewWorkflow") {
+        return Err(conflict("Turn off this project's review workflow before applying a template."));
+    }
     // which tasks would be left in a column that disappears
     let reset: &[&str] = if input.reset_below { TEMPLATE_KEYS } else { &[] };
     let impacts = boardcfg::column_impacts(tx, &scope, level, Some(&next), reset)?;
@@ -282,7 +286,7 @@ fn reset_lower_levels(tx: &mut dyn Tx, user: &User, scope: &ScopeIds, level: Lev
             Level::Workspace => r.level == "project" && ws_projects.contains(&r.scope_id),
             Level::Project => false,
         };
-        if !below {
+        if !below || r.values.contains_key("reviewWorkflow") {
             continue;
         }
         let mut values = r.values.clone();

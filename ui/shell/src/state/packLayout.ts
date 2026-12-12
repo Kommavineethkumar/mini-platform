@@ -5,6 +5,7 @@
 // anyone out of the app list.
 // Leaf module: the caller passes the setters (the Settings row passes the store's), so this file imports no store.
 import { packById, setThemePack, type PackDensity, type PackLayout, type PackNarrow, type PackSidebar } from "./themePack";
+import { crossfade } from "./crossfade";
 
 /** Under this width the window is narrow: the sidebar leaves the page's side (state/store.ts `sidebarMode`). */
 export const NARROW_W = 800;
@@ -22,8 +23,12 @@ export function applyPackLayout(layout: PackLayout, to: LayoutSetters): void {
 
 /** Choose a pack as a person does in Settings: its colours go on, and its layout is applied once. */
 export function choosePack(id: string | null, to: LayoutSetters): boolean {
-  if (!setThemePack(id)) return false;
-  const pack = packById(id);
-  if (pack) applyPackLayout(pack.layout, to);
+  if (id !== null && !packById(id)) return false; // setThemePack's own check, made here because the change itself runs a frame later
+  // Another pack redraws the whole window: it fades across rather than jumping (state/crossfade.ts).
+  crossfade(() => {
+    if (!setThemePack(id)) return;
+    const pack = packById(id);
+    if (pack) applyPackLayout(pack.layout, to);
+  });
   return true;
 }

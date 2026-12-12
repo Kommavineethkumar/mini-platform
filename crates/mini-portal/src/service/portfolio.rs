@@ -12,10 +12,14 @@ use crate::perm::{self, Perm, Target};
 use crate::service::orgs::{find_project, find_ws as find_workspace};
 use crate::service::{audit, clean_name, find_org};
 use crate::store::{PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
-use mini_contract::{new_id, now_ms, MiniError, MiniResult};
+use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+#[path = "p67_goal_change.rs"]
+pub mod goal_change;
 
 const MAX_PORTFOLIO_PROJECTS: usize = 50;
 
@@ -80,7 +84,7 @@ fn load_item(tx: &mut dyn Tx, kind: &str, id: &str) -> MiniResult<Item> {
         .clone()
         .ok_or_else(|| MiniError::invalid("Only a task of a project can join a portfolio."))?;
     let cfg = boardcfg::load_board_config(tx, &t.org_id, &t.workspace_id, Some(&project_id))?;
-    let done = cfg.columns.last().is_some_and(|c| c.id == t.column_id);
+    let done = cfg.done_column() == Some(t.column_id.as_str());
     Ok(Item {
         project_id,
         title: t.title,
@@ -494,11 +498,26 @@ fn snapshot_of(live: &Live<'_>, shares: &[PortfolioShare], deps: &[PortfolioDepe
     Snapshot { items, dependencies }
 }
 
-/// The lead marks the portfolio reviewed: what it looks like now is kept, so later reads can say what changed.
-pub fn record_review(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniResult<Value> {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewIn {
+    pub review_version: Option<String>,
+}
+
+/// Record only what the lead saw, not edits or another review that arrived after the lead opened the view.
+pub fn record_review(tx: &mut dyn Tx, user: &User, portfolio_id: &str, input: ReviewIn) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
     if !access(&p, user)? {
         return Err(MiniError::forbidden("Only the portfolio lead can mark it reviewed."));
+    }
+    let Some(expected) = input.review_version.as_deref() else {
+        return Err(MiniError::new(ErrorCode::Conflict, "Update Team Board before marking this portfolio reviewed.")
+            .with_detail(json!({"reason": "portfolio_review_version_required"})));
+    };
+    let shown = read_portfolio(tx, user, portfolio_id)?;
+    if shown["reviewVersion"].as_str() != Some(expected) {
+        return Err(MiniError::new(ErrorCode::Conflict, "The portfolio changed. Refresh it before marking it reviewed.")
+            .with_detail(json!({"reason": "portfolio_review_stale"})));
     }
     let shares = tx.portfolio_shares(&p.id)?;
     let deps = tx.portfolio_dependencies(&p.id)?;
@@ -679,6 +698,10 @@ pub fn read_portfolio(tx: &mut dyn Tx, user: &User, portfolio_id: &str) -> MiniR
             .filter(|s| s.withdrawn_at.is_some())
             .map(share_json)
             .collect::<Vec<_>>());
+        // The lead view is already in deterministic order. Include the preceding review and current
+        // risks in the version as well as the live items and dependencies. Do not send it to viewers.
+        let bytes = serde_json::to_vec(&out).map_err(|e| MiniError::internal(format!("review version: {e}")))?;
+        out["reviewVersion"] = json!(hex::encode(Sha256::digest(bytes)));
     }
     Ok(out)
 }

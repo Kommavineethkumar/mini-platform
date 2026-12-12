@@ -1,56 +1,146 @@
-// Connected agents: external agents (MCP, CLI) with revoke, and how to connect one.
-import { useState } from "preact/hooks";
-import { Button, Empty, Pill, Table, ago } from "@mini/kit";
+// Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
+import { useEffect, useState } from "preact/hooks";
+import type { ActionInfo, ActivityEvent, Rule } from "@mini/types";
+import { Button, Empty, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
+import { fullTime } from "../common/format";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { mcpHelp } from "./mcp";
+import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
+import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+
+const statusPill = (a: ExternalAgent) => (
+  <Pill kind={isActive(a) ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status.charAt(0).toUpperCase() + a.status.slice(1)}</Pill>
+);
 
 export function Agents(props: PageProps) {
   const agents = useLoad(() => api.agents(), []);
+  // The tools an agent is offered here: the same catalog the shell reads elsewhere (one tool per action), nothing new.
+  const catalog = useLoad(() => api.actions().catch(() => [] as ActionInfo[]), []);
   const [revoking, setRevoking] = useState<ExternalAgent | undefined>();
+  const [openId, setOpenId] = useState<string | undefined>();
   const act = useAction();
   const help = mcpHelp(hostUrl() || location.origin);
+  const row = typeof props.params?.row === "string" ? props.params.row : undefined;
+  const [client, setClient] = useState<McpClient>(() => clientForRow(row) ?? "claude");
+  // A settings search for "codex" or "streamable http" lands on its row, which lives in that client's tab.
+  useEffect(() => { const c = clientForRow(row); if (c) setClient(c); }, [row]);
+  const open = agents.data?.find((a) => a.id === openId);
+  const tools = agentTools(catalog.data ?? []);
+  const askRevoke = (a: ExternalAgent) => { act.setError(undefined); setRevoking(a); };
+
   return (
     <>
       <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button size="sm" onClick={() => props.navigate("requests")}>Open requests</Button>} />
-        <div style={{ padding: "4px 0 14px" }}>
-          {agents.error && !agents.data ? <ErrorState error={agents.error} onRetry={agents.reload} title="Mini cannot load connected agents" />
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+          {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" safe="Your connected agents were not changed." />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
-              <Table<ExternalAgent> rows={agents.data ?? []}
-                empty={<Empty icon="link" title="No outside agents connected" sub="Connect Claude Code or any MCP client below. Each new agent asks you once, in Requests." />}
+              <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
+                empty={<Empty icon="link" title="No outside agents connected" sub="Connect Claude Code, Codex, Cursor or any MCP client below. Each new agent asks you once, in Requests." />}
                 columns={[
-                  { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: 600 }}>{a.name}</b> },
+                  { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
-                  { key: "s", title: "Status", render: (a) => <Pill kind={a.status === "active" || a.status === "connected" ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status[0]!.toUpperCase() + a.status.slice(1)}</Pill> },
+                  { key: "s", title: "Status", render: statusPill },
                   { key: "l", title: "Last seen", render: (a) => (a.lastSeenAt ? ago(a.lastSeenAt) : "Never") },
-                  { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={() => { act.setError(undefined); setRevoking(a); }}>Revoke</Button> },
+                  { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={(e) => { e.stopPropagation(); askRevoke(a); }}>Disconnect</Button> },
                 ]} />
             )}
         </div>
       </SettingGroup>
 
       <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this Mac. Nothing leaves it.">
-        <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
-          help="The first call from a new agent creates a request here. Allow it once and it gets its own token. Revoke it any time." />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.claudeCode}</Code></div>
-        <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.json}</Code></div>
-        <Setting id="connect-mcp-http" title="Streamable HTTP" sub="For clients that connect over HTTP." help="Mini lists the endpoint while it is running." />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.http}</Code></div>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
+          <Tabs<McpClient> label="Client" value={client} onChange={setClient} items={MCP_CLIENTS} />
+        </div>
+        {client === "claude" && <>
+          <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
+            help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
+          <Setting id="connect-claude-code-http" title="Over HTTP instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this Mac for its owner only." />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
+        </>}
+        {client === "codex" && <>
+          <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">~/.codex/config.toml</span>.</>}
+            help="Codex starts the server itself. The first time, Mini asks you in Requests." />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.codex}</Code></div>
+        </>}
+        {client === "cursor" && <>
+          <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">~/.cursor/mcp.json</span>, or <span class="mono">.cursor/mcp.json</span> in a project.</>}
+            help="Cursor starts the server itself. The first time, Mini asks you in Requests." />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
+        </>}
+        {client === "any" && <>
+          <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
+          <Setting id="connect-mcp-http" title="Streamable HTTP" sub="For clients that connect over HTTP, with the agent's token as a Bearer header." help="Mini lists the endpoint while it is running. Mini never shows a token here." />
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
+        </>}
+        <Setting id="connect-agent-tools" title="What it can use once you connect it"
+          sub={catalog.loading && !catalog.data ? "Reading the actions you can call here…" : `${tools.core.length} core tools, and ${tools.actions.length === 1 ? "1 tool" : `${tools.actions.length} tools`} for the actions you may call here.`}
+          help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
+        <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: "var(--fs-sm)" }}>Show the tool list</summary>
+            <ul style={{ margin: "var(--sp-2) 0 0", paddingLeft: "var(--sp-4)", fontSize: "var(--fs-sm)" }}>
+              {CORE_TOOLS.map((t) => <li><span class="mono">{t.name}</span> <span class="muted">{t.what}</span></li>)}
+              {tools.actions.map((t) => <li><span class="mono">{t.tool}</span> <span class="muted">{t.app} · {t.title}</span></li>)}
+            </ul>
+          </details>
+        </div>
       </SettingGroup>
 
+      {open && <AgentDetail agent={open} catalog={catalog.data ?? []} onClose={() => setOpenId(undefined)} onRevoke={() => askRevoke(open)}
+        onActivity={() => props.navigate("activity", { who: `ext:${open.id}` })} />}
+
       {revoking && (
-        <ConfirmDialog title={`Revoke ${revoking.name}?`} sub="Its token stops working at once." confirm="Revoke" danger busy={act.busy} error={act.error} onClose={() => setRevoking(undefined)}
-          onConfirm={async () => { const ok = await act.run(() => api.revokeAgent(revoking.id)); if (ok !== undefined) { setRevoking(undefined); props.toast(`${revoking.name} was revoked`); void agents.reload(); } }}>
+        <ConfirmDialog title={`Disconnect ${revoking.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error} onClose={() => setRevoking(undefined)}
+          onConfirm={async () => { const ok = await act.run(() => api.revokeAgent(revoking.id)); if (ok !== undefined) { setRevoking(undefined); props.toast(`${revoking.name} was disconnected`); void agents.reload(); } }}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/** AGT-55's panel: what it may use, its calls this week from the local log and its token, never the token itself. */
+function AgentDetail({ agent, catalog, onClose, onRevoke, onActivity }: { agent: ExternalAgent; catalog: ActionInfo[]; onClose: () => void; onRevoke: () => void; onActivity: () => void }) {
+  const rules = useLoad(() => api.rules().catch(() => [] as Rule[]), [agent.id]);
+  const week = useLoad(() => api.activity({ actor: "external", since: Date.now() - WEEK_MS, limit: WEEK_READ_LIMIT }), [agent.id]);
+  const active = isActive(agent);
+  const scopes = paneScopes(rules.data ?? [], agent.id, catalog);
+  const tools = agentTools(catalog);
+  const rows: ActivityEvent[] = week.data ?? [];
+  const calls = week.data ? weekCalls(rows, agent.id).length : undefined;
+  const callsText = callsWord(calls, rows.length >= WEEK_READ_LIMIT) ?? (week.error ? "Mini could not read the activity log" : "Reading…");
+  const canUse = !active ? "Nothing while it is disconnected"
+    : `${tools.core.length} core tools and ${tools.actions.length === 1 ? "1 action" : `${tools.actions.length} actions`} here, each under your rules`;
+  return (
+    <Sheet title={agent.name} sub={`${agent.kind} · ${agent.status}`} width={440} onClose={onClose}
+      footer={<>
+        <Button onClick={onActivity}>Show its calls in Activity</Button>
+        {agent.status !== "revoked" && <Button kind="danger" onClick={onRevoke}>Disconnect...</Button>}
+      </>}>
+      <div data-testid="agent-detail">
+        <KV keyWidth={130} rows={[
+          ["Status", statusPill(agent)],
+          ["Connected", fullTime(agent.createdAt)],
+          ["Last seen", agent.lastSeenAt ? ago(agent.lastSeenAt) : "Never"],
+          ["Calls this week", <span data-testid="agent-calls">{callsText}</span>],
+          ["Token", <span data-testid="agent-token">{tokenWords(agent)}</span>],
+          ["Can use", canUse],
+          ["Allowed without asking", scopes.length
+            ? <ul data-testid="agent-scopes" style={{ margin: 0, paddingLeft: "var(--sp-35)" }}>{scopes.map((s) => <li>{s.app} <span class="muted">({s.pattern}{s.where && s.where !== "*" ? ` · ${s.where}` : ""}{s.endsAt ? ` · until ${fullTime(s.endsAt)}` : ""})</span></li>)}</ul>
+            : rules.loading && !rules.data ? "Reading…" : "No pane yet. Every call asks or follows your rules."],
+        ]} />
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-2)" }}>
+          From this Mac's own records. Mini does not record whether the token is used over HTTP or by <span class="mono">mini mcp</span>.
+        </div>
+      </div>
+    </Sheet>
   );
 }

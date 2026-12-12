@@ -90,6 +90,44 @@ describe("notes.revisions.* actions", () => {
     expect(again.restored).toBe(false);
   });
 
+  it.each(["Plan\n\nmilk  ", ""])("can undo a restore over the exact text %j", async (text) => {
+    const { ctx } = fakeCtx();
+    const prior = "Plan\nmilk";
+    const { id } = await worker["notes.create.v1"]({ text: prior }, ctx);
+    later(); await worker["notes.update.v1"]({ id, text: "Alternate plan" }, ctx);
+    later(); await worker["notes.update.v1"]({ id, text }, ctx);
+    const before = (await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions;
+    const original = before.find((revision) => revision.text === prior);
+    if (!original) throw new Error("The fixture needs the original plan in its history.");
+    await worker["notes.revisions.restore.v1"]({ id, revisionId: original.id }, ctx);
+    const [undo] = (await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions;
+    expect(undo?.text).toBe(text);
+    if (!undo) throw new Error("The restore should have kept an undo version.");
+    const restored = await worker["notes.revisions.restore.v1"]({ id, revisionId: undo.id }, ctx);
+    expect(restored.note.text).toBe(text);
+  });
+
+  it("keeps the current text when the revision needed to undo a restore cannot be saved", async () => {
+    const { ctx, store } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "First draft" }, ctx);
+    later(); await worker["notes.update.v1"]({ id, text: "Current draft" }, ctx);
+    const { revisions } = await worker["notes.revisions.list.v1"]({ id }, ctx);
+    expect(revisions).toHaveLength(1);
+    const revision = revisions[0];
+    if (!revision) throw new Error("The fixture needs a revision to restore.");
+    const cap = ctx.cap.bind(ctx);
+    ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+      if (op === "setGuarded" && (args as { key?: string } | undefined)?.key === `rev:${id}`) {
+        throw new Error("Revision value is too large");
+      }
+      return cap<T>(capability, op, args);
+    };
+    await expect(worker["notes.revisions.restore.v1"]({ id, revisionId: revision.id, expectedWorkspace: "local:ws_1" }, ctx)).rejects
+      .toThrow("Could not keep the current text in version history.");
+    expect(store.get(`note:${id}`)).toMatchObject({ text: "Current draft" });
+    expect((await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions).toEqual(revisions);
+  });
+
   it("guards restores by workspace, forwards the guard, and explains unknown ids", async () => {
     const { ctx, calls } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Original" }, ctx);

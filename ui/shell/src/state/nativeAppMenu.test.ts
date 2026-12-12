@@ -1,0 +1,49 @@
+// The native App menu the shell sends the desktop app (`menu.app`). The desktop app refuses the whole menu when one
+// item's id breaks its rule (crates/mini-desktop/src/ipc.rs `is_menu_item_id`), so every id the shell builds must pass it.
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../api/client", () => ({ api: {} }));
+vi.mock("./store", () => ({}));
+vi.mock("./launcher", () => ({ openLauncher: vi.fn() }));
+vi.mock("./desktopBridge", () => ({ syncNativeAppMenu: vi.fn() }));
+vi.mock("../frame/appCommand", () => ({ notifyView: vi.fn() }));
+
+import { buildNativeAppMenu } from "./nativeAppMenu";
+import type { ActionInfo } from "@mini/types";
+import type { ShellApp } from "../api/client";
+import type { ViewItem } from "./layout";
+
+/** The desktop app's rule, as `is_menu_item_id` writes it. */
+const DESKTOP_MENU_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
+
+const view = (appId: string) => ({ id: "v1", appId, viewId: "main", slot: "pane" }) as unknown as ViewItem;
+const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name } }) as unknown as ShellApp;
+const action = (appId: string, id: string, title: string) => ({ id, title, appId, appName: "N", sideEffect: "none", handler: "worker" }) as unknown as ActionInfo;
+
+describe("native App menu ids", () => {
+  it("an app with actions gets ids the desktop app takes, its actions named action:<id>", () => {
+    const acts = [action("dev.mini.notes", "notes.note.create.v1", "New note"), action("dev.mini.notes", "notes.note.find.v1", "Find note")];
+    const { items } = buildNativeAppMenu(view("dev.mini.notes"), app("dev.mini.notes", "Notes"), acts);
+    const ids = items.flatMap((i) => ("id" in i && i.id ? [i.id] : []));
+    expect(ids).toContain("action:notes.note.create.v1");
+    for (const id of ids) expect(id, id).toMatch(DESKTOP_MENU_ID);
+  });
+
+  it("the Browser and the bare Mini menu too", () => {
+    for (const [v, a] of [[view("dev.mini.browser"), app("dev.mini.browser", "Browser")], [null, undefined]] as const) {
+      const { items } = buildNativeAppMenu(v, a, []);
+      for (const i of items) if ("id" in i && i.id) expect(i.id, i.id).toMatch(DESKTOP_MENU_ID);
+    }
+  });
+});
+
+describe("the Browser's App menu", () => {
+  it("BRW-07: Toggle Reader is ⇧⌘R, so the menu takes it while a native page has the keyboard; Reload keeps ⌘R", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const key = (id: string) => items.find((i) => "id" in i && i.id === id) as { shortcut?: string } | undefined;
+    expect(key("browser.reader")?.shortcut).toBe("Shift+r");
+    expect(key("browser.reload")?.shortcut).toBe("r");
+    const keys = items.flatMap((i) => ("shortcut" in i && i.shortcut ? [i.shortcut] : []));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

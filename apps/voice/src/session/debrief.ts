@@ -24,6 +24,7 @@ export interface DebriefState {
   /** Set only while capturing, so the view can show "Recording" and a running time the whole way. */
   recordingSince: number | null;
   draft: Draft | null;
+  projectPending: boolean;
   preview: Preview | null;
   /** How many of the preview's items the project already has (a retry only sends the rest). */
   sent: number;
@@ -66,7 +67,7 @@ export function explainPublish(e: unknown): DebriefError {
   return { kind: "publish", message: `${why} Nothing is lost: your draft is still here. Try sharing again.` };
 }
 
-const initial = (canTranscribeHere: boolean): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, preview: null, sent: 0, published: null, canTranscribeHere });
+const initial = (canTranscribeHere: boolean): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, projectPending: false, preview: null, sent: 0, published: null, canTranscribeHere });
 
 export class DebriefSession {
   private s: DebriefState;
@@ -77,6 +78,7 @@ export class DebriefSession {
   private ledger = new Map<string, string>();
   private ids = 0;
   private token = 0;
+  private projectChoice = 0;
   private opening = false;
 
   constructor(private p: DebriefPlatform) { this.s = initial(!!p.transcribeLocally); }
@@ -189,21 +191,25 @@ export class DebriefSession {
   setExcerptRemoved(id: string, removed: boolean) { this.edit((d) => setExcerptRemoved(d, id, removed)); }
   editLine(group: "summary" | "questions" | "tasks", id: string, patch: { text?: string; included?: boolean }) { this.edit((d) => editLine(d, group, id, patch)); }
   addLine(group: "summary" | "questions" | "tasks", text: string) { this.edit((d) => addLine(d, group, text, this.nextId)); }
-  setAssignee(taskId: string, memberId: string | null) { this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
+  setAssignee(taskId: string, memberId: string | null) { if (this.s.projectPending) return; this.edit((d) => setTaskAssignee(d, taskId, memberId)); }
   setKeepTranscript(keep: boolean) { this.edit((d) => setKeepTranscript(d, keep)); }
 
   listProjects(): Promise<Project[]> { return this.p.projects(); }
 
   /** Name the project it goes to; its members are read so a spoken name can be matched to exactly one of them. */
   async chooseProject(project: Project | null): Promise<void> {
-    if (!this.s.draft) return;
+    const { draft, phase } = this.s;
+    if (!draft || (phase !== "draft" && phase !== "previewing")) return;
     const mine = this.token;
+    const choice = ++this.projectChoice;
+    this.set({ draft: project && draft.project?.id === project.id ? draft : setProject(draft, project, []), phase: "draft", preview: null, error: null, projectPending: !!project });
+    if (!project) return;
+
     let members: Member[] = [];
-    if (project) {
-      try { members = await this.p.members(project.id); } catch { members = []; }
-    }
-    if (mine !== this.token) return;
-    this.edit((d) => setProject(d, project, members));
+    try { members = await this.p.members(project.id); } catch { members = []; }
+    const latest = this.s.draft;
+    if (!latest || mine !== this.token || choice !== this.projectChoice) return;
+    this.set({ draft: setProject(latest, project, members), projectPending: false });
   }
 
   // ---------------------------------------------------------------- preview and share
@@ -211,7 +217,7 @@ export class DebriefSession {
   /** Show exactly what would reach the project. Nothing is sent. */
   showPreview(): boolean {
     const d = this.s.draft;
-    if (!d || this.s.phase !== "draft") return false;
+    if (!d || this.s.phase !== "draft" || this.s.projectPending) return false;
     const preview = buildPreview(d);
     if (!preview) { this.set({ error: { kind: "blocked", message: "Name the project this goes to first." } }); return false; }
     this.set({ phase: "previewing", preview, error: preview.blocked.length ? { kind: "blocked", message: preview.blocked[0] } : null });

@@ -5,7 +5,7 @@
 use super::service::{self, FinishIn, GrantIn, JobIn, PoolIn, RunnerIn};
 use crate::http::{bearer_token, ApiError, Auth, JsonIn, PortalState, Q};
 use axum::extract::{FromRequestParts, Path, State};
-use axum::http::request::Parts;
+use axum::http::{header, request::Parts};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use mini_contract::{now_ms, ErrorCode, MiniError};
@@ -18,6 +18,8 @@ pub fn api() -> Router<PortalState> {
     Router::new()
         .route("/orgs/{org}/compute/pools", get(list_pools).post(create_pool))
         .route("/orgs/{org}/compute/pools/{pool}/jobs", post(submit))
+        .route("/orgs/{org}/compute/pools/{pool}/submissions/{id}", get(check_submission).put(submit_with_receipt))
+        .route("/orgs/{org}/compute/pools/{pool}/submissions/{id}/close", post(close_submission))
         .route("/orgs/{org}/compute/jobs", get(list_jobs))
         .route("/orgs/{org}/compute/jobs/{id}", get(get_job))
         .route("/orgs/{org}/compute/jobs/{id}/cancel", post(cancel))
@@ -75,6 +77,26 @@ async fn create_pool(State(s): State<PortalState>, Auth(c): Auth, Path(org): Pat
 }
 async fn submit(State(s): State<PortalState>, Auth(c): Auth, Path((org, pool)): Path<(String, String)>, JsonIn(b): JsonIn<JobIn>) -> ApiResult {
     run!(s, c, |tx, u, now| service::submit(tx, u, &org, &pool, b, now))
+}
+
+async fn check_submission(State(s): State<PortalState>, Auth(c): Auth, Path((org, pool, id)): Path<(String, String, String)>)
+    -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), ApiError>
+{
+    let value: ApiResult = run_read!(s, c, |tx, u, now| service::check_submission(tx, u, &org, &pool, &id, now));
+    Ok(([(header::CACHE_CONTROL, "no-store")], value?))
+}
+async fn submit_with_receipt(State(s): State<PortalState>, Auth(c): Auth, Path((org, pool, id)): Path<(String, String, String)>, JsonIn(b): JsonIn<JobIn>)
+    -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), ApiError>
+{
+    let value: ApiResult = run!(s, c, |tx, u, now| service::submit_with_receipt(tx, u, &org, &pool, &id, b, now));
+    Ok(([(header::CACHE_CONTROL, "no-store")], value?))
+}
+
+async fn close_submission(State(s): State<PortalState>, Auth(c): Auth, Path((org, pool, id)): Path<(String, String, String)>)
+    -> Result<([(header::HeaderName, &'static str); 1], Json<Value>), ApiError>
+{
+    let value: ApiResult = run!(s, c, |tx, u, now| service::close_submission(tx, u, &org, &pool, &id, now));
+    Ok(([(header::CACHE_CONTROL, "no-store")], value?))
 }
 
 #[derive(Deserialize)]

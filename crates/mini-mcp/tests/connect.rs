@@ -17,6 +17,7 @@ struct Host {
     polls: Mutex<u32>,
     connects: Mutex<Vec<Value>>,
     deny: Mutex<bool>,
+    invoked: Mutex<Vec<InvokeRequest>>,
 }
 
 fn authed(h: &Host, headers: &HeaderMap) -> bool {
@@ -41,6 +42,7 @@ async fn invoke(State(h): State<Arc<Host>>, headers: HeaderMap, Json(req): Json<
     if !authed(&h, &headers) {
         return unauth();
     }
+    h.invoked.lock().unwrap().push(req.clone());
     match req.action.as_str() {
         "notes.create.v1" => (StatusCode::OK, Json(json!({"status": "ok", "output": {"id": "n_1", "waitMs": req.wait_ms}, "invocation": "inv_1"}))),
         "notes.purge.v1" => (StatusCode::ACCEPTED, Json(json!({"status": "pending", "request": "req_1", "expiresAt": 99}))),
@@ -146,9 +148,9 @@ async fn connect_saves_and_reuses_token_then_gateway_works() {
     let actions = gw.list_actions(actor.clone()).await.unwrap();
     assert_eq!(actions[0].def.id, "notes.create.v1");
     assert_eq!(actions[0].app_name, "Notes");
-    let r = gw.invoke(actor.clone(), InvokeRequest { action: "notes.purge.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0 }).await.unwrap();
+    let r = gw.invoke(actor.clone(), InvokeRequest { action: "notes.purge.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None }).await.unwrap();
     assert!(matches!(r, InvokeResponse::Pending { ref request, expires_at: 99, .. } if request == "req_1"));
-    let r = gw.invoke(actor.clone(), InvokeRequest { action: "x.y.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0 }).await.unwrap();
+    let r = gw.invoke(actor.clone(), InvokeRequest { action: "x.y.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None }).await.unwrap();
     assert!(matches!(r, InvokeResponse::Denied { ref error, .. } if error.message == "no"));
     assert_eq!(gw.activity(actor.clone(), 2).await.unwrap().len(), 2);
     assert_eq!(gw.list_apps(actor.clone()).await.unwrap()[0]["id"], "dev.mini.notes");
@@ -160,6 +162,21 @@ async fn connect_saves_and_reuses_token_then_gateway_works() {
     let out: Value = serde_json::from_str(&server.handle_text(&actor, None, &call("notes__create__v1", json!({"text": "a"}))).await.unwrap()).unwrap();
     assert_eq!(out["result"]["structuredContent"]["id"], "n_1");
     assert_eq!(out["result"]["structuredContent"]["waitMs"], 120_000);
+
+    // A guest's call over MCP (TRUST-HOST.md Part 5): the session is the task, and what the agent says the call is for
+    // (`_meta.reason`, one line, cut to MAX_CLAIM_CHARS) goes along as the claim the card quotes.
+    let said = format!("Filing   the notes\nyou asked for {}", "x".repeat(400));
+    let msg = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "notes__create__v1", "arguments": {"text": "b"}, "_meta": {"reason": said}}}).to_string();
+    server.handle_text(&actor, Some("mcp_s1"), &msg).await.unwrap();
+    let sent = host.invoked.lock().unwrap().last().cloned().unwrap();
+    assert_eq!((sent.action.as_str(), sent.task.as_deref()), ("notes.create.v1", Some("mcp_s1")));
+    let claim = sent.claim.expect("the claim goes to the host");
+    assert!(claim.starts_with("Filing the notes you asked for x"), "{claim}");
+    assert_eq!(claim.chars().count(), mini_mcp::MAX_CLAIM_CHARS);
+    // without one, nothing is claimed
+    server.handle_text(&actor, Some("mcp_s1"), &call("notes__create__v1", json!({"text": "c"}))).await.unwrap();
+    assert_eq!(host.invoked.lock().unwrap().last().unwrap().claim, None);
 
     // A bad token surfaces as a tool error that explains reconnecting.
     let bad = Arc::new(HttpGateway::new(url, "nope"));

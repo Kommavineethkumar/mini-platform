@@ -1,14 +1,16 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table, health numbers, and "Copy diagnostics". Everything here is about Mini only.
-import { useState } from "preact/hooks";
-import { inShell } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
+import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
+import { Banner, EmptyPanel, Segmented } from "@mini/kit";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
+import { PondSection, type PondView } from "./Pond";
 import { Spark } from "./Spark";
 import { useLive } from "./useLive";
 
@@ -20,6 +22,9 @@ export interface Actions {
 }
 
 const nameOf = (g: MetricsGroup) => groupName(g, appName);
+const inShell = () => {
+  try { return typeof window !== "undefined" && window.parent !== window; } catch { return false; }
+};
 
 function Tile({ label, value, caption, spark }: { label: string; value: string; caption: string; spark?: { values: number[]; max: number } }) {
   return (
@@ -52,7 +57,7 @@ function ChartCard({ title, sub, times, series, format, floor, label }: { title:
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
         <button type="button" class="btn sm ghost" aria-pressed={table} onClick={() => setTable(!table)}>{table ? "Show chart" : "Show as table"}</button>
       </header>
-      {times.length < 2 ? <p class="empty muted">Collecting samples. The chart fills in as Mini is measured.</p>
+      {times.length < 2 ? <EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." />
         : table ? <SeriesTable times={times} series={series} format={format} />
         : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
     </section>
@@ -72,25 +77,75 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
   }));
 }
 
-export function Diagnostics({ live, actions, appVersion }: { live: Live; actions: Actions; appVersion: string }) {
+/** `pond`: System Monitor as a pond (Labs, `labsPond`) is on, so the page opens on the pond with List and Numbers beside it. */
+/**
+ * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
+ * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ */
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null }) {
   useLive(live);
+  const [view, setView] = useState<PondView>("pond");
+  const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
+  useEffect(() => { if (addOns) { setFocus(addOns); setView("numbers"); } }, [addOns]);
+  const shown: PondView = pond ? view : "numbers";
+  // "Show all numbers" from a creature: Numbers, with that part's row in the Processes table focused.
+  const [focusGroup, setFocusGroup] = useState<string | null>(null);
+  useEffect(() => {
+    if (shown !== "numbers" || !focusGroup) return;
+    const row = [...document.querySelectorAll<HTMLElement>("tr[data-group]")].find((r) => r.dataset.group === focusGroup);
+    const head = row?.querySelector<HTMLElement>("th");
+    head?.focus();
+    head?.scrollIntoView?.({ block: "center" });
+    setFocusGroup(null);
+  }, [shown, focusGroup]);
   const snap = live.snap;
+  // An add-on hand-off brings the first marked row into view once, when the numbers are there.
+  const scrolledFor = useRef<AddOnFocus | null>(null);
+  useEffect(() => {
+    if (!focus || !snap || shown !== "numbers" || scrolledFor.current === focus) return;
+    const first = focusGroups(snap.groups, focus)[0];
+    scrolledFor.current = focus;
+    if (first) setFocusGroup(first);
+  }, [focus, snap, shown]);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [manual, setManual] = useState<string | null>(null);
+  const hist = live.hist;
+  const derived = useMemo(() => {
+    if (!snap) return null;
+    const times = hist.map((p) => p.t);
+    const cpuSeries = seriesFor(hist, snap, live.colors, 0, nameOf);
+    const memSeries = seriesFor(hist, snap, live.colors, 1, nameOf);
+    const tail = hist.slice(-40);
+    let cpuPeak = 0, rssPeak = 0;
+    const cpuVals: number[] = [];
+    const rssVals: number[] = [];
+    for (const p of tail) {
+      cpuVals.push(p.cpu);
+      rssVals.push(p.rss);
+      if (p.cpu > cpuPeak) cpuPeak = p.cpu;
+      if (p.rss > rssPeak) rssPeak = p.rss;
+    }
+    const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
+      id: g.id, label: nameOf(g), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
+    }));
+    return {
+      times,
+      cpuSeries,
+      memSeries,
+      cpuSpark: { values: cpuVals, max: Math.max(10, cpuPeak * 1.1) },
+      memSpark: { values: rssVals, max: Math.max(1, rssPeak * 1.15) },
+      memRows,
+    };
+  }, [hist, snap, live.colors]);
 
-  if (!snap) {
-    return <main class="sm page">{live.error ? <p class="banner" role="alert">{live.error}</p> : <p class="empty muted" role="status">Reading how much Mini uses…</p>}</main>;
+  if (!snap || !derived) {
+    return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
   }
-  const times = live.hist.map((p) => p.t);
-  const cpuSeries = seriesFor(live.hist, snap, live.colors, 0, nameOf);
-  const memSeries = seriesFor(live.hist, snap, live.colors, 1, nameOf);
-  const tail = live.hist.slice(-40);
-  const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
-  const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
-    id: g.id, label: nameOf(g), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
-  }));
+  const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
+  const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
+  const note = focus ? focusNote(focus, marked.size) : null;
   const disk = snap.disk;
   const caches = disk.categories.find((c) => c.id === "caches");
 
@@ -108,20 +163,22 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
 
   return (
     <main class="sm page">
-      <header class="page-h">
+      <header class="page-h" data-mini-region="page-head" data-mini-region-label="Diagnostics header">
         <div>
           {/* Inside Mini the shell already names this view; the heading is kept for standalone use only. */}
           {!inShell() && <h1>Diagnostics</h1>}
           <p class="muted">Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : ""}. Up for {duration(snap.uptimeMs)}.</p>
         </div>
         <div class="row-gap">
+          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <button type="button" class="btn" onClick={() => void live.tick()} disabled={live.busy}>Refresh</button>
           <button type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
         </div>
       </header>
 
-      {live.error && <p class="banner" role="alert">{live.error}</p>}
-      {msg && <p class="banner ok" role="status">{msg}</p>}
+      {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
+      {msg && <Banner tone="ok">{msg}</Banner>}
+      {note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
@@ -129,9 +186,12 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
         </section>
       )}
 
+      {shown !== "numbers" ? (
+        <PondSection snap={snap} hist={hist} view={shown} nameOf={nameOf} onNumbers={(id) => { setView("numbers"); setFocusGroup(id); }} />
+      ) : <>
       <div class="tiles">
-        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={{ values: tail.map((p) => p.cpu), max: Math.max(10, peak((p) => p.cpu) * 1.1) }} />
-        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={{ values: tail.map((p) => p.rss), max: Math.max(1, peak((p) => p.rss) * 1.15) }} />
+        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={cpuSpark} />
+        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
         <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={`event loop lag · ${plural(snap.health.websockets.events + snap.health.websockets.terminals + snap.health.websockets.helpers, "open connection")}`} />
       </div>
@@ -150,7 +210,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
           <button type="button" class="btn sm ghost" disabled={live.busy || disk.scanning} onClick={() => void live.refreshDisk()}>Measure again</button>
         </header>
-        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <p class="empty muted">This takes a moment the first time.</p>}
+        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && (
           <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d">
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>
@@ -173,7 +233,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
             <thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead>
             <tbody>
               {snap.groups.flatMap((g) => [
-                <tr class="grp" key={g.id}><th scope="row">{nameOf(g)}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
+                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>
@@ -192,6 +252,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
           <dt>Mini</dt><dd class="num">{snap.host.version} · {snap.host.os} {snap.host.arch}</dd>
         </dl>
       </section>
+      </>}
     </main>
   );
 }

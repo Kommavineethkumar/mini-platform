@@ -1,0 +1,106 @@
+/* Chip (parts/chip.tsx). Builds on tokens.css `.chip` (cursor, user-select, tap highlight, focus ring, forced-colours border)
+   and takes every value from a token (--chip-fill and --chip-wash, the fill and the ink a hover mixes into it, are declared there).
+   Every interactive chip, sm included, and the × of a removable one are at least --hit-sm, so density (compact) and a coarse pointer resize them through the same token as Button sm; sm is smaller in type and
+   padding only. A static chip is as tall as its text. The material (light, dark, liquid) arrives through the colour tokens;
+   a tone uses the status washes Pill uses, at full ink (the count and × are not dimmed on a wash: they would miss 4.5:1). */
+.chip.mini-chip {
+  height: auto; min-height: var(--hit-sm); max-width: 100%; box-sizing: border-box; flex: none;
+  padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--c-chip-r, var(--r-sm));
+  background: var(--chip-fill); color: var(--ink);
+  font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body);
+  vertical-align: middle;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.chip.mini-chip[data-static] { min-height: 0; padding: var(--sp-05) var(--sp-2); }
+.chip.mini-chip[data-size="sm"] { padding: 0 var(--sp-15); gap: var(--sp-05); font-size: var(--fs-meta); }
+.chip.mini-chip[data-size="sm"][data-static] { padding: var(--sp-05) var(--sp-15); }
+
+.mini-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-chip-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The visible body of a chip named by `label`: hidden from the accessibility tree, laid out as if it were not there. */
+.mini-chip-v { display: contents; }
+
+/* Tones: the status washes and inks (the same pairs as Pill). The count takes the full ink, kept apart by its figures. */
+.chip.mini-chip[data-tone="ok"] { --chip-fill: var(--ok-wash); color: var(--ok-ink); }
+.chip.mini-chip[data-tone="agent"] { --chip-fill: var(--agent-wash); color: var(--agent-ink); }
+.chip.mini-chip[data-tone="warn"] { --chip-fill: var(--warn-wash); color: var(--warn-ink); }
+.chip.mini-chip[data-tone="danger"] { --chip-fill: var(--danger-wash); color: var(--danger-ink); }
+.chip.mini-chip[data-tone="progress"] { --chip-fill: var(--progress-wash); color: var(--progress-ink); }
+.chip.mini-chip[data-tone="private"] { --chip-fill: var(--private-wash); color: var(--private); }
+.chip.mini-chip[data-tone] .mini-chip-n { color: inherit; }
+
+/* Hover and press are colours that ease: the chip's own fill (--chip-fill, set by the tone) mixed toward the ink, 8% on hover and 14% on
+   press, so a tone keeps its colour. On the neutral fill that is at least 1.12:1 against rest in every pack, light and dark (the plain
+   --hover wash gave 1.08:1 in light), and press is a step further again. A removable chip's body and × are transparent, so they lay
+   the same ink over the chip's fill instead (--chip-wash, the ink, or on an ink-filled chip the opposite polarity). */
+button.mini-chip:not(:disabled):hover { background-color: color-mix(in srgb, var(--chip-fill), var(--chip-wash) 8%); }
+button.mini-chip:not(:disabled):active { background-color: color-mix(in srgb, var(--chip-fill), var(--chip-wash) 14%); }
+.mini-chip-main:not(:disabled):hover, .mini-chip-x:not(:disabled):hover::before { background-color: color-mix(in srgb, var(--chip-wash) 8%, transparent); }
+.mini-chip-main:not(:disabled):active, .mini-chip-x:not(:disabled):active::before { background-color: color-mix(in srgb, var(--chip-wash) 14%, transparent); }
+
+/* On, untoned: the strong ink fill (a check mark beside it, so the state is not colour alone). Ink on ink would not show, so hover and
+   press mix the fill toward the opposite polarity (--on-ink) instead. */
+.chip.mini-chip:not([data-tone]):is([aria-pressed="true"], [data-pressed]) { background: var(--ink-fill); color: var(--on-ink); }
+.chip.mini-chip:not([data-tone])[aria-pressed="true"], .chip.mini-chip:not([data-tone])[data-pressed] { --chip-wash: var(--on-ink); }
+.chip.mini-chip:not([data-tone]):is([aria-pressed="true"], [data-pressed]) .mini-chip-n { color: inherit; opacity: var(--op-soft); }
+button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); }
+button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 14%); }
+/* On, toned: the tone's wash stays and its ink draws an inner edge (with the check mark). */
+.chip.mini-chip[data-tone]:is([aria-pressed="true"], [data-pressed]) { box-shadow: inset 0 0 0 var(--bw) currentColor; }
+
+/* Removable: the chip is a frame around its body (text, or a button) and the × button. The × is a full --hit-sm target;
+   its visible wash is the smaller ::before inside it. */
+.chip.mini-chip[data-removable] { padding: 0; gap: 0; }
+.mini-chip-body {
+  display: inline-flex; align-items: center; gap: inherit; min-width: 0; min-height: inherit; box-sizing: border-box;
+  padding: 0 0 0 var(--sp-2); border-radius: inherit; color: inherit;
+}
+.chip.mini-chip[data-removable] .mini-chip-body { gap: var(--sp-1); }
+.chip.mini-chip[data-size="sm"][data-removable] .mini-chip-body { gap: var(--sp-05); padding-inline-start: var(--sp-15); }
+.mini-chip-main {
+  appearance: none; border: 0; margin: 0; background: transparent; font: inherit; letter-spacing: inherit; cursor: default;
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.mini-chip-x {
+  appearance: none; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
+  width: var(--hit-sm); min-height: var(--hit-sm); align-self: stretch; margin: 0;
+  padding: 0; border: 0; border-radius: inherit; background: transparent; color: inherit; opacity: var(--op-soft); cursor: default;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.mini-chip-x::before { content: ""; position: absolute; inset: var(--sp-1); border-radius: var(--r-xs); pointer-events: none; transition: background-color var(--dur-fast) var(--ease); }
+.mini-chip-x > svg { position: relative; }
+.mini-chip-x:not(:disabled):hover { opacity: var(--op-strong); }
+/* On a wash the × keeps the full tone ink: dimmed, the agent and private inks fall under 3:1. */
+.chip.mini-chip[data-tone] .mini-chip-x { opacity: initial; }
+.mini-chip-main:focus-visible, .mini-chip-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(var(--bw-strong) * -1); }
+
+.chip.mini-chip:disabled, .chip.mini-chip[data-disabled] { opacity: var(--op-disabled); }
+
+/* Liquid Glass: the fill is translucent over the material, so the chip also takes a hairline edge to stay a shape. */
+[data-material="liquid"] .chip.mini-chip:not([aria-pressed="true"], [data-pressed]) { box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+
+/* The row of chips. It can take focus from script only: the last place to land when a removal leaves nothing to focus. */
+.mini-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chip.mini-chip, .mini-chip-main, .mini-chip-x { transition: none; }
+}
+/* The look's chip rules (spec 2.1 rows 23 and 24): chips with no tone that are not pressed (the "on" test of the rules above), gated by
+   a mark, never under forced colours or more contrast. They sit before the forced-colours block below. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="chip-sh"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) { box-shadow: var(--c-chip-sh); }
+  :root[data-look~="chip-glyph"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) > svg, :root[data-look~="chip-glyph"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) .mini-chip-body > svg { color: var(--c-chip-glyph-c); }
+}
+@media (forced-colors: active) {
+  /* tokens.css borders .chip here; this file's `border: 0` is more specific, so the edge is restated. */
+  .chip.mini-chip { border: var(--bw) solid ButtonText; }
+  .mini-chip-x { opacity: initial; }
+  .mini-chip-x::before { border: var(--bw) solid ButtonText; }
+  .chip.mini-chip[aria-pressed="true"], .chip.mini-chip[data-pressed] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .chip.mini-chip[data-pressed] .mini-chip-x::before { border-color: HighlightText; }
+  /* tokens.css draws every ring in Highlight; inside a Highlight fill it would vanish. */
+  .chip.mini-chip[data-pressed] :is(.mini-chip-main, .mini-chip-x):focus-visible { outline-color: HighlightText !important; }
+  .chip.mini-chip:disabled, .chip.mini-chip[data-disabled] { color: GrayText; border-color: GrayText; }
+  .chip.mini-chip:is([aria-pressed="true"], [data-pressed]):is(:disabled, [data-disabled]) { background: Canvas; }
+  .chip.mini-chip[data-disabled] .mini-chip-x::before { border-color: GrayText; }
+}

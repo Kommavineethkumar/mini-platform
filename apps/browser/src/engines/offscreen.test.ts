@@ -380,6 +380,27 @@ describe("native Chromium input regressions", () => {
     expect(await O.decodeFrame(frame(1, { mime }))).toEqual({ type: mime });
     vi.unstubAllGlobals();
   });
+  it("decodes a binary frame's bytes as they are, without base64", async () => {
+    const atob = vi.fn();
+    const got: number[][] = [];
+    vi.stubGlobal("atob", atob);
+    vi.stubGlobal("createImageBitmap", vi.fn(async (blob: Blob) => { got.push([...new Uint8Array(await blob.arrayBuffer())]); return {}; }));
+    await O.decodeFrame(frame(1, { data: new Uint8Array([0xff, 0xd8, 7]) }));
+    expect(atob).not.toHaveBeenCalled();
+    expect(got[0]).toEqual([0xff, 0xd8, 7]);
+    vi.unstubAllGlobals();
+  });
+  it("routes a binary message from the frame socket to its surface", async () => {
+    const { encodeWireFrame } = await import("./frameWire");
+    const ack = vi.fn();
+    O.openSurface("bin1", "a", { ack, input: () => {}, decode: async () => null });
+    O.attachCanvas("bin1", fakeCanvas().el);
+    const stop = O.startFrames();
+    handlers.get("webview.frame")?.(encodeWireFrame({ id: "bin1", seq: 5, mime: "image/jpeg", data: "", width: 10, height: 10, scale: 1, generation: 2 }, new Uint8Array([1])).buffer);
+    await tick(); await tick();
+    expect(ack).toHaveBeenCalledWith("bin1", 5, 2);
+    stop(); O.closeSurface("bin1");
+  });
 });
 
 function touchEv(type: string, touches: Array<{ identifier?: number; clientX: number; clientY: number }>, changedTouches = touches) {

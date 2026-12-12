@@ -7,12 +7,15 @@
 import { computed, signal } from "@preact/signals";
 import type { TopbarAction } from "@mini/types";
 import { moveAction, normalizeStored, setActionShown, shortcutMatches, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { CORE } from "./layout";
 import { recordAction } from "./usage";
-import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, toast, winW } from "./store";
+import { appById, confirmDlg, eventTaps, focused, openView, paletteOpen, failToast, toast, winW } from "./store";
 import { lockedNow } from "./audience";
 import { planPress, stripCapacity } from "./topbarActionsModel";
+import { labDeskTab, labRecdo } from "./labSignals";
+import type { ActionSeen } from "./recdo";
+import { noteTopbarAction } from "./recdoStore";
 
 const PREFIX = "topbar.actions.";
 /** Every `topbar.actions.*` core setting, as the host stores it (flat keys). */
@@ -73,7 +76,7 @@ async function save(appId: string, value: StoredTopbar | null): Promise<void> {
   const next = { ...before };
   if (value) next[key] = value; else delete next[key];
   storedSettings.value = next;
-  try { await api.saveCoreSettings({ [key]: value }); } catch (e) { storedSettings.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [key]: value }); } catch (e) { storedSettings.value = before; failToast(e); }
 }
 
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
@@ -91,6 +94,13 @@ export const hasChoices = (appId: string) => normalizeStored(storedOf(appId)).or
 export const running = signal<ReadonlySet<string>>(new Set());
 
 /** Press one action of an app's strip. */
+/** A top-bar action as the shell's record of what was run names it: the app's own action, as the command bar would. */
+function seenOf(appId: string, actionId: string): ActionSeen {
+  const m = appById.peek().get(appId)?.manifest;
+  const def = m?.actions.find((x) => x.id === actionId);
+  return { appId, appName: m?.name ?? appId, id: actionId, title: def?.title ?? actionId, ...(def ? { sideEffect: def.sideEffect, schema: def.input ?? {} } : {}) };
+}
+
 export async function pressTopbarAction(appId: string, a: TopbarAction): Promise<void> {
   const app = appById.value.get(appId);
   if (!app) return;
@@ -108,10 +118,14 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
     try {
       const r = await api.invoke({ action: a.action, input: plan.input });
       recordAction(appId, a.action); // AK10: a count, nothing else
+      // Tab for the desk (labs.desktab) hears a top-bar press as a step, the way it hears the command bar's, and a recipe being
+      // recorded (labs.recdo) keeps it, a confirmed press as a step that asks again (state/recdoStore.ts).
+      if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, r.status, !!plan.confirm);
       if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, "error", !!plan.confirm);
+      failToast(e);
     } finally {
       const next = new Set(running.value);
       next.delete(mark);

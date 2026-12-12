@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+// Pins as places in the real Canvas: pinning a board is the person's press on the toolbar's Pin button; the board is then a
+// sidebar row with the place actions, and "Back to where you were" returns to the view, zoom and selection kept, or, when
+// what the spot was on is gone, fits the board and says so. Going back never writes to the board. A personal canvas (its
+// room in the collab host's own kv) is real; `mini.ui`, `mini.kv` and `mini.sidebar` are faked.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({
+  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(),
+  handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
+  set: vi.fn(async (_entries: unknown[]) => 0),
+}));
+vi.mock("@mini/sdk", async (actual) => ({
+  ...(await actual<typeof import("@mini/sdk")>()),
+  mini: {
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
+    settings: {}, view: { params: {} }, on: () => () => {},
+    ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
+    sidebar: { set: mocks.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { mocks.handlers.set(cmd, fn); return () => { mocks.handlers.delete(cmd); }; } },
+    activeInterval: () => () => {},
+  },
+}));
+import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import { placesKey, type BoardSpot } from "../src/place";
+import { validShape, type BoxShape as Shape } from "../src/model";
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 7 }) : () => {}) })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+function fakeCollab(scope: CollabScope) {
+  const kv = fakeKv();
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  return { collab, kv };
+}
+
+const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const shape = (o: Partial<Shape>): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+const LEFT = "abc:1", RIGHT = "abc:2";
+
+const host = document.createElement("div");
+document.body.append(host);
+let roomKv: ReturnType<typeof fakeKv>, appKv: ReturnType<typeof fakeKv>;
+beforeEach(async () => {
+  mocks.handlers.clear(); mocks.set.mockClear(); mocks.toast.mockReset();
+  const f = fakeCollab(SCOPE);
+  roomKv = f.kv; appKv = fakeKv();
+  const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
+  await r.batch([
+    { op: "set", id: LEFT, value: shape({ x: 100, y: 100, parent: { id: "root", pos: "V" } }), ifSeq: 0 },
+    { op: "set", id: RIGHT, value: shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+  ]);
+  r.close();
+  mocks.collab = f.collab; mocks.kv = appKv;
+  await act(async () => { render(<App />, host); });
+  await tick(40);
+});
+afterEach(() => { render(null, host); });
+
+const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const canvas = () => must(host.querySelector("canvas"), "canvas");
+const pointer = async (type: string, wx: number, wy: number) => {
+  await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1 })); });
+};
+const clickAt = async (wx: number, wy: number) => { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); };
+const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(60); };
+const zoomLabel = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom to fit"]')?.getAttribute("aria-label");
+const kept = () => appKv.store.get(placesKey("local:ws_1")) as { pins: { key: string; spot?: BoardSpot }[] } | undefined;
+const lastRows = () => must(mocks.set.mock.calls.at(-1), "a publish")[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
+const command = async (cmd: string, args: { id: string; action?: string }) => {
+  let out: unknown;
+  await act(async () => { out = await must(mocks.handlers.get(cmd), cmd)(args); });
+  await tick(60);
+  return out;
+};
+const roomState = () => JSON.stringify([...roomKv.store.entries()]);
+const toasts = () => mocks.toast.mock.calls.map((c) => c[0]);
+
+/** Select the right rectangle, zoom in once, and press Pin. */
+async function pinOnRight() {
+  await clickAt(450, 150);
+  expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+  await click(button("Zoom in"));
+  await click(button("Pin this board"));
+}
+
+it("publishes nothing until the board is pinned, then the board as a place", async () => {
+  expect(mocks.set).not.toHaveBeenCalled();
+  expect(mocks.handlers.has("activate") && mocks.handlers.has("action")).toBe(true);
+  await pinOnRight();
+  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+  expect(kept()?.pins).toMatchObject([{ key: SCOPE.key, spot: { zoom: 1.25, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 } } }]);
+  const rows = lastRows();
+  expect(rows).toEqual([{ id: SCOPE.key, kind: "item", title: "My space", subtitle: "Canvas on this device", lastActiveAt: expect.any(Number), actions: [
+    { id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" },
+  ] }]);
+  expect(JSON.stringify(rows)).not.toContain(RIGHT); // the spot stays in Canvas
+  expect(toasts()).toContain("Pinned My space to the sidebar");
+});
+
+it("goes back to the view, zoom and selection kept, and never writes to the board", async () => {
+  await pinOnRight();
+  const spot = must(kept()?.pins[0]?.spot, "spot");
+  // Wander off: deselect, pan away and zoom out.
+  await clickAt(-20, 500);
+  await act(async () => { canvas().dispatchEvent(new WheelEvent("wheel", { deltaX: 900, deltaY: 700, bubbles: true, cancelable: true })); });
+  await click(button("Zoom out")); await click(button("Zoom out"));
+  expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
+  const before = roomState();
+  // What the Places section sends: show the board, then go back to the spot.
+  expect(await command("activate", { id: SCOPE.key })).toEqual({ opened: true });
+  expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(zoomLabel()).toBe("Zoom to fit, now 125%");
+  expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+  expect(roomState()).toBe(before);
+  // The view is the kept one: keeping a spot again keeps the same middle.
+  expect(await command("action", { id: SCOPE.key, action: "spot" })).toEqual({ done: true });
+  expect(kept()?.pins[0]?.spot).toMatchObject({ cx: spot.cx, cy: spot.cy, zoom: spot.zoom, sel: [RIGHT] });
+  expect(toasts()).toContain("Mini will bring you back to this selection on My space");
+});
+
+it("fits the board and says so when what the spot was on is gone, and offers to forget it", async () => {
+  await pinOnRight();
+  // The rectangle the spot was on is deleted.
+  await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+  await tick(700); // the open pinned board is published again once its spot is gone
+  expect(lastRows()[0]).toMatchObject({ subtitle: "Your spot here moved · Canvas on this device" });
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+  expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "moved" });
+  expect(toasts()).toContain("Your spot here moved, so the board opens to fit everything.");
+  expect(zoomLabel()).toBe("Zoom to fit, now 100%");
+  expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+  expect(await command("action", { id: SCOPE.key, action: "forgetSpot" })).toEqual({ done: true });
+  expect(kept()?.pins[0]?.spot).toBeUndefined();
+  expect(lastRows()[0]?.actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+});
+
+it("says plainly when a pinned board is not the one open here, and switches nothing", async () => {
+  await pinOnRight();
+  appKv.store.set(placesKey("local:ws_1"), { v: 1, pins: [...must(kept()).pins, { key: "w:acct/org/ws_1", title: "Launch", kind: "workspace", at: 1 }] });
+  await act(async () => { await must(mocks.handlers.get("action"), "action")({ id: SCOPE.key, action: "spot" }); }); // reads the places again
+  expect(await command("activate", { id: "w:acct/org/ws_1" })).toEqual({ opened: false });
+  expect(await command("action", { id: "w:acct/org/ws_1", action: "place" })).toEqual({ done: false });
+  expect(toasts()).toContain("Launch is not the board open here. Open Canvas there to go back to it.");
+  await expect(command("action", { id: "w:acct/org/ws_1", action: "spot" })).rejects.toThrow("Open this board first");
+  expect((mocks.collab as MiniCollab).setMode).not.toHaveBeenCalled();
+});
+
+it("unpins from the sidebar and from the Pin button", async () => {
+  await pinOnRight();
+  expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: true });
+  expect(kept()?.pins).toEqual([]);
+  expect(lastRows()).toEqual([]);
+  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("false");
+  await click(button("Pin this board"));
+  await click(button("Pin this board"));
+  expect(kept()?.pins).toEqual([]);
+  expect(toasts()).toContain("Unpinned My space");
+});

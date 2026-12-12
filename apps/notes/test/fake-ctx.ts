@@ -12,13 +12,24 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
     log: (...a) => { logs.push(a); },
     invoke: async () => { throw new Error("not used"); },
     async cap(capability, op, args: any) {
+      if (capability === "storage.docs") throw new Error("Unknown capability storage.docs.");
       calls.push({ capability, op, args });
       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
-      if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
+      if ((op.endsWith("Guarded") || args.expectedWorkspace !== undefined) && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
       switch (op.replace(/Guarded$/, "")) {
         case "get": return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
         case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
         case "delete": store.delete(args.key); return {} as any;
+        case "compareExchangeMany": {
+          const checks = Object.entries(args.checks) as [string, { present: boolean; value?: unknown }][];
+          const matches = checks.every(([key, check]) => store.has(key) === check.present &&
+            (!check.present || JSON.stringify(store.get(key)) === JSON.stringify(check.value)));
+          if (matches) {
+            for (const key of args.deleteKeys ?? []) store.delete(key);
+            for (const [key, value] of Object.entries(args.entries ?? {})) store.set(key, structuredClone(value));
+          }
+          return { swapped: matches } as any;
+        }
         case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
       }
       throw new Error(`unknown op ${op}`);

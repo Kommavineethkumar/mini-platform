@@ -1,6 +1,7 @@
 //! ACP agents kept between the turns of one conversation. A kept agent still has what it read and did,
 //! so its next turn sends it only what is new instead of the whole conversation as text.
 use crate::acp_turn::Session;
+use crate::harness::{End, Harness, ProcessId};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -79,9 +80,13 @@ struct Kept {
 }
 
 /// The agents kept for their conversations' next turns. An agent is ended when it has waited too long,
-/// when more are kept than [`MOST`], and with the host.
+/// when more are kept than [`MOST`], when the person strikes a lasting yes it keeps, and with the host.
 #[derive(Default)]
-pub(crate) struct Sessions(Arc<Mutex<HashMap<Thread, Kept>>>);
+pub(crate) struct Sessions {
+    kept: Arc<Mutex<HashMap<Thread, Kept>>>,
+    /// Every agent process a turn started, and the lasting yeses each keeps (TRUST-HOST.md Part 3).
+    harness: Harness,
+}
 
 impl Sessions {
     /// Takes the agent kept for `thread` and what to send it, when it is still running, was started
@@ -93,7 +98,7 @@ impl Sessions {
         started: &str,
         messages: &[(String, String)],
     ) -> Option<(Session, String)> {
-        let kept = self.0.lock().unwrap().remove(thread)?;
+        let kept = self.kept.lock().unwrap().remove(thread)?;
         let Kept {
             mut session,
             place,
@@ -101,11 +106,35 @@ impl Sessions {
             since,
         } = kept;
         let news = place.news(messages)?;
-        (was == started && since.elapsed() < IDLE && session.running()).then_some((session, news))
+        let ending = self.harness.ends_after_turn(session.process());
+        (was == started && since.elapsed() < IDLE && !ending && session.running()).then_some((session, news))
     }
 
-    /// Keeps `session` for the next turn of `thread`.
+    /// The agent processes and the lasting yeses they keep.
+    pub(crate) fn harness(&self) -> &Harness {
+        &self.harness
+    }
+
+    /// Ends the agent process `process` of a conversation (TRUST-SPEC.md 6.5): a kept agent has no turn running, so it
+    /// ends now; an agent in a turn ends when the turn finishes ([`End::AfterTurn`]) or now, failing the turn
+    /// ([`End::Now`]). What the agent already did stays.
+    pub(crate) fn end_thread(&self, process: ProcessId, when: End) {
+        // `strike` marked the process; the mark is set before the kept agents are looked at, so an agent `keep` takes in
+        // meanwhile is either seen here or sees the mark itself.
+        self.harness.end(process, when);
+        let ended: Vec<Kept> = self
+            .kept
+            .lock()
+            .unwrap()
+            .extract_if(|_, kept| kept.session.process() == process)
+            .map(|(_, kept)| kept)
+            .collect();
+        drop(ended);
+    }
+
+    /// Keeps `session` for the next turn of `thread`, unless Mini is ending it.
     pub(crate) fn keep(&self, thread: Thread, session: Session, started: String, place: Place) {
+        let process = session.process();
         let kept = Kept {
             session,
             place,
@@ -114,8 +143,12 @@ impl Sessions {
         };
         let mut ended: Vec<Kept> = Vec::new();
         {
-            let mut all = self.0.lock().unwrap();
-            ended.extend(all.insert(thread, kept));
+            let mut all = self.kept.lock().unwrap();
+            ended.extend(all.insert(thread.clone(), kept));
+            // Looked at after the agent is in the map, so `end_thread` either finds it there or is seen here.
+            if self.harness.ends_after_turn(process) {
+                ended.extend(all.remove(&thread));
+            }
             while all.len() > MOST {
                 let oldest = all.iter().min_by_key(|(_, kept)| kept.since);
                 let Some(oldest) = oldest.map(|(thread, _)| thread.clone()) else {
@@ -126,7 +159,7 @@ impl Sessions {
         }
         // Ended with the lock released: ending a process and removing its directory can take a moment.
         drop(ended);
-        let all = Arc::downgrade(&self.0);
+        let all = Arc::downgrade(&self.kept);
         tokio::spawn(async move {
             tokio::time::sleep(IDLE).await;
             if let Some(all) = all.upgrade() {
@@ -144,7 +177,7 @@ impl Sessions {
     /// Ends every agent kept for `account`, for when the account is removed or may no longer take turns.
     pub(crate) fn end_account(&self, account: &str) {
         let ended: Vec<Kept> = self
-            .0
+            .kept
             .lock()
             .unwrap()
             .extract_if(|thread, _| thread.0 == account)

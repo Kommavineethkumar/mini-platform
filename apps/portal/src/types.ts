@@ -3,8 +3,8 @@ import type { BotLookInfo, TaskAssignee } from "@mini/types";
 import type { OrgRole } from "./perms";
 
 export interface User { id: string; email: string; name: string; isOperator?: boolean }
-export interface MeProject { id: string; name: string; role: string }
-export interface MeWorkspace { id: string; name: string; role: string; projects: MeProject[] }
+export interface MeProject { id: string; name: string; slug?: string; role: string }
+export interface MeWorkspace { id: string; name: string; slug?: string; role: string; projects: MeProject[] }
 export interface MeOrg { id: string; name: string; role: OrgRole | string; slug?: string; workspaces: MeWorkspace[] }
 export interface Me { user: User; orgs: MeOrg[] }
 
@@ -12,14 +12,14 @@ export interface Org { id: string; slug: string; name: string; logoSvg?: string 
 
 export type MemberStatus = "active" | "offboarding" | "removed";
 /** `title` and `managerUserId` come from portals with company structure, and never to guests. */
-export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
+export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; removedAt?: number; restoreUntil?: number; daysLeft?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
 
 /** A team (workspace) a person is in, as the people directory reports it. */
 export interface PersonTeam { workspaceId: string; name: string; role: string; lead: boolean }
 /** `GET /orgs/{o}/people`: an active member with what the org chart needs. A guest gets `userId` and `name` only. */
 export interface Person { userId: string; name: string; email?: string; role?: string; title?: string | null; managerUserId?: string | null; reports?: number; teams?: PersonTeam[] }
 
-export interface Invite { id: string; email: string; role: string; workspaceIds: string[]; message?: string; createdAt?: number; expiresAt?: number; acceptedAt?: number | null; revokedAt?: number | null; state?: string }
+export interface Invite { id: string; email: string; role: string; workspaceIds: string[]; orgId?: string; projectIds?: string[]; createdBy?: Brief; status?: string; message?: string; createdAt?: number; expiresAt?: number; acceptedAt?: number | null; revokedAt?: number | null; state?: string }
 
 export interface Workspace { id: string; orgId?: string; slug: string; name: string; createdAt?: number; role?: string; description?: string; leadUserId?: string | null }
 /** `description`, `status`, `health`, `targetDate` and `lead` are optional: newer portals may send them, older ones do not. */
@@ -57,6 +57,8 @@ export interface Listing {
   decidedBy?: string | null; decidedByName?: string; decidedAt?: number | null; note?: string | null;
   name?: string; description?: string; icon?: string | null;
   sha256?: string; size?: number; scan?: { ok?: boolean; findings?: ScanFinding[] } | null; capabilities?: any[];
+  /** Set when the portal operator blocked this version everywhere (who did it is only in the audit log). */
+  versionBlockedAt?: number | null;
 }
 export interface ScanFinding { level: "info" | "warn" | "block" | string; code: string; message: string }
 export interface PackageInfo { id: string; name: string; description?: string; category?: string; iconSvg?: string | null; publisherUserId?: string }
@@ -71,7 +73,7 @@ export interface EffectiveItem { packageId: string; version?: string; required: 
 export interface PolicyRowDto { id?: string; area: string; version: number; json: unknown; isDraft: boolean; publishedAt?: number; publishedBy?: string }
 
 export interface Brief { id: string; name: string; email?: string | null }
-export interface AgentRequest { id: string; userId: string; user?: Brief; summary: string; detail: any; risk: "low" | "medium" | "high" | string; status: "pending" | "allowed" | "denied" | "expired" | string; routedToRole?: string; decidedBy?: string | null; decidedAt?: number | null; note?: string | null; createdAt: number; expiresAt: number }
+export interface AgentRequest { id: string; userId: string; user?: Brief; summary: string; detail: any; risk: "low" | "medium" | "high" | string; status: "pending" | "allowed" | "denied" | "expired" | string; routedToRole?: string; decidedBy?: string | null; decidedAt?: number | null; note?: string | null; /** What an allowed request covered: `task` (the rest of that task, no rule) or `once`. */ allowedFor?: "once" | "task" | null; createdAt: number; expiresAt: number }
 
 export interface AuditRow { id: string; actor?: Brief | null; actorUserId?: string | null; actorKind: string; action: string; targetKind: string; targetId: string; detail: any; at: number }
 
@@ -82,7 +84,7 @@ export interface Overview {
   listings: Record<string, number>; /** events per day, oldest first, today last */ activity: number[]; raw: unknown;
 }
 
-export interface InviteCreated { invite?: Invite; token?: string; url?: string; email: string }
+export interface InviteCreated { invite?: Invite; token?: string; url?: string; email: string; recovered?: boolean }
 
 // ---------------------------------------------------------------- app settings (docs/PORTAL_API.md "App configuration")
 
@@ -142,7 +144,7 @@ export interface SnapshotMeta {
   /** When it was pinned to its project's home; `null` when not pinned, absent from portals that predate pins. */
   pinnedAt?: number | null; pinnedBy?: string | null;
 }
-export interface Snapshot extends SnapshotMeta { body: unknown }
+export interface Snapshot extends SnapshotMeta { body: unknown; packetLineage?: import("./packetHistory").PacketLineage; packetCorrectionVersion?: number }
 
 export interface Skill { name: string; description: string; version: number; bytes: number; body: string; publishedBy?: Brief | null; publishedAt: number; scope?: SkillScope }
 /** Where a team skill applies (owner decision 4): the whole organisation, one workspace, or one project. */
@@ -186,12 +188,17 @@ export interface GatewayConfig {
   providers: GatewayProvider[]; updatedAt?: number | null; updatedBy?: Brief | null;
 }
 export interface GatewayWorkspaceUsage { workspaceId: string | null; name: string | null; spentMicros: number; inputTokens: number; outputTokens: number; requests: number; budgetMicros: number }
+export interface GatewayCapacity {
+  bookedMicros: number; bookedEstimatedMicros?: number; pendingMicros: number; unconfirmedMicros?: number; jointReservedMicros: number; jointSettledMicros: number;
+  committedMicros: number; limitMicros: number | null; availableMicros: number | null; limitedByOrganization: boolean;
+}
 export interface GatewayUsage {
   month: string; spentMicros: number; /** null when the month has no limit */ remainingMicros: number | null;
   inputTokens: number; outputTokens: number; requests: number;
   myTodayMicros: number; myTodayRemainingMicros: number | null; byWorkspace: GatewayWorkspaceUsage[];
+  budgetCapacity?: { organization: GatewayCapacity; workspaces: { workspaceId: string; capacity: GatewayCapacity }[] };
 }
-export interface GatewayView { gateway: GatewayConfig; usage: GatewayUsage; canManage: boolean }
+export interface GatewayView { gateway: GatewayConfig; usage: GatewayUsage; canManage: boolean; supportsConditionalSave: boolean }
 /** One decision in the gateway's log. Never carries the prompt, the reply or a key. */
 export type GatewayRequestState = "waiting" | "allowed" | "declined" | "failed";
 export interface GatewayRequest {
@@ -202,10 +209,10 @@ export interface GatewayRequest {
 }
 export interface GatewayMemberUsage { user: Brief | null; spentMicros: number; inputTokens: number; outputTokens: number; requests: number }
 export interface GatewayRequestLog { requests: GatewayRequest[]; canSeeEveryone: boolean; month: string; byMember: GatewayMemberUsage[] }
-export type ReconcileVerdict = "match" | "mismatch" | "estimated" | "pending" | "unknown_run" | "several_members";
+export type ReconcileVerdict = "match" | "mismatch" | "estimated" | "pending" | "unknown_run" | "several_members" | "released";
 export interface GatewayReconcile {
   runId: string; verdict: ReconcileVerdict | string; explain: string;
-  portal: { inputTokens: number; outputTokens: number; costMicros: number; requests: number; waiting: number; declined: number; failed: number; estimated: number };
+  portal: { inputTokens: number; outputTokens: number; costMicros: number; requests: number; waiting: number; declined: number; failed: number; estimated: number; released?: number };
   differences: { field: string; run: number; portal: number }[]; requests: GatewayRequest[];
   /** Admins only, when more than one member's calls carry the run id: each member's booked share. */
   byMember: { user: Brief | null; requests: number; inputTokens: number; outputTokens: number; costMicros: number }[] | null;
@@ -271,4 +278,6 @@ export interface AccessApplied { preview: AccessPreview; verification: AccessVer
 export interface AccessNotice {
   id: string; orgId: string; scopeKind: "project" | "workspace"; scopeId: string; scopeName: string;
   removedBy: (Brief & { email: string }) | null; via: "members" | "access_review"; at: number; message: string;
+  /** Their own pending request to be let back in, if any (older portals leave it out). */
+  request?: { id: string; status: string; createdAt: number } | null;
 }

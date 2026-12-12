@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 37 Recipes by doing</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Recipes, verbatim from apps/recipes/src/ui/styles.css (.rc, .rc-scroll, .rc-page, .rc-tiles, .rc-tile, .rc-steps, .rc-group, .rc-sub, .rc-list, .rc-row) */
+.rc { height: 100%; display: flex; flex-direction: column; min-width: 0; position: relative; background-color: var(--ground); background-image: none; }
+.rc-scroll { flex: 1; min-height: 0; overflow: auto; }
+.rc-page { max-width: 1040px; margin: 0 auto; padding: 20px 24px 36px; display: flex; flex-direction: column; gap: 14px; }
+.rc.embedded .rc-page { padding-top: 12px; gap: 14px; }
+.rc-tile { width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); display: inline-flex; align-items: center; justify-content: center; color: var(--ink2, var(--ink)); flex: none; }
+.rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
+.rc-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rc-steps li { position: relative; display: flex; gap: 8px; align-items: center; padding: 7px 10px; border-radius: var(--r-md); background: var(--wash); box-shadow: 0 0 0 1px var(--hair); font-size: 12.5px; }
+.rc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 18.5px; top: 100%; width: 1px; height: 8px; background: var(--hair2); }
+.rc-steps .n { width: 18px; height: 18px; border-radius: 50%; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
+.rc-steps .n.agent { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
+.rc-steps code, .rc-mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.rc-group { border-radius: var(--r-lg); background: var(--wash); box-shadow: 0 0 0 1px var(--hair); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.rc-group .cap { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: 500; }
+.rc-sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rc-head { display: flex; align-items: center; gap: 8px; }
+.rc-head .grow { flex: 1; }
+/* Recording state and the generalised cards: kit .card + .chip; a value chip is either Fixed (plain) or Input (accent outline). */
+.rr-rec { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.rr-rec i { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.rr-rec.on i { animation: rr-blink 1.4s steps(2, start) infinite; }
+@keyframes rr-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .rr-rec.on i { animation: none; } }
+.rr-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.rr-card .h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.rr-card .h .grow { flex: 1; }
+.rr-card .b { font-size: 13px; line-height: 1.9; color: var(--ink2); }
+.rr-val { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; margin: 0 2px; border: 0; border-radius: 6px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: 600 12.5px var(--font); cursor: pointer; vertical-align: baseline; }
+.rr-val:hover { background: var(--sel); }
+.rr-val:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.rr-val.input { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.rr-val .tg { font-weight: 500; font-size: 10.5px; color: var(--muted); }
+.rr-ask { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); font-weight: 600; color: var(--agent-ink); background: var(--agent-wash); border-radius: 6px; padding: 2px 7px; }
+.rr-empty { padding: 18px; text-align: center; color: var(--muted); font-size: var(--fs-sm); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); }
+/* The fictional supplier page (third-party content) */
+.gw { position: absolute; inset: 0; overflow: auto; background: #fbfaf7; color: #2a2620; font: 14px/1.5 system-ui, sans-serif; }
+.gw-nav { display: flex; align-items: center; gap: 18px; padding: 12px 28px; background: #fff; border-bottom: 1px solid #e8e3d8; font-weight: 600; font-size: 13px; color: #6b6255; }
+.gw-nav b { color: #2a2620; font-size: 16px; margin-right: auto; }
+.gw-main { max-width: 640px; margin: 0 auto; padding: 28px 28px 40px; }
+.gw-main h1 { font-size: 24px; margin: 0 0 4px; }
+.gw-main .s { color: #7a7062; font-size: 13px; margin-bottom: 18px; }
+.gw-ctrl { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.gw-ctrl label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #5c5447; }
+.gw-ctrl select, .gw-ctrl input { height: 34px; padding: 0 8px; border: 1px solid #cfc7b8; border-radius: 6px; font: inherit; background: #fff; color: #2a2620; min-width: 150px; }
+.gw-btn { height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: #7a5b2e; color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+.gw-btn.alt { background: #fff; color: #5c4320; box-shadow: inset 0 0 0 1px #cfc7b8; }
+.gw table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; box-shadow: 0 0 0 1px #e8e3d8; border-radius: 6px; overflow: hidden; }
+.gw th, .gw td { padding: 8px 12px; text-align: left; border-top: 1px solid #efebe2; }
+.gw th { background: #f4f0e6; font-weight: 600; color: #5c5447; border-top: 0; }
+.gw td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.gw-done { margin-top: 12px; font-size: 13px; color: #2f6b3a; min-height: 20px; }
+.dark .gw { color-scheme: light; }
+/* The recording ring on each watched pane (mock: the shell has no default ring for this; agent orange per the standing decision) */
+.pane[data-working] { outline: 2px solid var(--agent-line); outline-offset: -2px; }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const ROWS = { "Week 49": [["Spelt flour, 25 kg", 112], ["Rye flour, 25 kg", 64], ["Oat flakes, 10 kg", 236]], "Week 48": [["Spelt flour, 25 kg", 98], ["Rye flour, 25 kg", 71], ["Oat flakes, 10 kg", 210]] };
+  const table = (w) => `<table aria-label="Stock for ${w}"><thead><tr><th>Item</th><th style="text-align:right">Crates</th></tr></thead><tbody>${ROWS[w].map(([a, n]) => `<tr><td>${a}</td><td class="n">${n}</td></tr>`).join("")}</tbody></table>`;
+  const webHtml = `<div class="mk-app"><div class="gw"><div class="gw-nav"><b>Granary Hub</b><span>Orders</span><span>Stock</span><span>Account</span></div>
+    <div class="gw-main"><h1>Weekly stock</h1><div class="s">Harbourlight Bakery · North quay store</div>
+      <div class="gw-ctrl"><label for="gw-week">Week<select id="gw-week"><option>Week 48</option><option selected>Week 49</option></select></label><button type="button" class="gw-btn alt" id="gw-csv">Export CSV</button></div>
+      <div id="gw-table">${table("Week 49")}</div>
+      <div class="gw-ctrl" style="margin-top:18px"><label for="gw-to">Share with<input id="gw-to" placeholder="A team or address"></label><button type="button" class="gw-btn" id="gw-share">Share</button></div>
+      <div class="gw-done" id="gw-done" role="status" aria-live="polite"></div></div></div></div>`;
+
+  const rcHtml = `<div class="mk-app"><div class="rc mini-root embedded"><div class="rc-scroll"><div class="rc-page" id="rr-page"></div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbourlight", user: "Sam Rivera", pins: ["browser", "notes", "files", "recipes", "teamboard"],
+      sections: [{ title: "Tabs", rows: [{ icon: "globe", title: "Granary Hub · Weekly stock", sel: true, sub: "granary.example" }] }, { title: "Recipes", count: 4, rows: [{ app: "recipes", title: "Monday invoices" }, { app: "recipes", title: "Tide table to Notes" }] }] },
+    band: { url: "granary.example/stock/weekly", secure: true, width: 320 },
+    island: { kind: "plain", icon: "pause", text: "Recipes · watching this pane" },
+    panes: [{ app: "browser", title: "Weekly stock", html: webHtml, width: 1.05, working: true }, { app: "recipes", title: "New recipe", html: rcHtml, width: 0.95 }],
+    focus: 0,
+  });
+  const web = f.bodies[0], rc = f.bodies[1], page = rc.querySelector("#rr-page");
+  let state = "rec"; // rec | cards | saved
+  let ev = [];
+  const VALS = {}; // id -> { v, input, hint }
+
+  // Capture: every action in the watched pane is one event. The Share field is a send, so its card always asks first.
+  web.querySelector("#gw-week").addEventListener("change", (e) => { const w = e.target.value; web.querySelector("#gw-table").innerHTML = table(w); log({ k: "week", t: "Chose", v: w }); });
+  web.querySelector("#gw-csv").addEventListener("click", () => { web.querySelector("#gw-done").textContent = `Downloaded stock-${web.querySelector("#gw-week").value.replace(" ", "-").toLowerCase()}.csv`; log({ k: "csv", t: "Exported", v: "CSV" }); });
+  web.querySelector("#gw-share").addEventListener("click", () => { const to = web.querySelector("#gw-to").value.trim() || "Quay team"; web.querySelector("#gw-done").textContent = `Shared with ${to}`; log({ k: "share", t: "Shared with", v: to }); });
+  function log(e) { if (state !== "rec") return; ev = ev.filter((x) => x.k !== e.k); ev.push(e); draw(); }
+
+  const valBtn = (id, v, input, hint) => { VALS[id] = VALS[id] || { v, input, hint }; const x = VALS[id]; return `<button type="button" class="rr-val${x.input ? " input" : ""}" data-val="${id}" aria-pressed="${x.input}" aria-label="${esc(x.v)}: ${x.input ? "input, asked each run" : "fixed"}. Press to make it ${x.input ? "fixed" : "an input"}">${esc(x.v)}<span class="tg">${x.input ? "input" : "fixed"}</span></button>`; };
+  function cards() {
+    const c = [];
+    c.push(`<div class="card rr-card"><div class="h"><span class="rc-tile">${Mini.appIcon("browser", 14)}</span><span class="grow">Open Granary Hub's weekly stock</span><span class="rc-sub">Browser</span></div><div class="b">Go to ${valBtn("url", "granary.example/stock/weekly", false)}</div></div>`);
+    const wk = ev.find((e) => e.k === "week"); if (wk) c.push(`<div class="card rr-card"><div class="h"><span class="rc-tile">${Mini.appIcon("browser", 14)}</span><span class="grow">Pick the week</span><span class="rc-sub">Browser</span></div><div class="b">Choose ${valBtn("week", wk.v, true, "Which week?")} <span class="rc-sub">Looks like it changes each run, so it's an input. Default: this week.</span></div></div>`);
+    if (ev.find((e) => e.k === "csv")) c.push(`<div class="card rr-card"><div class="h"><span class="rc-tile">${Mini.appIcon("browser", 14)}</span><span class="grow">Export the table</span><span class="rc-sub">Browser</span></div><div class="b">Press Export as ${valBtn("fmt", "CSV", false)} into ${valBtn("dir", "Downloads", false)}</div></div>`);
+    const sh = ev.find((e) => e.k === "share"); if (sh) c.push(`<div class="card rr-card"><div class="h"><span class="rc-tile">${Mini.appIcon("browser", 14)}</span><span class="grow">Share it</span><span class="rr-ask">${I("hand", 11)}Asks you each run</span></div><div class="b">Share with ${valBtn("to", sh.v, false)} <span class="rc-sub">Sending always waits for your Allow.</span></div></div>`);
+    return c.join("");
+  }
+  function draw() {
+    if (state === "rec") {
+      page.innerHTML = `<div class="rc-head"><span class="rr-rec on" role="status"><i aria-hidden="true"></i>Recording</span><span class="rc-sub">Watching: Browser · Weekly stock</span><span class="grow"></span><button type="button" class="btn sm ghost" id="rr-over">Start over</button><button type="button" class="btn sm primary" id="rr-stop"${ev.length < 2 ? " disabled" : ""}>Stop and generalise</button></div>
+        <div class="rc-group"><span class="cap">Do the task as usual in the pane with the ring. Two actions or more, then stop.</span>
+          ${ev.length ? `<ol class="rc-steps" aria-label="Captured actions">${ev.map((e, i) => `<li><span class="n">${i + 1}</span><span class="rc-tile">${Mini.appIcon("browser", 14)}</span><span>${esc(e.t)} <b>${esc(e.v)}</b></span></li>`).join("")}</ol>` : `<div class="rr-empty">Nothing yet. Pick a week, export the CSV, or share it with the Quay team.</div>`}</div>
+        <div class="rc-sub" style="display:flex;gap:6px;align-items:center">${I("lock", 12)}Never recorded: passwords, card fields, or panes without the ring.</div>`;
+    } else if (state === "cards") {
+      page.innerHTML = `<div class="rc-head"><span class="rr-rec"><i aria-hidden="true" style="background:var(--faint)"></i>Stopped · ${ev.length + 1} cards</span><span class="grow"></span><button type="button" class="btn sm ghost" id="rr-over">Start over</button></div>
+        <div class="rc-group"><span class="cap">What the agent understood. Tap a value to switch it between fixed and an input you're asked for each run.</span></div>
+        <div style="display:flex;flex-direction:column;gap:8px">${cards()}</div>
+        <div class="rc-group"><label class="cap" for="rr-name">Recipe name</label><input id="rr-name" class="inp" value="Weekly stock to the Quay team" style="height:30px"></div>
+        <div class="rc-head"><span class="rc-sub" id="rr-sum"></span><span class="grow"></span><button type="button" class="btn sm" id="rr-dry">Dry run</button><button type="button" class="btn sm primary" id="rr-save">Save recipe</button></div>`;
+      sum();
+    } else {
+      page.innerHTML = `<div class="rc-head"><span class="rr-rec" style="color:var(--ok-ink)">${I("check", 13)}Saved</span><span class="grow"></span><button type="button" class="btn sm" id="rr-over">Record another</button></div>
+        <div class="card rr-card"><div class="h"><span class="rc-tile agent">${I("wand", 13)}</span><span class="grow">${esc(rc.dataset.name || "Weekly stock to the Quay team")}</span><span class="rc-sub">${ev.length + 1} steps</span></div><div class="b rc-sub">Run it from ⌘K or ask the agent. Inputs: ${Object.values(VALS).filter((x) => x.input).map((x) => esc(x.hint || x.v)).join(", ") || "none"}.</div></div>`;
+    }
+  }
+  function sum() { const n = Object.values(VALS).filter((x) => x.input).length; const s = rc.querySelector("#rr-sum"); if (s) s.textContent = `${n} input${n === 1 ? "" : "s"} · runs in Browser · asks before sharing`; }
+  function setWatching(on) { const p = f.panes[0]; on ? p.setAttribute("data-working", "") : p.removeAttribute("data-working"); Mini.island.set(on ? { kind: "plain", icon: "pause", text: "Recipes · watching this pane" } : null); }
+
+  rc.addEventListener("click", (e) => {
+    const t = e.target.closest("button"); if (!t) return;
+    if (t.id === "rr-stop") { if (ev.length < 2) return; state = "cards"; setWatching(false); draw(); rc.querySelector(".rr-val") && rc.querySelector(".rr-val").focus(); }
+    else if (t.id === "rr-over") { ev = []; Object.keys(VALS).forEach((k) => delete VALS[k]); state = "rec"; setWatching(true); draw(); }
+    else if (t.dataset.val) { const x = VALS[t.dataset.val]; x.input = !x.input; if (x.input && !x.hint) x.hint = x.v; const id = t.dataset.val; draw(); rc.querySelector(`[data-val="${id}"]`).focus(); }
+    else if (t.id === "rr-dry") Mini.toast({ text: "Dry run passed", sub: "Opened the page and exported on a copy. Share was skipped: it asks first.", icon: "check" });
+    else if (t.id === "rr-save") { rc.dataset.name = rc.querySelector("#rr-name").value.trim() || "Weekly stock to the Quay team"; state = "saved"; draw(); Mini.toast({ text: "Recipe saved", sub: rc.dataset.name, icon: "wand", undo: () => { state = "cards"; draw(); } }); }
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

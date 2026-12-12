@@ -16,14 +16,15 @@ export function sortEntries(entries: FsEntry[]): FsEntry[] {
 }
 
 /** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
-export async function indexFiles(limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
+export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   let truncated = false;
   const queue: [string, number][] = [["", 0]];
-  while (queue.length) {
+  while (queue.length && isCurrent()) {
     const [dir, depth] = queue.shift()!;
     let entries: FsEntry[];
     try { entries = await fsx.list(dir); } catch { continue; }
+    if (!isCurrent()) break;
     for (const e of entries) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }
       if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }

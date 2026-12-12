@@ -1,6 +1,6 @@
 /* "This app" in the Look panel (frame/ThisAppLook.tsx); the rest of the panel is quickStyle.css. */
-.qs-app-who { display: flex; align-items: center; gap: 8px; min-height: var(--hit-sm, 28px); }
-.qs-app-n { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qs-app-who { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm, 28px); }
+.qs-app-n { font-weight: var(--fw-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qs-app-st { margin-left: auto; color: var(--muted); }
 /* "Use global": the global accent, drawn with a dashed ring so it reads as "whatever Mini uses". */
 .qs-sw.qs-sw-global { outline: 1.5px dashed var(--ink2); outline-offset: 2px; }

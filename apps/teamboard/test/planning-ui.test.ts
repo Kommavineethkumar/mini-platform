@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 // Teamboard v2 in the view: milestones, interactive blockers and the blocked-move gate, the timeline, and the high risk approval gate.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Milestone, Task } from "../src/core";
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const offset = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -19,13 +23,15 @@ const sdk = vi.hoisted(() => {
         get: vi.fn(async (key: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
         set: vi.fn(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
-        handlers.get(type)!.add(cb);
-        return () => handlers.get(type)!.delete(cb);
+        must(handlers.get(type), "handlers.get(type)").add(cb);
+        return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
       },
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
+      activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       portal: { request: vi.fn() },
     },
   };
@@ -72,7 +78,7 @@ function installPortal() {
     }
     let m = /^milestones\/([^/]+)$/.exec(path);
     if (m) {
-      const cur = milestones.find((x) => x.id === m![1]);
+      const cur = milestones.find((x) => x.id === must(m, "m")[1]);
       if (!cur) throw portalError("not_found", "Milestone not found.");
       if (method === "DELETE") { milestones = milestones.filter((x) => x !== cur); return { ok: true }; }
       Object.assign(cur, body);
@@ -80,18 +86,18 @@ function installPortal() {
     }
     m = /^tasks\/([^/]+)\/dependencies(?:\/([^/]+))?$/.exec(path);
     if (m) {
-      const t = find(m[1]!);
+      const t = find(must(m[1], "m[1]"));
       if (method === "POST") {
         if (cycleWith.has(body.dependsOnTaskId)) throw portalError("invalid_input", "Those tasks would depend on each other.", { reason: "dependency_cycle" });
         const other = find(body.dependsOnTaskId);
         t.blockedBy = [...(t.blockedBy ?? []), { id: other.id, title: other.title, done: other.column === "done" }];
-      } else t.blockedBy = (t.blockedBy ?? []).filter((b) => b.id !== m![2]);
+      } else t.blockedBy = (t.blockedBy ?? []).filter((b) => b.id !== must(m, "m")[2]);
       t.blocked = blockersOf(t).length > 0;
       return { task: { ...t } };
     }
     m = /^tasks\/([^/]+)\/(move|request-approval|approve|reject)$/.exec(path);
     if (m) {
-      const t = find(m[1]!);
+      const t = find(must(m[1], "m[1]"));
       if (m[2] === "move") {
         const gated = !overrides(body) && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id));
         if (gated) throw portalError("conflict", "This task is blocked by unfinished dependencies.", { reason: "blocked_by_dependencies", blockers: t.blocked ? blockersOf(t) : [{ id: "z", title: "Security sign-off" }] });
@@ -104,8 +110,9 @@ function installPortal() {
       return { task: { ...t } };
     }
     m = /^tasks\/([^/]+)$/.exec(path);
+    if (m && method === "GET") return { task: { ...find(must(m[1], "m[1]")) }, comments: [], reviewedRevision: "a".repeat(64) };
     if (m && method === "PATCH") {
-      const t = find(m[1]!);
+      const t = find(must(m[1], "m[1]"));
       if (body.column && !overrides(body) && t.column === "todo" && body.column !== "todo" && (t.blocked || serverBlocked.has(t.id))) {
         throw portalError("conflict", "This task is blocked by unfinished dependencies.", { reason: "blocked_by_dependencies", blockers: blockersOf(t) });
       }
@@ -131,6 +138,12 @@ const click = async (el: Element | null | undefined) => { expect(el, "element to
 const sheet = () => document.querySelector("aside.mini-sheet") as HTMLElement | null;
 const dialog = () => document.querySelector('[role="dialog"]:not(.mini-sheet)') as HTMLElement | null;
 const openTask = async (id: string) => { await click(host.querySelector(`[data-task="${id}"]`)); expect(sheet(), `sheet of ${id}`).toBeTruthy(); };
+
+// Transforming and loading the board's modules takes over a second on its own, and several times that when every
+// package's tests run at once; load them once here so that time does not count against the first test's timeout.
+beforeAll(async () => {
+  await Promise.all([import("../src/Board"), import("../src/TimelineView")]);
+}, 60_000);
 
 async function mount() {
   const { Board } = await import("../src/Board");
@@ -169,7 +182,7 @@ describe("milestones", () => {
 
     await choose(sel, "ms1");
     expect(titles()).toEqual(["Write docs", "Ship build", "Polish copy"]);
-    const prog = host.querySelector(".ms-prog")!;
+    const prog = must(host.querySelector(".ms-prog"), "host.querySelector(\".ms-prog\")");
     expect(prog.textContent).toBe("1/3");
     expect(prog.querySelector(".num")).toBeTruthy();
     expect(prog.getAttribute("aria-label")).toBe("1 of 3 tasks done");
@@ -187,7 +200,7 @@ describe("milestones", () => {
     expect(byLabel("Filter by milestone", host)).toBeNull();
     expect(titles()).toHaveLength(7);
     render(null, host);
-    sdk.mini.portal.request.mockImplementation(((impl) => async (a: string, m: string, p: string, b?: any) => { if (/milestones$/.test(p)) throw portalError("not_found", "No such endpoint"); return impl(a, m, p, b); })(sdk.mini.portal.request.getMockImplementation()!));
+    sdk.mini.portal.request.mockImplementation(((impl) => async (a: string, m: string, p: string, b?: any) => { if (/milestones$/.test(p)) throw portalError("not_found", "No such endpoint"); return impl(a, m, p, b); })(must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement")));
     await mount();
     expect(titles()).toHaveLength(7);
     expect(byLabel("Filter by milestone", host)).toBeNull();
@@ -195,9 +208,9 @@ describe("milestones", () => {
 
   it("shows a quiet milestone badge on cards that have one", async () => {
     await mount();
-    const badge = host.querySelector('[data-task="a1"]')!.querySelector(".t-ms")!;
+    const badge = must(must(host.querySelector('[data-task="a1"]'), "host.querySelector('[data-task=\"a1\"]')").querySelector(".t-ms"), "must(host.querySelector('[data-task=\"a1\"");
     expect(badge.textContent).toBe("Release 1.4");
-    expect(host.querySelector('[data-task="a4"]')!.querySelector(".t-ms")).toBeNull();
+    expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").querySelector(".t-ms")).toBeNull();
   });
 
   it("a new task made while a milestone is chosen joins it", async () => {
@@ -206,52 +219,152 @@ describe("milestones", () => {
     sdk.mini.portal.request.mockImplementation(((impl) => async (a: string, m: string, p: string, b?: any) => {
       if (m === "POST" && /\/tasks$/.test(p)) return { task: mk("n1", b.title, b.column ?? "todo", 9, { milestoneId: b.milestoneId }) };
       return impl(a, m, p, b);
-    })(sdk.mini.portal.request.getMockImplementation()!));
+    })(must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement")));
     await click(byLabel("Add a task to To do", host));
     await type(host.querySelector('input[aria-label="New task in To do"]') as HTMLInputElement, "Brand new");
-    await key("Enter", host.querySelector('input[aria-label="New task in To do"]')!);
+    await key("Enter", must(host.querySelector('input[aria-label="New task in To do"]'), "host.querySelector('input[aria-label=\"Ne"));
     await flush();
-    expect(sent("POST", /\/tasks$/)[0]!.body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
+    expect(must(sent("POST", /\/tasks$/)[0], "sent(\"POST\", /\\/tasks$/)[0]").body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
+  });
+
+  it("uses the current title and required field for column Quick Add before repaint", async () => {
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: Record<string, unknown>) => {
+      if (method === "POST" && /\/tasks$/.test(path)) {
+        const sentTask = (body ?? {}) as { title: string; column: string; fields?: Record<string, string> };
+        const task = mk("current", sentTask.title, sentTask.column, 9, { fields: sentTask.fields });
+        tasks.push(task);
+        return { task };
+      }
+      const value = await impl(account, method, path, body);
+      if (method === "GET" && /\/board$/.test(path)) {
+        return { ...value, board: { ...value.board, fields: [{ id: "customer", name: "Customer", type: "text", required: true }] } };
+      }
+      return value;
+    });
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const title = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    const customer = must(host.querySelector<HTMLInputElement>('[id="qa-To_do-customer"]'));
+    await type(title, "Previous title");
+    await type(customer, "Previous customer");
+    const add = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add task");
+    if (!add) throw new Error("Missing Quick Add button");
+    await act(() => {
+      title.value = "Current title";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      customer.value = "Current customer";
+      customer.dispatchEvent(new Event("input", { bubbles: true }));
+      add.click();
+      add.click();
+    });
+    await flush();
+    expect(sent("POST", /\/tasks$/).map(r => r.body)).toEqual([
+      expect.objectContaining({ title: "Current title", column: "todo", fields: { customer: "Current customer" } }),
+    ]);
+  });
+
+  it("column quick add keeps composing text private and claims one attempt until it settles", async () => {
+    await mount();
+    let refuse!: (error: Error) => void;
+    const first = new Promise((_, reject) => { refuse = reject; });
+    let attempts = 0;
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: { title: string; column: string }) => {
+      if (method !== "POST" || !/\/tasks$/.test(path)) return impl(account, method, path, body);
+      if (++attempts === 1) return first;
+      const made = mk("n1", body?.title ?? "", body?.column ?? "", 9);
+      tasks.push(made);
+      return { task: made };
+    });
+    await click(byLabel("Add a task to To do", host));
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]')!;
+    const press = (init: KeyboardEventInit, keyCode?: number) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await type(input, "確認する");
+    await act(() => {
+      expect(press({ key: "Enter", isComposing: true })).toBe(false);
+      expect(press({ key: "Escape" }, 229)).toBe(false);
+      expect(press({ key: "Enter", repeat: true })).toBe(true);
+    });
+    expect(input.value).toBe("確認する");
+    expect(input.isConnected).toBe(true);
+    expect(attempts).toBe(0);
+
+    const add = button("Add task", must(input.parentElement));
+    const done = button("Done", must(input.parentElement));
+    await act(() => { press({ key: "Enter" }); add.click(); done.click(); });
+    expect(attempts).toBe(1);
+    expect(done.disabled).toBe(true);
+    expect(input.isConnected).toBe(true);
+    await click(byLabel("Add a task to Doing", host));
+    expect(host.querySelector('input[aria-label="New task in Doing"]')).toBeNull();
+    expect(input.isConnected).toBe(true);
+    await click(button("Table", host));
+    expect(host.querySelector('[aria-label="Board columns"]')).not.toBeNull();
+    expect(input.isConnected).toBe(true);
+    expect(host.querySelector("[aria-live]")?.textContent).toContain("Wait for the task creation");
+    await act(async () => { refuse(new Error("Fixture declined the first create")); });
+    await vi.waitFor(() => expect(add.disabled).toBe(false));
+    expect(input.value).toBe("確認する");
+    expect(titles()).not.toContain("確認する");
+    add.focus();
+    await click(add);
+    expect(attempts).toBe(2);
+    expect(titles().filter(title => title === "確認する")).toHaveLength(1);
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    await click(byLabel("Add a task to Doing", host));
+    expect(host.querySelector('input[aria-label="New task in Doing"]')).not.toBeNull();
+    await click(button("Table", host));
+    expect(host.querySelector('[aria-label="Board columns"]')).toBeNull();
   });
 
   it("manages milestones in a sheet: add one, change one, delete one", async () => {
     await mount();
     await click(byLabel("Manage milestones", host));
-    expect(sheet()!.textContent).toContain("Release 1.4");
-    expect(sheet()!.textContent).toContain("1/3");
+    expect(must(sheet(), "sheet()").textContent).toContain("Release 1.4");
+    expect(must(sheet(), "sheet()").textContent).toContain("1/3");
 
-    await click(button("New milestone", sheet()!));
+    await click(button("New milestone", must(sheet(), "sheet()")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Beta");
-    await type(document.getElementById("ms-due") as HTMLInputElement, "2026-12-15");
-    await click(button("Add milestone", sheet()!));
-    expect(sent("POST", /milestones$/)[0]!.body).toEqual({ title: "Beta", dueDate: "2026-12-15" });
-    expect(sheet()!.textContent).toContain("Beta"); // back on the refreshed list
-    expect(sheet()!.textContent).toContain("Target Dec 15");
+    await type(document.querySelector('[aria-label="Target date"]') as HTMLInputElement, "2026-12-15");
+    await click(button("Add milestone", must(sheet(), "sheet()")));
+    expect(must(sent("POST", /milestones$/)[0], "sent(\"POST\", /milestones$/)[0]").body).toEqual({ title: "Beta", dueDate: "2026-12-15" });
+    expect(must(sheet(), "sheet()").textContent).toContain("Beta"); // back on the refreshed list
+    expect(must(sheet(), "sheet()").textContent).toContain("Target Dec 15");
 
-    await click([...sheet()!.querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Release 1.4")));
+    await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Release 1.4")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Release 1.4.1");
     await choose(document.getElementById("ms-status") as HTMLSelectElement, "closed");
-    await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^milestones\/ms1$/)[0]!.body).toMatchObject({ title: "Release 1.4.1", status: "closed", dueDate: milestones[0]!.dueDate });
-    expect(sheet()!.textContent).toContain("Closed");
+    const teammateDate = "2040-04-12";
+    must(milestones.find(m => m.id === "ms1"), "fixture milestone").dueDate = teammateDate;
+    await click(button("Save", must(sheet(), "sheet()")));
+    expect(sent("PATCH", /^milestones\/ms1$/).map(write => write.body)).toEqual([{ title: "Release 1.4.1", status: "closed" }]);
+    expect(milestones.find(m => m.id === "ms1")?.dueDate).toBe(teammateDate);
+    expect(must(sheet(), "sheet()").textContent).toContain("Closed");
 
-    await click([...sheet()!.querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Docs push")));
-    await click(button("Delete", sheet()!));
-    expect(dialog()!.textContent).toContain("Its tasks stay on the board");
-    await click(button("Delete", dialog()!));
+    await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Docs push")));
+    await click(button("Delete", must(sheet(), "sheet()")));
+    expect(must(dialog(), "dialog()").textContent).toContain("Its tasks stay on the board");
+    await click(button("Delete", must(dialog(), "dialog()")));
     expect(sent("DELETE", /^milestones\/ms2$/)).toHaveLength(1);
-    expect(sheet()!.textContent).not.toContain("Docs push");
+    expect(must(sheet(), "sheet()").textContent).not.toContain("Docs push");
   });
 
   it("a person who cannot edit sees milestones but no way to change them", async () => {
     can = { write: false, delete: false, columns: false };
     await mount();
     await click(byLabel("Manage milestones", host));
-    expect(button("New milestone", sheet()!)).toBeUndefined();
-    await click(sheet()!.querySelector(".ms-row"));
+    expect(button("New milestone", must(sheet(), "sheet()"))).toBeUndefined();
+    await click(must(sheet(), "sheet()").querySelector(".ms-row"));
     expect((document.getElementById("ms-title") as HTMLInputElement).readOnly).toBe(true);
-    expect(button("Save", sheet()!)).toBeUndefined();
-    expect(button("Delete", sheet()!)).toBeUndefined();
+    expect(button("Save", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(button("Delete", must(sheet(), "sheet()"))).toBeUndefined();
   });
 
   it("sets and clears the milestone of a task in its sheet", async () => {
@@ -260,14 +373,14 @@ describe("milestones", () => {
     const sel = document.getElementById("ts-ms") as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toEqual(["No milestone", "Release 1.4 · 1/3", "Docs push · 0/0"]);
     await choose(sel, "ms1");
-    await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toMatchObject({ milestoneId: "ms1" });
+    await click(button("Save", must(sheet(), "sheet()")));
+    expect(must(sent("PATCH", /^tasks\/a4$/)[0], "sent(\"PATCH\", /^tasks\\/a4$/)[0]").body).toMatchObject({ milestoneId: "ms1" });
     expect(host.querySelector('[data-task="a4"] .t-ms')?.textContent).toBe("Release 1.4");
 
     await openTask("a1");
     await choose(document.getElementById("ts-ms") as HTMLSelectElement, "");
-    await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a1$/)[0]!.body).toMatchObject({ milestoneId: null });
+    await click(button("Save", must(sheet(), "sheet()")));
+    expect(must(sent("PATCH", /^tasks\/a1$/)[0], "sent(\"PATCH\", /^tasks\\/a1$/)[0]").body).toMatchObject({ milestoneId: null });
   });
 
   it("adds a Milestone column to the table that sorts", async () => {
@@ -291,18 +404,18 @@ describe("blockers in the task sheet", () => {
   it("lists what a task is blocked by and removes a blocker with a labelled button", async () => {
     await mount();
     await openTask("b1");
-    const panel = sheet()!.querySelector('[aria-label="Blocked by"]')!;
+    const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
     expect(panel.textContent).toContain("Write docs");
     await click(byLabel("Remove blocker Write docs", panel));
     expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
     expect(panel.textContent).toContain("Nothing is holding this task up.");
-    expect(host.querySelector('[data-task="b1"]')!.textContent).not.toContain("Blocked by");
+    expect(must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')").textContent).not.toContain("Blocked by");
   });
 
   it("searches the board for a blocker and adds the one picked", async () => {
     await mount();
     await openTask("a4");
-    const panel = sheet()!.querySelector('[aria-label="Blocked by"]')!;
+    const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
     expect(panel.textContent).toContain("Nothing is holding this task up.");
     const find = byLabel("Find a task that blocks this one", panel) as HTMLInputElement;
     await type(find, "polish");
@@ -312,21 +425,61 @@ describe("blockers in the task sheet", () => {
     expect(panel.textContent).toContain("No other task matches.");
     await type(find, "ship");
     await click(panel.querySelector(".dep-opt"));
-    expect(sent("POST", /^tasks\/a4\/dependencies$/)[0]!.body).toEqual({ dependsOnTaskId: "a2" });
-    expect(panel.querySelector(".dep-list")!.textContent).toContain("Ship build");
-    expect(host.querySelector('[data-task="a4"]')!.textContent).toContain("Blocked by"); // the card is flagged at once
+    expect(must(sent("POST", /^tasks\/a4\/dependencies$/)[0], "sent(\"POST\", /^tasks\\/a4\\/dependencies$/").body).toEqual({ dependsOnTaskId: "a2" });
+    expect(must(panel.querySelector(".dep-list"), "panel.querySelector(\".dep-list\")").textContent).toContain("Ship build");
+    expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").textContent).toContain("Blocked by"); // the card is flagged at once
+  });
+
+  it("does not overlap adding and removing task blockers", async () => {
+    await mount();
+    await click(host.querySelector('[data-task="b1"]'));
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const find = must(byLabel("Find a task that blocks this one", panel)) as HTMLInputElement;
+    await type(find, "ship");
+    const add = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    const remove = must(byLabel("Remove blocker Write docs", panel)) as HTMLButtonElement;
+    await act(async () => { add.click(); remove.click(); });
+    expect(sent("POST", /^tasks\/b1\/dependencies$/)).toHaveLength(1);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(0);
+    expect(panel.textContent).toContain("Write docs");
+    expect(panel.textContent).toContain("Ship build");
+    const ready = await vi.waitFor(() => {
+      const control = must(byLabel("Remove blocker Write docs", must(sheet()))) as HTMLButtonElement;
+      expect(control.disabled).toBe(false);
+      return control;
+    });
+    await click(ready);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
+    expect(sheet()?.textContent).not.toContain("Write docs");
+    expect(sheet()?.textContent).toContain("Ship build");
+  });
+
+  it("offers a valid blocker but not another matching task that already waits on this task through a chain", async () => {
+    tasks.push(
+      mk("pack", "Release checklist", "todo", 4, { blockedBy: [{ id: "b1", title: "Blocked work", done: true }] }),
+      mk("copy", "Release checklist copy", "todo", 5),
+    );
+    await mount();
+    await openTask("a1");
+    const panel = must(must(sheet(), "sheet").querySelector('[aria-label="Blocked by"]'), "control");
+    await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "release checklist");
+    const picks = [...panel.querySelectorAll(".dep-opt")];
+    expect(picks.map((b) => b.textContent)).toEqual(["Release checklist copy"]);
+    expect(sent("POST", /dependencies/)).toEqual([]);
+    await click(picks[0]);
+    expect(sent("POST", /dependencies/)).toEqual([{ method: "POST", path: "tasks/a1/dependencies", body: { dependsOnTaskId: "copy" } }]);
   });
 
   it("does not offer a task that already waits on this one, and says a loop in plain words", async () => {
     await mount();
     await openTask("a1");
-    const panel = sheet()!.querySelector('[aria-label="Blocked by"]')!;
+    const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
     await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "blocked");
     expect(panel.querySelector(".dep-opt")).toBeNull(); // b1 waits on a1
     cycleWith.add("a2");
     await type(byLabel("Find a task that blocks this one", panel) as HTMLInputElement, "ship");
     await click(panel.querySelector(".dep-opt"));
-    const alert = panel.querySelector('[role="alert"]')!;
+    const alert = must(panel.querySelector('[role="alert"]'), "panel.querySelector('[role=\"alert\"]')");
     expect(alert.textContent).toContain("That would make a loop");
     expect(alert.textContent).toContain("Choose a different blocker.");
     expect(panel.querySelector(".dep-list")).toBeNull(); // nothing was added
@@ -336,7 +489,7 @@ describe("blockers in the task sheet", () => {
     can = { write: false, delete: false, columns: false };
     await mount();
     await openTask("b1");
-    const panel = sheet()!.querySelector('[aria-label="Blocked by"]')!;
+    const panel = must(must(sheet(), "sheet()").querySelector('[aria-label="Blocked by"]'), "must(sheet(), \"sheet()\").querySelector('");
     expect(panel.textContent).toContain("Write docs");
     expect(byLabel("Remove blocker Write docs", panel)).toBeNull();
     expect(byLabel("Find a task that blocks this one", panel)).toBeNull();
@@ -351,24 +504,25 @@ describe("the blocked-move gate", () => {
     await key("ArrowRight", card, { altKey: true });
     await flush();
     expect(sent("POST", /\/move$/)).toHaveLength(0); // nothing was sent
-    const d = dialog()!;
+    const d = must(dialog(), "dialog()");
     expect(d.textContent).toContain("Move a blocked task?");
     expect(d.textContent).toContain("Blocked work");
     expect(d.textContent).toContain("Write docs");
     expect(d.textContent).toContain("Doing");
-    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Blocked work"); // still in To do
+    expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work"); // still in To do
 
-    await click(button("Cancel", d));
+    const stale = must(button("Move anyway", d));
+    await act(async () => { must(button("Cancel", d)).click(); stale.click(); });
     expect(dialog()).toBeNull();
     expect(sent("POST", /\/move$/)).toHaveLength(0);
 
-    await key("ArrowRight", host.querySelector('[data-task="b1"]')!, { altKey: true });
+    await key("ArrowRight", must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')"), { altKey: true });
     await flush();
-    await click(button("Move anyway", dialog()!));
+    await click(button("Move anyway", must(dialog(), "dialog()")));
     expect(dialog()).toBeNull();
-    expect(sent("POST", /^tasks\/b1\/move$/)[0]!.body).toEqual({ column: "doing", index: undefined, force: true });
-    expect(host.querySelector(".tb-cols .col:nth-child(2)")!.textContent).toContain("Blocked work");
-    expect(host.querySelector(".tb-undo")!.textContent).toContain("Moved to Doing");
+    expect(must(sent("POST", /^tasks\/b1\/move$/)[0], "sent(\"POST\", /^tasks\\/b1\\/move$/)[0]").body).toEqual({ column: "doing", index: undefined, force: true });
+    expect(must(host.querySelector(".tb-cols .col:nth-child(2)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work");
+    expect(must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")").textContent).toContain("Moved to Doing");
   });
 
   it("asks from the table's status select too", async () => {
@@ -376,19 +530,19 @@ describe("the blocked-move gate", () => {
     await key("v");
     await choose(host.querySelector('select[aria-label="Status of Blocked work"]') as HTMLSelectElement, "review");
     await flush();
-    expect(dialog()!.textContent).toContain("Move a blocked task?");
-    expect(dialog()!.textContent).toContain("Review");
-    await click(button("Move anyway", dialog()!));
-    expect(sent("POST", /^tasks\/b1\/move$/)[0]!.body).toMatchObject({ column: "review", force: true });
+    expect(must(dialog(), "dialog()").textContent).toContain("Move a blocked task?");
+    expect(must(dialog(), "dialog()").textContent).toContain("Review");
+    await click(button("Move anyway", must(dialog(), "dialog()")));
+    expect(must(sent("POST", /^tasks\/b1\/move$/)[0], "sent(\"POST\", /^tasks\\/b1\\/move$/)[0]").body).toMatchObject({ column: "review", force: true });
   });
 
   it("does not ask for a task that is not blocked, nor for moving within the first column or backwards", async () => {
     await mount();
-    await key("ArrowRight", host.querySelector('[data-task="a4"]')!, { altKey: true });
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')"), { altKey: true });
     await flush();
     expect(dialog()).toBeNull();
-    expect(sent("POST", /^tasks\/a4\/move$/)[0]!.body).toEqual({ column: "doing", index: undefined });
-    await key("ArrowDown", host.querySelector('[data-task="b1"]')!, { altKey: true }); // reorder inside To do
+    expect(must(sent("POST", /^tasks\/a4\/move$/)[0], "sent(\"POST\", /^tasks\\/a4\\/move$/)[0]").body).toEqual({ column: "doing", index: undefined });
+    await key("ArrowDown", must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')"), { altKey: true }); // reorder inside To do
     await flush();
     expect(dialog()).toBeNull();
   });
@@ -396,27 +550,27 @@ describe("the blocked-move gate", () => {
   it("when only the portal knows a task is blocked (409), the move is taken back and the same question is asked", async () => {
     serverBlocked.add("a4");
     await mount();
-    await key("ArrowRight", host.querySelector('[data-task="a4"]')!, { altKey: true });
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')"), { altKey: true });
     await flush();
     expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
-    expect(dialog()!.textContent).toContain("Security sign-off");
-    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Loose task"); // the optimistic move was undone
+    expect(must(dialog(), "dialog()").textContent).toContain("Security sign-off");
+    expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task"); // the optimistic move was undone
     expect(host.querySelector(".tb-undo")).toBeNull();
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
-    await click(button("Move anyway", dialog()!));
-    expect(sent("POST", /^tasks\/a4\/move$/)[1]!.body).toMatchObject({ column: "doing", force: true });
-    expect(host.querySelector(".tb-cols .col:nth-child(2)")!.textContent).toContain("Loose task");
+    await click(button("Move anyway", must(dialog(), "dialog()")));
+    expect(must(sent("POST", /^tasks\/a4\/move$/)[1], "sent(\"POST\", /^tasks\\/a4\\/move$/)[1]").body).toMatchObject({ column: "doing", force: true });
+    expect(must(host.querySelector(".tb-cols .col:nth-child(2)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task");
   });
 
   it("asks when a blocked task is moved by saving its status in the sheet, and saves again with force", async () => {
     await mount();
     await openTask("b1");
     await choose(document.getElementById("ts-col") as HTMLSelectElement, "doing");
-    await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/b1$/)[0]!.body).toMatchObject({ column: "doing" });
-    expect(dialog()!.textContent).toContain("Write docs");
-    await click(button("Move anyway", dialog()!));
-    expect(sent("PATCH", /^tasks\/b1$/)[1]!.body).toMatchObject({ column: "doing", force: true });
+    await click(button("Save", must(sheet(), "sheet()")));
+    expect(must(sent("PATCH", /^tasks\/b1$/)[0], "sent(\"PATCH\", /^tasks\\/b1$/)[0]").body).toMatchObject({ column: "doing" });
+    expect(must(dialog(), "dialog()").textContent).toContain("Write docs");
+    await click(button("Move anyway", must(dialog(), "dialog()")));
+    expect(must(sent("PATCH", /^tasks\/b1$/)[1], "sent(\"PATCH\", /^tasks\\/b1$/)[1]").body).toMatchObject({ column: "doing", force: true });
     expect(sheet()).toBeNull(); // saved and closed
   });
 
@@ -429,22 +583,22 @@ describe("the blocked-move gate", () => {
       for (const type of new Set([name.toLowerCase(), name])) { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { dataTransfer: dt, clientY: 0 }); await act(async () => { el.dispatchEvent(e); }); }
     };
     await fire(card, "DragStart");
-    const doing = host.querySelector(".tb-cols .col:nth-child(2)")!;
+    const doing = must(host.querySelector(".tb-cols .col:nth-child(2)"), "host.querySelector(\".tb-cols .col:nth-ch");
     await fire(doing, "DragOver");
     await fire(doing, "Drop");
     await flush();
-    expect(dialog()!.textContent).toContain("Move a blocked task?");
+    expect(must(dialog(), "dialog()").textContent).toContain("Move a blocked task?");
     expect(sent("POST", /\/move$/)).toHaveLength(0);
-    await click(button("Move anyway", dialog()!));
-    expect(sent("POST", /^tasks\/b1\/move$/)[0]!.body).toMatchObject({ column: "doing", force: true });
+    await click(button("Move anyway", must(dialog(), "dialog()")));
+    expect(must(sent("POST", /^tasks\/b1\/move$/)[0], "sent(\"POST\", /^tasks\\/b1\\/move$/)[0]").body).toMatchObject({ column: "doing", force: true });
   });
 
   it("a member who cannot force is told why the task stays, with its blockers, and is not offered Move anyway", async () => {
     can = { write: true, delete: false, columns: false, force: false };
     await mount();
-    await key("ArrowRight", host.querySelector('[data-task="b1"]')!, { altKey: true });
+    await key("ArrowRight", must(host.querySelector('[data-task="b1"]'), "host.querySelector('[data-task=\"b1\"]')"), { altKey: true });
     await flush();
-    const d = dialog()!;
+    const d = must(dialog(), "dialog()");
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Write docs");
     expect(d.textContent).toContain("A project manager or admin can start it");
@@ -452,7 +606,7 @@ describe("the blocked-move gate", () => {
     await click(button("OK", d));
     expect(dialog()).toBeNull();
     expect(sent("POST", /\/move$/)).toHaveLength(0);
-    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Blocked work");
+    expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work");
   });
 
   it("the same in the sheet: the save is refused with the blocker reason, not a generic error", async () => {
@@ -460,8 +614,8 @@ describe("the blocked-move gate", () => {
     await mount();
     await openTask("b1");
     await choose(document.getElementById("ts-col") as HTMLSelectElement, "doing");
-    await click(button("Save", sheet()!));
-    const d = dialog()!;
+    await click(button("Save", must(sheet(), "sheet()")));
+    const d = must(dialog(), "dialog()");
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Write docs");
     expect(button("Move anyway", d)).toBeUndefined();
@@ -474,15 +628,17 @@ describe("the blocked-move gate", () => {
     serverBlocked.add("a4");
     await mount();
     can = { ...can, force: false }; // only the fake portal learns it; the board's copy has no `force`
-    await key("ArrowRight", host.querySelector('[data-task="a4"]')!, { altKey: true });
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')"), { altKey: true });
     await flush();
-    await click(button("Move anyway", dialog()!));
-    expect(sent("POST", /^tasks\/a4\/move$/)[1]!.body).toMatchObject({ force: true });
-    const d = dialog()!;
+    await click(button("Move anyway", must(dialog(), "dialog()")));
+    expect(must(sent("POST", /^tasks\/a4\/move$/)[1], "sent(\"POST\", /^tasks\\/a4\\/move$/)[1]").body).toMatchObject({ force: true });
+    const d = must(dialog(), "dialog()");
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Security sign-off");
     expect(button("Move anyway", d)).toBeUndefined();
-    expect(host.querySelector(".tb-cols .col:nth-child(1)")!.textContent).toContain("Loose task");
+    await click(button("OK", d));
+    expect(dialog()).toBeNull();
+    expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task");
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
   });
 });
@@ -514,21 +670,21 @@ describe("the timeline view", () => {
   it("draws weeks, a Today line, milestone rows with targets, task pills on their due dates and an Unscheduled section", async () => {
     sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
     await mount();
-    const tl = host.querySelector(".tl")!;
+    const tl = must(host.querySelector(".tl"), "host.querySelector(\".tl\")");
     expect(tl.querySelectorAll(".tl-wk").length).toBeGreaterThanOrEqual(5);
-    expect(tl.querySelector(".tl-today-tag")!.textContent).toBe("Today");
+    expect(must(tl.querySelector(".tl-today-tag"), "tl.querySelector(\".tl-today-tag\")").textContent).toBe("Today");
     expect(tl.querySelector(".tl-today")).toBeTruthy();
     const rows = [...tl.querySelectorAll(".tl-row:not(.tl-head-row) .tl-name")].map((n) => n.textContent);
     expect(rows).toEqual(["Release 1.4", "Docs push", "No milestone"]);
-    expect(tl.querySelector(".tl-marker")!.getAttribute("aria-label")).toMatch(/^Milestone Release 1\.4, target /);
+    expect(must(tl.querySelector(".tl-marker"), "tl.querySelector(\".tl-marker\")").getAttribute("aria-label")).toMatch(/^Milestone Release 1\.4, target /);
     for (const id of ["a1", "a2", "a3"]) expect(tl.querySelector(`.tl-pill[data-task="${id}"]`), id).toBeTruthy();
-    expect(tl.querySelector('.tl-pill[data-task="a3"]')!.classList.contains("done")).toBe(true);
+    expect(must(tl.querySelector('.tl-pill[data-task="a3"]'), "tl.querySelector('.tl-pill[data-task=\"a3").classList.contains("done")).toBe(true);
     // the left edge of a pill is its due date: a1 is due before a2
     const left = (id: string) => (tl.querySelector(`.tl-pill[data-task="${id}"]`) as HTMLElement).style.left;
     expect(left("a1")).not.toBe(left("a2"));
     // nothing without a date is lost
-    const un = tl.querySelector(".tl-un")!;
-    expect(un.querySelector(".tl-un-h")!.textContent).toContain("Unscheduled");
+    const un = must(tl.querySelector(".tl-un"), "tl.querySelector(\".tl-un\")");
+    expect(must(un.querySelector(".tl-un-h"), "un.querySelector(\".tl-un-h\")").textContent).toContain("Unscheduled");
     expect([...un.querySelectorAll("[data-unscheduled]")].map((b) => b.textContent).sort()).toEqual(["Blocked work", "Loose task", "Rotate keys", "Tidy readme"]);
     expect(tl.textContent).toContain("3 scheduled · 4 unscheduled");
   });
@@ -538,14 +694,14 @@ describe("the timeline view", () => {
     await mount();
     await click(host.querySelector('.tl-pill[data-task="a2"]'));
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement).value).toBe("Ship build");
-    await click(button("Close", sheet()!));
+    await click(button("Close", must(sheet(), "sheet()")));
     await click(host.querySelector('[data-unscheduled="a4"]'));
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement).value).toBe("Loose task");
-    await click(button("Close", sheet()!));
+    await click(button("Close", must(sheet(), "sheet()")));
     await click(host.querySelector(".tl-name-btn"));
     expect((document.getElementById("ms-title") as HTMLInputElement).value).toBe("Release 1.4");
-    await click(button("Back", sheet()!));
-    await click(button("Close", sheet()!));
+    await click(button("Back", must(sheet(), "sheet()")));
+    await click(button("Close", must(sheet(), "sheet()")));
     await click(host.querySelector(".tl-marker"));
     expect((document.getElementById("ms-title") as HTMLInputElement).value).toBe("Release 1.4");
   });
@@ -565,16 +721,16 @@ describe("the timeline view", () => {
     const today = offset(0);
     const onOpen = vi.fn(), onOpenMilestone = vi.fn();
     const list = [mk("x1", "Overdue thing", "todo", 0, { due: offset(-3) }), mk("x2", "Later thing", "todo", 1, { due: offset(5) }), mk("x3", "No date", "todo", 2), mk("x4", "Finished", "done", 0, { due: offset(-1) })];
-    await act(async () => { render(h(TimelineView, { tasks: list, milestones: [milestones[0]!], columns, today, selected: null, narrow: true, onOpen, onOpenMilestone }), host); });
+    await act(async () => { render(h(TimelineView, { tasks: list, milestones: [must(milestones[0], "milestones[0]")], columns, today, selected: null, narrow: true, onOpen, onOpenMilestone }), host); });
     expect(host.querySelector(".tl-grid")).toBeNull();
     const sections = [...host.querySelectorAll(".tl-day")];
-    expect(sections[0]!.getAttribute("aria-label")).toBe("Overdue");
-    expect(sections[0]!.textContent).toContain("Overdue thing");
-    expect(sections[0]!.textContent).not.toContain("Finished"); // finished work is not overdue
-    const all = host.querySelector(".tl-agenda")!.textContent!;
+    expect(must(sections[0], "sections[0]").getAttribute("aria-label")).toBe("Overdue");
+    expect(must(sections[0], "sections[0]").textContent).toContain("Overdue thing");
+    expect(must(sections[0], "sections[0]").textContent).not.toContain("Finished"); // finished work is not overdue
+    const all = must(must(host.querySelector(".tl-agenda"), "host.querySelector(\".tl-agenda\")").textContent, "must(host.querySelector(\".tl-agenda\"), \"");
     expect(all.indexOf("Overdue thing")).toBeLessThan(all.indexOf("Release 1.4"));
     expect(all.indexOf("Later thing")).toBeLessThan(all.indexOf("Release 1.4")); // the milestone target (in ten days) is in date order too
-    expect(host.querySelector(".tl-un")!.textContent).toContain("No date");
+    expect(must(host.querySelector(".tl-un"), "host.querySelector(\".tl-un\")").textContent).toContain("No date");
     await click(host.querySelector('[data-agenda-task="x2"]'));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "x2" }));
     await click(host.querySelector(".tl-ag-ms"));
@@ -598,21 +754,21 @@ describe("risk and the approval gate for Run with Agent", () => {
     const sel = document.getElementById("ts-risk") as HTMLSelectElement;
     expect([...sel.options].map((o) => o.textContent)).toEqual(["Not set", "Low", "Medium", "High"]);
     await choose(sel, "high");
-    expect(sheet()!.textContent).toContain("Save first. A high risk task needs an approval");
-    await click(button("Save", sheet()!));
-    expect(sent("PATCH", /^tasks\/a4$/)[0]!.body).toMatchObject({ risk: "high" });
-    expect(host.querySelector('[data-task="a4"]')!.textContent).toContain("High risk");
+    expect(must(sheet(), "sheet()").textContent).toContain("Save first. A high risk task needs an approval");
+    await click(button("Save", must(sheet(), "sheet()")));
+    expect(must(sent("PATCH", /^tasks\/a4$/)[0], "sent(\"PATCH\", /^tasks\\/a4$/)[0]").body).toMatchObject({ risk: "high" });
+    expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").textContent).toContain("High risk");
   });
 
   it("marks a high risk card, and its run button asks for approval first instead of handing it over", async () => {
     await mount();
-    const card = host.querySelector('[data-task="r1"]')!;
+    const card = must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')");
     expect(card.textContent).toContain("High risk");
-    expect(card.querySelector(".t-labels")!.textContent).not.toContain("Approval pending");
-    expect(host.querySelector('[data-task="r2"]')!.textContent).not.toContain("High risk"); // medium risk draws nothing
-    const run = card.parentElement!.querySelector(".t-run") as HTMLButtonElement;
+    expect(must(card.querySelector(".t-labels"), "card.querySelector(\".t-labels\")").textContent).not.toContain("Approval pending");
+    expect(must(host.querySelector('[data-task="r2"]'), "host.querySelector('[data-task=\"r2\"]')").textContent).not.toContain("High risk"); // medium risk draws nothing
+    const run = must(card.parentElement, "card.parentElement").querySelector(".t-run") as HTMLButtonElement;
     expect(run.getAttribute("aria-label")).toBe("Approval needed before running with Agent");
-    expect((host.querySelector('[data-task="r2"]')!.parentElement!.querySelector(".t-run") as HTMLElement).getAttribute("aria-label")).toBe("Run with Agent");
+    expect((must(must(host.querySelector('[data-task="r2"]'), "host.querySelector('[data-task=\"r2\"]')").parentElement, "must(host.querySelector('[data-task=\"r2\"").querySelector(".t-run") as HTMLElement).getAttribute("aria-label")).toBe("Run with Agent");
     await click(run);
     expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringMatching(/high risk task. Ask for approval/));
@@ -622,17 +778,17 @@ describe("risk and the approval gate for Run with Agent", () => {
   it("replaces Run with Agent by Request approval, then shows Approval pending", async () => {
     await mount();
     await openTask("r1");
-    const s = sheet()!;
+    const s = must(sheet(), "sheet()");
     expect(button("Run with Agent", s)).toBeUndefined();
     expect(button("Approve for Agent", s)).toBeUndefined(); // an ordinary editor cannot decide
-    expect(s.querySelector(".approval")!.textContent).toContain("An agent can run this only after an approver says yes.");
+    expect(must(s.querySelector(".approval"), "s.querySelector(\".approval\")").textContent).toContain("An agent can run this only after an approver says yes.");
     await click(button("Request approval", s));
     expect(sent("POST", /^tasks\/r1\/request-approval$/)).toHaveLength(1);
     expect(button("Request approval", s)).toBeUndefined();
-    expect(s.querySelector(".df")!.textContent).toContain("Approval pending");
-    expect(s.querySelector(".approval")!.textContent).toContain("Waiting for an approver");
-    expect(s.querySelector(".approval-note")!.textContent).toContain("Approval requested");
-    expect(host.querySelector('[data-task="r1"]')!.textContent).toContain("Approval pending");
+    expect(must(s.querySelector(".df"), "s.querySelector(\".df\")").textContent).toContain("Approval pending");
+    expect(must(s.querySelector(".approval"), "s.querySelector(\".approval\")").textContent).toContain("Waiting for an approver");
+    expect(must(s.querySelector(".approval-note"), "s.querySelector(\".approval-note\")").textContent).toContain("Approval requested");
+    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Approval pending");
     expect(button("Run with Agent", s)).toBeUndefined();
   });
 
@@ -640,18 +796,18 @@ describe("risk and the approval gate for Run with Agent", () => {
     can = { write: true, delete: true, columns: false };
     await mount();
     await openTask("r1");
-    const s = sheet()!;
+    const s = must(sheet(), "sheet()");
     expect(button("Request approval", s)).toBeUndefined();
     expect(button("Reject", s)).toBeTruthy();
     await click(button("Approve for Agent", s));
     expect(sent("POST", /^tasks\/r1\/approve$/)).toHaveLength(1);
-    expect(s.querySelector(".approval")!.textContent).toContain("Approved for an agent run by Priya Raman.");
+    expect(must(s.querySelector(".approval"), "s.querySelector(\".approval\")").textContent).toContain("Approved for an agent run by Priya Raman.");
     expect(button("Approve for Agent", s)).toBeUndefined();
-    expect(host.querySelector('[data-task="r1"]')!.textContent).toContain("Approved");
+    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Approved");
 
     await click(button("Run with Agent", s));
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
-    const prompt = (sdk.mini.ui.openView.mock.calls[0]![0] as any).params.prompt as string;
+    const prompt = (must(sdk.mini.ui.openView.mock.calls[0], "sdk.mini.ui.openView.mock.calls[0]")[0] as any).params.prompt as string;
     expect(prompt).toContain("Task: Rotate keys");
     expect(prompt).toContain("Risk: High, approved for an agent run by Priya Raman");
     expect(prompt).toContain("move the card to Review with teamboard.task.update.v1 (id r1)");
@@ -662,13 +818,13 @@ describe("risk and the approval gate for Run with Agent", () => {
     can = { write: true, delete: true, columns: false };
     await mount();
     await openTask("r1");
-    await click(button("Reject", sheet()!));
+    await click(button("Reject", must(sheet(), "sheet()")));
     expect(sent("POST", /^tasks\/r1\/reject$/)).toHaveLength(1);
-    expect(sheet()!.querySelector(".approval")!.textContent).toContain("An approver declined an agent run.");
-    expect(button("Reject", sheet()!)).toBeUndefined();
-    expect(button("Run with Agent", sheet()!)).toBeUndefined();
-    expect(button("Approve for Agent", sheet()!)).toBeTruthy(); // they can change their mind
-    expect(host.querySelector('[data-task="r1"]')!.textContent).toContain("Approval rejected");
+    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("An approver declined an agent run.");
+    expect(button("Reject", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(button("Approve for Agent", must(sheet(), "sheet()"))).toBeTruthy(); // they can change their mind
+    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Approval rejected");
   });
 
   it("answers a 403 from the portal with plain words, and keeps the task as it was", async () => {
@@ -676,40 +832,40 @@ describe("risk and the approval gate for Run with Agent", () => {
     approveError = portalError("forbidden", "forbidden");
     await mount();
     await openTask("r1");
-    await click(button("Approve for Agent", sheet()!));
-    expect(sheet()!.querySelector('[role="alert"]')!.textContent).toBe("Only an approver or an administrator can decide this. Ask one of them to open the task.");
-    expect(button("Run with Agent", sheet()!)).toBeUndefined();
-    expect(button("Approve for Agent", sheet()!)).toBeTruthy();
+    await click(button("Approve for Agent", must(sheet(), "sheet()")));
+    expect(must(must(sheet(), "sheet()").querySelector('[role="alert"]'), "must(sheet(), \"sheet()\").querySelector('").textContent).toBe("Only an approver or an administrator can decide this. Ask one of them to open the task.");
+    expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(button("Approve for Agent", must(sheet(), "sheet()"))).toBeTruthy();
   });
 
   it("answers a portal without approvals with plain words", async () => {
-    sdk.mini.portal.request.mockImplementation(((impl) => async (a: string, m: string, p: string, b?: any) => { if (/request-approval$/.test(p)) throw portalError("not_found", "Not found."); return impl(a, m, p, b); })(sdk.mini.portal.request.getMockImplementation()!));
+    sdk.mini.portal.request.mockImplementation(((impl) => async (a: string, m: string, p: string, b?: any) => { if (/request-approval$/.test(p)) throw portalError("not_found", "Not found."); return impl(a, m, p, b); })(must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement")));
     await mount();
     await openTask("r1");
-    await click(button("Request approval", sheet()!));
-    expect(sheet()!.querySelector('[role="alert"]')!.textContent).toContain("Approvals are not available on this portal yet");
+    await click(button("Request approval", must(sheet(), "sheet()")));
+    expect(must(must(sheet(), "sheet()").querySelector('[role="alert"]'), "must(sheet(), \"sheet()\").querySelector('").textContent).toContain("Approvals are not available on this portal yet");
   });
 
   it("keeps Run with Agent for low and medium risk, and for a high risk task once approved", async () => {
     tasks.push(mk("r3", "Already approved", "doing", 2, { risk: "high", approvalStatus: "approved", approvedBy: "Priya" }));
     await mount();
     await openTask("r2");
-    expect(button("Run with Agent", sheet()!)).toBeTruthy();
-    expect(button("Request approval", sheet()!)).toBeUndefined();
-    expect(sheet()!.querySelector(".approval")).toBeNull();
-    await click(button("Close", sheet()!));
+    expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeTruthy();
+    expect(button("Request approval", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(must(sheet(), "sheet()").querySelector(".approval")).toBeNull();
+    await click(button("Close", must(sheet(), "sheet()")));
     await openTask("r3");
-    expect(button("Run with Agent", sheet()!)).toBeTruthy();
-    expect(sheet()!.querySelector(".approval")!.textContent).toContain("Approved for an agent run by Priya.");
-    await click(button("Run with Agent", sheet()!));
+    expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeTruthy();
+    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("Approved for an agent run by Priya.");
+    await click(button("Run with Agent", must(sheet(), "sheet()")));
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
   });
 
   it("passes the milestone and the unfinished blockers to the Agent from a card", async () => {
     tasks.push(mk("c1", "Cut the release", "doing", 3, { milestoneId: "ms1", blocked: true, blockedBy: [{ id: "a1", title: "Write docs" }, { id: "a3", title: "Polish copy", done: true }] }));
     await mount();
-    await click(host.querySelector('[data-task="c1"]')!.parentElement!.querySelector(".t-run"));
-    const prompt = (sdk.mini.ui.openView.mock.calls[0]![0] as any).params.prompt as string;
+    await click(must(must(host.querySelector('[data-task="c1"]'), "host.querySelector('[data-task=\"c1\"]')").parentElement, "must(host.querySelector('[data-task=\"c1\"").querySelector(".t-run"));
+    const prompt = (must(sdk.mini.ui.openView.mock.calls[0], "sdk.mini.ui.openView.mock.calls[0]")[0] as any).params.prompt as string;
     expect(prompt).toContain("Milestone: Release 1.4 (target ");
     expect(prompt).toContain("1 of 3 tasks done");
     expect(prompt).toContain("Blocked by (not finished): Write docs");
@@ -721,7 +877,7 @@ describe("risk and the approval gate for Run with Agent", () => {
     can = { write: false, delete: false, columns: false };
     await mount();
     await openTask("r1");
-    const s = sheet()!;
+    const s = must(sheet(), "sheet()");
     expect(s.querySelector(".approval")).toBeTruthy();
     expect(button("Request approval", s)).toBeUndefined();
     expect(button("Run with Agent", s)).toBeUndefined();
@@ -736,4 +892,54 @@ describe("risk and the approval gate for Run with Agent", () => {
     expect(runWithAgent(mk("h3", "Personal", "todo", 0, { risk: "high" }), { ...board, personal: true })).toBe(true);
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(2);
   });
+});
+
+it("P110 checks the live assignee before opening a shared card in Agent", async () => {
+  tasks.push(mk("assigned-card", "Team handoff", "todo", 9, { assignee: "user:u1", assigneeLabel: "Same name" }));
+  tasks.push(mk("other-card", "Other handoff", "todo", 10, { assignee: "user:u2", assigneeLabel: "Same name" }));
+  await mount();
+  const run = (id: string) => must(host.querySelector(`[data-task="${id}"]`)?.parentElement?.querySelector<HTMLButtonElement>(".t-run"));
+  const task = must(tasks.find(t => t.id === "assigned-card"));
+  task.assignee = "user:u2";
+  await click(run("assigned-card"));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("This task’s assignment changed. Review the current card before opening Agent."));
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  expect(sent("GET", /^tasks\/assigned-card$/)).toHaveLength(1);
+
+  await click(run("other-card"));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Only the assigned teammate can open this task in Agent."));
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+
+  // Showing the current assignment in the board starts nothing by itself.
+  task.assignee = "user:u1";
+  await act(async () => { render(null, host); });
+  await mount();
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  await click(run("assigned-card"));
+  await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1));
+  expect(sdk.mini.ui.openView.mock.calls[0]?.[0]).toEqual({ app: "dev.mini.agent", view: "assigned-task-plan", slot: "pane", newInstance: true,
+    params: { assignment: { account: "acct", hostWorkspace: "acct/ws_1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1",
+      boardId: "b1", taskId: "assigned-card", assigneeId: "u1", reviewedRevision: "a".repeat(64) } } });
+});
+
+it("P110 refuses to open an Agent draft on a failed fresh read", async () => {
+  tasks.push(mk("assigned-card", "Team handoff", "todo", 9, { assignee: "user:u1" }));
+  await mount();
+  tasks = tasks.filter(t => t.id !== "assigned-card");
+  await click(must(host.querySelector('[data-task="assigned-card"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Could not verify the current task and assignee. Nothing was opened in Agent."));
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+});
+
+it("P110 does not fall back to an ordinary Agent prompt when an older Portal lacks the exact review", async () => {
+  tasks.push(mk("old-review", "Assigned with older Portal", "todo", 9, { assignee: "user:u1" }));
+  const prior = must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement");
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    const result = await prior(account, method, path, body);
+    return method === "GET" && path === "tasks/old-review" ? { ...result, reviewedRevision: undefined } : result;
+  });
+  await mount();
+  await click(must(host.querySelector('[data-task="old-review"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
+  await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal."));
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
 });

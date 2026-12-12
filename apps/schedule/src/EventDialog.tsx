@@ -1,7 +1,8 @@
 // One event, to read or to change. The dialog holds a draft of text fields; the event it would save is worked out
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
 import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
@@ -41,11 +42,45 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 
 export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
+  const currentDraft = useRef(initial);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const patch = (p: Partial<Draft>) => { setDraft((d) => ({ ...d, ...p })); setFailure(null); };
+  const writing = useRef(false);
+  const composing = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const reviewingDeletion = useRef(false);
+  const focusedReview = useRef(false);
+  const setDeleteReview = (open: boolean) => {
+    reviewingDeletion.current = open;
+    setConfirming(open);
+  };
+  useLayoutEffect(() => {
+    const wasReviewing = focusedReview.current;
+    focusedReview.current = confirming;
+    if (confirming) keep.current?.focus({ preventScroll: true });
+    else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [confirming]);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const patch = (p: Partial<Draft>) => {
+    if (writing.current) return;
+    const next = { ...currentDraft.current, ...p };
+    currentDraft.current = next;
+    setDraft(next); setFailure(null);
+  };
+  const closeEditor = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
+  const dismiss = () => {
+    if (!active.current || writing.current) return;
+    if (reviewingDeletion.current) setDeleteReview(false);
+    else closeEditor();
+  };
 
   const value = eventOf(draft, host, known, base);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
@@ -60,16 +95,35 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   // A missing title is the state of every new event: say so only once they have tried to save.
   const titleProblem = tried && !draft.title.trim() ? "Give the event a title." : undefined;
 
-  const save = async () => {
-    setTried(true);
-    if (!value || problem || busy) return;
-    setBusy("save");
-    try { await onSave(value, draft.visibility); onClose(); } catch (e) { setFailure(explain(e)); setBusy(null); }
+  const submit = async (kind: "save" | "delete", write: () => Promise<void>) => {
+    if (readOnly || writing.current || !active.current) return;
+    writing.current = true;
+    setBusy(kind);
+    setFailure(null);
+    try {
+      await write();
+      closeEditor();
+    } catch (e) {
+      if (active.current) {
+        setFailure(e instanceof CollabConflictError
+          ? "Someone else changed this event. Look at it again before trying again."
+          : `${explain(e)} Check the schedule before trying again.`);
+        setDeleteReview(false);
+      }
+    } finally {
+      writing.current = false;
+      if (active.current) setBusy(null);
+    }
   };
-  const remove = async (which: "one" | "all") => {
-    if (!onDelete || busy) return;
-    setBusy("delete");
-    try { await onDelete(which); onClose(); } catch (e) { setFailure(explain(e)); setBusy(null); setConfirming(false); }
+  const save = () => {
+    if (!active.current || reviewingDeletion.current || composing.current) return;
+    setTried(true);
+    const exact = currentDraft.current;
+    const event = eventOf(exact, host, known, base);
+    if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
+  };
+  const remove = (which: "one" | "all") => {
+    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -80,74 +134,87 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       title={title}
       sub={<span class="audience"><Icon name={audience.startsWith("Only") ? "lock" : "users"} size={12} /> {audience}</span>}
       width={520}
-      onClose={onClose}
+      onClose={dismiss}
       footer={
-        readOnly ? <Button onClick={onClose}>Close</Button> : confirming ? (
+        readOnly ? <Button onClick={dismiss}>Close</Button> : confirming ? (
           <>
             <span class="confirm">
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
                 : wasPrivate ? "Delete this event from this device?" : "Delete this event for everyone who can see it?"}
             </span>
-            <Button onClick={() => setConfirming(false)} disabled={busy !== null}>Keep {series ? "them" : "it"}</Button>
+            <button ref={keep} type="button" class="btn" onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
             {series && <Button kind="danger" onClick={() => void remove("one")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : "This one"}</Button>}
             <Button kind="danger" onClick={() => void remove("all")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : series ? "All of them" : "Delete"}</Button>
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => setConfirming(true)} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={onClose} disabled={busy !== null}>Cancel</Button>
+            <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
           </>
         )
       }
     >
-      <form class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
-            inside an app's frame (it is cross-origin to the shell) with a console error. */}
-        <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />
-        <div class="kind-row">
-          <span class="lbl" id="schedule-kind">Kind</span>
-          {readOnly
-            ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
-            : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
-        </div>
-        <div class="when-row">
-          <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
-          <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-          <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
-        </div>
-        {when && <p class="when-said" aria-live="polite">{when}</p>}
-        <div class="repeat-row">
-          <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
-          {draft.repeat !== "none" && (
-            <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
-          )}
-        </div>
-        {series && <p class="when-said">This repeats, so a change here applies to the whole series. The date is its first day.</p>}
-        {chooseVisibility && (
+      <form ref={form} class="event-form"
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => {
+          if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (!(e.target instanceof HTMLInputElement)) return;
+          if (e.repeat || e.target.name === "schedule-title") {
+            e.preventDefault();
+            if (!e.repeat) save();
+          }
+        }}
+        onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
+          {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
+              inside an app's frame (it is cross-origin to the shell) with a console error. */}
+          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
           <div class="kind-row">
-            <span class="lbl">Who can see it</span>
+            <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly
-              ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
-              : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
-            <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
+              ? <span class="kind-item"><Icon name={KIND_ICON[draft.kind]} size={12} />{KIND_LABEL[draft.kind]}</span>
+              : <Segmented label="Kind" items={KIND_ITEMS} value={draft.kind} onChange={(kind) => patch({ kind })} />}
           </div>
-        )}
-        <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
-        <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
-        <div class="live-row">
-          <Checkbox
-            checked={draft.live && !liveBlocked}
-            onChange={(live) => patch({ live })}
-            disabled={readOnly || liveBlocked}
-            label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
-            sub={liveBlocked
-              ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
-              : "Held as a live session in the Creative app. People join from here with one button; it needs Creative installed."}
-          />
-        </div>
-        <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+          <div class="when-row">
+            <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
+            <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
+          </div>
+          {when && <p class="when-said" aria-live="polite">{when}</p>}
+          <div class="repeat-row">
+            <Select label="Repeat" value={draft.repeat} options={REPEAT_OPTIONS} onChange={(repeat) => patch({ repeat })} disabled={readOnly} />
+            {draft.repeat !== "none" && (
+              <Field label="Until" type="date" value={draft.until} onInput={(until) => patch({ until })} disabled={readOnly} error={repeatProblem} hint={draft.until ? undefined : "Leave empty to repeat for ever"} />
+            )}
+          </div>
+          {series && <p class="when-said">This repeats, so a change here applies to the whole series. The date is its first day.</p>}
+          {chooseVisibility && (
+            <div class="kind-row">
+              <span class="lbl">Who can see it</span>
+              {readOnly
+                ? <span class="kind-item"><Icon name={draft.visibility === "me" ? "lock" : "users"} size={12} />{draft.visibility === "me" ? "Only me" : "Everyone here"}</span>
+                : <Segmented label="Who can see it" items={VISIBILITY_ITEMS} value={draft.visibility} onChange={(visibility) => patch({ visibility })} />}
+              <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
+            </div>
+          )}
+          <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+          <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+          <div class="live-row">
+            <Checkbox
+              checked={draft.live && !liveBlocked}
+              onChange={(live) => patch({ live })}
+              disabled={readOnly || liveBlocked}
+              label={<span class="kind-item"><Icon name="play" size={12} />Live in Mini</span>}
+              sub={liveBlocked
+                ? "An Only me event cannot be live: nobody else could join it. Choose Everyone here to make it live."
+                : "Held as a live session in the Creative app. People join from here with one button; it needs Creative installed."}
+            />
+          </div>
+          <TextArea label="Notes" value={draft.notes} onInput={(notes) => patch({ notes })} rows={3} maxLength={LIMITS.notes} disabled={readOnly} placeholder="Agenda, what to bring, what to read first" />
+        </fieldset>
         {/* The title, the link and the end of a repeat have their own messages; anything else the event is refused for is said here. */}
         {tried && problem && !titleProblem && !linkProblem && !repeatProblem && <ErrorNote error={problem} />}
         {failure && <ErrorNote error={failure} />}

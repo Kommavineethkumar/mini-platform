@@ -2,11 +2,17 @@ name: build
 
 # Mini is one native binary. This builds it on macOS (Apple silicon), Linux and Windows, runs the tests that
 # do not need a window, and (Linux) the real desktop window under a virtual display.
+#
+# Started by hand (Actions > build > Run workflow), not on every push: one run is several hours of macOS and
+# Windows runner time, which a private repository's monthly Actions minutes cannot cover per merge. The quick
+# checks that guard every pull request and every merge to main are in ci.yml.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      old_ref:
+        description: OLD release tag or commit (blank selects the previous tag or main merge-base)
+        type: string
+        required: false
 
 concurrency:
   group: build-v2-${{ github.ref }}
@@ -117,14 +123,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # WebKitGTK and GTK to build the window; Xvfb, xdotool and ImageMagick for tools/desktop-check.sh.
+      # WebKitGTK and GTK to build the window; Xvfb, xdotool and ImageMagick for tools/desktop-check.sh;
+      # gio (libglib2.0-bin) and desktop-file-utils so tools/test-install.sh opens a mini:// link for real.
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            xvfb xdotool imagemagick
+            xvfb xdotool imagemagick libglib2.0-bin desktop-file-utils
 
       # Ubuntu 24.04 can block the user namespaces Chrome's sandbox needs; the engine tests and the desktop check
       # start a real Chrome as the (non-root) runner user.
@@ -247,11 +254,18 @@ jobs:
     name: Gate (macOS)
     runs-on: macos-15
     timeout-minutes: 120
+    # The runner context is not available in a job's env (GitHub rejects the whole file), so the two folders under
+    # the runner's temp directory are set by the first step instead.
     env:
-      GATE_LOG_DIR: ${{ runner.temp }}/gate-logs
-      MINI_SHOTS: ${{ runner.temp }}/gate-shots
       CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
     steps:
+      - name: Log and screenshot folders
+        run: |
+          {
+            echo "GATE_LOG_DIR=$RUNNER_TEMP/gate-logs"
+            echo "MINI_SHOTS=$RUNNER_TEMP/gate-shots"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       # pnpm's version comes from "packageManager" in package.json.
@@ -349,3 +363,150 @@ jobs:
             echo "::error::licences=$LICENCES gate=$GATE build=$BUILD"
             exit 1
           fi
+  portal-drills:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare drill evidence
+        run: |
+          root=$(mktemp -d /tmp/portal-drills.XXXXXXXX)
+          {
+            echo "DRILLS=$root"
+            echo "OLD=$root/mini-old"
+            echo "NEW=$root/mini-new"
+          } >> "$GITHUB_ENV"
+      - name: Test the drill summary
+        run: python3 -I tools/portal-drill/summarize.py --self-test
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Install and check drill job dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sqlite3 python3-yaml
+          /usr/bin/python3 -c 'import yaml; yaml.safe_load(open(".github/workflows/build.yml"))'
+      - name: Build NEW headless binary
+        run: |
+          git rev-parse HEAD > "$DRILLS/new.commit"
+          pnpm install --frozen-lockfile
+          pnpm build
+          cargo build --locked --release --no-default-features -p mini
+          cp target/release/mini "$NEW"
+      - name: Build OLD headless binary from its own source and assets
+        env:
+          OLD_REF: ${{ inputs.old_ref }}
+        run: |
+          # Prefer the last tag reachable from NEW's parent, then the merge-base with origin/main.
+          # The fallback can share NEW's schema. A passing migrate needs an actual schema change.
+          ref=$OLD_REF
+          if [[ -z $ref ]]; then
+            ref=$(git describe --tags --abbrev=0 HEAD^ || git merge-base HEAD origin/main)
+          fi
+          commit=$(git rev-parse --verify --end-of-options "$ref^{commit}")
+          echo "$commit" > "$DRILLS/old.commit"
+          git worktree add --detach "$DRILLS/source-old" "$commit"
+          cd "$DRILLS/source-old"
+          pnpm install --frozen-lockfile
+          pnpm build
+          cargo build --locked --release --no-default-features -p mini
+          cp target/release/mini "$OLD"
+      - name: Check Docker and pull pinned TLS proxy
+        run: python3 tools/portal-drill/dtls.py --prepare-runner
+      - name: Resolve runner-local TLS Portal
+        run: echo '127.0.0.1 portal.mini.test' | sudo tee -a /etc/hosts
+      - name: Drill (upgrade)
+        id: upgrade
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/drill.py "$DRILLS/upgrade" --deploy docker-tls --mode upgrade --old "$OLD" --new "$NEW" --portal-port 7500 --host-port 7501 2>&1 | tee "$DRILLS/upgrade.log"
+      - name: Drill (migrate)
+        id: migrate
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/drill.py "$DRILLS/migrate" --deploy docker-tls --mode migrate --old "$OLD" --new "$NEW" --portal-port 7502 --host-port 7503 2>&1 | tee "$DRILLS/migrate.log"
+      - name: Drill (skew)
+        id: skew
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/drill.py "$DRILLS/skew" --deploy docker-tls --mode skew --old "$OLD" --new "$NEW" --portal-port 7504 --host-port 7505 2>&1 | tee "$DRILLS/skew.log"
+      - name: Drill (downgrade)
+        id: downgrade
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/drill.py "$DRILLS/downgrade" --deploy docker-tls --mode downgrade --old "$OLD" --new "$NEW" --portal-port 7506 --host-port 7507 --expect-refuse 2>&1 | tee "$DRILLS/downgrade.log"
+      - name: Drill (live-backup)
+        id: live_backup
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/drill.py "$DRILLS/live-backup" --mode live-backup --old "$OLD" --new "$NEW" --portal-port 7508 --host-port 7509 2>&1 | tee "$DRILLS/live-backup.log"
+      - name: Drill (solo)
+        id: solo
+        if: always()
+        run: |
+          python3 -I tools/portal-drill/solo.py "$DRILLS/solo" "$NEW" 2>&1 | tee "$DRILLS/solo.log"
+      - name: Record drill results
+        if: always()
+        env:
+          STEP_RESULTS: ${{ toJSON(steps) }}
+        run: python3 -I tools/portal-drill/summarize.py --deploy docker-tls "$DRILLS" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: portal-drills-container-logs
+          path: |
+            ${{ env.DRILLS }}/*/drill/portal-*.log
+            ${{ env.DRILLS }}/*/drill/proxy.log
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portal-drills-summary
+          path: ${{ env.DRILLS }}/summary.json
+          if-no-files-found: error
+          retention-days: 14
+
+  invite-enrollment-d4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: ./.github/actions/rust-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - name: Build NEW headless binary
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          cargo build --locked --release --no-default-features -p mini
+      - name: Check Docker and pull pinned TLS proxy
+        run: python3 tools/portal-drill/dtls.py --prepare-runner
+      - name: Resolve runner-local TLS Portal
+        run: echo '127.0.0.1 portal.mini.test' | sudo tee -a /etc/hosts
+      - name: Run closed Portal invite and shell enrollment walks
+        run: python3 tools/portal-drill/d4_invite.py "$RUNNER_TEMP/invite-d4" target/release/mini
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: invite-enrollment-d4
+          path: |
+            ${{ runner.temp }}/invite-d4/shots/**/*.png
+            ${{ runner.temp }}/invite-d4/shots/**/deployment-id.json
+          if-no-files-found: error
+          retention-days: 14

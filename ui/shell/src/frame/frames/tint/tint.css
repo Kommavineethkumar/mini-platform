@@ -1,0 +1,352 @@
+/* Tint, the frame of the Tint pack (ui/mock/mock.css in its default look). Every rule is under :root[data-frame="tint"], so it does
+   nothing until the frame is on. The mock's names map to the shell's: .win is .shell, .side is .tint-side, .bar is .tint-strip,
+   .item is .tint-item, .lead is .tint-lead. The palette and the toasts are shell-wide, so they are not mapped here.
+
+   Three soft colours meet across the window (--x-tint-a/b/c over --x-desk); the preset option (data-fo-preset on the root) swaps them.
+   The accent stays the pack's for every preset. What sits on the tint and can be pressed or typed in is a veil of white
+   (--tint-strip, --tint-strip-on, --tint-strip-edge); in the dark look it is a veil of white at a lower alpha. */
+
+:root[data-frame="tint"] {
+  --x-tint-a: #e7e0fb; --x-tint-b: #f8e3ee; --x-tint-c: #e0e9fc; --x-desk: #ece8f8;
+  --tint-strip: rgba(255, 255, 255, .5); --tint-strip-on: rgba(255, 255, 255, .88); --tint-strip-edge: rgba(255, 255, 255, .75);
+  --tint-hover: rgba(26, 25, 34, .055); --tint-press: rgba(26, 25, 34, .1);
+  --tint-sel: color-mix(in srgb, var(--sys-accent) 13%, transparent);
+  --tint-glow: 0 1px 2px color-mix(in srgb, var(--sys-accent) 30%, transparent), 0 6px 14px -6px color-mix(in srgb, var(--sys-accent) 55%, transparent);
+  --tint-view: 0 0 0 1px rgba(44, 34, 100, .05), 0 1px 2px rgba(44, 34, 100, .05), 0 14px 34px -18px rgba(44, 34, 100, .26);
+  --tint-pop: 0 0 0 1px rgba(26, 25, 34, .07), 0 4px 12px rgba(34, 26, 80, .07), 0 24px 56px -14px rgba(34, 26, 80, .3);
+  --tint-card: rgba(255, 255, 255, .94);
+  /* secondary text in the sidebar: the Sidebar colour wash lowers the contrast of the theme's muted/faint, so the sidebar reads a deeper step (>=4.5:1 on every wash) */
+  --tint-side-muted: color-mix(in srgb, var(--muted) 68%, var(--ink)); --tint-side-faint: color-mix(in srgb, var(--faint) 68%, var(--ink));
+  --tint-sbw: calc(256px + 130px * max(var(--text-scale, 1) - 1, 0)); /* grows with Text size so labels keep their room */ --tint-bar: 44px; --tint-gap: 8px; --tint-seam: 5px; /* style-ok: half the grip box between two cards */ --tint-row: 32px; --tint-tap: 34px;
+  --tint-ease: cubic-bezier(.2, .8, .2, 1);
+  /* the mock's own type steps (its --fs-meta/-sm/-body: 11.5/12.5/14); the kit's are 11/12/13, so no --fs-* token has these values */
+  --tint-fs-meta: calc(11.5px * var(--text-scale, 1)); --tint-fs-sm: calc(12.5px * var(--text-scale, 1)); --tint-fs-body: calc(14px * var(--text-scale, 1));
+  /* the mock's own radii (its --r-sm/-md/-view: 8/10/14px, a scale the pack's radius scalar cannot reproduce: the kit's are 6/8/12 at scalar 1).
+     They are the shape of this design, so they do not follow the pack's radius scalar */
+  --tint-r-sm: 8px; --tint-r-md: 10px; --tint-r-view: 14px; --tint-r-glyph: 7px; --tint-r-card: 18px; /* --r-card: the hidden sidebar's card (the mock's --r-2xl) */
+  /* the mock's --dock-btn: the strip's buttons, field and lead are 30px tall (the kit's --icon-hit is 26px) */
+  --tint-btn: 30px;
+  /* the mock's --spring, for the grip handle's height and margin */
+  --tint-spring: cubic-bezier(.3, 1.4, .5, 1);
+  --tint-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  .055 0 0 0 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  --frame-left: var(--tint-sbw); --frame-top: 0px; --frame-inset: 0px; --frame-bottom: var(--tint-gap);
+  --frame-ground: transparent; --frame-pane-radius: 0; --frame-seam: transparent;
+  --frame-seam-held: transparent;
+}
+:root.dark[data-frame="tint"] {
+  --x-tint-a: #221b45; --x-tint-b: #321a37; --x-tint-c: #141d3a; --x-desk: #121117;
+  --tint-strip: rgba(255, 255, 255, .055); --tint-strip-on: rgba(255, 255, 255, .12); --tint-strip-edge: rgba(255, 255, 255, .06);
+  --tint-hover: rgba(255, 255, 255, .06); --tint-press: rgba(255, 255, 255, .11);
+  --tint-sel: color-mix(in srgb, var(--sys-accent) 18%, transparent);
+  --tint-glow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px -6px color-mix(in srgb, var(--sys-accent) 45%, transparent);
+  --tint-view: 0 0 0 1px rgba(255, 255, 255, .07), 0 14px 34px -16px rgba(0, 0, 0, .7);
+  --tint-pop: 0 0 0 1px rgba(255, 255, 255, .09), 0 6px 16px rgba(0, 0, 0, .3), 0 24px 56px -14px rgba(0, 0, 0, .7);
+  --tint-card: rgba(41, 40, 49, .95);
+}
+:root[data-frame="tint"][data-fo-preset="peach"] { --x-tint-a: #fde5d6; --x-tint-b: #fbdfe6; --x-tint-c: #fdeeda; --x-desk: #fbe9df; }
+:root[data-frame="tint"][data-fo-preset="mint"] { --x-tint-a: #d9f2e4; --x-tint-b: #e6f2da; --x-tint-c: #d6eff0; --x-desk: #e0f1e6; }
+:root[data-frame="tint"][data-fo-preset="sky"] { --x-tint-a: #d9e9fc; --x-tint-b: #e3e4fc; --x-tint-c: #d6eff8; --x-desk: #deebf9; }
+:root[data-frame="tint"][data-fo-preset="graphite"] { --x-tint-a: #e8e8ec; --x-tint-b: #eeedf0; --x-tint-c: #e3e4e9; --x-desk: #e9e9ed; }
+:root.dark[data-frame="tint"][data-fo-preset="peach"] { --x-tint-a: #40201c; --x-tint-b: #3b1a2a; --x-tint-c: #33230f; --x-desk: #151110; }
+:root.dark[data-frame="tint"][data-fo-preset="mint"] { --x-tint-a: #12352a; --x-tint-b: #22331a; --x-tint-c: #10313a; --x-desk: #0f1412; }
+:root.dark[data-frame="tint"][data-fo-preset="sky"] { --x-tint-a: #14294a; --x-tint-b: #1f1f4a; --x-tint-c: #0f303d; --x-desk: #0f1217; }
+:root.dark[data-frame="tint"][data-fo-preset="graphite"] { --x-tint-a: #222228; --x-tint-b: #26252b; --x-tint-c: #1c1d22; --x-desk: #121214; }
+
+/* The sidebar is a card while the person has hidden it, or at the narrow width: the stage then starts 8px from the window's edge. */
+:root[data-frame="tint"][data-tint-side="hidden"] { --frame-left: 8px; }
+/* First run in a narrow window: the gate hides its locked sidebar (styles.css, `.shell.setup`) and this frame's own
+   sidebar is not drawn yet, so nothing sets data-tint-side. Left at the sidebar's 256px, the stage was a 126px sliver
+   at 390 and the welcome card broke one word per line. */
+@media (max-width: 720px) { :root[data-frame="tint"] .shell.setup { --frame-left: var(--tint-gap); } }
+/* The mock's stage is padding: 0 8px 8px 0, so the stage gets an 8px right inset (the same selectors frames.css uses). */
+:root[data-frame="tint"]:not([data-frame="classic"]) .shell .main,
+:root[data-frame="tint"]:not([data-frame="classic"])[data-material] body .shell .main { right: calc(8px + var(--safe-right, 0px)); }
+
+/* ───────────── the window: the tint, drawn on the frame's root layer behind the sidebar and the stage ───────────── */
+:root[data-frame="tint"] .shell {
+  background:
+    var(--tint-grain),
+    linear-gradient(var(--shell-tint), var(--shell-tint)), /* Sidebar colour (Appearance): washes the window the sidebar's rows sit on */
+    radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%),
+    radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%),
+    radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%),
+    var(--x-desk);
+}
+@media (forced-colors: active) { :root[data-frame="tint"] .shell { background: Canvas; } }
+/* Mini's "Off" (data-transparency="full") cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="tint"]:where(:not([data-transparency="full"])) .shell { background: linear-gradient(var(--shell-tint), var(--shell-tint)), radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%), radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%), radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%), var(--x-desk); }
+}
+
+/* ───────────── the stage: cards on the tint ───────────── */
+/* each pane is transparent: its strip sits on the tint; its body is the card */
+:root[data-frame="tint"] .pbody { background: var(--ground); border-radius: var(--tint-r-view); box-shadow: var(--tint-view); overflow: hidden; }
+/* a framed app lives in the frame layer, above the card, and takes its corners from the pane: give the pane the card's, so the app is clipped to them */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
+:root[data-frame="tint"] .shell .panes[data-cols] > .pane { border-radius: var(--tint-r-view) !important; } /* over the shell's per-position corners and the frame skeleton's zero */
+/* an empty slot is a card too: below the strip row, the same corners and lift, the same 5px each side of a seam */
+:root[data-frame="tint"] .shell .panes > .slot-empty { margin-top: var(--tint-bar); border-radius: var(--tint-r-view); background: var(--ground); box-shadow: var(--tint-view); }
+@media (min-width: 721px) {
+  :root[data-frame="tint"] .shell .panes:not([data-cols="1"]) > .slot-empty:not([data-slot="0"]) { margin-left: var(--tint-seam); }
+  :root[data-frame="tint"] .shell .panes[data-cols="2"] > .slot-empty[data-slot="0"],
+  :root[data-frame="tint"] .shell .panes[data-cols="3"] > .slot-empty:not([data-slot="2"]) { margin-right: var(--tint-seam); }
+}
+/* between cards the gap is the shell's grip box (a transparent seam): the grid track is a hairline and the grip reaches 5px each
+   side of it, so each pane keeps 5px clear of it. Side by side only: stacked panes have no gap to share. */
+@media (min-width: 721px) {
+  :root[data-frame="tint"] .pane:is([data-pos="mid"], [data-pos="last"]) { padding-left: 5px; }
+  :root[data-frame="tint"] .pane:is([data-pos="first"], [data-pos="mid"]) { padding-right: 5px; }
+}
+/* the handle shows on hover or focus */
+:root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { content: ""; position: absolute; left: 50%; top: calc(50% + var(--tint-bar) / 2); width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: var(--r-2xs); background: var(--muted); opacity: .5; transition: opacity .14s, height .22s var(--tint-spring), margin .22s var(--tint-spring), background var(--t-swap); }
+:root[data-frame="tint"] .grip.on::after { opacity: 1; background: var(--sys-accent); height: 56px; margin-top: -28px; }
+
+/* ───────────── the hit box: a control is a box of --hit with a shape of --draw ───────────── */
+:root[data-frame="tint"] .tint-ib, :root[data-frame="tint"] .tint-x, :root[data-frame="tint"] .tint-add { color: var(--muted); transition: color var(--t-swap); }
+:root[data-frame="tint"] .tint-ib { --hit: 30px; --draw: 30px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-ib { --hit: 44px; }
+:root[data-frame="tint"] .tint-ib::after { border-radius: var(--tint-r-md); transition: background var(--t-swap); }
+:root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="tint"] .tint-ib:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
+:root[data-frame="tint"] .tint-ib:active::after { background: var(--tint-press); }
+:root[data-frame="tint"] .tint-ib[aria-pressed="true"] { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-ib[aria-pressed="true"]::after { background: var(--tint-sel); }
+/* A toggle that is on still answers the pointer: hover deepens its wash, a press deepens it again. */
+:root[data-frame="tint"] .tint-ib[aria-pressed="true"]:hover::after { background: color-mix(in srgb, var(--sys-accent) 24%, transparent); }
+:root[data-frame="tint"] .tint-ib[aria-pressed="true"]:active::after { background: color-mix(in srgb, var(--sys-accent) 32%, transparent); }
+:root[data-frame="tint"] .tint-x { --hit: 24px; --draw: 22px; margin-left: auto; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-x { --hit: 44px; }
+:root[data-frame="tint"] .tint-x::after { border-radius: 7px; }
+:root[data-frame="tint"] .tint-x:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="tint"] .tint-x:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
+/* pressed is its own step, deeper than hover (hover and press were both --tint-press: a press changed nothing) */
+:root[data-frame="tint"] .tint-x:active::after { background: var(--tint-press); }
+:root[data-frame="tint"] .tint-ic { flex: none; display: block; width: 17px; height: 17px; stroke-width: 1.5; color: var(--muted); }
+:root[data-frame="tint"] .tint-add { --hit: 24px; --draw: 20px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-add { --hit: 44px; }
+:root[data-frame="tint"] .tint-add::after { border-radius: var(--tint-r-sm); }
+:root[data-frame="tint"] .tint-add:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="tint"] .tint-add:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
+:root[data-frame="tint"] .tint-tile { --hit: var(--tint-tap); --draw: var(--tint-tap); color: var(--muted); }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-tile { --hit: 44px; }
+:root[data-frame="tint"] .tint-tile::after { border-radius: var(--tint-r-md); transition: background var(--t-swap); }
+:root[data-frame="tint"] .tint-tile:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
+:root[data-frame="tint"] .tint-tile:active::after, :root[data-frame="tint"] .tint-add:active::after { background: var(--tint-press); }
+:root[data-frame="tint"] .tint-tile[aria-current="true"]::after { background: var(--tint-strip-on); box-shadow: inset 0 0 0 1px var(--tint-strip-edge), 0 1px 2px rgba(44, 34, 100, .07); }
+:root[data-frame="tint"] .tint-tile[aria-current="true"] { color: var(--ink); }
+:root[data-frame="tint"] .tint-tile[aria-current="true"]:hover::after { outline: 1px solid var(--tint-press); outline-offset: -1px; }
+:root[data-frame="tint"] .tint-tile[aria-current="true"]:active::after { background: var(--tint-press); box-shadow: none; }
+:root[data-frame="tint"] .tint-tile .tint-ic { width: 17px; height: 17px; }
+/* A hit box takes its drawn shape's radius, so the keyboard ring (drawn 2px inside it) follows the shape and not a square about it. */
+:root[data-frame="tint"] :is(.tint-ib, .tint-tile, .tint-add) { border-radius: var(--tint-r-md); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="tint"] .tint-x { border-radius: var(--tint-r-sm); }
+:root[data-frame="tint"] :is(.tint-ib, .tint-x, .tint-add, .tint-tile, .tint-item, .tint-hit, .tint-lead, .tint-pill):focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
+
+/* ───────────── the sidebar: rows on the tint, no panel ───────────── */
+:root[data-frame="tint"] .tint-side {
+  --muted: var(--tint-side-muted); --faint: var(--tint-side-faint);
+  position: absolute; z-index: 30; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
+  box-sizing: border-box; width: var(--tint-sbw); min-height: 0; display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--tint-bar) var(--sp-2) var(--sp-25) var(--sp-25);
+}
+/* the top row: beside the window buttons, holding only the sidebar button, at its right end; the workspace is the column's first row below */
+:root[data-frame="tint"] .tint-top {
+  position: absolute; top: 0; left: var(--frame-traffic-left, 76px); right: 6px; height: var(--tint-bar);
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05);
+}
+:root[data-frame="tint"] .tint-run { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+:root[data-frame="tint"] .tint-run::-webkit-scrollbar { display: none; }
+:root[data-frame="tint"] .tint-sec { display: flex; flex-direction: column; gap: var(--sp-05); }
+/* the mock's tab list (.br-tabs) is inset 6px from the search row: rows 16-242 in the 256px side, its heading text at x=24 */
+:root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0 var(--sp-15); list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
+:root[data-frame="tint"] .tint-h {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); margin: 0; padding: var(--sp-3) calc(var(--sp-25) + var(--sp-1)) var(--sp-1);
+  color: var(--faint); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .04em; text-transform: uppercase; /* the mock's small-caps list heading (.br-th) */
+}
+:root[data-frame="tint"] .tint-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a row: the app's icon and the title; a tab also has a close button */
+:root[data-frame="tint"] .tint-item, :root[data-frame="tint"] .tint-hit {
+  display: flex; align-items: center; gap: var(--sp-25); flex: none; width: 100%; min-width: 0; box-sizing: border-box;
+  height: var(--tint-row); padding: 0 var(--sp-25); border: 0; border-radius: var(--tint-r-md); background: transparent; color: var(--ink2);
+  font: inherit; font-size: var(--tint-fs-body); font-weight: var(--fw-regular); text-align: left; cursor: default;
+  transition: background var(--t-swap), color var(--t-swap), transform .14s var(--tint-ease);
+}
+:root[data-frame="tint"] .tint-hit { flex: 1 1 0; }
+:root[data-frame="tint"] .tint-row { display: flex; align-items: center; min-width: 0; border-radius: var(--tint-r-md); }
+:root[data-frame="tint"] .tint-row:hover, :root[data-frame="tint"] .tint-item:hover { background: var(--tint-hover); }
+:root[data-frame="tint"] .tint-item:active { transform: scale(.985); }
+:root[data-frame="tint"] .tint-hit:active { transform: scale(.985); }
+:root[data-frame="tint"] .tint-row:has(.tint-hit:active) { background: var(--tint-press); }
+:root[data-frame="tint"] .tint-item:active { background: var(--tint-press); }
+/* Unseen, a row's close button is still there (out of the row's flow, taking no press): display: none made it unfocusable
+   until the row had focus, so Shift+Tab from the next row skipped it. */
+:root[data-frame="tint"] .tint-row .tint-x { margin-right: var(--sp-1); }
+:root[data-frame="tint"] .tint-row:not(:hover, :focus-within, :has([aria-current="true"])) .tint-x { position: absolute; opacity: 0; pointer-events: none; }
+:root[data-frame="tint"] .tint-lb { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="tint"] .tint-lead .tint-lb { flex: none; max-width: 0; opacity: 0; overflow: hidden; transition: max-width .34s var(--tint-ease), opacity .22s, margin .34s var(--tint-ease); }
+:root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--faint); }
+:root[data-frame="tint"] .tint-row[data-st="working"] .tint-hint { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-row[data-st="new"] .tint-lb { font-weight: var(--fw-semibold); color: var(--ink); }
+:root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--faint); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
+/* search, in the mock a pill: opens the palette */
+:root[data-frame="tint"] .tint-search { flex: none; height: var(--tint-row); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); color: var(--muted); }
+/* strip-on is near white over the narrow card's own white, so hover also lays the hover tint on it (it read as no change at 390 in light) */
+:root[data-frame="tint"] .tint-search:hover { background: var(--tint-strip-on) linear-gradient(var(--tint-hover), var(--tint-hover)); }
+:root[data-frame="tint"] .tint-search .tint-ic { color: var(--muted); }
+/* the pinned apps: a row of tiles, the one in front lit */
+:root[data-frame="tint"] .tint-tiles { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: 0; padding: var(--sp-2) 0 0; list-style: none; border-top: 1px solid var(--hair, var(--line)); }
+:root[data-frame="tint"] .tint-cell { display: flex; position: relative; }
+:root[data-frame="tint"] .tint-tile[data-st="working"]::before, :root[data-frame="tint"] .tint-tile[data-st="new"]::before {
+  content: ""; position: absolute; z-index: 1; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--r-round);
+  background: var(--sys-accent); box-shadow: 0 0 0 2px var(--x-desk);
+}
+:root[data-frame="tint"] .tint-tile[data-st="working"]::before { background: var(--x-agent, var(--sys-accent)); }
+:root[data-frame="tint"] .tint-foot { display: flex; align-items: center; gap: var(--sp-05); }
+:root[data-frame="tint"] .tint-foot .tint-item { flex: 1 1 0; min-width: 0; }
+:root[data-frame="tint"] .tint-av { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--sys-accent); color: var(--on-accent); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); }
+:root[data-frame="tint"] .tint-upd { flex: none; display: flex; align-items: center; }
+
+
+/* ───────────── the strip above a card ───────────── */
+:root[data-frame="tint"] .tint-strip {
+  position: relative; z-index: 6; flex: none; box-sizing: border-box; height: var(--tint-bar); min-width: 0;
+  display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05); overflow-x: clip; transition: opacity .22s;
+}
+/* the sidebar's own button sits in the first strip only while the sidebar is a card: the strip steps clear of the window buttons */
+:root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(66px, calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+/* At the narrow width there is no sidebar button, but the stage still starts 8px from the window's edge: the leftmost strip
+   steps clear of macOS's window buttons all the same (0px off macOS and in full screen). The leftmost pane is the first column
+   (Panes.tsx data-pos) or the only one; the DOM order is not the visual one. Below the rule above (0,3,0 < 0,4,0). */
+:root[data-frame="tint"] :where(.panes > .pane[data-pos="first"], .panes[data-cols="1"] > .pane:not([data-dock])) .tint-strip { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+/* In a split the strip of the view you are not in is not faded with opacity (.55 takes muted and faint far below 4.5:1):
+   only its lead icon goes quiet (the pressed fill, further down), so the title and the field keep their full colours. */
+/* where you are: the app of this view (its icon, lit with the accent) and its name */
+:root[data-frame="tint"] .tint-lead {
+  display: inline-flex; align-items: center; flex: none; height: var(--tint-btn); padding: 0 5px 0 var(--sp-1); border: 0; border-radius: var(--tint-r-md); background: transparent;
+  color: var(--ink); font: inherit; font-size: var(--tint-fs-sm); font-weight: var(--fw-semibold); white-space: nowrap;
+  transition: background var(--t-swap), transform .14s var(--tint-ease);
+}
+:root[data-frame="tint"] button.tint-lead { cursor: default; }
+:root[data-frame="tint"] .tint-lead:is(:hover, [aria-expanded="true"]) { background: var(--tint-hover); }
+:root[data-frame="tint"] .tint-lead:active { transform: scale(.96); }
+:root[data-frame="tint"] .tint-glyph {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: var(--sp-1); box-sizing: border-box; border-radius: var(--tint-r-glyph);
+  background: var(--sys-accent); color: var(--on-accent); box-shadow: var(--tint-glow); stroke-width: 1.7; transition: background var(--t-swap), box-shadow var(--t-swap);
+}
+:root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
+:root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
+/* The name slides in on hover, focus or an open menu, only in a pane with the room: below 520px the extra width pushed More and More actions
+   out past the card (46-96px over at 342-464px). The lead keeps its aria-label and tooltip. */
+@container tint-pane (min-width: 520px) {
+  :root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+}
+/* A narrow view (a split, a small window) drops the name, as the mock does (mock.css, @container pane (max-width: 720px)): the strip has
+   no room to spare there, so sliding the name in pushed the nav and the field out from under the pointer. The lead's title still says it. */
+@container tint-pane (max-width: 720px) { :root[data-frame="tint"] .tint-lead .tint-lb { display: none; } }
+:root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
+/* the pane is the container the field's widths are measured in (cqi), as in the mock */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
+/* the strip's two flexible side groups (lead and tools) are equal, so the field between them is centred in the strip, as in the mock */
+:root[data-frame="tint"] .tint-start { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+/* the nav (back, forward, reload) is the field's sibling, not inside the lead's group: it keeps a fixed width, and the tools group is padded by
+   that width and the strip's gap, so the left side (lead + nav) and the right side stay equal. The width is the band's own: three buttons of
+   --tint-btn (--icon-hit, 44px at least under a finger), two 2 px gaps between them and the 2 px the band's left box starts in (browserBand.css .bb-left) */
+:root[data-frame="tint"] { --tint-nav-w: calc(3 * var(--tint-btn) + 3 * 2px); }
+/* the strip's own buttons (the band's back, forward, reload and the tools) are the mock's 30px, not the density's --icon-hit */
+:root[data-frame="tint"] .tint-strip { --icon-hit: var(--tint-btn); }
+/* The narrow stage's pane switcher (styles.css .pane-switch) takes the stage's top-left in place of the first strip, so it clears
+   the window buttons the same way: its first tab starts where the strip's content would. */
+:root[data-frame="tint"] .pane-switch { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+:root[data-frame="tint"] .tint-strip .ib { border-radius: var(--tint-r-md); }
+/* a finger: the strip's buttons are 44px at least, and the nav's width follows them from the same variable */
+:root[data-frame="tint"][data-pointer="coarse"] { --tint-btn: 44px; }
+/* Compact density (Settings › Appearance): rows and strip buttons give up the same 2px the kit's --row and --icon-hit do, keeping the mock's 4px over them */
+:root[data-frame="tint"][data-density="compact"][data-pointer="fine"] { --tint-row: calc(var(--row) + 4px); --tint-btn: calc(var(--icon-hit) + 4px); }
+:root[data-frame="tint"] .tint-nav { flex: none; display: flex; align-items: center; }
+/* one field: Browser's address, or the view's title */
+:root[data-frame="tint"] .tint-field {
+  flex: 0 1 auto; min-width: 96px; width: clamp(200px, 40cqi, 460px); display: flex; align-items: center; justify-content: center;
+  transition: width .34s var(--tint-ease); --frame-field-grow: 1;
+}
+:root[data-frame="tint"] .tint-field:has(.bb-text:focus-visible, .bb-pill.open) { width: clamp(240px, 52cqi, 600px); }
+:root[data-frame="tint"] .tint-field > * { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+:root[data-frame="tint"] .tint-field .bb-pill { height: var(--tint-btn); margin-left: 0; border-radius: var(--tint-r-md); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); font-size: var(--tint-fs-sm); }
+:root[data-frame="tint"] .tint-field .bb-pill:hover { background: var(--tint-strip-on); }
+:root[data-frame="tint"] .tint-field .bb-pill:is(.open, :has(.bb-text:focus-visible)) { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
+:root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: var(--tint-fs-sm); font-weight: var(--fw-medium); }
+:root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
+/* A pane under 460px (NAV_COLLAPSE_BELOW): forward and reload sit in the More menu (FrameField), and the address field may give up its 96px floor for the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"] .tint-field { min-width: 80px; } }
+/* a phone-width pane with the sidebar's button in its strip: the strip keeps only the room the window buttons really take
+   (none off macOS, where it kept 66px), closes its gaps and lets the field narrow, so More and the view's menu stay inside
+   the window (at 390 wide they were drawn 66px past its edge, clipped and out of reach) */
+@container tint-pane (max-width: 479px) {
+  :root[data-frame="tint"] .tint-strip { gap: 0; }
+  :root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+  :root[data-frame="tint"] .tint-field { min-width: 72px; }
+}
+/* A pane under 340px (two panes in a 600px window): the strip is 40px too wide with the field at 80px, so the address gives up more. */
+@container tint-pane (max-width: 340px) { :root[data-frame="tint"] .tint-field { min-width: 36px; } }
+/* A finger-sized strip in a pane under 460px (a phone, or half a tablet): seven 44px buttons and the address are 64px wider than a 374px card, which
+   pushed More and More actions out past it. The tab chip steps aside (the sidebar lists the tabs); the address keeps the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-tools [data-testid="band-tabs"] { display: none; } }
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-field { min-width: 52px; } }
+/* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
+@container tint-pane (min-width: 480px) {
+  /* The mock's .bar-l keeps its content's width (no min-width: 0): when the lead's name slides in, the field gives way
+     rather than the name running under the nav. */
+  :root[data-frame="tint"] .tint-start { flex: 1 1 0; }
+  :root[data-frame="tint"] .tint-nav { width: var(--tint-nav-w); }
+  :root[data-frame="tint"] .tint-tools { flex: 1 1 0; min-width: 0; padding-left: calc(var(--tint-nav-w) + 4px); }
+}
+:root[data-frame="tint"] .tint-tools .tint-ib { transition: color var(--t-swap), opacity .22s; }
+/* state and per-area overrides sit after the base rules they refine (specificity ascends down the file) */
+:root[data-frame="tint"] .tint-ws { flex: none; }
+:root[data-frame="tint"] .tint-chev { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }
+:root[data-frame="tint"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-strip-on); color: var(--ink); box-shadow: inset 0 0 0 1px var(--tint-strip-edge), 0 1px 2px rgba(44, 34, 100, .07); }
+:root[data-frame="tint"] .tint-hit[aria-current="true"] { color: var(--ink); font-weight: var(--fw-medium); }
+:root[data-frame="tint"] .tint-hit[aria-current="true"] .tint-ic { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-hit[aria-current="true"] .tint-hint { color: var(--muted); }
+
+/* hidden, or at the narrow width: the sidebar is a card that slides in from the left edge */
+:root[data-frame="tint"] .tint-edge { display: none; }
+:root[data-frame="tint"][data-tint-side="hidden"] .tint-edge { display: block; position: absolute; z-index: 29; left: 0; top: var(--tint-bar); bottom: 0; width: 8px; }
+:root[data-frame="tint"][data-tint-side="hidden"] .tint-side {
+  inset: 6px auto 6px 6px; padding-top: calc(var(--tint-bar) - 6px); border-radius: var(--tint-r-card);
+  background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--tint-card); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: var(--tint-pop); transform: translateX(calc(-100% - 28px)); transition: transform .34s var(--tint-ease);
+}
+:root[data-frame="tint"][data-tint-side="hidden"] .tint-side[data-open] { transform: none; }
+:root[data-frame="tint"][data-tint-side="hidden"] .tint-hit[aria-current="true"],
+:root[data-frame="tint"][data-tint-side="hidden"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-sel); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { :root[data-frame="tint"]:not([data-motion="full"])[data-tint-side="hidden"] .tint-side { transition: none; } }
+:root[data-frame="tint"][data-motion="reduced"][data-tint-side="hidden"] .tint-side { transition: none; }
+
+/* ───────────── a finger needs more room than a pointer ───────────── */
+:root[data-frame="tint"][data-pointer="coarse"] .tint-item, :root[data-frame="tint"][data-pointer="coarse"] .tint-hit { height: 44px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-search { height: 44px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-lead { height: 44px; min-width: 44px; justify-content: center; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-strip .ib { min-width: var(--tint-btn); min-height: 44px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-field .bb-pill { height: 44px; }
+:root[data-frame="tint"] .tint-strip[data-aside]:not(:hover):not(:focus-within) .tint-field .bb-pill { background: transparent; box-shadow: inset 0 0 0 1px var(--tint-strip-edge); }
+
+/* ───────────── forced colours ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="tint"] :is(.tint-hit[aria-current="true"], .tint-row:has(.tint-hit[aria-current="true"]), .tint-tile[aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :root[data-frame="tint"] .tint-glyph { forced-color-adjust: none; background: ButtonText; color: ButtonFace; }
+  :root[data-frame="tint"] :is(.pbody, .tint-field .bb-pill, .tint-search) { border: 1px solid CanvasText; }
+  :root[data-frame="tint"] .grip:is(:hover, :focus-visible, .on)::after { background: CanvasText; }
+}
+
+/* ───────────── reduced motion ───────────── */
+:root[data-frame="tint"][data-motion="reduced"] :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph, .tint-hit, .tint-ib, .tint-add, .tint-x, .tint-tile, .tint-strip .ib, .panes > .pane) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="tint"]:not([data-motion="full"]) :is(.tint-field, .tint-lead .tint-lb, .tint-strip, .tint-item, .tint-lead, .tint-glyph, .tint-hit, .tint-ib, .tint-add, .tint-x, .tint-tile, .tint-strip .ib, .panes > .pane) { transition: none; }
+}
+
+/* A menu taller than the window (the browser's More menu with Forward and Reload in it is 784px in an 800px window) is placed at the 8px edge
+   margin, and when it opens near the left edge that puts it under the macOS window buttons. While those buttons are drawn it may not grow
+   into their height, so it scrolls instead and its top never rises above them (kit components.tsx places a menu at max(8px, ...) of its own height). */
+:root[data-frame="tint"]:has(.shell.traffic) .mini-menu { max-height: calc(var(--vvh) - var(--traffic-h) - 16px); }

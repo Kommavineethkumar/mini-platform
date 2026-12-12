@@ -1,15 +1,21 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions, type Kv } from "@mini/sdk";
+import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
-import { followReducer, initialFollow, type FollowAction, type FollowState, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
-import type { Follower, FollowerView, Presenter } from "../walkthroughRoom";
+import { capabilitiesFor, collabScopeKey, type CollabScope, type MiniEvent } from "@mini/types";
+import { walkthroughProblem, type WalkthroughEntry, followReducer, followTarget, initialFollow, type FollowAction, type FollowState, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
+import type { Follower, FollowerView, Presenter, WalkthroughRoom } from "../walkthroughRoom";
 
 interface FakeTab { id: string; url: string; title: string; private: boolean }
 const activeTab = signal<FakeTab | null>(null);
 const tabs = signal<{ tabs: FakeTab[] }>({ tabs: [] });
-const pages = signal<Record<string, { failed?: string }>>({});
-const evalIn = vi.fn(async (): Promise<string> => "");
+const pages = signal<Record<string, { failed?: string; wvId?: string; loadStart?: number; loadCompletion?: number; loading?: boolean }>>({});
+type SharedSelection = { url: string; highlight: string };
+const evalIn = vi.fn(async (): Promise<SharedSelection> => ({ url:activeTab.value?.url ?? "", highlight:"" }));
 const navigate = vi.fn(async (tabId: string, url: string): Promise<void> => {
   tabs.value = { tabs: tabs.value.tabs.map((t) => (t.id === tabId ? { ...t, url } : t)) };
 });
@@ -18,29 +24,79 @@ const findIn = vi.fn(async () => ({ found: true, count: 1 }));
 const webviewIdOf = vi.fn((tabId: string): string | undefined => `wv-${tabId}`);
 type LogRow = { seq: number; url: string; type?: string; status?: number; ts: number };
 const network = vi.fn(async (_id: string, _a: { since?: number; limit?: number }) => ({ entries: [] as LogRow[], next: 0, complete: true }));
+// The first walkthrough tab is "w"; each further page opens in its own tab ("w2", "w3", …, flow BRW-26).
 const openTab = vi.fn(async (url: string, opts: { private?: boolean }): Promise<string> => {
-  tabs.value = { tabs: [...tabs.value.tabs, { id: "w", url, title: "", private: !!opts.private }] };
-  return "w";
+  const id = tabs.value.tabs.some((t) => t.id === "w") ? `w${tabs.value.tabs.length + 1}` : "w";
+  tabs.value = { tabs: [...tabs.value.tabs, { id, url, title: "", private: !!opts.private }] };
+  return id;
 });
 const activate = vi.fn(async (): Promise<void> => undefined);
 const copyText = vi.fn(async (): Promise<boolean> => true);
-const toast = vi.fn();
-const room = { scope: { kind: "project" }, close: vi.fn() };
+const toast = vi.fn<(text: string) => void>();
+const toastError = vi.fn<(text: string) => void>();
+const room = { name: "walkthrough-abc", status: "live", get scope(): CollabScope { return mini.collab.scope(); }, close: vi.fn(), get: vi.fn() };
+const savedWalkthroughs = new Map<string, unknown>();
+const localWalkthrough = {
+  list: vi.fn(async (prefix = "", _workspace?: string) => [...savedWalkthroughs.keys()].filter((key) => key.startsWith(prefix))),
+  get: vi.fn(async (key: string) => savedWalkthroughs.get(key)),
+  compareExchange: vi.fn(async (key: string, before: unknown, after: unknown) => {
+    if (JSON.stringify(savedWalkthroughs.get(key)) !== JSON.stringify(before)) return false;
+    if (after === undefined) savedWalkthroughs.delete(key); else savedWalkthroughs.set(key, after);
+    return true;
+  }),
+};
+const checkWalkthrough = vi.fn();
+let fixtureScope: CollabScope | undefined;
+let fixtureRoomName: string | undefined;
 
 let presenter: Presenter & { shared: unknown[]; people: WalkthroughPerson[]; waitingList: WalkthroughPerson[]; views: FollowerView[] };
 let follower: Follower & { apply(a: FollowAction): void };
-const follow = vi.fn((): Follower => follower);
+const follow = vi.fn((_room?: unknown, _presenter?: string, options?: { paused?: boolean }): Follower => {
+  if (options?.paused) follower.explore();
+  return follower;
+});
+const openRoom = vi.fn(async (_collab?: unknown, _name?: string) => room);
+const presentRoom = vi.fn(async () => presenter);
 
-vi.mock("../mini", () => ({ mini: { collab: {}, ui: { toast } } }));
+const originalContext = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a" };
+const contextListeners = new Set<() => void>();
+// The SDK's `activeInterval`, small: a timer only while the frame is active, and on return one run at once if it is due.
+let frameActive = true;
+const activeWatchers = new Set<(a: boolean) => void>();
+const setFrameActive = (a: boolean) => { frameActive = a; for (const w of [...activeWatchers]) w(a); };
+function activeInterval(fn: () => void, ms: number) {
+  let t: ReturnType<typeof setInterval> | undefined;
+  let last = Date.now();
+  const run = () => { last = Date.now(); fn(); };
+  const w = (a: boolean) => {
+    if (!a) { clearInterval(t); t = undefined; return; }
+    if (t === undefined) { t = setInterval(run, ms); if (Date.now() - last >= ms) run(); }
+  };
+  activeWatchers.add(w); w(frameActive);
+  return () => { activeWatchers.delete(w); clearInterval(t); };
+}
+const mini = { collab:{ onScope: () => () => {}, scope: (): CollabScope => fixtureScope ?? ({
+  kind: "project", account: mini.context.account, orgId: mini.context.org, workspaceId: mini.context.workspace,
+  projectId: mini.context.project, self: { id: "u-me", name: "Me" }, capabilities: capabilitiesFor("member", "project"),
+  key: "fixture-project", label: { workspace: "Fixture" }, role: "member",
+}) }, kv: localWalkthrough, request: checkWalkthrough, ui:{toast, toastError}, context:originalContext, activeInterval, on: (event: string, fn: () => void) => {
+  if (event === "context") contextListeners.add(fn);
+  return () => { contextListeners.delete(fn); };
+}};
+const changeContext = (next: typeof originalContext) => act(async () => {
+  mini.context = next;
+  for (const fn of [...contextListeners]) fn();
+});
+vi.mock("../mini", () => ({ mini }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
 vi.mock("../state", () => ({ activeTab, tabs }));
-vi.mock("../tabActions", () => ({ activate, copyText, openTab }));
+vi.mock("../tabActions", () => ({ activate, copyText, openTab, copyAndToast: async (text: string, done: string, failed: string) => { const ok = await (copyText as (t: string) => Promise<boolean>)(text); if (ok) toast(done); else toastError(failed); return ok; } }));
 vi.mock("../walkthroughRoom", async (actual) => ({
   ...(await actual<typeof import("../walkthroughRoom")>()),
-  newWalkthroughRoomName: () => "walkthrough-abc",
-  openWalkthroughRoom: vi.fn(async () => room),
-  present: vi.fn(async () => presenter),
+  newWalkthroughRoomName: () => fixtureRoomName ?? "walkthrough-abc",
+  openWalkthroughRoom: openRoom,
+  present: presentRoom,
   follow,
 }));
 const { WalkthroughBar, WalkthroughDialog, walkthroughOn } = await import("./Walkthrough");
@@ -53,7 +109,8 @@ function fakePresenter(): typeof presenter {
     revoke: vi.fn(async () => undefined),
     guests: () => p.people,
     share: vi.fn(async (tab: { private: boolean }, highlight?: string) => { if (tab.private) return "Private tabs are never shared in a walkthrough."; p.shared.push({ tab, highlight }); return null; }),
-    end: vi.fn(async () => undefined),
+    end: vi.fn(async () => "confirmed" as const),
+    endStatus: vi.fn(() => "active" as const),
     followers: () => p.views,
     waiting: () => p.waitingList,
     subscribe: (cb) => { subs.add(cb); return () => { subs.delete(cb); }; },
@@ -84,9 +141,10 @@ const guest = { id: "u-ben", name: "Ben" };
 let root: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+const press = (name: string) => { const b = button(name); if (!b) throw new Error(`no ${name} button`); b.click(); };
 async function type(label: string, value: string) {
-  const id = [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")!;
-  const input = root.querySelector<HTMLInputElement>(`#${CSS.escape(id)}`)!;
+  const id = need(need([...root.querySelectorAll("label")].find((l) => l.textContent === label), "[...root.querySelectorAll('label')].find((l) => l.").getAttribute("for"), "need([...root.querySelectorAll('label')].find((l) ");
+  const input = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(id)}`), "root.querySelector<HTMLInputElement>('#$ {CSS.escap");
   await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 async function open() {
@@ -97,47 +155,718 @@ async function rerender() { await act(async () => render(h("div", null, h(Walkth
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
+  mini.context = originalContext;
+  fixtureScope = undefined;
   presenter = fakePresenter(); follower = fakeFollower();
   activeTab.value = { id: "t1", url: "https://docs.example/guide", title: "Guide", private: false };
   tabs.value = { tabs: [activeTab.value] }; pages.value = {};
   vi.clearAllMocks();
+  savedWalkthroughs.clear();
+  room.get.mockReset();
+  checkWalkthrough.mockReset();
 });
 afterEach(async () => {
+  setFrameActive(true);
   const leave = button("Leave") ?? button("Close") ?? button("End");
   if (leave) await act(async () => { leave.click(); });
   await flush();
   render(null, root); root.remove();
 });
 
+describe("private saved share reference", () => {
+  it("admits one competing window, preserves a newer marker and isolates the exact owner", async () => {
+    const { walkthroughShareStore, walkthroughBindingKey } = await import("../walkthroughResume");
+    const binding = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a", person:"u-me" };
+    const saved = { v: 1 as const, owner:walkthroughBindingKey(binding), room:"walkthrough-abc",
+      presenter:binding.person, started:12, savedAt:Date.now() };
+    const fence = { started:12, expectedEpoch:42, expectedHead:3 };
+    const kv: Pick<Kv, "get" | "compareExchange"> = {
+      get: async <T,>(key: string) => await localWalkthrough.get(key) as T | undefined,
+      compareExchange: localWalkthrough.compareExchange,
+    };
+    const a = walkthroughShareStore(kv, binding);
+    const b = walkthroughShareStore(kv, binding);
+    const results = await Promise.all([a.reserve(saved, fence, () => true), b.reserve(saved, fence, () => true)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const first = need(await a.read(), "one saved share operation");
+    expect(first).toEqual(results.find(Boolean));
+    expect(await b.read()).toEqual(first);
+    expect(await a.read(first.reservedAt + 24 * 60 * 60 * 1000)).toBeUndefined();
+    expect(await walkthroughShareStore(kv, { ...binding, person:"other" }).read()).toBeUndefined();
+    expect(await walkthroughShareStore(kv, { ...binding, project:"elsewhere" }).read()).toBeUndefined();
+
+    expect(await a.clear(first)).toBe(true);
+    const next = need(await b.reserve(saved, { ...fence, expectedHead:4 }, () => true), "new reference");
+    expect(await a.clear(first)).toBe(false);
+    expect(await a.read()).toEqual(next);
+    expect(next.operationId).not.toBe(first.operationId);
+  });
+});
+
 describe("presenter", () => {
   async function start() {
     await open();
     await type("Start a walkthrough", "Onboarding");
-    await act(async () => { button("Start")!.click(); });
+    await act(async () => { press("Start"); });
     await flush(); if (walkthroughOn()) await rerender();
   }
+
+  it("checks the original presenter's saved walkthrough without opening it or publishing anything", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Private title", started: 15 } };
+    room.get.mockImplementation((id: string) => id === "meta" ? meta : undefined);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Presentation remembered in this project."));
+    expect(savedWalkthroughs.size).toBe(1);
+    expect([...savedWalkthroughs.keys()][0]).toMatch(/^browser\.walkthrough\.presenter\.v1\./);
+    expect(JSON.stringify([...savedWalkthroughs.values()])).not.toContain("Private title");
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+
+    await changeContext({ ...originalContext, project: "other-project" });
+    await act(async () => render(null, root));
+    await open(); await flush();
+    expect(button("Check saved presentation")).toBeUndefined();
+    await act(async () => render(null, root));
+    fixtureScope = { ...scope, self: { id: "u-different", name: "Different" } };
+    await changeContext(originalContext);
+    await open(); await flush();
+    expect(button("Check saved presentation")).toBeUndefined();
+    await act(async () => render(null, root));
+    fixtureScope = { ...scope, self: presenter.self, role: "viewer", capabilities: capabilitiesFor("viewer", "project") };
+    await open(); await flush();
+    expect(button("Check saved presentation")).toBeUndefined();
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+    await act(async () => render(null, root));
+    fixtureScope = { ...scope, self: presenter.self };
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Check saved walkthrough")).toBeUndefined();
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+
+    checkWalkthrough.mockResolvedValueOnce({ doc: { v: 1, room: "walkthrough-abc", entries: { meta } } });
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation is still active. Nothing was opened."));
+    expect(checkWalkthrough).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/collab/project/project-a/walkthrough-abc?account=acct-a&org=org-a");
+    expect(button("Review ending presentation")).toBeUndefined(); // An older Portal has no End fence.
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).toHaveBeenCalledTimes(1);
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(presenter.share).not.toHaveBeenCalled();
+
+    checkWalkthrough.mockResolvedValueOnce({ doc: { v: 1, room: "walkthrough-abc", entries: { meta: {
+      ...meta, value: { ...meta.value, started: 16 },
+    } } } });
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify the saved presentation"));
+    checkWalkthrough.mockResolvedValueOnce({ v: 1, room: "walkthrough-abc", entries: { meta: {
+      ...meta, value: { ...meta.value, ended: 19 },
+    } } });
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation has ended."));
+    await act(async () => { press("Forget saved presentation"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(0));
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
+  it("announces saved presenter presence only after an explicit exact check", async () => {
+    fixtureScope = { ...mini.collab.scope(), self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const doc = (head = 3) => ({ v: 1, room: "walkthrough-abc", head, walkthroughEpoch: 42, restoreEpoch: 42,
+      walkthroughPresence: true, capabilities: { canWrite: true }, entries: { meta } });
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Show I’m here")).toBeUndefined();
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+    checkWalkthrough.mockResolvedValueOnce(doc());
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Show I’m here")).toBeDefined());
+    const sent = () => checkWalkthrough.mock.calls.filter(([method]) => method === "POST");
+    expect(sent()).toHaveLength(0);
+    checkWalkthrough.mockResolvedValueOnce(doc(4));
+    await act(async () => { press("Show I’m here"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Check the saved presentation again"));
+    expect(sent()).toHaveLength(0);
+    expect(button("Show I’m here")).toBeUndefined();
+    checkWalkthrough.mockResolvedValueOnce(doc(4));
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Show I’m here")?.disabled).toBe(false));
+    const interval = vi.spyOn(mini, "activeInterval");
+    checkWalkthrough.mockResolvedValueOnce(doc(4)).mockResolvedValueOnce({ok:true});
+    await act(async () => { press("Show I’m here"); });
+    await vi.waitFor(() => expect(button("Show I’m away")).toBeDefined());
+    const route = "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-presence?account=acct-a&org=org-a";
+    expect(sent()).toEqual([["POST", route, {expectedEpoch:42,expectedHead:4,started:12,session:expect.any(String)}]]);
+    const first = sent()[0]?.[2] as {session:string};
+    const beat = interval.mock.calls.find(([, ms]) => ms === 15_000)?.[0];
+    interval.mockRestore();
+    expect(beat).toBeTypeOf("function");
+    checkWalkthrough.mockResolvedValueOnce(doc(5)).mockResolvedValueOnce({ok:true});
+    await act(async () => { beat?.(); });
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual(["POST", route, {expectedEpoch:42,expectedHead:5,started:12,session:first.session}]);
+    await vi.waitFor(() => expect(button("Show I’m away")?.disabled).toBe(false));
+    checkWalkthrough.mockResolvedValueOnce(doc(5)).mockResolvedValueOnce({ok:true});
+    await act(async () => { press("Show I’m away"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your presence was cleared"));
+    expect(sent()[2]).toEqual(["POST", route, {expectedEpoch:42,expectedHead:5,started:12,session:first.session,bye:true}]);
+    const before = checkWalkthrough.mock.calls.length;
+    await act(async () => { beat?.(); });
+    expect(checkWalkthrough.mock.calls).toHaveLength(before);
+
+    checkWalkthrough.mockResolvedValueOnce(doc(5));
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Show I’m here")?.disabled).toBe(false));
+    const nextInterval = vi.spyOn(mini, "activeInterval");
+    checkWalkthrough.mockResolvedValueOnce(doc(5)).mockResolvedValueOnce({ok:true});
+    await act(async () => { press("Show I’m here"); });
+    await vi.waitFor(() => expect(button("Show I’m away")?.disabled).toBe(false));
+    const nextBeat = nextInterval.mock.calls.find(([, ms]) => ms === 15_000)?.[0];
+    nextInterval.mockRestore();
+    expect(nextBeat).toBeTypeOf("function");
+    expect(need(sent()[3]?.[2] as { session: string } | undefined, "fourth send").session).not.toBe(first.session);
+    const key = `collab/v1/t/${mini.collab.scope().key}/walkthrough-abc/q2/pending-fixture`;
+    const queued = {id:"unconfirmed",op:{op:"del",id:"step"}};
+    savedWalkthroughs.set(key, queued);
+    checkWalkthrough.mockResolvedValueOnce(doc(5));
+    await act(async () => { nextBeat?.(); });
+    await vi.waitFor(() => expect(button("Show I’m away")).toBeUndefined());
+    expect(sent()).toHaveLength(4);
+    expect(savedWalkthroughs.get(key)).toEqual(queued);
+    savedWalkthroughs.delete(key); // Fixture cleanup; the app never consumed it.
+
+    // Starting a different walkthrough must stop the saved room's heartbeat even while open is pending.
+    checkWalkthrough.mockResolvedValueOnce(doc(5));
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Show I’m here")?.disabled).toBe(false));
+    const lastInterval = vi.spyOn(mini, "activeInterval");
+    checkWalkthrough.mockResolvedValueOnce(doc(5)).mockResolvedValueOnce({ok:true});
+    await act(async () => { press("Show I’m here"); });
+    await vi.waitFor(() => expect(button("Show I’m away")?.disabled).toBe(false));
+    const lastBeat = lastInterval.mock.calls.find(([, ms]) => ms === 15_000)?.[0];
+    lastInterval.mockRestore();
+    expect(lastBeat).toBeTypeOf("function");
+    let finishOpen!: (opened: typeof room) => void;
+    openRoom.mockImplementationOnce(() => new Promise(resolve => { finishOpen = resolve; }));
+    await act(async () => { press("Start"); });
+    const beforeNew = checkWalkthrough.mock.calls.length;
+    await act(async () => { lastBeat?.(); });
+    await flush();
+    expect(checkWalkthrough.mock.calls).toHaveLength(beforeNew);
+    await act(async () => { finishOpen(room); });
+    await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
+    expect(openRoom).toHaveBeenCalledTimes(2);
+    expect(presentRoom).toHaveBeenCalledTimes(2);
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+    expect(savedWalkthroughs.size).toBe(1);
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    expect(walkthroughOn()).toBe(false);
+  });
+
+  it("requires a fresh deliberate confirmation to end the exact saved presentation and reads back a lost reply", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const doc = (head = 3, ended?: number, walkthroughEpoch = 42) => ({ v: 1, room: "walkthrough-abc", head,
+      walkthroughEpoch, restoreEpoch: walkthroughEpoch, capabilities: { canWrite: true }, entries: {
+        meta: ended === undefined ? meta : { ...meta, seq: head, value: { ...meta.value, ended } },
+      },
+    });
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    // Leave without ending it, then return to the original scope.
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Review ending presentation")).toBeUndefined();
+    checkWalkthrough.mockResolvedValueOnce(doc());
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Review ending presentation")).toBeDefined());
+    await act(async () => { press("Review ending presentation"); });
+    expect(checkWalkthrough.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+    expect(root.textContent).toContain("This ends the walkthrough for everyone");
+    checkWalkthrough.mockResolvedValueOnce(doc(4)); // An intervening share changed the exact reviewed revision.
+    await act(async () => { press("Confirm end presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Check it again before ending it."));
+    expect(checkWalkthrough.mock.calls.map(([method]) => method)).toEqual(["GET", "GET"]);
+    expect(button("Confirm end presentation")).toBeUndefined();
+
+    checkWalkthrough.mockResolvedValueOnce(doc(4));
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Review ending presentation")).toBeDefined());
+    await act(async () => { press("Review ending presentation"); });
+    checkWalkthrough.mockResolvedValueOnce(doc(4)).mockRejectedValueOnce(new Error("Fixture lost End reply")).mockResolvedValueOnce(doc(5, 58));
+    await act(async () => { press("Confirm end presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation has ended."));
+    const writes = checkWalkthrough.mock.calls.filter(([method]) => method !== "GET");
+    expect(writes).toEqual([["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-end?account=acct-a&org=org-a",
+      { expectedEpoch: 42, expectedHead: 4, started: 12 }]]);
+    expect(checkWalkthrough.mock.calls.map(([method]) => method)).toEqual(["GET", "GET", "GET", "GET", "POST", "GET"]);
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(savedWalkthroughs.size).toBe(1);
+  });
+
+  it("reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const snapshot = (head = 3) => ({ v: 1, room: "walkthrough-abc", head, walkthroughEpoch: 42, restoreEpoch: 42,
+      walkthroughShare: true, capabilities: { canWrite: true }, entries: { meta } });
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    const tab = { id: "t1", url: "https://example.test/guide?access_token=opaque&ok=yes", title: "Guide", private: false };
+    activeTab.value = { ...tab, private: true };
+    pages.value = { t1: { wvId: "fixture-view", loadStart: 10, loadCompletion: 1 } };
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Review sharing current page")).toBeUndefined();
+    const check = async () => {
+      checkWalkthrough.mockResolvedValueOnce(snapshot());
+      await act(async () => { press("Check saved presentation"); });
+      await vi.waitFor(() => expect(button("Review sharing current page")).toBeDefined());
+    };
+    await check();
+    await act(async () => { press("Review sharing current page"); });
+    expect(evalIn).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Private tabs are never shared");
+
+    const review = async () => {
+      evalIn.mockResolvedValueOnce({ url: tab.url, highlight: "Exact selection" });
+      await act(async () => { press("Review sharing current page"); });
+      await vi.waitFor(() => expect(button("Confirm share current page")).toBeDefined());
+      expect(root.textContent).toContain("https://example.test/guide?ok=yes");
+      expect(root.textContent).toContain("Exact selection");
+      expect(root.textContent).not.toContain("access_token");
+    };
+    activeTab.value = tab;
+    await review();
+    pages.value = { t1: { ...pages.value.t1, loadCompletion: 2 } }; // Same address/title, but a different visit.
+    await act(async () => { press("Confirm share current page"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("The page changed. Nothing was shared."));
+    expect(checkWalkthrough.mock.calls.every(([method]) => method === "GET")).toBe(true);
+
+    await check();
+    await review();
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new MiniApiError("not_found", "Older fixture", 404));
+    await act(async () => { press("Confirm share current page"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("could not verify share recovery"));
+    expect(checkWalkthrough.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+    expect(savedWalkthroughs.size).toBe(1);
+
+    await check();
+    await review();
+    checkWalkthrough.mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce({ walkthroughShareReceiptVersion: 1, expectedEpoch: 42, head: 3, started: 12 })
+      .mockRejectedValueOnce(new Error("Fixture lost Share reply"));
+    await act(async () => { press("Confirm share current page"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not confirm this share"));
+    const writes = () => checkWalkthrough.mock.calls.filter(([method]) => method !== "GET");
+    expect(writes()).toEqual([[
+      "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share?account=acct-a&org=org-a",
+      { expectedEpoch: 42, expectedHead: 3, started: 12, url: "https://example.test/guide?ok=yes", title: "Guide",
+        highlight: "Exact selection", operationId: expect.any(String) },
+    ]]);
+    const operationId = writes()[0]![2].operationId;
+    expect(JSON.stringify([...savedWalkthroughs.values()])).not.toMatch(/https?:|Guide|Exact selection|opaque/);
+    expect(button("Confirm share current page")).toBeUndefined();
+    expect(button("Check recorded share")).toBeDefined();
+    const beforeReopen = checkWalkthrough.mock.calls.length;
+    await act(async () => render(null, root));
+    await changeContext({ ...originalContext, account: "acct-b" });
+    await open();
+    await flush();
+    expect(button("Check recorded share")).toBeUndefined();
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check recorded share")).toBeDefined());
+    expect(checkWalkthrough.mock.calls).toHaveLength(beforeReopen);
+    expect(button("Review sharing current page")).toBeUndefined();
+
+    const recorded = { operationId, started: 12, expectedEpoch: 42, head: 4, stepSeq: 2, expiresAt: Date.now() + 60_000 };
+    checkWalkthrough.mockResolvedValueOnce({ ...recorded, stepSeq: 3, head: 5 }); // A later step is not this operation.
+    await act(async () => { press("Check recorded share"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing was sent again."));
+    expect(button("Check recorded share")).toBeDefined();
+    checkWalkthrough.mockResolvedValueOnce(recorded);
+    await act(async () => { press("Check recorded share"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 2."));
+    expect(button("Check recorded share")).toBeUndefined();
+    const receiptPath = `/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share-receipt?account=acct-a&org=org-a&operationId=${operationId}`;
+    expect(checkWalkthrough.mock.calls.slice(beforeReopen)).toEqual([["GET", receiptPath], ["GET", receiptPath]]);
+    expect(writes()).toHaveLength(1);
+    expect(savedWalkthroughs.size).toBe(1);
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("reviews the exact saved guest when names match and reads back removal without retrying", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const one = { id: "u-one", name: "Sam" }, two = { id: "u-two", name: "Sam" };
+    const doc = (head = 3, guests = [one, two]) => ({
+      v: 1, room: "walkthrough-abc", head, walkthroughEpoch: 42, restoreEpoch: 42, walkthroughRemoveGuest: true,
+      capabilities: { canWrite: true }, entries: { meta, access: { by: presenter.self.id, seq: head, value: { guests } } },
+    });
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Manage invited guests")).toBeUndefined();
+    const choose = async (head: number) => {
+      checkWalkthrough.mockResolvedValueOnce(doc(head));
+      await act(async () => { press("Check saved presentation"); });
+      await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined());
+      await act(async () => { press("Manage invited guests"); });
+      expect(button("Review removing Sam (u-two)")).toBeDefined();
+      await act(async () => { press("Review removing Sam (u-one)"); });
+      expect(root.textContent).toContain("Remove Sam (u-one) from this walkthrough?");
+    };
+    await choose(3);
+    checkWalkthrough.mockResolvedValueOnce(doc(4));
+    await act(async () => { press("Confirm remove guest"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Check it again before removing a guest."));
+    expect(checkWalkthrough.mock.calls.every(([method]) => method === "GET")).toBe(true);
+    await choose(4);
+    checkWalkthrough.mockResolvedValueOnce(doc(4)).mockRejectedValueOnce(new Error("Fixture lost removal reply")).mockResolvedValueOnce(doc(5, [two]));
+    await act(async () => { press("Confirm remove guest"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-one) is no longer listed as an invited guest."));
+    expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([[
+      "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-remove-guest?account=acct-a&org=org-a",
+      { expectedEpoch: 42, expectedHead: 4, started: 12, guestId: "u-one" },
+    ]]);
+    expect(openRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds only reviewed candidates and invites one exact same-name teammate without replay", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const one = { id: "u-one", name: "Sam" }, two = { id: "u-two", name: "Sam" };
+    const snapshot = (head = 1, guests?: WalkthroughPerson[]) => ({ v: 1, room: "walkthrough-abc", head, walkthroughEpoch: 42, restoreEpoch: 42,
+      walkthroughInviteGuest: true, capabilities: { canWrite: true }, entries: {
+        meta, ...(guests ? { access: { by: presenter.self.id, seq: head, value: { guests } } } : {}),
+      },
+    });
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    expect(button("Manage invited guests")).toBeUndefined();
+    checkWalkthrough.mockResolvedValueOnce(snapshot());
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined());
+    await act(async () => { press("Manage invited guests"); });
+    await type("Find project teammate", "Sam");
+    expect(checkWalkthrough.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+    checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
+    await act(async () => { press("Find teammate"); });
+    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
+    expect(button("Review inviting Sam (u-one)")).toBeDefined();
+    await act(async () => { press("Review inviting Sam (u-two)"); });
+    expect(root.textContent).toContain("Invite Sam (u-two) to this walkthrough?");
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error("Fixture lost the invite reply")).mockResolvedValueOnce(snapshot(2, [two]));
+    await act(async () => { press("Confirm invite guest"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-two) is listed as an invited guest."));
+    expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([
+      ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite-candidates?account=acct-a&org=org-a",
+        { expectedEpoch: 42, expectedHead: 1, started: 12, query: "Sam" }],
+      ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite?account=acct-a&org=org-a",
+        { expectedEpoch: 42, expectedHead: 1, started: 12, guestId: "u-two" }],
+    ]);
+    expect(openRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks saved presenter commands when local recovery is pending at check or before confirmation", async () => {
+    const scope = mini.collab.scope();
+    fixtureScope = { ...scope, self: presenter.self };
+    const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
+    const snapshot = { v: 1, room: "walkthrough-abc", head: 3, walkthroughEpoch: 42, restoreEpoch: 42,
+      walkthroughShare: true, capabilities: { canWrite: true }, entries: { meta } };
+    const key = `collab/v1/t/${scope.key}/walkthrough-abc/q2/pending-fixture`;
+    const queued = { id: "pending", op: { op: "del", id: "step" } };
+    room.get.mockReturnValue(meta);
+    await start();
+    await act(async () => { press("Remember as presenter"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await changeContext({ ...originalContext, project: "elsewhere" });
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined());
+    savedWalkthroughs.set(key, queued);
+    checkWalkthrough.mockResolvedValueOnce(snapshot);
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("This device has unconfirmed changes for this presentation."));
+    expect(button("Review ending presentation")).toBeUndefined();
+    expect(button("Review sharing current page")).toBeUndefined();
+    expect(savedWalkthroughs.get(key)).toEqual(queued);
+
+    savedWalkthroughs.delete(key); // Only the fixture resolves the synthetic pending state.
+    checkWalkthrough.mockResolvedValueOnce({ ...snapshot, restoreEpoch: 41 });
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify local recovery"));
+    expect(button("Review ending presentation")).toBeUndefined();
+    checkWalkthrough.mockResolvedValueOnce(snapshot);
+    await act(async () => { press("Check saved presentation"); });
+    await vi.waitFor(() => expect(button("Review ending presentation")).toBeDefined());
+    await act(async () => { press("Review ending presentation"); });
+    savedWalkthroughs.set(key, queued);
+    checkWalkthrough.mockResolvedValueOnce(snapshot);
+    await act(async () => { press("Confirm end presentation"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("This device has unconfirmed changes for this presentation."));
+    expect(checkWalkthrough.mock.calls.every(([method]) => method === "GET")).toBe(true);
+    expect(savedWalkthroughs.get(key)).toEqual(queued);
+    expect(openRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes a presenter that finishes starting after the dialog was dismissed", async () => {
+    let finish = () => {};
+    const pending = new Promise<typeof presenter>((resolve) => { finish = () => resolve(presenter); });
+    presentRoom.mockReturnValueOnce(pending);
+    await open();
+    await act(async () => { press("Start"); });
+    await flush();
+    expect(presentRoom).toHaveBeenCalledTimes(1);
+    await act(async () => { press("Cancel"); });
+    await rerender();
+    await act(async () => { finish(); await pending; });
+    await flush();
+    expect(presenter.close).toHaveBeenCalledTimes(1);
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(false);
+  });
+
+  it("closes the original presenter after switching project without ending it for teammates", async () => {
+    await start();
+    await changeContext({ ...originalContext });
+    expect(walkthroughOn()).toBe(true);
+    await changeContext({ ...originalContext, project:"project-other" });
+    await flush();
+    expect(walkthroughOn()).toBe(false);
+    expect(presenter.close).toHaveBeenCalledTimes(1);
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(button("Copy invite code")).toBeUndefined();
+  });
+
+  it("closes a delayed room connection after Mini switches workspace, even if the user switches back", async () => {
+    let connect = () => {};
+    const pending = new Promise<typeof room>((resolve) => { connect = () => resolve(room); });
+    openRoom.mockReturnValueOnce(pending);
+    await open();
+    await type("Start a walkthrough", "Onboarding");
+    await act(async () => { press("Start"); });
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    await changeContext({ ...originalContext, workspace:"ws-other" });
+    await changeContext(originalContext);
+    await act(async () => { connect(); await pending; });
+    await flush();
+    expect(room.close).toHaveBeenCalledTimes(1);
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(false);
+  });
 
   it("shares the current page and selected text only when asked, and copies a code with no address in it", async () => {
     await start();
     expect(root.textContent).toContain("Presenting Onboarding");
     expect(presenter.share).not.toHaveBeenCalled();
-    evalIn.mockResolvedValueOnce("Step two");
-    await act(async () => { button("Share this page")!.click(); });
+    evalIn.mockResolvedValueOnce({ url:"https://docs.example/guide", highlight:"Step two" });
+    await act(async () => { press("Share this page"); });
     await flush();
     expect(presenter.share).toHaveBeenCalledWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Step two");
-    expect(root.querySelector('[role="status"]')!.textContent).toContain("Shared docs.example and the selected text.");
-    await act(async () => { button("Copy invite code")!.click(); });
+    expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
+    await act(async () => { press("Copy invite code"); });
     expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
+    expect(toast).toHaveBeenCalledWith("Invite code copied");
+  });
+
+  it("keeps a guest refusal separate from page sharing and clears it on a successful retry", async () => {
+    presenter.waitingList = [guest];
+    await start();
+    let decline!: (error: Error) => void;
+    const firstInvite = new Promise<void>((_, reject) => { decline = reject; });
+    vi.mocked(presenter.invite).mockReturnValueOnce(firstInvite);
+    await act(async () => { press("Invite Ben"); press("Share this page"); });
+    await flush();
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { decline(new Error("Portal refused this invitation")); });
+    expect(root.textContent).toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+    await act(async () => { press("Invite Ben"); });
+    expect(presenter.invite).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Portal refused this invitation");
+    expect(root.textContent).toContain("Shared docs.example.");
+  });
+
+  it.each([true, false])("drops stale walkthrough invite copy feedback after switching project (%s)", async copied => {
+    await start();
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    copyText.mockReturnValueOnce(pending);
+    try {
+      await act(async () => { press("Copy invite code"); });
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
+      await changeContext({ ...originalContext, project: "project-other" });
+      expect(walkthroughOn()).toBe(false);
+      await act(async () => { finish(copied); await pending; });
+      expect(toast).not.toHaveBeenCalled();
+      expect(copyText).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(copied);
+    }
+  });
+
+  it("does not publish a highlight that finished reading after its tab navigated", async () => {
+    await start();
+    let finish: (value: SharedSelection) => void = () => {};
+    const pending = new Promise<SharedSelection>(resolve => { finish = resolve; });
+    evalIn.mockReturnValueOnce(pending);
+    await act(async () => { press("Share this page"); });
+    expect(evalIn).toHaveBeenCalledTimes(1);
+    const next = { id:"t1", url:"https://docs.example/unshared", title:"Not selected", private:false };
+    await act(async () => { activeTab.value = next; tabs.value = { tabs:[next] }; finish({ url:next.url, highlight:"Unshared selection" }); });
+    await flush();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("The page changed. Nothing was shared.");
+  });
+
+  it("does not publish a selection captured during a same-address reload", async () => {
+    await start();
+    pages.value = { t1:{ wvId:"wv-t1", loadStart:1, loadCompletion:1 } };
+    let finish: (value: SharedSelection) => void = () => {};
+    evalIn.mockReturnValueOnce(new Promise<SharedSelection>(resolve => { finish = resolve; }));
+    await act(async () => { press("Share this page"); });
+    await act(async () => {
+      pages.value = { t1:{ wvId:"wv-t1", loadStart:1, loadCompletion:2 } };
+      finish({ url:"https://docs.example/guide", highlight:"Text from reloaded page" });
+    });
+    await flush();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("The page changed. Nothing was shared.");
+  });
+
+  it("refuses a foreign document address even before the tab observes the change, then lets the presenter retry", async () => {
+    await start();
+    evalIn.mockResolvedValueOnce({ url:"https://other.example/unshared", highlight:"Not the selected page" });
+    await act(async () => { press("Share this page"); });
+    await flush();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("The page changed. Nothing was shared.");
+    await act(async () => { press("Share this page"); });
+    await flush();
+    expect(presenter.share).toHaveBeenCalledExactlyOnceWith({ url:"https://docs.example/guide", title:"Guide", private:false }, undefined);
   });
 
   it("never reads a private tab and says why it was not shared", async () => {
     await start();
     activeTab.value = { id: "p1", url: "https://bank.example/", title: "Bank", private: true };
     await rerender();
-    await act(async () => { button("Share this page")!.click(); });
+    await act(async () => { press("Share this page"); });
     await flush();
     expect(evalIn).not.toHaveBeenCalled();
-    expect(root.querySelector('[role="status"]')!.textContent).toContain("Private tabs are never shared");
+    expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
+  });
+
+  it("keeps the presenter bar open when End fails so End can be attempted again", async () => {
+    await start();
+    vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Temporary connection failure"));
+    await act(async () => { press("End"); });
+    await flush();
+    expect(root.textContent).toContain("Could not end the walkthrough. Try End again.");
+    expect(presenter.close).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(true);
+    await act(async () => { press("End"); });
+    await flush();
+    expect(presenter.end).toHaveBeenCalledTimes(2);
+    expect(presenter.close).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(false);
+  });
+
+  it("shows queued End until Portal confirms it, without closing or sharing again", async () => {
+    await start();
+    vi.mocked(presenter.end).mockResolvedValueOnce("pending");
+    vi.mocked(presenter.endStatus).mockReturnValue("pending");
+    await act(async () => { press("End"); });
+    await flush();
+    expect(root.textContent).toContain("End is waiting for confirmation from Portal.");
+    expect(button("End queued")?.disabled).toBe(true);
+    expect(button("Share this page")?.disabled).toBe(true);
+    expect(presenter.close).not.toHaveBeenCalled();
+    await act(async () => {
+      vi.mocked(presenter.endStatus).mockReturnValue("confirmed");
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    expect(presenter.close).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(false);
+  });
+
+  it("does not poll a queued End while the Browser is parked, and checks it at once on return", async () => {
+    await start();
+    vi.mocked(presenter.end).mockResolvedValueOnce("pending");
+    vi.mocked(presenter.endStatus).mockReturnValue("pending");
+    await act(async () => { press("End"); });
+    await flush();
+    await act(async () => { setFrameActive(false); });
+    const before = vi.mocked(presenter.endStatus).mock.calls.length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 1600)); });
+    const polls = vi.mocked(presenter.endStatus).mock.calls.length - before;
+    console.log(`[measure] queued-End checks over 1.6 s parked: ${polls}`);
+    expect(polls).toBe(0);
+    vi.mocked(presenter.endStatus).mockReturnValue("confirmed");
+    await act(async () => { setFrameActive(true); });
+    expect(presenter.close).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(false);
+  });
+
+  it("reports a refusal after an offline End without closing the walkthrough or sharing again", async () => {
+    await start();
+    vi.mocked(presenter.end).mockResolvedValueOnce("pending");
+    vi.mocked(presenter.endStatus).mockReturnValue("pending");
+    await act(async () => { press("End"); });
+    await flush();
+    expect(button("End queued")?.disabled).toBe(true);
+    vi.mocked(presenter.endStatus).mockReturnValue("refused");
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal refused End"));
+    expect(presenter.close).not.toHaveBeenCalled();
+    expect(button("Share this page")?.disabled).toBe(true);
+    expect(button("End")?.disabled).toBe(false);
+    await act(async () => { press("End"); });
+    await flush();
+    expect(presenter.end).toHaveBeenCalledTimes(2);
+    expect(presenter.close).toHaveBeenCalledTimes(1);
   });
 
   it("invites people from the waiting list and removes followers, showing a page they could not open", async () => {
@@ -146,11 +875,11 @@ describe("presenter", () => {
     await start();
     expect(root.textContent).toContain("Ben wants to join");
     expect(root.textContent).toContain("Cara can't open step 2");
-    await act(async () => { button("Invite Ben")!.click(); });
+    await act(async () => { press("Invite Ben"); });
     expect(presenter.invite).toHaveBeenCalledWith([guest]);
-    await act(async () => { button("Remove Cara")!.click(); });
+    await act(async () => { press("Remove Cara"); });
     expect(presenter.revoke).toHaveBeenCalledWith("u-cara");
-    await act(async () => { button("End")!.click(); });
+    await act(async () => { press("End"); });
     await flush();
     expect(presenter.end).toHaveBeenCalled();
     expect(presenter.close).toHaveBeenCalled();
@@ -162,14 +891,818 @@ describe("teammate", () => {
   async function join(code = "walkthrough:walkthrough-abc/u-asha") {
     await open();
     await type("Join with an invite code", code);
-    await act(async () => { button("Join")!.click(); });
+    await act(async () => { press("Join"); });
     await flush(); if (walkthroughOn()) await rerender();
   }
-  const status = () => root.querySelector('.prompt-t[role="status"]')!.textContent;
+  const status = () => need(root.querySelector('.prompt-t[role="status"]'), "root.querySelector('.prompt-t[role='status']')").textContent;
+
+  it("remembers one invited walkthrough locally and checks it without joining or opening a page", async () => {
+    const meta = { by: "u-asha", seq: 1, value: { title: "A confidential title", started: 17 } };
+    room.get.mockReturnValue(meta);
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    await act(async () => { press("Remember walkthrough"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    expect(JSON.stringify([...savedWalkthroughs.values()])).not.toContain("A confidential title");
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+    await act(async () => { press("Leave"); });
+    const joinsSoFar = openRoom.mock.calls.length;
+    await changeContext({ ...originalContext, project: "project-b" });
+    await open(); await flush();
+    expect(button("Check saved walkthrough")).toBeUndefined();
+    await act(async () => render(null, root));
+    await changeContext({ ...originalContext, account: "acct-b" });
+    await open(); await flush();
+    expect(button("Check saved walkthrough")).toBeUndefined();
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check saved walkthrough")).toBeDefined());
+    expect(checkWalkthrough).not.toHaveBeenCalled();
+    checkWalkthrough.mockResolvedValueOnce({ doc: { v: 1, room: "walkthrough-abc", entries: {
+      meta, access: { by: "u-asha", seq: 2, value: { guests: [{ id: "u-me", name: "Me" }] } },
+    } } });
+    await act(async () => { press("Check saved walkthrough"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your invitation is still listed"));
+    expect(checkWalkthrough).toHaveBeenCalledExactlyOnceWith("GET", "/api/v1/collab/project/project-a/walkthrough-abc?account=acct-a&org=org-a");
+    expect(openRoom).toHaveBeenCalledTimes(joinsSoFar);
+    expect(openTab).not.toHaveBeenCalled();
+    checkWalkthrough.mockResolvedValueOnce({ doc: { v: 1, room: "walkthrough-abc", entries: { meta: {
+      ...meta, value: { ...meta.value, started: 45 },
+    } } } });
+    await act(async () => { press("Check saved walkthrough"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify the saved walkthrough"));
+    expect(savedWalkthroughs.size).toBe(1);
+    await act(async () => { press("Forget saved walkthrough"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(0));
+    expect(presenter.end).not.toHaveBeenCalled();
+  });
+
+  it("starts one private Remember action before repaint and allows a deliberate retry after refusal", async () => {
+    room.get.mockReturnValue({ by: "u-asha", seq: 1, value: { title: "Private fixture title", started: 17 } });
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    let release!: (value: boolean) => void;
+    const held = new Promise<boolean>(resolve => { release = resolve; });
+    localWalkthrough.compareExchange.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.compareExchange).toHaveBeenCalled());
+      await flush();
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      expect(button("Remember walkthrough")?.disabled).toBe(true);
+      expect(savedWalkthroughs.size).toBe(0);
+      await act(async () => { release(false); await held; });
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough."));
+      expect(button("Remember walkthrough")?.disabled).toBe(false);
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(1);
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+      expect(localWalkthrough.compareExchange).toHaveBeenCalledTimes(2);
+      expect(toastError.mock.calls.map(([message]) => message)).toEqual(["Mini could not remember this walkthrough."]);
+      expect(toast.mock.calls.map(([message]) => message)).toEqual(["Walkthrough remembered in this project."]);
+      const [saved] = savedWalkthroughs.values();
+      expect(saved).toMatchObject({ room: "walkthrough-abc", presenter: "u-asha", started: 17 });
+      expect(JSON.stringify(saved)).not.toContain("Private fixture title");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(false);
+    }
+  });
+
+  it("does not remember a room that ends during the local bookmark read", async () => {
+    const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
+    room.get.mockReturnValue(meta);
+    await join();
+    follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+    await flush();
+    localWalkthrough.get.mockClear();
+    let release!: (entry: undefined) => void;
+    const held = new Promise<undefined>(resolve => { release = resolve; });
+    localWalkthrough.get.mockReturnValueOnce(held);
+    try {
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(localWalkthrough.get).toHaveBeenCalledTimes(1));
+      room.get.mockReturnValue({ ...meta, seq: 2, value: { ...meta.value, ended: 18 } });
+      await act(async () => { release(undefined); await held; });
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+      expect(localWalkthrough.compareExchange).not.toHaveBeenCalled();
+      expect(savedWalkthroughs.size).toBe(0);
+      expect(toastError).toHaveBeenCalledExactlyOnceWith("Mini could not remember this walkthrough.");
+      expect(checkWalkthrough).not.toHaveBeenCalled();
+      expect(openRoom).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    } finally {
+      release(undefined);
+    }
+  });
+
+  it("rechecks a saved invitation before explicitly resuming paused and opens only the latest step when asked", async () => {
+    const me = { id: "u-me", name: "Me" };
+    const meta = { by: "u-asha", seq: 1, value: { title: "Walkthrough", started: 17 } };
+    const access = { by: "u-asha", seq: 2, value: { guests: [me] } };
+    const snapshot = (guests = [me]) => ({ doc: { v: 1, room: "walkthrough-abc", entries: {
+      meta, access: { ...access, value: { guests } },
+    } } });
+    room.get.mockImplementation((id: string) => id === "meta" ? meta : access);
+    await join();
+    follower.apply({ type: "access", guests: [me], self: me.id });
+    await flush();
+    await act(async () => { press("Remember walkthrough"); });
+    await vi.waitFor(() => expect(savedWalkthroughs.size).toBe(1));
+    await act(async () => { press("Leave"); });
+    await open();
+    await vi.waitFor(() => expect(button("Check saved walkthrough")).toBeDefined());
+    checkWalkthrough.mockResolvedValueOnce(snapshot());
+    await act(async () => { press("Check saved walkthrough"); });
+    await vi.waitFor(() => expect(button("Resume paused")).toBeDefined());
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    checkWalkthrough.mockResolvedValueOnce(snapshot([]));
+    await act(async () => { press("Resume paused"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Your invitation is no longer listed"));
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(openTab).not.toHaveBeenCalled();
+
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(snapshot());
+    await act(async () => { press("Check saved walkthrough"); });
+    await vi.waitFor(() => expect(button("Resume paused")).toBeDefined());
+    room.get.mockImplementation((id: string) => id === "meta" ? { ...meta, value: { ...meta.value, ended: 20 } } : access);
+    await act(async () => { press("Resume paused"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("could not verify the saved walkthrough"));
+    expect(walkthroughOn()).toBe(false);
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(openTab).not.toHaveBeenCalled();
+
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(snapshot());
+    room.get.mockImplementation((id: string) => id === "meta" ? meta : access);
+    await act(async () => { press("Check saved walkthrough"); });
+    await vi.waitFor(() => expect(button("Resume paused")).toBeDefined());
+    follower = fakeFollower();
+    follower.apply({ type: "access", guests: [me], self: me.id });
+    follower.apply({ type: "step", step: step(2, "https://docs.example/second", "Second") });
+    await act(async () => { press("Resume paused"); });
+    await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
+    await rerender();
+    expect(follow).toHaveBeenLastCalledWith(room, "u-asha", { paused: true });
+    expect(status()).toContain("Exploring on your own");
+    expect(openTab).not.toHaveBeenCalled();
+    follower.apply({ type: "step", step: step(3, "https://docs.example/latest", "Latest") });
+    await flush();
+    expect(openTab).not.toHaveBeenCalled();
+    await act(async () => { press("Rejoin presenter"); });
+    await flush();
+    expect(openTab).toHaveBeenCalledExactlyOnceWith("https://docs.example/latest", { private: false });
+    expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "Latest");
+  });
+
+  it.skipIf(!process.env.MINI_P120_HOST)("reopens the installed Browser profiles for read-only presenter checks and latest-only follower rejoin", async () => {
+    const {
+      MINI_P120_HOST: binary, MINI_P120_HOST_SHA256: hostHash, MINI_P120_APP: appPath, MINI_P120_APP_SHA256: appHash,
+      MINI_P120_PORTAL: base, MINI_P120_ORG: org, MINI_P120_WORKSPACE: workspaceId, MINI_P120_PROJECT: projectId,
+      MINI_P120_PRESENTER: presenterId, MINI_P120_FOLLOWER: followerId,
+    } = process.env;
+    const portal = new URL(base ?? "");
+    if (portal.protocol !== "http:" || portal.hostname !== "127.0.0.1" || !portal.port || portal.pathname !== "/"
+        || !org || !workspaceId || !projectId || !presenterId || !followerId || presenterId === followerId
+        || !binary || !appPath || createHash("sha256").update(readFileSync(binary)).digest("hex") !== hostHash
+        || createHash("sha256").update(readFileSync(appPath)).digest("hex") !== appHash) throw new Error("Expected pinned loopback fixture inputs.");
+    const app = "dev.mini.browser";
+    const fault = (code: string, message: string, status: number) => new MiniApiError(code as ConstructorParameters<typeof MiniApiError>[0], message, status);
+    const guideHost = await guardedHostFixture(binary, app, fault);
+    const guestHost = await guardedHostFixture(binary, app, fault);
+    type Host = Awaited<ReturnType<typeof guideHost.open>>;
+    const roomName = "walkthrough-reopen-fixture";
+    const verifyJoinIdentity = process.env.MINI_P236_JOIN_FIXTURE === "1";
+    const guide = { id: presenterId, name: "Guide" }, guest = { id: followerId, name: "Guest" };
+    const methodLog: Array<{ method: string; path: string; body: unknown }> = [];
+    type Bridge = { context: typeof originalContext; scope: CollabScope; request: NonNullable<CollabHost["request"]>; kv: Kv };
+    const getMock = need(localWalkthrough.get.getMockImplementation(), "localWalkthrough.get.getMockImplementation()"), casMock = need(localWalkthrough.compareExchange.getMockImplementation(), "localWalkthrough.compareExchange.getMockImplementa");
+    const listMock = need(localWalkthrough.list.getMockImplementation(), "localWalkthrough.list.getMockImplementation()");
+    const oldOpen = need(openRoom.getMockImplementation(), "openRoom.getMockImplementation()"), oldFollow = need(follow.getMockImplementation(), "follow.getMockImplementation()"), oldPresent = need(presentRoom.getMockImplementation(), "presentRoom.getMockImplementation()");
+    let source: Presenter | undefined;
+    let liveFollower: Follower | undefined;
+    let openedRoom: WalkthroughRoom | undefined;
+    let markerKey = "";
+    const actualRoom = await vi.importActual<typeof import("../walkthroughRoom")>("../walkthroughRoom");
+    async function install(host: Host, email: string) {
+      const { id: account } = await host.shell("POST", "/accounts", { portalUrl: portal.origin, email, password: "correct horse" });
+      expect(typeof account).toBe("string");
+      const context = { account, org: need(org, "org"), workspace: `${account}/${workspaceId}`, project: need(projectId, "projectId") };
+      await host.shell("PUT", "/contexts/active", context);
+      const bundled = process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1" && !verifyJoinIdentity;
+      if (bundled) expect(await host.shell("GET", "/models/providers")).toEqual([]);
+      const source = bundled ? { kind:"catalog", from:"local", packageId:app } : { kind:"file", path:appPath };
+      const installed = await host.shell("POST", "/apps/install", { source });
+      if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", {
+        reviewId: installed.review.id,
+        grants: installed.review.capabilities.filter((cap: { id: string; autoGranted: boolean }) =>
+          !cap.autoGranted && cap.id === "storage.kv").map((cap: { id: string }) => cap.id),
+      });
+      return context;
+    }
+    async function bridge(host: Host, context: typeof originalContext, self: typeof guide, log: boolean): Promise<Bridge> {
+      expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, enabled: true });
+      const ids = { account: context.account, workspaceId: need(workspaceId, "workspaceId"), orgId: need(org, "org"), projectId: need(projectId, "projectId") };
+      const scope: CollabScope = { ...ids, key: collabScopeKey("project", ids), kind: "project", self, role: "member",
+        label: { workspace: "Fixture" }, capabilities: capabilitiesFor("member", "project") };
+      const request: Bridge["request"] = (method, path, body) => {
+        if (!path.startsWith(`/api/v1/collab/project/${projectId}/${roomName}`)) throw new Error("Unexpected fixture room");
+        if (log) methodLog.push({ method, path, body });
+        return host.appRequest(method, path.slice("/api/v1".length), body);
+      };
+      const kv = await host.appKv();
+      return { context, scope, request, kv: { ...kv,
+        async set(key, value, ws) { await host.appRequest("POST", "/cap/storage.kv/setGuarded", { key, value, expectedWorkspace: ws }); },
+        async delete(key, ws) { await host.appRequest("POST", "/cap/storage.kv/deleteGuarded", { key, expectedWorkspace: ws }); },
+        async list(prefix, ws) { return (await host.appRequest<{ keys: string[] }>("POST", "/cap/storage.kv/listGuarded", { prefix, expectedWorkspace: ws })).keys; },
+      } };
+    }
+    const openLive = (b: Bridge, previewExisting?: CollabRoomOptions<WalkthroughEntry>["previewExisting"], hostEvent?: CollabHost["hostEvent"]) =>
+      createCollabRoom<WalkthroughEntry, never>({
+        kv: b.kv, scope: () => b.scope, workspace: () => b.context.workspace, onScope: () => () => {}, appId: () => app, request: b.request, hostEvent,
+      }, roomName, { validate: walkthroughProblem, presenceMs: 1000, previewExisting });
+    function bind(b: Bridge) {
+      fixtureScope = b.scope;
+      mini.context = b.context;
+      localWalkthrough.get.mockImplementation((k, ws?: string) => b.kv.get(k, ws));
+      localWalkthrough.list.mockImplementation((prefix, ws) => b.kv.list(prefix, ws));
+      localWalkthrough.compareExchange.mockImplementation(async (k, before, next, ws?: string) => { if (next) markerKey = k; return !!await b.kv.compareExchange?.(k, before, next, ws); });
+      checkWalkthrough.mockImplementation(b.request);
+      openRoom.mockImplementation(async () => {
+        openedRoom = await openLive(b);
+        return openedRoom as unknown as typeof room;
+      });
+      follow.mockImplementation((opened, author, options) => {
+        liveFollower = actualRoom.follow(opened as WalkthroughRoom, need(author, "author"), options);
+        return liveFollower;
+      });
+    }
+    try {
+      const a = await guideHost.open(), b = await guestHost.open();
+      const aContext = await install(a, "guide-p120@fixture.test"), bContext = await install(b, "guest-p120@fixture.test");
+      const guideBridge = await bridge(a, aContext, guide, true);
+      const guestBridge = await bridge(b, bContext, guest, false);
+      const pathFor = (bridge: Bridge) => `/api/v1/collab/project/${projectId}/${roomName}?account=${bridge.context.account}&org=${org}`;
+      const snapshot = (bridge: Bridge) => bridge.request<{
+        head: number; walkthroughPresence?: boolean; entries: Record<string, { seq: number; value: WalkthroughEntry }>;
+      }>("GET", pathFor(bridge));
+      const reads = () => methodLog.map(({ method, path }) => [method, path]);
+      const share = async (name: string) => {
+        expect(await need(source, "source").share({ url: `https://example.test/${name}`, title: name, private: false }, `${name} highlight`)).toBeNull();
+      };
+
+      // Start and remember through the rendered presenter UI, backed by installed-app KV and collab.
+      bind(guideBridge);
+      fixtureRoomName = roomName;
+      presentRoom.mockImplementationOnce(async () => {
+        source = await actualRoom.present(need(openedRoom, "openedRoom"), "Disposable walkthrough");
+        return source as typeof presenter;
+      });
+      await open();
+      await type("Start a walkthrough", "Disposable walkthrough");
+      await act(async () => { press("Start"); });
+      await vi.waitFor(() => expect(walkthroughOn()).toBe(true), { timeout: 4000 });
+      await rerender();
+      await need(source, "source").invite([guest]);
+      await share("initial");
+      const beforeGuideRestart = await snapshot(guestBridge);
+      expect(beforeGuideRestart.entries.access?.value).toMatchObject({ guests: [guest] });
+      expect(beforeGuideRestart.entries.step?.value).toMatchObject({ seq: 1, url: "https://example.test/initial" });
+      if (verifyJoinIdentity) {
+        await changeContext(bContext);
+        await act(async () => render(null, root));
+        const invitedBridge = await bridge(b, bContext, guest, true);
+        bind(invitedBridge);
+        methodLog.length = 0;
+        openRoom.mockClear();
+        presentRoom.mockClear();
+        follow.mockClear();
+        openTab.mockClear();
+        fixtureRoomName = "walkthrough-unintended-start";
+        let sendJoin!: () => void;
+        const joinHeld = new Promise<void>(resolve => { sendJoin = resolve; });
+        openRoom.mockImplementationOnce(async (_collab, name) => {
+          expect(name).toBe(roomName);
+          await joinHeld;
+          openedRoom = await openLive(invitedBridge);
+          return openedRoom as unknown as typeof room;
+        });
+        try {
+          await open();
+          await type("Join with an invite code", actualRoom.inviteCode({ room: roomName, presenter: guide.id }));
+          await act(() => { press("Join"); press("Start"); });
+          expect(openRoom.mock.calls.map(c => c[1])).toEqual([roomName]);
+          expect(openTab).not.toHaveBeenCalled();
+          await act(async () => { sendJoin(); await joinHeld; });
+          await vi.waitFor(() => expect(openTab).toHaveBeenCalledWith("https://example.test/initial", expect.anything()), { timeout: 4000 });
+          expect(openTab).toHaveBeenCalledTimes(1);
+          expect(presentRoom).not.toHaveBeenCalled();
+          expect(follow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: roomName }), guide.id);
+          const joined = await snapshot(invitedBridge);
+          expect(joined).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
+          expect(methodLog.every(({ path }) => path.split("?")[0]?.split("/")[6] === roomName)).toBe(true);
+          return;
+        } finally { sendJoin(); fixtureRoomName = roomName; }
+      }
+      await act(async () => { press("Remember as presenter"); });
+      await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Presentation remembered in this project."), { timeout: 4000 });
+      const guideKey = markerKey;
+      expect(guideKey).toMatch(/^browser\.walkthrough\.presenter\.v1\./);
+      await changeContext(bContext); // Leave the presenter UI without ending or updating its Portal room.
+      await act(async () => render(null, root));
+      expect(walkthroughOn()).toBe(false);
+      const guideReopened = await guideHost.restart();
+      expect(guideReopened.pid).not.toBe(a.pid);
+      expect(await guideReopened.shell("GET", "/contexts")).toMatchObject({ active: aContext });
+      let reopenedGuideBridge = await bridge(guideReopened, aContext, guide, true);
+      const saved = await reopenedGuideBridge.kv.get(guideKey, aContext.workspace);
+      expect(saved).toMatchObject({ room: roomName, presenter: guide.id, started: (need(beforeGuideRestart.entries.meta, "beforeGuideRestart.entries.meta").value as { started: number }).started });
+      expect(JSON.stringify(saved)).not.toContain("Disposable walkthrough");
+      expect(JSON.stringify(saved)).not.toContain("initial");
+      bind(reopenedGuideBridge);
+      methodLog.length = 0;
+      const startCalls = presentRoom.mock.calls.length, openCalls = openRoom.mock.calls.length;
+      await open();
+      await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+      expect(reads()).toEqual([]);
+      if (process.env.MINI_P120_REQUIRE_FENCED_INVITE === "1") {
+        const queueKey = `collab/v1/t/${reopenedGuideBridge.scope.key}/${roomName}/q2/pending-fixture`;
+        const queued = { id: "pending", op: { op: "del", id: "step" } };
+        await reopenedGuideBridge.kv.set(queueKey, queued, aContext.workspace);
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("This device has unconfirmed changes for this presentation."), { timeout: 4000 });
+        expect(button("Review ending presentation")).toBeUndefined();
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+        expect(await reopenedGuideBridge.kv.get(queueKey, aContext.workspace)).toEqual(queued);
+        expect(await snapshot(guestBridge)).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
+        await reopenedGuideBridge.kv.delete(queueKey, aContext.workspace); // Fixture cleanup only, never application behavior.
+        methodLog.length = 0;
+      }
+      await act(async () => { press("Check saved presentation"); });
+      await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation is still active. Nothing was opened."), { timeout: 4000 });
+      expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+      expect(openRoom).toHaveBeenCalledTimes(openCalls);
+      expect(presentRoom).toHaveBeenCalledTimes(startCalls);
+      expect(openTab).not.toHaveBeenCalled();
+      expect(findIn).not.toHaveBeenCalled();
+      expect(await snapshot(guestBridge)).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
+      if (beforeGuideRestart.walkthroughPresence) {
+        // The guest is a separate installed Browser profile. Deliver Portal's actual authenticated live event
+        // to its SDK listener; the fixture replaces only the host event transport, not room or follower logic.
+        const guestToken = process.env.MINI_P120_FOLLOWER_EVENTS_TOKEN;
+        if (!guestToken) throw new Error("Missing disposable follower event token");
+        const abort = new AbortController();
+        const listeners = new Set<(e: MiniEvent) => void>();
+        const guestEvents: NonNullable<CollabHost["hostEvent"]> = (type, listener) => {
+          if (type === "portal.collab.presence") listeners.add(listener);
+          return () => { listeners.delete(listener); };
+        };
+        const guestRoom = await openLive(guestBridge, undefined, guestEvents);
+        const paused = actualRoom.follow(guestRoom, guide.id, {paused:true});
+        try {
+          const feed = await fetch(`${portal.origin}/portal/v1/orgs/${org}/events`, {
+            headers: { Accept: "text/event-stream", Authorization: `Bearer ${guestToken}` },
+            signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]), redirect: "error",
+          });
+          if (!feed.ok || !feed.body) throw new Error("Disposable follower event feed did not open");
+          const reader = feed.body.getReader();
+          const decode = new TextDecoder();
+          let pending = "";
+          async function nextFrame(type: string): Promise<MiniEvent> {
+            for (;;) {
+              const end = /\r?\n\r?\n/.exec(pending);
+              if (!end) {
+                const part = await reader.read();
+                if (part.done) throw new Error("Disposable follower event feed ended");
+                pending += decode.decode(part.value, {stream:true});
+                continue;
+              }
+              const lines = pending.slice(0, end.index).split(/\r?\n/);
+              pending = pending.slice(end.index + end[0].length);
+              if (lines.includes(`event: ${type}`)) return JSON.parse(lines.filter(line => line.startsWith("data: ")).map(line => line.slice(6)).join("\n"));
+            }
+          }
+          await nextFrame("ready");
+          const guideEvent = async (session: string, bye: boolean) => {
+            for (;;) {
+              const event = await nextFrame("collab.presence");
+              const data = event.data as {session?:string; bye?:boolean; peer?:{id?:string}};
+              if (data.peer?.id !== guide.id || data.session !== session) continue;
+              expect(event.target).toMatchObject({kind:"collab",id:`${app}/${roomName}`});
+              expect(data.bye === true).toBe(bye);
+              for (const listener of listeners) listener(event);
+              return;
+            }
+          };
+          expect(paused.state().mode).toBe("exploring");
+          methodLog.length = 0;
+          await act(async () => { press("Show I’m here"); });
+          await vi.waitFor(() => expect(button("Show I’m away")?.disabled).toBe(false), { timeout: 4000 });
+          const path = pathFor(reopenedGuideBridge).replace("?", "/walkthrough-presence?");
+          const post = () => methodLog.filter(({ method }) => method !== "GET");
+          expect(post()).toEqual([{ method: "POST", path, body: { expectedEpoch: expect.any(Number),
+            expectedHead: beforeGuideRestart.head, started: (need(beforeGuideRestart.entries.meta, "beforeGuideRestart.entries.meta").value as { started: number }).started,
+            session: expect.any(String) } }]);
+          const first = need(post()[0], "post()[0]").body as { session: string };
+          await guideEvent(first.session, false);
+          expect(paused.state()).toMatchObject({mode:"exploring", presenterHere:true});
+          expect(followTarget(paused.state())).toBeNull();
+          await act(async () => { press("Show I’m away"); });
+          await vi.waitFor(() => expect(root.textContent).toContain("Your presence was cleared"), { timeout: 4000 });
+          expect(post()[1]).toEqual({ method: "POST", path, body: { ...need(post()[0], "post()[0]").body as object, session: first.session, bye: true } });
+          expect(post()).toHaveLength(2);
+          await guideEvent(first.session, true);
+          expect(paused.state()).toMatchObject({mode:"exploring", presenterHere:false});
+          expect(followTarget(paused.state())).toBeNull();
+          expect(await snapshot(guestBridge)).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
+          expect(openRoom).toHaveBeenCalledTimes(openCalls);
+          expect(presentRoom).toHaveBeenCalledTimes(startCalls);
+          expect(openTab).not.toHaveBeenCalled();
+        } finally {
+          abort.abort();
+          paused.close();
+        }
+      } else {
+        expect(button("Show I’m here")).toBeUndefined();
+      }
+      await act(async () => render(null, root));
+
+      methodLog.length = 0;
+      const preview = await openLive(reopenedGuideBridge, { expected: reopenedGuideBridge.scope,
+        accept: (doc) => {
+          const meta = (doc.entries as typeof beforeGuideRestart.entries).meta;
+          return JSON.stringify(meta) === JSON.stringify(beforeGuideRestart.entries.meta);
+        },
+      });
+      try {
+        expect(preview.readOnly).toBe(true);
+        expect(preview.get("step")?.value).toEqual(beforeGuideRestart.entries.step?.value);
+        preview.setPresence({ live: { mode: "presenting" } });
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+      } finally { preview.close(); }
+
+      // Only the fixture driver reopens a room to advance the guide. The saved check above never does.
+      const guideAdvanceBridge = await bridge(guideReopened, aContext, guide, false);
+      source = await actualRoom.present(await openLive(guideAdvanceBridge), "Disposable walkthrough");
+      bind(await bridge(b, bContext, guest, true));
+      await join(actualRoom.inviteCode({ room: roomName, presenter: guide.id }));
+      await vi.waitFor(() => expect(button("Remember walkthrough")).toBeDefined(), { timeout: 4000 });
+      await act(async () => { press("Remember walkthrough"); });
+      await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Walkthrough remembered in this project."), { timeout: 4000 });
+      await act(async () => { press("Leave"); render(null, root); });
+      await flush();
+      const reopened = await guestHost.restart();
+      expect(reopened.pid).not.toBe(b.pid);
+      await share("intermediate");
+      await share("latest");
+      expect(await reopened.shell("GET", "/contexts")).toMatchObject({ active: bContext });
+      const reopenedBridge = await bridge(reopened, bContext, guest, true);
+      expect(markerKey).toMatch(/^browser\.walkthrough\.follow\.v1\./);
+      expect(await reopenedBridge.kv.get(markerKey, bContext.workspace)).toMatchObject({ room: roomName, presenter: guide.id });
+      bind(reopenedBridge);
+      methodLog.length = 0;
+      openTab.mockClear(); findIn.mockClear(); navigate.mockClear();
+      await open();
+      await vi.waitFor(() => expect(button("Check saved walkthrough"), root.textContent ?? "").toBeDefined(), { timeout: 4000 });
+      expect(methodLog).toEqual([]);
+      await act(async () => { press("Check saved walkthrough"); });
+      await vi.waitFor(() => expect(button("Resume paused")).toBeDefined(), { timeout: 4000 });
+      expect(methodLog.map(({ method, path }) => [method, path.split("?")[0]])).toEqual([["GET", `/api/v1/collab/project/${projectId}/${roomName}`]]);
+      await act(async () => { press("Resume paused"); });
+      await vi.waitFor(() => expect(walkthroughOn()).toBe(true), { timeout: 4000 });
+      await rerender();
+      expect(status()).toContain("Exploring on your own");
+      expect(openTab).not.toHaveBeenCalled();
+      expect(findIn).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(methodLog.filter(({ method, path }) => method === "POST" && path.includes("/presence"))
+        .map(({ body }) => (body as { live?: { mode: string } }).live?.mode).filter(Boolean)).toContain("exploring"), { timeout: 4000 });
+      expect(methodLog.some(({ method, path }) => method === "POST" && path.includes("/ops"))).toBe(false);
+      expect(methodLog.some(({ body }) => (body as { live?: { mode: string } } | undefined)?.live?.mode === "following")).toBe(false);
+      await act(async () => { press("Rejoin presenter"); });
+      await vi.waitFor(() => expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "latest highlight"), { timeout: 4000 });
+      expect(openTab).toHaveBeenCalledExactlyOnceWith("https://example.test/latest", { private: false });
+      expect(navigate).not.toHaveBeenCalled();
+
+      // The new host fixture ends the saved presentation from the rendered dialog. The older fixture still covers
+      // read-only recovery and deliberately cannot exercise the guarded End command.
+      await act(async () => { press("Leave"); render(null, root); });
+      let beforeEnd = await snapshot(reopenedBridge);
+      const priorOpenCalls = openRoom.mock.calls.length;
+      if (process.env.MINI_P120_REQUIRE_FENCED_SHARE === "1") {
+        source.close();
+        bind(reopenedGuideBridge);
+        methodLog.length = 0;
+        const reviewedTab = { id: "presenter-page", url: "https://example.test/reviewed?token=strip-me&view=1", title: "Reviewed", private: false };
+        activeTab.value = reviewedTab;
+        pages.value = { ...pages.value, [reviewedTab.id]: { wvId: "presenter-view", loadStart: 5, loadCompletion: 1 } };
+        evalIn.mockResolvedValueOnce({ url: reviewedTab.url, highlight: "Reviewed selection" });
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(button("Review sharing current page")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Review sharing current page"); });
+        await vi.waitFor(() => expect(button("Confirm share current page")).toBeDefined(), { timeout: 4000 });
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+        expect(root.textContent).toContain("https://example.test/reviewed?view=1");
+        expect(root.textContent).not.toContain("strip-me");
+        await act(async () => { press("Confirm share current page"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Shared step 4."), { timeout: 4000 });
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET", "GET", "GET", "POST"]);
+        expect(methodLog[2]?.path).toContain("walkthrough-share-receipt?");
+        expect(methodLog[2]?.path).toContain("&probe=1");
+        expect(methodLog.filter(({ method }) => method === "POST")).toEqual([expect.objectContaining({
+          path: expect.stringContaining(`/${roomName}/walkthrough-share?`),
+          body: expect.objectContaining({ url: "https://example.test/reviewed?view=1", title: "Reviewed", highlight: "Reviewed selection" }),
+        })]);
+        const shared = await snapshot(reopenedBridge);
+        expect(shared.head).toBe(beforeEnd.head + 1);
+        expect(shared.entries.access).toEqual(beforeEnd.entries.access);
+        expect(shared.entries.step?.value).toMatchObject({ seq: 4, url: "https://example.test/reviewed?view=1", highlight: "Reviewed selection" });
+        beforeEnd = shared;
+        await act(async () => render(null, root));
+      }
+      if (process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1") {
+        let dropped = false;
+        let original: { operationId: string; expectedEpoch: number; expectedHead: number; started: number } | undefined;
+        const origin = reopenedGuideBridge;
+        bind({
+          ...origin,
+          async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+            const result = await origin.request<T>(method, path, body);
+            if (method === "POST") {
+              expect(dropped).toBe(false);
+              expect(path).toContain(`/${roomName}/walkthrough-share?`);
+              original = body as typeof original;
+              const saved = need(original, "original share request");
+              expect(result).toMatchObject({ head: beforeEnd.head + 1, stepSeq: 5,
+                shareReceipt: { operationId: saved.operationId, head: beforeEnd.head + 1, stepSeq: 5 } });
+              dropped = true;
+              throw new Error("Fixture dropped the committed share reply");
+            }
+            return result;
+          },
+        });
+        const reviewedTab = { id: "receipt-page", url: "https://example.test/receipt-original",
+          title: "Original receipt page", private: false };
+        activeTab.value = reviewedTab;
+        pages.value = { ...pages.value, [reviewedTab.id]: { wvId: "receipt-view", loadStart: 8, loadCompletion: 1 } };
+        evalIn.mockResolvedValueOnce({ url: reviewedTab.url, highlight: "Original receipt selection" });
+        methodLog.length = 0;
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(button("Review sharing current page")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Review sharing current page"); });
+        await vi.waitFor(() => expect(button("Confirm share current page")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Confirm share current page"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Mini could not confirm this share"), { timeout: 4000 });
+        expect(dropped).toBe(true);
+        expect(methodLog.filter(({ method }) => method === "POST")).toHaveLength(1);
+        const sent = need(original, "committed share");
+        const first = await snapshot(reopenedBridge);
+        expect(first.head).toBe(beforeEnd.head + 1);
+        expect(first.entries.step?.value).toMatchObject({ seq:5, url:reviewedTab.url });
+        const receiptKeys = await origin.kv.list("browser.walkthrough.share.v1.", aContext.workspace);
+        expect(receiptKeys).toHaveLength(1);
+        const receiptKey = need(receiptKeys[0], "saved receipt key");
+        const savedReceipt = await origin.kv.get(receiptKey, aContext.workspace);
+        expect(savedReceipt).toMatchObject({ operationId:sent.operationId, expectedHead:sent.expectedHead });
+        expect(JSON.stringify(savedReceipt)).not.toMatch(/https?:|Original receipt/);
+        expect(await reopenedBridge.kv.list("browser.walkthrough.share.v1.", bContext.workspace)).toEqual([]);
+
+        // A separate Browser request for the same presenter commits a legit later step without touching this window's journal.
+        const laterPath = pathFor(origin).replace("?", "/walkthrough-share?").slice("/api/v1".length);
+        const laterReply = await guideReopened.appRequest("POST", laterPath, {
+          expectedEpoch:sent.expectedEpoch, expectedHead:first.head, started:sent.started,
+          operationId:"p184_later_independent_window", url:"https://example.test/receipt-later", title:"Later receipt page",
+        });
+        expect(laterReply).toMatchObject({ head:first.head + 1, stepSeq:6 });
+        const later = await snapshot(reopenedBridge);
+        expect(later.entries.step?.value).toMatchObject({ seq:6, url:"https://example.test/receipt-later" });
+
+        await act(async () => render(null, root));
+        const recheckHost = await guideHost.restart();
+        expect(recheckHost.pid).not.toBe(guideReopened.pid);
+        expect(await recheckHost.shell("GET", "/contexts")).toMatchObject({ active:aContext });
+        expect(await recheckHost.shell("GET", "/models/providers")).toEqual([]);
+        reopenedGuideBridge = await bridge(recheckHost, aContext, guide, true);
+        expect(await reopenedGuideBridge.kv.get(receiptKey, aContext.workspace)).toEqual(savedReceipt);
+        bind(reopenedGuideBridge);
+        methodLog.length = 0;
+        const navigations = navigate.mock.calls.length, opens = openTab.mock.calls.length;
+        await open();
+        await vi.waitFor(() => expect(button("Check recorded share")).toBeDefined(), { timeout: 4000 });
+        expect(reads()).toEqual([]);
+        await act(async () => { press("Check recorded share"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 5. Nothing was sent again."), { timeout: 4000 });
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge).replace("?", "/walkthrough-share-receipt?")
+          + `&operationId=${sent.operationId}`]]);
+        expect(await reopenedGuideBridge.kv.get(receiptKey, aContext.workspace)).toBeUndefined();
+        expect(await snapshot(reopenedBridge)).toEqual(later);
+        expect(navigate.mock.calls).toHaveLength(navigations);
+        expect(openTab.mock.calls).toHaveLength(opens);
+        beforeEnd = later;
+        await act(async () => render(null, root));
+      }
+      if (process.env.MINI_P120_REQUIRE_FENCED_REMOVE === "1") {
+        const revision = beforeEnd.head;
+        let droppedRemoval = false;
+        bind({
+          ...reopenedGuideBridge,
+          async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+            const result = await reopenedGuideBridge.request<T>(method, path, body);
+            if (method === "POST") {
+              expect(droppedRemoval).toBe(false);
+              expect(path).toContain(`/${roomName}/walkthrough-remove-guest?`);
+              expect(body).toMatchObject({ expectedHead: revision, guestId: guest.id });
+              expect(result).toMatchObject({ head: revision + 1, applied: [{ seq: revision + 1 }] });
+              droppedRemoval = true;
+              throw new Error("Fixture lost the committed removal reply");
+            }
+            return result;
+          },
+        });
+        methodLog.length = 0;
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Manage invited guests"); });
+        await act(async () => { press("Review removing Guest"); });
+        expect(root.textContent).toContain("Remove Guest from this walkthrough?");
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET"]);
+        await act(async () => { press("Confirm remove guest"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Guest is no longer listed as an invited guest."), { timeout: 4000 });
+        expect(droppedRemoval).toBe(true);
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET", "GET", "POST", "GET"]);
+        const removed = await snapshot(reopenedBridge);
+        expect(removed.head).toBe(beforeEnd.head + 1);
+        expect(removed.entries.access?.value).toEqual({ guests: [] });
+        expect(removed.entries.step).toEqual(beforeEnd.entries.step);
+        expect(removed.entries.meta).toEqual(beforeEnd.entries.meta);
+        beforeEnd = removed;
+        await act(async () => render(null, root));
+      }
+      if (process.env.MINI_P120_REQUIRE_FENCED_INVITE === "1") {
+        const revision = beforeEnd.head;
+        let droppedInvite = false;
+        const route = `/${roomName}/walkthrough-invite?`;
+        bind({
+          ...reopenedGuideBridge,
+          async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+            const result = await reopenedGuideBridge.request<T>(method, path, body);
+            if (method === "POST" && path.includes(route)) {
+              expect(droppedInvite).toBe(false);
+              expect(body).toMatchObject({ expectedHead: revision, guestId: guest.id });
+              expect(result).toMatchObject({ head: revision + 1, applied: [{ seq: revision + 1 }] });
+              droppedInvite = true;
+              throw new Error("Fixture lost the committed invitation reply");
+            }
+            return result;
+          },
+        });
+        methodLog.length = 0;
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined(), { timeout: 4000 });
+        await act(async () => { press("Manage invited guests"); });
+        await type("Find project teammate", "Guest");
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET"]);
+        await act(async () => { press("Find teammate"); });
+        await vi.waitFor(() => expect(button("Review inviting Guest")).toBeDefined(), { timeout: 4000 });
+        expect(await snapshot(reopenedBridge)).toMatchObject({ head: revision, entries: beforeEnd.entries });
+        await act(async () => { press("Review inviting Guest"); });
+        expect(root.textContent).toContain("Invite Guest to this walkthrough?");
+        await act(async () => { press("Confirm invite guest"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Guest is listed as an invited guest."), { timeout: 4000 });
+        expect(droppedInvite).toBe(true);
+        expect(methodLog.filter(({ method }) => method === "POST").map(({ path }) => path.split("?")[0].split("/").at(-1)))
+          .toEqual(["walkthrough-invite-candidates", "walkthrough-invite"]);
+        const invited = await snapshot(reopenedBridge);
+        expect(invited.head).toBe(revision + 1);
+        expect(invited.entries.access?.value).toEqual({ guests: [guest] });
+        expect(invited.entries.step).toEqual(beforeEnd.entries.step);
+        expect(invited.entries.meta).toEqual(beforeEnd.entries.meta);
+        beforeEnd = invited;
+        await act(async () => render(null, root));
+      }
+      const requireFencedEnd = process.env.MINI_P120_REQUIRE_FENCED_END === "1";
+      if (requireFencedEnd) {
+        source.close();
+        let dropped = false;
+        bind({
+          ...reopenedGuideBridge,
+          async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+            const result = await reopenedGuideBridge.request<T>(method, path, body);
+            if (method === "POST") {
+              expect(dropped).toBe(false);
+              expect(result).toMatchObject({ head: beforeEnd.head + 1, applied: [{ seq: beforeEnd.head + 1 }] });
+              dropped = true;
+              throw new Error("Fixture lost the committed End reply");
+            }
+            return result;
+          },
+        });
+        methodLog.length = 0;
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        expect(reads()).toEqual([]);
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(button("Review ending presentation")).toBeDefined(), { timeout: 4000 });
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+        await act(async () => { press("Review ending presentation"); });
+        expect(methodLog.every(({ method }) => method === "GET")).toBe(true);
+        await act(async () => { press("Confirm end presentation"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation has ended."), { timeout: 4000 });
+        expect(dropped).toBe(true);
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET", "GET", "POST", "GET"]);
+        expect(methodLog.filter(({ method }) => method === "POST")).toEqual([expect.objectContaining({
+          path: expect.stringContaining(`/${roomName}/walkthrough-end?`),
+        })]);
+      } else {
+        expect(await source.end()).toBe("confirmed");
+        source.close();
+        bind(reopenedGuideBridge);
+        methodLog.length = 0;
+        await open();
+        await vi.waitFor(() => expect(button("Check saved presentation")).toBeDefined(), { timeout: 4000 });
+        expect(reads()).toEqual([]);
+        await act(async () => { press("Check saved presentation"); });
+        await vi.waitFor(() => expect(root.textContent).toContain("Your saved presentation has ended."), { timeout: 4000 });
+        expect(reads()).toEqual([["GET", pathFor(reopenedGuideBridge)]]);
+      }
+      expect(openRoom).toHaveBeenCalledTimes(priorOpenCalls);
+      expect(presentRoom).toHaveBeenCalledTimes(startCalls);
+      const afterEnd = await snapshot(reopenedBridge);
+      expect(afterEnd.head).toBe(beforeEnd.head + 1);
+      expect(afterEnd.entries.access).toEqual(beforeEnd.entries.access);
+      expect(afterEnd.entries.step).toEqual(beforeEnd.entries.step);
+    } finally {
+      const leave = button("Leave");
+      if (leave) await act(async () => { leave.click(); });
+      liveFollower?.close();
+      openedRoom?.close();
+      source?.close();
+      fixtureScope = undefined;
+      fixtureRoomName = undefined;
+      localWalkthrough.get.mockImplementation(getMock);
+      localWalkthrough.list.mockImplementation(listMock);
+      localWalkthrough.compareExchange.mockImplementation(casMock);
+      openRoom.mockImplementation(oldOpen);
+      follow.mockImplementation(oldFollow);
+      presentRoom.mockImplementation(oldPresent);
+      await Promise.all([guestHost.close(), guideHost.close()]);
+    }
+  }, 25000);
+
+  it("stops an active follower when switching account, and does not open later old-room steps", async () => {
+    await join();
+    await act(async () => {
+      follower.apply({ type:"access", guests:[guest], self:guest.id });
+      follower.apply({ type:"step", step:step(1,"https://docs.example/one") });
+    });
+    await flush();
+    expect(openTab).toHaveBeenCalledTimes(1);
+    await changeContext({ ...originalContext, account:"acct-other" });
+    await act(async () => { follower.apply({ type:"step", step:step(2,"https://docs.example/two") }); });
+    await flush();
+    expect(follower.close).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not activate a late join after the teammate cancels", async () => {
+    let connect = () => {};
+    const pending = new Promise<typeof room>((resolve) => { connect = () => resolve(room); });
+    openRoom.mockReturnValueOnce(pending);
+    await open();
+    await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
+    await act(async () => { press("Join"); });
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    await act(async () => { press("Cancel"); });
+    await rerender(); // the real parent removes the dialog on close
+    await act(async () => { connect(); await pending; });
+    await flush();
+    expect(follow).not.toHaveBeenCalled();
+    expect(room.close).toHaveBeenCalledTimes(1);
+    expect(openTab).not.toHaveBeenCalled();
+    expect(walkthroughOn()).toBe(false);
+
+    await join();
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(true);
+  });
 
   it("refuses something that is not an invite code", async () => {
     await join("https://docs.example/guide");
-    expect(root.querySelector('[role="alert"]')!.textContent).toContain("not a walkthrough invite code");
+    expect(need(root.querySelector('[role="alert"]'), "root.querySelector('[role='alert']')").textContent).toContain("not a walkthrough invite code");
     expect(follow).not.toHaveBeenCalled();
   });
 
@@ -190,10 +1723,17 @@ describe("teammate", () => {
     expect(findIn).toHaveBeenCalledWith("w", "Install");
     expect(status()).toContain("Following: Page 1 · docs.example");
 
+    // BRW-26: a new page opens in its own tab; a step back to a page already opened goes to that tab again.
     follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
     await flush();
-    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/b");
-    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/b", { private: false });
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
+    follower.apply({ type: "step", step: step(3, "https://docs.example/a#install", "Install") });
+    await flush();
+    expect(activate).toHaveBeenLastCalledWith("w");
+    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/a#install");
+    expect(openTab).toHaveBeenCalledTimes(2);
   });
 
   it("shows a page it cannot open, never retries it on its own, and lets the teammate explore and rejoin", async () => {
@@ -203,19 +1743,21 @@ describe("teammate", () => {
     follower.apply({ type: "step", step: step(1, "https://intranet.example/x") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
-    expect(root.querySelector('.br-note[role="alert"]')!.textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
+    expect(need(root.querySelector('[data-tone="warn"] [aria-live="assertive"]'), "root.querySelector('[data-tone=warn] [aria-live=assertive]')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
     expect(openTab).toHaveBeenCalledTimes(1);
 
     pages.value = {};
-    await act(async () => { button("Explore on my own")!.click(); });
+    await act(async () => { press("Explore on my own"); });
     follower.apply({ type: "step", step: step(2, "https://docs.example/c") });
     await flush(); await rerender();
     expect(navigate).not.toHaveBeenCalled();
     expect(status()).toContain("Exploring on your own. The presenter is on step 2.");
 
-    await act(async () => { button("Rejoin presenter")!.click(); });
+    await act(async () => { press("Rejoin presenter"); });
     await flush(); await rerender();
-    expect(navigate).toHaveBeenCalledWith("w", "https://docs.example/c");
+    // Step 2 is another page: it opens in its own tab (BRW-26), not over the page that could not open.
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/c", { private: false });
+    expect(navigate).not.toHaveBeenCalled();
     expect(follower.opened).toHaveBeenCalledWith(2);
   });
 
@@ -230,7 +1772,7 @@ describe("teammate", () => {
     expect(findIn).not.toHaveBeenCalled();
 
     // The tab now exists: the log's end is taken before navigating, so the old 401 can't be mistaken for the next page.
-    tabs.value = { tabs: [activeTab.value!, { id: "w", url: "https://docs.example/b", title: "B", private: false }] };
+    tabs.value = { tabs: [need(activeTab.value, "activeTab.value"), { id: "w", url: "https://docs.example/b", title: "B", private: false }] };
     network.mockResolvedValueOnce({ entries: [], next: 7, complete: true });
     network.mockResolvedValueOnce({ entries: [{ seq: 7, url: "https://docs.example/b", type: "document", status: 200, ts: 2 }], next: 8, complete: true });
     follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
@@ -238,6 +1780,45 @@ describe("teammate", () => {
     expect(network).toHaveBeenLastCalledWith("wv-w", { since: 7, limit: 500 });
     expect(follower.opened).toHaveBeenCalledWith(2);
   });
+
+  it.each(["another page", "same-address reload", "closed tab"] as const)(
+    "does not acknowledge a stale walkthrough visit after %s during status inspection", async change => {
+      await join();
+      const expected = "https://docs.example/guide";
+      pages.value = { w: { wvId: "wv-w", loadStart: 10, loadCompletion: 11 } };
+      let reply!: (answer: Awaited<ReturnType<typeof network>>) => void;
+      const pending = new Promise<Awaited<ReturnType<typeof network>>>(resolve => { reply = resolve; });
+      network.mockReturnValueOnce(pending);
+      follower.apply({ type: "access", guests: [guest], self: guest.id });
+      follower.apply({ type: "step", step: step(1, expected, "Find the installation step") });
+      try {
+        await flush();
+        expect(network).toHaveBeenCalledWith("wv-w", { since: undefined, limit: 500 });
+        await act(async () => {
+          if (change === "closed tab") {
+            tabs.value = { tabs: tabs.value.tabs.filter(t => t.id !== "w") };
+            pages.value = {};
+          } else {
+            if (change === "another page") {
+              tabs.value = { tabs: tabs.value.tabs.map(t => t.id === "w" ? { ...t, url: "https://docs.example/my-own-page" } : t) };
+            }
+            pages.value = { w: { wvId: "wv-w", loadStart: 12, loadCompletion: 13 } };
+          }
+          reply({ entries: [{ seq: 1, url: expected, type: "document", status: 200, ts: 1 }], next: 2, complete: true });
+        });
+        await flush();
+        expect(follower.opened).not.toHaveBeenCalled();
+        expect(findIn).not.toHaveBeenCalled();
+        expect(follower.failed).toHaveBeenCalledWith(1, "The tab changed before Mini could confirm the walkthrough page.");
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(navigate).not.toHaveBeenCalled();
+        await act(async () => { press("Try again"); });
+        await flush();
+        expect(follower.opened).toHaveBeenCalledExactlyOnceWith(1);
+        expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "Find the installation step");
+      } finally { reply({ entries: [], next: 0, complete: true }); }
+    },
+  );
 
   it("counts a redirect to another site or to a sign-in page as not opened, and never retries it", async () => {
     await join();
@@ -249,12 +1830,87 @@ describe("teammate", () => {
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "Sent to another site instead (accounts.idp.example)");
 
-    navigate.mockImplementationOnce(async () => landOn("https://docs.example/login?next=%2Fb"));
+    // The next page opens in its own tab (BRW-26), which lands on a sign-in page.
+    openTab.mockImplementationOnce(async () => { tabs.value = { tabs: [...tabs.value.tabs, { id: "w2", url: "https://docs.example/login?next=%2Fb", title: "Sign in", private: false }] }; return "w2"; });
     follower.apply({ type: "step", step: step(2, "https://docs.example/b") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(2, "Sent to a sign-in page instead");
     expect(follower.opened).not.toHaveBeenCalled();
-    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("starts a new walkthrough while a step from the previous walkthrough is still loading", async () => {
+    await join();
+    let finish = (_loaded: boolean) => {};
+    waitLoaded.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const old = follower;
+    const access: FollowAction = { type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" };
+    try {
+      old.apply(access);
+      old.apply({ type: "step", step: step(1, "https://docs.example/old", "Old highlight") });
+      await flush();
+      expect(waitLoaded).toHaveBeenCalledTimes(1);
+      await act(async () => { press("Leave"); });
+
+      follower = fakeFollower();
+      await join("walkthrough:walkthrough-next/u-asha");
+      openTab.mockImplementationOnce(async (url) => {
+        tabs.value = { tabs: [...tabs.value.tabs, { id: "next", url, title: "", private: false }] };
+        return "next";
+      });
+      follower.apply(access);
+      follower.apply({ type: "step", step: step(1, "https://docs.example/new", "New highlight") });
+      await flush();
+      expect(follower.opened).toHaveBeenCalledWith(1);
+      expect(findIn).toHaveBeenCalledWith("next", "New highlight");
+    } finally { finish(true); await flush(); }
+    expect(old.opened).not.toHaveBeenCalled();
+    expect(findIn).not.toHaveBeenCalledWith("w", "Old highlight");
+  });
+
+  it("does not apply the presenter's highlight after the teammate pauses during a page load", async () => {
+    await join();
+    let finish = (_loaded: boolean) => {};
+    waitLoaded.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+      follower.apply({ type: "step", step: step(1, "https://docs.example/a", "Do not highlight while paused") });
+      await flush();
+      expect(waitLoaded).toHaveBeenCalledTimes(1);
+      await act(async () => { press("Explore on my own"); });
+    } finally { finish(true); await flush(); }
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(findIn).not.toHaveBeenCalled();
+    expect(status()).toContain("Exploring on your own");
+  });
+
+  it("defers a late step and highlight while the presenter is known away, then follows only the latest step", async () => {
+    await join();
+    let finish = (_loaded: boolean) => {};
+    waitLoaded.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      follower.apply({ type: "access", guests: [{ id: "u-me", name: "Me" }], self: "u-me" });
+      follower.apply({ type: "presenter", here: true });
+      follower.apply({ type: "step", step: step(1, "https://docs.example/a", "Old highlight") });
+      await flush();
+      expect(waitLoaded).toHaveBeenCalledTimes(1);
+      follower.apply({ type: "presenter", here: false });
+      follower.apply({ type: "step", step: step(2, "https://docs.example/b", "Newest highlight") });
+    } finally { finish(true); await flush(); }
+    expect(navigate).not.toHaveBeenCalled();
+    expect(follower.opened).not.toHaveBeenCalled();
+    expect(findIn).not.toHaveBeenCalled();
+    follower.apply({ type: "presenter", here: true });
+    await flush();
+    // Only the latest step is followed, in a tab of its own (BRW-26).
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openTab).toHaveBeenCalledTimes(2);
+    expect(openTab).toHaveBeenLastCalledWith("https://docs.example/b", { private: false });
+    expect(follower.opened).toHaveBeenCalledExactlyOnceWith(2);
+    const own = await openTab.mock.results.at(-1)?.value;
+    expect(own).not.toBe("w");
+    expect(findIn).toHaveBeenCalledExactlyOnceWith(own, "Newest highlight");
   });
 
   it("stops at once when the presenter takes the teammate off", async () => {
@@ -265,7 +1921,44 @@ describe("teammate", () => {
     await flush(); await rerender();
     expect(status()).toContain("took you off");
     expect(openTab).not.toHaveBeenCalled();
-    await act(async () => { button("Close")!.click(); });
+    await act(async () => { press("Close"); });
     expect(follower.close).toHaveBeenCalled();
   });
+});
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
+it.each(["Start", "Join"] as const)("does not let rapid %s and another action open two walkthrough rooms", async (firstAction) => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<typeof room>((_resolve, reject) => { refuse = reject; });
+  await open();
+  await type("Start a walkthrough", "One walkthrough only");
+  await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
+  openRoom.mockReturnValue(held);
+  try {
+    await act(() => {
+      press(firstAction);
+      press(firstAction === "Start" ? "Join" : "Start");
+    });
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(follow).not.toHaveBeenCalled();
+  } finally {
+    openRoom.mockImplementation(async () => room);
+    await act(async () => { refuse(new Error("Fixture refused the connection.")); await held.catch(() => {}); });
+  }
+  await vi.waitFor(() => expect(button(firstAction)?.disabled).toBe(false));
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="Walkthrough title"]')?.value).toBe("One walkthrough only");
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]')?.value).toBe("walkthrough:walkthrough-abc/u-asha");
+  expect(root.textContent).toContain("Fixture refused the connection.");
+  expect(walkthroughOn()).toBe(false);
+  await act(async () => { press(firstAction); });
+  await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
+  expect(openRoom).toHaveBeenCalledTimes(2);
+  expect(firstAction === "Start" ? presentRoom : follow).toHaveBeenCalledTimes(1);
+  expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
+  await rerender();
 });

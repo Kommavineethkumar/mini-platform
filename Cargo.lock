@@ -434,6 +434,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
+name = "bzip2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f3a53fac24f34a81bc9954b5d6cfce0c21e18ec6959f44f56e8e90e4bb7c346c"
+dependencies = [
+ "libbz2-rs-sys",
+]
+
+[[package]]
 name = "cairo-rs"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2335,6 +2344,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "803ec87c9cfb29b9d2633f20cba1f488db3fd53f2158b1024cbefb47ba05d413"
 
 [[package]]
+name = "libbz2-rs-sys"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5314d1d545fce0307c770d791adf20d997e0b63b64e1ffeed8a920e290eabe4"
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2476,6 +2491,7 @@ dependencies = [
  "hex",
  "include_dir",
  "lexopt",
+ "log",
  "mini-contract",
  "mini-desktop",
  "mini-host",
@@ -2499,6 +2515,7 @@ version = "0.1.1-beta.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",
+ "bzip2",
  "chacha20poly1305",
  "futures-util",
  "glob",
@@ -2511,6 +2528,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2538,6 +2556,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "block2",
+ "futures-util",
  "global-hotkey",
  "gtk",
  "javascriptcore-rs",
@@ -2553,12 +2572,14 @@ dependencies = [
  "objc2-quartz-core",
  "objc2-user-notifications",
  "objc2-web-kit",
+ "rand 0.9.5",
  "serde",
  "serde_json",
  "soup3",
  "tao",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tray-icon",
  "webkit2gtk",
@@ -2579,6 +2600,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "ed25519-dalek",
  "flate2",
  "futures-util",
  "glob",
@@ -2590,10 +2612,14 @@ dependencies = [
  "mini-caps",
  "mini-contract",
  "mini-host",
+ "mini-portal",
  "mini-seal",
  "mini-store",
+ "mini-trust",
  "rand 0.9.5",
  "reqwest",
+ "rusqlite",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
@@ -2610,6 +2636,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "webpki-roots 1.0.11",
  "zeroize",
  "zip",
 ]
@@ -2655,6 +2682,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "ureq",
+ "url",
  "zip",
 ]
 
@@ -2709,6 +2737,21 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mini-trust"
+version = "0.1.1-beta.2"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "mini-contract",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "time",
 ]
 
 [[package]]

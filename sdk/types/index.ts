@@ -2,6 +2,9 @@
 
 export const MANIFEST_SCHEMA = "mini.app/v1";
 
+// Offline Agent replay artifact shared by the evaluator and the Portal preview.
+export * from "./agent-rehearsal";
+
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
@@ -13,18 +16,21 @@ export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
+import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
 export * from "./eventsAllowlist";
 import type { AudienceContext, WidgetPrivacy } from "./redaction";
-import type { SuggestionCard, SuggestionOp } from "./suggestions";
+import type { DashWriteHint, SuggestionCard, SuggestionOp } from "./suggestions";
 export * from "./redaction";
 export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
+export * from "./condense";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
@@ -37,6 +43,9 @@ export * from "./untrusted";
 export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
+export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
+import type { ChromeAct, DismissBy, GlideAct, ShellKey, LabKey } from "./shellKeys";
+import type { SwipeDir } from "./swipes";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -44,7 +53,7 @@ export * as topbarActivities from "./topbarActivities"; // proactive top-bar act
 export type ErrorCode =
   | "unauthenticated" | "forbidden" | "not_found" | "invalid_input" | "capability_not_declared"
   | "capability_not_granted" | "denied_by_rule" | "request_expired" | "request_denied" | "conflict"
-  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "internal";
+  | "unsupported_role" | "worker_error" | "timeout" | "upstream_error" | "rate_limited" | "internal";
 
 export interface MiniError { code: ErrorCode; message: string; detail?: unknown }
 
@@ -52,7 +61,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -61,6 +70,20 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
+  card?: ActionCardHint;
+  /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
+   *  (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". */
+  preview?: ActionPreview;
+}
+/** An action's hints for its approval card (TRUST-SPEC.md 5.8): the kind, how it is undone, what it costs, extra place keys. */
+export interface ActionCardHint {
+  kind?: ActionKind;
+  undo?: { state: "undoable" | "partly" | "no" | "readonly"; note?: string; windowMs?: number };
+  /** `money` names the input keys of the amount, currency and fee; `dataOut` says it sends data off the Mac; `free` that it costs nothing. */
+  cost?: { money?: { amountFrom: string; currencyFrom: string; feeFrom?: string }; dataOut?: boolean; free?: boolean };
+  /** Extra declared input keys for Where, with the same roles as `url` and `path`. */
+  whereFrom?: string[];
 }
 export interface CapabilityRequest { id: CapabilityId; reason?: string; [constraint: string]: unknown }
 export type FsEncoding = "utf8" | "base64";
@@ -69,10 +92,9 @@ export interface FsReadRange { size: number; offset: number; length: number; eof
 export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
-export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
-  | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
+import type { CAPABILITY_IDS } from "./capabilities";
+export * from "./capabilities"; // the capability list and what each means to a person, shared by the shell and Builder
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -82,6 +104,12 @@ export interface Manifest {
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
+  /**
+   * The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a
+   * small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line
+   * saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2.
+   */
+  needsComputer?: boolean;
   /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
@@ -92,6 +120,8 @@ export interface Manifest {
    * data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your
    * data to a new shape. */
   dataVersion?: number;
+  /** Supported Mini versions (Rust semver requirement). */
+  hostApi?: string;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */
@@ -122,9 +152,19 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
+  intro?: IntroBlock;
   /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: Record<string, unknown>;
 }
+
+/**
+ * Labs: First look. One to three notes shown as steps the first time a person opens this version. Plain text, never markup or
+ * links: `title` 1 to 60 characters, `body` 1 to 200, `badge` 1 to 12 (for example "New"). `view`: the note shows only while that
+ * view is open; without it, on any view of the app.
+ */
+export interface IntroBlock { badge?: string; notes: IntroNote[] }
+export interface IntroNote { title: string; body: string; view?: string }
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
 export type RetentionClass = "transcripts" | "history";
@@ -218,9 +258,9 @@ export interface IntentDataMap {
   "share.text": { text: string; title?: string };
   "share.url": { url: string; title?: string; excerpt?: string };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
-  "open.url": { url: string };
-  "open.file": { path: string; mime?: string; page?: Record<string, unknown> };
-  "create.note": { text: string; title?: string };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
+  "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
@@ -284,6 +324,35 @@ export interface Scope { kind: ScopeKind; id?: string }
 
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 
+/**
+ * The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). In the
+ * hallway (the lab on and the window in no Room) the shell sends `{ id: "", name: "", hallway: true }`: the Agent then
+ * reads only what belongs to no Room. An SDK or app that does not know `hallway` sees an empty id, which is no Room.
+ */
+export interface RoomContext {
+  id: string;
+  name: string;
+  hallway?: true;
+  /**
+   * Customs, walls on panes (CONTRACT § 5): what the person put in each Room of the workspace (its panes' tabs, its pile and
+   * its members), by app and entry id only, so the Agent can wall a run off from what sits in another Room. Absent when no
+   * Room holds anything. Never a title, an address or any content.
+   */
+  panes?: RoomPanes[];
+}
+/** One Room's items for Customs: the Room's id and name, and each item as `{app, id}` (an app id and its sidebar entry id). */
+export interface RoomPanes { id: string; name: string; items: { app: string; id: string }[] }
+/**
+ * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
+ * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
+ * no such Room, the Room the window is already in, an empty question). `busy`: another such card is already showing.
+ * `failed`: the person agreed but the Room could not be opened here.
+ */
+export type RoomAskRefusal = "declined" | "refused" | "busy" | "failed";
+/** The longest question `room.ask` carries (characters), and the longest Room id. */
+export const ROOM_ASK_TEXT_MAX = 4000;
+export const ROOM_ASK_ID_MAX = 64;
+
 export type Actor =
   | { kind: "user" }
   | { kind: "app"; appId: string }
@@ -300,7 +369,49 @@ export interface InstalledApp {
   kind?: AppKind;
 }
 
-export interface InvokeRequest { action: string; input?: unknown; context?: Context; task?: string; waitMs?: number }
+export interface InvokeRequest {
+  action: string; input?: unknown; context?: Context; task?: string; waitMs?: number;
+  /** The input carries text from these sites that would reach `to` (TRUST-HOST.md Part 2): the call always asks, once only. */
+  stain?: TrustStain;
+  /**
+   * Retry identity, 1 to 200 printable characters. The same caller repeating the same key never runs a side-effecting action
+   * twice: the repeat is `denied` with `error.code: "conflict"` and `error.detail.reason` (`already_ran`, `in_progress`,
+   * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
+   */
+  idempotencyKey?: string;
+}
+/** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
+/**
+ * A stained call (Labs: Stain): its input carries text from the sites `from` that would reach `to`. `washed` (Mini's Agent
+ * only) counts the marked values the person washed earlier in the run; the host's card says so, and offers no more.
+ */
+/**
+ * A stained call (TRUST-HOST.md Part 2): text from the sites `from` that would reach `to`. `washed` and `vouched` are words on
+ * the host's card from Mini's Agent (a vouch or a wash also leaves a one-day "Vouched by you" or "Washed by you" ledger
+ * record once the person allows the send once); neither changes what the card offers.
+ */
+export interface TrustStain {
+  from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number };
+  /** On a request's `detail.stain` only: "host" when the host found the stain by itself (Labs Stain's origin index). Never sent by a caller. */
+  foundBy?: "host";
+  /**
+   * On a host-found stain only (`foundBy: "host"`): the values in the call's input the host matched to a page the run read, at
+   * most 8 in input order, so a surface with no list of its own (a guest's card) can say which came from a page. Absent on
+   * requests made before the host listed them. Never sent by a caller.
+   */
+  values?: TrustStainValue[];
+  /** How many more matched values there were than `values` lists (absent when it lists them all). */
+  more?: number;
+}
+/**
+ * One value a host-found stain names: its kind, the token as the host keeps it (an amount as `EUR 22.00`, an IBAN and a phone
+ * number as stored, a payment card number by its last four digits only, `•••• 4242`, a bank routing number masked,
+ * `•••••• 021` or `••-34-56`; at most 120 characters), the input path it is at (`to`, `body`, `recipients[1]`), and the site or
+ * sites whose page gave it.
+ */
+export interface TrustStainValue {
+  kind: "address" | "link" | "amount" | "iban" | "phone" | "card" | "routing"; value: string; at: string; from: string[];
+}
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -310,11 +421,262 @@ export interface ActionInfo extends ActionDef { appId: string; appName: string }
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
-export interface Rule { id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number }
+export interface Rule {
+  id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number;
+  /** When the rule ends (ms epoch). Absent: no end (a legacy local rule or an org rule). TRUST-HOST.md "Types". */
+  expiresAt?: number;
+  /** The request and decide surface it was made from (`via: "settings"` for the rules API). */
+  createdFrom?: { requestId?: string; via?: string };
+  /** The kind the host worked out when the rule was made from a request. */
+  kind?: ActionKind;
+  /** The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor). */
+  risk?: Risk;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). TRUST-HOST.md Part 2. */
+  constraints?: RuleConstraints;
+}
+/** What a rule made in the ledger is limited to, beyond its action and place (kept in `rules.meta_json`). */
+export interface RuleConstraints {
+  amountMax?: { value: number; currency: string };
+  /** A guest's pane scope is for this one external agent only (TRUST-HOST.md Part 5). */
+  agent?: string;
+}
+
+/** The kind of action a request is, as the approval card and the ledger name it (TRUST-SPEC.md 5.2, TRUST-HOST.md). */
+export type ActionKind =
+  | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
+  | "credential" | "connect" | "update" | "other";
+
+/** The harness an agent runs in, on a harness line and a harness card (TRUST-HOST.md Part 3). */
+export type HarnessKind = "claude" | "codex" | "acp";
+
+/** One line of `GET /api/v1/trust` (TRUST-HOST.md "The read model"): a lasting or task yes, or a block, with its end. */
+export interface TrustLine {
+  /**
+   * `"rule:<id>"`, `"req:<id>"`, `"grant:<id>"`, `"harness:<agentId>:<n>"` or `"agent:<agentId>"` (a guest's connection,
+   * TRUST-HOST.md Part 5): the id revoke and restore take.
+   */
+  id: string;
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent" | "vouch"; id: string };
+  /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
+  source: "you" | "task" | "guest" | "org" | "app" | "harness" | "vouch";
+  decision: RuleDecision;
+  /** `harness` names the agent ("Claude Code") and which harness runs it. */
+  who: { kind: "agent" | "external" | "any" | "user" | "app" | "harness"; name: string; id?: string; harness?: HarnessKind };
+  kind: ActionKind;
+  /** `"mail.send.v1"`, `"notes.*"`, `"cap:vault.fill"`. */
+  action: string;
+  /** `"*"` or the place. */
+  where: string;
+  /** The place, or `"Anywhere"`. */
+  whereLabel: string;
+  /** `session`: a harness line, "This conversation". `once`: a vouch record, "This send only". */
+  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session" | "once"; id?: string; label: string };
+  risk: Risk;
+  givenAt: number;
+  givenVia?: string;
+  /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
+  expiresAt: number | null;
+  /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
+  endsWith?: "task" | "time" | "session" | "disconnect";
+  /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
+  via?: "mcp";
+  /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
+  session?: TrustLineSession;
+  /** A local allow rule made before yeses had an end. */
+  legacy?: boolean;
+  /** `end-session`: striking it ends the agent (after this turn or now), and it can't be restored. */
+  revocable: "now" | "admin-only" | "end-session";
+  locked?: { orgId: string };
+  /**
+   * `expiring`: ends within 3 days. `ended`: reached its end within the last 30 days, listed only with `?include=ended`
+   * (TRUST-HOST.md Part 6); its `expiresAt` is the end it reached and `endedAt` when it ended.
+   */
+  status: "active" | "expiring" | "revoked" | "ended";
+  revokedAt?: number;
+  /** On an `ended` line: when it ended. */
+  endedAt?: number;
+  createdFrom?: { requestId?: string; via?: string };
+  uses?: number;
+  lastUsedAt?: number;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). */
+  constraints?: RuleConstraints;
+  /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
+  leash?: LeashMeta;
+  /**
+   * Agent IDs (Labs `labs.agentids`): on a line over MCP servers configured with `wag` (one, or several for `mcp.*`), the IDs Mini issued recently for the
+   * line's agent and that server. Read-only; never a grant.
+   */
+  agentIds?: TrustLineAgentIds;
+  /**
+   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" (or "Washed by you", or both) for one send to
+   * `to`, kept for a day. `count`/`of` are the vouch, left out when the person only washed; `washed` the wash, left out when
+   * there was none. A record, never a yes: it covers no call, and striking it forgets it (it cannot be restored).
+   */
+  vouch?: { from: string[]; to?: string; count?: number; of?: number; washed?: { count: number; of: number } };
+}
+
+/** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
+export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; /** The server, on a line over several. */ server?: string; at: number }
+
+/**
+ * The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few.
+ * `server` is the server, or the servers in words ("tickets and docs") on a line over several (`mcp.*`), listed in `servers`.
+ */
+export interface TrustLineAgentIds { server: string; servers?: string[]; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
+
+/** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
+export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }
+
+/** The counters of a line's leash history (`LeashCounters` in `ui/shell/src/state/leash.ts`). */
+export interface LeashMetaCounters {
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  streakSince: number | null;
+  forgivenInStreak: number;
+  coolUntilClean: number;
+  lastUseFlagged: boolean;
+}
+
+/** A proposal to widen a line by one level (`LeashProposal` in the shell): accepted only in the main window or Settings. */
+export interface LeashMetaProposal {
+  from: 1 | 2;
+  to: 2 | 3;
+  title: string;
+  because: string;
+  what: { text: string; sub?: string };
+  where: { text: string; sub?: string };
+  cost: { text: string; sub?: string };
+  undo: { text: string; sub?: string };
+  acceptLabel: string;
+  offeredAt: number;
+  /** When the widening would end if accepted now: never more than 30 days on. */
+  endsAt: number;
+  counters: LeashMetaCounters;
+}
+
+/**
+ * A line's leash on `GET /api/v1/trust` (TRUST-HOST.md Part 4). Level 3 is an allow line, level 2 an ask line widened to ask
+ * once per task (it always has an end), level 1 an ask line that asks every time. `proposal` only while `labs.leash` is on.
+ */
+export interface LeashMeta {
+  level: 1 | 2 | 3;
+  /** When the line reached this level. */
+  since: number;
+  /** The line's `expiresAt` at levels 2 and 3; `null` at level 1. */
+  endsAt: number | null;
+  /** Uses since `since`. */
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  /** Clean uses still needed after a "Not now" or a rewind before Mini proposes again; absent when 0. */
+  coolUntilClean?: number;
+  /** The last use was in a run the guard flagged; absent when false. */
+  lastUseFlagged?: boolean;
+  /** The most this line could ever earn. */
+  max: 1 | 2 | 3;
+  /** The newest sentence saying why the line is as it is. */
+  because?: string;
+  proposal?: LeashMetaProposal;
+  /** The newest rewinds of a step the line approved (at most 5, oldest first): red ticks, rings once forgiven. Absent when none. */
+  ticks?: LeashTick[];
+}
+
+/** One rewind of a step a line approved (TRUST-HOST.md Part 6). `at` is what the forgive endpoint takes. */
+export interface LeashTick { at: number; forgiven: boolean; run?: string }
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/forgive`: the rewind (a tick's `at`, the newest unforgiven when absent). */
+export interface LeashForgiveBody { at?: number; via?: "main" | "settings" | "ledger" | "requests" }
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/accept` and `/leash/decline`. Returns `{ line: TrustLine }`. */
+export interface LeashAnswerBody {
+  /** Accept only: the level the person saw proposed; refused with `proposal_changed` when it no longer matches. */
+  to?: 2 | 3;
+  /** Where the person answered; anything but these is refused with `surface_not_allowed`. */
+  via?: "main" | "settings" | "ledger" | "requests";
+}
+
+/** The body of `POST /api/v1/trust/leash/rewound` and of the capability op `actions.invoke/rewound`. */
+export interface LeashRewoundBody {
+  task: string;
+  /** Only steps of these actions; all of the run's steps when absent. */
+  actions?: string[];
+}
+
+/** What a rewind came to: lines it shortened, and lines whose streak it only ended. */
+export interface LeashRewound { shortened: string[]; touched: string[] }
+
+/** The body of `POST /api/v1/trust/{harness line}/revoke`: when to end the agent (default `after_turn`). TRUST-HOST.md Part 3. */
+export interface TrustRevokeBody { when: "after_turn" | "now" }
+
+/**
+ * A line the person makes in the ledger (`POST /api/v1/trust/lines/preview`, TRUST-HOST.md Part 2 "Making a line"). The action
+ * is exact (no `*`) for send, pay, delete, share and install; the place is required (not `*`) for those kinds and at high risk;
+ * `expiresInMs` is required except for a low-risk `never`; `amountMax` is required for pay and only for pay.
+ */
+export interface TrustLineDraft {
+  who: "agent" | "external";
+  action: string;
+  where: string;
+  kind: ActionKind;
+  /** The person's own reading; the host takes the higher of it and the kind's floor. */
+  risk: Risk;
+  expiresInMs?: number;
+  never?: boolean;
+  amountMax?: { value: number; currency: string };
+}
+/** `POST /api/v1/trust/lines`: the draft and the sentence the person typed back, which must equal the host's. */
+export interface TrustLineCreate extends TrustLineDraft { confirm: string }
+/**
+ * `POST /api/v1/trust/lines/preview`: the sentence to type back, when the line would end (`null`: never), and the risk and kind
+ * the host will make it at (the risk never below the kind's floor). Hosts before Part 2 left out `risk` and `kind`.
+ */
+export interface TrustLinePreview { sentence: string; expiresAt: number | null; risk?: Risk; kind?: ActionKind }
+
+/**
+ * `POST /api/v1/trust/{lineId}/renew` (TRUST-HOST.md Part 6): the same line, its id, limits and use count kept, with a new end
+ * clamped by its risk. `confirm` is the preview's sentence typed back, needed when `needsConfirm` (send, pay, delete, share,
+ * install, high risk or a capped pay line). Returns `{ line }`.
+ */
+export interface TrustRenewBody { expiresInMs?: number; confirm?: string }
+/** `POST /api/v1/trust/{lineId}/renew/preview`: the new end, and the sentence to type back when it is needed. */
+export interface TrustRenewPreview { sentence: string; needsConfirm: boolean; expiresAt: number; risk: Risk; kind: ActionKind }
+/** `POST /api/v1/trust/keep`: give yeses with no end an end in place (1 to 30 days, 30 by default). */
+export interface TrustKeepBody { ids: string[]; days?: number }
+export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
+/** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
+export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+/**
+ * `GET /api/v1/trust/stain-stats` (Labs "Stain", shell only): Stain's own health check over the last `days` days, kept only on
+ * this device. Counts and durations only. `stained` counts the stained cards the person was asked; `allowed` and `denied` their
+ * own Allow once and Don't allow on them; `vouched` the allowed ones that carried a vouch. `vouchShare` is `vouched / (allowed +
+ * denied)` (null when nothing was decided) and `medianVouchMs` the median time from a card being made to the first vouch on it
+ * (null with no vouch). `theatre` is the spec's kill criterion: at least 10 decided and more than 3 in 10 vouched, or at least 5
+ * vouches and a median under 2 seconds.
+ */
+export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
+/**
+ * One entry of `GET /api/v1/trust/stain-origins` (Labs "Stain", shell only): something the host's origin index keeps from a web
+ * page an agent run or a guest read, one entry per token and site whatever runs read it. `id` is opaque (made with a key the
+ * host keeps in memory only) and is what `POST /api/v1/trust/stain-origins/forget {id}` takes. `display` is the token as a
+ * stain lists it (an email address, a link, `EUR 22.00`, an IBAN, a phone number); a card number is `••••` and a routing
+ * number `••••••`, since the host keeps only their hash. `display` is null for a site's overflow: its content held more of
+ * `kind` than the index keeps (an overflow of addresses is `address` and covers links too), so any value of that kind the run
+ * sends is stained from it. `seenAt` is when a run last saw it there; `overflowed` says the site held more of its kind than is
+ * kept.
+ */
+export interface StainKept { id: string; kind: TrustStainValue["kind"]; display: string | null; site: string; seenAt: number; overflowed: boolean }
+/** `GET /api/v1/trust/stain-origins`: at most 2000 entries, sorted by site and then the latest seen first; `more` counts the rest. */
+export interface StainKeptList { entries: StainKept[]; more: number }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
-export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_always" | "deny" | "answer";
+/** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
+export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
+/** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
+export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
@@ -370,9 +732,22 @@ export interface HostEventMap {
   "schedule.paused": { id: string; reason: string; failures: number };
   "service.exited": { appId: string; id: string; code: number | null; signal: string | null; expected: boolean };
   "pty.exit": { id: string; exitCode: number | null };
+  /** A terminal's coding agent started, changed status or ended (`agent: null`). Same shape as `info().agent`. */
+  "pty.agent": {
+    id: string;
+    agent: {
+      id: string; label: string;
+      status: "working" | "waiting" | "done" | "failed" | "cancelled";
+      reason: "permission" | "question" | "input" | null;
+      title: string | null; tool: string | null; detail: string | null; error: string | null;
+      rich: boolean; since: number; startedAt: number;
+    } | null;
+  };
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
+  /** A trust line appeared, ended, was struck or restored (also sent alongside every `rules.changed`). */
+  "trust.changed": { line?: string; ended?: string[] };
   "vault.status": { locked: boolean };
   "install.review": { review: Record<string, unknown> };
 }
@@ -381,8 +756,8 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; name: string; role: string; projects: ProjectNode[] }
-export interface OrgNode { id: string; name: string; role: string; workspaces: WorkspaceNode[] }
+export interface WorkspaceNode { id: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
+export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
@@ -408,6 +783,10 @@ export interface Layout {
 export interface BridgeRect { x: number; y: number; w: number; h: number }
 
 // Bridge messages (app iframe <-> shell)
+/** The Lasso card's built-in text shortcuts the Browser's right-click menu offers too (flow BRW-21). */
+export const LASSO_RUN_ACTIONS = ["summarize", "translate", "explain"] as const;
+export type LassoRunAction = (typeof LASSO_RUN_ACTIONS)[number];
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -430,9 +809,63 @@ export type BridgeMessage =
   | { mini: 1; type: "setTitle"; title: string; subtitle?: string }
   | { mini: 1; type: "island"; state: string; text: string; progress?: number }
   // `context` opens the view in another workspace the person has (the shell switches to it first; CONTRACT § 5).
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context }
+  // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
+  // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string }
   | { mini: 1; type: "toast"; text: string; action?: string }
   | { mini: 1; type: "focus" }
+  // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
+  // With "Mod+," an app that named its parts adds `point` (./pointParts `ShellKeyPoint`): whether the pointer points here, and the named part under it.
+  | { mini: 1; type: "shell.key"; combo: ShellKey; point?: { here: boolean; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null } }
+  // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
+  | { mini: 1; type: "shell.hyper"; code: string }
+  // Shell → app: which held chords the shell keeps for itself right now. `glide` is Control+Tab (the lab `labs.glide`); sent
+  // only once that is on, and again when it goes off. While it is on the frame forwards the chord as `shell.glide`.
+  // `dismiss` is true only while the shell shows a note that goes on Escape or a press anywhere (./shellKeys `DismissBy`);
+  // while it is, the frame says `shell.dismiss`. Left out, it stays as it was (off, in a frame never told).
+  | { mini: 1; type: "shell.chords"; glide: boolean; dismiss?: boolean }
+  // Escape pressed in this frame, or its page pressed, while the shell asked (`shell.chords {dismiss: true}`): the kind only.
+  | { mini: 1; type: "shell.dismiss"; by: DismissBy }
+  // Copy as call (labs.copycall), the Dashboard → shell: the show-calls chord or Escape pressed with the keyboard in its frame, so
+  // the window's one show-calls toggle follows (`show` is the state asked for). Read from the Dashboard only, with the lab on.
+  | { mini: 1; type: "calls.show"; show: boolean }
+  // Copy as call (labs.copycall), the Agent → shell: "Open in the bar" pressed on a `mini call` line it shows. The shell puts the
+  // line in ⌘K's bar as if pasted, only while that frame has the keyboard; its confirm step's own press is what runs it.
+  | { mini: 1; type: "calls.open"; line: string }
+  // Copy as call (labs.copycall), the Dashboard → shell: where a pinned tile the shell marked for a pasted line is now, in the
+  // frame's viewport, or that it went (null), so the shell's note and Mini's hand follow it. Read only from the frame that named it.
+  | { mini: 1; type: "calls.tile"; tile: string; rect: { x: number; y: number; w: number; h: number } | null }
+  // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
+  // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
+  | { mini: 1; type: "shell.keys"; keys: LabKey[] }
+  // One of those lab keys (./shellKeys `labKeyOf`) pressed while this frame had keyboard focus and not taken by the app: its name only.
+  | { mini: 1; type: "shell.labkey"; combo: LabKey }
+  // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
+  | { mini: 1; type: "shell.glide"; act: GlideAct }
+  // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
+  // sent once that is on, and again (`watch: false`) when it goes off. While it is on the frame says `shell.busy`.
+  | { mini: 1; type: "shell.chrome"; watch: boolean }
+  // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
+  // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
+  | { mini: 1; type: "shell.busy"; act: ChromeAct }
+  // Shell → app: the shell at phone widths (the lab `labs.phoneshell`) or Rooms on a tablet (`labs.tabletrooms`) is on at its
+  // widths and wants to hear of a pane or room swipe that starts over this frame; sent once that holds (and to each frame at
+  // `init` while it does), and again (`watch: false`) when it stops. While it holds the frame says `shell.swipe`.
+  | { mini: 1; type: "shell.swipes"; watch: boolean }
+  // A two-finger swipe, or one along the bottom edge (./swipes `classifySwipe`), over this frame that the app did not take for
+  // itself: the direction only, never a position or anything on the page.
+  | { mini: 1; type: "shell.swipe"; dir: SwipeDir }
+  // Shell → app: Circle it (the lab `labs.circleit`, ./ink) wants this frame's pen strokes; sent once that is on, and again
+  // (`on: false`) when it goes off. While it is on the frame forwards each pen stroke as `ink.stroke`.
+  | { mini: 1; type: "ink.watch"; on: boolean }
+  // A pen stroke in this frame while Circle it is on (./ink `parseInkStroke`): points in the frame's viewport, nothing else.
+  | { mini: 1; type: "ink.stroke"; phase: "start" | "move" | "end" | "cancel"; pts: [number, number][] }
+  // Shell → app: Pointer tail (the lab `labs.pointertail`, ./tail) wants to know where the pointer and the caret are in this
+  // frame; sent once that is on, and again (`on: false`) when it goes off. While it is on the frame says `tail.at`.
+  | { mini: 1; type: "tail.watch"; on: boolean }
+  // Where the pointer is in this frame, the caret's box while the person types in a text field here, the pointer leaving the
+  // frame, or Shift+Escape pressed here (./tail `parseTailAt`: exactly one of them). Positions in the frame's viewport only.
+  | { mini: 1; type: "tail.at"; x?: number; y?: number; caret?: { x: number; y: number; w: number; h: number }; out?: true; unfurl?: true }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`
@@ -442,10 +875,18 @@ export type BridgeMessage =
   // shell → app frames (never native pages): Increase contrast for this app, "more" or null (follow the system). Sent after
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
+  // shell → app frames (never native pages): Text size as a multiplier (0.75-1.6, null for the design size), Compact density
+  // and Reduce transparency (null for comfortable and for following the system; "full" keeps translucency even when the
+  // system asks for less, and SDKs from before it ignore that value). Sent after `init` when any is not the
+  // default and on every change; the SDK writes `--text-scale`, `data-density` and `data-transparency` on the root.
+  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | "full" | null }
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
-  | { mini: 1; type: "pack"; tokens: Record<string, string> | null }
+  // `look` is there only for a theme file of format 2 that says something (and never under Increase contrast): the shell's
+  // compiled `--c-*` custom properties (`c`, names without the `--c-` prefix) and its marks (`m`). The SDK validates it and
+  // keeps only known names with safe values.
+  | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
@@ -461,6 +902,18 @@ export type BridgeMessage =
   | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
   // Who is looking at widgets: locked, presenting (screen sharing), `privacy.widgetsWhenLocked` and the organisation's ceilings. Pass widget output through `redactWidgetOutput` with it (AK9).
   | { mini: 1; type: "audience"; audience: AudienceContext }
+  // Customs (labs, core setting `labs.customs`): the Room the window is in, `null` once it leaves one or the lab goes off. Sent only
+  // to the Agent, only while the lab is on; `init` carries `room` when there is one. `mini.room` and `mini.on("room")`.
+  | { mini: 1; type: "room"; room: RoomContext | null }
+  // Customs, the crossing: the Agent asks the shell to take the person's edited question to another Room. The shell never switches
+  // by itself: it shows its own card ("Go to <room> and ask" / "Cancel"); only the person's press switches the window's Room and
+  // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
+  | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
+  | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
+  // Kin (labs, core setting `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. The tab and a
+  // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
+  // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
+  | { mini: 1; type: "kin.open"; tabId: string; ref: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
@@ -468,6 +921,11 @@ export type BridgeMessage =
   | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
+  // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per
+  // app: a because line and its evidence; `on` false while the lab is off or suggestions are blocked), and the Dashboard → shell
+  // `dashwrite.clear` (the person pressed "Forget what it noticed": the shell deletes its record of app opens).
+  | { mini: 1; type: "dashwrite"; on: boolean; hints: DashWriteHint[] }
+  | { mini: 1; type: "dashwrite.clear" }
   // The Dashboard's widget catalog: shell → the Dashboard `widgets.library {widgets}` (the Library's widgets: names, sizes, placements,
   // static previews), the Dashboard → shell `widget.place {target: "sidebar" | "gallery", app, widget, size}`.
   | { mini: 1; type: "widgets.library"; widgets: Record<string, unknown>[] }
@@ -479,6 +937,64 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
+  | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  // App → shell, first-party Browser only (flow BRW-21): its right-click menu ran a Lasso shortcut on the selected text, as a press on the
+  // Lasso card's same row would. `rect` is where the menu was, in the app viewport's CSS pixels. Any other app's is ignored.
+  | { mini: 1; type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
+  // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
+  // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
+  // `landing` (a token, ids only) names where the app put it, when the app can take it back out on the shell's `seam.undo`.
+  | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop"; landing?: string }
+  // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
+  // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean>; source?: string }
+  // App → shell: the passage a lift named with `source` (a token, ids only, `mini.seam.source`) changed in the app since (`mini.seam.changed`,
+  // `./seam` `parseSeamChanged`). Nothing about how. The seam's ledger may then offer "Take the change"; only the person's press runs it.
+  | { mini: 1; type: "seam.changed"; source: string }
+  // App → shell: Recipes by doing (labs `recdo`; `./actionDid`, CONTRACT § 5 "Actions done in an app's own screen"). The person just ran one
+  // of this app's own declared actions from its own screen: the action's id and its input only (`mini.actions.did`). The shell runs nothing;
+  // it keeps it as a recipe step only while a recording is on, only for an action the sending app declares and input its schema takes.
+  | { mini: 1; type: "action.did"; action: string; input: Record<string, unknown> }
+  // App → shell: One surface (labs `surface`; `./oneSurface`, CONTRACT § 5 "One surface"). An item here is the same object as an item in
+  // another app; the shell keeps the links on this device and answers with the commands `surface.state` and `surface.take`. Ignored with the lab off.
+  | { mini: 1; type: "surface.hello" }
+  | { mini: 1; type: "surface.put"; place: { scope: string; item: string; where: string; params: Record<string, string> }; text: string; to: string }
+  | { mini: 1; type: "surface.edit"; id: string; text: string }
+  | { mini: 1; type: "surface.seen"; id: string; rev: number }
+  | { mini: 1; type: "surface.unlink"; id: string; why: "copy" | "deleted" }
+  | { mini: 1; type: "surface.open"; id: string; app: string }
+  | { mini: 1; type: "surface.restore"; id: string; place: { scope: string; item: string; where: string; params: Record<string, string> } }
+  // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
+  // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
+  | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "point.end" }
+  | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
+  | { mini: 1; type: "point.list"; seq: number }
+  // The two-finger hold over an app (touch): app → shell `point.hold` says two fingers rested still here and names the part between
+  // them (or null); shell → app `point.held` says the shell opened a panel for it, so the frame keeps the lifting fingers' click. Optional.
+  | { mini: 1; type: "point.hold"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  | { mini: 1; type: "point.held"; seq: number }
+  // "Change this…" (the keyboard's way to a part's panel): shell → app `point.focus` asks which named part holds focus; app → shell
+  // `point.focused` names it (or null). Optional.
+  | { mini: 1; type: "point.focus"; seq: number }
+  | { mini: 1; type: "point.focused"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
+  // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
+  // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says
+  // what happened. The SDK answers by itself. The remote hand never presses an approval, a send, a payment, a delete or a submit.
+  | { mini: 1; type: "hand.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "hand.press"; x: number; y: number; seq: number; expect: string }
+  | { mini: 1; type: "hand.target"; seq: number; target: HandTarget | null }
+  | { mini: 1; type: "hand.done"; seq: number; done: boolean; act?: "click" | "caret" | "none"; why?: "none" | "changed" | "refused"; say?: string }
+  | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
+  // The bar knows the pane, a dry run in the pane (labs `bar`; `./barPreview`, CONTRACT § 5 "A dry run in the pane"): shell → app
+  // `bar.preview` asks the frame to draw what one of its own actions would do with the input typed so far, `bar.preview.end` takes it
+  // away; app → shell `bar.preview.shown` says whether it drew it. Nothing is stored, sent or changed for it. Optional both ways.
+  | { mini: 1; type: "bar.preview"; seq: number; action: string; input: Record<string, string | number | boolean> }
+  | { mini: 1; type: "bar.preview.end"; seq: number }
+  | { mini: 1; type: "bar.preview.shown"; seq: number; shown: boolean; label?: string }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.
@@ -501,6 +1017,9 @@ export type BridgeMessage =
   | { mini: 1; type: "island.mode"; id: string; mode: "rest" | "bar" | "stage" }
   | { mini: 1; type: "island.dock"; w: number; h: number }
   | { mini: 1; type: "island.start" }
+  // The Island app's pill pressed and held (CONTRACT § 5 "Island hold"; the shell's lab `labs.islandcc`): a gesture only, sent while
+  // the last `island.state` said `hold: true`; `held` opens the shell's island control centre.
+  | { mini: 1; type: "island.hold"; phase: "start" | "held" | "end" }
   // Developer mode (Browser Inspect Element): the app asks, the shell answers with whether it is on now.
   | { mini: 1; type: "developerMode.ask"; id: string }
   // An app's own thread (the Agent's cards): `request.review` opens the shell's review dialog over the pane; `question.answer`
@@ -510,7 +1029,7 @@ export type BridgeMessage =
   | { mini: 1; type: "question.answer.result"; re: string; ok: boolean; error?: string }
   // shell → Island app: the answer to `island.mode` (`phase` start | end | refused), the ordered activities to draw, and an app → shell press on an entry.
   | { mini: 1; type: "island.mode"; re?: string; mode: "rest" | "bar" | "stage"; from?: string; phase: "start" | "end" | "refused"; reason?: string; durationMs?: number; reduceMotion?: boolean; bar?: BridgeRect; stage?: BridgeRect; safeLeft?: number; chip?: { right: number; width: number } }
-  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean }
+  | { mini: 1; type: "island.state"; v: number; now: number; items: Record<string, unknown>[]; reduceMotion: boolean; hold?: boolean }
   | { mini: 1; type: "island.act"; op: "action" | "open" | "dismiss"; key: string; action?: string }
   // Collaborative rooms (`mini.collab`): shell → app `collab.scope` (a push, or the answer to `collab.scope.get` with `re`);
   // `collab.local` both ways (the shell relays it to the app's other frames and windows); app → shell status and mode.
@@ -521,6 +1040,9 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
+  // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
+  // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
+  | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }
@@ -575,7 +1097,35 @@ export interface MetricsSnapshot {
 }
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
+// ---------------------------------------------------------------- host.desktop
+// Reading a window of another program and pressing a control in it, through the system's accessibility interface.
+// macOS only, off until the person turns on its Labs switch, only for the programs the app declared, asked before each use.
+export interface DesktopStatus { platform: string; accessibility: "granted" | "notGranted"; locked: boolean }
+export interface DesktopApp { name: string; bundleId: string; pid: number }
+export interface DesktopWindow { app: DesktopApp; index: number; title: string; minimized: boolean }
+export interface DesktopSnapshot {
+  /** Names this reading in `describe`, `press` and `setValue`. Good for two minutes, or until it is used to press or type. */
+  id: string;
+  app: DesktopApp;
+  window: { index: number; title: string; width: number; height: number };
+  /** One element per line: tabs for depth, then `<index> <role> "<label>"` and what applies of `value="…"`, `disabled`, `focused`, `[press]`, `[setValue]`. */
+  tree: string;
+  elementCount: number;
+  focusedElement: number | null;
+  /** True when the window had more than the snapshot holds. */
+  truncated: boolean;
+}
+export interface DesktopElement { app: { name: string; bundleId: string }; window: string; role: string; label: string; actions: ("press" | "setValue")[] }
+export interface DesktopActionResult {
+  ok: true; path: "accessibility";
+  /** `setValue` only: whether the element reported the new value when read back. */
+  verified?: boolean;
+}
+
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+import type { ActionPreview } from "./actionPreview";
+export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
+export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, MAX_KIN_PAGE, checkEntryKin, kinCitedPage, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

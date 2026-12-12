@@ -3,9 +3,9 @@
 // whose mail port lets `mail_send` answer; the worker has no route to the portal's messages. Each mail thread runs in its
 // own chat (core/mail.ts `mailThreadChat`), never in the owner's chat with the bot.
 import type { Mini } from "@mini/sdk";
-import { listBotMail, mailThreadChat, mailThreadId, syncThreadSettings } from "../core/mail";
+import { deleteBotMail, listBotMail, mailThreadChat, mailThreadId, restoreBotMail, syncThreadSettings } from "../core/mail";
 import { MailWatcher } from "../core/mail-watch";
-import { runTurn } from "../core/loop";
+import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, Conversation, RunOptions } from "../core/types";
 import type { BotMailPort } from "../platform/mail";
@@ -54,7 +54,7 @@ export class ControllerMail {
         // with it; the rules are the thread chat's copy of the bot's.
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(botId);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `mail:${trigger.messageId}`, mail: trigger, ...(trigger.hops ? { handoffDepth: trigger.hops } : {}) };
-        const r = await runTurn(h.platform, { text: prompt, conversationId: id, mustExist: true, options, onRun: (run) => onRun(run.id) });
+        const r = await (await loadEngine()).runTurn(h.platform, { text: prompt, conversationId: id, mustExist: true, options, onRun: (run) => onRun(run.id) });
         if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
         h.announce();
         return { runId: r.run.id, status: r.run.status };
@@ -72,14 +72,19 @@ export class ControllerMail {
       try { this.offs.push(this.h.mini.on(type, f as never)); } catch { /* outside Mini: no host events */ }
     };
     on("portal.message.created", (e) => this.watcher.onEvent(e?.data));
-    on("portal.resync", () => void this.watcher.sync());
-    // Another workspace has other bots, and a team scope gives them addresses a personal one does not.
-    const moved = () => { void this.watcher.sync(); if (this.h.state.mail) void this.load(); };
+    on("portal.resync", () => void this.sync());
+    // Another workspace has other bots, and their addresses are on another portal (a team's, or Mini's own in a personal one).
+    const moved = () => { this.h.port.recheck(); void this.sync(); if (this.h.state.mail) void this.load(); };
     on("context", moved);
     // A grant the person allowed (or took back) in Settings › Apps.
-    on("apps.changed", () => { this.h.port.recheck(); moved(); });
+    on("apps.changed", moved);
     try { this.offs.push(this.h.mini.collab.onScope(moved)); } catch { /* no collab scope here */ }
-    void this.watcher.sync();
+    void this.sync();
+  }
+
+  /** The watcher reads addresses as it goes, so they are found out first. */
+  private sync(): Promise<void> {
+    return this.h.port.ready().then(() => this.watcher.sync());
   }
 
   stop() {
@@ -101,6 +106,7 @@ export class ControllerMail {
   private async loadOnce() {
     const { h } = this;
     h.set({ mail: { bots: h.state.mail?.bots ?? [], loading: true } });
+    await h.port.ready();
     const bots = h.state.convs.filter((c) => c.bot);
     const rows = await Promise.all(bots.map(async (b): Promise<MailBotView> => {
       const records = [...(await listBotMail(h.platform.store, b.id))].reverse();
@@ -125,9 +131,19 @@ export class ControllerMail {
     return this.watcher.decline(botId, messageId).finally(() => void this.load());
   }
 
+  /** The owner deletes a mail that waits for them: it never starts the bot and leaves the Mail page; true when it was waiting. */
+  remove(botId: string, messageId: string): Promise<boolean> {
+    return deleteBotMail(this.h.platform.store, botId, messageId, Date.now()).then((r) => !!r).finally(() => void this.load());
+  }
+
+  /** Undo a delete: the mail waits for the owner again; true when it was still deleted. */
+  restore(botId: string, messageId: string): Promise<boolean> {
+    return restoreBotMail(this.h.platform.store, botId, messageId).then((r) => !!r).finally(() => void this.load());
+  }
+
   /** Look for new mail now (the Mail view's refresh). */
   check(): Promise<void> {
     this.h.port.recheck();
-    return this.watcher.sync().then(() => this.load());
+    return this.sync().then(() => this.load());
   }
 }

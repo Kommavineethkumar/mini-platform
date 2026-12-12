@@ -17,6 +17,7 @@ const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "b
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
 const ext = (path: string) => path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase() ?? "";
 export const isPdf = (path: string) => ext(path) === "pdf";
+export const isImage = (path: string) => imageExt.has(ext(path));
 
 export function previewOf(path: string, text: string, size = new TextEncoder().encode(text).byteLength, max = MAX_PREVIEW_BYTES): Preview {
   const extension = ext(path);
@@ -53,6 +54,8 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
+
+export type RestoreReview = { path: string; currentHash: string | null };
 
 export function contentHash(text: string): string {
   let a = 0x811c9dc5, b = 0x9e3779b9;

@@ -28,7 +28,7 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   try {
     act(() => render(h(Sidebar, { sheet: true }), root));
-    for (const layout of ["browser", "day", "stacks", "zero", "sites"] as const) {
+    for (const layout of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
       act(() => { sidebarLayout.value = layout; paletteOpen.value = false; sidebarSheet.value = true; });
       const search = root.querySelector<HTMLButtonElement>(".sb-top .search-pill")!;
       expect(search).not.toBeNull();
@@ -43,13 +43,13 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   }
 });
 
-it("only marks the focused view's row current across all five layouts", () => {
+it("only marks the focused view's row current across every layout, Rooms included", () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = ["browser", "terminal"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
   sidebarEntries.value = [entry("Google", { state: { active: true } }), entry("Shell", { appId: "terminal", state: { active: true } })];
   layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "terminal-view", appId: "terminal", viewId: "main", slot: "pane" }] };
   act(() => render(h(Sidebar, { sheet: true }), root));
-  for (const variant of ["browser", "day", "stacks", "zero", "sites"] as const) {
+  for (const variant of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
     act(() => { sidebarLayout.value = variant; focusedId.value = "terminal-view"; });
     expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Shell"]);
     act(() => { focusedId.value = "browser-view"; });
@@ -119,4 +119,27 @@ it("exposes row state and opens its menu from the keyboard", () => {
   expect(button.getAttribute("aria-label")).toContain("playing audio, loading, unread");
   act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true })); });
   expect(onMenu).toHaveBeenCalledWith(expect.objectContaining({ e }));
+});
+
+it("lists the Journal layout only while its lab is on, and falls back to the default while it is off", async () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  const { labJournal } = await import("../../state/labs");
+  try {
+    act(() => { sidebarLayout.value = "journal"; });
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    expect(root.querySelector(".jr-body")).toBeNull();
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    const menu = () => { act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click()); return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
+    const off = menu();
+    expect(off.some((t) => t.startsWith("Rooms"))).toBe(true);
+    expect(off.some((t) => t.startsWith("Journal"))).toBe(false);
+    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
+    act(() => { labJournal.value = true; });
+    expect(menu().some((t) => t.startsWith("Journal"))).toBe(true);
+    act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
+    expect(root.querySelector(".jr-body")).not.toBeNull();
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Journal");
+  } finally {
+    labJournal.value = false; sidebarLayout.value = "browser"; vi.unstubAllGlobals();
+  }
 });

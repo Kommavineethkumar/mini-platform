@@ -4,16 +4,19 @@ use crate::backends::{PtyApi, VaultApi};
 use mini_contract::{
     new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, Rule, WorkerExecutor,
 };
-use mini_store::{LocalWorkspace, Store, TokenKind, TokenRow};
+use mini_store::{AccountRow, LocalWorkspace, Store, TokenKind, TokenRow};
 use rand::RngCore;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use tokio::sync::{broadcast, oneshot};
+
+mod wire;
+pub use wire::{WireBus, WireEvent};
 
 pub type S = Arc<HostState>;
 
@@ -35,6 +38,8 @@ pub struct PendingReview {
     pub replaces: Option<serde_json::Value>,
     /// Set when this is an update of the installed version: what it adds (updates.rs).
     pub update: Option<crate::updates::UpdateInfo>,
+    /// Manual Portal updates recheck this exact install and context on confirmation.
+    pub portal_update: Option<crate::updates::PortalUpdateReview>,
 }
 
 pub(crate) const FRAME_EVENT: &str = "webview.frame";
@@ -44,8 +49,22 @@ pub(crate) const FRAME_EVENT: &str = "webview.frame";
 /// revocation watch) would deep-copy each picture only to drop it. Only the owning app's tokens ever see a frame.
 pub struct Frame {
     pub app_id: String,
-    /// The event as the socket sends it.
+    /// The event as a text socket sends it.
     pub text: axum::extract::ws::Utf8Bytes,
+    /// The same frame in the binary form of [`frame_wire`](crate::engines::chromium::frame_wire), encoded once and shared
+    /// by every socket that asked for binary frames (ws.rs, `?frames=binary`). `None` when no such socket was open as
+    /// the frame was sent, or when the binary form cannot carry it; those sockets then get `text`, which they also read.
+    pub binary: Option<bytes::Bytes>,
+}
+
+/// Held by an event socket that takes `webview.frame` as binary messages, for as long as it wants frames. While any is
+/// held, [`HostState::send_frame`] also encodes each frame in the binary form; with none, nothing is encoded.
+pub(crate) struct BinaryFrames(Arc<AtomicUsize>);
+
+impl Drop for BinaryFrames {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// The settings cache: the store revision it was read at, and the settings.
@@ -53,10 +72,87 @@ type CachedSettings = Option<(u64, Arc<serde_json::Map<String, Value>>)>;
 /// The rules cache: the store revision it was read at, the rules, and when the earliest one expires.
 type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
 
+/// Cached immutable app asset file in RAM (`version~sha256` packages only).
+#[derive(Clone)]
+pub struct CachedAppFile {
+    pub bytes: axum::body::Bytes,
+    pub etag: Arc<str>,
+    pub gz: Option<axum::body::Bytes>,
+}
+
+/// Bounded in-memory cache of immutable app asset files (cleared on eviction once over budget).
+#[derive(Default)]
+pub struct AppFileCache {
+    pub rev: u64,
+    pub total_bytes: usize,
+    pub entries: HashMap<(String, String, String), CachedAppFile>,
+}
+
+pub const APP_FILE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
+pub const APP_FILE_CACHE_MAX_ITEM: usize = 4 * 1024 * 1024;
+
+/// How many contexts keep an [`ActionIndex`] at once (the oldest goes first).
+pub const ACTION_INDEX_CONTEXTS: usize = 8;
+
+/// Who answers an action id in one context ([`ActionIndex`]): indexes into [`ActionIndex::apps`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionSlot {
+    /// The app and the position of the action in its manifest.
+    One(usize, usize),
+    /// The first two visible apps that declare it, in visible order: nothing runs.
+    Conflict(usize, usize),
+}
+
+/// `dispatch::find_action`'s answers for one context: every action id the enabled visible apps declare there. Built from one
+/// [`HostState::cached_apps`] list and held with it, so it is stale as soon as that list is replaced: every app write (install,
+/// update, uninstall, enable/disable, the namespace quarantine) bumps the store's app revision, which replaces the list.
+pub struct ActionIndex {
+    pub apps: Arc<Vec<InstalledApp>>,
+    /// The context fields visibility reads (`apps::scope_in_context`).
+    pub workspace: String,
+    pub project: Option<String>,
+    pub org: Option<String>,
+    pub actions: HashMap<String, ActionSlot>,
+}
+
+impl ActionIndex {
+    /// Run [`crate::apps::visible_indices`] (the scope-winner and namespace rules) once and record each enabled winner's actions.
+    fn build(apps: Arc<Vec<InstalledApp>>, ctx: &Context) -> Self {
+        let mut actions: HashMap<String, ActionSlot> = HashMap::new();
+        for (i, enabled) in crate::apps::visible_indices(&apps, ctx) {
+            if !enabled {
+                continue;
+            }
+            for (k, def) in apps[i].manifest.actions.iter().enumerate() {
+                match actions.get_mut(def.id.as_str()) {
+                    None => {
+                        actions.insert(def.id.clone(), ActionSlot::One(i, k));
+                    }
+                    // A second app declares it; an id repeated in one manifest is answered by its first entry (`Manifest::action`).
+                    Some(slot) => {
+                        if let ActionSlot::One(first, _) = *slot {
+                            if first != i {
+                                *slot = ActionSlot::Conflict(first, i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ActionIndex { apps, workspace: ctx.workspace.clone(), project: ctx.project.clone(), org: ctx.org.clone(), actions }
+    }
+
+    fn is_for(&self, apps: &Arc<Vec<InstalledApp>>, ctx: &Context) -> bool {
+        Arc::ptr_eq(&self.apps, apps) && self.workspace == ctx.workspace && self.project == ctx.project && self.org == ctx.org
+    }
+}
+
 /// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
 #[derive(Default)]
 pub struct HostCaches {
     pub apps: RwLock<Option<(u64, Arc<Vec<InstalledApp>>)>>,
+    /// Per-context action lookups over `apps` (at most [`ACTION_INDEX_CONTEXTS`]), see [`HostState::action_index`].
+    pub action_index: RwLock<Vec<Arc<ActionIndex>>>,
     pub settings: RwLock<CachedSettings>,
     pub active: RwLock<Option<(u64, Context)>>,
     pub rules: RwLock<CachedRules>,
@@ -65,9 +161,24 @@ pub struct HostCaches {
     #[allow(clippy::type_complexity)]
     pub tokens: RwLock<(u64, u64, HashMap<String, (crate::auth::Caller, Option<i64>, Instant)>)>,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
+    /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
+    pub invokes_in_flight: Mutex<HashSet<(String, String)>>,
     /// `(app_revision, (app_id, version) -> (canonical_root, csp_header, sha256, is_dev))`
     #[allow(clippy::type_complexity)]
     pub app_assets: RwLock<(u64, HashMap<(String, String), (PathBuf, String, String, bool)>)>,
+    pub app_files: RwLock<AppFileCache>,
+    /// Keyed by `(store workspace revision, workspaces_forgotten)`.
+    #[allow(clippy::type_complexity)]
+    pub workspaces: RwLock<Option<((u64, u64), Arc<Vec<LocalWorkspace>>)>>,
+    /// Bumped by [`HostState::forget_cached_workspaces`] after a write the store's revision does not count.
+    pub workspaces_forgotten: std::sync::atomic::AtomicU64,
+    pub accounts: RwLock<Option<(u64, Arc<Vec<AccountRow>>)>>,
+    pub data_versions: RwLock<(u64, HashMap<String, u32>)>,
+    pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
+    #[allow(clippy::type_complexity)]
+    pub icons: RwLock<(u64, HashMap<String, (Arc<String>, Arc<String>)>)>,
+    /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
+    pub bot_host_id: std::sync::OnceLock<String>,
 }
 
 pub struct HostState {
@@ -79,17 +190,29 @@ pub struct HostState {
     pub protection: Arc<crate::protect::DataProtection>,
     pub profile: PathBuf,
     pub local_portal: crate::local_portal::LocalPortal,
+    /// The always-on portal behind personal workspaces; `None` unless the builder asked for one.
+    pub personal_portal: Option<crate::local_portal::LocalPortal>,
     pub relay: Arc<crate::relay::Relay>,
+    /// Chat channels to Mini's agent (channels/): adapters, accounts and pairing.
+    pub channels: Arc<crate::channels::Channels>,
     pub model_discovery_targets: Vec<crate::model_discovery::Runtime>,
     /// Auto-register detected coding agents (see `agent_autoreg`).
     pub detect_agents: bool,
     pub port: AtomicU16,
+    /// Local app file grants belong to the host that issued them.
+    pub(crate) app_file_grants: Mutex<crate::grants::Grants<()>>,
     pub dev: bool,
     pub role: String,
     pub started: Instant,
-    pub events: broadcast::Sender<Event>,
+    /// Host events, each wrapped once by [`HostState::emit`]: a subscriber's receive bumps a count instead of copying the event.
+    pub events: broadcast::Sender<Arc<Event>>,
     /// `webview.frame` events, which [`HostState::emit`] keeps off `events` (see [`Frame`]).
     pub frames: broadcast::Sender<Arc<Frame>>,
+    /// How many event sockets take frames as binary messages now ([`BinaryFrames`], [`HostState::binary_frames`]).
+    pub(crate) binary_frame_sockets: Arc<AtomicUsize>,
+    /// The same events as `events`, for the event sockets (ws.rs): serialised once per audience, with high-rate keyed
+    /// updates (titles, progress) coalesced to one per key per frame (see [`WireBus`]). Host tasks keep reading `events`.
+    pub wire: WireBus,
     /// The engine whose pages send `frames`, asked for their newest when a socket lost some ([`HostState::frames_after_lag`]).
     pub frame_source: std::sync::OnceLock<std::sync::Weak<crate::engines::chromium::Chromium>>,
     /// Ids of requests that changed status (decided or expired).
@@ -108,6 +231,12 @@ pub struct HostState {
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
+    /// MCP sessions of external agents (guests, TRUST-HOST.md Part 5): session id (the invocation `task`) → when the host first
+    /// saw it (ms epoch). In memory only; the ledger and the guest card show it as the session's timer.
+    pub guest_sessions: Mutex<HashMap<String, i64>>,
+    /// Labs "Stain": the address-like tokens agent runs read on web pages, per run, with the site (stain_origins.rs). In
+    /// memory only, bounded, a day long.
+    pub stain_origins: Mutex<crate::stain_origins::Index>,
     /// ACP agents kept for the next turn of their conversations (acp_session.rs).
     pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
@@ -119,6 +248,8 @@ pub struct HostState {
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
     pub background: crate::background::Shared,
+    /// The link clicked outside Mini that waits for the shell (links.rs).
+    pub links: crate::links::Inbox,
     /// The lightweight widget runtime: data, watchers and budgets of every widget on screen (widgetrt.rs).
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).
@@ -172,6 +303,8 @@ impl HostState {
         ) {
             self.token_changed.notify_waiters();
         }
+        let event = Arc::new(event);
+        self.wire.publish(event.clone());
         let _ = self.events.send(event);
     }
 
@@ -182,8 +315,19 @@ impl HostState {
             return None;
         }
         let (Some(app_id), Ok(text)) = (event.app_id.clone(), serde_json::to_string(event)) else { return None };
-        let frame = Arc::new(Frame { app_id, text: text.into() });
+        // Encoded once here, for every binary socket of the app to share; skipped while there is none.
+        let binary = (self.binary_frame_sockets.load(Ordering::Relaxed) > 0)
+            .then(|| crate::engines::chromium::frame_wire::encode_fields(&event.payload))
+            .flatten()
+            .map(bytes::Bytes::from);
+        let frame = Arc::new(Frame { app_id, text: text.into(), binary });
         self.frames.send(frame.clone()).ok().map(|_| frame)
+    }
+
+    /// Count an event socket that takes frames as binary messages until the returned guard is dropped.
+    pub(crate) fn binary_frames(&self) -> BinaryFrames {
+        self.binary_frame_sockets.fetch_add(1, Ordering::Relaxed);
+        BinaryFrames(self.binary_frame_sockets.clone())
     }
 
     /// An event socket of `app_id` fell behind `frames` (`rx`) and lost some. Returns the newest frame of each of the app's
@@ -287,6 +431,27 @@ impl HostState {
         Ok(list)
     }
 
+    /// The [`ActionIndex`] of `ctx` over the current [`cached_apps`](Self::cached_apps) list, built on first use and whenever that
+    /// list was replaced. A hit allocates nothing.
+    pub fn action_index(&self, ctx: &Context) -> MiniResult<Arc<ActionIndex>> {
+        let apps = self.cached_apps()?;
+        if let Ok(g) = self.caches.action_index.read() {
+            if let Some(hit) = g.iter().find(|ix| ix.is_for(&apps, ctx)) {
+                return Ok(hit.clone());
+            }
+        }
+        let index = Arc::new(ActionIndex::build(apps.clone(), ctx));
+        if let Ok(mut g) = self.caches.action_index.write() {
+            // Indexes of an older list are dead; so is another build of this context that raced this one.
+            g.retain(|ix| Arc::ptr_eq(&ix.apps, &apps) && !ix.is_for(&apps, ctx));
+            if g.len() >= ACTION_INDEX_CONTEXTS {
+                g.remove(0);
+            }
+            g.push(index.clone());
+        }
+        Ok(index)
+    }
+
     /// Cached core settings map, invalidated automatically on any setting mutation in `Store`.
     pub fn cached_settings(&self) -> MiniResult<Arc<serde_json::Map<String, Value>>> {
         let rev = self.store.settings_revision();
@@ -306,6 +471,102 @@ impl HostState {
 
     pub fn setting_cached(&self, key: &str) -> MiniResult<Option<Value>> {
         Ok(self.cached_settings()?.get(key).cloned())
+    }
+
+    /// Drops the cached workspace list after a write that bypasses `Store`'s workspace revision (a backup restore
+    /// inserts its workspaces in its own transaction).
+    pub fn forget_cached_workspaces(&self) {
+        self.caches.workspaces_forgotten.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Cached local workspaces list, invalidated automatically on any workspace mutation in `Store`.
+    pub fn cached_workspaces(&self) -> MiniResult<Arc<Vec<LocalWorkspace>>> {
+        // The host's own count is read first, so a list read across a `forget` is stored under the old key and missed.
+        let forgotten = self.caches.workspaces_forgotten.load(std::sync::atomic::Ordering::SeqCst);
+        let rev = (self.store.workspace_revision(), forgotten);
+        if let Ok(g) = self.caches.workspaces.read() {
+            if let Some((r, ref list)) = *g {
+                if r == rev {
+                    return Ok(list.clone());
+                }
+            }
+        }
+        let list = Arc::new(self.store.workspace_list()?);
+        if let Ok(mut g) = self.caches.workspaces.write() {
+            *g = Some((rev, list.clone()));
+        }
+        Ok(list)
+    }
+
+    pub fn cached_workspace(&self, id: &str) -> MiniResult<Option<LocalWorkspace>> {
+        Ok(self.cached_workspaces()?.iter().find(|w| w.id == id).cloned())
+    }
+
+    /// Cached portal accounts list, invalidated automatically on any account mutation in `Store`.
+    pub fn cached_accounts(&self) -> MiniResult<Arc<Vec<AccountRow>>> {
+        let rev = self.store.account_revision();
+        if let Ok(g) = self.caches.accounts.read() {
+            if let Some((r, ref list)) = *g {
+                if r == rev {
+                    return Ok(list.clone());
+                }
+            }
+        }
+        let list = Arc::new(self.store.account_list()?);
+        if let Ok(mut g) = self.caches.accounts.write() {
+            *g = Some((rev, list.clone()));
+        }
+        Ok(list)
+    }
+
+    pub fn cached_account(&self, id: &str) -> MiniResult<Option<AccountRow>> {
+        Ok(self.cached_accounts()?.iter().find(|a| a.id == id).cloned())
+    }
+
+    /// Cached `core:data-version` per app_id (0 when none recorded), invalidated on any `core:*` KV mutation.
+    pub fn cached_data_version(&self, app_id: &str) -> MiniResult<u32> {
+        let rev = self.store.kv_core_revision();
+        if let Ok(g) = self.caches.data_versions.read() {
+            if g.0 == rev {
+                if let Some(&v) = g.1.get(app_id) {
+                    return Ok(v);
+                }
+            }
+        }
+        let v = self
+            .store
+            .kv_get(crate::apps::migrate::DATA_VERSION_NS, app_id)?
+            .and_then(|val| val.as_u64())
+            .map_or(0, |n| n as u32);
+        if let Ok(mut g) = self.caches.data_versions.write() {
+            if g.0 != rev || g.1.len() > 256 {
+                g.0 = rev;
+                g.1.clear();
+            }
+            g.1.insert(app_id.to_string(), v);
+        }
+        Ok(v)
+    }
+
+    /// Cached raw `core:app-settings` JSON object per app_id, invalidated on any `core:*` KV mutation.
+    pub fn cached_app_settings_raw(&self, app_id: &str) -> MiniResult<Arc<Value>> {
+        let rev = self.store.kv_core_revision();
+        if let Ok(g) = self.caches.app_settings.read() {
+            if g.0 == rev {
+                if let Some(val) = g.1.get(app_id) {
+                    return Ok(val.clone());
+                }
+            }
+        }
+        let val = Arc::new(self.store.kv_get("core:app-settings", app_id)?.unwrap_or_else(|| json!({})));
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 != rev || g.1.len() > 256 {
+                g.0 = rev;
+                g.1.clear();
+            }
+            g.1.insert(app_id.to_string(), val.clone());
+        }
+        Ok(val)
     }
 
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
@@ -438,4 +699,79 @@ pub fn validate_folder(f: &str) -> MiniResult<()> {
         return Err(MiniError::invalid("Folder does not exist."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bare_state() -> (tempfile::TempDir, S) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        (dir, state)
+    }
+
+    /// Every subscriber gets the one event [`HostState::emit`] wrapped, not a copy, and it goes out byte for byte as before.
+    #[test]
+    fn emit_shares_one_event_with_every_subscriber() {
+        let (_dir, state) = bare_state();
+        let (mut a, mut b) = (state.events.subscribe(), state.events.subscribe());
+        let event = Event::new("activity.appended", json!({ "activity": { "id": "act_1" } })).for_app("dev.acme.notes");
+        let wire = serde_json::to_string(&event).unwrap();
+        state.emit(event);
+        let (a, b) = (a.try_recv().unwrap(), b.try_recv().unwrap());
+        assert!(Arc::ptr_eq(&a, &b), "one allocation, shared");
+        assert_eq!(serde_json::to_string(&*a).unwrap(), wire);
+    }
+
+    /// What one `activity.appended` costs the bus with `n` subscribers. tokio's broadcast clones the value on every receive:
+    /// the `Sender<Event>` the bus used to be deep-copies the event (kind, payload map) once per subscriber (kept here as a
+    /// control); the real bus, [`HostState::emit`] on `Sender<Arc<Event>>`, bumps a count.
+    #[test]
+    #[ignore = "bench: cargo test -p mini-host --release --lib -- --ignored --nocapture bench_event_bus_fanout"]
+    fn bench_event_bus_fanout() {
+        let row = ActivityEvent {
+            id: new_id("act"),
+            at: now_ms(),
+            actor: Actor::App { app_id: "dev.acme.notes".into() },
+            app_id: Some("dev.acme.notes".into()),
+            kind: "action.invoke".into(),
+            action: Some("notes.create.v1".into()),
+            summary: "Created a note".into(),
+            result: "ok".into(),
+            detail: json!({ "input": { "title": "Groceries", "body": "milk, eggs, bread", "tags": ["home", "list"] }, "ms": 12 }),
+            task: Some("task_1".into()),
+            context: Some(Context { workspace: "local:ws_1".into(), ..Default::default() }),
+        };
+        let mut event = Event::new("activity.appended", json!({ "activity": row }));
+        event.payload.insert("appId".into(), Value::String("dev.acme.notes".into()));
+        let events = 20_000;
+        for subscribers in [1usize, 4, 16] {
+            let (tx, _) = broadcast::channel::<Event>(1024);
+            let mut rxs: Vec<_> = (0..subscribers).map(|_| tx.subscribe()).collect();
+            let t = Instant::now();
+            for _ in 0..events {
+                tx.send(event.clone()).unwrap();
+                for rx in &mut rxs {
+                    std::hint::black_box(rx.try_recv().unwrap());
+                }
+            }
+            let deep = t.elapsed().as_secs_f64() * 1e6 / events as f64;
+            let (_dir, state) = bare_state();
+            let mut rxs: Vec<_> = (0..subscribers).map(|_| state.events.subscribe()).collect();
+            let listening = state.events.receiver_count();
+            let t = Instant::now();
+            for _ in 0..events {
+                state.emit(event.clone());
+                for rx in &mut rxs {
+                    std::hint::black_box(rx.try_recv().unwrap());
+                }
+            }
+            let bus = t.elapsed().as_secs_f64() * 1e6 / events as f64;
+            println!(
+                "BENCH event bus, {subscribers} subscribers ({listening} on the host bus): Event copy {deep:.2} us/event, \
+                 HostState::emit {bus:.2} us/event"
+            );
+        }
+    }
 }

@@ -1,4 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { GivenPlace, MorePlace, Spot } from "./place";
 
 export interface Tab {
   id: string;
@@ -28,10 +29,24 @@ export interface Tab {
   openedAt?: number;
   /** The tab that opened this one (link, pop-up, agent follow-up), so the sidebar can nest it. */
   parentId?: string | null;
+  /**
+   * Kin: the row in another app this tab was opened from (a link followed in a Terminal session, a pinned PDF or a pinned
+   * file, handed over as `open.url` with the host-stamped sender; core/kinOpened.ts). Never on a private or agent tab.
+   */
+  openedBy?: { appId: string; id: string };
+  /**
+   * Kin: the tab this one is a copy of, when Passing paper's Copy opened it (`view.duplicate`, core/duplicate.ts): the id of the
+   * tab in front of the view when the person pressed Copy, set by the Browser itself, never from the request. Published as a
+   * `forked` link while that tab is open, so the copy reads "Copied from …". Never on a private or agent tab.
+   */
+  forkedFrom?: string;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
-  /** Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. */
-  run?: { id: string; name?: string };
+  /**
+   * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
+   * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
+   */
+  run?: { id: string; name?: string; foundBy?: { appId: string; id: string } };
   /**
    * The project profile the tab lives in (`project-<key>`, core/identity.ts); absent = the personal profile. Set when the tab
    * opens and never changed: a tab does not move between profiles. Never set on private or agent tabs.
@@ -39,6 +54,19 @@ export interface Tab {
   profile?: string;
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
+  /**
+   * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
+   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes. `spot` is where the
+   * person was on that page when they last kept it (core/place.ts `Spot`), and `moved` says the page lost it when last opened.
+   * `more` holds other places kept on the same page (two pins on one page are two places, at most `MAX_MORE_PLACES`), and
+   * `gone` the one most recently forgotten, so Undo can bring it back for a short while.
+   */
+  home?: { url: string; title: string; spot?: Spot; moved?: boolean; more?: MorePlace[]; gone?: { place: MorePlace; at: number } };
+  /**
+   * Pins as places: the place this tab gave up last (unpinned, or swapped by "Pin this page instead"), kept on this device for a
+   * minute so Mini's Undo can bring it back (core/place.ts `givePlace`). Never published; never on a private or agent tab.
+   */
+  given?: GivenPlace;
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }
@@ -66,20 +94,67 @@ export interface Settings {
   searchEngine: SearchEngine;
   homePage: string;
   sleepAfterMinutes: number;
+  /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
+  maxLiveTabs: number;
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
+  /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
+  pdfLinks: "reader" | "ask" | "keep";
+  /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
+  labsHands: boolean;
+  /** Labs, Look again (core/lookAgain.ts): keep the Reader text of pages you visit on this device for 30 days. Off by default; off = nothing read or kept. */
+  labsLookAgain: boolean;
+  /** Labs, Ask from where it asked (core/prompts.ts): a permission is answered Allow once, Allow for this task or Don't allow, under the address. Off by default. */
+  labsAskWhere: boolean;
+  /** Labs, Gathered highlights (core/highlights.ts): mark passages in Reader and see them gathered beside the article. Off by default. */
+  labsGathered: boolean;
+  /** Labs, Pinch to shorten (ui/Reader.tsx, @mini/kit zoom): pinch an article in Reader to shorten it. Off by default. */
+  labsZoom: boolean;
+  /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
+  labsDownloads: boolean;
+  /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
+  labsTypeset: boolean;
+  /** Labs, X-ray (core/xray.ts): site information lists the other sites this page sent requests to, as counts the engine keeps. Off by default. */
+  labsXray: boolean;
+  /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
+  labsRewrite: boolean;
+
+  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
+  labsLens: boolean;
+  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
+  labsExtHole: boolean;
+  /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
+  labsDesignPick: boolean;
+  /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
+  labsFrameRefused: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
   homePage: "mini://newtab",
-  sleepAfterMinutes: 30,
+  sleepAfterMinutes: 3,
+  maxLiveTabs: 8,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
+  pdfLinks: "reader",
+  labsHands: false,
+  labsLookAgain: false,
+  labsAskWhere: false,
+  labsGathered: false,
+  labsZoom: false,
+  labsDownloads: false,
+  labsTypeset: false,
+  labsXray: false,
+  labsRewrite: false,
+
+  labsLens: false,
+  labsExtHole: false,
+  labsDesignPick: false,
+  labsFrameRefused: false,
 };
 
 export const KV = {
@@ -88,22 +163,38 @@ export const KV = {
   private: "browser.private",
   history: "browser.history",
   bookmarks: "browser.bookmarks",
+  /** What recent bookmark imports added (ids only), so Moving day can take one back. */
+  bookmarkImports: "browser.bookmarkImports",
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
   /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
   agentStop: "browser.agentStop",
   readerPrefs: "browser.readerPrefs",
+  /** Labs, Gathered highlights (core/highlights.ts): passages marked in Reader, by page. Never from private tabs. */
+  highlights: "browser.highlights",
   /** Which main view holds the page of each tab, so two Browser views never both place the same page. */
   owners: "browser.owners",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
+  /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
+  downloadShelf: "browser.downloadShelf",
   /** Site icons by host: small data URLs the sidebar shows. */
   icons: "browser.icons",
   /** Tiny page thumbnails by tab (Stacks piles). */
   thumbs: "browser.thumbs",
+  /** Labs, X-ray cuts (xrayCuts.ts): per page site, the other sites its pages load nothing from. Never from private tabs. */
+  xrayCuts: "browser.xrayCuts",
+  /** Labs, X-ray: page sites whose cuts are paused, the list kept for when they resume (xrayCuts.ts). Never from private tabs. */
+  xrayPaused: "browser.xrayPaused",
+  /** Labs, X-ray: sites cut on every site, not just one (xrayCuts.ts). Never from private tabs. */
+  xrayEverywhere: "browser.xrayEverywhere",
+  /** Labs, X-ray: per page site, the sites cut on every site that its pages may still load from (xrayCuts.ts). Never from private tabs. */
+  xrayLetThrough: "browser.xrayLetThrough",
   /** Remembered permission answers by origin. */
-  sitePerms: "browser.sitePerms",
+  sitePerms: "browser.sitePerms.v2",
+  /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */
+  askFrom: "browser.askFrom",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */
@@ -114,6 +205,10 @@ export const KV = {
   newTabProfile: "browser.newTabProfile",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
   siteEngines: "browser.siteEngines",
+  /** ENG-06: site rules the person answered "Always open … in …" on the question for: host -> that engine. No question for them. */
+  siteEnginesAlways: "browser.siteEnginesAlways",
+  /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
+  siteZoom: "browser.siteZoom",
 } as const;
 
 export const HISTORY_CAP = 5000;

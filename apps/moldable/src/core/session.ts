@@ -9,9 +9,21 @@ import type { RunResult } from "./lang/errors";
 import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
+import { applyChanges, cleanChanges, type Change } from "./molds";
 import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef } from "./views";
 
-export interface Tool { id: string; title: string; source: string; enabled: boolean; error?: string }
+/**
+ * `changes`: changes the person accepted by talking (Moldable by talking, core/molds.ts). They are data, applied in order to
+ * what the view builds, and each can be undone on its own.
+ */
+export interface Tool { id: string; title: string; source: string; enabled: boolean; error?: string; changes?: Change[] }
+
+/** A tool with its changes checked: a change of an unknown shape is dropped, and none at all leaves the field out. */
+const withChanges = (t: Tool): Tool => {
+  const { changes, ...rest } = t;
+  const clean = cleanChanges(changes);
+  return clean ? { ...rest, changes: clean } : rest;
+};
 export interface Outcome { result: RunResult; printed: string[]; inspected: unknown[]; ms: number }
 
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
@@ -82,7 +94,7 @@ export class Session {
   async loadTools(tools: Tool[]): Promise<void> {
     this.views.removeWhere((d) => d.origin === "tool");
     this.tools.clear();
-    for (const t of tools) this.tools.set(t.id, { ...t, error: t.enabled ? undefined : t.error });
+    for (const t of tools) this.tools.set(t.id, withChanges({ ...t, error: t.enabled ? undefined : t.error }));
     await Promise.all(tools.filter((t) => t.enabled).map((t) => this.activate(t.id)));
     this.emit();
   }
@@ -90,7 +102,7 @@ export class Session {
   /** Adds or updates a tool from its source and runs it. A tool that fails is kept, switched off, with the reason. */
   async saveTool(tool: Tool): Promise<Tool> {
     this.views.remove(`tool:${tool.id}`);
-    this.tools.set(tool.id, { ...tool, error: undefined });
+    this.tools.set(tool.id, withChanges({ ...tool, error: undefined }));
     if (tool.enabled) await this.activate(tool.id);
     this.emit();
     return this.tools.get(tool.id)!;
@@ -126,7 +138,12 @@ export class Session {
     const def: ViewDef = {
       id: `tool:${toolId}`, title, priority, origin: "tool",
       when: (v) => (when ? !!when(v) : true),
-      build: (v) => { const r = build(v); return r instanceof Promise ? r.then(asSpec) : asSpec(r); },
+      // The changes are read when the view builds, so accepting or undoing one shows at the next build.
+      build: (v) => {
+        const shape = (x: unknown) => applyChanges(asSpec(x), this.tools.get(toolId)?.changes);
+        const r = build(v);
+        return r instanceof Promise ? r.then(shape) : shape(r);
+      },
     };
     this.views.add(def);
   }
@@ -141,6 +158,9 @@ export class Session {
     const buildSrc = this.play.sourceOf(build);
     if (!whenSrc || !buildSrc) throw new TypeError("defineView needs functions written in the script, not built-in ones");
     const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n  when: ${whenSrc},\n  build: ${buildSrc},\n});`;
-    this.saving.push(this.saveTool({ id: slug(title), title, source, enabled: true }));
+    // Defining the view again from Play keeps the changes the person accepted by talking.
+    const id = slug(title);
+    const changes = this.tools.get(id)?.changes;
+    this.saving.push(this.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) }));
   }
 }

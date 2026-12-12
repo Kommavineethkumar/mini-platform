@@ -353,8 +353,11 @@ try {
     metrics.profiles[name] = { wallMs: r2(total / 1000), busyMs: r2(busy / 1000), busyPct: r2((100 * busy) / total), top };
   };
 
-  const s0 = SHAPES[0].value, grab = toScreen(s0.x + s0.w / 2, s0.y + s0.h / 2);
+  const s0 = SHAPES[0].value; let grab = toScreen(s0.x + s0.w / 2, s0.y + s0.h / 2);
   const dragOnce = async (probeKv) => {
+    // Re-aim each press: a drag out and back can leave the shape a few px off its start, and a
+    // fixed grab point eventually presses empty canvas, which clears the selection.
+    const cur = await host.kvShape(SHAPES[0].id); if (cur) grab = toScreen(cur.x + s0.w / 2, cur.y + s0.h / 2);
     await page.mouse.move(grab.x, grab.y); await page.mouse.down();
     const t0 = now(); let moves = 0, mid = null;
     for (;;) {

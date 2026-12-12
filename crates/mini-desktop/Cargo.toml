@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 description = "Mini desktop window (WRY/Tao) and native webviews for host.webview."
 
+[features]
+desktop-rehearsal = ["dep:tempfile"]
+
 [dependencies]
 mini-contract = { workspace = true }
 mini-host = { workspace = true }
@@ -14,6 +17,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+# Snapshot ids of `host.desktop`: 128 random bits. Already in Cargo.lock through mini-host.
+rand = { workspace = true }
+tempfile = { workspace = true, optional = true }
 wry = { workspace = true }
 tao = { workspace = true }
 # System-wide shortcuts (macOS Carbon, Windows RegisterHotKey, X11 XGrabKey; press and release). Wayland uses the GlobalShortcuts portal over zbus below.
@@ -46,7 +52,7 @@ zbus = { version = "5.19", default-features = false, features = ["blocking-api",
 libc = "0.2"
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "NSKeyValueCoding", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSObject", "NSURL", "NSThread", "NSGeometry", "NSData", "NSDictionary", "NSError", "NSArray", "NSDate", "NSHTTPCookie", "NSProcessInfo", "NSUUID", "NSEnumerator", "NSValue", "NSBundle", "NSKeyValueCoding", "NSUserDefaults", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 # Native notifications (P3d): already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "bitflags", "UNError", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
@@ -83,6 +89,11 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "objc2-quartz-core",
   # Liquid Glass: tags the window's vibrancy view so the glass can hide it while it is on
   "NSUserInterfaceItemIdentification",
+  # The Dock badge, and dragging files out of a window
+  "NSDockTile",
+  "NSDragging",
+  "NSDraggingItem",
+  "NSDraggingSession",
 ] }
 # Liquid Glass: the wallpaper layer, actionless panel moves, the reflection overlays (rim, sheen) and shadows, and the
 # wallpaper bloom filter. Already in Cargo.lock through objc2-app-kit; Zlib OR Apache-2.0 OR MIT.
@@ -136,3 +147,10 @@ tempfile = { workspace = true }
 # only for examples/smoke.rs, which installs a tiny app through the host API
 zip = { workspace = true }
 base64 = { workspace = true }
+# only for examples/hands_window.rs, which reads the host's event socket as the shell does (already in Cargo.lock)
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "connect"] }
+futures-util = { workspace = true, features = ["sink"] }
+
+[[example]]
+name = "desktop_rehearsal"
+required-features = ["desktop-rehearsal"]

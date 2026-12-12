@@ -11,7 +11,7 @@ const OWN = { profile: "PRIVATE-PROFILE-MARKER", wvId: 987654, engine: "PRIVATE-
 const tabs = signal<{ tabs: Array<Record<string, unknown>> }>({ tabs: [] });
 const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
 vi.mock("./mini", () => ({ mini: { intents: { send }, ui: { openView }, call } }));
-vi.mock("./pages", () => ({ evalIn }));
+vi.mock("./pages", () => ({ evalIn, pages: signal({}) }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");

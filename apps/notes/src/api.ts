@@ -7,10 +7,11 @@ const notes = mini.typed<NotesActions>();
 export const api = {
   list: () => notes.call("notes.list.v1", {}).then((r) => r.notes),
   search: (query: string) => notes.call("notes.search.v1", { query, limit: 100 }).then((r) => r.notes),
-  create: (text: string, pinned = false, expectedWorkspace?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace }),
+  /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
+  create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}) }),
   update: (id: string, patch: { text?: string; pinned?: boolean }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
-  remove: (id: string, expectedWorkspace?: string, permanent = false) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true } : {}) }).then((r) => r.deleted),
+  remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: () => notes.call("notes.trash.list.v1", {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),

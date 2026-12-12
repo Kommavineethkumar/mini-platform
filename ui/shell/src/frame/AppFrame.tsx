@@ -1,34 +1,55 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Context, InstalledApp, Slot } from "@mini/types";
-import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
-import { api, explain, hostUrl } from "../api/client";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { stampKinSource, type Context, type Slot } from "@mini/types";
+import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
+import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { answerInPlace } from "../pages/requests/route";
+import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
+import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
+import { sourceChanged } from "../state/seamTake";
+import { cableSelection } from "../state/cablesStore";
+import { noteAppDid } from "../state/recdoStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
+import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
+import { postBatonTo } from "../state/baton";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
+import { roomFor, roomWire } from "./customsRoom";
+import { appearanceMessage, lookMessages } from "../state/appLooks";
+import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
+import { initBundle } from "./initBundle";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
+import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
+import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from "../state/lasso";
+import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
+import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
+import { tailWatched } from "../state/pointerTailStore";
+import { pastedHandUp } from "./PastedHand";
+import { ErrorState } from "../pages/common/ui";
+import { reportStarted } from "../state/probation";
+import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -40,11 +61,39 @@ export { appMenu } from "../state/appMenu";
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
 
-export function frameSrc(app: InstalledApp, viewId: string, instance: string): string | null {
+export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
   if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
   const version = app.source !== "dev" && app.sha256 ? `${app.version}~${app.sha256}` : app.version;
   return `${hostUrl()}/apps/${enc(app.id)}/${enc(version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
+}
+
+/**
+ * The scheme and the pack's colours the frame will be told in `init`/`pack`, as the `mb` query of its address, so the app's
+ * boot script (sdk/js/src/vite.ts, `mini-boot.js`) can set them before the page's first paint. The SDK writes the same values
+ * when the messages arrive, so nothing changes then. Read when the frame is opened (a reload takes the current ones).
+ */
+export function withBoot(url: string, appId: string): string {
+  const theme = resolvedTheme.peek();
+  const { tokens, look } = lookMessages(appId, theme).pack;
+  // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  if (look && Object.keys(look.c).length > 0) mb.c = look.c;
+  if (look && look.m.length > 0) mb.m = look.m;
+  return `${url}&mb=${enc(JSON.stringify(mb))}`;
+}
+
+const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
+
+/**
+ * The frame's address from the `entryUrl` its token came with (`/_grant/{grant}/apps/{id}/{selector}/{entry}`): the app's
+ * entry under a fresh file grant, so the frame opens with no redirect from the public name (`frameSrc`). Null when the
+ * host named none, or named anything but a grant path of this app: the frame then opens on the public name.
+ */
+export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string, instance: string): string | null {
+  if (typeof entryUrl !== "string" || !GRANT_PATH.test(entryUrl) || entryUrl.includes("..") || entryUrl.includes("//")) return null;
+  if (!entryUrl.includes(`/apps/${appId}/`)) return null;
+  return `${hostUrl()}${entryUrl}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
 /**
@@ -53,12 +102,12 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
  * window's view (state/popHandoff.ts) takes its init params from there and gets its queued `view.params` after init.
  */
 interface AppFrameProps {
-  item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
+  item: ViewItem; app: ShellApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
 }
 
 export function AppFrame(props: AppFrameProps) {
   const { app, item, layered, surface } = props;
-  const binding = useRef<{ app: InstalledApp; context: Context | undefined }>();
+  const binding = useRef<{ app: ShellApp; context: Context | undefined }>();
   // LayerFrame supplies the current workspace's install even for parked items. Keep the parked document's binding.
   if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
     binding.current = { app, context: activeContext.value };
@@ -74,10 +123,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
+  // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
+  const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);
+  const faultQuiet = useRef(false);
+  // Pre-mended (STA-11 after start): when this frame's page was last left blank by an error, so a stop after a reload says "again".
+  const lastStop = useRef<LastStop | undefined>(undefined);
   // Apps that never say hello (no SDK) still lose the boot placeholder a moment after their page loaded.
   const [loaded, setLoaded] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
   const src = view ? frameSrc(app, view.id, item.id) : null;
+  // Fixed for this document: a theme change reaches an open frame as messages, and must not navigate it.
+  const bootSrc = useMemo(() => (src ? withBoot(src, app.id) : undefined), [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Decided once for this frame: wait for the token and open on the grant path it names, or open on `src` at once.
+  // (Changing the iframe's `src` attribute later would load the app a second time.)
+  const [viaGrant] = useState(expectsEntryUrl);
   // Latest props for handlers registered once per frame.
   const live = useRef({ item, app, hidden, handoff });
   live.current = { item, app, hidden, handoff };
@@ -105,11 +165,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     scheduleGlass(); // a hidden frame's glass goes, a shown one's comes back
     const ctx = frameById(item.id);
     if (!ctx?.ready) return;
-    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); }
+    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";
     if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
   }, [hidden, item.id]);
+  // The open being timed (state/frameTiming.ts). "Shown" is the first moment the frame is on screen: for a frame kept warm
+  // that is after it started loading.
+  const openTimer = useRef<FrameTimer | null>(null);
+  useEffect(() => { if (!hidden) openTimer.current?.shown(); }, [hidden, item.id, attempt]);
 
   // A layout effect: the frame must be registered with the bridge in the same task that put its iframe in the page.
   // A passive effect runs after the next paint (or a timer), and by then a small app has loaded and said `hello` to
@@ -120,13 +184,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (!win || !view || !src) return;
     setPhase("loading");
     setLoaded(false);
+    const timer = startFrameTimer(app.id, item.id, !!live.current.hidden);
+    openTimer.current = timer;
     let rectOn = false;
     let raf = 0;
     let gone = false;
+    faultQuiet.current = false; setFault(null);
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    // False while the iframe still waits for its address (`viaGrant`): the empty document's `load` is not the app's.
+    let opened = !viaGrant;
     const onLoad = () => {
       clearTimeout(loadTimer);
-      if (reg.ctx.ready) return;
+      // The document's load counts even when its handshake beat it here.
+      if (opened) timer.loaded();
+      if (!opened || reg.ctx.ready) return;
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
     iframe.addEventListener("load", onLoad);
@@ -159,10 +230,18 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         reg.ctx.context = issued.context ?? context;
         frameIdentities.set(reg.ctx, frameIdentity(reg.ctx.context, app));
         if (reg.ctx.context) scheduleRenew(issued.expiresAt);
+        if (viaGrant) {
+          // The token names the entry's grant path: open there (no 307 from the public name). A host that named none
+          // gets the public name, and the frames after this one stop waiting for their token.
+          const granted = grantedFrameSrc(issued.entryUrl, app.id, view.id, item.id);
+          if (!granted) entryUrlMissing();
+          opened = true;
+          iframe.src = withBoot(granted ?? src, app.id);
+        }
       }
       return issued;
     });
-    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
+    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); timer.finish(false); } });
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -188,6 +267,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
+    /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
+    let roomSent = "";
     const collabScope = () => {
       const tree = contexts.value;
       const mode = appCollabMode.value[app.id];
@@ -214,6 +295,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
+          clearLassoSelection(a.id); // ...and so did its selection
 
           // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
           // it must not start a new handoff document (that would post its in-flight events to it a second time).
@@ -222,7 +304,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); }
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); faultQuiet.current = false; setFault(null); }
           try {
             const prefetchedSettings = initialSettingsP;
             initialSettingsP = null;
@@ -236,58 +318,105 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
             const collab = collabScope();
             scopeSent = collab ? JSON.stringify(collab) : "";
+            // Where the document stands, read once: `init` carries it (a 1-shot `init`, the SDK's `InitBundle`), so an SDK
+            // that reads the bundle paints its first frame with the final values. The separate messages below still go
+            // out with the same values: an app built with an older SDK reads only those.
+            const hiddenNow = live.current.hidden;
+            const visibleNow = !hiddenNow && document.visibilityState === "visible";
+            const connectedNow = connection.value === "online";
+            const motionNow = appMotion(getMotion());
+            const sidebarNow = sidebarShown.value;
+            const audienceNow = audienceContext.value;
+            const roomNow = roomFor(a.id);
+            roomSent = roomWire(roomNow);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
+              ...initBundle({
+                look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
+                sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
+                // While the layout editor is open the frame gets `layoutEdit.enter` (frame/layoutEdit/frameLink.ts), not what is saved.
+                layoutOverrides: framesEditing.peek() ? undefined : appliedAppOverrides(a.id),
+              }),
+              ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
-            post(reg.ctx, { type: "events.status", connected: connection.value === "online" });
+            post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
+            timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
+            // LIB-10: the first start of a new version is reported once (state/probation.ts); the host keeps it on probation.
+            reportStarted(a);
             // A new document always hears where it stands, whatever the last one was told.
-            const hiddenNow = live.current.hidden;
-            post(reg.ctx, { type: "visibility", visible: (visSent.current = !hiddenNow && document.visibilityState === "visible") });
+            visSent.current = visibleNow;
+            post(reg.ctx, { type: "visibility", visible: visibleNow });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
-            post(reg.ctx, { type: "motion", motion: getMotion() });
-            post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
-            post(reg.ctx, { type: "audience", audience: audienceContext.value });
-            if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
+            post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
+            post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
+            // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
+            if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
+            // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
+            if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
+            // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
+            if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
+            // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is
+            // on and the tail can show (not in tablet mode, not on touch), so Shift+Esc stays the app's wherever the tail is not drawn.
+            if (tailWatched.peek()) post(reg.ctx, { type: "tail.watch", on: true });
+            // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
+            postBatonTo(reg.ctx);
+            post(reg.ctx, { type: "audience", audience: audienceNow });
+            if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
             const message = explain(e);
             setErr(message); setPhase("error");
+            timer.finish(false);
             void api.started(app, false, message).catch(() => {});
           }
           break;
         }
-        case "setTitle":
+        case "setTitle": {
           rememberTitle(it.id, { title: msg.title, subtitle: msg.subtitle });
-          if (!hid) titles.value = { ...titles.value, [it.id]: { title: msg.title, subtitle: msg.subtitle } };
+          // Every tab, the dock and the remote sync read the whole map: a repeated title must not replace it.
+          const cur = titles.peek()[it.id];
+          if (!hid && (cur?.title !== msg.title || cur?.subtitle !== msg.subtitle)) titles.value = { ...titles.peek(), [it.id]: { title: msg.title, subtitle: msg.subtitle } };
           break;
+        }
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
           break;
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
           const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params: msg.params, ...routing });
+          // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
+          const params = stampKinSource(msg.params, a.id);
+          // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
+          const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
+          if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
+          else if (msg.app === "core") {
+            // NTF-05: the Dashboard's Approve or Deny on a waiting request raises Mini's own approval card over the
+            // Dashboard, which answers through the same path as the Requests page; the person still presses on the card.
+            const inPlace = answerInPlace(a.id, msg.view, params as Record<string, unknown> | undefined, pendingRequests.peek(), Date.now());
+            if (inPlace) reviewRequestId.value = inPlace;
+            else open({ appId: "core", viewId: msg.view, params, ...routing });
+          }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
             void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params: msg.params, ...routing });
-            }).catch((e) => toast(explain(e), { icon: "warn" }));
+              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
+            }).catch((e) => failToast(e));
           }
           break;
         }
         case "toast":
-          toast(msg.text, { action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+          toast(msg.text, { from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
           break;
         case "focus":
           if (!hid) focusView(it.id);
@@ -319,7 +448,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (a.id === DASHBOARD_APP && !hid) void actOnSuggestion(msg.card, msg.op);
           break;
         case "suggestions.watch":
-          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); postDashWrite(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          break;
+        case "dashwrite.clear": // Dashboard that writes itself: "Forget what it noticed"; no other app may clear it
+          if (a.id === DASHBOARD_APP && !hid) clearDashOpens();
           break;
         case "widget.place": // the Dashboard's catalog: add to the sidebar, or open the Widget Gallery; no other app may
           if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);
@@ -327,6 +459,19 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "occlude":
           if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
           else if (appHold) { appHold(); appHold = null; }
+          break;
+        case "seam.crossed": // Living seams (labs): something arrived in this pane from outside; kinds only, a no-op with the lab off
+          if (!hid) recordAppCrossing({ app: a.id, item: it.id }, msg);
+          break;
+        case "seam.lifted": // Living seams (labs): this pane copied or started a drag; a hidden frame's copy only makes the last copy unknown
+          recordAppLift({ app: a.id, item: it.id }, msg, { hidden: hid });
+          break;
+        case "seam.changed": // Living seams (labs): what this pane lifted changed here since; marks the crossings, moves nothing
+          sourceChanged(it.id, msg.source, a.manifest.name);
+          break;
+        case "action.did": // Recipes by doing (labs): one of this app's own actions, run in its screen; kept only while recording
+          // Who sent it comes from the frame, never from the message: an app can only describe its own actions.
+          if (!hid) noteAppDid(a.id, msg.action, msg.input);
           break;
         case "glass.panels":
           glass.report(msg.panels);
@@ -361,6 +506,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
           break;
+        case "app.error":
+          // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.
+          if (msg.blank || !faultQuiet.current) {
+            const now = Date.now();
+            const again = !!msg.blank && stoppedAgain(lastStop.current, attempt, now);
+            if (msg.blank && !(lastStop.current && lastStop.current.attempt === attempt)) lastStop.current = { at: now, attempt };
+            setFault((cur) => (cur?.blank ? cur : { blank: msg.blank, message: msg.message, again }));
+          }
+          break;
         case "announce": // a hidden view does not speak; a visible one at most once per 500 ms
           if (!hid) announceFromFrame(it.id, msg.text, msg.priority);
           break;
@@ -368,6 +522,27 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const r = ref.current?.getBoundingClientRect();
           if (hid) break;
           showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
+          break;
+        }
+        case "lasso.run": { // flow BRW-21: the Browser's right-click menu ran a Lasso shortcut; only the first-party Browser, only while it shows
+          const el = ref.current;
+          if (a.id !== BROWSER_APP || hid || !el) break;
+          void runLassoOn({
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
+            rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+          }, msg.action);
+          break;
+        }
+        case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)
+          const el = ref.current;
+          // Patch cables (labs): a selection the person makes in this pane may cross a plugged cable; an empty or private one cancels.
+          if (!hid && focused.value?.id === it.id) cableSelection({ app: a.id, item: it.id }, { text: msg.text, private: msg.private });
+          if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
+          if (hid || !el || focused.value?.id !== it.id) break;
+          setLassoSelection({
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
+            rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+          });
           break;
         }
       }
@@ -385,6 +560,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "collab.scope", scope });
     }
     const stopScope = effect(() => pushScope());
+    // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.
+    const stopRoom = effect(() => {
+      const room = roomFor(app.id);
+      if (!reg.ctx.ready || roomWire(room) === roomSent) return;
+      roomSent = roomWire(room);
+      post(reg.ctx, { type: "room", room });
+    });
     const ro = new ResizeObserver(schedule);
     if (ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
@@ -413,12 +595,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
+      clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
-      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopRoom(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
@@ -438,7 +622,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   return (
     <>
       <iframe
-        key={`${src}:${attempt}`} ref={ref} src={src} data-item={item.id}
+        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? undefined : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
@@ -446,11 +630,54 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
-      {phase === "error" && (
+      {phase === "ready" && fault && !fault.blank && !faultQuiet.current && (
+        <div class="mini-toast frame-fault" role="status">
+          <span class="ti"><Icon name="warn" size={15} /></span>
+          {labPremended.value
+            ? <span class="tt" title={fault.message || undefined}>{faultNote(app.manifest.name).head}<span class="ts">{faultNote(app.manifest.name).line}</span></span>
+            : <span class="tt" title={fault.message || undefined}>{app.manifest.name} ran into a problem<span class="ts">Reload if something looks wrong.</span></span>}
+          <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
+          <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
+        </div>
+      )}
+      {phase === "ready" && fault?.blank && labPremended.value && (() => {
+        // Pre-mended (STA-11 after start): the three-part card. The one fix is Reload, which only reloads this frame; the
+        // app's own message is its text, not Mini's, so it waits behind Details.
+        const w = stoppedCard(app.manifest.name, { again: fault.again, message: fault.message, version: app.version });
+        return (
+          <div class="frame-note frame-note-card" data-testid="frame-stopped">
+            <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+              <div style={{ width: "100%", maxWidth: 520 }}>
+                <ErrorCard title={w.title} happened={w.happened} safe={w.safe} todo={w.todo} details={w.details}
+                  action={{ label: "Reload", icon: "refresh", onClick: () => setAttempt((n) => n + 1) }}
+                  attrs={{ "data-stopped": fault.again ? "again" : "once" }} />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {phase === "ready" && fault?.blank && !labPremended.value && (
+        <div class="frame-note">
+          <StatePanel kind="error" title={`${app.manifest.name} stopped working`} message={fault.message || "Its page ran into a problem and has nothing left to show."} action={{ label: "Reload", onClick: () => setAttempt((n) => n + 1) }} />
+        </div>
+      )}
+      {phase === "error" && labPremended.value && (
+        // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
+        // reach Mini and could not change anything; the other frames are separate documents and keep running.
+        <div class="frame-note frame-note-card" data-testid="frame-error">
+          <ErrorState
+            title={`${app.manifest.name} could not start`}
+            error={err || "It stopped before it was ready."}
+            safe={`Your other apps keep running. ${app.manifest.name} never connected to Mini, so it changed nothing.`}
+            onRetry={() => setAttempt((n) => n + 1)}
+            autoRetry={false}
+          />
+        </div>
+      )}
+      {phase === "error" && !labPremended.value && (
+        // The kit's error state, as on every page: the same icon tile, title, reason and retry in every theme.
         <div class="frame-note" role="alert">
-          <Icon name="warn" size={20} />
-          <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>
-          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+          <StatePanel kind="error" title={`${app.manifest.name} could not start`} message={err} action={{ label: "Try again", onClick: () => setAttempt((n) => n + 1) }} />
         </div>
       )}
     </>
@@ -458,7 +685,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
 }
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
-function BootNote({ app }: { app: InstalledApp }) {
+function BootNote({ app }: { app: ShellApp }) {
   return (
     <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
       <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" />

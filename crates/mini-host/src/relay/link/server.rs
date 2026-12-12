@@ -999,6 +999,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_revocation_by_another_process_closes_the_link_within_1_2_s() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let mut socket = dial(&f, Some(&session.token)).await.unwrap();
+        exchange(&mut socket, local_hello()).await;
+        let other = mini_store::Store::open(f.host.state.store.path().unwrap()).unwrap();
+        let revoked = std::time::Instant::now();
+        assert!(other.token_delete(&crate::state::hash_token(&session.token)).unwrap());
+        assert_eq!(close_of(&mut socket).await, (4401, "Relay session ended.".into()));
+        let after = revoked.elapsed();
+        println!("link closed {after:?} after an external revocation");
+        assert!(after <= Duration::from_millis(1200), "the link outlived an external revocation: {after:?}");
+    }
+
+    #[tokio::test]
     async fn no_token_on_the_upgrade_gets_401_and_no_socket() {
         let f = fixture().await;
         match dial(&f, None).await {

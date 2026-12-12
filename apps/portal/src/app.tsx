@@ -5,18 +5,29 @@ import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
+import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
+import { SessionEnded } from "./SessionEnded";
+import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { usePremended } from "./premended";
+import { PremendedSectionFailed } from "./premendedCard";
+import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
-export function App({ initialSection }: { initialSection?: string }) {
+export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
   const [ctx, setCtx] = useState<Context>(mini.context);
-  useEffect(() => mini.on("context", (c) => setCtx(c)), []);
+  const [acceptedAnswer, setAcceptedAnswer] = useState(() => answerLaunch(initialParams, ctx));
+  useEffect(() => mini.on("context", (c) => {
+    if (!answerLaunch(initialParams, c)) setAcceptedAnswer(undefined);
+    setCtx(c);
+  }), [initialParams]);
+  const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={ctx.account} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -27,22 +38,27 @@ export function App({ initialSection }: { initialSection?: string }) {
 
 function NoOrganisation() {
   const [tried, setTried] = useState(false);
+  // With no portal account there is no section to show. Answer at once, so a caller (the agent) learns why instead of
+  // waiting out the host's view timeout.
+  useEffect(() => mini.handle("portal.open.v1", () => {
+    throw Object.assign(new Error("No portal account is connected. Join an organisation in Settings › Accounts first."), { code: "unavailable" });
+  }), []);
   const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } }); } catch { /* shown below */ } };
   return (
-    <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)" }}>
+      <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="org" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>You are not in an organisation yet</h1>
-          <p class="muted" style={{ fontSize: 13.5, margin: "8px 0 0" }}>
+          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
+          <p class="muted" style={{ fontSize: 13.5, margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
           <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
-        <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the portal address, in Settings › Accounts › Add account.</div>
           <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> run <span class="mono">mini portal --data ./portal --listen 127.0.0.1:7420</span> on a server, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
@@ -54,7 +70,7 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; answer?: AnswerLaunch }) {
   const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: workspaceHint ? { workspace: bare(workspaceHint) } : {} };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
@@ -69,7 +85,9 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
-  if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.message} onRetry={reload} /></div>;
+  if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
+  // Loading who you are is a read; with Pre-mended on, the failure itself (not only its words) gives the three-part card.
+  if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.error ?? boot.message} onRetry={reload} read /></div>;
   if (boot.state === "empty") {
     return (
       <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
@@ -77,12 +95,20 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
 }
 
-export function Shell({ session: s, pendingSection, clearPending }: { session: Session; pendingSection: string | null; clearPending: () => void }) {
+export function Shell({ session: s, pendingSection, clearPending, answer }: { session: Session; pendingSection: string | null; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
+
+  const [openedAnswer, setOpenedAnswer] = useState(false);
+  useEffect(() => {
+    if (!answer || openedAnswer) return;
+    setOpenedAnswer(true);
+    if (answer.org === bare(s.org.id) && canOpenSection("shared", s.role, s.isOperator))
+      s.go("shared", { tab: "snapshots", snapshot: answer.id });
+  }, [answer?.id, answer?.org, s.org.id, s.role, s.isOperator, openedAnswer]);
 
   const section: SectionId = canOpenSection(s.nav.section, s.role, s.isOperator) ? s.nav.section : "home";
   const def = allowed.find((x) => x.id === section);
@@ -101,38 +127,43 @@ export function Shell({ session: s, pendingSection, clearPending }: { session: S
     ...(allowed.some((x) => x.group === "operator") ? [{ group: "Operator" }, ...allowed.filter((x) => x.group === "operator").map((x) => ({ value: x.id, label: x.label, icon: x.icon }))] : []),
   ];
 
-  // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width: a native section
-  // picker on top replaces it. Native <select> gives the platform's own picker on touch.
+  // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width. It becomes a
+  // drill-down instead (PTL-46): the open section fills the pane under a bar whose Back button shows the section list.
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW_PX;
+  const [picking, setPicking] = useState(false);
+  // Opening a section by any route (the list, a link inside a section, `portal.open.v1`) leaves the list.
+  useEffect(() => setPicking(false), [s.nav.section, JSON.stringify(s.nav.params)]);
   const groups = [
     { label: s.org.name, items: allowed.filter((x) => x.group === "org") },
     { label: "Admin", items: allowed.filter((x) => x.group === "admin") },
     { label: "Operator", items: allowed.filter((x) => x.group === "operator") },
   ].filter((g) => g.items.length);
+  const openFromList = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
-      {narrow ? (
+      {narrow && picking ? (
         <header class="portal-topbar">
           <OrgMark s={s} size={26} />
-          <label class="portal-navselect">
-            <span class="sr-only" style={SR_ONLY}>Section</span>
-            <select class="inp" value={section} onChange={(e) => s.go((e.target as HTMLSelectElement).value as SectionId)} aria-label={`${s.org.name} portal section`}>
-              {groups.map((g) => (
-                <optgroup key={g.label} label={g.label}>
-                  {g.items.map((x) => { const b = badge(x.id); return <option key={x.id} value={x.id}>{b ? `${x.label} (${b})` : x.label}</option>; })}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          <h1 class="portal-drill-title ell">{s.org.name}</h1>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </header>
+      ) : narrow ? (
+        <NarrowSectionBar title={sectionLabel} onBack={() => setPicking(true)}>
+          {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
+        </NarrowSectionBar>
       ) : (
         <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
-          footer={<div class="muted" style={{ padding: "8px 14px 4px", fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}</div>} />
+          footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}{s.liveOn && <LiveUpdated at={s.liveAt} />}</div>} />
       )}
-      <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
+      {narrow && picking && (
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          <NarrowSectionList groups={groups} current={section} badge={badge} onOpen={openFromList} />
+        </div>
+      )}
+      {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
+      <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
         <SectionView key={section} id={section} />
       </main>
     </div>
@@ -140,7 +171,6 @@ export function Shell({ session: s, pendingSection, clearPending }: { session: S
 }
 
 const NARROW_PX = 640;
-const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const;
 
 // ---------------------------------------------------------------- sections load on demand
 
@@ -152,8 +182,9 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   shared: () => import("./sections/Shared").then((m) => m.Shared),
   knowledge: () => import("./sections/Knowledge").then((m) => m.Knowledge),
   releases: () => import("./sections/Releases").then((m) => m.Releases),
+  rollouts: () => import("./sections/Rollouts").then((m) => m.Rollouts),
   people: () => import("./sections/People").then((m) => m.People),
-  workspaces: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage={false} />),
+  workspaces: () => import("./sections/WorkspacesHome").then((m) => m.WorkspacesHome),
   teambots: () => import("./sections/TeamBots").then((m) => m.TeamBots),
   controlroom: () => import("./sections/ControlRoom").then((m) => m.ControlRoom),
   requests: () => import("./sections/MyRequests").then((m) => m.MyRequests),
@@ -197,18 +228,22 @@ type SectionState = { state: "loading" } | { state: "error" } | { state: "ready"
  */
 function SectionView({ id }: { id: SectionId }) {
   const [attempt, setAttempt] = useState(0);
+  const [fails, setFails] = useState(0);
+  const mended = usePremended();
   const cached = sectionLoads.get(id)?.view;
   const [section, setSection] = useState<SectionState>(cached ? { state: "ready", View: cached } : { state: "loading" });
   useEffect(() => {
     let live = true;
-    loadSection(id).promise.then((View) => { if (live) setSection({ state: "ready", View }); }, () => { if (live) setSection({ state: "error" }); });
+    loadSection(id).promise.then((View) => { if (live) setSection({ state: "ready", View }); }, () => { if (live) { setSection({ state: "error" }); setFails((n) => n + 1); } });
     return () => { live = false; };
   }, [id, attempt]);
   const retry = () => { setSection({ state: "loading" }); setAttempt((n) => n + 1); };
   if (section.state === "ready") return <section.View />;
   return (
     <div style={{ padding: 26 }}>
-      {section.state === "loading" ? <LoadingRows rows={5} /> : <ErrorState error="This section could not be loaded. Check your connection and try again." onRetry={retry} />}
+      {section.state === "loading" ? <LoadingRows rows={5} />
+        : mended ? <PremendedSectionFailed fails={fails} onRetry={retry} />
+        : <ErrorState error="This section could not be loaded. Check your connection and try again." onRetry={retry} />}
     </div>
   );
 }
@@ -236,7 +271,7 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
     <>
       <button type="button" disabled={!many} aria-haspopup={many ? "menu" : undefined} aria-label={many ? `Organisation ${s.org.name}. Switch organisation` : `Organisation ${s.org.name}`}
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left + 6, y: r.bottom + 4 }); }}
-        style={{ display: "flex", alignItems: "center", gap: 10, margin: "10px 8px 2px", padding: "6px 6px", border: 0, borderRadius: 10, background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
+        style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
         <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
           <span style={{ display: "block", fontWeight: 650, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>

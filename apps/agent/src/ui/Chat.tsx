@@ -1,33 +1,62 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
-import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
+import { AgentBarDryRun } from "./BarDryRun";
+import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
+import { createPortal, memo } from "preact/compat";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
+import { folderRivals } from "../core/folder-collision";
+import { runReceipt } from "../core/rewind-files";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { useChatZoom } from "./Zoom";
+import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
-import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
-import { BotCreateSheet } from "./bots/Create";
-import { BotsHome, HeroBots } from "./bots/Home";
-import { BotHeader } from "./bots/Header";
-import { BotProfileModal } from "./bots/ProfileSheet";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
+import { MessageMenu } from "./MessageMenu";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
-import { Inspector } from "./Inspector";
+import { useLook } from "./look";
+import { ColumnResizer, LookPanel } from "./LookPanel";
+import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
-import { MemorySheet } from "./MemorySheet";
-import { PlaybooksPage } from "./Playbooks";
-import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
+import { lazyModule } from "./lazy";
+import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
+import { pinChat, useThreadPlace } from "./chatPlace";
+import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
+import { ReplayButton, ReplayUndoToast } from "./Replay";
+import { replayLocked } from "./replayModel";
+import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { RunSummaryCard } from "./RunSummaryCard";
+import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
-import { Tasks } from "./Tasks";
-import { MailView } from "./MailView";
-import { WorkView } from "./WorkView";
-import { WorktreeDialog } from "./WorktreeDialog";
+import { compareChoices } from "./run/compare";
+import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
+
+// The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
+const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
+const BotsHome = lazyModule(() => import("./bots/Home").then((m) => m.BotsHome));
+const HeroBots = lazyModule(() => import("./bots/Home").then((m) => m.HeroBots));
+const BotHeader = lazyModule(() => import("./bots/Header").then((m) => m.BotHeader));
+const BotProfileModal = lazyModule(() => import("./bots/ProfileSheet").then((m) => m.BotProfileModal));
+const CommandPalette = lazyModule(() => import("./CommandPalette").then((m) => m.CommandPalette));
+const LazyBotSettingsSheet = lazyModule(() => import("./BotStudio").then((m) => m.BotSettingsSheet));
+const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
+const LazyQuietChecks = lazyModule(() => import("./BotStudio").then((m) => m.QuietChecks));
+const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.RecoveryBanner));
+const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
+const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
+const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
+const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
+const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
+const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
+const LazyBranchCompare = lazyModule(() => import("./BranchCompare").then((m) => m.BranchCompare));
 
 /** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
 function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: boolean }) {
@@ -91,7 +120,7 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
         </>
       )}
       {note && <div role="status">{note}</div>}
-      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
         <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Restoring…" : "Restore files"}</Button>
       </div>
       {locked && <div class="muted">Wait for the run to finish first.</div>}
@@ -99,20 +128,88 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
   );
 }
 
-/** Under a run that changed files: rewind them to how they were before it. */
+/** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
+const undoNote = (r: RestoreFilesResult): string => {
+  const left = (r.conflicts ?? []).length;
+  const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
+  const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
+  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
+};
+
+/**
+ * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
+ * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
+ */
 function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [undone, setUndone] = useState(false);
+  // What undoing would do, checked without changing anything when the confirm opens: how many files go back, how many were edited since.
+  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
+  const confirm = useRef<HTMLSpanElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
+  const n = receipt.files;
+  useEffect(() => {
+    if (!armed) return;
+    // The button that was pressed is gone: put the keyboard on the question's answer.
+    confirm.current?.querySelector("button")?.focus();
+    let live = true;
+    setPlan(undefined);
+    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
+    return () => { live = false; };
+  }, [armed, cp.id]);
+  const disarm = () => {
+    setArmed(false);
+    // Back to where the question was asked from.
+    queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
+  };
+  const undo = async () => {
+    setBusy(true);
+    try {
+      const r = await c.restoreCheckpointFiles(cp.id);
+      setNote(undoNote(r));
+      if (r.restored && !r.errors.length) setUndone(true);
+    } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+    setArmed(false);
+  };
+  const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
+  const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
+  const question = !plan || plan.errors.length > 0
+    ? `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn? Files edited since are left alone.`
+    : edited
+      ? `Put back ${doable} of ${n} file${n === 1 ? "" : "s"}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
+      : `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn?`;
   return (
-    <div class="ag-rewind-row">
-      <Button size="sm" kind="ghost" icon="history" haspopup="dialog" label={`Rewind the files this run changed: ${cp.label}`}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Rewind files</Button>
-      {at && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
+    <div class="ag-rewind-row" ref={row}>
+      <span class="ag-receipt">
+        {n} file{n === 1 ? "" : "s"}
+        {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
+      </span>
+      {undone ? null : armed ? (
+        <span class="ag-receipt-confirm" ref={confirm}>
+          <span>{question}</span>
+          <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
+        </span>
+      ) : (
+        <>
+          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setAt(null); setArmed(true); }}>Undo</Button>
+          <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
+        </>
+      )}
+      {note && <span class="muted" role="status">{note}</span>}
+      {at && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
     </div>
   );
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -126,7 +223,7 @@ function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controlle
       el.setSelectionRange(el.value.length, el.value.length);
     }
   }, [editing]);
-  useEffect(() => { if (!canEdit) setEditing(false); }, [canEdit]);
+  useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
   const others = all.filter((a) => !imageSrc(a));
@@ -140,11 +237,12 @@ function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controlle
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <textarea ref={ta} class="inp" aria-label="Edit your message" rows={3} value={text} disabled={busy}
+        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
-            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
+            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
           <span class="muted">Sends it again from here: the replies after it are replaced.</span>
@@ -158,15 +256,16 @@ function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controlle
   return (
     <div class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
-      {canEdit && (
+      {(canEdit || replay !== undefined || menu) && (
         <span class="msg-user-acts">
-          {typeof c.branchChatFromItem === "function" && (
-            <span class="ag-turn-actions" role="group" aria-label="Branch or fork from this message">
+          {replay !== undefined && <ReplayButton c={c} itemId={it.id} locked={replay} />}
+          {canEdit && typeof c.branchChatFromItem === "function" && (
+            <span class="ag-turn-actions" role="group" aria-label="Branch from this message">
               <IconButton icon="branch" size={13} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
-              <IconButton icon="split" size={13} label="Fork into a new chat from this message" onClick={() => void c.forkChat(it.id)} />
             </span>
           )}
-          <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />
+          {canEdit && <IconButton icon="edit" size={13} label="Edit and resend this message" onClick={() => setEditing(true)} />}
+          {menu && <MessageMenu c={c} itemId={it.id} text={it.text} what="message" {...(forkBlocked ? { forkBlocked } : {})} />}
         </span>
       )}
       <div class="msg-user">
@@ -174,25 +273,55 @@ function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controlle
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
+          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
         )}
         {it.text}
       </div>
     </div>
   );
-}
+}, (prev, next) =>
+  prev.c === next.c &&
+  prev.it === next.it &&
+  prev.canEdit === next.canEdit &&
+  prev.busy === next.busy &&
+  prev.replay === next.replay &&
+  prev.menu === next.menu &&
+  prev.forkBlocked === next.forkBlocked &&
+  prev.versions?.index === next.versions?.index &&
+  prev.versions?.members.length === next.versions?.members.length &&
+  (prev.versions === next.versions || !!prev.versions?.members.every((m, i) => m.id === next.versions?.members[i]?.id && m.label === next.versions?.members[i]?.label)),
+);
 
 /** The checkpoint of a run that changed files, if one is kept. */
 const rewindable = (conv: Conversation, runId: string) => conv.checkpoints?.find((cp) => cp.runId === runId && cp.files.length > 0);
+
+/** Why "Fork from here" waits: a fork copies the chat as it stands, so not while a run is adding to it. */
+const forkBlock = (s: UiState, conv: Conversation): string | undefined =>
+  s.sessions[conv.id]?.running || s.sessions[conv.id]?.queue.length || conv.lastStatus === "running" || conv.lastStatus === "waiting" ? "Wait for the run to finish first." : undefined;
 
 /** A message can be edited and sent again only while nothing runs or waits in its chat. */
 const editable = (c: Controller, s: UiState, conv: Conversation) =>
   typeof c.editAndResend === "function" && !s.sessions[conv.id]?.running && !s.sessions[conv.id]?.queue.length && conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && !s.failedSend && s.models.length > 0;
 
 function useWide(min: number) {
-  const [wide, setWide] = useState(() => window.innerWidth >= min);
+  const [wide, setWide] = useState(() => {
+    if (typeof window.matchMedia === "function") return window.matchMedia(`(min-width: ${min}px)`).matches;
+    return window.innerWidth >= min;
+  });
   useEffect(() => {
+    if (typeof window.matchMedia === "function") {
+      const mql = window.matchMedia(`(min-width: ${min}px)`);
+      setWide(mql.matches);
+      const on = (e: MediaQueryListEvent) => setWide(e.matches);
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", on);
+        return () => mql.removeEventListener("change", on);
+      }
+      mql.addListener(on);
+      return () => mql.removeListener(on);
+    }
     const on = () => setWide(window.innerWidth >= min);
+    on();
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, [min]);
@@ -207,7 +336,7 @@ function useStickToBottom(dep: unknown) {
     const el = ref.current;
     if (!el) return;
     const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-    el.addEventListener("scroll", on);
+    el.addEventListener("scroll", on, { passive: true });
     return () => el.removeEventListener("scroll", on);
   }, []);
   useEffect(() => {
@@ -253,7 +382,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
       <div ref={ref} role="menu" aria-label={`Actions for ${cv.title}`} class="rowmenu">
         {kind === "menu" && (
           <>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => c.pin(cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
@@ -262,14 +391,14 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
           </>
         )}
         {kind === "project" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, padding: 6, maxHeight: 300, overflowY: "auto" }}>
-            <div class="menu-head" style={{ padding: "0 2px" }}>Project</div>
-            <div class="muted" style={{ fontSize: 11.5, padding: "0 2px 4px" }}>The chat's tools and memory use the project you pick.</div>
-            {s.contexts === null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>Projects are not available on this host.</div>}
-            {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>There are no projects yet. Make one in Mini's sidebar.</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", padding: "var(--sp-15)", maxHeight: 300, overflowY: "auto" }}>
+            <div class="menu-head" style={{ padding: "0 var(--sp-05)" }}>Project</div>
+            <div class="muted" style={{ fontSize: 11.5, padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
+            {s.contexts === null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>Projects are not available on this host.</div>}
+            {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
               <div key={w.workspace}>
-                <div class="menu-head" style={{ padding: "4px 2px 0", fontSize: 11 }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
+                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
                 {w.projects.map((p) => (
                   <button key={p.id} type="button" role="menuitemradio" aria-checked={cv.projectId === p.id} class="mrow" onClick={done(() => c.setProject(cv.id, { workspace: w.workspace, project: p.id, name: p.name }))}>
                     <span class="l"><Icon name="folder" size={13} />{p.name}</span>{cv.projectId === p.id && <Icon name="check" size={12} />}
@@ -286,7 +415,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   );
 }
 
-function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -309,13 +438,13 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
   return (
     <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
-        <form style={{ flex: 1, display: "flex", padding: "0 6px" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
+        <form style={{ flex: 1, display: "flex", padding: "0 var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
           <input class="inp" aria-label="Chat name" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} onBlur={() => finish(true)} onKeyDown={(e) => { if (e.key === "Escape") finish(false); }} style={{ height: 24, width: "100%" }} />
         </form>
       ) : (
-        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
+        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
-          <span class="t">{cv.title}</span>
+          <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${cv.worktree.path} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
@@ -328,13 +457,51 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
       {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
-}
+}, (prev, next) => {
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked) return false;
+  const id = next.cv.id;
+  const prevCur = prev.s.conv?.id === id;
+  const nextCur = next.s.conv?.id === id;
+  if (prevCur !== nextCur) return false;
+  if (nextCur && (prev.s.conv?.branches?.length ?? 0) !== (next.s.conv?.branches?.length ?? 0)) return false;
+  const prevSess = prev.s.sessions[id];
+  const nextSess = next.s.sessions[id];
+  if (prevSess !== nextSess) return false;
+  if (nextSess?.running) {
+    const rId = nextSess.runId ?? "";
+    if (prev.s.runs[rId]?.status !== next.s.runs[rId]?.status) return false;
+  }
+  if ((prev.s.renaming === id) !== (next.s.renaming === id)) return false;
+  if (prev.s.contexts !== next.s.contexts) return false;
+  if (next.cv.bot) {
+    if (prev.s.botPictures?.[id]?.src !== next.s.botPictures?.[id]?.src) return false;
+    if (botActivity(prev.s, prev.cv) !== botActivity(next.s, next.cv)) return false;
+  }
+  return true;
+});
 
-const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["unread", "Unread"]];
+const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["needs", "Needs you"], ["unread", "Unread"]];
+
+/** Is a chat stopped on the person: an approval or a question it cannot go on without? */
+const needsYou = (x: ConversationSummary) => x.lastStatus === "waiting" && !x.archived;
+
+/** How many chats want the person: those waiting on them, and those that finished unseen (the open chat aside). */
+export function attention(s: Pick<UiState, "convs" | "conv">): { needs: number; unread: number } {
+  let needs = 0;
+  let unread = 0;
+  for (const x of s.convs) {
+    if (x.archived) continue;
+    if (needsYou(x)) needs++;
+    else if (x.unread && s.conv?.id !== x.id) unread++;
+  }
+  return { needs, unread };
+}
 
 /** Does a chat pass the navigator's filter? */
 export function matchesFilter(s: Pick<UiState, "sessions" | "conv">, x: ConversationSummary, f: ChatFilter): boolean {
   if (f === "bots") return !!x.bot;
+  // A chat stopped on the person is still mid-run, so it is under Running too; "Needs you" is only those.
+  if (f === "needs") return needsYou(x);
   if (f === "running") return !!s.sessions[x.id]?.running || x.lastStatus === "running" || x.lastStatus === "waiting";
   if (f === "unread") return !!x.unread && s.conv?.id !== x.id;
   return true;
@@ -346,27 +513,50 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [project, setProject] = useState("");
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
-  const projects = [...new Map(s.convs.filter((x) => x.project || x.projectId).map((x) => [projectKey(x), x.project || x.projectId!])).entries()];
-  const inProject = (x: ConversationSummary) => !project || projectKey(x) === project;
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
-  const inFilter = (x: ConversationSummary) => matchesFilter(s, x, filter);
-  const active = s.convs.filter((x) => !x.archived && inProject(x) && inFilter(x));
-  const bots = active.filter((x) => x.bot);
-  const pinned = active.filter((x) => x.pinned && !x.bot);
-  const rest = active.filter((x) => !x.pinned && !x.bot);
-  const archived = s.convs.filter((x) => x.archived && inProject(x) && inFilter(x));
+  const want = attention(s);
+  // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
+  // streamed token, which re-renders this list with the same inputs.
+  const openId = s.conv?.id;
+  const list = useMemo(() => {
+    const projects = new Map<string, string>();
+    const active: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
+    const eligible: string[] = [];
+    const groups = new Map<string, ConversationSummary[]>();
+    const byId = new Map<string, ConversationSummary>();
+    const scope = { sessions: s.sessions, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv">;
+    for (const x of s.convs) {
+      byId.set(x.id, x);
+      const key = projectKey(x);
+      const projectName = x.project || x.projectId;
+      if (projectName) projects.set(key, projectName);
+      if ((project && key !== project) || !matchesFilter(scope, x, filter)) continue;
+      if (!x.archived || s.showArchived) eligible.push(x.id);
+      if (x.archived) archived.push(x);
+      else active.push(x);
+      if (x.archived) continue;
+      if (x.bot) bots.push(x);
+      else if (x.pinned) pinned.push(x);
+      else {
+        const g = groups.get(key);
+        if (g) g.push(x); else groups.set(key, [x]);
+      }
+    }
+    // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
+    const eligibleKey = [...eligible].sort().join("\n");
+    return {
+      projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
+      groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
+    };
+  }, [s.convs, s.sessions, openId, project, filter, s.showArchived]);
+  const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
-  const eligible = s.convs.filter((x) => inProject(x) && inFilter(x) && (!x.archived || s.showArchived)).map((x) => x.id);
-  // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
-  const eligibleKey = JSON.stringify([...eligible].sort());
   useEffect(() => {
     timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
     return () => clearTimeout(timer.current);
   }, [q, eligibleKey]);
-  const groups = [...new Set(rest.map(projectKey))].map((key) => ({ key, list: rest.filter((x) => projectKey(x) === key) }));
   const searching = !!s.search.query;
-  const byId = new Map(s.convs.map((x) => [x.id, x]));
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
@@ -376,34 +566,37 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     );
   return (
     <nav class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
-      <div style={{ display: "flex", alignItems: "center", padding: "10px 8px 6px 14px" }}>
-        <span style={{ fontWeight: 650, fontSize: 13 }}>Chats</span>
+      <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
+        <span style={{ fontWeight: 650, fontSize: "var(--fs-body)" }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
         {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
         {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New worktree thread: its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
-      <div style={{ padding: "0 8px 6px" }}>
+      <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
         <input class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
         {projects.length > 0 && (
-          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: 4 }}>
+          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
             {projects.map(([key, label]) => <option value={key}>{label}</option>)}
           </select>
         )}
         {canFilter && (
-          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: 6 }}>
-            {CHAT_FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => c.setChatFilter(f)}>{label}</button>)}
+          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
+            {CHAT_FILTERS.map(([f, label]) => {
+              const n = f === "needs" ? want.needs : f === "unread" ? want.unread : 0;
+              return <button key={f} type="button" aria-pressed={filter === f} data-attention={f === "needs" && n > 0 ? "" : undefined} onClick={() => c.setChatFilter(f)}>{label}{n > 0 && <span class="ag-filter-n"> {n}</span>}</button>;
+            })}
           </div>
         )}
       </div>
-      <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: 8 }}>
+      <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {searching ? (
           s.search.hits === null ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>Searching…</div>
+            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : s.search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chat matches “{s.search.query}”.</div>
+            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{s.search.query}”.</div>
           ) : (
             s.search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button type="button" class="hit" onClick={() => { void c.open(h.id); onPicked?.(); }}>
@@ -414,13 +607,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
-              <div class="muted ag-list-empty" role="status">
-                {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
-                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
-              </div>
+              <EmptyPanel size="compact" icon={null} announce
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}
+                action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
+                secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
@@ -460,9 +652,23 @@ function heroTagline(s: UiState): string {
 }
 
 /** The chat's branches (when it has more than one) and where it was forked from. */
-export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+/** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
+export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
+  const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
+  if (!rivals.length) return null;
+  const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
+  return (
+    <div class="ag-folder-note" role="status" data-folder-collision="">
+      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+    </div>
+  );
+}
+
+export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
+  const canCompare = !!onCompare && compareChoices(conv, s.convs).length > 0;
   const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
   const busy = !!s.sessions[conv.id]?.running;
   const origin = conv.forkOf;
@@ -470,7 +676,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
+          <Icon name="split" size={11} />Forked from <span class="ag-fork-name">{origin.title}</span>{conv.worktree && " · shares worktree"}
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}
@@ -480,38 +686,99 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
           {b.label}
         </button>
       ))}
+      {canCompare && (
+        <>
+          <span style={{ flex: 1 }} />
+          <button type="button" class="ag-compare-open" title="See this thread beside another one, from where they split" onClick={onCompare}><Icon name="columns" size={11} />Compare branches</button>
+        </>
+      )}
     </div>
   );
 }
 
+/** A chat longer than this mounts only its latest `THREAD_WINDOW` items, with a button for the earlier ones. */
+const THREAD_WINDOW_AT = 40;
+const THREAD_WINDOW = 30;
+
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
+  // A long chat mounts its latest turns only; "Show earlier messages" mounts more, and the count resets with the chat.
+  const [earlier, setEarlier] = useState<{ id?: string; n: number; reveal?: string }>({ n: 0 });
+  const items = s.conv?.items;
+  const extra = earlier.id === s.conv?.id ? earlier.n : 0;
+  const start = items && items.length > THREAD_WINDOW_AT ? Math.max(0, items.length - THREAD_WINDOW - extra) : 0;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const at = items?.findIndex((x) => x.id === id) ?? -1;
+      if (!items || !s.conv || at < 0 || at >= start) return;
+      e.preventDefault();
+      setEarlier({ id: s.conv.id, n: items.length - THREAD_WINDOW - at, reveal: id });
+    };
+    document.addEventListener(REVEAL_ITEM, on);
+    return () => document.removeEventListener(REVEAL_ITEM, on);
+  }, [items, start, s.conv]);
+  useEffect(() => {
+    if (!earlier.reveal) return;
+    scrollToItem(earlier.reveal);
+    setEarlier((x) => ({ ...x, reveal: undefined }));
+  }, [earlier.reveal]);
   const wide = useWide(720);
+  const [lookOpen, setLookOpen] = useState(false);
+  const [asideOpen, setAsideOpen] = useState(false);
+  const closeAside = useCallback(() => setAsideOpen(false), []);
+  const closeLook = useCallback(() => setLookOpen(false), []);
+  const waiting = attention(s);
+  // The backdrop is a choice (settings `lookBackdrop`): the artwork, or the plain ground.
+  const art = useLook().backdrop === "forest";
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
   const roomy = useWide(1080);
+  const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
+  const [scrub, setScrub] = useState<{ convId: string; laterFrom?: string; focus?: NonNullable<UiState["replayFocus"]> } | null>(null);
   const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
+  // Compare branches (AGT-23) stands in for the thread and composer of the chat it was opened on, until Back.
+  const [compare, setCompare] = useState<{ convId: string } | null>(null);
+  useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
+  const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
+  useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
+  const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const scroll = useStickToBottom(tick);
+  useScrollEdges(scroll, tick);
+  // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
+  const [paneRoom, setPaneRoom] = useState(true);
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setPaneRoom(el.clientWidth === 0 || el.clientWidth >= TURN_RAIL_PANE_MIN);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [s.ready, page, conv?.id]);
+  // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
+  const zoom = useChatZoom(c, convId);
+  const scroller = useCallback(() => scroll.current, []);
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
-  const closeDrawer = () => { if (!wide) setShowList(false); };
+  const closeDrawer = useCallback(() => { if (!wide) setShowList(false); }, [wide]);
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
@@ -541,15 +808,47 @@ export function Chat({ c }: { c: Controller }) {
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
   const v2 = typeof c.toggleInspector === "function";
+  // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
+  const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
+  // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
+  const checkpoints = typeof c.toggleCheckpoints === "function";
+  // Replay's scrubber: open on this chat (and never while a run goes), with the item the preview dims the thread from.
+  const scrubbing = replay === false && page === "chat" && conv && scrub?.convId === conv.id ? scrub : null;
+  useEffect(() => { if (!scrubbing && scrub) setScrub(null); }, [!!scrubbing]);
+  // A step row's "See the world here" or "Rewind to here" opens the scrubber at its turn (only while nothing runs).
+  const focus = s.replayFocus;
+  useEffect(() => {
+    if (!focus) return;
+    c.set({ replayFocus: undefined });
+    if (replay !== false || page !== "chat" || !conv || focus.convId !== conv.id) return;
+    setScrub((cur) => ({ convId: conv.id, ...(cur?.convId === conv.id && cur.laterFrom ? { laterFrom: cur.laterFrom } : {}), focus }));
+  }, [focus?.n]);
+  // Pins as places: a pinned chat keeps the message the person was reading; going back puts the view there (only the view).
+  const itemIds = useMemo(() => items?.map((x) => x.id), [items]);
+  const placeNote = useThreadPlace({
+    convId, itemIds, start, active: page === "chat", tick, scroller,
+    mountFrom: (at) => { if (items && convId) setEarlier({ id: convId, n: Math.max(0, items.length - THREAD_WINDOW - at) }); },
+    showThread: () => setPage("chat"),
+  });
+  const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
+  const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
+      {listOpen && !drawer && <ColumnResizer mini={c.mini} col="list" />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
-        {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
+      <main class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
+        {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
+        {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
+        {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
-          <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+          <span class="ag-list-toggle">
+            <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
+            {!listOpen && waiting.needs + waiting.unread > 0 && (
+              <span class={`ag-attn${waiting.needs ? " needs" : ""}`} role="status" aria-label={[waiting.needs && `${waiting.needs} waiting on you`, waiting.unread && `${waiting.unread} unread`].filter(Boolean).join(", ")}>{waiting.needs + waiting.unread}</span>
+            )}
+          </span>
           {!hosted && (
             <>
               <span class="crumb"><Icon name="agent" size={14} color="var(--agent)" />Agent</span>
@@ -586,63 +885,95 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+          {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
+          <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
+          {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
+          {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <WorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
-          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
-        {conv && <BranchBar c={c} s={s} conv={conv} />}
+        {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
+          : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} onBack={closeCompare} /> : <>
+        {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
+        {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
+        {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
-        {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}
-        <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
+        {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
+        {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
+          safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
+          todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
+        {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
+        <div class="ag-scroll mini-scroll-fade-top" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
             <NoModels c={c} />
           ) : !conv ? null : (
+            <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
             <div class="ag-thread" aria-live="polite">
+              {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
+                <div class="ag-zoom-bar"><ZoomControl level={zoom.level} onLevel={zoom.setLevel} label="Reply length" /></div>
+              )}
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
-              {conv.items.map((it, i) =>
+              {start > 0 && (
+                <div class="ag-earlier">
+                  <Button size="sm" kind="ghost" onClick={() => setEarlier({ id: conv.id, n: extra + THREAD_WINDOW })}>Show earlier messages ({start})</Button>
+                </div>
+              )}
+              {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
-                  <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
+                  <div class="note-line" key={it.id} data-item={it.id} role="status" {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
-                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
-                    <RunBody run={s.runs[it.runId]} c={c} by={actor}
+                  <div key={it.id} data-item={it.id} {...later(i)}>
+                    {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+                    <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
-                    {...(v2 && editable(c, s, conv) ? { onForkFromRun: () => void c.forkChat(it.id) } : {})} />
+                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
                 ) : (
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
+                <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
+              )}
+              {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
+              {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
+            </ZoomRegion>
           )}
         </div>
-        {conv?.bot && <QuietChecks conv={conv} />}
+        {conv?.bot && <LazyQuietChecks conv={conv} />}
+        {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
+        {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
-        <MemorySheet c={c} s={s} />
+        {s.memory.open && <LazyMemorySheet c={c} s={s} />}
+        {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
+        {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
+        <AgentBarDryRun c={c} />
       </main>
-      {v2 && page === "chat" && <Inspector c={c} s={s} sheet={!roomy} />}
-      {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
-      {v2 && <BotStudioModal c={c} s={s} />}
+      {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
+      {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
+      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
+      {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
-      {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
-      {conv?.bot && settingsOf === conv.id && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
-      <BotProfileModal c={c} s={s} onEdit={editBot} />
+      {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
+      {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
     </div>
   );
 }

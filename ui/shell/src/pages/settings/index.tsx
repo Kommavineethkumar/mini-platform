@@ -1,7 +1,7 @@
-// Settings (A7, V1, V2, V3, PM4). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
+// Settings (A7, V1, V2, V3, PM4, SET-04). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
 // Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { SubNav } from "@mini/kit";
+import { Banner, EmptyPanel, SubNav } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
@@ -13,14 +13,20 @@ import { About } from "./About";
 import { Accounts } from "./Accounts";
 import { AgentAccess } from "./AgentAccess";
 import { Agents } from "./Agents";
+import { LassoSettings } from "./Lasso";
 import { Developer } from "./Developer";
 import { Diagnostics } from "./Diagnostics";
 import { Engine } from "./engine";
 import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
+import { MenuBarSettings } from "./MenuBar";
 import { focusSettingSoon } from "./SettingsUi";
 import { McpServers } from "./McpServers";
+import { Labs } from "./Labs";
+import { Shortcuts } from "./Shortcuts";
+import { Handoff } from "./Handoff";
+import { labCairn } from "../../state/labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -28,7 +34,10 @@ import { Models } from "./Models";
 import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
+import { ChannelsPanel } from "../channels";
 import { searchSettings, stepIndex, type SettingsHit } from "./search";
+import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
+import { PartFilterList, PartMarks } from "./PartFilterList";
 
 type NavItem = { group: string } | { value: string; label: string; icon: string };
 
@@ -74,7 +83,7 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
               <span class="tl"><span class="a">{h.label}</span>{h.match && <span class="b">{h.match}</span>}</span>
             </button>
           ))}
-          {!hits.length && <div class="set-none">No settings match "{q.trim()}".</div>}
+          {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} />}
         </div>
       )}
       <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{q.trim() ? `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}` : ""}</span>
@@ -82,10 +91,10 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "notifications" | "voice" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay";
-const SECTIONS: Section[] = ["appearance", "general", "notifications", "voice", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay"];
+export type Section = "appearance" | "general" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
+const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "menubar", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "channels", "handoff", "labs"];
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
-const ALIAS: Record<string, Section> = { "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { channel: "channels", telegram: "channels", "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", "menu-bar": "menubar", tray: "menubar", popover: "menubar", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -96,12 +105,17 @@ type Item = { value: Section; label: string; icon: string };
 /** The eight groups. A group of one is its own item; a group of several gets a heading over them. */
 export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   { id: "appearance", label: "Appearance", items: [{ value: "appearance", label: "Appearance", icon: "eye" }] },
-  { id: "general", label: "General", items: [{ value: "general", label: "General", icon: "gear" }] },
+  { id: "general", label: "General", items: [
+    { value: "general", label: "General", icon: "gear" },
+    { value: "shortcuts", label: "Shortcuts", icon: "keyboard" },
+    { value: "menubar", label: "Menu bar", icon: "dock" },
+  ] },
   { id: "notifications", label: "Notifications", items: [{ value: "notifications", label: "Notifications", icon: "bell" }] },
   { id: "voice", label: "Voice", items: [{ value: "voice", label: "Voice", icon: "mic" }] },
   { id: "agent", label: "Agent", items: [
     { value: "agent", label: "Agent and access", icon: "agent" },
     { value: "models", label: "Models", icon: "cpu" },
+    { value: "lasso", label: "Lasso", icon: "wand" },
     { value: "agents", label: "Connected agents", icon: "link" },
     { value: "mcp-servers", label: "MCP servers", icon: "server" },
   ] },
@@ -116,13 +130,18 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
   ] },
   { id: "system", label: "System", items: [
     { value: "relay", label: "Mini Relay", icon: "link" },
+    { value: "channels", label: "Channels", icon: "send" },
+    { value: "handoff", label: "Hand-off", icon: "laptop" },
     { value: "running", label: "Running", icon: "refresh" },
     { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
     { value: "about", label: "About", icon: "info" },
     { value: "developer", label: "Developer", icon: "code" },
+    { value: "labs", label: "Labs", icon: "wand" },
   ] },
 ];
 const NAV: NavItem[] = GROUPS.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
+/** Hand-off is Cairn's page: listed (and found by search) only while the Cairn lab is on. Its address still opens it. */
+const navFor = (cairn: boolean): NavItem[] => (cairn ? NAV : NAV.filter((n) => "group" in n || n.value !== "handoff"));
 
 export function SettingsPage(props: PageProps) {
   useEffect(() => { wireSurfaces(); }, []);
@@ -130,11 +149,28 @@ export function SettingsPage(props: PageProps) {
   // An app's settings page (a `settings-page` surface, CONTRACT § 3.14) is addressed as `page:<appId>/<surfaceId>`.
   const fromRoute: Section | string = parsePageValue(raw) ? String(raw) : sectionOf(raw);
   const [section, setSection] = useState<string>(fromRoute);
-  useEffect(() => setSection(fromRoute), [fromRoute]);
+  // A phone-width Settings (flow SET-37) shows one thing at a time: the section list, or one section under "‹ Settings". Opened
+  // with no section named, it starts on the list; a link that names a section opens on that section. Wider, both show and this is
+  // only remembered (styles.css draws the drill-down under the 440px container query).
+  const [drill, setDrill] = useState<"list" | "page">(raw ? "page" : "list");
+  useEffect(() => { setSection(fromRoute); if (raw) setDrill("page"); }, [fromRoute]);
+  const back = useRef<HTMLButtonElement>(null);
+  /** The drill-down is in use only where its back bar is drawn (a narrow Settings; it is still drawn, inside the hidden section,
+   *  while the list shows): only then does focus follow it. */
+  const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
+  const moveFocus = useRef<"list" | "page" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
+  // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
+  const routeRow = props.params?.row ? String(props.params.row) : "";
+  useEffect(() => {
+    if (routeRow) setJump((j) => (j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
+  }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
+  useNavScrollCue(body);
   const go = (s: string, row?: string) => {
+    if (drilling()) moveFocus.current = "page";
+    setDrill("page");
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
     props.navigate("settings", row ? { section: s, row } : { section: s });
@@ -143,8 +179,45 @@ export function SettingsPage(props: PageProps) {
     if (!jump || jump.section !== section) return;
     return focusSettingSoon(jump.row, body.current ?? document);
   }, [jump, section]);
+  const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
+  // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own
+  // row on the list. Escape on a section goes back to the list.
+  useEffect(() => {
+    const to = moveFocus.current;
+    moveFocus.current = null;
+    const scope = body.current?.parentElement;
+    if (to === "page") back.current?.focus({ preventScroll: true });
+    else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+  }, [drill, section]);
+  // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
+  const toListRef = useRef(toList);
+  toListRef.current = toList;
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !drilling() || (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) return;
+      e.preventDefault();
+      toListRef.current();
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
   const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  // Opened from a part (Change it by pointing): only that part's rows are listed until the person shows all settings. A route that
+  // names no part (a step through the part's own rows, a section picked) leaves the filter as it is; the same part opened again
+  // from its panel (a new `partAt`) shows its rows again.
+  const [partF, setPartF] = useState<PartFilter | null>(() => partFilterFrom(props.params));
+  const partKey = `${String(props.params?.part ?? "")}@${String(props.params?.partAt ?? "")}`;
+  useEffect(() => { const f = partFilterFrom(props.params); if (f) setPartF(f); }, [partKey]);
+  const showAll = useRef(false);
+  const clearPart = () => { showAll.current = true; setPartF(null); };
+  useEffect(() => {
+    if (partF || !showAll.current) return;
+    showAll.current = false;
+    body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+  }, [partF]);
   // ⌘F / Ctrl+F finds a setting (G4).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -158,26 +231,30 @@ export function SettingsPage(props: PageProps) {
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const fullNav: NavItem[] = pages.length ? [...NAV, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : NAV;
+  const baseNav = navFor(labCairn.value);
+  const fullNav: NavItem[] = pages.length ? [...baseNav, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : baseNav;
   const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
   // While searching, the results list (with the setting that matched) takes the place of the section list.
-  const nav = q.trim() ? [] : fullNav;
+  const nav = q.trim() || partF ? [] : fullNav;
+  const labelOf = (v: string) => fullNav.find((n): n is { value: string; label: string; icon: string } => !("group" in n) && n.value === v)?.label ?? "Settings";
+  const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, voice: VoiceSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, menubar: MenuBarSettings, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
-      <div class="set-responsive">
-        <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+      <div class="set-responsive" data-drill={drill}>
+        <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
+              {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
-                <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-                  <Icon name="org" size={15} /><span>{w.message}</span>
-                </div>
+                <Banner role="status" icon="org">{w.message}</Banner>
               ))}
+              {partF && !picked && <PartMarks f={partF} section={section} root={body} />}
               {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
             </Body>
           </div>
@@ -186,3 +263,28 @@ export function SettingsPage(props: PageProps) {
     </Page>
   );
 }
+
+/**
+ * The section list scrolls when it is taller than its pane (a frame with a dock or a tall top bar, a short window). An
+ * overlay scrollbar shows only while scrolling, so the list says it has more itself: `data-more` on the nav is `below`,
+ * `above` or `both`, and settingsUi.css fades that edge.
+ */
+function useNavScrollCue(body: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const nav = body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav");
+    if (!nav) return;
+    const update = () => {
+      const above = nav.scrollTop > 2;
+      const below = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2;
+      const v = above && below ? "both" : above ? "above" : below ? "below" : "";
+      if ((nav.dataset.more ?? "") !== v) { if (v) nav.dataset.more = v; else delete nav.dataset.more; }
+    };
+    update();
+    nav.addEventListener("scroll", update, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(update) : undefined;
+    ro?.observe(nav);
+    for (const c of Array.from(nav.children)) ro?.observe(c);
+    return () => { nav.removeEventListener("scroll", update); ro?.disconnect(); };
+  }, []);
+}
+

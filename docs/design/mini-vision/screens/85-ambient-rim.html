@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 85 Ambient rim</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Ambient rim: one overlay on the shell edge, one stretch per pane that waits. Colours are the kit's status tokens
+   (--agent, --progress, --warn); each stretch carries a letter so it never relies on hue alone. */
+.rim { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+.rim-seg { position: absolute; pointer-events: auto; border: 0; padding: 0; background: var(--c); border-radius: 3px; cursor: pointer; opacity: var(--o, 1); transition: opacity var(--dur-base) var(--ease); }
+.rim[data-s="whisper"] .rim-seg { --th: 3px; box-shadow: 0 0 14px 2px color-mix(in srgb, var(--c) 35%, transparent); }
+.rim[data-s="clear"] .rim-seg { --th: 5px; box-shadow: 0 0 30px 6px color-mix(in srgb, var(--c) 60%, transparent); }
+.rim[data-s="off"] { display: none; }
+.rim-seg.h { height: var(--th); } .rim-seg.v { width: var(--th); }
+.rim-seg.breathe { animation: rim-breathe 3.2s ease-in-out infinite; }
+.rim-seg.dim { --o: .3; animation: none; }
+@keyframes rim-breathe { 0%, 100% { opacity: var(--o, 1); } 50% { opacity: .45; } }
+.rim-letter { position: absolute; pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; font: 600 11px/1 var(--font); color: #fff; background: var(--c); box-shadow: 0 1px 3px rgba(0,0,0,.25); cursor: pointer; }
+.rim-letter.dim { opacity: .4; }
+.shell.mk-away .sidebar, .shell.mk-away .topband > :not(.rim-ctl), .shell.mk-away .main { filter: blur(9px) saturate(.8); }
+.rim-ctl { display: flex; gap: 8px; align-items: center; }
+.rm { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); padding: 22px 24px; gap: 12px; overflow: auto; }
+.rm .card { padding: 12px 14px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
+.rm .card .h { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.rm .lt { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 600 11px/1 var(--font); flex: none; }
+.rm p { margin: 0; color: var(--ink2); line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .rim-seg.breathe { animation: none; } .rim-seg { transition: none; } }
+@media (forced-colors: active) { .rim-seg, .rim-letter { forced-color-adjust: none; background: Highlight; color: HighlightText; } }
+/* Four-cell approval card, verbatim from 03-approval.html (TRUST-SPEC.md 5.1). */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "\201C" "\201D"; }
+/* agent step rows, from apps/agent/src/ui/agent.css (as in 03-approval.html), scoped to this pane */
+.rm .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .rm .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .rm .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
+.rm .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.rm .steps-head button.lnk, .rm .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
+.rm .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.rm .step:hover { background: var(--hover); }
+.rm .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm .step.waiting .t { color: var(--agent-ink); }
+.rm .step.ok .sicon { color: var(--ok); }
+.rm .step.running .sicon, .rm .step.waiting .sicon { color: var(--agent); }
+.rm .step.denied .t, .rm .step.error .t { color: var(--danger-ink); }
+.rm .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // What waits, per pane. Fictional. Letter + colour token; quiet panes have none.
+  const NEEDS = [
+    { app: "agent", title: "Fix the invoice dates", c: "var(--agent)", L: "A", what: "Agent needs you", body: "It wants to rename 14 files in Invoices. Review the list before it starts.", btn: "Review" },
+    { app: "notes", title: "Launch checklist", c: null },
+    { app: "schedule", title: "Today", c: "var(--warn)", L: "T", what: "Starts in 5 minutes", body: "Design review with Ines Calder, Room 3 or the call link.", btn: "Mark as seen" },
+  ];
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${Mini.icon(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+  function review(i, done) {
+    const d = Mini.dialog({ title: "Rename 14 files in Invoices", sub: "Agent · Fix the invoice dates", width: 620,
+      html: `<div style="display:flex;flex-direction:column;gap:12px"><div class="mk-because">Because you asked: <q>Make the invoice dates in the file names day-first.</q> You can say no; the agent waits.</div>${cells({ what: "Rename 14 files", whatSub: "05-03-2026 becomes 2026-03-05", where: "Files · ~/Invoices", whereSub: "On this Mac", cost: "Free", undo: "10 minutes", undoSub: "Then it can't be undone", undoKind: "part" })}</div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-d="no">Don't allow</button><button type="button" class="btn" data-d="always">Always for renames in Invoices</button><button type="button" class="btn" data-d="task">Allow for this task</button><button type="button" class="btn primary" data-d="once">Allow once</button>` });
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b) return; d.close(); done(b.dataset.d); });
+  }
+  const S = { strength: "whisper", away: false, focus: 1, live: [true, false, true] };
+  const paneHtml = (n, i) => `<div class="mk-app"><div class="rm">${n.c ? `<div class="card" data-card="${i}"><div class="h"><span class="lt" style="background:${n.c}" aria-hidden="true">${n.L}</span>${esc(n.what)}</div><p>${esc(n.body)}</p><div><button type="button" class="btn sm primary" data-done="${i}">${esc(n.btn)}</button></div></div>` : ""}
+    ${n.app === "notes" ? `<h1 class="t-head" style="margin:0">Launch checklist</h1><p>Copy freeze Friday. Screenshots from the Paper material. Press notes to Ines by Monday.</p><p class="muted">Nothing here is waiting. Its stretch of the rim stays dark.</p>` : ""}
+    ${n.app === "agent" ? `<div class="steps"><div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Found 14 invoices with US-style dates</span></div><div class="step waiting"><span class="sicon"><span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span></span><span class="t">Rename 14 files</span></div></div>` : ""}
+    ${n.app === "schedule" ? `<div class="muted" style="font-size:var(--fs-sm)">14:55 now</div><div class="card"><div class="h">15:00 Design review</div><p>45 min · Ines Calder, Tomas Reyes</p></div><div class="card"><div class="h">16:30 Write release notes</div><p>Focus block</p></div>` : ""}</div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", sections: [{ title: "Today", rows: NEEDS.map((n, i) => ({ app: n.app, title: n.title, sel: i === 1, meta: n.c ? "Waiting" : "" })) }] },
+    title: "Afternoon", sub: "3 panes",
+    panes: NEEDS.map((n, i) => ({ app: n.app, title: n.title, word: n.c ? (n.app === "agent" ? "Needs you" : "Soon") : "", html: paneHtml(n, i) })),
+    focus: 1, island: { kind: "needs", text: "Agent needs you: rename 14 files" },
+  });
+  // Controls live in the top band (the strength setting is Settings › Notifications; here for the demo).
+  f.band.insertAdjacentHTML("beforeend", `<div class="rim-ctl nodrag"><span class="muted" style="font-size:var(--fs-meta)" id="rim-lbl">Rim</span><div class="mini-seg" role="radiogroup" aria-labelledby="rim-lbl" id="rim-seg">${["off", "whisper", "clear"].map((v) => `<button type="button" role="radio" data-s="${v}" aria-checked="${v === S.strength}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("")}</div><button type="button" class="btn sm" id="away" aria-pressed="false">${I("eyeoff", 13)}Look away</button></div>`);
+  const rim = document.createElement("div"); rim.className = "rim"; rim.setAttribute("aria-hidden", "false"); f.shell.appendChild(rim);
+  const live = document.createElement("div"); live.className = "mk-sr"; live.setAttribute("role", "status"); live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"; f.shell.appendChild(live);
+
+  function draw() {
+    rim.dataset.s = S.strength;
+    f.band.querySelectorAll("#rim-seg [data-s]").forEach((b) => { const on = b.dataset.s === S.strength; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    const sh = Mini.rect(f.shell), parts = [];
+    f.panes.forEach((p, i) => {
+      const n = NEEDS[i]; if (!n.c || !S.live[i]) return;
+      const r = Mini.rect(p), dim = S.focus === i ? " dim" : "", br = Mini.reduced ? "" : " breathe";
+      const lab = `${n.what}, ${Mini.appName(n.app)} pane. Go to it`;
+      parts.push(`<button type="button" class="rim-seg h${dim}${br}" data-go="${i}" style="--c:${n.c};left:${r.left}px;width:${r.width}px;bottom:1px" aria-label="${esc(lab)}" tabindex="-1"></button>`);
+      if (i === 0) parts.push(`<button type="button" class="rim-seg v${dim}${br}" data-go="${i}" style="--c:${n.c};left:1px;top:${r.top}px;height:${r.height}px" aria-hidden="true" tabindex="-1"></button>`);
+      if (i === f.panes.length - 1) parts.push(`<button type="button" class="rim-seg v${dim}${br}" data-go="${i}" style="--c:${n.c};right:1px;top:${r.top}px;height:${r.height}px" aria-hidden="true" tabindex="-1"></button>`);
+      parts.push(`<button type="button" class="rim-letter${dim}" data-go="${i}" style="--c:${n.c};left:${r.left + r.width / 2 - 9}px;bottom:8px" aria-label="${esc(lab)}" title="${esc(n.what)}">${n.L}</button>`);
+    });
+    rim.innerHTML = parts.join("");
+    void sh;
+  }
+  function focusPane(i) {
+    S.focus = i; f.panes.forEach((q, j) => (j === i ? q.setAttribute("data-focus", "1") : q.removeAttribute("data-focus")));
+    draw();
+    const b = f.panes[i].querySelector("[data-done]") || f.panes[i].querySelector("h1"); b && b.focus && b.focus();
+  }
+  f.panes.forEach((p, i) => p.addEventListener("pointerdown", () => { S.focus = i; draw(); }));
+  rim.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { focusPane(+g.dataset.go); live.textContent = NEEDS[g.dataset.go].what; } });
+  f.band.addEventListener("click", (e) => {
+    const s = e.target.closest("#rim-seg [data-s]"); if (s) { S.strength = s.dataset.s; draw(); return; }
+    const a = e.target.closest("#away"); if (a) { S.away = !S.away; a.setAttribute("aria-pressed", S.away); f.shell.classList.toggle("mk-away", S.away); a.lastChild.textContent = S.away ? "Look back" : "Look away"; live.textContent = S.away ? "Content blurred. The rim shows what peripheral vision gets." : "Content back."; }
+  });
+  f.band.addEventListener("keydown", (e) => {
+    const s = e.target.closest("#rim-seg [data-s]"); if (!s || !/Arrow(Left|Right)/.test(e.key)) return;
+    e.preventDefault(); const v = ["off", "whisper", "clear"], i = (v.indexOf(S.strength) + (e.key === "ArrowRight" ? 1 : 2)) % 3; S.strength = v[i]; draw(); f.band.querySelector(`#rim-seg [data-s="${v[i]}"]`).focus();
+  });
+  f.main.addEventListener("click", (e) => {
+    const d = e.target.closest("[data-done]"); if (!d) return;
+    const i = +d.dataset.done;
+    if (i === 0) return review(0, (v) => finish(0, v));
+    finish(i, "seen");
+  });
+  function finish(i, v) {
+    if (v === "no") { Mini.toast({ text: "Declined.", sub: "The agent was told no. The rim went dark.", icon: "x", ms: 3000 }); Mini.island.set({ kind: "plain", icon: "x", text: "You said no to renaming" }); }
+    S.live[i] = false; draw();
+    const card = f.panes[i].querySelector("[data-card]"); card && card.remove();
+    if (v === "no") return;
+    if (i === 0) Mini.island.set({ kind: "agent", text: "Agent is renaming 14 files" });
+    Mini.toast({ text: i === 0 ? (v === "once" ? "Allowed once." : v === "task" ? "Allowed for this task." : "Always allowed for renames in Invoices.") : "Marked as seen", sub: "Its stretch of the rim went dark.", icon: "check", ms: 3000 });
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

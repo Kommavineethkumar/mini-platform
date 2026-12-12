@@ -17,6 +17,8 @@ export interface ProjectInfo {
 }
 const PROJECTS = "builder:projects:v2";
 const CURRENT = "builder:current";
+/** How old a project's `updatedAt` may get before a save refreshes it in the list. */
+const PROJECT_TOUCH_MS = 60_000;
 const draftKey = (bp: string) => `builder:draft:${bp}`;
 
 function isProjectInfo(value: unknown): value is ProjectInfo {
@@ -199,7 +201,13 @@ export class Store {
     const id = d.projectId ?? `legacy:${d.blueprint}`;
     const projectKey = `project:${id}`;
     const legacyKey = d.projectId ? null : draftKey(d.blueprint);
-    this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: Date.now() });
+    // The project list is rewritten only when this entry changed (its name or blueprint) or its time is over a minute old, so
+    // typing in a file is one write per save instead of four. The cost: `updatedAt` (the list's order) is up to a minute coarse.
+    const now = Date.now();
+    const known = this.knownProject(id);
+    if (!known || known.name !== d.name || known.blueprint !== d.blueprint || now - known.updatedAt >= PROJECT_TOUCH_MS) {
+      this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: now });
+    }
 
     let payloadOk = true;
     if (legacyKey) payloadOk = (await this.writeKey(legacyKey, d)) && payloadOk;
@@ -213,8 +221,14 @@ export class Store {
 
     await this.flushDirtyPayloads();
     await this.commitProjects();
-    await this.writeKey(CURRENT, projectKey);
+    // CURRENT is in memory only once this Store wrote it; not dirty means the write landed.
+    if (this.memory.get(CURRENT) !== projectKey || this.dirty.has(CURRENT)) await this.writeKey(CURRENT, projectKey);
     this.notify();
+  }
+
+  /** The entry this Store last saw for a project: one waiting to be committed, else the list as last read or written. */
+  private knownProject(id: string): ProjectInfo | undefined {
+    return this.pendingProjects.get(id) ?? parseProjects(this.memory.get(PROJECTS)).find((entry) => entry.id === id);
   }
   async projects(): Promise<ProjectInfo[]> {
     await this.saves;
@@ -305,4 +319,18 @@ export class History<T> {
     this.future = [];
     this.current = next;
   }
+}
+
+/**
+ * Keep a draft made outside the studio (the `builder.draft.create.v1` action, which runs headless) the way `Store.save` keeps one:
+ * its payload first, then its row in the project list, then the pointer Builder opens on, so the draft is the one on screen the
+ * next time Builder opens. The list is read just before it is written, as an open Builder does on its own next save, so neither
+ * side drops the other's row.
+ */
+export async function addDraft(kv: KvLike, d: Draft & { projectId: string }, now = Date.now()): Promise<void> {
+  const key = `project:${d.projectId}`;
+  await kv.set(key, d);
+  const rest = parseProjects(await kv.get(PROJECTS)).filter((entry) => entry.id !== d.projectId);
+  await kv.set(PROJECTS, [...rest, { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
+  await kv.set(CURRENT, key);
 }

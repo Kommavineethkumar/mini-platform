@@ -1,0 +1,25 @@
+/* Layout of the kit gallery lab page only. Not part of the shipped bundle; it carries no styling of kit components. */
+html, body { margin: 0; background: var(--ground); color: var(--ink); }
+.gal { padding: 16px; display: flex; flex-direction: column; gap: 20px; width: 1100px; box-sizing: border-box; }
+.gal-sec { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--ground); }
+.gal-sec > h2 { margin: 0; font-size: 13px; font-weight: 650; }
+.gal-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.gal-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gal-cell.wide { grid-column: 1 / -1; }
+.gal-cell.half { grid-column: span 2; }
+.gal-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+/* One line, not wrap: a wrapping column measures an inline-size container (ApprovalCard) at its zero min-content width,
+   and its rows keep those narrow-width heights, doubling the card. */
+.gal-stage.col { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.gal-cap { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+.gal-frame { width: 100%; flex: 1 1 100%; position: relative; transform: translateZ(0); overflow: hidden; height: 320px; border: 1px solid var(--hair); border-radius: 12px; background: var(--raised); }
+.gal-frame.tall { height: 420px; }
+.gal-frame.short { height: 180px; }
+.gal-frame .mini-dialog { --dlg-top: 24px; }
+.gal-static-menu.mini-menu { position: static; animation: none; display: inline-flex; min-width: 200px; }
+.gal-anchor { height: 150px; border: 1px dashed var(--hair); border-radius: 8px; }
+/* The overlay root (kit Portal) becomes the containing block of fixed popovers, so they sit in the page, not the viewport. */
+#mini-overlay-root { position: absolute; top: 0; left: 0; width: 0; height: 0; transform: translateZ(0); }
+
+/* The tooltip drawn in place, for the capture (the live one is fixed in the overlay root). */
+.gal-static-tip { position: static; }

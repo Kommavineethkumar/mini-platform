@@ -46,6 +46,8 @@ pub struct Relay {
     token: Mutex<Zeroizing<String>>,
     error: Mutex<Option<String>>,
     starting: AtomicBool,
+    /// Wakes the status loop ([`spawn`]): the relay started or stopped, or its tunnel's phase or address moved.
+    changed: Arc<tokio::sync::Notify>,
     sessions: Mutex<sessions::Sessions>,
     /// Wrong sign-in answers, counted for the whole host.
     login_throttle: login::Throttle,
@@ -63,6 +65,9 @@ pub struct Relay {
     /// Tests only: the port a test serves the gateway on, standing in for the running gateway's.
     #[cfg(test)]
     gateway_port_override: Mutex<Option<u16>>,
+    /// Tests only: how many times the status loop ran its sync pass.
+    #[cfg(test)]
+    status_passes: AtomicU64,
 }
 
 impl Relay {
@@ -83,6 +88,7 @@ impl Relay {
             token: Mutex::new(token),
             error: Mutex::new(error),
             starting: AtomicBool::new(false),
+            changed: Default::default(),
             sessions: Default::default(),
             login_throttle: Default::default(),
             cancel: tokio::sync::watch::channel(()).0,
@@ -96,14 +102,17 @@ impl Relay {
             url_override: Default::default(),
             #[cfg(test)]
             gateway_port_override: Default::default(),
+            #[cfg(test)]
+            status_passes: Default::default(),
         })
     }
 }
 
-struct Starting<'a>(&'a AtomicBool);
+struct Starting<'a>(&'a AtomicBool, &'a tokio::sync::Notify);
 impl Drop for Starting<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Relaxed);
+        self.1.notify_one();
     }
 }
 
@@ -259,7 +268,8 @@ impl Relay {
         self.stop_runtime_locked(state, self.config(state)?.mode == "quick")
             .await;
         self.starting.store(true, Ordering::Relaxed);
-        let _starting = Starting(&self.starting);
+        self.changed.notify_one();
+        let _starting = Starting(&self.starting, &self.changed);
         let result = tokio::select! {
             biased;
             _ = cancelled.changed() => Err(anyhow::anyhow!("Relay startup cancelled.")),
@@ -342,6 +352,7 @@ impl Relay {
             quick_service: provisioning.as_ref().map(|p| p.addr()),
         })
         .await?;
+        tunnel.notify_status(self.changed.clone());
         Ok(Runtime {
             transport: Transport::Tunnel(tunnel),
             gateway: serve_gateway(listener, app),
@@ -410,6 +421,7 @@ impl Relay {
         }
         self.starting.store(false, Ordering::Relaxed);
         *self.error.lock().unwrap() = None;
+        self.changed.notify_one();
     }
 
     /// Publish the tunnel's address to the persistent-link registry when it changes (no-op while the link is off).
@@ -456,6 +468,8 @@ impl Relay {
     }
 }
 
+const RELAY_ACTIVE_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     let auto_state = state.clone();
     let mut auto_stop = stop.clone();
@@ -477,19 +491,26 @@ pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
         }
     });
     tokio::spawn(async move {
+        // Event-driven: start, stop and every tunnel phase or address change wake this loop. An idle relay sleeps
+        // until one of them; an active one also looks every RELAY_ACTIVE_RECHECK for what has no event (the
+        // registry heartbeat and retry, the keep-awake helper dying). Was a 1 s idle / 250 ms active timer.
+        let mut was_active = false;
         loop {
-            let active = state.relay.starting.load(Ordering::Relaxed)
-                || state.relay.runtime.lock().unwrap().is_some();
-            let delay = if active { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(1) };
+            let active = state.relay.starting.load(Ordering::Relaxed) || state.relay.runtime.lock().unwrap().is_some();
+            // Once more after going idle, so the registry hears the relay went offline.
+            if active || was_active {
+                #[cfg(test)]
+                state.relay.status_passes.fetch_add(1, Ordering::Relaxed);
+                state.relay.sync_awake(&state);
+                state.relay.sync_registry(&state);
+            }
+            was_active = active;
+            // A change while the pass ran left a permit, so the next wait returns at once.
             tokio::select! {
                 biased;
                 _ = stop.changed() => break,
-                _ = tokio::time::sleep(delay) => {
-                    if active || state.relay.starting.load(Ordering::Relaxed) || state.relay.runtime.lock().unwrap().is_some() {
-                        state.relay.sync_awake(&state);
-                        state.relay.sync_registry(&state);
-                    }
-                }
+                _ = state.relay.changed.notified() => {},
+                _ = tokio::time::sleep(RELAY_ACTIVE_RECHECK), if active => {},
             }
         }
         state.relay.awake.lock().unwrap().take();
@@ -742,6 +763,37 @@ mod tests;
 #[cfg(test)]
 mod timer_tests {
     use super::*;
+
+    /// Before: 1 wakeup/s idle forever and 4/s active (each active one a config read or two).
+    #[tokio::test(start_paused = true)]
+    async fn the_status_loop_sleeps_while_idle_and_wakes_on_start_and_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        spawn(state.clone(), rx);
+        let passes = || state.relay.status_passes.load(Ordering::Relaxed);
+        let minute = std::time::Duration::from_secs(60);
+        tokio::time::sleep(minute).await;
+        assert_eq!(passes(), 0, "an idle relay is never woken");
+
+        state.relay.starting.store(true, Ordering::Relaxed);
+        state.relay.changed.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        assert_eq!(passes(), 1, "starting wakes it at once");
+        tokio::time::sleep(minute).await;
+        let active = passes() - 1;
+        println!("status loop: idle 0/s, active {}/s (was 1/s and 4/s)", active as f64 / 60.0);
+        assert_eq!(active, 12, "an active relay re-checks every 5 s");
+
+        state.relay.starting.store(false, Ordering::Relaxed);
+        state.relay.changed.notify_one();
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        let stopped = passes();
+        assert_eq!(stopped, 14, "one pass on stopping, so the registry hears the relay went offline");
+        tokio::time::sleep(minute).await;
+        assert_eq!(passes(), stopped, "idle again");
+        stop.send_replace(true);
+    }
 
     #[test]
     fn the_idle_status_tick_holds_nothing_and_skips_the_config_read() {

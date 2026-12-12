@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.theme-dusk",
   "name": "Dusk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Dusk: a warm theme pack for Mini, plum in the light and amber in the dark, with the sidebar as a rail. Choose it in Settings, Appearance, Theme pack.",
+  "description": "Dusk: a plum theme pack for Mini with a sea glass teal accent, in light and in dark, and the sidebar as a rail. Choose it in Settings, Appearance, Theme pack.",
   "icon": "icon.svg",
   "category": "other",
   "kind": "pack",
@@ -25,22 +25,36 @@
       },
       "tokens": {
         "light": {
-          "ground": "#f4efe9",
-          "raised": "#fbf8f4",
-          "ink": "#2b2230",
-          "muted": "#554a5c",
-          "faint": "#655a6c",
-          "accent": "#9a3d6a",
-          "on-accent": "#ffffff"
+          "ground": "#f5eff4",
+          "raised": "#fcf9fb",
+          "desk": "#ebe0ea",
+          "side": "#ebe0ea",
+          "field": "#f0e7ef",
+          "wash": "#f0e7ef",
+          "hair": "#dccfda",
+          "ink": "#2a1d2c",
+          "muted": "#5b4a5d",
+          "faint": "#6e5d70",
+          "accent": "#0d6b63",
+          "on-accent": "#ffffff",
+          "find": "#0d6b63",
+          "on-find": "#ffffff"
         },
         "dark": {
-          "ground": "#15111a",
-          "raised": "#1d1824",
-          "ink": "#ece4ef",
-          "muted": "#b9adc0",
-          "faint": "#9488a0",
-          "accent": "#f2a65a",
-          "on-accent": "#1a1006"
+          "ground": "#251a28",
+          "raised": "#302333",
+          "desk": "#1c131e",
+          "side": "#1c131e",
+          "field": "#2b1f2e",
+          "wash": "#2b1f2e",
+          "hair": "#3a2c3d",
+          "ink": "#f1e8f2",
+          "muted": "#c6b6c8",
+          "faint": "#a291a5",
+          "accent": "#6fd3c3",
+          "on-accent": "#06231f",
+          "find": "#6fd3c3",
+          "on-find": "#06231f"
         }
       }
     }

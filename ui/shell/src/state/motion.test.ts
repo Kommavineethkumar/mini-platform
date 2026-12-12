@@ -1,7 +1,7 @@
 // The saved `general.motion` setting is read back and applied; a choice just made in this window is not undone (PL-20).
 import { describe, expect, it } from "vitest";
 import type { MotionPref } from "@mini/kit";
-import { LOCAL_CHOICE_GRACE_MS, createMotionSync, motionFromSettings } from "./motion";
+import { LOCAL_CHOICE_GRACE_MS, appMotion, createMotionSync, motionFromSettings } from "./motion";
 
 function fakeKit(start: MotionPref = "system") {
   let cur = start;
@@ -24,6 +24,18 @@ describe("motionFromSettings", () => {
     expect(motionFromSettings(null)).toBeNull();
     expect(motionFromSettings([])).toBeNull();
     expect(motionFromSettings({})).toBeNull();
+  });
+});
+
+describe("off", () => {
+  it("is a setting like the others", () => {
+    expect(motionFromSettings({ "general.motion": "off" })).toBe("off");
+  });
+  it("reaches an app as reduced, the nearest level an app knows", () => {
+    expect(appMotion("off")).toBe("reduced");
+    expect(appMotion("reduced")).toBe("reduced");
+    expect(appMotion("full")).toBe("full");
+    expect(appMotion("system")).toBe("system");
   });
 });
 

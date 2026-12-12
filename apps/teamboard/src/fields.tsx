@@ -1,6 +1,6 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
 import { useState } from "preact/hooks";
-import { Checkbox, Icon, IconButton } from "@mini/kit";
+import { Checkbox, Chip, DateField, Icon, NumberField } from "@mini/kit";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
 import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
 
@@ -35,9 +35,9 @@ export function FieldControl(p: ControlProps) {
       return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
     case "number":
       return (
-        <input id={id} class="inp" type="number" step="any" min={def.min} max={def.max} inputMode="decimal" value={typeof value === "number" ? value : ""} disabled={disabled} aria-invalid={p.invalid}
+        <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid}
           placeholder={def.min !== undefined && def.max !== undefined ? `${def.min} to ${def.max}` : undefined}
-          onInput={(e) => { const raw = (e.target as HTMLInputElement).value; const n = Number(raw); onChange(raw === "" || Number.isNaN(n) ? undefined : n); }} />
+          onInput={(n) => onChange(n === null || Number.isNaN(n) ? undefined : n)} />
       );
     case "select":
       return (
@@ -58,7 +58,7 @@ export function FieldControl(p: ControlProps) {
     case "date":
       return (
         <div class="due-row">
-          <input id={id} class="inp" type="date" value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />
+          <DateField ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
           {value && !disabled && <button type="button" class="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
         </div>
       );
@@ -108,7 +108,7 @@ function TagsInput({ id, value, onChange, disabled }: { id: string; value: strin
   return (
     <div class="tags">
       {value.map((t) => (
-        <span class="tag" key={t}>{t}{!disabled && <IconButton icon="x" size={10} label={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))} />}</span>
+        <Chip key={t} onRemove={disabled ? undefined : () => onChange(value.filter((x) => x !== t))}>{t}</Chip>
       ))}
       {!disabled && (
         <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label="Add a tag"
@@ -135,7 +135,7 @@ export function FieldReadout({ def, value, people, today }: { def: FieldDef; val
     case "multiselect":
       return <span class="chips">{(Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v) ?? []).map((o) => <OptionChip key={o.id} option={o} />)}</span>;
     case "tags":
-      return <span class="tags">{(Array.isArray(value) ? value : []).map((t) => <span class="tag" key={t}>{t}</span>)}</span>;
+      return <span class="tags">{(Array.isArray(value) ? value : []).map((t) => <Chip key={t}>{t}</Chip>)}</span>;
     case "url":
       return typeof value === "string" && isWebUrl(value) ? <a href={value} target="_blank" rel="noopener noreferrer">{hostOf(value)}</a> : <span>{String(value)}</span>;
     case "date": {

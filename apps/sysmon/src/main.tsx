@@ -3,8 +3,11 @@ import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { Live, explainError } from "./live";
 import { refreshMs } from "./core/format";
+import { pondLab } from "./core/pond";
+import { addOnFocusFrom } from "./core/addOns";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -32,14 +35,20 @@ mini.ready().then(() => {
     clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
   };
   const openDiagnostics = () => mini.ui.openView({ view: "diagnostics" });
+  // Opened from the shell's Add-on performance warning: the add-ons to mark, at open and on each later hand-off.
+  let addOns = addOnFocusFrom(mini.view.params);
   const renderView = () => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
-    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} />, root);
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} />, root);
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
+  watchPointParts();
   mini.on("slot", renderView);
+  // System Monitor as a pond (Labs): System Monitor's own `labsPond` setting, followed live.
+  mini.on("settings", renderView);
+  mini.on("params", (p) => { const next = addOnFocusFrom(p); if (next) { addOns = next; renderView(); } });
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).
   mini.on("visibility", (v) => live.setHidden(!v));

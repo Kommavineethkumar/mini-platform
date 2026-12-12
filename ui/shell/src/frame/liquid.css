@@ -37,9 +37,9 @@
 :root[data-material="liquid"] .topband { --isl-h: max(32px, var(--hit)); padding-left: var(--lg-gap); padding-right: var(--lg-gap); }
 :root[data-material="liquid"] .topband[aria-hidden="true"] { visibility: hidden; }
 :root[data-material="liquid"] .tb-lead,
-:root[data-material="liquid"] .tb-right { display: flex; align-items: center; min-width: 0; min-height: var(--isl-h); padding: 0 4px; border-radius: 999px; }
-:root[data-material="liquid"] .tb-lead { flex: 0 1 auto; gap: 2px; }
-:root[data-material="liquid"] .tb-lead .tb-title { padding-right: 8px; }
+:root[data-material="liquid"] .tb-right { display: flex; align-items: center; min-width: 0; min-height: var(--isl-h); padding: 0 var(--sp-1); border-radius: var(--r-pill); }
+:root[data-material="liquid"] .tb-lead { flex: 0 1 auto; gap: var(--sp-05); }
+:root[data-material="liquid"] .tb-lead .tb-title { padding-right: var(--sp-2); }
 :root[data-material="liquid"] .tb-right:empty { display: none; }
 :root[data-material="liquid"] .island-wrap[data-glass],
 :root[data-material="liquid"] .island.rest[data-glass] { background: transparent; }
@@ -50,11 +50,11 @@
 :root[data-material="liquid"] .island-wrap[data-glass] .voice,
 :root[data-material="liquid"] .island.rest[data-glass] { color: var(--ink); }
 :root[data-material="liquid"] .island-wrap[data-glass] .island .isl-idle-t,
-:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: 600; }
+:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: var(--fw-semibold); }
 :root[data-material="liquid"] .island-wrap[data-glass] .island:hover,
 :root[data-material="liquid"] .island-wrap[data-glass] .voice:hover,
 :root[data-material="liquid"] .island.rest[data-glass]:hover { background: var(--hover); }
-:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: 999px 0 0 999px; }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: var(--r-pill) 0 0 var(--r-pill); }
 
 /* The edge: every glass panel of the shell is outlined by the same hairline, drawn here because the glass's own edge
    light is white only and so vanishes where a light panel meets a bright wallpaper (and a dark one a dark wallpaper).
@@ -72,7 +72,7 @@
 /* A Voice session's bar is not glass: the app paints its own dark surface, in both themes. It floats as one capsule across the
    band (the clip in voice/geometry.ts, same gap, same height as the capsules it replaces), and gets the dark panels' edge so it
    does not melt into a dark wallpaper. Inside the capsule, because the clip cuts anything outside it. */
-:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: 999px; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
+:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: var(--r-pill); pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
 @media (prefers-contrast: more) { :root[data-material="liquid"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); } }
 :root[data-material="liquid"][data-contrast="more"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
 
@@ -81,7 +81,8 @@
   left: calc(var(--sbw) + var(--safe-left) + var(--lg-gap)); right: calc(var(--safe-right) + var(--lg-gap)); bottom: calc(var(--safe-bottom) + var(--lg-gap));
   border-radius: var(--lg-r);
 }
-:root[data-material="liquid"] .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r); }
+/* Only the glass stage rounds a lone pane; a frame squares its panes (frames.css), also when a narrow window shows one of several. */
+:root[data-material="liquid"]:not([data-frame]:not([data-frame="classic"])) .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r); }
 :root[data-material="liquid"] .shell .pane:not([data-bare]) { background: transparent; }
 :root[data-material="liquid"] .shell .pane:not([data-bare]) > .phead { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-material="liquid"] .shell .pane:not([data-focus="1"]),
@@ -103,6 +104,33 @@
 :root[data-material="liquid"] .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 40%, var(--ink)); }
 :root[data-material="liquid"].dark .tb-st[data-tint="accent"],
 :root[data-material="liquid"].dark .sb-gly.acc { color: color-mix(in oklab, var(--sys-accent) 65%, var(--ink)); }
+/* Tint's pressed toolbar buttons draw their glyph in the raw accent on an accent wash: 2.7:1 on the light floor over black. Same mix. */
+:root[data-material="liquid"][data-frame="tint"] .tint-ib[aria-pressed="true"] { color: color-mix(in oklab, var(--sys-accent) 40%, var(--ink)); }
+:root[data-material="liquid"].dark[data-frame="tint"] .tint-ib[aria-pressed="true"] { color: color-mix(in oklab, var(--sys-accent) 65%, var(--ink)); }
 :root[data-material="liquid"] .tb-st[data-tint="agent"] { color: var(--agent-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="ok"] { color: var(--ok-ink); }
 :root[data-material="liquid"] .tb-st[data-tint="danger"] { color: var(--danger-ink); }
+
+/* Minimum legibility under glass when the window is not key. macOS then draws the native glass without its tint, so
+   the backdrop (a white document, a bright wallpaper, a dark app) reaches the text. glassBridge.ts sets
+   data-glass-key="off" on the root and this puts a scrim (scheme base colour) under every glass panel. Its alpha is the
+   dense floor (TINT_FLOOR_DENSE): an inactive window is frosted rather than clear. At the key floor (TINT_FLOOR) the 11 px
+   labels of a light sidebar over black fell to 3.9 to 4.1:1 at the edge of their strokes (4.3 to 4.7 while key), and now
+   hold 4.5 (real window, glassScrim.test.ts computes the inks). The alphas are TINT_FLOOR_DENSE; keep them equal.
+   --lg-floor is the thinnest floor, TINT_FLOOR, for a panel the scrim above does not reach (Tint's own sidebar below). */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-material="liquid"] .shell { --lg-scrim: rgb(255 255 255 / .88); --lg-scrim-content: rgb(255 255 255 / .9); --lg-floor: rgb(255 255 255 / .72); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .9); --lg-scrim-content: rgb(0 0 0 / .92); --lg-floor: rgb(0 0 0 / .76); } /* style-ok: equal TINT_FLOOR_DENSE and TINT_FLOOR, pinned by glassScrim.test.ts */
+:root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }
+:root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
+/* The Tint pack draws its own sidebar (.tint-side), which reports no glass panel, so nothing blurs or tints what lies behind it: its labels sat straight on the wallpaper. It gets the scrim at every key state. */
+:root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-floor); }
+/* Frames: each chrome region that sits on the window itself (a rail, a strip, the island, the dial's ring) is a [data-glass]
+   panel in its frame's markup, so it gets the native glass while the window is key and the scrim above when it is not.
+   The stage is one too, but a frame whose stage ground is transparent (frame-ground: transparent in tint.css and island.css)
+   loses the stage scrim above to frames.css's `.main` rule (0,6,1 against 0,6,0), and the stage then stood on the bare
+   wallpaper while the window was not key (Tint's top strip fell from 8.4:1 to 3.0:1). The other frames paint their own
+   opaque ground, which no scrim may replace. Listed here, and checked against the frames' CSS (glassScrim.test.ts). */
+:root[data-material="liquid"][data-glass-key="off"][data-frame="tint"] body .shell .main[data-glass][data-glass-tint="content"],
+:root[data-material="liquid"][data-glass-key="off"][data-frame="island"] body .shell .main[data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }

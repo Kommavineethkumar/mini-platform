@@ -19,7 +19,7 @@ use mini_store::{SealColumn, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use zeroize::Zeroizing;
 
 /// The vault's key domain in the keyring, next to the `STORES` the database uses.
@@ -45,7 +45,7 @@ pub struct DataProtection {
     /// The recovery key text waiting to be shown (and acknowledged).
     pending: Mutex<Option<Zeroizing<String>>>,
     created_ms: Mutex<u64>,
-    migrating: Mutex<bool>,
+    migration: Mutex<()>,
 }
 
 fn lock_name(r: LockReason) -> &'static str {
@@ -89,7 +89,7 @@ impl DataProtection {
             phase: Mutex::new(Phase::NeedsSetup { why: "starting".into() }),
             pending: Mutex::new(None),
             created_ms: Mutex::new(0),
-            migrating: Mutex::new(false),
+            migration: Mutex::new(()),
         };
         dp.open(store);
         dp
@@ -211,6 +211,11 @@ impl DataProtection {
         Ok(())
     }
 
+    /// Locked on purpose with the key held by the OS keychain: the one state Touch ID may open (see `biometric.rs`).
+    pub fn locked_by_user_with_os_slot(&self) -> bool {
+        matches!(&*self.phase.lock().unwrap(), Phase::Locked { reason: LockReason::UserLocked, keyring: Some(k) } if k.has_slot(SlotKind::Os))
+    }
+
     fn locked_keyring(&self) -> MiniResult<Keyring> {
         match &*self.phase.lock().unwrap() {
             Phase::Locked { keyring: Some(k), .. } => Ok(k.clone()),
@@ -264,10 +269,27 @@ impl DataProtection {
         Ok(())
     }
 
+    fn migration_guard(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.migration.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::WouldBlock) => None,
+            Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+        }
+    }
+
     /// New recovery key (the old sheet stops working at once), unacknowledged. With `rotate`, every data
     /// key is replaced too, so a leaked old key plus an old copy of the key file opens nothing new; the
     /// re-seal runs as a resumable job and the old keys are retired when it is clean.
     pub fn regenerate(&self, store: &Store, rotate: bool) -> MiniResult<RecoveryDoc> {
+        // Re-sealing captures each store's keys. Its final key retirement must see the same rotation.
+        let _migration = if rotate {
+            Some(self.migration_guard().ok_or_else(|| {
+                MiniError::new(ErrorCode::Conflict, "Data protection is migrating. Try rotating the keys again when it finishes.")
+                    .with_detail(json!({ "reason": "migration_running" }))
+            })?)
+        } else {
+            None
+        };
         let key = self.need_unlocked(|u| {
             let k = u.regenerate_recovery_key()?;
             if rotate {
@@ -372,8 +394,9 @@ impl DataProtection {
 
     pub fn status(&self, store: &Store) -> Value {
         let mig = read_state(store);
-        let counts: Vec<Value> = store.count_unsealed().unwrap_or_default().into_iter().map(|(c, n)| json!({ "column": c.name(), "unsealed": n })).collect();
-        let unsealed: i64 = store.count_unsealed().unwrap_or_default().iter().map(|(_, n)| n).sum();
+        let raw_counts = store.count_unsealed().unwrap_or_default();
+        let unsealed: i64 = raw_counts.iter().map(|(_, n)| *n).sum();
+        let counts: Vec<Value> = raw_counts.into_iter().map(|(c, n)| json!({ "column": c.name(), "unsealed": n })).collect();
         let backend = self.os.backend();
         let (state, mut v) = match &*self.phase.lock().unwrap() {
             Phase::Unlocked { u, by } => {
@@ -400,9 +423,10 @@ impl DataProtection {
             Phase::NeedsSetup { why } => ("needs_setup", json!({ "reason": "needs_passphrase", "why": why })),
         };
         v["state"] = json!(state);
+        v["touchId"] = crate::biometric::status_json(store, state == "locked" && v["reason"] == "user_locked" && v["hasOsSlot"] == true);
         v["autoLock"] = auto_lock(store, v["hasOsSlot"].as_bool());
         v["keystore"] = json!({ "backend": backend, "level": self.os.level().label(), "available": matches!(self.os.availability(), mini_seal::osstore::Availability::Available) });
-        v["migration"] = json!({ "needed": unsealed > 0, "unsealed": unsealed, "columns": counts, "running": *self.migrating.lock().unwrap(), "state": mig.map(|m| m.summary()) });
+        v["migration"] = json!({ "needed": unsealed > 0, "unsealed": unsealed, "columns": counts, "running": self.migration_guard().is_none(), "state": mig.map(|m| m.summary()) });
         v["recoveryPending"] = json!(self.pending.lock().unwrap().is_some());
         v
     }
@@ -426,16 +450,10 @@ impl DataProtection {
     /// state is saved after every batch. `stop_after` pauses after that many batches (tests, and the kill
     /// test in tests/data_protection_migration.rs). Returns `(done, report)`.
     pub fn migrate(&self, store: &Store, batch: usize, stop_after: Option<usize>, progress: &dyn Fn(&Value)) -> MiniResult<(bool, Value)> {
-        {
-            let mut m = self.migrating.lock().unwrap();
-            if *m {
-                return Ok((false, json!({ "running": true })));
-            }
-            *m = true;
-        }
-        let r = self.migrate_inner(store, batch, stop_after, progress);
-        *self.migrating.lock().unwrap() = false;
-        r
+        let Some(_migration) = self.migration_guard() else {
+            return Ok((false, json!({ "running": true })));
+        };
+        self.migrate_inner(store, batch, stop_after, progress)
     }
 
     fn migrate_inner(&self, store: &Store, batch: usize, stop_after: Option<usize>, progress: &dyn Fn(&Value)) -> MiniResult<(bool, Value)> {

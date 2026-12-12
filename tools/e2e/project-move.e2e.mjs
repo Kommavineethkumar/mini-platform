@@ -10,6 +10,7 @@
 // the pure helpers the export/import dialogs use, bundled from their TypeScript source.
 //
 //   node tools/e2e/project-move.e2e.mjs [--binary target/debug/mini] [--out dir]
+// Add --ui-bun <absolute Bun path> to also drive the rendered import dialog.
 // Exit code: 0 all ok, 1 a check failed.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -24,6 +25,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
 const out = val("--out", null);
+const uiBun = val("--ui-bun", null);
 const run = Date.now().toString(36);
 const say = (m) => console.log(`[move-e2e ${new Date().toISOString().slice(11, 19)}] ${m}`);
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
@@ -344,6 +346,34 @@ try {
     must(v1.evidence.length === 2 && v1.evidence[0].readable === true && v1.evidence[1].readable === false, "evidence did not resolve as expected", v1.evidence);
     must(!v1.rationale.includes(S.spec.token), "a source link token reached the destination");
     return { history, receipt: move.countsText(rc.moved) };
+  });
+  if (uiBun) await check("rendered import: Cancel writes nothing, then one exact import goes to the newly picked workspace", async () => {
+    const target = (await D.p.ok("POST", `/orgs/${D.org}/workspaces`, D.op.token, { name: "UI import target" })).workspace.id;
+    const before = (await D.p.ok("GET", `/workspaces/${D.ws}/projects`, D.op.token)).projects.map(p => p.id).sort();
+    const mapping = move.identityMap(X.bundle.manifest.identities, {
+      ...Object.fromEntries(X.bundle.manifest.identities.map(i => [i.sourceUserId, null])),
+      [S.op.id]: D.op.id, [S.rahul.id]: D.op.id,
+    });
+    must(mapping, "fixture could not map the source identities");
+    const ui = spawn(resolve(uiBun), ["run", "test", "src/projectmove-disposable.test.tsx"], {
+      cwd: join(root, "apps/portal"), stdio: ["ignore", "pipe", "pipe"], timeout: 20000,
+      env: { HOME: tmpRoot, PATH: "/opt/homebrew/bin:/usr/bin:/bin", MINI_PROJECT_MOVE_UI_FIXTURE: JSON.stringify({
+        base: D.p.url, token: D.op.token, org: D.org, first: D.ws, target, bundle: X.bundle, mapping,
+      }) },
+    });
+    let trace = "";
+    for (const stream of [ui.stdout, ui.stderr]) stream.on("data", chunk => { trace = (trace + chunk).slice(-10000); });
+    const code = await new Promise((resolve, reject) => {
+      ui.once("error", reject);
+      ui.once("exit", resolve);
+    });
+    must(code === 0, redact(trace));
+    const after = (await D.p.ok("GET", `/workspaces/${D.ws}/projects`, D.op.token)).projects.map(p => p.id).sort();
+    const imported = (await D.p.ok("GET", `/workspaces/${target}/projects`, D.op.token)).projects;
+    must(JSON.stringify(before) === JSON.stringify(after), "the previous workspace gained a project");
+    must(imported.length === 1 && imported[0].name === "Reviewed UI import", "target did not contain exactly one reviewed import");
+    must(denied((await D.p.call("GET", `/projects/${imported[0].id}`, D.dee.token)).status), "member of the old workspace could open the new import");
+    return { workspace: target, project: imported[0].id, total: imported.length };
   });
 } finally {
   await Promise.all(procs.map(stop));

@@ -4,9 +4,13 @@
  * consumed record, never re-derived).
  */
 import { Button, ErrorNote, Pill } from "@mini/kit";
-import type { ConsumedContext, ContextItem, ContextItemKind, ContextProblem, LeftOutReason } from "../core/context-review";
+import { useEffect, useState } from "preact/hooks";
+import { attachmentKey, attachmentRevision, contextItemId,
+  type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
+import { redactSecrets } from "../core/memory/safety";
 import type { DraftItemState } from "../core/context-preview";
 import type { Controller, UiState } from "./controller";
+import { REVIEW_REGION_ID, reviewRows, runSummary, sentTokens, TOKEN_NOTE, tokenText } from "./contextSummary";
 
 const KIND_LABEL: Record<ContextItemKind, string> = {
   attachment: "Attachment",
@@ -51,70 +55,117 @@ function destinationText(d: { provider?: string; model?: string; fallbackModel?:
   return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
 }
 
-function ItemRow({ c, item, removed, state }: { c: Controller; item: ContextItem; removed: boolean; state?: DraftItemState }) {
+type CapturePreview = { revision: string; source: string; excerpt: string };
+
+function captureSource(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? redactSecrets((parsed.host + parsed.pathname).slice(0, 240)).text : "";
+  } catch { return ""; }
+}
+
+function useCapturePreviews(review: UiState["contextReview"]) {
+  const [result, show] = useState<{ review: NonNullable<typeof review>; captures: Map<string, CapturePreview> }>();
+  useEffect(() => {
+    if (!review || (review.recheck && (review.recheck.scopeChanged || review.recheck.destinationChanged))) return;
+    let active = true;
+    const revisions = new Map(review.preview.items.map(item => [item.id, item.revision]));
+    const captures = review.attachments.map(async (a, i) => {
+      if (a.kind !== "page") return undefined;
+      const id = contextItemId("attachment", review.preview.scope, attachmentKey(a, i));
+      const revision = await attachmentRevision(a);
+      if (revision !== revisions.get(id)) return undefined;
+      const excerpt = redactSecrets(a.excerpt ?? "").text;
+      const source = a.url ? captureSource(a.url) : "";
+      return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
+    });
+    void Promise.all(captures).then(rows => {
+      if (active) show({ review, captures: new Map(rows.filter(row => row !== undefined)) });
+    }).catch(() => { /* No matched preview is safer than showing unchecked text. */ });
+    return () => { active = false; };
+  }, [review]);
+  return result?.review === review ? result?.captures : undefined;
+}
+
+function ItemRow({ toggle, item, removed, state, capture }: {
+  toggle: (id: string) => void; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview;
+}) {
   const bad = state && state !== "unchanged";
   const labelId = `ctx-review-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
   return (
-    <li style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "6px 0", opacity: removed ? 0.55 : 1 }}>
+    <li style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "var(--sp-15) 0", opacity: removed ? 0.55 : 1 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div id={labelId} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        <div id={labelId} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
           <Pill kind="neutral">{KIND_LABEL[item.kind]}</Pill>
-          <span style={{ fontWeight: 500, overflowWrap: "anywhere", textDecoration: removed ? "line-through" : undefined }}>{item.label}</span>
+          <span style={{ fontWeight: "var(--fw-medium)", overflowWrap: "anywhere", textDecoration: removed ? "line-through" : undefined }}>{item.label}</span>
           {item.redactions > 0 && <Pill kind="private">{item.redactions} secret{item.redactions === 1 ? "" : "s"} redacted</Pill>}
           {bad && <Pill kind={state === "new" ? "warn" : "danger"}>{STATE_LABEL[state!]}</Pill>}
           {removed && <Pill kind="neutral">Removed</Pill>}
         </div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {item.reason} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
+          {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
+        {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
+          <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
+          {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
+            {capture.excerpt}
+          </pre> : <p>No excerpt was attached.</p>}
+        </details>}
       </div>
-      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => void c.toggleReviewItem(item.id)}>
+      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => toggle(item.id)}>
         {removed ? "Put back" : "Remove"}
       </Button>
     </li>
   );
 }
 
+/** An item's size as measured (bytes). Its token size is shown beside it, marked as an estimate (`tokenText`). */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** The review of what the next run will read, shown above the composer while a review is open. */
 export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
   const r = s.contextReview;
+  const captures = useCapturePreviews(r);
   if (!r) return null;
-  const removed = new Set(r.removed);
-  const rows = r.recheck
-    ? r.recheck.items.map((x) => ({ item: x.item, state: x.state, removed: removed.has(x.item.id) }))
-    : r.preview.items.map((item) => ({ item, state: undefined as DraftItemState | undefined, removed: removed.has(item.id) }));
-  const kept = rows.filter((x) => !x.removed).length;
-  const stale = !!r.recheck && !r.recheck.clean;
+  const rows = reviewRows(r);
+  const sum = runSummary(r);
+  const { kept, stale } = sum;
   return (
-    <section role="region" aria-label="Context review: what this run will read" class="ag-context-review"
-      style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px", margin: "0 0 8px", background: "var(--raised)" }}>
-      <header style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+    <section id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
+      style={{ border: "1px solid var(--line)", borderRadius: "var(--r-xl)", padding: "var(--sp-25) var(--sp-3)", margin: "0 0 var(--sp-2)", background: "var(--raised)" }}>
+      <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>What this run will read</strong>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
+          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"}{sum.tokens !== undefined && kept > 0 ? <> · <span title={TOKEN_NOTE}>{tokenText(sum.tokens)}</span></> : ""}{sum.bytes > 0 ? ` · ${sizeText(sum.bytes)}` : ""} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
         </span>
       </header>
-      {r.notice && <p role="status" style={{ margin: "6px 0" }}>{r.notice}</p>}
-      {r.recheck?.scopeChanged && <p role="status" style={{ margin: "6px 0" }}>This chat is now in a different project than when you reviewed it. Review it again.</p>}
-      {r.recheck?.destinationChanged && <p role="status" style={{ margin: "6px 0" }}>The model or provider changed since you reviewed it.</p>}
+      {r.notice && <p role="status" style={{ margin: "var(--sp-15) 0" }}>{r.notice}</p>}
+      {r.recheck?.scopeChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>This chat is now in a different project than when you reviewed it. Review it again.</p>}
+      {r.recheck?.destinationChanged && <p role="status" style={{ margin: "var(--sp-15) 0" }}>The model or provider changed since you reviewed it.</p>}
       <ErrorNote error={r.error} />
       {rows.length === 0
-        ? <p class="muted" style={{ margin: "6px 0" }}>This run reads nothing beyond your message.</p>
+        ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {rows.map((x) => <ItemRow key={x.item.id} c={c} item={x.item} removed={x.removed} state={x.state} />)}
+            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
           </ul>}
+      {sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
       {r.preview.denied.length > 0 && (
-        <div style={{ marginTop: 6 }}>
+        <div style={{ marginTop: "var(--sp-15)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Refused by the host, so the run cannot read them:</div>
-          <ul aria-label="Refused items" style={{ margin: "2px 0 0", paddingLeft: 18 }}>
+          <ul aria-label="Refused items" style={{ margin: "var(--sp-05) 0 0", paddingLeft: 18 }}>
             {r.preview.denied.map((d) => <li key={d.id}>{KIND_LABEL[d.kind]}: {d.label} (access denied)</li>)}
           </ul>
         </div>
       )}
-      <footer style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview().then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
-        {stale && <Button size="sm" onClick={() => void c.refreshReview()}>Review again</Button>}
-        <Button size="sm" kind="ghost" onClick={() => void c.discardReview()}>Cancel review</Button>
+      <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
+        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview(undefined, r).then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
+        {stale && <Button size="sm" onClick={() => void c.refreshReview(r)}>Review again</Button>}
+        <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>
   );
@@ -123,28 +174,29 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
 /** What a reviewed run actually received, from its consumed record. */
 export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
   if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
+  const sent = sentTokens(consumed);
   return (
     <section aria-label="What this run received">
-      <p class="muted" style={{ margin: "0 0 6px", fontSize: "var(--fs-sm)" }}>From {where(consumed.scope)} · to {destinationText(consumed.destination)}</p>
+      <p class="muted" style={{ margin: "0 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>From {where(consumed.scope)} · to {destinationText(consumed.destination)}</p>
       {consumed.blocked && (
-        <div role="status" style={{ marginBottom: 8 }}>
+        <div role="status" style={{ marginBottom: "var(--sp-2)" }}>
           <strong>The run did not start.</strong> These reviewed items had changed:
-          <ul style={{ margin: "4px 0", paddingLeft: 18 }}>
+          <ul style={{ margin: "var(--sp-1) 0", paddingLeft: 18 }}>
             {consumed.blocked.problems.map((p) => <li key={p.id}>{p.label ?? p.id}: {PROBLEM_LABEL[p.reason]}</li>)}
           </ul>
           <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
         </div>
       )}
-      <h4 style={{ margin: "6px 0 2px" }}>Sent ({consumed.sent.length})</h4>
+      <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>
       {consumed.sent.length === 0 ? <p class="muted">Nothing beyond the message.</p> : (
         <ul aria-label="Sent items" style={{ margin: 0, paddingLeft: 18 }}>
           {consumed.sent.map((x) => (
-            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
+            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label}{typeof x.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(x.tokens)}</span></> : ""} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
           ))}
         </ul>
       )}
       {consumed.leftOut.length > 0 && <>
-        <h4 style={{ margin: "8px 0 2px" }}>Left out ({consumed.leftOut.length})</h4>
+        <h4 style={{ margin: "var(--sp-2) 0 var(--sp-05)" }}>Left out ({consumed.leftOut.length})</h4>
         <ul aria-label="Left out items" style={{ margin: 0, paddingLeft: 18 }}>
           {consumed.leftOut.map((x) => <li key={x.id}>{x.label ?? x.id}: {LEFT_OUT_LABEL[x.reason]}</li>)}
         </ul>

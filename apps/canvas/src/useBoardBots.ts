@@ -1,0 +1,101 @@
+// Tag a bot on the board, wired to Preact: follows the Canvas app's `labsTagBots` setting, keeps one BoardBotsEngine per
+// comments room while the switch is on, hands it every change of the room's entries, and lists the person's own bots when
+// the panel asks. With the switch off there is no engine: nothing is read, listed or fired.
+import { useEffect, useMemo, useState } from "preact/hooks";
+import type { Kv } from "@mini/sdk";
+import {
+  BOTS_LIST, BoardBotsEngine, addBoardBot, addProblem, boardBotsKey, firedKey, readMyBots, tagBotsOn,
+  type BoardBot, type BoardBotsDeps, type BoardView, type MyBot, type NoteEntry, type TagStatus,
+} from "./boardBots";
+import type { Author, ThreadId } from "./feedback";
+import type { ShapeId } from "./model";
+import type { FeedbackRoom } from "./panelHooks";
+
+interface MiniLike {
+  settings?: Record<string, unknown>;
+  on(event: "settings", fn: (s: Record<string, unknown>) => void): () => void;
+  call(action: string, input?: unknown): Promise<unknown>;
+}
+
+/** The switch, as the app's settings say now and whenever they change. A host that has no settings yet reads as off. */
+export function useTagBotsSwitch(m: MiniLike | undefined): boolean {
+  const read = () => { try { return tagBotsOn(m?.settings); } catch { return false; } };
+  const [on, setOn] = useState(read);
+  useEffect(() => {
+    if (!m) return;
+    setOn(read());
+    try { return m.on("settings", (s) => setOn(tagBotsOn(s))); } catch { return; }
+  }, [m]);
+  return on;
+}
+
+export interface BoardBotsView {
+  on: boolean;
+  bots: readonly BoardBot[];
+  /** Per thread, a line for each bot tagged in it. */
+  status: ReadonlyMap<ThreadId, readonly TagStatus[]>;
+  /** My bots, once asked for; `null` while not yet asked or loading. */
+  mine: readonly MyBot[] | null;
+  mineError: string | null;
+  listMine(): void;
+  add(bot: MyBot, purpose: string): Promise<string | null>;
+  remove(key: string): Promise<void>;
+}
+
+const OFF: BoardBotsView = { on: false, bots: [], status: new Map(), mine: null, mineError: null, listMine() {}, async add() { return null; }, async remove() {} };
+
+export function useBoardBots(o: {
+  on: boolean; mini: MiniLike | undefined; room: FeedbackRoom | null; entries: readonly NoteEntry[]; me: Author;
+  kv: Kv | undefined; frameName(id: ShapeId): string;
+  /** What is in a thread's frame when a bot fires, so the bot sees what it is asked about. */
+  board?(frame: ShapeId, pinned?: ShapeId): BoardView | null;
+}): BoardBotsView {
+  const { on, mini: m, room, kv } = o;
+  const [, bump] = useState(0);
+  const [mine, setMine] = useState<MyBot[] | null>(null);
+  const [mineError, setMineError] = useState<string | null>(null);
+  const engine = useMemo(() => {
+    if (!on || !room || !m) return null;
+    const scopeKey = room.scope.key;
+    const deps: BoardBotsDeps = {
+      call: (a, i) => m.call(a, i),
+      write: async (id, note) => { await room.update(id, note, { ifSeq: 0 }); },
+      get: (id) => room.get(id)?.value,
+      kv,
+      now: () => Date.now(),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    };
+    return new BoardBotsEngine(deps, { bots: boardBotsKey(scopeKey, "canvas"), fired: firedKey(scopeKey, "canvas") }, o.me, Date.now());
+  }, [on, room, m, kv, o.me.id]);
+
+  useEffect(() => {
+    if (!engine) return;
+    const off = engine.onChange(() => bump((n) => n + 1));
+    void engine.load().catch(() => {});
+    return () => { off(); engine.close(); };
+  }, [engine]);
+
+  useEffect(() => { engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
+
+  if (!engine || !m) return OFF;
+  return {
+    on: true,
+    bots: engine.bots,
+    status: engine.status,
+    mine, mineError,
+    listMine() {
+      setMineError(null);
+      m.call(BOTS_LIST, { limit: 100 }).then(
+        (r) => setMine(readMyBots(r)),
+        () => { setMine([]); setMineError("Mini could not list your bots. Is the Agent installed?"); },
+      );
+    },
+    async add(bot, purpose) {
+      const why = addProblem(engine.bots, bot, purpose);
+      if (why) return why;
+      await engine.setBots(addBoardBot(engine.bots, bot, purpose, Date.now()));
+      return null;
+    },
+    async remove(key) { await engine.setBots(engine.bots.filter((b) => b.key !== key)); },
+  };
+}

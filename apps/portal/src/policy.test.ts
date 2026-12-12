@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AREAS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate } from "./policy";
+import { AREAS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, STAIN_SLA_ERROR, adminWaitMinutes, stainToJson } from "./policy";
 
 describe("policy form <-> json", () => {
   it("round-trips every area's defaults", () => {
@@ -39,6 +39,46 @@ describe("policy form <-> json", () => {
     ]);
     expect(f.values.domains).toEqual(["*.acme.com"]);
   });
+
+  it("reads text from web pages as member, admin or blocked, member by default", () => {
+    const member = { decision: "member", routeTo: "approvers", slaMinutes: 30 };
+    expect(defaultValues("agent").stain).toEqual(member);
+    expect(jsonToForm("agent", { stain: "blocked" }).values.stain).toEqual({ ...member, decision: "blocked", stored: "blocked" });
+    const odd = jsonToForm("agent", { stain: "sometimes" });
+    expect(odd.values.stain).toEqual(member);
+    expect(odd.warnings).toHaveLength(1);
+    expect(formToJson("agent", { ...defaultValues("agent"), stain: "admin" }).stain).toBe("admin");
+    expect(enforcerOf("agent", "stain")).toBe("host");
+  });
+
+  it("reads the longer form of text from web pages the way the host does", () => {
+    const stain = (v: unknown) => jsonToForm("agent", { stain: v });
+    expect(stain({ decision: "admin", routeTo: "admins", slaMinutes: 15 }).values.stain).toMatchObject({ decision: "admin", routeTo: "admins", slaMinutes: 15 });
+    expect(stain({ decision: "admin" }).values.stain).toMatchObject({ decision: "admin", routeTo: "approvers", slaMinutes: 30 });
+    // stain_rule: an unknown route goes to the approvers, an SLA that is not a whole number above 0 is 30, the word is trimmed and folded
+    const loose = stain({ decision: " Admin ", routeTo: "elsewhere", slaMinutes: -4 });
+    expect(loose.values.stain).toMatchObject({ decision: "admin", routeTo: "approvers", slaMinutes: 30 });
+    expect(loose.warnings).toEqual([]);
+    expect(stain({ decision: "admin", slaMinutes: "15" }).values.stain).toMatchObject({ slaMinutes: 30 });
+    expect(stain({ decision: "blocked", routeTo: "admins" }).values.stain).toMatchObject({ decision: "blocked" });
+    const noDecision = stain({ routeTo: "admins" });
+    expect(noDecision.values.stain).toMatchObject({ decision: "member" });
+    expect(noDecision.warnings).toHaveLength(1);
+    expect(stain(3).values.stain).toMatchObject({ decision: "member" });
+  });
+
+  it("saves text from web pages as the plain word unless Admin approves goes elsewhere or slower", () => {
+    const save = (stain: unknown) => formToJson("agent", { ...defaultValues("agent"), stain: stain as never }).stain;
+    expect(save({ decision: "admin", routeTo: "approvers", slaMinutes: 30 })).toBe("admin");
+    expect(save({ decision: "member", routeTo: "admins", slaMinutes: 5 })).toBe("member");
+    expect(save({ decision: "blocked", routeTo: "admins", slaMinutes: 5 })).toBe("blocked");
+    expect(save({ decision: "admin", routeTo: "admins", slaMinutes: 30 })).toEqual({ decision: "admin", routeTo: "admins", slaMinutes: 30 });
+    expect(save({ decision: "admin", routeTo: "approvers", slaMinutes: 120 })).toEqual({ decision: "admin", routeTo: "approvers", slaMinutes: 120 });
+    // a stored string round-trips untouched, so existing orgs see no change
+    expect(formToJson("agent", jsonToForm("agent", { stain: "admin" }).values).stain).toBe("admin");
+    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "approvers", slaMinutes: 30 } })).toEqual([]);
+    expect(diffPolicy("agent", { stain: "admin" }, { stain: { decision: "admin", routeTo: "admins", slaMinutes: 15 } })).toEqual(["~ Text from web pages: Admin approves (approvers, 30 min SLA) → Admin approves (admins, 15 min SLA)"]);
+  });
 });
 
 describe("validate", () => {
@@ -61,6 +101,59 @@ describe("validate", () => {
     const r = { action: "a", appliesTo: "Everyone", decision: "admin" as const, routeTo: "approvers" as const, slaMinutes: 30 };
     expect(validate("agent", { ...defaultValues("agent"), highRisk: [r, r] }).highRisk).toMatch(/twice/);
     expect(validate("agent", { ...defaultValues("agent"), highRisk: [{ ...r, action: " " }] }).highRisk).toBeTruthy();
+  });
+  // `invoke` in crates/mini-host/src/dispatch.rs holds a request routed to the admins for `sla.clamp(1, 24 * 60).max(10)` minutes.
+  it("refuses an SLA for text from web pages this Mac would not keep (10 minutes to 24 hours), only when an admin approves", () => {
+    const err = (slaMinutes: number, decision = "admin") => validate("agent", { ...defaultValues("agent"), stain: { decision: decision as "admin", routeTo: "admins", slaMinutes } }).stain;
+    for (const bad of [0, -5, 1, 9, 1441, 10_080, 10_081, Number.NaN, 10.5]) expect(err(bad), String(bad)).toBe(STAIN_SLA_ERROR);
+    for (const ok of [10, 30, 45, 1440]) expect(err(ok), String(ok)).toBeUndefined();
+    expect(err(0, "member")).toBeUndefined();
+    expect(err(0, "blocked")).toBeUndefined();
+    expect([-4, 1, 9, 10, 45, 1440, 1441, 10_080].map(adminWaitMinutes)).toEqual([10, 10, 10, 10, 45, 1440, 1440, 1440]);
+    // An emptied or half-typed field is not a number of minutes: the host falls back to its default, and so does the wait shown.
+    expect([Number.NaN, 10.5, Number.POSITIVE_INFINITY, null, undefined, "45"].map(adminWaitMinutes)).toEqual([30, 30, 30, 30, 30, 30]);
+  });
+
+  it("writes a stored rule back as it was when the draft is about another rule", () => {
+    // Every spelling here is one `stain_rule` accepts; a save that only moves `allowFull` must not respell any of them.
+    const spellings: unknown[] = [
+      "member", "admin", "blocked", " Admin ", "BLOCKED",
+      { decision: "admin" },
+      { decision: "admin", routeTo: "approvers", slaMinutes: 30 },
+      { decision: "admin", routeTo: "admins", slaMinutes: 15 },
+      { decision: "admin", routeTo: "admins", slaMinutes: 15, note: "kept" },
+      { decision: "admin", routeTo: "elsewhere", slaMinutes: -4 },
+      { decision: "admin", slaMinutes: null },
+      { decision: "admin", slaMinutes: 5 },
+      { decision: "admin", routeTo: "admins", slaMinutes: 10_081 },
+      { decision: "blocked", routeTo: "admins", slaMinutes: 15 },
+      { decision: "member", routeTo: "admins", slaMinutes: 15 },
+    ];
+    for (const stored of spellings) {
+      const form = jsonToForm("agent", { stain: stored, allowFull: true });
+      expect(form.warnings, JSON.stringify(stored)).toEqual([]);
+      const values = { ...form.values, allowFull: false };
+      expect(validate("agent", values).stain, JSON.stringify(stored)).toBeUndefined();
+      const saved = formToJson("agent", values, form.extra);
+      expect(saved.stain, JSON.stringify(stored)).toEqual(stored);
+      expect(saved.allowFull).toBe(false);
+      expect(diffPolicy("agent", { stain: stored, allowFull: true }, saved).filter((l) => l.includes("Text from web pages"))).toEqual([]);
+    }
+  });
+
+  it("respells a stored rule only once it is edited, and puts it back when the edit is undone", () => {
+    const stored = { decision: "admin", routeTo: "admins", slaMinutes: 15, note: "kept" };
+    const read = jsonToForm("agent", { stain: stored }).values.stain as { decision: string; routeTo: string; slaMinutes: number };
+    expect(stainToJson({ ...read, slaMinutes: 45 })).toEqual({ decision: "admin", routeTo: "admins", slaMinutes: 45 });
+    expect(stainToJson({ ...read, decision: "member" })).toBe("member");
+    expect(stainToJson({ ...{ ...read, slaMinutes: 45 }, slaMinutes: 15 })).toEqual(stored);
+    // An edit to a rule read out of range is held to the range; left alone it is not.
+    const low = jsonToForm("agent", { stain: { decision: "admin", slaMinutes: 5 } }).values;
+    expect(validate("agent", low).stain).toBeUndefined();
+    expect(validate("agent", { ...low, stain: { ...(low.stain as object), slaMinutes: 6 } as never }).stain).toBe(STAIN_SLA_ERROR);
+    // A value the host does not understand is reset, as the warning says.
+    const odd = jsonToForm("agent", { stain: "sometimes" });
+    expect(formToJson("agent", odd.values, odd.extra).stain).toBe("member");
   });
 });
 
@@ -249,5 +342,21 @@ describe("snapshot retention (owner decision 4)", () => {
     expect(validate("data", { ...v, defaultSnapshotRetentionDays: 90 }).defaultSnapshotRetentionDays).toMatch(/60 days or fewer/);
     expect(validate("data", { ...v, defaultSnapshotRetentionDays: 0 }).defaultSnapshotRetentionDays).toMatch(/60 days or fewer/);
     expect(validate("data", { ...v, maxSnapshotRetentionDays: -1 }).maxSnapshotRetentionDays).toMatch(/whole number/);
+  });
+});
+
+
+describe("snapshot storage allowance", () => {
+  it("defaults off and preserves a valid published byte limit", () => {
+    expect(defaultValues("data").snapshotPayloadLimitBytes).toBe(0);
+    const f = jsonToForm("data", { snapshotPayloadLimitBytes: 4096 });
+    expect(formToJson("data", f.values).snapshotPayloadLimitBytes).toBe(4096);
+    expect(enforcerOf("data", "snapshotPayloadLimitBytes")).toBe("portal");
+    expect(validate("data", f.values)).toEqual({});
+  });
+  it("rejects negative and fractional limits", () => {
+    const v = defaultValues("data");
+    expect(validate("data", { ...v, snapshotPayloadLimitBytes: -1 }).snapshotPayloadLimitBytes).toBeTruthy();
+    expect(validate("data", { ...v, snapshotPayloadLimitBytes: 1.5 }).snapshotPayloadLimitBytes).toBeTruthy();
   });
 });

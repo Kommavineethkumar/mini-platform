@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 40 Check-ins</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Check-ins app, verbatim from apps/checkin/src/styles.css, scoped under .mk-app .ci (the app's <main class="mini-root page in-shell">). */
+.mk-app .ci { height: 100%; overflow: auto; background: var(--ground); color: var(--ink); }
+.mk-app .ci .page { padding: 16px 20px 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
+.mk-app .ci .page.in-shell { padding-top: 12px; }
+.mk-app .ci h2 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; margin: 10px 0 0; color: var(--ink); }
+.mk-app .ci h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.mk-app .ci h4 { font-size: 12.5px; font-weight: 600; margin: 0; }
+.mk-app .ci p { margin: 0; font-size: 13px; line-height: 1.5; }
+.mk-app .ci ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.mk-app .ci .viewbar { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--hair); }
+.mk-app .ci .stack { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.mk-app .ci .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.mk-app .ci .composer { padding: 16px; border-radius: var(--r-lg); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .ci .composer > .actions:first-child { padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.mk-app .ci .entry { border: 0; border-radius: var(--r-lg); padding: 14px 16px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); transition: box-shadow var(--dur-fast, 120ms) var(--ease, ease), background var(--dur-fast, 120ms) var(--ease, ease); }
+.mk-app .ci .entry:hover { box-shadow: 0 0 0 1px var(--hair2); }
+.mk-app .ci .entry-head, .mk-app .ci .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.mk-app .ci .entry-head { margin-bottom: 4px; }
+.mk-app .ci .entry-head strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.mk-app .ci .entry time.num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 12px; }
+.mk-app .ci .body { white-space: pre-wrap; margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink2, var(--ink)); }
+.mk-app .ci pre.body { font-family: var(--font); padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .ci .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mk-app .ci .checks li { margin: 0; display: inline-flex; align-items: baseline; gap: 7px; padding: 5px 10px; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
+.mk-app .ci .checks .num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
+.mk-app .ci .signoff { padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .ci details.entry > summary { cursor: default; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; }
+.mk-app .ci details.entry > summary::-webkit-details-marker { display: none; }
+.mk-app .ci details.entry[open] > summary { margin-bottom: 10px; }
+@media (prefers-reduced-motion: reduce) { .mk-app .ci *, .mk-app .ci *::before, .mk-app .ci *::after { transition: none !important; animation: none !important; } }
+/* Kit Pill (ui/kit/src/components.tsx: inline styles there, a class here) */
+.mk-pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--fill2); color: var(--muted); white-space: nowrap; flex: none; font-weight: 500; }
+.mk-pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .mk-pill.warn { background: var(--warn-wash); color: var(--warn-ink); } .mk-pill.danger { background: var(--danger-wash); color: var(--danger-ink); } .mk-pill.agent { background: var(--agent-wash); color: var(--agent-ink); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Kit widgets as the kit draws them (ui/kit/src/components.tsx: Checkbox, TextArea, Select, Field, Pill, Segmented, ErrorNote).
+  const pill = (kind, text) => `<span class="mk-pill ${kind || ""}">${esc(text)}</span>`;
+  const box = (on) => `<span class="box" aria-hidden="true" style="width:16px;height:16px;flex:none;border-radius:4px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;${on ? "background:var(--accent);color:var(--on-accent)" : "box-shadow:inset 0 0 0 1.5px var(--hair3)"}">${on ? I("check", 11) : ""}</span>`;
+  const chk = (attrs, label, sub, on) => `<label class="mini-check" style="display:flex;gap:8px;align-items:flex-start;font-size:var(--fs-body);position:relative"><input type="checkbox" ${attrs}${on ? " checked" : ""} style="position:absolute;opacity:0;width:1px;height:1px">${box(on)}<span>${esc(label)}${sub ? `<span class="muted" style="display:block;font-size:var(--fs-sm)">${esc(sub)}</span>` : ""}</span></label>`;
+  const ta = (id, label, value) => `<div><label class="lbl" for="${id}">${esc(label)}</label><textarea id="${id}" class="inp" rows="3" style="height:auto;padding:8px 10px;resize:vertical">${esc(value)}</textarea></div>`;
+  const sel = (id, label, opts, val, aria, attrs = "") => `<div>${label ? `<label class="lbl" for="${id}">${esc(label)}</label>` : ""}<div style="position:relative"><select id="${id}" class="inp" ${aria ? `aria-label="${esc(aria)}"` : ""} ${attrs} style="appearance:none;-webkit-appearance:none;padding-right:28px">${opts.map(([v, l]) => `<option value="${v}"${v === val ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><span style="position:absolute;right:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--muted);pointer-events:none">${I("down", 13)}</span></div></div>`;
+  const field = (id, label, value, ph) => `<div><label class="lbl" for="${id}">${esc(label)}</label><div style="position:relative"><input id="${id}" class="inp" type="text" value="${esc(value)}"${ph ? ` placeholder="${esc(ph)}"` : ""}></div></div>`;
+  const HEALTH = { on_track: ["On track", "ok"], at_risk: ["At risk", "warn"], off_track: ["Off track", "danger"] };
+
+  const S = {
+    mode: "checkins", health: "on_track", share: false, gathered: false,
+    form: { done: "", next: "", blockers: "" },
+    feed: [
+      { id: "u1", who: "Priya Nair", health: "on_track", at: "3 Dec 2026, 17:48", body: "Completed\n- Relay pairing copy reviewed with design\n- Fixed focus loss after ⌘W (issue 482)\n\nUp next\n- Dusk rail spacing pass\n\nBlockers\n- None" },
+      { id: "u2", who: "Jonah Feld", health: "at_risk", at: "3 Dec 2026, 11:02", body: "Completed\n- Engine switch telemetry behind a flag\n\nUp next\n- Signed build for QA\n\nBlockers\n- Notarisation keeps timing out on the build machine" },
+    ],
+    // Pull from sources (apps/checkin/src/core.ts sourceLabel): nothing is shared unless picked. Agent runs are off by default.
+    items: [
+      { k: "b1", src: "board", title: "Ship Relay pairing screen", detail: "Done yesterday · Team board", bucket: "done", on: true },
+      { k: "b2", src: "board", title: "Review Dusk rail spacing", detail: "In progress · due Friday", bucket: "today", on: true },
+      { k: "b3", src: "board", title: "Signed build for QA", detail: "Blocked · waiting on notarisation", bucket: "blockers", on: true },
+      { k: "a1", src: "agent", title: "Summarised Harbour 3.1 release notes", detail: "Agent run · yesterday 15:20", bucket: "done", on: false },
+      { k: "f1", src: "focus", title: "2 h 10 min on Relay onboarding", detail: "Focus sessions · today", bucket: "done", on: false },
+      { k: "n1", src: "notes", title: "Weekly plan: “pairing copy, rail review”", detail: "Notes · edited 09:12", bucket: "today", on: false },
+    ],
+    milestones: [["m1", "Relay 1.0"], ["m2", "Dusk beta"]], ms: "m1",
+    ready: { m1: { done: 18, total: 21, blocked: 1, overdue: 1, unapproved: 1 }, m2: { done: 9, total: 9, blocked: 0, overdue: 0, unapproved: 0 } },
+    signs: { m1: [{ id: "s1", title: "QA smoke pass", by: "Jonah Feld", at: "3 Dec, 16:10" }, { id: "s2", title: "Accessibility review", by: null }, { id: "s3", title: "Release notes approved", by: null }], m2: [{ id: "s4", title: "QA smoke pass", by: "Priya Nair", at: "2 Dec, 10:30" }] },
+    check: { active: true, removed: false, runs: [
+      { p: "2026-W49", when: "Mon 30 Nov 2026, 09:00", status: "awaiting_approval", label: ["Waiting for your approval", "warn"], audience: ["Priya Nair", "Jonah Feld", "Sam Rivera", "Ada Okafor"],
+        overdue: [["t1", "Retest pairing on Windows 10", "due 27 Nov · Jonah Feld"], ["t2", "Screen reader pass on Settings", "due 28 Nov · unassigned"]], stale: [["r1", "Review: island card spacing", "open 9 days · Priya Nair"]], read: 64,
+        digest: "Weekly test and review check · Relay\n\n2 overdue test tasks:\n- Retest pairing on Windows 10 (due 27 Nov)\n- Screen reader pass on Settings (due 28 Nov)\n\n1 stale review:\n- Island card spacing, open 9 days" },
+      { p: "2026-W48", when: "Mon 23 Nov 2026, 09:00", status: "published", label: ["Published", "ok"], seen: "Seen by 3: Priya Nair, Jonah Feld, Ada Okafor", note: "", read: 58,
+        overdue: [["t3", "Retest pairing on Windows 10", "due 20 Nov · Jonah Feld"]], stale: [] },
+      { p: "2026-W47", when: "Mon 16 Nov 2026, 09:00", status: "failed", label: ["Failed", "danger"], fail: "Failed while gathering: the Team board did not answer in time. This was retried and published on Tuesday.", read: 0, overdue: [], stale: [] },
+    ] },
+  };
+
+  function checkinsHtml() {
+    const g = S.gathered ? `<section class="stack" aria-label="Draft sources"><p class="muted">Nothing is shared unless you pick it.</p>
+      ${[["board", "Team board"], ["agent", "Agent runs"], ["focus", "Focus sessions"], ["notes", "Notes"]].map(([id, lab]) => { const items = S.items.filter((i) => i.src === id), n = items.filter((i) => i.on).length; return `<div role="group" aria-label="${lab}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected" class="stack"><h3>${lab} <span class="muted">(${items.length})</span></h3>${items.map((i) => `<div class="entry-head">${chk(`data-pick="${i.k}" id="ci-pick-${i.k}"`, i.title, i.detail, i.on)}${i.on ? sel("ci-mv-" + i.k, "", [["done", "Done"], ["today", "Today"], ["blockers", "Blockers"]], i.bucket, "Move " + i.title + " to", `data-move="${i.k}"`) : ""}</div>`).join("")}</div>`; }).join("")}
+      <div class="actions"><button type="button" class="btn" id="ci-build"${S.items.some((i) => i.on) ? "" : " disabled"}>Build draft from selection</button></div></section>` : "";
+    return `<section class="stack"><div class="composer stack">
+      <div class="actions"><button type="button" class="btn" id="ci-draft">Draft from my tasks</button><button type="button" class="btn" id="ci-refine">${I("agent", 13)}Ask Agent to refine</button></div>
+      <div class="actions"><button type="button" class="btn" id="ci-pull" aria-expanded="${S.gathered}">Pull from sources</button></div>
+      ${g}
+      ${ta("ci-done", "Completed", S.form.done)}${ta("ci-next", "Up next", S.form.next)}${ta("ci-blk", "Blockers", S.form.blockers)}
+      ${sel("ci-health", "Health", Object.entries(HEALTH).map(([v, h]) => [v, h[0]]), S.health)}
+      ${chk('id="ci-share"', "Also share as snapshot", "", S.share)}
+      <div><button type="button" class="btn primary" id="ci-post">Post check-in</button></div>
+    </div>
+    <h2>Recent check-ins</h2>${S.feed.length ? "" : `<p class="muted">No check-ins yet.</p>`}
+    ${S.feed.map((u) => `<article class="entry"><div class="entry-head"><strong>${esc(u.who)}</strong>${pill(HEALTH[u.health][1], HEALTH[u.health][0])}</div><time class="muted num">${esc(u.at)}</time><p class="body">${esc(u.body)}</p></article>`).join("")}
+    </section>`;
+  }
+  function gatesHtml() {
+    const r = S.ready[S.ms], signs = S.signs[S.ms], unsigned = signs.filter((s) => !s.by).length, ok = r.done === r.total && !r.blocked && !r.overdue && !r.unapproved && !unsigned;
+    return `<section class="stack">${sel("ci-ms", "Milestone", S.milestones, S.ms)}
+      <h2>Release readiness</h2><div>${pill(ok ? "ok" : "warn", ok ? "Ready for release" : "Not ready")}</div>
+      <ul class="checks"><li><span class="num">${r.done} / ${r.total}</span> tasks complete</li><li><span class="num">${r.blocked}</span> blocked tasks</li><li><span class="num">${r.overdue}</span> overdue tasks</li><li><span class="num">${r.unapproved}</span> unapproved high-risk tasks</li></ul>
+      <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
+      <h2>Sign-offs</h2>${signs.map((s) => `<div class="signoff">${chk(`data-sign="${s.id}" id="ci-sign-${s.id}"`, s.title, s.by ? `Reviewed by ${s.by} · ${s.at}` : "", !!s.by)}<button type="button" class="btn sm" data-unsign="${s.id}">Remove ${esc(s.title)}</button></div>`).join("")}
+      <div class="actions">${field("ci-newsign", "Sign-off item", "", "QA smoke pass")}<button type="button" class="btn" id="ci-addsign" disabled>Add sign-off</button></div>
+      <div><button type="button" class="btn primary" id="ci-snap">Capture release snapshot</button></div></section>`;
+  }
+  function checkHtml() {
+    const c = S.check;
+    if (c.removed) return `<section class="stack"><div class="composer stack"><h3>Weekly test and review check</h3><p class="muted">Once a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.</p><button type="button" class="btn" id="ci-restore" style="align-self:flex-start">Set it up again</button></div></section>`;
+    const items = (label, list) => `<div class="stack" style="gap:4px"><h4>${label} <span class="muted">(${list.length})</span></h4>${list.length ? `<ul>${list.map((i) => `<li>${esc(i[1])} <span class="muted">· ${esc(i[2])}</span></li>`).join("")}</ul>` : `<p class="muted">None.</p>`}</div>`;
+    return `<section class="stack" aria-label="Recurring project check"><article class="entry stack" aria-label="Weekly test and review check">
+      <div class="entry-head"><strong>Weekly test and review check</strong>${pill(c.active ? "ok" : "warn", c.active ? "Active" : "Paused by you")}</div>
+      <p>Every Monday at 09:00 (Europe/Lisbon). ${c.active ? `Next run: <span class="num">Mon 7 Dec 2026, 09:00</span>.` : "Not scheduled while paused."}</p>
+      <p class="muted">Owner: Sam Rivera. Publishes to the project's updates for 4 members (Priya Nair, Jonah Feld, Sam Rivera, Ada Okafor).</p>
+      <div class="actions"><button type="button" class="btn" id="ci-pause">${c.active ? "Pause" : "Resume"}</button><button type="button" class="btn" id="ci-runnow">Run this week now</button><button type="button" class="btn" id="ci-remove">Remove</button></div>
+      <h3>Runs</h3>
+      ${c.runs.map((r) => `<details class="entry" ${r.status === "awaiting_approval" ? "open" : ""} id="ci-run-${r.p}"><summary><span class="num">${r.p}</span> · ${esc(r.when)} · ${pill(r.label[1], r.label[0])}${r.seen ? ` · ${esc(r.seen)}` : r.status === "published" ? " · Not seen yet" : ""}</summary>
+        ${r.fail ? `<p role="status">${esc(r.fail)}</p>` : ""}
+        ${r.read ? `<div class="stack" aria-label="What was gathered">${items("Overdue test tasks", r.overdue)}${items("Stale reviews", r.stale)}<p class="muted">${r.read} tasks read on ${esc(r.when.split(",")[0])}.</p></div>` : ""}
+        ${r.status === "awaiting_approval" ? `<div class="stack" style="margin-top:12px"><p>Would be published to the project for: ${r.audience.map(esc).join(", ")}.</p><pre class="body">${esc(r.digest)}</pre><div class="actions"><button type="button" class="btn primary" data-approve="${r.p}">Approve and publish</button></div></div>` : ""}
+        ${r.status === "published" && r.pubAt ? `<p class="muted">Published ${esc(r.pubAt)}.</p>` : ""}
+      </details>`).join("")}
+    </article></section>`;
+  }
+
+  const shellHtml = `<div class="mk-app"><div class="ci"><main class="mini-root page in-shell"><h1 class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Check-ins</h1>
+    <div class="viewbar"><div role="tablist" aria-label="Collaboration mode" class="mini-seg" id="ci-mode">${[["checkins", "Check-ins"], ["gates", "Release gates"], ["check", "Weekly check"]].map(([v, l], i) => `<button type="button" role="tab" data-v="${v}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${l}</button>`).join("")}</div></div>
+    <div id="ci-err"></div><p aria-live="polite" class="muted" id="ci-notice" style="margin:0 0 8px;min-height:1px;font-size:var(--fs-sm)"></p>
+    <div id="ci-view"></div></main></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbour Labs", user: "Sam Rivera", pins: ["browser", "notes", "teamboard", "checkin", "schedule"], sections: [
+      { title: "Relay", rows: [{ app: "checkin", title: "Check-ins", sel: true }, { app: "teamboard", title: "Relay board", meta: "21" }, { app: "notes", title: "Weekly plan" }] },
+      { title: "Agent", rows: [{ icon: "agent", title: "Weekly check · W49", agent: true, sub: "Waiting for your approval" }] },
+    ] },
+    title: "Check-ins", sub: "Relay",
+    island: { kind: "needs", text: "Weekly check waits for you", num: 1 },
+    panes: [{ app: "checkin", appName: "Check-ins", title: "Check-ins", html: shellHtml }],
+  });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+  const notice = (t) => { $("#ci-notice").textContent = t; };
+  const TITLES = { checkins: "Check-ins", gates: "Release gates · ", check: "Weekly check" };
+
+  function render(keepFocus) {
+    const fid = keepFocus && document.activeElement && document.activeElement.id;
+    $("#ci-view").innerHTML = S.mode === "checkins" ? checkinsHtml() : S.mode === "gates" ? gatesHtml() : checkHtml();
+    const ttl = S.mode === "gates" ? "Release gates · " + S.milestones.find((m) => m[0] === S.ms)[1] : TITLES[S.mode];
+    // The shell's pane head shows "Check-ins / <view>" unless the view title is the app name (mini.ui.setTitle in App.tsx).
+    const head = f.panes[0].querySelector(".phead"); let t = head.querySelector(".ttl");
+    if (!t) { head.querySelector(".app").insertAdjacentHTML("afterend", `<span class="sep" aria-hidden="true">/</span><span class="ttl"></span>`); t = head.querySelector(".ttl"); }
+    t.textContent = ttl; t.hidden = t.previousElementSibling.hidden = ttl === "Check-ins";
+    if (fid) { const n = root.querySelector("#" + fid); n && n.focus(); }
+  }
+  function setMode(v) {
+    S.mode = v; notice("");
+    root.querySelectorAll("#ci-mode button").forEach((b) => { const on = b.dataset.v === v; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; b.style.color = on ? "var(--ink)" : ""; });
+    render();
+  }
+  const readForm = () => { if ($("#ci-done")) S.form = { done: $("#ci-done").value, next: $("#ci-next").value, blockers: $("#ci-blk").value }; };
+  const bullets = (list) => list.map((t) => "- " + t).join("\n");
+
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("#ci-mode [data-v]"); if (t) { setMode(t.dataset.v); return; }
+    const b = e.target.closest("button"); if (!b) return;
+    readForm();
+    switch (b.id) {
+      case "ci-draft":
+        S.form = { done: "- Ship Relay pairing screen", next: "- Review Dusk rail spacing", blockers: "- Signed build for QA: waiting on notarisation" }; S.health = "at_risk";
+        render(); notice("Drafted from your tasks on the Relay board. Health set to At risk because one task is blocked."); return;
+      case "ci-refine":
+        Mini.toast({ text: "Agent opens beside this pane", sub: "With your draft in the box, not sent. It keeps your meaning and only tightens the wording.", kind: "agent", icon: "agent", ms: 7000 }); return;
+      case "ci-pull": S.gathered = !S.gathered; render(true); return;
+      case "ci-build": {
+        const on = S.items.filter((i) => i.on), by = (k) => on.filter((i) => i.bucket === k).map((i) => i.title);
+        const add = (cur, list) => list.length ? (cur ? cur + "\n" : "") + bullets(list.filter((x) => !cur.includes(x))) : cur;
+        S.form = { done: add(S.form.done, by("done")), next: add(S.form.next, by("today")), blockers: add(S.form.blockers, by("blockers")) };
+        if (by("blockers").length) S.health = "at_risk";
+        S.gathered = false; render(); notice("Selected items added to your draft."); $("#ci-done").focus(); return;
+      }
+      case "ci-post": {
+        if (!(S.form.done + S.form.next + S.form.blockers).trim()) { $("#ci-err").innerHTML = `<div role="alert" style="display:flex;gap:8px;align-items:flex-start;padding:9px 12px;border-radius:10px;background:var(--danger-wash);color:var(--danger-ink);font-size:calc(12.5px * var(--text-scale));margin-bottom:8px">${I("warn", 14)}Write at least one line before posting.</div>`; $("#ci-done").focus(); return; }
+        $("#ci-err").innerHTML = "";
+        const part = (h, v) => v.trim() ? h + "\n" + v.trim() + "\n\n" : "";
+        const u = { id: "u" + Date.now(), who: "Sam Rivera", health: S.health, at: "4 Dec 2026, 16:42", body: (part("Completed", S.form.done) + part("Up next", S.form.next) + part("Blockers", S.form.blockers)).trim() };
+        const was = { form: S.form, health: S.health };
+        S.feed.unshift(u); S.form = { done: "", next: "", blockers: "" }; S.health = "on_track"; render();
+        notice(S.share ? "Check-in posted and shared as a snapshot." : "Check-in posted.");
+        Mini.toast({ text: "Check-in posted to Relay", sub: "4 members can see it. Undo for 10 seconds.", icon: "send", ms: 10000, undo: () => { S.feed = S.feed.filter((x) => x !== u); S.form = was.form; S.health = was.health; render(); notice("Check-in taken back. Your draft is here again."); } });
+        return;
+      }
+      case "ci-addsign": {
+        const v = $("#ci-newsign").value.trim(); if (!v) return;
+        S.signs[S.ms].push({ id: "s" + Date.now(), title: v, by: null }); render(); $("#ci-newsign").focus(); return;
+      }
+      case "ci-snap": {
+        const r = S.ready[S.ms]; notice(`Release snapshot captured. ${r.done} of ${r.total} tasks complete; ${r.blocked} blocked, ${r.overdue} overdue, ${r.unapproved} unapproved high-risk, ${S.signs[S.ms].filter((s) => !s.by).length} unsigned.`); return;
+      }
+      case "ci-pause": S.check.active = !S.check.active; render(true); notice(S.check.active ? "Check resumed." : "Check paused."); return;
+      case "ci-runnow": notice("This week has already run; nothing was run again."); return;
+      case "ci-remove": {
+        S.check.removed = true; render(); notice("Check removed.");
+        Mini.toast({ text: "Weekly check removed", sub: "Its past runs stay in the project's updates.", icon: "trash", ms: 10000, undo: () => { S.check.removed = false; render(); notice(""); } }); return;
+      }
+      case "ci-restore": S.check.removed = false; render(); return;
+    }
+    if (b.dataset.unsign) { const list = S.signs[S.ms], i = list.findIndex((s) => s.id === b.dataset.unsign), gone = list.splice(i, 1)[0]; render(); Mini.toast({ text: `Removed ${gone.title}`, icon: "trash", ms: 10000, undo: () => { list.splice(i, 0, gone); render(); } }); return; }
+    if (b.dataset.approve) {
+      const r = S.check.runs.find((x) => x.p === b.dataset.approve);
+      r.status = "published"; r.label = ["Published", "ok"]; r.seen = ""; r.pubAt = "4 Dec 2026, 16:42";
+      render(); notice("Published to the project.");
+      Mini.island.set(null);
+      f.sidebar.querySelectorAll(".sb-item").forEach((x) => { if (/Weekly check/.test(x.textContent)) x.remove(); });
+      Mini.toast({ text: "Digest published to Relay", sub: "Priya Nair, Jonah Feld, Sam Rivera and Ada Okafor can read it. Undo for 10 seconds.", icon: "send", ms: 10000, undo: () => { r.status = "awaiting_approval"; r.label = ["Waiting for your approval", "warn"]; r.pubAt = ""; render(); notice(""); } });
+    }
+  });
+  root.addEventListener("change", (e) => {
+    const p = e.target.closest("[data-pick]"); if (p) { readForm(); S.items.find((i) => i.k === p.dataset.pick).on = p.checked; render(true); return; }
+    const m = e.target.closest("[data-move]"); if (m) { S.items.find((i) => i.k === m.dataset.move).bucket = m.value; return; }
+    const s = e.target.closest("[data-sign]"); if (s) { const x = S.signs[S.ms].find((y) => y.id === s.dataset.sign); x.by = s.checked ? "Sam Rivera" : null; x.at = "4 Dec, 16:42"; render(true); return; }
+    if (e.target.id === "ci-health") { S.health = e.target.value; return; }
+    if (e.target.id === "ci-share") { readForm(); S.share = e.target.checked; render(true); return; }
+    if (e.target.id === "ci-ms") { S.ms = e.target.value; render(true); }
+  });
+  root.addEventListener("input", (e) => { if (e.target.id === "ci-newsign") $("#ci-addsign").disabled = !e.target.value.trim(); });
+  root.addEventListener("keydown", (e) => {
+    if (e.target.id === "ci-newsign" && e.key === "Enter") { e.preventDefault(); $("#ci-addsign").click(); return; }
+    const tab = e.target.closest('#ci-mode [role="tab"]'); if (!tab || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    const all = [...tab.parentElement.children], n = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
+    e.preventDefault(); setMode(n.dataset.v); n.focus();
+  });
+  // The island's card opens the run that waits (the island is the agent's "needs you" face).
+  f.band.addEventListener("click", (e) => { if (e.target.closest(".island-wrap") && S.check.runs.some((r) => r.status === "awaiting_approval")) { setMode("check"); const a = root.querySelector("[data-approve]"); a && a.focus(); } });
+  setMode(location.hash === "#weekly" ? "check" : "checkins");
+})();
+</script>
+</body>
+</html>

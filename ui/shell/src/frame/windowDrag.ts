@@ -12,14 +12,19 @@ export function windowDrag(event: MouseEvent, region = event.currentTarget) {
   const title = target.closest(".tb-title");
   const popBar = region instanceof Element && region.matches(".pop-bar") && target.closest(".pop-bar") === region;
   if (!popBar && title?.parentElement !== chrome && target !== region && target !== chrome && !target.matches(".window-drag-space")) return;
-  // A double click on the bar zooms (maximize toggle) like macOS apps; a single press starts the drag.
-  const op = event.detail === 2 ? "zoom" : "startDrag";
+  // A double click on the bar does what the user's OS setting says (macOS: zoom, minimize or nothing; the desktop
+  // reads it); a single press starts the drag.
+  const op = event.detail === 2 ? "titleDoubleClick" : "startDrag";
   w.ipc.postMessage(JSON.stringify({ type: "window", op }));
 }
 
-// Detached shells use .pop-bar rather than TopBand. Delegate so both runtime and legacy pop-outs
+/** Marks chrome whose bare ground drags the window (a frame's DragRegion, WindowBand, a frame's column): the nearest one holding the press is the region. */
+export const WINDOW_DRAG_ATTR = "data-window-drag";
+
+// Detached shells use .pop-bar rather than TopBand, and frames mark their chrome with data-window-drag. Delegate so both
 // get the same native gestures, including bars mounted after the shared frame module loads.
 document.addEventListener("mousedown", (event) => {
-  const bar = event.target instanceof Element ? event.target.closest(".pop-bar") : null;
+  if (!(event.target instanceof Element)) return;
+  const bar = event.target.closest(`.pop-bar, [${WINDOW_DRAG_ATTR}]`);
   if (bar) windowDrag(event, bar);
 });

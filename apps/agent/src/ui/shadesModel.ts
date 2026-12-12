@@ -1,0 +1,203 @@
+// Labs: Shades (app setting `labsShades`, off by default; Settings › Labs). After a design post, "50 shades of composer":
+// one message box that changes shape with what is going on, instead of status, requests and tools living elsewhere.
+// This file is the pure part: what the live line over the box says, what is said once a request is answered, and the
+// shorter words the box shows while a run goes. Nothing here answers a request: a request is still allowed or denied in
+// the shell's review, exactly as from the card in the thread (see AskCard.tsx).
+import type { RiskClass, Run, Step } from "../core/types";
+
+/** Read like `labsStain`: only `true` turns it on. */
+export const shadesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsShades === true;
+
+/** What the line over the box says while a run goes. */
+export type NowLine =
+  | { kind: "working"; text: string; since: number; step: number }
+  | { kind: "thinking"; text: string; since: number; step: number }
+  | { kind: "request"; text: string; what: string; since: number; stepId: string; request?: string; risk?: RiskClass }
+  | { kind: "ask"; text: string; since: number; stepId: string };
+
+/** A step's name without the detail after " · " (the same cut the request card makes). */
+export const stepName = (s: Pick<Step, "title">): string => (s.title.split(" · ")[0] ?? s.title).trim() || "Working";
+
+const lastWith = (steps: readonly Step[], status: Step["status"]): Step | undefined => {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const st = steps[i];
+    if (st?.status === status) return st;
+  }
+  return undefined;
+};
+
+/**
+ * The live line for a run, or nothing when there is nothing to say (no run, it has ended, or it holds for a reason the
+ * box already shows: paused, taken over, or at its token budget).
+ */
+export function nowLine(run: Run | undefined): NowLine | undefined {
+  if (!run || (run.status !== "running" && run.status !== "waiting")) return undefined;
+  if (run.paused || run.takenOver || run.pause) return undefined;
+  const steps = run.steps ?? [];
+  const waiting = lastWith(steps, "waiting");
+  if (waiting) {
+    if (waiting.virtual === "ask") {
+      const prompt = waiting.ask?.prompt?.replace(/\s+/g, " ").trim();
+      return { kind: "ask", text: prompt ? `Asks you: ${prompt}` : "The agent asked you something", since: waiting.startedAt, stepId: waiting.id };
+    }
+    const what = stepName(waiting).replace(/^./, (x) => x.toLowerCase());
+    return { kind: "request", text: `Allow ${what}?`, what, since: waiting.startedAt, stepId: waiting.id, request: waiting.request, ...(waiting.risk ? { risk: waiting.risk } : {}) };
+  }
+  const going = lastWith(steps, "running");
+  if (going && going.kind !== "model") return { kind: "working", text: stepName(going), since: going.startedAt, step: steps.length };
+  const last = steps[steps.length - 1];
+  const since = going?.startedAt ?? last?.endedAt ?? run.startedAt;
+  return { kind: "thinking", text: "Thinking", since, step: steps.length };
+}
+
+/** "4s", "1m 05s": how long the line has been saying what it says. Never negative (a clock that went back reads 0s). */
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * What the box says for a few seconds once a request or question it showed is no longer waiting, from the step as it
+ * now stands. A step that went on running or finished was allowed (or answered); one that stopped with the run was not
+ * answered at all. Undefined: the step is still waiting, so there is nothing to say yet.
+ */
+export function afterword(step: Step | undefined, ask = false): string | undefined {
+  if (!step || step.status === "waiting") return undefined;
+  const name = stepName(step);
+  if (step.status === "stopped") return `Not answered, the run stopped: ${name}`;
+  if (ask) return step.status === "denied" ? "Skipped the question" : "Answered";
+  if (step.status === "denied") return `Denied: ${name}`;
+  return `Allowed: ${name}`;
+}
+
+/** The box's shorter words while a run goes; the full hint about Alt+Enter moves to the box's title. `ask`: the setting
+ *  asks Steer now or Queue for next when the message is sent (flow AGT-04). */
+export function runningPlaceholder(followUp: "ask" | "queue" | "steer"): string {
+  return followUp === "steer" ? "Steer the run" : followUp === "queue" ? "Queue a follow-up" : "Message while it works";
+}
+
+/** Find a step in a run by id (the afterword reads the step that was waiting). */
+export function stepById(run: Run | undefined, id: string | undefined): Step | undefined {
+  if (!run || !id) return undefined;
+  return (run.steps ?? []).find((s) => s.id === id);
+}
+
+// ---------------------------------------------------------------- dictation
+
+interface RecognitionResult { isFinal: boolean; 0: { transcript: string } }
+interface RecognitionEvent { resultIndex: number; results: ArrayLike<RecognitionResult> }
+export interface Recognition {
+  lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number;
+  start(): void; stop(): void; abort(): void;
+  onresult: ((e: RecognitionEvent) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+}
+export type RecognitionCtor = new () => Recognition;
+
+/** The device's speech recognition (the same Web Speech API the Voice app falls back to), or null where there is none. */
+export function recognitionCtor(win: unknown = typeof window === "undefined" ? undefined : window): RecognitionCtor | null {
+  const w = win as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor } | undefined;
+  return w?.SpeechRecognition ?? w?.webkitSpeechRecognition ?? null;
+}
+
+/** Why dictation stopped, in words, for a code the recognizer gave. */
+export function dictationError(code: string): string {
+  switch (code) {
+    case "not-allowed": case "service-not-allowed": return "Dictation needs the microphone. Allow it for Mini in System Settings › Privacy & Security › Microphone.";
+    case "audio-capture": return "No microphone was found.";
+    case "network": return "Dictation could not reach its speech service.";
+    case "no-speech": return "No speech was heard.";
+    default: return "Dictation stopped.";
+  }
+}
+
+/** The text to show while dictating: what was in the box when dictation started, then the words heard so far. */
+export function withDictation(base: string, heard: string): string {
+  const h = heard.trim();
+  if (!h) return base;
+  if (!base) return h;
+  return /\s$/.test(base) ? `${base}${h}` : `${base} ${h}`;
+}
+
+// ---------------------------------------------------------------- how a run ended, and its crew
+
+/** What the box says once a run has ended: a run that failed or was stopped stays until you dismiss it or send again;
+ *  one that finished is said for a moment. */
+export type EndLine =
+  | { kind: "failed"; runId: string; text: string; retry: boolean }
+  | { kind: "limit"; runId: string; text: string }
+  | { kind: "done"; runId: string; text: string };
+
+const ENDED: ReadonlySet<Run["status"]> = new Set(["done", "stopped", "interrupted", "error"]);
+
+/** Requests you allowed during a run: a step that waited on a request (not a question) and then went on. */
+export function allowedCount(run: Pick<Run, "steps">): number {
+  return (run.steps ?? []).filter((st) => !!st.request && st.virtual !== "ask" && (st.status === "ok" || st.status === "running")).length;
+}
+
+const oneLine = (s: string, max = 160): string => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+
+/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). */
+export function endLine(run: Run | undefined): EndLine | undefined {
+  if (!run || !ENDED.has(run.status) || run.parentRunId) return undefined;
+  const retry = !!run.prompt?.trim();
+  if (run.status === "error") {
+    const why = run.error?.trim();
+    return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(why)}` : "The run failed", retry };
+  }
+  if (run.status === "stopped") return { kind: "failed", runId: run.id, text: "You stopped the run", retry };
+  if (run.status === "interrupted") return { kind: "failed", runId: run.id, text: "The run was cut off before it finished", retry };
+  if (run.reason === "max_steps") return { kind: "limit", runId: run.id, text: `Stopped at its limit of ${run.maxSteps} steps` };
+  if (run.reason === "max_tokens") return { kind: "limit", runId: run.id, text: "Ran out of room to finish its answer" };
+  const steps = (run.steps ?? []).filter((st) => st.kind !== "model").length;
+  const allowed = allowedCount(run);
+  const took = run.endedAt && run.endedAt >= run.startedAt ? ` in ${elapsed(run.endedAt - run.startedAt)}` : "";
+  const parts = [`Done${took}`];
+  if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
+  if (allowed) parts.push(`you allowed ${allowed}`);
+  return { kind: "done", runId: run.id, text: parts.join(" · ") };
+}
+
+/** The chat's latest run, from the thread's items (the box speaks for the turn you just had). */
+export function latestRunId(items: readonly { kind: string; runId?: string }[] | undefined): string | undefined {
+  if (!items) return undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it?.kind === "run" && it.runId) return it.runId;
+  }
+  return undefined;
+}
+
+/** One crew member as the box shows it: its place in the crew (which keeps its colour) and where it is. */
+export interface CrewDot { index: number; phase: "queued" | "working" | "returned" | "failed" | "stopped"; task: string }
+export interface CrewLine { stepId: string; text: string; dots: CrewDot[] }
+
+const PHASE_OF: Record<Run["status"], CrewDot["phase"]> = { waiting: "queued", running: "working", done: "returned", error: "failed", stopped: "stopped", interrupted: "stopped" };
+
+/**
+ * While the run's crew (a split across sub-agents) is out: a dot per member and the count in words, the newest split
+ * first. Nothing when there is no split under way.
+ */
+export function crewLine(run: Run | undefined): CrewLine | undefined {
+  if (!run || (run.status !== "running" && run.status !== "waiting")) return undefined;
+  const steps = run.steps ?? [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const st = steps[i];
+    const kids = st?.children ?? [];
+    if (!st || !kids.length) continue;
+    if (st.status !== "running" && st.status !== "waiting") return undefined;
+    const dots = kids.map((k, index) => ({ index, phase: PHASE_OF[k.status] ?? "working", task: oneLine(k.task ?? "", 80) }));
+    const n = (p: CrewDot["phase"]) => dots.filter((d) => d.phase === p).length;
+    const said = ([["working", "working"], ["queued", "waiting"], ["returned", "returned"], ["failed", "failed"], ["stopped", "stopped"]] as const)
+      .filter(([p]) => n(p) > 0).map(([p, w]) => `${n(p)} ${w}`);
+    return { stepId: st.id, text: `Crew: ${said.join(", ")}`, dots };
+  }
+  return undefined;
+}

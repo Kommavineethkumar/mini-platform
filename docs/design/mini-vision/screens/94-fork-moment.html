@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 94 Fork the moment</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Four-cell approval card, copied from 03-approval.html (TRUST-SPEC.md 5.1): kit parts only. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "\201C" "\201D"; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+/* Quiet in-pane scaffolding (kit tokens only) */
+.s13 { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.s13 .bar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.s13 .bar .grow { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s13 .scroll { flex: 1; min-height: 0; overflow: auto; }
+.s13 .pad { padding: 18px 20px 24px; }
+.s13 .cap { font-size: var(--fs-meta); color: var(--muted); font-weight: 600; letter-spacing: .02em; margin: 14px 0 6px; }
+.s13 .cap:first-child { margin-top: 0; }
+.s13 .card { background: var(--raised); border-radius: 10px; box-shadow: var(--canvas-shadow); }
+.s13 .muted { color: var(--muted); }
+.s13 .meta { font-size: var(--fs-meta); color: var(--muted); }
+.s13 .lrow { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.s13 .lrow + .lrow { border-top: 1px solid var(--hair); }
+.s13 .lrow .t { flex: 1; min-width: 0; }
+.s13 .num { font-variant-numeric: tabular-nums; }
+.s13 .guest { color: var(--private); }
+.s13 .agentc { color: var(--agent-ink); }
+.mk-sw { position: relative; width: 30px; height: 18px; flex: none; border: 0; border-radius: 9px; padding: 0; box-shadow: inset 0 0 0 1px var(--hair); box-sizing: content-box; background: var(--fill2); }
+.mk-sw[aria-checked="true"] { background: var(--ok); }
+.mk-sw > span { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-fast) var(--ease); }
+.mk-sw[aria-checked="true"] > span { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .mk-sw > span { transition: none; } }
+.mk-togrow { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: var(--fs-sm); }
+.mk-togrow > label, .mk-togrow > span.l { flex: 1; min-width: 0; }
+
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; } .notes .md-body p { margin: 0 0 12px; }
+/* The day strip: a sheet docked to the bottom of .main, built from kit parts (range, rows, buttons). */
+.fm-dock { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 30; background: var(--mat-regular, var(--sheet)); backdrop-filter: blur(20px); border-radius: 14px; box-shadow: var(--pop-shadow, var(--canvas-shadow)); padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+.fm-top { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.fm-top .grow { flex: 1; min-width: 0; }
+.fm-ticks { display: flex; justify-content: space-between; font-size: var(--fs-meta); color: var(--muted); padding: 0 2px; }
+.fm-ticks button { border: 0; background: transparent; color: inherit; font: inherit; padding: 2px 4px; border-radius: 4px; }
+.fm-ticks button[aria-current="true"] { color: var(--ink); font-weight: 600; background: var(--fill2); }
+.fm-dock input[type=range] { width: 100%; accent-color: var(--accent); }
+.fm-past .pbody { filter: saturate(.6); }
+.fm-past .pbody::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--warn); pointer-events: none; border-radius: inherit; }
+.fm-flag { position: absolute; top: 8px; right: 10px; z-index: 5; }
+.fm-branch { display: flex; align-items: center; gap: 8px; min-height: 34px; font-size: var(--fs-sm); }
+.fm-branch + .fm-branch { border-top: 1px solid var(--hair); }
+.fm-branch .t { flex: 1; min-width: 0; }
+
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const $ = (root, s) => root.querySelector(s), $$ = (root, s) => [...root.querySelectorAll(s)];
+  const RM = !!Mini.reduced;
+  const hhmm = () => { const t = new Date(); return String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); };
+  // Kit Pill look (ui/kit/src/components.tsx Pill KIND table), as in 03-approval.html.
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"], private: ["var(--private-wash)", "var(--private)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+  // Kit switch (as 16-shutter.html draws it).
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch mk-sw" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
+  const wireTogs = (root) => root.addEventListener("click", (e) => { const s = e.target.closest(".mk-sw"); if (!s) return; s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")); s.dispatchEvent(new CustomEvent("mk-change", { bubbles: true })); });
+  // Kit segmented control (.mini-seg; selected = raised pill, as 11-reader.html).
+  const SEL = "background:var(--raised);box-shadow:var(--pill-shadow)";
+  const seg = (id, label, opts, sel) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${opts.map(([v, t]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === sel}" tabindex="${v === sel ? 0 : -1}"${v === sel ? ` style="${SEL}"` : ""}>${t}</button>`).join("")}</div>`;
+  const wireSeg = (el, cb) => {
+    const pick = (b) => { $$(el, "button").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.setAttribute("style", on ? SEL : ""); }); cb(b.dataset.v); };
+    el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b); });
+    el.addEventListener("keydown", (e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const bs = $$(el, "button"); const i = bs.findIndex((x) => x.getAttribute("aria-selected") === "true"); const n = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length]; pick(n); n.focus(); e.preventDefault(); });
+  };
+  // The four-cell approval card in the shell dialog (03-approval.html). `always` is omitted for send, pay and delete.
+  function ask(o) {
+    let done = false;
+    const btns = `<button type="button" class="btn" data-d="deny">Don't allow</button>`
+      + (o.always ? `<button type="button" class="btn" data-d="always" data-grant disabled>${esc(o.always)}</button>` : "")
+      + (o.task === false ? "" : `<button type="button" class="btn" data-d="task" data-grant disabled>Allow for this task</button>`)
+      + `<button type="button" class="btn primary" data-d="once" data-grant disabled>Allow once</button>`;
+    const d = Mini.dialog({
+      title: o.title, sub: o.sub, width: 640,
+      html: `<div style="display:flex;flex-direction:column;gap:12px" role="group" aria-label="${esc(o.title)}">
+        ${o.pills ? `<div style="display:flex;gap:6px;align-items:center">${o.pills}</div>` : ""}
+        ${o.because ? `<div class="mk-because">${o.because}</div>` : ""}
+        ${cells(o.cells)}
+        ${o.extra || ""}
+        ${o.note ? `<div class="mk-trust-note">${o.note}</div>` : ""}
+      </div>`,
+      footer: `<span style="flex:1"></span>${btns}`,
+      onClose: () => { if (!done && o.onDecide) o.onDecide("dismiss"); },
+    });
+    // Click-through guard: grant buttons wake after half a second (03-approval.html).
+    setTimeout(() => d.el.querySelectorAll("[data-grant]").forEach((b) => (b.disabled = false)), 500);
+    const deny = d.el.querySelector('[data-d="deny"]'); deny && deny.focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b || b.disabled) return; done = true; d.close(); o.onDecide && o.onDecide(b.dataset.d); });
+    return d;
+  }
+
+  const M = [
+    { at: "09:10", what: "Opened the brief", note: ["Brief from Ana: 3 nights, May, under £1,200"], web: "Flights: London to Lisbon", ag: "The agent had read: the brief." },
+    { at: "10:05", what: "Compared flights", note: ["Lisbon, Fri 09:40, £148", "Porto, Fri 07:15, £121"], web: "Flights: London to Lisbon", ag: "The agent had read: the brief, 2 flight searches." },
+    { at: "11:40", what: "Held a hotel in Lisbon", note: ["Lisbon, Fri 09:40, £148", "Hotel Alfama hold, 3 nights, £510"], web: "Hotel Alfama: rooms", ag: "The agent had read: the brief, flights, 4 hotels." },
+    { at: "13:15", what: "Lunch; agent priced trains", note: ["Lisbon, Fri 09:40, £148", "Hotel Alfama hold, £510", "Train to Sintra, £5"], web: "Trains: Lisbon to Sintra", ag: "The agent had read: flights, hotels, train times." },
+    { at: "14:30", what: "Ana said maybe Porto", note: ["Ana: “could we do Porto instead?”", "Lisbon plan still held"], web: "Porto: things to do", ag: "The agent had read: Ana's message, 1 Porto page." },
+    { at: "15:20", what: "Wrote the day plan", note: ["Day 1 Alfama walk", "Day 2 Sintra", "Day 3 Belém"], web: "Belém: opening hours", ag: "The agent had read: 9 pages, your notes." },
+    { at: "16:05", what: "Now", note: ["Day 1 Alfama walk", "Day 2 Sintra", "Day 3 Belém", "Total so far £663"], web: "Belém: opening hours", ag: "The agent knows: everything today." },
+  ];
+  const noteBody = (m) => `<h1>Weekend in Lisbon</h1><ul>${m.note.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  const webBody = (m) => `<article><h1 style="font-size:28px;line-height:1.2;margin:0 0 12px">${esc(m.web)}</h1><p>Saved as an archived copy at ${m.at}. Live pages re-fetch when you return to now.</p><p style="color:#666;font:13px system-ui">${esc(m.ag)}</p></article>`;
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor"><div class="bar"><span class="grow">Weekend in Lisbon</span></div><div class="md-body" id="fm-note" role="document" tabindex="0" aria-label="Note">${noteBody(M[6])}</div><div class="foot" role="status" id="fm-foot">Saved</div></section></div></div></div>`;
+  const webHtml = `<div class="mk-app"><div class="mk-web" id="fm-web" style="padding-bottom:160px">${webBody(M[6])}</div></div>`;
+  const branchHtml = `<div class="mk-app"><div class="s13"><div class="scroll"><div class="pad">
+    <div class="cap">Main line</div><div class="fm-branch">${I("branch", 14)}<span class="t">Today · carries on</span><span class="meta" id="fm-mainat">16:05</span></div>
+    <div class="cap">Branches · read-only until you merge</div><div class="card" style="padding:2px 10px" id="fm-list"><div class="fm-branch meta" id="fm-none">No branches yet. Scrub to a moment, then Fork from here.</div></div>
+    <p class="meta" style="margin-top:12px">A branch re-plans from that moment in a sandbox: panes, scroll positions and what the agent had read, nothing after.</p>
+  </div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Vinny Shah", pins: ["browser", "notes", "schedule"], layouts: [{ name: "Trip", hint: "3 panes", cols: 3, sel: true }],
+      sections: [{ title: "Notes", rows: [{ app: "notes", title: "Weekend in Lisbon", sel: true }] }, { title: "Chats and runs", rows: [{ icon: "agent", title: "Plan the Lisbon weekend", agent: true, meta: "Idle" }] }] },
+    band: { url: "flights.example/lhr-lis", secure: true, width: 300 },
+    island: null,
+    panes: [
+      { app: "notes", title: "Weekend in Lisbon", html: noteHtml, width: 1 },
+      { app: "browser", title: "Belém: opening hours", html: webHtml, width: 1.1 },
+      { app: "agent", title: "Branches", word: "0", html: branchHtml, width: 0.75 },
+    ],
+    focus: 0,
+  });
+  f.main.insertAdjacentHTML("beforeend", `<section class="fm-dock" aria-label="Your day" id="fm-dock">
+    <div class="fm-top">${I("history", 14)}<span class="grow"><b id="fm-h">16:05 · Now</b> <span class="meta" id="fm-ag">The agent knows: everything today.</span></span>
+      <button type="button" class="btn sm" id="fm-in" aria-pressed="false">Step in</button><button type="button" class="btn sm ghost" id="fm-now">Back to now</button>
+      <label class="sr-only" for="fm-q">What the branch should try</label><input class="inp" id="fm-q" value="What if Ana wants Porto?" maxlength="60" style="width:220px;height:28px">
+      <button type="button" class="btn sm primary" id="fm-fork">${I("branch", 12)}Fork from here</button></div>
+    <label class="sr-only" for="fm-range">Moment in the day</label><input type="range" id="fm-range" min="0" max="6" step="1" value="6" title="Comma and full stop step through the day">
+    <div class="fm-ticks" role="group" aria-label="Moments">${M.map((m, i) => `<button type="button" data-i="${i}" title="${esc(m.what)}"${i === 6 ? ' aria-current="true"' : ""}>${m.at}</button>`).join("")}</div>
+  </section>`);
+  const dock = $(f.main, "#fm-dock"), range = $(dock, "#fm-range");
+  let at = 6, inside = false, nb = 0, merged = null;
+  function show(i) {
+    at = i; range.value = i;
+    $$(dock, ".fm-ticks button").forEach((b, j) => b.setAttribute("aria-current", String(j === i)));
+    $(dock, "#fm-h").textContent = `${M[i].at} · ${M[i].what}`; $(dock, "#fm-ag").textContent = M[i].ag;
+    if (inside || i === 6) paint(i);
+  }
+  function paint(i) {
+    $(f.bodies[0], "#fm-note").innerHTML = i === 6 && merged ? merged : noteBody(M[i]); $(f.bodies[1], "#fm-web").innerHTML = webBody(M[i]);
+    $(f.bodies[0], "#fm-foot").textContent = i === 6 ? "Saved" : `Viewing ${M[i].at} · read-only`;
+    f.panes.slice(0, 2).forEach((p) => p.classList.toggle("fm-past", i !== 6));
+    Mini.island.set(i === 6 ? null : { kind: "plain", icon: "history", text: `Inside ${M[i].at}. Your main line carries on.` });
+  }
+  range.addEventListener("input", () => show(+range.value));
+  dock.addEventListener("click", (e) => { const b = e.target.closest(".fm-ticks button"); if (b) show(+b.dataset.i); });
+  $(dock, "#fm-in").addEventListener("click", (e) => { inside = !inside; e.currentTarget.setAttribute("aria-pressed", String(inside)); e.currentTarget.textContent = inside ? "Step out" : "Step in"; paint(inside ? at : 6); });
+  $(dock, "#fm-now").addEventListener("click", () => { inside = false; $(dock, "#fm-in").setAttribute("aria-pressed", "false"); $(dock, "#fm-in").textContent = "Step in"; show(6); paint(6); });
+  $(dock, "#fm-fork").addEventListener("click", () => {
+    if (at === 6) return Mini.toast({ text: "Pick a moment first", sub: "Forking from now is just carrying on.", icon: "info", ms: 2500 });
+    const q = $(dock, "#fm-q").value.trim() || "Try another way";
+    const id = "b" + (++nb), list = $(f.bodies[2], "#fm-list"); const none = $(list, "#fm-none"); none && none.remove();
+    list.insertAdjacentHTML("beforeend", `<div class="fm-branch" id="fm-${id}">${I("branch", 14)}<span class="t"><b>From ${M[at].at}</b>: ${esc(q)}<br><span class="meta" data-st>Re-planning from what the agent knew then…</span></span><span data-acts></span></div>`);
+    const row = $(list, "#fm-" + id), from = M[at].at;
+    setTimeout(() => {
+      $(row, "[data-st]").textContent = "Ready: Porto, Fri 07:15 £121 + Ribeira hotel £430. Saves £107.";
+      $(row, "[data-acts]").innerHTML = `<button type="button" class="btn sm" data-merge>Merge</button> <button type="button" class="btn sm ghost" data-drop aria-label="Discard branch from ${from}">${I("trash", 12)}</button>`;
+      Mini.island.set({ kind: "done", icon: "branch", text: `Branch from ${from} is ready` });
+    }, RM ? 0 : 1400);
+    const w = [...f.panes[2].querySelectorAll(".phead span")].find((s) => /^\d+$/.test(s.textContent)); w && (w.textContent = String(nb));
+    Mini.toast({ text: `Forked from ${M[at].at}`, sub: "Your main line carries on at 16:05.", icon: "branch" });
+  });
+  f.bodies[2].addEventListener("click", (e) => {
+    const row = e.target.closest(".fm-branch"); if (!row) return;
+    if (e.target.closest("[data-drop]")) { row.remove(); Mini.toast({ text: "Branch discarded", icon: "trash", ms: 2500 }); }
+    if (e.target.closest("[data-merge]")) {
+      const prev = merged || noteBody(M[6]);
+      merged = `<h1>Weekend in Porto</h1><ul><li>Porto, Fri 07:15, £121</li><li>Ribeira hotel, 3 nights, £430</li><li>Day 2 Douro boat</li><li>Total so far £556</li></ul>`; inside = false; $(dock, "#fm-in").setAttribute("aria-pressed", "false"); $(dock, "#fm-in").textContent = "Step in"; show(6); paint(6);
+      row.querySelector("[data-acts]").innerHTML = pill("ok", "Merged", "check");
+      Mini.toast({ text: "Merged into your note", sub: "Undo for 30 days in the note's History.", icon: "check", undo: () => { merged = null; $(f.bodies[0], "#fm-note").innerHTML = prev; row.querySelector("[data-acts]").innerHTML = pill("neutral", "Unmerged"); } });
+    }
+  });
+  document.addEventListener("keydown", (e) => { if (e.target.closest && e.target.closest("input,textarea")) return; if (e.metaKey || e.ctrlKey) return; if (e.key === "," && at > 0) show(at - 1); if (e.key === "." && at < 6) show(at + 1); });
+
+})();
+</script>
+</body>
+</html>

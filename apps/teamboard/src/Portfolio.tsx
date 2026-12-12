@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { GoalChangeProposal } from "./GoalChangeProposal";
 import { mini } from "@mini/sdk";
-import { Button, Empty, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
+import { Button, Empty, EmptyPanel, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
 import { dayString, explain } from "./core";
 import type { Ctx } from "./core";
 import { viewClient } from "./api";
@@ -19,10 +20,25 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const reviewing = useRef(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const readGeneration = useRef(0);
+  const current = useRef({ api, id });
+  current.current = { api, id };
+  const selectPortfolio = (next: string) => {
+    current.current = { api, id: next };
+    setId(next);
+  };
+  const [goalFor, setGoalFor] = useState<string>();
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async (portfolio: string) => {
-    try { setData(await api.read(portfolio)); setError(null); } catch (e) { setError(explain(e)); }
+    const request = ++readGeneration.current;
+    const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
+    try {
+      const fresh = await api.read(portfolio);
+      if (isCurrent()) { setData(fresh); setError(null); setNeedsRefresh(false); }
+    } catch (e) { if (isCurrent()) setError(explain(e)); }
   }, [api]);
 
   useEffect(() => {
@@ -38,9 +54,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     void load(id);
     const onFocus = () => void load(id);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => { ++readGeneration.current; window.removeEventListener("focus", onFocus); };
   }, [id, load]);
-  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Team board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
+  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
 
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
@@ -48,9 +64,17 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const lead = data?.view === "lead";
 
   const markReviewed = async () => {
-    if (!id || busy) return;
+    const version = data?.reviewVersion;
+    const stillHere = () => current.current.api === api && current.current.id === id;
+    if (!id || reviewing.current || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    reviewing.current = true;
     setBusy(true);
-    try { await api.review(id); await load(id); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    try {
+      await api.review(id, version);
+      if (stillHere()) { setNeedsRefresh(true); await load(id); }
+    } catch (e) {
+      if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
+    } finally { reviewing.current = false; setBusy(false); }
   };
 
   if (listing && !listing.length && !error) {
@@ -61,13 +85,18 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       <header class="tb-head">
         <div class="tb-head-row">
           {listing && listing.length > 1 ? (
-            <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => setId((e.target as HTMLSelectElement).value)}>
+            <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
               {listing.map((p) => <option value={p.id}>{p.name}</option>)}
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
-          {lead && <Button kind="primary" icon="check" disabled={busy} onClick={markReviewed}>Mark reviewed</Button>}
+          {lead && data?.portfolio.id === id && <Button onClick={() => setGoalFor(id)}>Propose goal change</Button>}
+          {lead && data?.portfolio.id === id && <>
+            {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
+            <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
+          </>}
         </div>
+        {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
         {sum && lead && (
           <div class="pf-sum" role="status">
             <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
@@ -75,6 +104,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           </div>
         )}
       </header>
+      {lead && data?.portfolio.id === id && goalFor === id &&
+        <GoalChangeProposal key={JSON.stringify([ctx.account, ctx.workspace, id, data.portfolio.leadUserId])}
+          ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body">
         <ErrorNote error={error} />
         {!data && !error && <Skeleton width={320} height={120} />}
@@ -145,7 +177,7 @@ function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: Portfo
     next.focus();
     onSelect(next.dataset.key ?? "");
   };
-  if (!rows.length) return <p class="tv-none">Nothing is shared into this portfolio yet.</p>;
+  if (!rows.length) return <EmptyPanel size="compact" icon={null} title="Nothing is shared into this portfolio yet." />;
   return (
     <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
       <table class="tv pf-table">

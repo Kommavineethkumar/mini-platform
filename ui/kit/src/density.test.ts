@@ -125,7 +125,7 @@ describe("the viewport (NU5)", () => {
     expect(one(dialog, "top")).toBe("var(--dlg-top)");
     expect(one(dialog, "max-height")).toBe("min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)))");
     const phone = find(".mini-dialog", ["@media (max-width: 560px)"]);
-    expect(one(phone, "--dlg-top")).toBe("max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)))");
+    expect(one(phone, "--dlg-top")).toBe("max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh)), var(--traffic-clear))");
     expect(one(phone, "max-height")).toBe("calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))");
     expect(one(find(".mini-sheet"), "bottom")).toBe("max(10px, var(--kb))");
     expect(one(find(".mini-sheet", ["@media (max-width: 560px)"]), "padding-bottom")).toBe("var(--bottom-inset)");

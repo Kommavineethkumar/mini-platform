@@ -1,0 +1,23 @@
+/* Lasso panel (Lasso.tsx): the card beside a selection. Kit tokens only, so light and dark follow the theme. */
+.ls {
+  position: fixed; z-index: 71; width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: var(--sp-15); display: flex; flex-direction: column; gap: var(--sp-15);
+  border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  color: var(--ink); font-size: var(--fs-body); -webkit-app-region: no-drag; animation: ls-in var(--dur-fast) var(--ease);
+}
+.ls.measuring, .ls[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
+@keyframes ls-in { from { opacity: 0; transform: translateY(-2px) scale(.98); } to { opacity: 1; transform: none; } }
+.ls[data-side="above"] { animation-name: ls-in-up; }
+@keyframes ls-in-up { from { opacity: 0; transform: translateY(2px) scale(.98); } to { opacity: 1; transform: none; } }
+.ls-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-05) 0 var(--sp-15); }
+.ls-chip { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-thumb { width: 28px; height: 20px; flex: none; object-fit: cover; border-radius: 3px; box-shadow: 0 0 0 .5px var(--hair2); }
+.ls-list { display: flex; flex-direction: column; gap: 1px; max-height: calc(46 * var(--dvh)); overflow: auto; }
+.ls-answer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ls-ask { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05); border-top: 1px solid var(--hair); padding-top: var(--sp-15); }
+.ls-in { flex: 1; min-width: 0; }
+.ls-run { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-05); }
+.ls-busy { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15); color: var(--muted); }
+.ls-answer { max-height: calc(40 * var(--dvh)); overflow: auto; padding: var(--sp-15); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; border-radius: var(--r-sm); }
+.ls-error { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15); color: var(--danger-ink); overflow-wrap: anywhere; }
+.ls-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); justify-content: flex-end; }
+@media (prefers-reduced-motion: reduce) { .ls { animation: none; } }

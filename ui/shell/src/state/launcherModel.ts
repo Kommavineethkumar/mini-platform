@@ -4,7 +4,7 @@
 // (`pinSlots`) and the rest are one press away in the launcher, which lists every installed app. Before the person has
 // pinned anything the sidebar shows the first apps in the usual order (Browser, Agent, Terminal …), as it always did.
 import { signal, type ReadonlySignal } from "@preact/signals";
-import type { InstalledApp } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { rankItems, type PaletteItem } from "./rank";
 
 export const PIN_COLS = 4;
@@ -24,14 +24,14 @@ export const pinSlots = (windowHeight: number, cols = PIN_COLS) => pinRows(windo
 
 /** Where an app came from: installed for the person alone, or for an organisation, workspace or project. */
 export type Origin = "personal" | "org";
-export const originOf = (a: Pick<InstalledApp, "scope">): Origin => (a.scope?.kind === "user" || !a.scope ? "personal" : "org");
+export const originOf = (a: Pick<ShellApp, "scope">): Origin => (a.scope?.kind === "user" || !a.scope ? "personal" : "org");
 
 /** The pinned ids that are still launchable, in the order the person pinned them (or the default order). */
-export function pinnedApps(launchable: InstalledApp[], stored: readonly string[] | null, defaultCount: number): InstalledApp[] {
+export function pinnedApps(launchable: ShellApp[], stored: readonly string[] | null, defaultCount: number): ShellApp[] {
   if (stored === null) return launchable.slice(0, defaultCount);
   const by = new Map(launchable.map((a) => [a.id, a]));
   const seen = new Set<string>();
-  const out: InstalledApp[] = [];
+  const out: ShellApp[] = [];
   for (const id of stored) {
     const a = by.get(id);
     if (a && !seen.has(id)) { seen.add(id); out.push(a); }
@@ -41,15 +41,15 @@ export function pinnedApps(launchable: InstalledApp[], stored: readonly string[]
 
 export interface SidebarApps {
   /** Every pinned app, shown or not. */
-  pinned: InstalledApp[];
+  pinned: ShellApp[];
   /** The pins that fit the sidebar now. */
-  shown: InstalledApp[];
+  shown: ShellApp[];
   /** Installed apps the sidebar does not show: unpinned ones, and pins that did not fit. This is the launcher button's count. */
-  hidden: InstalledApp[];
+  hidden: ShellApp[];
 }
 
 /** Split the launchable apps into what the sidebar draws and what only the launcher reaches. `slots` = room for apps. */
-export function sidebarApps(launchable: InstalledApp[], stored: readonly string[] | null, slots: number): SidebarApps {
+export function sidebarApps(launchable: ShellApp[], stored: readonly string[] | null, slots: number): SidebarApps {
   const pinned = pinnedApps(launchable, stored, slots);
   const room = Math.max(0, slots);
   const shown = pinned.slice(0, room);
@@ -84,11 +84,11 @@ export function insertPinned(effective: readonly string[], id: string, toIndex: 
 // ---------------------------------------------------------------- the launcher's list
 
 /** One install of an app (state/appList.ts `InstallBadge`, structurally). The host returns one app row with all of them. */
-export interface InstallLike { scope: InstalledApp["scope"]; label: string; enabled: boolean; required: boolean; active?: boolean }
+export interface InstallLike { scope: ShellApp["scope"]; label: string; enabled: boolean; required: boolean; active?: boolean }
 export interface Badge { label: string; origin: Origin; active: boolean }
 
 export interface LauncherApp {
-  app: InstalledApp;
+  app: ShellApp;
   pinned: boolean;
   /** Where the install that runs here came from. */
   origin: Origin;
@@ -99,7 +99,7 @@ export interface LauncherApp {
 }
 
 /** Badges from an app's installs (switched-off ones are left out unless they are all there is). Without installs: from its own scope. */
-export function badgesOf(app: InstalledApp, installs?: readonly InstallLike[]): Badge[] {
+export function badgesOf(app: ShellApp, installs?: readonly InstallLike[]): Badge[] {
   if (!installs?.length) return [{ label: originOf(app) === "org" ? "Organisation" : "Personal", origin: originOf(app), active: true }];
   const on = installs.filter((i) => i.enabled);
   return (on.length ? on : installs).map((i, n) => ({ label: i.label, origin: originOf({ scope: i.scope }), active: i.active ?? n === 0 }));
@@ -112,10 +112,10 @@ export interface LauncherGroups {
   results: LauncherApp[] | null;
 }
 
-const byName = (a: InstalledApp, b: InstalledApp) => a.manifest.name.localeCompare(b.manifest.name, undefined, { sensitivity: "base" });
+const byName = (a: ShellApp, b: ShellApp) => a.manifest.name.localeCompare(b.manifest.name, undefined, { sensitivity: "base" });
 
 /** Palette items for apps: the same ranking the palette uses, so "Open app…" and the launcher agree. */
-export function appItems(apps: InstalledApp[], installs?: ReadonlyMap<string, readonly InstallLike[]>): PaletteItem[] {
+export function appItems(apps: ShellApp[], installs?: ReadonlyMap<string, readonly InstallLike[]>): PaletteItem[] {
   return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
 }
 
@@ -123,9 +123,9 @@ export function appItems(apps: InstalledApp[], installs?: ReadonlyMap<string, re
  * Group every launchable app for the launcher: Pinned (in the person's order), Recent (opened lately, not pinned, newest
  * first) and All apps (everything, A to Z). With a query: one fuzzy-ranked list.
  */
-export function groupApps(launchable: InstalledApp[], o: { pinned: readonly string[]; recent: readonly string[]; query?: string; installs?: ReadonlyMap<string, readonly InstallLike[]> }): LauncherGroups {
+export function groupApps(launchable: ShellApp[], o: { pinned: readonly string[]; recent: readonly string[]; query?: string; installs?: ReadonlyMap<string, readonly InstallLike[]> }): LauncherGroups {
   const pin = new Set(o.pinned);
-  const row = (a: InstalledApp): LauncherApp => {
+  const row = (a: ShellApp): LauncherApp => {
     const installs = o.installs?.get(a.id);
     const badges = badgesOf(a, installs);
     return { app: a, pinned: pin.has(a.id), origin: badges[0]!.origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
@@ -134,14 +134,45 @@ export function groupApps(launchable: InstalledApp[], o: { pinned: readonly stri
   if (q) {
     const by = new Map(launchable.map((a) => [a.id, a]));
     const ranked = rankItems(appItems(launchable, o.installs), q, "apps", Infinity);
-    const results = ranked.map((i) => by.get((i.data as { appId: string }).appId)).filter((a): a is InstalledApp => !!a).map(row);
+    const results = ranked.map((i) => by.get((i.data as { appId: string }).appId)).filter((a): a is ShellApp => !!a).map(row);
     return { pinned: [], recent: [], all: [], results };
   }
   const by = new Map(launchable.map((a) => [a.id, a]));
-  const pinned = o.pinned.map((id) => by.get(id)).filter((a): a is InstalledApp => !!a).map(row);
-  const recent = o.recent.map((id) => by.get(id)).filter((a): a is InstalledApp => !!a && !pin.has(a.id)).slice(0, RECENT_SHOWN).map(row);
+  const pinned = o.pinned.map((id) => by.get(id)).filter((a): a is ShellApp => !!a).map(row);
+  const recent = o.recent.map((id) => by.get(id)).filter((a): a is ShellApp => !!a && !pin.has(a.id)).slice(0, RECENT_SHOWN).map(row);
   const all = [...launchable].sort(byName).map(row);
   return { pinned, recent, all, results: null };
+}
+
+/** How many tiles get a number key (flow LIB-17: ⌘1 to ⌘9 on macOS, Ctrl+1 to Ctrl+9 elsewhere). */
+export const NUMBERED_TILES = 9;
+export type NumberedGroup = "pinned" | "recent" | "all" | "results";
+export interface NumberedTile { group: NumberedGroup; appId: string; digit: number }
+
+/**
+ * The tiles a number key opens, in the order they are drawn (flow LIB-17, `portal.html#flow=LIB-17`): the search results while
+ * searching, otherwise Pinned, then Recent, then All apps. An app drawn twice (pinned, and again in All apps) gets one number,
+ * on its first tile, so ⌘1 to ⌘9 are nine different apps.
+ */
+export function numberedTiles(g: LauncherGroups, n = NUMBERED_TILES): NumberedTile[] {
+  const order: [NumberedGroup, LauncherApp[]][] = g.results ? [["results", g.results]] : [["pinned", g.pinned], ["recent", g.recent], ["all", g.all]];
+  const out: NumberedTile[] = [];
+  const seen = new Set<string>();
+  for (const [group, rows] of order) {
+    for (const r of rows) {
+      if (out.length >= n) return out;
+      if (seen.has(r.app.id)) continue;
+      seen.add(r.app.id);
+      out.push({ group, appId: r.app.id, digit: out.length + 1 });
+    }
+  }
+  return out;
+}
+
+/** The digit a number key carries (Digit1..Digit9 or Numpad1..Numpad9), or null. By code, so Shift and the layout do not change it. */
+export function tileDigit(code: string): number | null {
+  const m = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  return m ? Number(m[1]) : null;
 }
 
 /** Keep the newest ids first, once each, at most `RECENT_KEPT`. */

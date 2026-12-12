@@ -1,0 +1,87 @@
+// Pins as places in Notes, the view's half (place.ts holds the rules): read where the person is in the open note, and put
+// them back at a resolved spot. Only ever run from the person's press (pinning, "Remember this spot", opening a place).
+
+/** Offset of the first character of 0-based `line`. */
+export function lineStart(text: string, line: number): number {
+  let at = 0;
+  for (let i = 0; i < line; i++) {
+    const nl = text.indexOf("\n", at);
+    if (nl < 0) return text.length;
+    at = nl + 1;
+  }
+  return at;
+}
+
+/** 0-based line of offset `pos`. */
+export const lineOf = (text: string, pos: number): number => {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i >= 0 && i < pos; i = text.indexOf("\n", i + 1)) n++;
+  return n;
+};
+
+function lineHeight(el: HTMLElement): number {
+  const cs = getComputedStyle(el);
+  const lh = parseFloat(cs.lineHeight);
+  if (Number.isFinite(lh) && lh > 0) return lh;
+  const fs = parseFloat(cs.fontSize);
+  return Number.isFinite(fs) && fs > 0 ? fs * 1.5 : 20;
+}
+
+/** The headings the preview draws, each with the note line it came from (markdown.tsx `data-line`). */
+const previewHeadings = (preview: HTMLElement): HTMLElement[] => [...preview.querySelectorAll<HTMLElement>("[data-line]")];
+
+/**
+ * Where the person is in the open note: the caret or selection in the text box when it has one (or has focus), else the line
+ * at the top of the text box's view, else, in Preview, the heading at the top of the preview; the top of the note otherwise.
+ */
+export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): { pos: number; end: number; view?: true } {
+  if (ta?.isConnected) {
+    const s = ta.selectionStart ?? 0;
+    const e = ta.selectionEnd ?? s;
+    if (s > 0 || e > 0 || ta.scrollTop <= 0 || document.activeElement === ta) return { pos: s, end: e };
+    const at = lineStart(text, Math.floor(ta.scrollTop / lineHeight(ta)));
+    return { pos: at, end: at, view: true };
+  }
+  if (preview?.isConnected && preview.scrollTop > 0) {
+    const top = preview.getBoundingClientRect().top + 8;
+    let line = -1;
+    for (const h of previewHeadings(preview)) if (h.getBoundingClientRect().top <= top) line = Number(h.dataset.line);
+    if (line >= 0) { const at = lineStart(text, line); return { pos: at, end: at, view: true }; }
+  }
+  return { pos: 0, end: 0 };
+}
+
+/** How far from the text box's top (its padding edge) the character at `pos` sits, measured on a hidden copy styled like it. */
+export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
+  const cs = getComputedStyle(ta);
+  const m = document.createElement("div");
+  for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {
+    (m.style as unknown as Record<string, string>)[p] = (cs as unknown as Record<string, string>)[p] ?? "";
+  }
+  Object.assign(m.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", height: "auto" });
+  m.textContent = ta.value.slice(0, pos);
+  const mark = document.createElement("span");
+  mark.textContent = "​";
+  m.appendChild(mark);
+  document.body.appendChild(m);
+  const top = mark.offsetTop;
+  m.remove();
+  return top;
+}
+
+/** Put the person at `pos` (selecting to `end`) in whichever views show the note: the text box, the preview, or both. */
+export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): void {
+  if (ta?.isConnected) {
+    try { ta.focus({ preventScroll: true }); } catch { ta.focus(); }
+    ta.setSelectionRange(pos, end);
+    ta.scrollTop = Math.max(0, caretTop(ta, pos) - ta.clientHeight / 3);
+  }
+  if (preview?.isConnected) {
+    const line = lineOf(text, pos);
+    let target: HTMLElement | null = null;
+    for (const h of previewHeadings(preview)) if (Number(h.dataset.line) <= line) target = h;
+    if (!target || line === 0) preview.scrollTop = 0;
+    else if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+    if (!ta?.isConnected) { try { preview.focus({ preventScroll: true }); } catch { preview.focus(); } }
+  }
+}

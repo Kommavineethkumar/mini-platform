@@ -1,0 +1,320 @@
+/* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
+.lib-grid {
+  --lb-aw-height: 16px;
+  --lb-aw-stripe: 12px;
+  --lb-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
+  --lb-pad-top: calc(var(--lb-aw-height) + var(--sp-25)); /* 26px: the awning, then room to breathe */
+}
+.lib-grid .lib-card {
+  padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
+  --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
+  --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
+}
+/* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
+.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
+/* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
+.lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+/* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
+.lib-grid .lib-open { white-space: normal; }
+.lib-grid .lib-open-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.lib-aw {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--lb-aw-height);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
+  background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
+  pointer-events: none;
+}
+
+/* The vision's .lb-t: the selected section tab is underlined in the accent colour and set at weight 600. */
+.lib-bar .mini-tabs .bar { background: var(--accent); }
+.lib-bar .mini-tabs > button[aria-selected="true"] { font-weight: var(--fw-semibold); }
+
+/* Publish steps: a stacked column, body text at the body size, small print at the small size. */
+.pub-stack { display: flex; flex-direction: column; gap: var(--sp-25); }
+.pub-text { font-size: var(--fs-body); }
+.pub-small { font-size: var(--fs-meta); }
+
+/* Publish to…: scope option cards (the vision's .opt): a bordered card per place, the chosen one in the accent. */
+.pub-scopes {
+  --pub-card-line: var(--line);
+  --pub-card-line-on: var(--accent);
+  display: flex; flex-direction: column; gap: var(--sp-15);
+}
+.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--c-card-r, var(--r-md)); }
+.pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
+.pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
+.pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
+.pub-trail { display: inline-flex; align-items: center; gap: var(--sp-2); }
+
+/* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
+   way a Settings row found by search does (settingsUi.css .set-flash). */
+.app-set-flash { border-radius: var(--r-sm); animation: app-set-flash 1.8s var(--ease) 1; }
+/* style-ok: the ring settingsUi.css .set-flash draws, copied so both read the same */
+@keyframes app-set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); } }
+:root[data-motion="reduced"] .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
+@media (forced-colors: active) { .app-set-flash { outline: 2px solid Highlight; } }
+
+/* Apps that grow (labs.grow, Garden.tsx): Installed as tiles sized by use. Size 3 spans two columns, size 4 two columns and two
+   rows; the dense flow fills the gaps. Fading greys the icon a little; wilting greys the whole tile and lets the icon droop. The
+   sentence on every tile says the same in words. */
+.grow-wrap { display: flex; flex-direction: column; gap: var(--sp-25); }
+.grow-note { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
+.grow-note > span { flex: 1; }
+.grow-garden {
+  --grow-col: 160px; /* style-ok: the narrowest tile that keeps a name and a two-line sentence readable */
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--sp-25);
+  grid-template-columns: repeat(auto-fill, minmax(var(--grow-col), 1fr));
+  grid-auto-flow: row dense;
+}
+.grow-tile {
+  position: relative;
+  display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--sp-25);
+  border-radius: var(--c-card-r, var(--r-lg));
+  background: var(--c-card-c, var(--raised));
+  border: var(--bw) solid var(--line);
+  transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
+}
+.grow-tile[data-size="3"] { grid-column: span 2; }
+.grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
+.grow-open {
+  display: flex; align-items: center; gap: var(--sp-25);
+  background: none; border: 0; padding: 0; margin: 0; color: var(--ink); font: inherit; text-align: start; cursor: default;
+}
+.grow-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.grow-open:focus-visible { outline: none; }
+.grow-open:focus-visible::after { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); }
+.grow-tile[data-size="1"] .grow-name { font-weight: var(--fw-medium); }
+.grow-tile[data-size="2"] .grow-name { font-weight: var(--fw-semibold); }
+.grow-tile[data-size="3"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-lead); }
+.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-bold); font-size: var(--fs-head); }
+.grow-icon { display: flex; flex: none; transform-origin: 50% 100%; transition: transform var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
+.grow-why { margin: 0; font-size: var(--fs-meta); }
+.grow-pill { position: relative; align-self: flex-start; }
+.grow-tile[data-stage="fading"] .grow-icon { filter: grayscale(0.5); opacity: var(--op-strong); }
+.grow-tile[data-stage="wilted"] { background: transparent; border-style: dashed; }
+.grow-tile[data-stage="wilted"] .grow-icon { filter: grayscale(1); opacity: var(--op-soft); transform: rotate(-14deg) translateY(var(--sp-05)); }
+.grow-tile[data-stage="wilted"] .grow-name { color: var(--muted); }
+.grow-nudge {
+  position: relative; /* above the tile's stretched open button */
+  display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--sp-15) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--sel);
+  font-size: var(--fs-sm); color: var(--ink);
+}
+.grow-nudge-acts { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grow-tile, :root:not([data-motion="full"]) .grow-icon { transition: none; } }
+:root[data-motion="reduced"] .grow-tile, :root[data-motion="reduced"] .grow-icon { transition: none; }
+@media (forced-colors: active) { .grow-tile[data-stage="wilted"] .grow-icon { filter: none; } .grow-nudge { border: var(--bw) solid CanvasText; } }
+.grow-ahead { display: flex; align-items: flex-end; gap: var(--sp-25); flex-wrap: wrap; }
+.grow-preview-note { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--info-wash); color: var(--ink); font-size: var(--fs-sm); }
+.grow-preview-note[hidden] { display: none; }
+.grow-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }
+
+/* A street, not a store (labs.street, Street.tsx): Library › Apps as a street of shopfronts. The high street sits under a sky
+   band, each shop with an awning in its own hue and a brass plaque; a road; then makers' lanes as columns. A boarded-up shop is
+   planked over and says why in words. In a half-width pane (the container query) everything folds to one column. Only CSS
+   shapes over the kit's tokens; with reduced motion the walk up to a door does not move. */
+.street {
+  --st-shop-min: 150px; /* the narrowest shop that keeps a name, its maker and a plaque readable */
+  --st-lane-min: 220px; /* a lane is a column of shops a little wider than one shop */
+  --st-aw-height: 14px; /* the awning, a touch lower than the plain grid's card awning */
+  --st-aw-stripe: 10px; /* awning stripe width */
+  --st-brass: color-mix(in oklab, var(--warn) 55%, var(--raised));
+  --st-brass-ink: var(--warn-ink);
+  --st-plank: color-mix(in oklab, var(--muted) 35%, var(--raised));
+  --st-plank-gap: color-mix(in oklab, var(--muted) 55%, var(--raised));
+  container-type: inline-size;
+  display: flex; flex-direction: column; gap: var(--sp-35);
+}
+.st-town { display: flex; flex-direction: column; gap: var(--sp-25); }
+.st-sky {
+  display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap;
+  padding: var(--sp-35) var(--sp-35) var(--sp-25);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, transparent), transparent);
+}
+.st-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-sky .muted { font-size: var(--fs-sm); }
+.st-row, .st-col { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); }
+.st-row { grid-template-columns: repeat(auto-fill, minmax(var(--st-shop-min), 1fr)); padding: 0 var(--sp-25); }
+.st-col { grid-template-columns: 1fr; }
+.st-slot { display: flex; min-width: 0; }
+.st-shop {
+  --st-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
+  --st-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
+  position: relative; flex: 1; min-width: 0;
+  display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: calc(var(--st-aw-height) + var(--sp-2)) var(--sp-25) var(--sp-25);
+  border: var(--bw) solid var(--line); border-bottom-width: var(--bw-heavy);
+  border-radius: var(--r-md) var(--r-md) var(--r-xs) var(--r-xs);
+  background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: default;
+  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.st-shop:hover { border-color: var(--sel-strong); }
+.st-shop[aria-expanded="true"] { border-color: var(--accent); background: var(--sel); }
+.st-shop:focus-visible { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); }
+.st-aw {
+  position: absolute; inset: 0 0 auto 0; height: var(--st-aw-height);
+  border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  background: repeating-linear-gradient(90deg, var(--st-aw-a) 0 var(--st-aw-stripe), var(--st-aw-b) var(--st-aw-stripe) calc(var(--st-aw-stripe) * 2));
+  pointer-events: none;
+}
+.st-front { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.st-icon { display: flex; }
+.st-name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.st-maker { font-size: var(--fs-meta); }
+.st-plaque {
+  align-self: flex-start; margin-top: var(--sp-05);
+  padding: var(--sp-05) var(--sp-15);
+  border-radius: var(--r-xs); border: var(--bw) solid var(--st-brass-ink);
+  background: var(--st-brass); color: var(--ink);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold);
+}
+.st-lamp { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.st-lamp > i { inline-size: var(--sp-15); block-size: var(--sp-15); border-radius: var(--r-round); background: var(--line); }
+.st-lamp[data-on] { color: var(--ink); }
+.st-lamp[data-on] > i { background: var(--ok); }
+/* Boarded up: planks across the front, the awning greyed, the words still there. */
+.st-shop[data-state="boarded"] { --st-aw-a: var(--st-plank-gap); --st-aw-b: var(--st-plank); border-style: dashed; }
+.st-shop[data-state="boarded"] .st-front {
+  background: repeating-linear-gradient(-8deg, transparent 0 var(--sp-35), var(--st-plank) var(--sp-35) var(--sp-5));
+  border-radius: var(--r-xs);
+}
+.st-shop[data-state="boarded"] .st-icon { filter: grayscale(1); opacity: var(--op-soft); }
+.st-shop[data-state="boarded"] .st-lamp > i { background: var(--danger); }
+.st-shop[data-state="closed"] .st-lamp > i { background: var(--warn); }
+.st-road {
+  block-size: var(--sp-35); margin: 0 var(--sp-25); border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--line) 0 50%, transparent 50% 100%) center / var(--sp-6) var(--bw-strong) repeat-x, var(--sel);
+}
+.st-lanes { display: grid; gap: var(--sp-35); grid-template-columns: repeat(auto-fill, minmax(var(--st-lane-min), 1fr)); padding: 0 var(--sp-25); }
+.st-lane { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.st-lane-sign { display: flex; flex-direction: column; gap: var(--sp-05); padding-block-end: var(--sp-1); border-bottom: var(--bw) solid var(--line); }
+.st-lane-name { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.st-lane-sign .muted { font-size: var(--fs-meta); }
+.st-hint { margin: 0; font-size: var(--fs-sm); }
+.st-door {
+  display: flex; flex-direction: column; gap: var(--sp-25);
+  padding: var(--sp-35);
+  border: var(--bw) solid var(--line); border-top: var(--bw-heavy) solid hsl(var(--h) 55% 50%);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  animation: st-walk var(--dur-slow) var(--ease) 1;
+}
+@keyframes st-walk { from { transform: translateY(var(--sp-2)) scale(0.98); opacity: var(--op-dim); } to { transform: none; opacity: 1; } }
+.st-door-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1; min-width: 0; }
+.st-door-name { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-door-name:focus-visible { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
+.st-door-by, .st-door-where { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.st-door-sum { margin: 0; font-size: var(--fs-body); }
+.st-door-why { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); font-size: var(--fs-sm); }
+.st-door-why[data-state="closed"] { background: var(--warn-wash); }
+.st-door-cap { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; }
+.st-door-small { margin: 0; font-size: var(--fs-sm); }
+.st-touch { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.st-door-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.st-gap { flex: 1; }
+.street-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }
+/* Half-width pane: one column of shops, lanes stacked. */
+@container (max-width: 560px) {
+  .st-row, .st-lanes { grid-template-columns: 1fr; padding: 0; }
+  .st-road { margin: 0; }
+  .st-sky { padding-inline: var(--sp-25); }
+}
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .st-door { animation: none; } :root:not([data-motion="full"]) .st-shop { transition: none; } }
+:root[data-motion="reduced"] .st-door { animation: none; }
+:root[data-motion="reduced"] .st-shop { transition: none; }
+@media (forced-colors: active) { .st-aw, .st-road { forced-color-adjust: none; } .st-shop[data-state="boarded"] .st-icon { filter: none; } .st-plaque { border-color: CanvasText; } }
+
+/* LIB-23 (labs.libblocked): the plain line in place of Get on a blocked or yanked card, and the same words in the detail sheet. */
+.lib-block { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
+.lib-block b { font-weight: var(--fw-semibold); color: var(--ink); }
+.lib-block q { font-style: italic; }
+.lib-block-sheet { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); }
+.lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
+
+/* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+.lib-upd-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.lib-upd-name:hover { text-decoration: underline; }
+
+/* LIB-27: one line per catalogue source while one is offline (CatalogSources.tsx). */
+.lib-sources ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
+.lib-sources b { font-weight: var(--fw-semibold); }
+
+/* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
+.pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+
+/* LIB-05: the ⋯ menu sits after Search in the Library's bar. */
+.lib-more { display: inline-flex; flex: none; }
+
+/* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
+.upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
+.upd-status[data-state="failed"] .upd-still { color: var(--muted); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; cursor: pointer; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
+.upd-retry:disabled { opacity: var(--op-disabled); cursor: default; }
+
+/* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
+.lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.lib-host { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.lib-host-h { font-size: var(--fs-sm); }
+.lib-host-box { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.lib-host-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.lib-slot { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
+
+/* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
+.tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.tp-why { font-size: var(--fs-sm); }
+.tp-win { display: flex; height: 112px; border-radius: var(--r-lg); overflow: hidden; background: var(--tp-ground); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); }
+.tp-win.tp-none { display: grid; place-items: center; background: var(--wash); font-size: var(--fs-sm); }
+.tp-side { flex: none; width: 30%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); background: var(--tp-side); }
+.tp-win.rail .tp-side { width: var(--sp-8); }
+.tp-dot { display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--tp-muted); opacity: .45; }
+.tp-main { flex: 1; min-width: 0; padding: var(--sp-25); }
+.tp-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--tp-raised); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); font-size: var(--fs-sm); color: var(--tp-muted); }
+.tp-card b { color: var(--tp-ink); font-weight: var(--fw-semibold); }
+.tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
+.tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
+.lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
+.lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.lib-use-fill { display: block; height: 100%; background: var(--accent); }
+
+/* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx, appPartFilter.ts): the part's name over only its
+   rows, then Show all settings, in the look of Settings' own part list (pages/settings/partFilter.css). */
+.app-part { display: flex; flex-direction: column; gap: var(--sp-15); }
+.app-part-h { display: flex; flex-direction: column; min-width: 0; }
+.app-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-part-c { font-size: var(--fs-meta); color: var(--muted); }
+.app-part-all { align-self: flex-start; gap: var(--sp-15); }
+
+/* After Show all settings, the part's rows stay marked on the whole page (AppSettings.tsx): Settings' own dot before each marked
+   row's title (pages/settings/partFilter.css `.set-part-dot`), and its line naming them, here with Show only these and Hide marks. */
+.app-part-mark { margin-inline-end: var(--sp-15); }
+.app-part-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); }
+.app-part-marks .set-part-note { flex: 1 1 auto; min-width: 0; }

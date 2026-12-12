@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { isFileChanged, parseHosts, resetFile, revive, setFile, toggleCapability, toggleSurface } from "../src/core/edit";
 import { Store, type KvLike } from "../src/core/persist";
@@ -224,6 +224,66 @@ describe("drafts are kept", () => {
   });
 });
 
+describe("a save writes only what changed", () => {
+  const countingKv = () => {
+    const kv = memoryKv();
+    const ops: string[] = [];
+    return {
+      kv: { get: async (k: string) => { ops.push(`get ${k}`); return kv.get(k); }, set: async (k: string, v: unknown) => { ops.push(`set ${k}`); await kv.set(k, v); } },
+      data: kv.data,
+      ops,
+    };
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("writes only the draft while typing in a file, the list again on a rename, and opens on what was typed", async () => {
+    const { kv, data, ops } = countingKv();
+    const s = new Store(kv);
+    const d = await s.create("Release tracker");
+    const key = `project:${d.projectId}`;
+    let next = d;
+    ops.length = 0;
+    for (let k = 0; k < 5; k++) { next = setFile(next, "view", `${d.files.view}\n// ${k}`); await s.save(next); }
+    console.info("[measure] KV ops for 5 saves of a file edit:", ops.length);
+    expect(ops).toEqual(Array(5).fill(`set ${key}`));
+    ops.length = 0;
+    next = { ...next, name: "Release notes" };
+    await s.save(next);
+    expect(ops).toEqual([`set ${key}`, "get builder:projects:v2", "set builder:projects:v2"]);
+    // A fresh Store (the next session) opens the project, with the last edit and the new name in the list.
+    const again = new Store(kv);
+    expect(await again.open()).toEqual(next);
+    expect((await again.projects()).map((p) => p.name)).toEqual(["Release notes"]);
+    expect(data.get("builder:current")).toBe(key);
+  });
+
+  it("refreshes the project's time in the list once it is a minute old", async () => {
+    const { kv, ops } = countingKv();
+    const s = new Store(kv);
+    const t0 = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(t0);
+    const d = await s.create("Release tracker");
+    clock.mockReturnValue(t0 + 59_000);
+    ops.length = 0;
+    await s.save(setFile(d, "view", "// a"));
+    expect(ops.filter((o) => o.includes("projects"))).toEqual([]);
+    clock.mockReturnValue(t0 + 61_000);
+    await s.save(setFile(d, "view", "// b"));
+    expect(ops.filter((o) => o.includes("projects"))).toEqual(["get builder:projects:v2", "set builder:projects:v2"]);
+    expect((await s.projects())[0]?.updatedAt).toBe(t0 + 61_000);
+  });
+
+  it("writes the current project again when another one was opened in between", async () => {
+    const { kv, data } = countingKv();
+    const s = new Store(kv);
+    const a = await s.create("A");
+    const b = await s.create("B");
+    expect(data.get("builder:current")).toBe(`project:${b.projectId}`);
+    await s.save(setFile(a, "view", "// a"));
+    expect(data.get("builder:current")).toBe(`project:${a.projectId}`);
+  });
+});
+
 describe("App surfaces storage failure reactively and clears it on recovery", () => {
   it("shows the persistence warning after a failed autosave and hides it after a smaller save succeeds", async () => {
     const data = new Map<string, unknown>();
@@ -251,9 +311,10 @@ describe("App surfaces storage failure reactively and clears it on recovery", ()
     await act(async () => { render(h(App, { initial: draftOf("focus"), host }), container); });
     expect(container.querySelector(".strip")).toBeNull();
 
-    const codeBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code / Advanced");
+    const codeBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code");
     if (!(codeBtn instanceof HTMLButtonElement)) throw new Error("missing code button");
     await act(async () => { codeBtn.click(); });
+    await vi.waitFor(() => { expect(container.querySelector("textarea.code")).toBeInstanceOf(HTMLTextAreaElement); });
     const editor = container.querySelector("textarea.code");
     expect(editor).toBeInstanceOf(HTMLTextAreaElement);
     if (!(editor instanceof HTMLTextAreaElement)) throw new Error("missing code editor");

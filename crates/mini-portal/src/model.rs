@@ -390,6 +390,23 @@ pub struct RolloutSubject {
     pub id: String,
 }
 
+str_enum!(
+    /// Versions of collaborative operations that a pilot can explicitly check on its Portal.
+    RolloutPortalCapability { CanvasWorkshopPublicationV1 => "canvasWorkshopPublicationV1", BrowserPacketRevisionsV1 => "browserPacketRevisionsV1" }
+);
+str_enum!(
+    /// Result observed by a workspace's pilot tester, not inferred from the server version.
+    RolloutPortalStatus { Supported => "supported", Unsupported => "unsupported" }
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RolloutPortalObservation {
+    pub capability: RolloutPortalCapability,
+    pub status: RolloutPortalStatus,
+    pub portal_version: String,
+}
+
 /// A pilot workspace's report on the new version.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -399,6 +416,10 @@ pub struct RolloutCheck {
     pub ok: bool,
     pub note: Option<String>,
     pub at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal_observation: Option<RolloutPortalObservation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -420,6 +441,8 @@ pub struct Rollout {
     /// The version everyone else keeps, and where a rollback goes. `None`: the subject is new to the org.
     pub from_version: Option<String>,
     pub to_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portal_requirement: Option<RolloutPortalCapability>,
     pub pilot_workspaces: Vec<String>,
     pub stage: RolloutStage,
     pub checks: Vec<RolloutCheck>,
@@ -483,6 +506,11 @@ pub struct AgentRequest {
     pub note: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
+    /// What an `allowed` decision covers on the person's Mac (TRUST-SPEC.md 5.11, row 12): `once` (this one request) or
+    /// `task` (the rest of the task the request belongs to, where the Mac's card offered a task yes). `None` for a request
+    /// decided before the Portal kept this, which the Mac reads as once. An admin's decision never makes a lasting rule (T7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_for: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -683,16 +711,6 @@ pub struct SsoRow {
 }
 
 #[derive(Debug, Clone)]
-pub struct OidcStateRow {
-    pub state: String,
-    pub org_id: String,
-    pub code_verifier: String,
-    pub nonce: String,
-    pub redirect_uri: String,
-    pub expires_at: i64,
-}
-
-#[derive(Debug, Clone)]
 pub struct UserIdentityRow {
     pub org_id: String,
     pub provider_issuer: String,
@@ -854,6 +872,21 @@ pub struct HandoffRow {
     pub decided_by: Option<String>,
 }
 
+/// Recipient successor with a separate one-time dispatch reservation and optional text result.
+pub struct HandoffPreparation {
+    pub id: String,
+    pub handoff_id: String,
+    pub request_id: String,
+    pub instruction: String,
+    pub prepared_at: i64,
+    pub canceled_at: Option<i64>,
+    pub dispatch_id: Option<String>,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    pub output: Option<String>,
+}
+
+
 /// The outcome of a handoff transition, written in one compare-and-set.
 #[derive(Debug, Clone)]
 pub struct HandoffDecision<'a> {
@@ -917,6 +950,89 @@ pub struct GatewayRequestRow {
     pub updated_at: i64,
 }
 
+/// Minimal correlation data for reviewing one held Gateway request, not a usage receipt.
+pub struct GatewayUsageHoldReview {
+    pub user_id: String,
+    pub workspace_id: String,
+    pub model: String,
+    pub provider_kind: String,
+    pub held_micros: i64,
+    pub updated_at: i64,
+    pub provider_reference: Option<String>,
+}
+
+/// Immutable operator attestation that one held request incurred no provider charge.
+pub struct GatewayUsageHoldRelease {
+    pub request_id: String,
+    pub reviewed_updated_at: i64,
+    pub released_micros: i64,
+    pub provider_reference: String,
+    pub evidence_reference: String,
+    pub released_by: String,
+    pub released_at: i64,
+}
+
+/// One previously booked estimate and its optional provider locator, not proof of actual cost.
+pub struct GatewayEstimateReview {
+    pub user_id: String,
+    pub workspace_id: String,
+    pub model: String,
+    pub provider_kind: String,
+    pub settled_at: i64,
+    pub usage: UsageTotals,
+    pub provider_reference: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GatewayEstimateAmounts {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cost_micros: i64,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayEstimateCorrection {
+    pub request_id: String,
+    pub workspace_id: String,
+    pub requester_id: String,
+    pub provider_kind: String,
+    pub provider_reference: String,
+    pub evidence_reference: String,
+    pub settled_at: i64,
+    pub billing_month: String,
+    pub billing_day: String,
+    pub before: GatewayEstimateAmounts,
+    pub after: GatewayEstimateAmounts,
+    pub recorded_by: String,
+    pub recorded_at: i64,
+}
+
+/// Receipt closing a review version without settling the provider hold.
+pub struct GatewayUsageReviewClosure {
+    pub request_id: String,
+    pub reviewed_updated_at: i64,
+    pub next_reviewed_updated_at: i64,
+    pub held_micros: i64,
+    pub provider_reference: String,
+    pub closed_by: String,
+    pub closed_at: i64,
+}
+
+/// Immutable operator attestation of a positive provider charge and exact token counts.
+pub struct GatewayUsageHoldCharge {
+    pub request_id: String,
+    pub reviewed_updated_at: i64,
+    pub held_micros: i64,
+    pub provider_reference: String,
+    pub provider_kind: String,
+    pub evidence_reference: String,
+    pub recorded_by: String,
+    pub recorded_at: i64,
+    pub usage: UsageTotals,
+}
+
 /// Which decided requests to list, newest first. `None` fields do not narrow.
 #[derive(Debug, Clone, Default)]
 pub struct GatewayRequestFilter {
@@ -936,6 +1052,7 @@ pub struct GatewayRunMemberTotals {
     pub declined: i64,
     pub failed: i64,
     pub estimated: i64,
+    pub released: i64,
 }
 
 /// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.
@@ -1240,6 +1357,11 @@ pub enum NotificationAbout<'a> {
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
     /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.
     ReviewRequested { task: &'a str },
+    AssignedPlanChanges { task: &'a str, result: &'a str },
+    AssignedPlanRevisionReady { task: &'a str, original: &'a str },
+    AssignedPlanRevisionDecided { task: &'a str, original: &'a str },
+    AssignedPlanSuccessorReady { task: &'a str, binding: &'a str },
+    AssignedPlanSuccessorDecided { task: &'a str, binding: &'a str },
 }
 
 str_enum!(

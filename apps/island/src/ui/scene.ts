@@ -48,6 +48,14 @@ export class Scene {
   private orbSide = 0;
   private lastK = -1;
   private stageSide = 0;
+  private waveWidth = 0;
+  private lastNight = "";
+  private lastAurora = "";
+  private lastBarUi = "";
+  private lastStageUi = "";
+  private lastOrbA = "";
+  private lastOrbTransform = "";
+  private lastFold = "";
   private lastLayers: Layers = layersAt(1, false);
   /** Set by the owner: where the inputs come from. */
   inputs: () => Inputs = () => ({ face: "off", speaking: false, level: 0, levels: [] });
@@ -75,6 +83,10 @@ export class Scene {
     this.stageSide = S;
     this.els.root.style.setProperty("--st", `${Math.round(this.pl.stage.y + this.pl.stage.d / 2 + 34)}px`);
     this.els.root.style.setProperty("--cap-l", `${Math.round(this.pl.bar.x + this.pl.bar.d / 2 + 16)}px`);
+    const waveLeft = this.pl.bar.x + 24;
+    this.waveWidth = Math.max(0, this.vw - 296 - 12 - waveLeft);
+    this.els.wave.style.left = `${waveLeft}px`;
+    this.els.wave.style.width = `${this.waveWidth}px`;
     this.wake();
   }
 
@@ -104,7 +116,7 @@ export class Scene {
     this.raf = 0; this.timer = 0;
   }
 
-  dispose() { this.halt(); }
+  dispose() { this.halt(); this.orb.dispose(); }
 
   /** One frame outside the loop: the picture for a state that is not moving (the first paint, a change of face). */
   private paintOnce() {
@@ -153,16 +165,22 @@ export class Scene {
     // layers
     const o = orbAt(this.pl, l);
     const k = o.d / this.pl.stage.d;
-    els.night.style.opacity = String(l.night);
-    els.aurora.style.opacity = String(l.aurora);
-    els.barUi.style.opacity = String(l.barUi);
-    els.stageUi.style.opacity = String(l.stageUi);
-    els.root.style.setProperty("--bar-a", String(l.barUi));
-    els.orbBox.style.opacity = String(l.orbA);
+    const nightOp = String(l.night);
+    if (nightOp !== this.lastNight) { this.lastNight = nightOp; els.night.style.opacity = nightOp; }
+    const auroraOp = String(l.aurora);
+    if (auroraOp !== this.lastAurora) { this.lastAurora = auroraOp; els.aurora.style.opacity = auroraOp; }
+    const barUiOp = String(l.barUi);
+    if (barUiOp !== this.lastBarUi) { this.lastBarUi = barUiOp; els.barUi.style.opacity = barUiOp; els.root.style.setProperty("--bar-a", barUiOp); }
+    const stageUiOp = String(l.stageUi);
+    if (stageUiOp !== this.lastStageUi) { this.lastStageUi = stageUiOp; els.stageUi.style.opacity = stageUiOp; }
+    const orbOp = String(l.orbA);
+    if (orbOp !== this.lastOrbA) { this.lastOrbA = orbOp; els.orbBox.style.opacity = orbOp; }
     if (Math.abs(k - this.lastK) > 0.002) { this.lastK = k; els.orbBox.style.setProperty("--k", k.toFixed(3)); }
-    els.orbBox.style.transform = `translate3d(${(o.x - this.stageSide / 2).toFixed(2)}px, ${(o.y - this.stageSide / 2).toFixed(2)}px, 0) scale(${k.toFixed(4)})`;
+    const orbTransform = `translate3d(${(o.x - this.stageSide / 2).toFixed(2)}px, ${(o.y - this.stageSide / 2).toFixed(2)}px, 0) scale(${k.toFixed(4)})`;
+    if (orbTransform !== this.lastOrbTransform) { this.lastOrbTransform = orbTransform; els.orbBox.style.transform = orbTransform; }
     // Hit area: the orb's disc, not its halo (set once per layout in CSS); keep the stage content out of the way while it is not shown.
-    els.root.dataset.fold = this.fold.moving ? "moving" : l.e >= 1 ? "bar" : l.e <= 0 ? "stage" : "mid";
+    const foldState = this.fold.moving ? "moving" : l.e >= 1 ? "bar" : l.e <= 0 ? "stage" : "mid";
+    if (foldState !== this.lastFold) { this.lastFold = foldState; els.root.dataset.fold = foldState; }
 
     const mood: Mood = { t, dark: this.dark, level: this.lvl, mute: this.mute, busy: this.busy, still: this.still };
     const dpr = this.dpr();
@@ -170,10 +188,7 @@ export class Scene {
     if (l.aurora > 0.01) drawAurora(els.aurora, this.vw, BAR_H, HUES, mood, this.pl.bar.x);
     if (l.barUi > 0.05) {
       const m = inp.face === "listening" ? "level" : inp.face === "answering" && inp.speaking ? "speaking" : inp.face === "thinking" ? "thinking" : "idle";
-      const waveLeft = this.pl.bar.x + 24;
-      els.wave.style.left = `${waveLeft}px`;
-      els.wave.style.width = `${Math.max(0, this.vw - 296 - 12 - waveLeft)}px`;
-      drawWave(els.wave, Math.max(0, this.vw - 296 - 12 - waveLeft), BAR_H, dpr, HUES, mood, inp.levels, m);
+      drawWave(els.wave, this.waveWidth, BAR_H, dpr, HUES, mood, inp.levels, m);
     }
     // The orb: smaller orbs burn brighter. Buffer size follows the biggest the orb gets in the current mode.
     const small = !this.fold.moving && l.e >= 0.999;

@@ -14,7 +14,8 @@ import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience
 import { protection } from "../../state/lock";
 import { readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
-import { SidebarWidgets } from "../../frame/sidebar/Widgets";
+import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
+import { usageInfo, widgetTaps } from "../../state/usage";
 import { WidgetsPage } from "../widgets";
 
 const metric = (value: string, caption: string) => ({ kind: "metric", value, caption });
@@ -194,6 +195,39 @@ describe("the Widget Gallery", () => {
     expect(root.querySelectorAll("iframe")).toHaveLength(0);
   });
 
+  it("previews Schedule's Up next as the next two islands only while Schedule's River lab is on", async () => {
+    const preview = { kind: "timeline", title: "Up next", items: [{ id: "r", title: "Design review", subtitle: "Review", time: 1700000000000, icon: "eye" }] };
+    const SCHEDULE = app("dev.mini.schedule", "Schedule", [def("next", "Up next", { placements: ["sidebar", "dashboard"], preview })]);
+    apps.value = [NOTES, SCHEDULE];
+    vi.spyOn(api, "widgets").mockResolvedValue([info(NOTES, NOTES.manifest.widgets?.[0] as never, metric("12", "notes this week")), info(SCHEDULE, SCHEDULE.manifest.widgets?.[0] as never, preview)]);
+    let lab: Record<string, unknown> = {};
+    const settings = vi.spyOn(api, "settings").mockImplementation(async () => lab);
+    const chip = () => card("dev.mini.schedule/next").querySelector(".wg-chip-t")?.textContent;
+
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(chip()).toBe("Up next");
+    const medium = () => card("dev.mini.schedule/next").querySelector<HTMLButtonElement>('[aria-label="Medium"]')?.click();
+    await act(async () => { medium(); });
+    expect(card("dev.mini.schedule/next").textContent).toContain("Review");
+    expect(card("dev.mini.schedule/next").textContent).not.toContain("free before the next island");
+    expect(settings).toHaveBeenCalledWith("dev.mini.schedule");
+
+    await act(async () => { render(null, root); });
+    lab = { labsRiver: true };
+    await act(async () => { render(h(WidgetsPage, props()), root); });
+    await settle();
+    expect(chip()).toBe("Next two islands");
+    // At the medium size the rows show their words.
+    await act(async () => { medium(); });
+    expect(card("dev.mini.schedule/next").textContent).toContain("45 minutes free before the next island");
+    // The card keeps the widget's own name; only its preview follows the lab. Nothing is run to draw it.
+    expect(card("dev.mini.schedule/next").querySelector(".wg-head .tt")?.textContent).toBe("Up next");
+    expect(card("dev.test.notes/recent").querySelector(".wg-chip-t")?.textContent).toBe("Recent notes");
+    expect(invoke).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("adds one widget to the sidebar and another to the Dashboard", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();
@@ -273,6 +307,23 @@ describe("the sidebar widget block", () => {
     expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
   });
 
+  it("keeps the tile of a turned-off app's widget in place and says it is paused, with Turn on (LIB-13)", async () => {
+    apps.value = [app(NOTES.id, "Notes", NOTES.manifest.widgets ?? [], false), SYS, BOARD];
+    await mountBlock(st({ status: "off", data: null, reason: "disabled" }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("Paused");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")?.textContent).toBe("Recent notes is paused while Notes is off.");
+    expect(root.querySelector(".sw-status")?.textContent).toContain("Notes is off.");
+    expect(button(root, "Turn on")).toBeDefined();
+  });
+
+  it("does not call a widget paused when it is gone rather than off", async () => {
+    await mountBlock(st({ status: "off", data: null, reason: "no_widget" }));
+    expect(root.querySelector(".sw-subtitle")).toBeNull();
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")).toBeNull();
+  });
+
   it("only offers details without data when the audience permits interaction", async () => {
     apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
     const detail = vi.spyOn(api, "widgetDetail").mockResolvedValue({ data: null } as never);
@@ -291,6 +342,40 @@ describe("the sidebar widget block", () => {
       await act(async () => { button(root, "Details")!.click(); });
       expect(detail).toHaveBeenCalledWith(NOTES.id, "recent", undefined);
     } finally { presenting.value = false; orgAudience.value = {}; protection.value = null; widgetsWhenLocked.value = "redact"; }
+  });
+
+  it("tells this device's listeners when a widget is used: expanded, its details opened, a button run (Apps that grow)", async () => {
+    apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
+    vi.spyOn(api, "widgetDetail").mockResolvedValue({ data: null } as never);
+    const counted = vi.spyOn(api, "usageRecord");
+    const usedBy: string[] = [];
+    const tap = (id: string) => { usedBy.push(id); };
+    widgetTaps.add(tap);
+    try {
+      await mountBlock(st({}));
+      const toggle = root.querySelector<HTMLButtonElement>(".sw-title");
+      await act(async () => { toggle?.click(); });
+      expect(usedBy).toEqual([NOTES.id]);
+      // Folding it again is not a use.
+      await act(async () => { toggle?.click(); });
+      expect(usedBy).toEqual([NOTES.id]);
+      await act(async () => { toggle?.click(); });
+      await act(async () => { button(root, "Details")?.click(); });
+      expect(usedBy).toEqual([NOTES.id, NOTES.id, NOTES.id]);
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // A button the host denied, or one its app does not declare, ran nothing and is not a use.
+      invoke.mockResolvedValueOnce({ status: "denied", error: { message: "no" } });
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      await runWidgetButton(NOTES.id, { id: "other.thing", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // With app use counting off, nothing is told.
+      usageInfo.value = { enabled: false, proactive: true, windowDays: 7, apps: [] };
+      await runWidgetButton(NOTES.id, { id: "recent.read", label: "Go" } as never, () => undefined);
+      expect(usedBy).toHaveLength(4);
+      // Nothing about a widget use goes to the host's usage counters.
+      expect(counted).not.toHaveBeenCalled();
+    } finally { widgetTaps.delete(tap); usageInfo.value = null; }
   });
 
   it("draws the data compactly with no frame", async () => {

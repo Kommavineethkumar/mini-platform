@@ -48,6 +48,17 @@ export interface CapabilityLine extends Review {
   change: "new" | "changed" | "unchanged";
 }
 
+/**
+ * The First look note (Labs) as the reviewer sees it, compared with the approved version. An approval is bound to the frozen
+ * manifest, so a note that is new, changed or gone is shown before anyone approves; it grants nothing, so it needs no tick.
+ */
+export interface IntroReview {
+  badge?: string;
+  notes: { title: string; body: string; view?: string }[];
+  /** `removed`: the approved version had a note and this one has none (`notes` are the approved version's). */
+  change: "new" | "changed" | "unchanged" | "removed";
+}
+
 export interface FrozenDraft {
   readonly appId: string;
   readonly name: string;
@@ -94,6 +105,8 @@ export interface ReviewView {
   mustAcknowledge: string[];
   fixtureRun: FixtureRun;
   readiness: { score: number; label: string };
+  /** What people see the first time they open it (Labs: First look), when this version or the approved one has a note. */
+  intro?: IntroReview;
 }
 
 export interface CatalogEntry {
@@ -159,6 +172,26 @@ export function diffCapabilities(next: readonly CapDraft[], approved: readonly C
   });
   const ids = new Set(next.map((c) => c.id));
   return { lines, removed: [...before.keys()].filter((id) => !ids.has(id)) };
+}
+
+/** A manifest's `intro`, read defensively (a package from elsewhere may carry anything): plain strings only, or undefined. */
+export function introFromManifest(raw: unknown): Omit<IntroReview, "change"> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as { badge?: unknown; notes?: unknown };
+  const notes = (Array.isArray(r.notes) ? r.notes : []).flatMap((n) => {
+    const o = (n && typeof n === "object" ? n : {}) as { title?: unknown; body?: unknown; view?: unknown };
+    return typeof o.title === "string" && typeof o.body === "string" ? [{ title: o.title, body: o.body, ...(typeof o.view === "string" ? { view: o.view } : {}) }] : [];
+  });
+  if (!notes.length) return undefined;
+  return { ...(typeof r.badge === "string" ? { badge: r.badge } : {}), notes };
+}
+
+/** The submitted note against the approved version's (`approved`: that version's `intro`, undefined when it had none or there is none). */
+export function diffIntro(next: unknown, approved: unknown): IntroReview | undefined {
+  const n = introFromManifest(next), a = introFromManifest(approved);
+  if (!n) return a ? { ...a, change: "removed" } : undefined;
+  if (!a) return { ...n, change: "new" };
+  return { ...n, change: JSON.stringify(n) === JSON.stringify(a) ? "unchanged" : "changed" };
 }
 
 // ---- the author's side ---------------------------------------------------------------------------------
@@ -342,6 +375,8 @@ export class PrivateCatalog {
     const { frozen: f } = this.get(id);
     const approved = this.entries.get(f.appId) ?? null;
     const { lines, removed } = diffCapabilities(f.capabilities, approved?.capabilities ?? null);
+    // The approved build's own submission holds its manifest, and so its First look note.
+    const intro = diffIntro(f.manifest.intro, approved ? this.submissions.get(approved.submissionId)?.frozen.manifest.intro : undefined);
     const contents = Object.entries(unzipStored(f.bytes)).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text).length })).sort((a, b) => a.path.localeCompare(b.path));
     return {
       submissionId: id,
@@ -358,6 +393,7 @@ export class PrivateCatalog {
       mustAcknowledge: lines.filter((l) => l.change !== "unchanged").map((l) => l.id),
       fixtureRun: f.fixtureRun,
       readiness: f.readiness,
+      ...(intro ? { intro } : {}),
     };
   }
 

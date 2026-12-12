@@ -5,17 +5,18 @@
 //! widgets and views), so a manifest the schema accepts can still fail `mini app check`; the other way round never happens.
 //! The committed copy is `sdk/types/manifest.schema.json`; a test fails when it is stale.
 //!
-//! Top-level and nested objects accept unknown fields on purpose: an older host ignores what it does not know (design principle 1),
-//! and `mini app check` lists unknown top-level fields as warnings.
+//! The schema permits unknown fields. The host checks top-level fields at third-party install,
+//! and `mini app check` reports them as warnings.
 
-use crate::{AppKind, CAPABILITIES, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
+use crate::desktop::{APPS_MAX, BUNDLE_ID_MAX};
+use crate::{AppKind, CAPABILITIES, INTRO_BADGE_MAX, INTRO_BODY_MAX, INTRO_MAX_NOTES, INTRO_TITLE_MAX, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
 
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "minHost", "maxHost", "dataVersion", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
-    "extends", "contributes", "webExtension", "pack", "background", "topbar",
+    "settings", "orgSettings", "roles", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "extends", "contributes", "webExtension", "pack", "background", "topbar", "intro",
 ];
 
 const SEMVER: &str = r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$";
@@ -65,7 +66,8 @@ pub fn manifest_json_schema() -> Value {
                     "id": { "type": "string" }, "title": { "type": "string" },
                     "slots": { "type": "array", "items": { "enum": crate::surfaces::view_slots() } },
                     "default": { "enum": crate::surfaces::view_slots() },
-                    "keepAlive": { "type": "boolean" }
+                    "keepAlive": { "type": "boolean" },
+                    "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." }
                 }
             } },
             "actions": { "type": "array", "items": {
@@ -84,8 +86,16 @@ pub fn manifest_json_schema() -> Value {
             } },
             "capabilities": { "type": "array", "items": {
                 "type": "object", "required": ["id"],
-                "properties": { "id": { "enum": CAPABILITIES }, "reason": { "type": "string" } },
-                "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands."
+                "properties": {
+                    "id": { "enum": CAPABILITIES }, "reason": { "type": "string" },
+                    "apps": {
+                        "type": "array", "minItems": 1, "maxItems": APPS_MAX, "uniqueItems": true,
+                        "items": { "type": "string", "pattern": r"^[A-Za-z0-9._-]+$", "maxLength": BUNDLE_ID_MAX },
+                        "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard."
+                    }
+                },
+                "allOf": [{ "if": { "properties": { "id": { "const": "host.desktop" } }, "required": ["id"] }, "then": { "required": ["apps"] } }],
+                "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands, apps."
             } },
             "settings": { "type": "array", "items": {
                 "type": "object", "required": ["key", "type", "title"],
@@ -100,6 +110,7 @@ pub fn manifest_json_schema() -> Value {
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
             "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
                 "anyOf": [ { "required": ["action"] }, { "required": ["source"] } ],
@@ -138,6 +149,21 @@ pub fn manifest_json_schema() -> Value {
             } },
             "surfaces": crate::surfaces::json_schema(),
             "topbar": crate::topbar::topbar_schema(),
+            "intro": {
+                "type": "object", "required": ["notes"],
+                "description": "Labs: First look. A short note shown once to each person the first time they open this version. Plain text only, never markup or links.",
+                "properties": {
+                    "badge": { "type": "string", "minLength": 1, "maxLength": INTRO_BADGE_MAX, "description": "A small label on the note, for example New." },
+                    "notes": { "type": "array", "minItems": 1, "maxItems": INTRO_MAX_NOTES, "items": {
+                        "type": "object", "required": ["title", "body"],
+                        "properties": {
+                            "title": { "type": "string", "minLength": 1, "maxLength": INTRO_TITLE_MAX },
+                            "body": { "type": "string", "minLength": 1, "maxLength": INTRO_BODY_MAX },
+                            "view": string("One of the app's views: the note shows only while that view is open. Absent: any view.")
+                        }
+                    } }
+                }
+            },
             "skills": string("Folder inside the package with the app's SKILL.md skills, for example skills/."),
             "provides": { "type": "array", "maxItems": LINKS_MAX, "items": {
                 "type": "object", "required": ["id", "version"],
@@ -229,8 +255,8 @@ mod tests {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
-            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, data_version: _, engine: _, widgets: _, intents: _, skills: _,
-            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _,
+            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
+            provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _, intro: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
         let mut props: Vec<&str> = schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -238,7 +264,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 35, "34 manifest fields plus $schema");
+        assert_eq!(known.len(), 37, "36 manifest fields plus $schema");
     }
 
     #[test]

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="sm-clip">
+      <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z"/>
+    </clipPath>
+    <linearGradient id="sm-bg" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#20262B"/>
+      <stop offset="1" stop-color="#13171B"/>
+    </linearGradient>
+    <linearGradient id="sm-rim" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".04"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#sm-clip)">
+    <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z" fill="url(#sm-bg)"/>
+    <path d="M14 33H50" stroke="#FFFFFF" stroke-opacity=".1" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M13 34.5H22L26.5 21.5L32.5 45.5L37.5 29.5L41 34.5H51" stroke="#000000" stroke-opacity=".24" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M13 33H22L26.5 20L32.5 44L37.5 28L41 33H51" stroke="#34D399" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z" stroke="url(#sm-rim)" stroke-width="2"/>
+  </g>
+</svg>

@@ -11,6 +11,7 @@ import { VoiceFeed } from "./model/voiceFeed";
 import { Dock } from "./ui/Dock";
 import { Home } from "./ui/Home";
 import { VoiceSurface } from "./ui/Voice";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -18,6 +19,7 @@ const PRESENTER_FEATURES = ["actions", "compact", "expanded", "voice-surface", "
 
 function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
   const [items, setItems] = useState<PresentedActivity[]>([]);
+  const [hold, setHold] = useState(false);
   const [max, setMax] = useState(clampVisible(settings.current.maxVisible));
   const [vb, setVb] = useState(settings.current.voiceButton !== false);
   const [voiceUp, setVoiceUp] = useState(false);
@@ -31,7 +33,7 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
 
   useEffect(() => {
     // ---- the activity list, from the shell; and the proof to the shell that this presenter is alive
-    const offState = mini.island.onState((e) => setItems(e.items));
+    const offState = mini.island.onState((e) => { setItems(e.items); setHold(e.hold); });
     const presenter = mini.link.provide("island.activities", { version: "1.0.0", features: PRESENTER_FEATURES });
     const offSettings = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); });
 
@@ -61,9 +63,9 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
   const surface = modes.state.target !== "rest";
   return (
     <>
-      <div class="surface" hidden={!surface}>{<VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
+      <div class="surface" hidden={!surface}>{surface && <VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
       <div class="docked" hidden={surface}>
-        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} />
+        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} hold={hold} />
       </div>
     </>
   );
@@ -75,6 +77,8 @@ mini.ready().then(
     if (mini.view.id === "bar") {
       document.documentElement.classList.add("island");
       render(<Bar settings={settings} />, root);
+      // The island's pill and Voice button, for "Change it by pointing" over the top bar's middle (pointParts.ts).
+      watchPointParts();
       // The pill sits on the desktop picture, so under Liquid Glass it asks for glass behind it (nothing is sent in Classic).
       mini.glass.track();
     } else render(<Home settings={settings} />, root);

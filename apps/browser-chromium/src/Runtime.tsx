@@ -1,7 +1,7 @@
 import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
-import { Button, ErrorNote, Spinner, inShell } from "@mini/kit";
+import { Button, Chip, ErrorNote, Spinner, inShell } from "@mini/kit";
 import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, type Status } from "./status";
 import "./runtime.css";
 
@@ -29,6 +29,7 @@ export function App() {
   const hostSignature = useRef<string>();
   const [busy, setBusy] = useState<EngineActionRequest["action"]>();
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [ready, setReady] = useState(false);
   const alive = useRef(false);
   const revision = useRef(0);
   const actionRevision = useRef(0);
@@ -48,8 +49,6 @@ export function App() {
   };
   useEffect(() => {
     alive.current = true;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let visible = !document.hidden;
     const off: (() => void)[] = [];
     void mini.ready().then(() => {
       if (!alive.current) return;
@@ -61,15 +60,20 @@ export function App() {
         if (!["ready", "error", "cancelled"].includes(phase)) { setFailure(undefined); setError(undefined); }
         setEngine((e) => e ? { ...e, download: { phase, received: typeof ev.received === "number" ? ev.received : 0, total: typeof ev.total === "number" ? ev.total : 0, error: typeof ev.error === "string" ? ev.error : undefined } } : e);
         if (["ready", "error", "cancelled"].includes(phase)) void refresh();
-      }), mini.on("engine.changed", () => { void refresh(); }), mini.on("visibility", (value) => {
-        visible = value;
-        if (visible && !document.hidden) void refresh();
-      }));
-      void refresh(); timer = setInterval(() => { if (visible && !document.hidden) void refresh(); }, 2000);
+      }), mini.on("engine.changed", () => { void refresh(); }));
+      setReady(true);
+      void refresh();
+      // Coming back on screen (the shell shows the frame and the window is not hidden) re-reads the engine.
+      let shown = mini.visible;
+      off.push(mini.onActive((active) => { if (active && !shown) void refresh(); shown = active; }));
     }, (e) => { if (alive.current) setError(String(e?.message ?? e)); });
-    return () => { alive.current = false; revision.current++; clearInterval(timer); off.forEach((f) => f()); };
+    return () => { alive.current = false; revision.current++; off.forEach((f) => { f(); }); };
   }, []);
-  useEffect(() => { if (engine) mini.ui.setTitle("Chromium", (engine.selected ? `Active default · ${statusLine(engine)}` : statusLine(engine)).slice(0, 200)); }, [engine]);
+  const hasRunning = (engine?.running?.length ?? 0) > 0;
+  // While an engine runs, every 5 s on screen only; coming back already re-reads (above), so no catch-up run.
+  useEffect(() => (ready && hasRunning ? mini.activeInterval(() => { void refresh(); }, 5000, { resume: "never" }) : undefined), [ready, hasRunning]);
+  const titleString = engine ? (engine.selected ? `Active default · ${statusLine(engine)}` : statusLine(engine)).slice(0, 200) : null;
+  useEffect(() => { if (titleString !== null) mini.ui.setTitle("Chromium", titleString); }, [titleString]);
 
   const run = async (action: EngineActionRequest["action"]) => {
     const version = ++actionRevision.current;
@@ -104,7 +108,7 @@ export function App() {
   return <main class="runtime">
     {!hosted && <header class="runtime-header"><div class="runtime-mark" aria-hidden="true">C</div><div><div class="runtime-eyebrow">BROWSER ENGINE</div><h1>Chromium Engine Runtime</h1><p>Chromium compatibility, managed by Mini.</p></div></header>}
     <section class="runtime-card" aria-label="Runtime controls">
-      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><span class={`runtime-pill ${tone.tone}`}><span class="dot" aria-hidden="true" />{tone.label}</span>{engine.selected && <span class="runtime-badge">Active default engine</span>}</div></div>
+      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><Chip tone={tone.tone === "idle" ? "neutral" : tone.tone}>{tone.label}</Chip>{engine.selected && <Chip tone="ok">Active default engine</Chip>}</div></div>
       <p class="runtime-status" aria-live="polite">{statusLine(engine)}</p>
       {error && <ErrorNote error={error} />}
       {loadError && loadError !== error && <ErrorNote error={loadError} />}

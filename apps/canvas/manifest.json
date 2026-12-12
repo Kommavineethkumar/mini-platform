@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -10,12 +10,16 @@
   "kind": "app",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
-    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page" }
+    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
-    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" }
+    { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
+    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)" },
+    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)" },
+    { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.sidebar", "reason": "Show the boards you pin in Mini's sidebar" }
   ],
   "actions": [
     {
@@ -51,6 +55,43 @@
         ],
         "footer": { "text": "Open Canvas", "open": { "app": "dev.mini.canvas", "view": "main" } }
       }
+    }
+  ],
+  "settings": [
+    {
+      "key": "labsTagBots",
+      "type": "boolean",
+      "title": "Labs: Tag a bot on the board",
+      "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAnnotate",
+      "type": "boolean",
+      "title": "Labs: Comments to the Agent",
+      "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the Agent's answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReviewRound",
+      "type": "boolean",
+      "title": "Labs: Review round",
+      "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDoorway",
+      "type": "boolean",
+      "title": "Labs: Doorway",
+      "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDiagram",
+      "type": "boolean",
+      "title": "Labs: Describe a diagram",
+      "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it. Your description and the selected shapes' labels are sent to that model. Off by default.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],

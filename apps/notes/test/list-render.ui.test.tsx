@@ -230,6 +230,29 @@ describe("an open search while notes are saved", () => {
     expect(titles()).toEqual([]);
   });
 
+  it("retries the same failed search without refreshing notes or Trash", async () => {
+    await mount();
+    vi.useFakeTimers();
+    apiMocks.search.mockRejectedValueOnce(new Error("Search temporarily unavailable"));
+    await searchFor("body");
+    expect(host.textContent).toContain("Search temporarily unavailable");
+    expect(host.textContent).not.toContain("No matches");
+    const before = [apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length];
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
+    expect(retry).toBeDefined();
+    apiMocks.search.mockResolvedValueOnce([hit(3)]);
+    await act(() => { retry?.click(); });
+    await advance(); await tick();
+    expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
+    expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
+    expect(titles()).toEqual(["Note 3"]);
+    expect(host.textContent).not.toContain("Search temporarily unavailable");
+    await act(() => { retry?.click(); });
+    await advance(); await tick();
+    expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
+    expect(titles()).toEqual(["Note 3"]);
+  });
+
   it("drops a late answer that belongs to the workspace the person has left", async () => {
     const shell = (await import("@mini/sdk")).mini as unknown as { context: { workspace: string } };
     try {
@@ -311,4 +334,25 @@ describe("returning to the app", () => {
     await tick();
     expect(calls()).toEqual([base[0]! + 2, base[1]! + 2]);
   });
+});
+
+it("labels the last confirmed Notes list after a failed refresh and retries just that list", async () => {
+  await mount();
+  expect(titles()).toContain("Note 2");
+  apiMocks.list.mockRejectedValueOnce(new Error("Notes list unavailable"));
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect(host.textContent).toContain("Notes list unavailable");
+  expect(host.textContent).toContain("Showing your last confirmed notes");
+  expect(titles()).toContain("Note 2");
+  const trashReads = apiMocks.trash.mock.calls.length;
+  const reads = apiMocks.list.mock.calls.length;
+  apiMocks.list.mockResolvedValueOnce([notes[0]!]);
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry notes");
+  await act(async () => { retry!.click(); });
+  await tick();
+  expect(apiMocks.list).toHaveBeenCalledTimes(reads + 1);
+  expect(apiMocks.trash).toHaveBeenCalledTimes(trashReads);
+  expect(titles()).toEqual(["Note 1"]);
+  expect(host.textContent).not.toContain("Showing your last confirmed notes");
 });

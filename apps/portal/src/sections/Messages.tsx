@@ -3,8 +3,8 @@
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
@@ -13,12 +13,13 @@ import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { findReference } from "../partnerShare";
+import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
-  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, readSeqOf, resolveRecipient, rowKey, segments, suggest,
+  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, segments, suggest,
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
-} from "../messages";
+} from "@mini/sdk/conversations";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
@@ -105,14 +106,20 @@ export function Messages() {
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
+        const batch: Record<string, ChatMessage> = {};
+        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           fetched.current.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+            if (live && page.length) {
+              batch[c.id] = page[page.length - 1]!;
+              count++;
+            }
           } catch { fetched.current.delete(c.id); } finally { h.close(); }
         }));
+        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
@@ -160,7 +167,12 @@ export function Messages() {
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
   const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
-  const [creating, setCreating] = useState<ConversationKind | null>(null);
+  const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
+  // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
+  const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
+  useEffect(() => {
+    if (s.nav.params.to) { setStartTo(s.nav.params.to); setCreating("dm"); }
+  }, [s.nav]);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
@@ -236,8 +248,8 @@ export function Messages() {
   return (
     <div ref={rootRef} class="msg-root" data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
-      {creating && <NewConversation initial={creating} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => setCreating(null)}
-        onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
+      {creating && <NewConversation initial={creating} initialTo={startTo} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); }}
+        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
 }
@@ -268,7 +280,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     let live = true;
     const h = msgs.open(id);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
@@ -291,33 +303,47 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
   const held = useRef<ChatMessage[]>([]);
   held.current = items;
-  const loadOlder = async (): Promise<ChatMessage[] | null> => {
+  const olderFlight = useRef<{ handle: ConversationHandle; page: Promise<ChatMessage[] | null> }>();
+  const loadOlder = (): Promise<ChatMessage[] | null> => {
     const h = handle.current;
+    if (h && olderFlight.current?.handle === h) return olderFlight.current.page;
     const p = olderPage(oldestSeq(held.current));
-    if (!h || !p) { setMore(false); return null; }
+    if (!h || !p) { setMore(false); return Promise.resolve(null); }
     setOlder(true);
-    try {
-      const page = await h.history(p.since, p.limit);
-      const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
-      const r = mergeOlder(held.current, page, oldestSeq(held.current));
-      held.current = r.list;
-      setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
-      setMore(r.more);
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-      return r.list;
-    } catch (e) { toast(explain(e), "error"); return null; } finally { setOlder(false); }
+    const readPage = Promise.resolve().then(async () => {
+      try {
+        const page = await h.history(p.since, p.limit);
+        if (handle.current !== h) return null;
+        const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+        const r = mergeOlder(held.current, page, oldestSeq(held.current));
+        held.current = r.list;
+        setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
+        setMore(r.more);
+        requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+        return r.list;
+      } catch (e) {
+        if (handle.current === h) toast(explain(e), "error");
+        return null;
+      } finally {
+        if (olderFlight.current?.handle === h) olderFlight.current = undefined;
+        if (handle.current === h) setOlder(false);
+      }
+    });
+    olderFlight.current = { handle: h, page: readPage };
+    return readPage;
   };
 
   // A link to one message: page back until it is there (or the thread starts), then show it.
-  const sought = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus || status !== "ready" || sought.current === focus) return;
-    sought.current = focus;
+    const h = handle.current;
+    if (!focus || status !== "ready" || !h) return;
+    let current = true;
     void (async () => {
       let list = items;
       for (let i = 0; i < FIND_PAGES && !list.some((m) => !m.pending && m.id === focus); i++) {
         if (!olderPage(oldestSeq(list))) break;
         const got = await loadOlder();
+        if (!current || handle.current !== h) return;
         if (!got || got === list) break;
         list = got;
       }
@@ -325,6 +351,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         setHighlight(focus);
         stick.current = false;
         requestAnimationFrame(() => {
+          if (handle.current !== h) return;
           const el = log.current?.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
           el?.scrollIntoView({ block: "center" });
           el?.focus({ preventScroll: true });
@@ -332,6 +359,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       } else toast("That message is no longer in this conversation.", "error");
       onFocused();
     })();
+    return () => { current = false; };
   }, [focus, status]);
 
   // Keep the newest in view while the reader is at the bottom.
@@ -342,19 +370,37 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
-  // Read on view: while the thread is shown, the reader's own mark follows the newest message.
   const latest = latestSeq(items);
+  const readFlight = useRef<ConversationHandle | null>(null);
+  const readRefused = useRef<ConversationHandle | null>(null);
+  const [readMarkFailed, setReadMarkFailed] = useState(false);
+  const mark = async (retry = false) => {
+    const h = handle.current;
+    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden"
+      || readFlight.current === h || (!retry && readRefused.current === h)) return;
+    const seq = latest;
+    readFlight.current = h;
+    setReadMarkFailed(false);
+    try {
+      await h.markRead({ seq });
+      if (handle.current !== h) return;
+      readRefused.current = null;
+      setReadSeq(current => Math.max(seq, current));
+      onRead(id, seq);
+    } catch {
+      if (handle.current === h) {
+        readRefused.current = h;
+        setReadMarkFailed(true);
+      }
+    } finally {
+      if (readFlight.current === h) readFlight.current = null;
+    }
+  };
   useEffect(() => {
-    const mark = () => {
-      const h = handle.current;
-      if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
-      setReadSeq(latest);
-      onRead(id, latest);
-      h.markRead({ seq: latest }).catch(() => { /* the next view marks it again */ });
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    const visible = () => { void mark(); };
+    visible();
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
 
   const send = async (body: string, subject?: string) => {
@@ -363,9 +409,13 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
+      if (handle.current !== h) return false;
       setItems((l) => upsert(l, m));
       return true;
-    } catch (e) { toast(explain(e), "error"); return false; }
+    } catch (e) {
+      if (handle.current === h) toast(explain(e), "error");
+      return false;
+    }
   };
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
@@ -392,9 +442,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         {status === "ready" && more && <div class="msg-more"><Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button></div>}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="msg-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
+          {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
         </ol>
       </div>
+      {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
+      {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
@@ -404,7 +456,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   );
 }
 
-function Row({ m, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
@@ -430,6 +482,7 @@ function Row({ m, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; 
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />
       {!m.pending && <ShareRef text={m.body} />}
+      <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>
   );
 }
@@ -461,9 +514,15 @@ function ShareRef({ text }: { text: string }) {
 // ---------------------------------------------------------------- composer
 
 function Composer({ kind, subject: thread, people, onSend }: { kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState("");
-  const [subject, setSubject] = useState("");
-  const [picked, setPicked] = useState<Person[]>([]);
+  const [draftState, setDraftState] = useState({ draft: "", subject: "", picked: [] as Person[] });
+  const currentDraft = useRef(draftState);
+  const { draft, subject } = draftState;
+  const edit = (change: Partial<typeof draftState>) => {
+    const next = { ...currentDraft.current, ...change };
+    currentDraft.current = next;
+    setDraftState(next);
+  };
+  const sending = useRef(false);
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -472,30 +531,42 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const listId = "msg-people";
 
   const typed = (el: HTMLTextAreaElement) => {
-    setDraft(el.value);
+    edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
   };
   const pick = (p: Person) => {
     const el = input.current;
     if (!el || !query) return;
+    const { draft, picked } = currentDraft.current;
     const caret = el.selectionStart ?? draft.length;
     const next = `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`;
-    setDraft(next);
-    setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
+    edit({ draft: next, picked: picked.some(person => person.address === p.address) ? picked : [...picked, p] });
     setQuery(null);
     const at = query.start + p.name.length + 2;
     setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
   };
   const submit = async () => {
-    const body = encodeMentions(draft, picked).trim();
-    if (!body || busy) return;
+    const snapshot = currentDraft.current;
+    const body = encodeMentions(snapshot.draft, snapshot.picked).trim();
+    if (!body || sending.current) return;
+    sending.current = true;
     setBusy(true);
-    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-    setBusy(false);
-    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+    try {
+      const ok = await onSend(body, kind === "mail" ? snapshot.subject.trim() || undefined : undefined);
+      if (ok && currentDraft.current === snapshot) {
+        edit({ draft: "", picked: [], subject: "" });
+        setQuery(null);
+        input.current?.focus();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(options[active]!); return; }
@@ -506,7 +577,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   return (
     <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })} />}
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
@@ -534,9 +605,9 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
 interface Chip { address: Address; label: string }
 
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
-function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
+function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }, initialText = "") {
   const [chips, setChips] = useState<Chip[]>([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [error, setError] = useState("");
   const add = (c: Chip) => { setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
   const commit = (): Chip[] | null => {
@@ -551,22 +622,42 @@ function useRecipients(people: Person[], o: { outside: boolean; remote: boolean;
 }
 type Recipients = ReturnType<typeof useRecipients>;
 
-function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string; id: string; hint?: ComponentChildren }) {
-  const [active, setActive] = useState(0);
+function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label: string; id: string; hint?: ComponentChildren; onEdit?(): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const current = () => input.current?.value === r.text;
+  const edit = (action: () => void) => { onEdit?.(); action(); };
+  const [highlight, renderHighlight] = useState(0);
+  const selection = useRef(0);
+  const picked = useRef(false);
+  const setActive = (index: number) => { selection.current = index; renderHighlight(index); };
   const [focused, setFocused] = useState(false);
   const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  const indexOf = (index: number) => Math.max(0, Math.min(index, options.length - 1));
+  const active = indexOf(highlight);
+  const choose = (p: Person) => {
+    if (picked.current || !current()) return;
+    picked.current = true;
+    edit(() => r.add({ address: p.address, label: p.name }));
+    setActive(0);
+  };
   const onKey = (e: KeyboardEvent) => {
-    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
-    if (e.key === "Enter" || e.key === "," || e.key === ";") {
-      if (!r.text.trim()) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      const p = options[active];
-      if (p) r.add({ address: p.address, label: p.name }); else r.commit();
+      if (current()) setActive((indexOf(selection.current) + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      return;
+    }
+    if (e.key === "Enter" || e.key === "," || e.key === ";") {
+      if (!r.text.trim() && current()) return;
+      e.preventDefault();
+      if (!current() || e.repeat || picked.current) return;
+      const p = options[indexOf(selection.current)];
+      if (p) choose(p); else edit(() => { r.commit(); });
       setActive(0);
       return;
     }
-    if (e.key === "Backspace" && !r.text && r.chips.length) r.remove(r.chips[r.chips.length - 1]!.address);
+    if (e.key === "Backspace" && current() && !r.text && r.chips.length) { const last = r.chips[r.chips.length - 1]; if (last) edit(() => r.remove(last.address)); }
     if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
   };
   return (
@@ -576,25 +667,56 @@ function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string;
         {r.chips.map((c) => (
           <span key={c.address} class="msg-chip" title={c.address}>
             {c.label}{addressParts(c.address)?.host ? <span class="muted">@{addressParts(c.address)!.host}</span> : null}
-            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}`} onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
+            <button type="button" class="msg-chip-x" aria-label={`Remove ${c.label}`} onClick={() => edit(() => r.remove(c.address))}><Icon name="x" size={11} /></button>
           </span>
         ))}
-        <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
-          onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
-          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
+          onInput={(e) => { picked.current = false; edit(() => r.setText(e.currentTarget.value)); setActive(0); }} onKeyDown={onKey}
+          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); if (current() && !picked.current) r.commit(); }} />
       </div>
       {options.length > 0 && (
         <ul id={listId} class="msg-people msg-people-below" role="listbox" aria-label={`${label}: people`}>
           {options.map((p, i) => (
-            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); r.add({ address: p.address, label: p.name }); }}>
+            <li key={p.address} id={`${listId}-${i}`} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); choose(p); }}>
               {p.name}{p.email && <span class="muted"> {p.email}</span>}
             </li>
           ))}
         </ul>
       )}
       <div id={`${id}-hint`} class="hint">{r.error ? <span role="alert" class="msg-error">{r.error}</span> : hint}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- sending outside (PTL-03)
+
+/**
+ * Before anything goes to another portal: that it leaves the organisation, and how it travels (this portal, signed, the
+ * other portal, which keeps its own copy). Nothing when every recipient is here. `compact` is the line over a thread's composer.
+ */
+function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: boolean }) {
+  const s = useSession();
+  if (!hosts.length) return null;
+  const org = s.org.name;
+  const here = s.portalHost || "Your portal";
+  if (compact) {
+    return (
+      <p class="msg-note" role="note">
+        <Pill kind="warn" dot>Outside {org}</Pill> Goes from {here} to {hosts.join(", ")}, signed by your portal.
+      </p>
+    );
+  }
+  return (
+    <div class="msg-outside" role="note" aria-label="Sending outside">
+      <span><Pill kind="warn" dot>Outside {org}</Pill></span>
+      <div class="msg-route">
+        <span class="msg-route-stop">{here}</span>
+        <i>→ signed →</i>
+        {hosts.map((h) => <span key={h} class="msg-route-stop">{h}</span>)}
+      </div>
+      <p class="hint">It travels portal to portal, signed by your portal, and the other portal keeps its own copy. Nothing else from {org} goes with it.</p>
     </div>
   );
 }
@@ -610,15 +732,15 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
   return out;
 }
 
-function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpened, onQueued }: {
-  initial: ConversationKind; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
+function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued }: {
+  initial: ConversationKind; initialTo?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
   onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
   const people = useMemo(() => directory.filter((p) => p.address !== me), [directory, me]);
   const base = { outside, orgName: s.org.name };
-  const dmTo = useRecipients(people, { ...base, remote: true, single: true });
+  const dmTo = useRecipients(people, { ...base, remote: true, single: true }, initialTo);
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
   const scopes = useMemo(() => scopeOptions(s), [s.org]);
@@ -629,60 +751,82 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitting = useRef(false), live = useRef(false);
+  const destinationRevision = useRef(0);
+  const reviewedDestination = destinationRevision.current;
+  const changeDestination = <T,>(set: (value: T) => void, value: T) => {
+    if (submitting.current) return;
+    destinationRevision.current++;
+    set(value);
+    setError("");
+  };
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => { if (!submitting.current) onClose(); };
   const outsideHint = outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${s.org.name} does not exchange mail with other organisations, so only people here can be reached.`;
 
   const submit = async () => {
+    if (submitting.current || !live.current || reviewedDestination !== destinationRevision.current) return;
+    submitting.current = true;
+    setBusy(true);
     setError("");
     try {
       if (kind === "dm") {
         const to = dmTo.commit();
         if (!to) return;
         if (!to.length) { setError("Pick the person to message."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "dm", members: [to[0]!.address] }));
+        const conversation = await msgs.create({ kind: "dm", members: [to[0]!.address] });
+        if (live.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
         const [k, id] = scope.split(":");
-        if (!id) { setError("Pick the workspace or project the channel belongs to."); return; }
-        setBusy(true);
-        onOpened(await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) }));
+        if (!id || !scopes.some(option => option.value === scope)) { setError("Pick the workspace or project the channel belongs to."); return; }
+        const conversation = await msgs.create({ kind: "channel", title: title.trim(), scope: k === "project" ? { kind: "project", id } : { kind: "workspace", id }, members: members.map((c) => c.address) });
+        if (live.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
         if (!to) return;
         if (!to.length) { setError("Add at least one person to mail."); return; }
         if (!subject.trim()) { setError("Give the mail a subject."); return; }
         if (!body.trim()) { setError("Write the mail."); return; }
-        setBusy(true);
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (!live.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        onOpened(await msgs.get(m.conversation));
+        const conversation = await msgs.get(m.conversation);
+        if (live.current) onOpened(conversation);
       }
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { if (live.current) setError(explain(e)); } finally { submitting.current = false; if (live.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
-      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
-      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" label="To" hint={outsideHint} />}
+    <Dialog title="New conversation" width={520} onClose={close}
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      <fieldset disabled={busy} style={{ display: "contents" }}>
+      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+      {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />}
+      {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (
         <>
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
           {scopes.length
-            ? <Select label="Belongs to" value={scope} options={scopes} onChange={setScope} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
+            ? <Select label="Belongs to" value={scope} options={scopes} onChange={(value) => changeDestination(setScope, value)} hint="Members of that workspace or project can be added. Channels stay inside the organisation." />
             : <p class="hint">You are in no workspace or project yet, so you cannot start a channel.</p>}
-          <RecipientPicker r={channelMembers} id="msg-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
+          <RecipientPicker r={channelMembers} id="msg-new-members" onEdit={() => { destinationRevision.current++; }} label="Members" hint="You are a member too. Add more later from the channel's members." />
         </>
       )}
       {kind === "mail" && (
         <>
-          <RecipientPicker r={mailTo} id="msg-new-to" label="To" hint={outsideHint} />
+          <RecipientPicker r={mailTo} id="msg-new-to" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />
+          <OutsideRoute hosts={outsideHosts(mailTo.chips.map((c) => c.address))} />
           <Field label="Subject" value={subject} onInput={setSubject} />
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>
       )}
+      </fieldset>
       <ErrorNote error={error || null} />
     </Dialog>
   );

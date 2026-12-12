@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactChat, runTurn } from "../src/core/loop";
 import { boundedHook, StopHookRetries } from "../src/core/hooks";
-import { configuredHooks, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
+import { configuredHooks, loadHooksForRun, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
 import { AgentStore } from "../src/core/store";
 import { BudgetPool } from "../src/core/subagents";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -215,8 +215,39 @@ describe("broken hooks config", () => {
     const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
     expect(r.run.status).toBe("done");
     expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
-    expect(r.run.steps.find((s) => s.action === "files.write.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    const error = r.run.steps.find((s) => s.action === "files.write.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    expect(error).toMatch(/personal hooks.*invalid JSON/i);
+    expect(error).toContain("Agent settings");
+    expect(error).toContain("This turn stays read-only");
+    expect(error).toContain("start a new turn");
+    expect(error).not.toContain("{ not json");
   });
+});
+
+it("reloads repaired personal hooks only on the next turn", async () => {
+  const p = new FakePlatform({
+    actions: [action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    script: [
+      [tool("before", "notes__create__v1", {}), done("tool_use")], [done()],
+      [tool("after", "notes__create__v1", {}), tool("denied", "notes__edit__v1", {}), done("tool_use")], [done()],
+    ],
+  });
+  let currentSettings = "{invalid personal fixture";
+  const readSettings = vi.fn(async () => currentSettings);
+  Object.assign(p, { hookSettings: readSettings });
+  const before = await runTurn(p, { text: "Save the draft", options: opts({ mode: "full" }) });
+  expect(before.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/This turn stays read-only/);
+  expect(p.invocations).toEqual([]);
+
+  currentSettings = JSON.stringify({ version: 1, events: {
+    PreToolUse: [{ id: "keep-original", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+  } });
+  const after = await runTurn(p, { text: "Save a new fixture draft", options: opts({ mode: "full" }) });
+  expect(after.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  expect(after.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+  expect(p.invocations.map(call => call.action)).toEqual(["notes.create.v1"]);
+  expect(readSettings).toHaveBeenCalledTimes(2);
 });
 
 describe("hook review fixes", () => {
@@ -241,6 +272,185 @@ describe("hook review fixes", () => {
     expect(step?.status).toBe("denied");
     expect(step?.error).toMatch(/hooks\.json/);
   });
+  it.each(["returned", "thrown"] as const)("keeps a structured hooks read refusal read-only (%s error)", async (transport) => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("files.write.v1", "local")],
+      invoke: (_id, input) => {
+        if ((input as { path?: string }).path === ".mini/hooks.json") {
+          const error = { code: "forbidden" as const, message: "Workspace access not found for this read." };
+          if (transport === "thrown") throw Object.assign(new Error(error.message), error);
+          return { status: "denied", invocation: "hooks-read", error };
+        }
+        return { status: "ok", invocation: "write", output: {} };
+      },
+      script: [[tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [done()]],
+    });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    expect(r.run.steps.find(s => s.action === "files.write.v1")?.status).toBe("denied");
+    expect(p.invocations.some(i => i.action === "files.write.v1")).toBe(false);
+  });
+  it.each(["returned", "thrown"] as const)("uses personal hooks when the Portal workspace has no local folder (%s error)", async (transport) => {
+    const reader = { ...action("editor.read.v1"), appId: "dev.mini.editor" };
+    const portalContext = { workspace: "fixture-account/workspace", project: "fixture-project" };
+    const error = { code: "forbidden" as const, message: "no folder is available for this app",
+      detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: portalContext.workspace } } };
+    const p = new FakePlatform({
+      actions: [reader, action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+      invoke: (id, input) => {
+        if (id === reader.id && (input as { path: string }).path === ".mini/hooks.json") {
+          if (transport === "thrown") throw Object.assign(new Error(error.message), error);
+          return { status: "denied", invocation: "hooks-read", error };
+        }
+        return { status: "ok", invocation: "notes-write", output: {} };
+      },
+      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__edit__v1", {}), done("tool_use")], [done()]],
+    });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+      PreToolUse: [{ id: "no-edits", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+    } }) });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: portalContext }) });
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+    expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+  });
+  it.each([undefined, "other/workspace"])("blocks writes without proof for this workspace (%s)", async (unboundWorkspace) => {
+    const p = withRead(() => Object.assign(new Error("no folder is available for this app"), {
+      code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace } },
+    }));
+    const actions = await p.listTools();
+    actions[0]!.appId = "dev.mini.files";
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace: "account/workspace" } }) });
+    expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
+  });
+  it.each(["refused", "malformed"] as const)("keeps personal restrictions when the project hooks are %s", async (failure) => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+      invoke: (id, input) => {
+        if (id === "editor.read.v1" && (input as { path?: string }).path === ".mini/hooks.json") {
+          if (failure === "refused") {
+            return { status: "denied", invocation: "hooks-read", error: { code: "forbidden", message: "Reading project configuration was refused." } };
+          }
+          return { status: "ok", invocation: "hooks-read", output: { content: "{broken json" } };
+        }
+        return { status: "ok", invocation: "fixture-read", output: {} };
+      },
+      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__read__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")], [done()]],
+    });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+      PreToolUse: [{ id: "keep-note-private", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+    } }) });
+    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+    const error = r.run.steps.find(s => s.action === "notes.create.v1")?.error;
+    expect(error).toMatch(/hooks configuration could not be loaded/);
+    if (failure === "malformed") {
+      expect(error).toMatch(/project hooks.*\.mini\/hooks\.json.*invalid JSON/i);
+      expect(error).not.toContain("{broken json");
+    }
+    expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
+    expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
+    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
+  });
+  it("keeps a turn read-only while project hooks need approval and still runs personal hooks", async () => {
+    const calls = { hookRead: 0 };
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+      invoke: (id, input) => {
+        if (id === "editor.read.v1" && (input as { path: string }).path === ".mini/hooks.json") {
+          calls.hookRead++;
+          return { status: "pending", invocation: "project-hook-read", request: "review-project-hooks", expiresAt: 100_000 };
+        }
+        return { status: "ok", output: {}, invocation: "inv" };
+      },
+      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__read__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")], [done()]],
+    });
+    p.waitImpl = () => ({ status: "pending" });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+      PreToolUse: [{ id: "no-note-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+    } }) });
+    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/Approve reading the project hooks/);
+    expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
+    expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
+    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
+    expect(calls.hookRead).toBe(1);
+  });
+  it("waits for the exact hook approval, reads the file once, and applies it in the same turn", async () => {
+    let reads = 0, answer!: (value: import("../src/core/types").WaitResult) => void;
+    const scope = { workspace: "local:fixture" };
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+      invoke: (id, input) => {
+        if (id === "editor.read.v1" && (input as { path: string }).path === ".mini/hooks.json") {
+          if (++reads === 1) return { status: "pending", invocation: "read-project", request: "review-hooks", expiresAt: 100_000 };
+          return { status: "ok", invocation: "ran-approved-read", output: { content: JSON.stringify({ version: 1, events: {
+            PreToolUse: [{ id: "no-edit", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+          } }) } };
+        }
+        return { status: "ok", output: {}, invocation: "inv" };
+      },
+      script: [[tool("a", "notes__edit__v1", {}), tool("b", "notes__create__v1", {}), done("tool_use")], [done()]],
+    });
+    p.waitImpl = () => new Promise(resolve => { answer = resolve; });
+    const turn = runTurn(p, { text: "review notes", options: opts({ mode: "full", context: scope }) });
+    await vi.waitFor(() => expect(p.waits).toEqual(["review-hooks"]));
+    expect(reads).toBe(1);
+    expect(p.requests).toHaveLength(0);
+    expect(p.events).toContainEqual({ type: "island", state: "needs", text: "Approve reading the project hooks in Requests." });
+    answer({ status: "allowed", execution: "not_run" });
+    const r = await turn;
+    expect(reads).toBe(2);
+    const slots = p.invocations.flatMap((call, i) => (call.input as { path?: string }).path === ".mini/hooks.json" ? [i] : []);
+    expect(slots.map(i => p.contexts[i])).toEqual([scope, scope]);
+    expect(slots.map(i => p.invocations[i]?.task)).toEqual([r.run.id, r.run.id]);
+    expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  });
+  it("explains malformed project hooks after the approved read without making a second request", async () => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.create.v1", "local"), action("notes.list.v1")],
+      invoke: (id) => id === "editor.read.v1"
+        ? { status: "pending", invocation: "read-project", request: "review-hooks", expiresAt: 100_000 }
+        : { status: "ok", output: {}, invocation: "fixture-read" },
+      script: [[tool("w", "notes__create__v1", {}), tool("r", "notes__list__v1", {}), done("tool_use")], [done()]],
+    });
+    p.waitImpl = async () => ({
+      status: "allowed",
+      result: { status: "ok", invocation: "read-project", output: { content: "{invalid fixture JSON" } },
+    });
+    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+    expect(p.waits).toEqual(["review-hooks"]);
+    expect(p.invocations.filter(i => (i.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
+    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
+    const error = r.run.steps.find(s => s.action === "notes.create.v1")?.error;
+    expect(error).toMatch(/project hooks.*invalid JSON.*read-only/i);
+    expect(error).not.toContain("{invalid fixture JSON");
+  });
+  it.each(["denied", "expired", "unknown result", "wrong invocation", "workspace moved", "aborted"] as const)(
+    "does not lift the read-only guard after %s", async (outcome) => {
+      const p = new FakePlatform({
+        actions: [action("editor.read.v1")],
+        invoke: () => ({ status: "pending", invocation: "initial", request: "review-hooks", expiresAt: 100_000 }),
+      });
+      const abort = new AbortController();
+      let invalidate!: () => void, answer!: (value: import("../src/core/types").WaitResult) => void;
+      const cleanup = vi.fn();
+      Object.assign(p, { watchHookContext: (callback: () => void) => { invalidate = callback; return cleanup; } });
+      p.waitImpl = () => new Promise(resolve => { answer = resolve; });
+      const load = loadHooksForRun(p, { task: "task", mode: "full", scope: { workspace: "local:fixture" }, signal: abort.signal });
+      await vi.waitFor(() => expect(p.waits).toEqual(["review-hooks"]));
+      switch (outcome) {
+        case "denied": case "expired": answer({ status: outcome }); break;
+        case "unknown result": answer({ status: "allowed" }); break;
+        case "wrong invocation": answer({ status: "allowed", result: { status: "ok", invocation: "other", output: { content: "" } } }); break;
+        case "workspace moved": invalidate(); answer({ status: "allowed", execution: "not_run" }); break;
+        case "aborted": abort.abort(); answer({ status: "allowed", execution: "not_run" }); break;
+      }
+      const hooks = await load;
+      const result = await hooks?.beforeToolCall?.({ mode: "full", action: "notes.create.v1", input: {}, risk: "local" as never, run: {} as never });
+      expect(result).toMatchObject({ decision: "deny", reason: expect.stringContaining("This turn stays read-only.") });
+      expect(p.invocations).toHaveLength(1);
+      expect(cleanup).toHaveBeenCalledOnce();
+    },
+  );
   it("cuts each command to the time left in the sequence", async () => {
     const timeouts: number[] = [];
     let t = 0;
@@ -273,4 +483,78 @@ describe("approval wording for the agent's own tools", () => {
     expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a sub-agent: Review the diff?");
     expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
   });
+});
+
+it.each(["personal read", "project returned", "project threw"] as const)("keeps raw hooks transport diagnostics out of the run (%s)", async source => {
+  const marker = "fixture-private-configuration-text";
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => {
+      if ((input as { path?: string }).path === ".mini/hooks.json") {
+        if (source === "project threw") throw Object.assign(new Error(marker), { code: "upstream_error" });
+        return { status: "denied", invocation: "fixture-read", error: { code: "forbidden", message: marker } };
+      }
+      return { status: "ok", invocation: "fixture-safe", output: {} };
+    },
+    script: [[tool("read", "notes__list__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  if (source === "personal read") Object.assign(p, { hookSettings: async () => { throw new Error(marker); } });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const denied = result.run.steps.find(step => step.action === "notes.create.v1");
+  expect(denied?.error).not.toContain(marker);
+  expect(denied?.error).toContain(source === "personal read" ? "Agent settings > Hooks" : ".mini/hooks.json");
+  expect(denied?.error).toContain("This turn stays read-only");
+  expect(result.run.steps.find(step => step.action === "notes.list.v1")?.status).toBe("ok");
+  expect(p.invocations.some(call => call.action === "notes.create.v1")).toBe(false);
+});
+
+it.each([false, true])("distinguishes an unreadable successful hooks response from empty text (empty=%s)", async empty => {
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.read.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === ".mini/hooks.json"
+      ? { status: "ok", invocation: "fixture-hook-read", output: empty ? { content: "" } : { fixture: "not file text" } }
+      : { status: "ok", invocation: "fixture-action", output: {} },
+    script: [[tool("list", "notes__list__v1", {}), tool("read", "notes__read__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+    PreToolUse: [{ id: "no-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+  } }) });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const step = (id: string) => result.run.steps.find(s => s.action === id);
+  expect(step("notes.list.v1")?.status).toBe("ok");
+  expect(step("notes.read.v1")?.error).toMatch(/deny builtin/);
+  expect(step("notes.create.v1")?.status).toBe(empty ? "ok" : "denied");
+  if (!empty) expect(step("notes.create.v1")?.error).toContain("did not receive readable text from .mini/hooks.json");
+  expect(p.invocations.filter(call => call.action === "files.read.v1" && (call.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
+});
+
+it.each([true, false])("reads the Files worker's actual project hooks preview (valid=%s)", async valid => {
+  const { previewOf } = await import("../../files/src/core");
+  const path = ".mini/hooks.json";
+  const source = valid
+    ? JSON.stringify({ version: 1, events: { PreToolUse: [{ id: "no-edits", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }] } })
+    : "{not readable JSON";
+  const preview = previewOf(path, source);
+  // The valid worker response includes both rendered content and raw source; only source is authoritative for hooks.
+  if (valid) preview.content = "{}";
+  const reader = { ...action("files.read.v1"), appId: "dev.mini.files" };
+  const p = new FakePlatform({
+    actions: [reader, action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === path
+      ? { status: "ok", invocation: "files-hooks-fixture", output: { path, size: preview.size, preview } }
+      : { status: "ok", invocation: "other-fixture", output: { content: "" } },
+    script: [[tool("make", "notes__create__v1", {}), tool("edit", "notes__edit__v1", {}), done("tool_use")], [done()]],
+  });
+  const result = await runTurn(p, { text: "Fixture", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const make = result.run.steps.find(step => step.action === "notes.create.v1");
+  const edit = result.run.steps.find(step => step.action === "notes.edit.v1");
+  if (valid) {
+    expect(make?.status).toBe("ok");
+    expect(edit?.error).toMatch(/deny builtin/);
+  } else {
+    expect(make?.status).toBe("denied");
+    expect(make?.error).toMatch(/project hooks.*invalid JSON/i);
+    expect(make?.error).not.toContain(source);
+  }
+  expect(p.invocations.filter(call => (call.input as { path?: string }).path === path)).toHaveLength(1);
 });

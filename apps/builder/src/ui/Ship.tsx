@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ErrorNote, Icon } from "@mini/kit";
+import { Banner, ErrorNote, Icon, Pill } from "@mini/kit";
 import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
 import { zipFiles } from "../core/zip";
-import { canExport } from "../core/validate";
+import { canExport, validateDraft } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
+import { FirstLookEditor } from "./FirstLook";
+import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
 
 /** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
 export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
@@ -30,8 +32,12 @@ export function download(name: string, bytes: Uint8Array) {
 }
 
 /** One-click export: write the app folder with host.fs, or hand over a .zip (and a copy of every file) when files are not available. */
-export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState }) {
-  const files = useMemo(() => scaffoldFiles(draft), [draft]);
+/** `issues` and the file list follow `settled` (App's copy of the draft that catches up after a burst of typing); writing, the
+ *  download and the copy always use the draft as it is now, checked again when it has moved on since. */
+/** `set`: given only while Builder's Labs switch First look is on, and then the note editor shows above the export. */
+export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState; set?: (d: Draft) => void }) {
+  const files = useMemo(() => scaffoldFiles(settled), [settled]);
+  const current = () => (settled === draft ? { files, ok: canExport(issues) } : { files: scaffoldFiles(draft), ok: canExport(validateDraft(draft)) });
   const slug = slugify(draft.name);
   const [folder, setFolder] = useState(`exports/${slug}`);
   const [touched, setTouched] = useState(false);
@@ -45,29 +51,31 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
   const ok = canExport(issues);
   const total = totalBytes(files);
   const writable = fsState === "ready" && !!fs;
-  const clean = folder.trim().replace(/^\/+|\/+$/g, "");
-  const badFolder = !clean || clean.split("/").some((s) => s === ".." || s === "." || !s);
+  const clean = cleanFolder(folder);
+  const badFolder = isBadFolder(clean);
 
   const write = async () => {
     if (!fs || badFolder) return;
+    const { files: out, ok: valid } = current();
+    if (!valid) return;
     setBusy(true); setError(null);
     try {
-      // The host answers a missing path with { exists: false } (it does not reject), so a resolved stat alone proves nothing.
-      const exists = await fs.stat(`${clean}/manifest.json`).then((st) => st?.exists !== false, () => false);
-      if (exists && !replace) { setReplace(true); setBusy(false); return; }
-      await fs.mkdir(clean, { recursive: true });
-      for (const [path, text] of Object.entries(files)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
-      setDone({ n: Object.keys(files).length, folder: clean }); setReplace(false);
+      const r = await writeAppFolder(fs, clean, out, replace);
+      if (r.status === "exists") { setReplace(true); setBusy(false); return; }
+      setDone({ n: r.n, folder: r.folder }); setReplace(false);
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };
-  const downloadZip = () => download(`${slug}.zip`, zipFiles(files, slug));
+  const downloadZip = () => { const now = current(); if (now.ok) download(`${slug}.zip`, zipFiles(now.files, slug)); };
+  const copyAll = () => bundleText(current().files);
 
   const why = !ok ? "Fix the errors above to export." : undefined;
   return (
+    <>
+    {set && <FirstLookEditor draft={draft} set={set} />}
     <section class="ship" aria-label="Export">
       <h3 class="cap-t">Install and export</h3>
-      {draft.visual && <div class="row-gap"><button class="btn primary" disabled={!ok||busy||fsState==="standalone"} onClick={()=>{try{parent.postMessage({type:"mini.builder.install",name:draft.name,base64:base64(installPackage(draft))},"*");}catch(e){setError(String(e));}}}>Install / Update in Mini</button><button class="btn" disabled={!ok} onClick={()=>{try{download(`${slug}.minipkg`,installPackage(draft));}catch(e){setError(String(e));}}}>Export installable package</button></div>}
+      <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} slug={slug} onError={setError} />
       {writable ? (
         <div class="stack">
           <div>
@@ -80,21 +88,21 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
               {busy ? "Writing…" : replace ? "Replace the files" : "Write to workspace"}
             </button>
             <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
-            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
-          {replace && <p class="note warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</p>}
+          {replace && <Banner class="note" tone="warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</Banner>}
         </div>
       ) : (
         <div class="stack">
           {fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
           <div class="row-gap">
             <button type="button" class="btn primary" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download .zip</button>
-            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
         </div>
       )}
       {why && <p id="ship-why" class="muted small">{why}</p>}
-      {done && <p class="ok" role="status"><Icon name="check" size={13} /> Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</p>}
+      {done && <Banner tone="ok">Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</Banner>}
       <ErrorNote error={error} />
       <ul class="files" aria-label="Files in the export">
         {Object.entries(files).map(([p, t]) => <li key={p}><span class="mono ell">{p}</span><span class="muted num">{(byteLength(t) / 1024).toFixed(1)} KB</span></li>)}
@@ -104,5 +112,42 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
         <progress max={LIMITS.totalBytes} value={total} aria-label="Size of the export against the budget" />
       </div>
     </section>
+    </>
+  );
+}
+
+/**
+ * BLD-10: Install on this computer. The draft goes to Mini's own install review (the shell's, never one Builder draws), which names it
+ * a local build for just you; Builder never grants itself anything. Only a visual draft can be packed here: a code project is
+ * exported and built first, then installed from Library › Install from file….
+ */
+function LocalInstall({ draft, ok, busy, fsState, slug, onError }: { draft: Draft; ok: boolean; busy: boolean; fsState: FsState; slug: string; onError: (e: string) => void }) {
+  const [sent, setSent] = useState(false);
+  useEffect(() => { setSent(false); }, [draft.projectId, draft.id]);
+  const inMini = fsState !== "standalone";
+  const install = () => {
+    try { parent.postMessage({ type: "mini.builder.install", name: draft.name, base64: base64(installPackage(draft)) }, "*"); setSent(true); }
+    catch (e) { onError(String(e)); }
+  };
+  return (
+    <div class="stack" data-testid="local-install">
+      <div class="srow">
+        <span class="ico"><Icon name="laptop" size={14} /></span>
+        <span class="txt"><b>Install on this computer</b><span class="muted">{draft.visual ? "Try it with real data" : "Export and build a code project first, then install it from Library › Install from file…"}</span></span>
+        <Pill kind="progress">Local</Pill>
+      </div>
+      {draft.visual && (
+        <div class="row-gap">
+          <button type="button" class="btn primary" disabled={!ok || busy || !inMini} onClick={install}>Install…</button>
+          <button type="button" class="btn" disabled={!ok} onClick={() => { try { download(`${slug}.minipkg`, installPackage(draft)); } catch (e) { onError(String(e)); } }}>Export installable package</button>
+        </div>
+      )}
+      {draft.visual && !inMini && <p class="muted small">Builder is running outside Mini, so it can only export the package.</p>}
+      {sent && (
+        <Banner class="note" tone="info" role="status" title="Sent to Mini's install review">
+          Mini shows what {draft.name || "it"} can use before anything is added. Once you add it, it is installed on this computer only: not signed, not shared. When you're happy, use Library › Publish.
+        </Banner>
+      )}
+    </div>
   );
 }

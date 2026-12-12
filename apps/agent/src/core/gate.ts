@@ -2,6 +2,7 @@ import { BG_NAMES } from "./bg-tasks";
 import { classifyActionRisk, evaluatePermissionRules } from "./permissions";
 import { minMode } from "./guard";
 import { boundedHook } from "./hooks";
+import { coerceArguments } from "./tool-repair";
 import type { ActionInfo, AgentHooks, Mode, PermissionRule, RiskClass, Run } from "./types";
 
 export interface PreparedToolCall { cause?: import("./observability").StepCause; action: string; input: unknown; risk: RiskClass; mode: Mode; requiresApproval: boolean }
@@ -43,6 +44,15 @@ export async function prepareToolCall(ctx: { action: string; info?: Pick<ActionI
     return r.decision === "deny" ? `A permission rule${r.rule?.note ? ` (${r.rule.note})` : ""} blocks ${call.action}.` : undefined;
   };
   if (ctx.signal?.aborted) return deny("The task was stopped.");
+  // A wrong JSON type whose meaning is plain ("20" for a number) is put right before anything judges the call, so the
+  // rules, the hooks and the person all see the input that will run. Kept only when the whole input then fits.
+  if (!validateArguments(call.input, ctx.schema)) {
+    const repaired = coerceArguments(call.input, ctx.schema);
+    if (validateArguments(repaired, ctx.schema)) {
+      call.input = repaired;
+      call.risk = classifyActionRisk(call.action, ctx.info, call.input);
+    }
+  }
   const originalDenial = policy();
   if (originalDenial) return deny(originalDenial);
   try {

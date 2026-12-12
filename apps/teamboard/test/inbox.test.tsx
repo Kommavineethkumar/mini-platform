@@ -1,0 +1,292 @@
+// @vitest-environment happy-dom
+// The Inbox (src/Inbox.tsx) over a fake `mini.messages`: the list and its kind filter, a personal workspace (the person and their
+// own bots, no account in the context), a team workspace's thread with paged history and a live message, and a missing grant.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const fake = vi.hoisted(() => ({
+  identity: { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } } as { account: string; org: string | null; personal: boolean; self: { id: string; name: string } },
+  meError: null as unknown,
+  convs: [] as { id: string; [k: string]: unknown }[],
+  hist: {} as Record<string, { seq: number; [k: string]: unknown }[]>,
+  subs: new Map<string, Set<(m: unknown) => void>>(),
+  sent: [] as { conversation: string; body: string }[],
+  created: [] as { kind: string; title?: string; members: string[]; [k: string]: unknown }[],
+  read: [] as { conversation: string; seq: number }[],
+  host: new Map<string, Set<(e: unknown) => void>>(),
+  bots: [] as unknown[],
+  offline: false,
+  portal: {} as Record<string, unknown>,
+}));
+
+const sdk = vi.hoisted(() => {
+  const emitMsg = (cid: string, m: unknown) => { for (const f of fake.subs.get(cid) ?? []) f(m); };
+  const handle = (id: string) => ({
+    id,
+    history: async (since?: number, limit = 50) => {
+      const all = (fake.hist[id] ?? []).slice().sort((a, b) => a.seq - b.seq);
+      return since === undefined ? all.slice(-limit) : all.filter((m) => m.seq > since).slice(0, limit);
+    },
+    send: async (m: { body: string }) => {
+      // the SDK answers a send it could not deliver with a pending message and queues it
+      if (fake.offline) return { pending: true, clientId: "cid1", conversation: id, body: m.body, at: 9_000 };
+      fake.sent.push({ conversation: id, body: m.body });
+      const stored = { id: `m${(fake.hist[id]?.length ?? 0) + 1}`, conversation: id, seq: (fake.hist[id]?.length ?? 0) + 1, from: `user:${fake.identity.self.id}`, body: m.body, mentions: [], hops: 0, at: Date.now() };
+      const list = fake.hist[id] ?? [];
+      fake.hist[id] = list;
+      list.push(stored);
+      return stored;
+    },
+    subscribe: (type: string, cb: (m: unknown) => void) => {
+      if (type !== "message") return () => {};
+      const set = fake.subs.get(id) ?? new Set();
+      fake.subs.set(id, set.add(cb));
+      return () => set.delete(cb);
+    },
+    markRead: async (o: { seq?: number }) => { fake.read.push({ conversation: id, seq: o.seq ?? 0 }); },
+    members: async () => fake.convs.find((c) => c.id === id),
+    close: () => {},
+  });
+  const messages = {
+    me: async () => { if (fake.meError) throw fake.meError; return fake.identity; },
+    conversations: async () => fake.convs.map((c) => ({ ...c })),
+    get: async (id: string) => ({ ...fake.convs.find((c) => c.id === id) }),
+    create: async (o: { kind: string; title?: string; members: string[] }) => {
+      fake.created.push(o);
+      const c = { id: `new${fake.created.length}`, org: "org1", kind: o.kind, title: o.title, scope: { kind: "org", id: "org1" }, members: [`user:${fake.identity.self.id}`, ...o.members], createdBy: fake.identity.self.id, createdAt: 1, head: 0, lastAt: 1, mine: [{ address: `user:${fake.identity.self.id}`, readSeq: 0, unread: 0 }], unread: 0 };
+      fake.convs.push(c);
+      return c;
+    },
+    open: handle,
+    mail: { inbox: async () => [], send: vi.fn() },
+    pending: async () => [],
+    flush: vi.fn(async () => {}),
+  };
+  const mini = {
+    context: { workspace: "acct/ws1", account: "acct", org: "org1" },
+    view: { id: "inbox", params: undefined as unknown, slot: "full-page" },
+    ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+    call: vi.fn(async (action: string): Promise<unknown> => (action === "agent.bots.list.v1" ? { bots: fake.bots } : {})),
+    on: (type: string, cb: (e: unknown) => void) => { const s = fake.host.get(type) ?? new Set(); fake.host.set(type, s.add(cb)); return () => s.delete(cb); },
+    messages,
+    portal: {
+      request: vi.fn(async (_acct: string, _method: string, path: string) => {
+        const hit = Object.entries(fake.portal).find(([k]) => `/${path}`.startsWith(k));
+        if (!hit) throw Object.assign(new Error("not found"), { code: "not_found", status: 404 });
+        return hit[1];
+      }),
+    },
+  };
+  return { mini, emitMsg };
+});
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
+
+import { Inbox } from "../src/Inbox";
+import type { Ctx } from "../src/core";
+
+const host = document.createElement("div");
+document.body.append(host);
+const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await flush(); };
+const click = async (el: Element | undefined | null) => { if (!el) throw new Error("nothing to click"); await act(async () => { (el as HTMLElement).click(); }); await flush(); };
+const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement | undefined;
+const tab = (text: string) => [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.trim() === text);
+const need = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected something here"); return v; };
+const rows = () => [...document.querySelectorAll<HTMLElement>(".tb-in-row")];
+const rowTitles = () => rows().map((r) => r.querySelector(".tb-in-title")?.textContent);
+const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.setSelectionRange?.(value.length, value.length); el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const focus = async (el: HTMLElement) => { await act(async () => { el.focus(); }); };
+const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+const emitHost = async (type: string, e: unknown) => { await act(async () => { for (const f of fake.host.get(type) ?? []) f(e); }); };
+
+const TEAM: Ctx = { account: "acct", org: "org1", workspace: "acct/ws1" };
+const PERSONAL: Ctx = { workspace: "local:ws_1" };
+const ME = "user:usr_me", PRIYA = "user:usr_priya";
+
+const msg = (cid: string, seq: number, from: string, body: string, at = 1_000 + seq) => ({ id: `${cid}-m${seq}`, conversation: cid, seq, from, body, mentions: [], hops: 0, at });
+const conv = (o: { id: string; [k: string]: unknown }) => ({ org: "org1", scope: { kind: "org", id: "org1" }, members: [ME, PRIYA], createdBy: "usr_priya", createdAt: 1, head: 0, lastAt: 1, mine: [{ address: ME, readSeq: 0, unread: 0 }], unread: 0, ...o });
+
+function seedTeam() {
+  fake.identity = { account: "acct", org: "org1", personal: false, self: { id: "usr_me", name: "Vinny Kumar" } };
+  fake.convs = [
+    conv({ id: "c1", kind: "channel", title: "design", head: 3, lastAt: 3_000, mine: [{ address: ME, readSeq: 1, unread: 2 }] }),
+    conv({ id: "c2", kind: "dm", members: [ME, PRIYA], head: 1, lastAt: 2_000 }),
+    conv({ id: "c3", kind: "mail", title: "Launch", head: 1, lastAt: 1_000, last: { id: "c3-m1", seq: 1, from: PRIYA, at: 1_000, preview: "Dates attached", subject: "Launch" } }),
+  ];
+  fake.hist = {
+    c1: [msg("c1", 1, PRIYA, "Hello team"), msg("c1", 2, PRIYA, "Mockups are up"), msg("c1", 3, PRIYA, "Thoughts?")],
+    c2: [msg("c2", 1, PRIYA, "Ping")],
+    c3: [msg("c3", 1, PRIYA, "Dates attached")],
+  };
+  fake.portal = {
+    "/workspaces/ws1/board": { board: { id: "b", workspace: { id: "ws1", name: "Eng" }, project: null, columns: [], fields: [], cardFields: [], template: null, onboarded: true }, tasks: [], can: { write: true, delete: true, columns: false },
+      people: [{ id: "usr_me", name: "Vinny Kumar", email: "v@acme.test", role: "member" }, { id: "usr_priya", name: "Priya Raman", email: "p@acme.test", role: "admin" }] },
+    "/orgs/org1/bots/members": { bots: [{ address: "bot:usr_priya/scout", name: "Scout", acceptsFrom: "org", mine: false, owner: { id: "usr_priya", name: "Priya Raman" } }] },
+    "/orgs/org1/federation": { portal: { enabled: false }, policy: { enabled: false, allow: [] } },
+  };
+}
+
+beforeEach(() => {
+  fake.meError = null; fake.convs = []; fake.hist = {}; fake.subs.clear(); fake.sent = []; fake.created = []; fake.read = []; fake.host.clear(); fake.bots = []; fake.portal = {}; fake.offline = false;
+  sdk.mini.call.mockClear(); sdk.mini.portal.request.mockClear();
+});
+afterEach(() => { render(null, host); });
+
+const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ctx }), host); }); await flush(); };
+
+describe("the list", () => {
+  it("shows every conversation, most recent first, with unread counts and the last line, and filters by kind and search", async () => {
+    seedTeam();
+    await mount(TEAM);
+    expect(rowTitles()).toEqual(["# design", "Priya Raman", "Launch"]);
+    expect(need(rows()[0]).textContent).toContain("Priya Raman: Thoughts?");
+    expect(need(rows()[0]).getAttribute("aria-label")).toContain("2 unread");
+    expect(need(rows()[1]).getAttribute("aria-label")).not.toContain("unread");
+    expect(need(rows()[2]).textContent).toContain("Priya Raman: Dates attached");
+
+    await click(tab("Channels"));
+    expect(rowTitles()).toEqual(["# design"]);
+    await click(tab("Direct"));
+    expect(rowTitles()).toEqual(["Priya Raman"]);
+    await click(tab("Mail"));
+    expect(rowTitles()).toEqual(["Launch"]);
+    await click(tab("All"));
+    await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "desi");
+    expect(rowTitles()).toEqual(["# design"]);
+    await type(need(document.querySelector<HTMLInputElement>('input[type="search"]')), "nothing like this");
+    expect(document.body.textContent).toContain("Nothing matches");
+  });
+});
+
+describe("a personal workspace", () => {
+  it("offers the person's own bots as people to message, and sends to one", async () => {
+    fake.identity = { account: "personal", org: "personal", personal: true, self: { id: "usr_me", name: "Me" } };
+    fake.bots = [{ id: "scout", title: "Scout", role: "", mode: "ask", enabled: true, paused: false, circuitState: "closed" }];
+    await mount(PERSONAL);
+    expect(document.body.textContent).toContain("No conversations yet");
+    expect(document.body.textContent).toContain("Message one of your bots");
+    // no portal is reached in a personal workspace (no org people, no federation read)
+    expect(sdk.mini.portal.request).not.toHaveBeenCalled();
+
+    await click(btn("New"));
+    const to = need(document.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+    await focus(to);
+    await type(to, "Sco");
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Scout"]);
+    await key(to, "Enter");
+    expect(document.querySelector(".tb-in-chip")?.getAttribute("title")).toBe("bot:usr_me/scout");
+    await click(btn("Message"));
+    expect(fake.created).toEqual([{ kind: "dm", members: ["bot:usr_me/scout"] }]);
+
+    // the new thread is open: write to the bot
+    const box = need(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(box, "Hello Scout");
+    await click(btn("Send"));
+    expect(fake.sent).toEqual([{ conversation: "new1", body: "Hello Scout" }]);
+    expect(document.querySelector(".tb-in-items")?.textContent).toContain("Hello Scout");
+    expect(document.querySelector(".tb-in-items")?.textContent).toContain("You");
+  });
+
+  it("does not offer outside addresses", async () => {
+    fake.identity = { account: "personal", org: "personal", personal: true, self: { id: "usr_me", name: "Me" } };
+    await mount(PERSONAL);
+    await click(btn("New"));
+    const to = need(document.querySelector<HTMLInputElement>("#tb-in-new-dm"));
+    await type(to, "user:abc@elsewhere.example");
+    await key(to, "Enter");
+    expect(document.querySelector(".tb-in-error")?.textContent).toContain("cannot be reached");
+  });
+});
+
+describe("a team workspace", () => {
+  it("opens a channel with its history, shows a live message and updates unread, and marks the thread read", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await click(rows()[0]);
+    const items = () => [...document.querySelectorAll(".tb-in-item")].map((i) => i.textContent ?? "");
+    expect(items()).toHaveLength(3);
+    expect(items()[0]).toContain("Hello team");
+    // opening it marks it read through the newest message
+    expect(fake.read).toEqual([{ conversation: "c1", seq: 3 }]);
+    expect(need(rows()[0]).querySelector(".tb-in-time")).toBeTruthy();
+    expect(need(rows()[0]).getAttribute("data-unread")).toBeNull();
+
+    // a live message in the open thread appends, and the list shows it as the last line
+    const live = msg("c1", 4, PRIYA, "Ship it", 5_000);
+    need(fake.hist.c1).push(live);
+    Object.assign(fake.convs[0], { head: 4, lastAt: 5_000, mine: [{ address: ME, readSeq: 4, unread: 0 }] });
+    await act(async () => { sdk.emitMsg("c1", live); });
+    await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c1", seq: 4, message: live } });
+    expect(items()).toHaveLength(4);
+    expect(items()[3]).toContain("Ship it");
+    expect(need(rows()[0]).textContent).toContain("Priya Raman: Ship it");
+
+    // a message in another conversation moves it up and shows its unread count once the list reloads
+    const dmMsg = msg("c2", 2, PRIYA, "Got a minute?", 6_000);
+    need(fake.hist.c2).push(dmMsg);
+    Object.assign(fake.convs[1], { head: 2, lastAt: 6_000, mine: [{ address: ME, readSeq: 1, unread: 1 }] });
+    await emitHost("portal.message.created", { account: "acct", orgId: "org1", data: { conversation: "c2", seq: 2, message: dmMsg } });
+    expect(rowTitles()[0]).toBe("Priya Raman");
+    expect(need(rows()[0]).textContent).toContain("Got a minute?");
+    await wait(500);
+    expect(need(rows()[0]).getAttribute("data-unread")).toBe("");
+    expect(need(rows()[0]).getAttribute("aria-label")).toContain("1 unread");
+  });
+
+  it("pages older messages on demand and shows a queued send in place", async () => {
+    seedTeam();
+    fake.convs[0] = conv({ id: "c1", kind: "channel", title: "design", head: 60, lastAt: 3_000 });
+    fake.hist.c1 = Array.from({ length: 60 }, (_, i) => msg("c1", i + 1, PRIYA, `line ${i + 1}`));
+    await mount(TEAM);
+    await click(rows()[0]);
+    const items = () => document.querySelectorAll(".tb-in-item").length;
+    expect(items()).toBe(50);
+    await click(btn("Show earlier messages"));
+    expect(items()).toBe(60);
+    expect(btn("Show earlier messages")).toBeUndefined();
+
+    // a send the SDK could not deliver comes back pending: it shows as waiting, in order, at the end
+    fake.offline = true;
+    const box = need(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(box, "Offline note");
+    await click(btn("Send"));
+    const last = need([...document.querySelectorAll(".tb-in-item")].pop());
+    expect(last.textContent).toContain("Offline note");
+    expect(last.textContent).toContain("Waiting to send");
+  });
+
+  it("offers the org's people and bots to mention, and creates a channel in this board's workspace", async () => {
+    seedTeam();
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab("Channel"));
+    await type(need(document.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), "launch");
+    const who = need(document.querySelector<HTMLInputElement>("#tb-in-new-members"));
+    await focus(who);
+    await type(who, "Sc");
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Scout"]);
+    await key(who, "Enter");
+    await click(btn("Create channel"));
+    expect(fake.created).toEqual([{ kind: "channel", title: "launch", scope: { kind: "workspace", id: "ws1" }, members: ["bot:usr_priya/scout"] }]);
+  });
+});
+
+describe("a missing grant", () => {
+  it("says so in plain words instead of showing the raw error", async () => {
+    fake.meError = Object.assign(new Error("capability_not_granted: collab.messages"), { code: "capability_not_granted", status: 403 });
+    await mount(TEAM);
+    expect(document.body.textContent).toContain("This app is not allowed to use your messages");
+    expect(document.body.textContent).not.toContain("collab.messages");
+    expect(btn("Try again")).toBeTruthy();
+  });
+
+  it("explains a grant that is missing when the list is read, too", async () => {
+    seedTeam();
+    const denied = Object.assign(new Error("capability_not_declared"), { code: "capability_not_declared" });
+    const get = sdk.mini.messages.conversations;
+    sdk.mini.messages.conversations = async () => { throw denied; };
+    try { await mount(TEAM); } finally { sdk.mini.messages.conversations = get; }
+    expect(document.body.textContent).toContain("This app is not allowed to use your messages");
+  });
+});

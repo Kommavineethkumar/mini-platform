@@ -1,32 +1,34 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
+import { type FilesUndo, undoBookmark, undoRename, undoRestore, undoWrite } from "./undo";
 
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
-  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf> } };
-  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean }; output: { path: string; bytes: number; checkpointId?: string } };
+  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
+  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
-  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string } };
+  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
-  "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean } };
-  "files.checkpoint.restore.v1": { input: { id: string }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string } };
+  "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
+  "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string; undo?: FilesUndo } };
   "files.widget.recent.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
   "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
-  "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[] } };
-  "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[] } };
+  "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
+  "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.list.v1": { input: undefined; output: { bookmarks: string[] } };
 };
 
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
-const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000;
+const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
 const MAX_KV_VALUE_BYTES = 1024 * 1024;
 const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
+const encoder = new TextEncoder();
 
 const kv = {
   get: async <T>(ctx: WorkerCtx, key: string): Promise<T | null> => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
@@ -40,6 +42,14 @@ const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entrie
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
 
 async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
+  try {
+    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: StoredCheckpoint | null }> }>("storage.kv", "getPrefix", { prefix: CHECKPOINT_PREFIX });
+    if (res && Array.isArray(res.entries)) {
+      return res.entries.map((e) => e?.value).filter((value): value is StoredCheckpoint => value !== null && value !== undefined);
+    }
+  } catch {
+    // Fall back to list + get when the host/mock does not support getPrefix.
+  }
   const keys = await kv.keys(ctx, CHECKPOINT_PREFIX);
   const records = await Promise.all(keys.map((key) => kv.get<StoredCheckpoint>(ctx, key)));
   return records.filter((value): value is StoredCheckpoint => value !== null);
@@ -73,15 +83,15 @@ async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   if (!r.exists || r.kind !== "file") throw new Error(`${path} is not an existing file to checkpoint.`);
   if ((r.size ?? 0) > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const { content } = await readWire(ctx, path);
-  const encoder = new TextEncoder();
   if (encoder.encode(JSON.stringify(content)).byteLength > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const hash = contentHash(content);
-  const records = await allCheckpoints(ctx);
+  const existingRows = await checkpointRows(ctx);
+  const records = committedCheckpoints(existingRows);
   const existing = records.find((c) => c.path === path && c.hash === hash);
   if (existing) {
     const stored = await kv.get<string>(ctx, existing.contentKey);
     if (stored !== null && stored !== content) throw new Error("A checkpoint hash collision was detected; the file was not snapshotted.");
-    if (stored === content && await kv.get<Checkpoint>(ctx, CHECKPOINT_PREFIX + existing.id)) {
+    if (stored === content) {
       return { checkpoint: existing, deduplicated: true };
     }
   }
@@ -100,15 +110,21 @@ async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   if (!await exchangePendingCheckpoint(ctx, pending, checkpoint)) {
     throw new Error("The checkpoint expired before it could be saved. Try again.");
   }
-  await prune(ctx);
-  return { checkpoint: await getCheckpoint(ctx, id), deduplicated: false };
+  await prune(ctx, [...existingRows, checkpoint]);
+  return { checkpoint, deduplicated: false };
 }
 
-async function prune(ctx: WorkerCtx) {
+async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
   // Enumerate blobs first so every candidate's reservation predates the row scan.
   // Historical blobs may have multiple references. New checkpoints never add references to those blobs.
   const snapshots = await kv.keys(ctx, SNAPSHOT_PREFIX);
-  const rows = await checkpointRows(ctx);
+  let rows: StoredCheckpoint[];
+  if (knownRows) {
+    const knownKeys = new Set(knownRows.map((row) => row.contentKey));
+    rows = snapshots.every((key) => knownKeys.has(key)) ? knownRows : await checkpointRows(ctx);
+  } else {
+    rows = await checkpointRows(ctx);
+  }
   const records = committedCheckpoints(rows);
   let count = records.length;
   let bytes = records.reduce((total, record) => total + record.size, 0);
@@ -136,6 +152,9 @@ async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Da
   await kv.set(ctx, RECENT_KEY, next);
 }
 
+// A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.
+const coded = (code: "not_found" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
+
 function limitNumber(value: unknown, fallback: number, max: number) {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.floor(value))) : fallback;
 }
@@ -143,7 +162,7 @@ function limitNumber(value: unknown, fallback: number, max: number) {
 export default defineWorker<FilesActions>({
   async "files.list.v1"(input, ctx) {
     const path = requireSafePath(input?.path ?? "");
-    if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw new Error(`${path} is not an accessible folder.`); }
+    if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
     const wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
@@ -164,29 +183,57 @@ export default defineWorker<FilesActions>({
     const todo = [{ path: start, depth: 0 }];
     const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[] = [];
     let bytesScanned = 0, filesScanned = 0, truncated = false;
-    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget) {
-      const dir = todo.pop()!;
+    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
+      const dir = todo.pop();
+      if (!dir) break;
       let entries: EntryWire[];
       try { if (dir.path) { const folder = await stat(ctx, dir.path); if (!folder.exists || folder.kind !== "dir") continue; } entries = await listWire(ctx, dir.path); } catch { continue; }
+      const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
+        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
         if (entry.kind === "dir") { if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 }); continue; }
         if (entry.kind !== "file") continue;
         filesScanned++;
         const nameHit = entry.name.toLowerCase().includes(query);
-        let snippet: string | undefined;
-        if (!nameHit && entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
-          try {
-            const meta = await stat(ctx, rel);
-            if (!meta.exists || meta.kind !== "file") continue;
-            const { content } = await readWire(ctx, rel);
-            bytesScanned += new TextEncoder().encode(content).byteLength;
-            if (!content.includes("\0")) { const at = content.toLowerCase().indexOf(query); if (at >= 0) snippet = content.slice(Math.max(0, at - 50), Math.min(content.length, at + query.length + 90)).replace(/\s+/g, " "); }
-          } catch { /* Binary, oversized and unreadable files are skipped. */ }
-        } else if (!nameHit) truncated = true;
-        if (nameHit || snippet) results.push({ path: rel, kind: entry.kind, size: entry.size, ...(snippet ? { snippet } : {}), match: nameHit ? "name" : "text" });
-        if (results.length >= 200) { truncated = true; break; }
+        if (nameHit) {
+          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
+          if (results.length >= 200) { truncated = true; break; }
+        } else if (entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
+          toRead.push({ rel, entry });
+        } else {
+          truncated = true;
+        }
+      }
+      let idx = 0;
+      while (idx < toRead.length && results.length < 200 && bytesScanned < budget) {
+        const batch: { rel: string; entry: EntryWire }[] = [];
+        let plannedBytes = bytesScanned;
+        while (idx < toRead.length && batch.length < SEARCH_CONCURRENCY) {
+          const item = toRead[idx++];
+          if (!item) break;
+          if (plannedBytes + item.entry.size > budget) { truncated = true; continue; }
+          plannedBytes += item.entry.size;
+          batch.push(item);
+        }
+        if (!batch.length) break;
+        const reads = await Promise.all(batch.map(async (item) => {
+          try { return { item, content: (await readWire(ctx, item.rel)).content }; }
+          catch { return null; }
+        }));
+        for (const read of reads) {
+          if (!read) continue;
+          bytesScanned += encoder.encode(read.content).byteLength;
+          if (!read.content.includes("\0")) {
+            const at = read.content.toLowerCase().indexOf(query);
+            if (at >= 0) {
+              const snippet = read.content.slice(Math.max(0, at - 50), Math.min(read.content.length, at + query.length + 90)).replace(/\s+/g, " ");
+              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
+              if (results.length >= 200) { truncated = true; break; }
+            }
+          }
+        }
       }
     }
     if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) truncated = true;
@@ -197,18 +244,16 @@ export default defineWorker<FilesActions>({
     const path = requireSafePath(input?.path);
     const maxBytes = limitNumber(input.maxBytes, MAX_PREVIEW_BYTES, MAX_FILE_BYTES);
     const meta = await stat(ctx, path);
-    if (!meta.exists) throw new Error(`${path} no longer exists.`);
+    if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
     const size = meta.size ?? 0;
-    if (isPdf(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
+    if (isPdf(path) || isImage(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
     if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
     try {
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
-      return { path, size, preview: previewOf(path, content, size, maxBytes) };
+      return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
     } catch {
-      const image = previewOf(path, "", size); // an image is not text, but it is still an image, not "unreadable"
-      if (image.kind === "image") return { path, size, preview: image };
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },
@@ -216,15 +261,27 @@ export default defineWorker<FilesActions>({
   async "files.write.v1"(input, ctx) {
     const path = requireSafePath(input?.path);
     if (typeof input?.content !== "string") throw new Error('"content" must be text.');
-    const bytes = new TextEncoder().encode(input.content).byteLength;
+    const bytes = encoder.encode(input.content).byteLength;
     if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
-    let checkpointId: string | undefined;
-    if (input.checkpoint !== false && before.exists && before.kind === "file") checkpointId = (await makeCheckpoint(ctx, path, "Before write")).checkpoint.id;
+    const expected = input.expectedRevision;
+    const stale = () => new Error("The file changed since you opened it. Review the current file before saving again.");
+    let checked: string | undefined;
+    if (expected !== undefined) {
+      if (typeof expected !== "string" || !/^[0-9a-f]{16}$/.test(expected) || !before.exists) throw stale();
+      checked = (await readWire(ctx, path)).content;
+      if (contentHash(checked) !== expected) throw stale();
+    }
+    let checkpointId: string | undefined, beforeHash: string | undefined;
+    if (input.checkpoint !== false && before.exists && before.kind === "file") ({ id: checkpointId, hash: beforeHash } = (await makeCheckpoint(ctx, path, "Before write")).checkpoint);
+    // Preflight only: host.fs.write is not an atomic compare-and-write against external processes.
+    if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
-    return { path, bytes, ...(checkpointId ? { checkpointId } : {}) };
+    // One undo for the bar: the checkpoint just kept, put back only while the file still holds this text.
+    const undo = undoWrite(path, checkpointId, beforeHash, input.content);
+    return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }), ...(undo ? { undo } : {}) };
   },
 
   async "files.create.v1"(input, ctx) {
@@ -232,12 +289,12 @@ export default defineWorker<FilesActions>({
     const name = requireLeafName(path.split("/").at(-1));
     const content = input.content ?? "";
     if (typeof content !== "string") throw new Error('"content" must be text.');
-    const bytes = new TextEncoder().encode(content).byteLength;
+    const bytes = encoder.encode(content).byteLength;
     if (bytes > MAX_FILE_BYTES) throw new Error(`Files are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const folder = parentPath(path);
     if (folder) {
       const parent = await stat(ctx, folder);
-      if (!parent.exists || parent.kind !== "dir") throw new Error(`The folder ${folder} does not exist.`);
+      if (!parent.exists || parent.kind !== "dir") throw coded("not_found", `The folder ${folder} does not exist.`);
     }
     if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
     await ctx.cap("host.fs", "create", { path: hostPath(path), content });
@@ -251,7 +308,7 @@ export default defineWorker<FilesActions>({
     const to = requireSafePath(joinPath(parentPath(from), name));
     if (to === from) return { path: to, from };
     const source = await stat(ctx, from);
-    if (!source.exists) throw new Error(`${from} no longer exists.`);
+    if (!source.exists) throw coded("not_found", `${from} no longer exists.`);
     // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
     const caseOnly = to.toLowerCase() === from.toLowerCase();
     const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
@@ -267,14 +324,26 @@ export default defineWorker<FilesActions>({
     }
     // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
     const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
-    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
-    if (bookmarks.some((p) => moved(p) !== p)) await kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved));
-    const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-    if (recent.some((r) => moved(r.path) !== r.path)) await kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) })));
-    for (const row of await checkpointRows(ctx)) {
-      if (moved(row.path) !== row.path) await kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) });
+    const [bookmarks, recent, rows] = await Promise.all([
+      kv.get<string[]>(ctx, BOOKMARK_KEY),
+      kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
+      checkpointRows(ctx),
+    ]);
+    const writes: Promise<unknown>[] = [];
+    if (bookmarks?.some((p) => moved(p) !== p)) {
+      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
     }
-    return { path: to, from };
+    if (recent?.some((r) => moved(r.path) !== r.path)) {
+      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+    }
+    for (const row of rows) {
+      if (moved(row.path) !== row.path) {
+        writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+      }
+    }
+    if (writes.length) await Promise.all(writes);
+    const undo = undoRename(from, to);
+    return { path: to, from, ...(undo ? { undo } : {}) };
   },
 
   async "files.checkpoint.create.v1"(input, ctx) {
@@ -297,7 +366,7 @@ export default defineWorker<FilesActions>({
     if (currentMeta.exists && currentMeta.kind !== "file") throw new Error(`${path} is no longer a regular file.`);
     let current = "";
     if (currentMeta.exists && currentMeta.kind === "file") current = (await readWire(ctx, path)).content;
-    return { checkpoint, diff: unifiedDiff(original, current), currentExists: !!currentMeta.exists };
+    return { checkpoint, diff: unifiedDiff(original, current), currentExists: !!currentMeta.exists, review: { path, currentHash: currentMeta.exists ? contentHash(current) : null } };
   },
 
   async "files.checkpoint.restore.v1"(input, ctx) {
@@ -307,11 +376,27 @@ export default defineWorker<FilesActions>({
     if (content === null) throw new Error("The checkpoint content is no longer available.");
     const current = await stat(ctx, path);
     if (current.exists && current.kind !== "file") throw new Error(`${path} is no longer a regular file and cannot be restored safely.`);
-    let safetyCheckpointId: string | undefined;
-    if (current.exists && current.kind === "file") safetyCheckpointId = (await makeCheckpoint(ctx, path, "Before restore")).checkpoint.id;
-    await ctx.cap("host.fs", "write", { path: hostPath(path), content, createDirs: true });
+    const review = input.review;
+    let checkedText: string | undefined;
+    const stale = () => new Error("The file changed since you reviewed this checkpoint. Compare again before restoring.");
+    if (review !== undefined) {
+      if (!review || review.path !== path || (review.currentHash !== null && typeof review.currentHash !== "string")) throw stale();
+      if (current.exists) checkedText = (await readWire(ctx, path)).content;
+      if ((checkedText === undefined ? null : contentHash(checkedText)) !== review.currentHash) throw stale();
+    }
+    let safetyCheckpointId: string | undefined, beforeHash: string | undefined;
+    if (current.exists && current.kind === "file") ({ id: safetyCheckpointId, hash: beforeHash } = (await makeCheckpoint(ctx, path, "Before restore")).checkpoint);
+    if (review && review.currentHash === null) {
+      // A file created since review must not be overwritten.
+      await ctx.cap("host.fs", "create", { path: hostPath(path), content, createDirs: true });
+    } else {
+      // Recheck after the safety checkpoint too. This is preflight, not an atomic compare-and-write.
+      if (review && (await readWire(ctx, path)).content !== checkedText) throw stale();
+      await ctx.cap("host.fs", "write", { path: hostPath(path), content, createDirs: true });
+    }
     await noteRecent(ctx, path, checkpoint.size);
-    return { restored: true, path, checkpointId: checkpoint.id, ...(safetyCheckpointId ? { safetyCheckpointId } : {}) };
+    const undo = undoRestore(path, safetyCheckpointId, beforeHash, content);
+    return { restored: true, path, checkpointId: checkpoint.id, ...(safetyCheckpointId ? { safetyCheckpointId } : {}), ...(undo ? { undo } : {}) };
   },
 
   async "files.widget.recent.v1"(input, ctx) {
@@ -331,13 +416,16 @@ export default defineWorker<FilesActions>({
     const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
     const next = [...new Set([...bookmarks, path])].slice(0, 30);
     await kv.set(ctx, BOOKMARK_KEY, next);
-    return { bookmarks: next };
+    const undo = undoBookmark(path, true, bookmarks, next);
+    return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
   async "files.bookmark.remove.v1"(input, ctx) {
     const path = requireSafePath(input.path);
-    const next = (await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? []).filter((p) => p !== path);
+    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
+    const next = bookmarks.filter((p) => p !== path);
     await kv.set(ctx, BOOKMARK_KEY, next);
-    return { bookmarks: next };
+    const undo = undoBookmark(path, false, bookmarks, next);
+    return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [] }; },
 });

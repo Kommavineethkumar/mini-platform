@@ -2,7 +2,7 @@
 // the agent prompt, and the actions it may use (the apps follow from them).
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -12,14 +12,17 @@ const BLANK: Recipe = { id: "", title: "", description: "", icon: "wand", catego
 
 /** A Bot trigger step as it is edited: the Bot (by id; the title is only shown), the event, and which inputs go in the payload. */
 interface BotDraft { botId: string; botTitle: string; event: string; send: string[]; extra: Record<string, unknown> }
-interface StepDraft { action: string; label: string; input: string; bot?: BotDraft }
+interface StepDraft { action: string; label: string; input: string; ask?: boolean; bot?: BotDraft }
 
 const TEMPLATE = /^\{\{\s*([a-zA-Z0-9_]+)\s*\}\}$/;
 function botDraft(input: Record<string, unknown> | undefined): BotDraft {
   const payload = (input?.payload && typeof input.payload === "object" ? input.payload : {}) as Record<string, unknown>;
   const send: string[] = [];
   const extra: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(payload)) (typeof v === "string" && TEMPLATE.exec(v)?.[1] === k ? send.push(k) : (extra[k] = v));
+  for (const [k, v] of Object.entries(payload)) {
+    if (typeof v === "string" && TEMPLATE.exec(v)?.[1] === k) send.push(k);
+    else extra[k] = v;
+  }
   return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
 }
 
@@ -31,12 +34,26 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
-  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
+  const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
+  const currentText = useRef({ title, description, prompt });
   const [picked, setPicked] = useState<string[]>(base.actions);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<symbol>();
+  const review = useRef<symbol>();
+  const pending = useRef(false);
+  const retired = useRef(false);
   const [busy, setBusy] = useState(false);
+  const setText = (key: keyof typeof currentText.current, value: string) => {
+    if (pending.current || retired.current) return;
+    currentText.current[key] = value;
+    ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
+  const begin = () => { pending.current = true; setBusy(true); };
+  const end = () => { pending.current = false; setBusy(false); };
+  const clearReview = () => { review.current = undefined; setConfirmDelete(undefined); };
+  const cancelDelete = () => { if (!pending.current) clearReview(); };
+  const close = () => { if (!pending.current && !retired.current) { retired.current = true; clearReview(); onClose(); } };
 
   const own: ActionInfo = { id: "recipes.activity.v1", appId: "dev.mini.recipes", title: "Summarise a day of activity", sideEffect: "none" };
   const byApp = useMemo(() => {
@@ -52,7 +69,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       const a = [...actions, own].find((x) => x.id === p);
       if (a && a.appId !== "dev.mini.recipes") apps.add(a.appId);
     }
-    for (const a of base.apps) if (picked.some((p) => p.startsWith(a.split(".").pop() + "."))) apps.add(a);
+    for (const a of base.apps) if (picked.some((p) => p.startsWith(`${a.split(".").pop()}.`))) apps.add(a);
     const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
@@ -63,11 +80,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       if (s.input.trim()) {
         try { input = JSON.parse(s.input); } catch { throw new Error(`Step ${i + 1}: the input is not valid JSON.`); }
       }
-      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}) };
+      return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}) };
     });
     return validateRecipe({
       ...base,
-      title, description, icon, category, mode, prompt,
+      ...currentText.current, icon, category, mode,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -79,24 +96,26 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const deletable = recipe && !recipe.builtin ? recipe : undefined;
   const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
   const remove = async () => {
-    if (!deletable) return;
-    setBusy(true);
+    if (retired.current || !deletable || !confirmDelete || confirmDelete !== review.current || pending.current) return;
+    begin();
     try {
       const paused = await api.deleteRecipe(deletable, routines);
       mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted");
+      clearReview();
       onDeleted?.();
     } catch (e) {
-      setConfirmDelete(false);
+      clearReview();
       setError(explain(e));
-    } finally { setBusy(false); }
+    } finally { end(); }
   };
 
   const save = async () => {
+    if (retired.current || pending.current || review.current) return;
     setError(null);
     let r: Recipe;
     try { r = build(); } catch (e) { setError((e as Error).message); return; }
-    setBusy(true);
-    try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    begin();
+    try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -105,15 +124,15 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const setBot = (i: number, patch: Partial<BotDraft>) => setSteps((c) => c.map((x, j) => (j === i && x.bot ? { ...x, bot: { ...x.bot, ...patch } } : x)));
 
   return (
-    <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={onClose} label="Recipe editor"
-      footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Title" value={title} onInput={setTitle} placeholder="Summarise this page into a note" />
-      <Field label="Description" value={description} onInput={setDescription} placeholder="One line on what it does" />
+    <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
+      footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
+      <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} placeholder="Summarise this page into a note" />
+      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} placeholder="One line on what it does" />
       <div class="rc-two">
         <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
         <div>
           <div class="lbl">Icon</div>
-          <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
+          <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
             {ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} active={icon === n} onClick={() => setIcon(n)} />)}
           </div>
         </div>
@@ -128,12 +147,12 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={() => setInputs((c) => [...c, { name: `input${c.length + 1}`, label: "", type: "text" }])} disabled={inputs.length >= 8}>Add input</Button></div>
         {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
         {inputs.map((i, n) => (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-edit-row">
               <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
               <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
               <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
-              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter((_, j) => j !== n))} />
+              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
             </div>
             {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
             <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
@@ -146,8 +165,8 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
         <div class="rc-checks">
           {byApp.map(([app, list]) => (
-            <div key={app} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div class="rc-sub" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
+            <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+              <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
               {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
             </div>
           ))}
@@ -159,10 +178,10 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="agent" onClick={() => setSteps((c) => [...c, { action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }])} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
         {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
         {steps.map((s, n) => s.bot ? (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
             <div class="rc-step-row">
               <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
-              <div style={{ paddingTop: 20 }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
@@ -170,24 +189,25 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
             {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
           </div>
         ) : (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-step-row">
               <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
-              <div style={{ paddingTop: 20 }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
             </div>
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
             <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
+            <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
           </div>
         ))}
       </div>
 
-      <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+      <TextArea label="Prompt for the agent (optional)" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {deletable && <div><Button icon="trash" kind="danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete recipe</Button></div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (
-        <Dialog title="Delete this recipe?" width={420} onClose={() => setConfirmDelete(false)}
+        <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}
-          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
+          footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
     </Sheet>
   );

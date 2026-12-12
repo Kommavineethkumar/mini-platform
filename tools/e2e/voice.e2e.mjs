@@ -56,6 +56,20 @@ try {
     await mic(frame).waitFor();
   });
 
+  await check("settings: speech on this device lists what can be installed, with nothing installed yet", async () => {
+    await settings();
+    await frame.getByRole("region", { name: "Speech on this device" }).waitFor();
+    // The catalog is macOS only for now; elsewhere the section says it is not available and offers no Install.
+    if (process.platform === "darwin") {
+      for (const name of ["Whisper base", "Pocket TTS"]) await frame.waitForSelector(`text=${name}`);
+      assert.equal(await frame.getByRole("region", { name: "Speech on this device" }).getByRole("button", { name: "Install" }).count(), 2);
+    } else {
+      assert.equal(await frame.getByRole("region", { name: "Speech on this device" }).getByRole("button", { name: "Install" }).count(), 0);
+    }
+    await frame.getByRole("button", { name: "Done" }).click();
+    await mic(frame).waitFor();
+  });
+
   await check("settings changes are kept after a reload", async () => {
     // A separate browser (`fresh`): something on this Mac sends SIGTERM to a headless Chrome about 30 s after launch, and the checks
     // above have used up part of that time in the shared one.

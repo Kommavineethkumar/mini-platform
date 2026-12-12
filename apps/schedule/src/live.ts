@@ -47,9 +47,10 @@ const DISABLED = "Live sessions open in the Creative app, and it is turned off. 
  * cannot open shows the shell's own toast), so the app asks which apps are installed first and says so in its own words
  * when Creative is missing. When the list cannot be read the view is opened anyway.
  */
-export async function joinInMini(eventId: string, repeating: boolean, value: ScheduleEvent, host: LiveHost = mini as unknown as LiveHost): Promise<Joined> {
+export async function joinInMini(eventId: string, repeating: boolean, value: ScheduleEvent, host: LiveHost = mini as unknown as LiveHost, current: () => boolean = () => true): Promise<Joined> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
+    if (!current()) return { ok: false, message: "The workspace changed. Open the session again from its schedule." };
     if (Array.isArray(apps)) {
       const creative = apps.find((a) => typeof a === "object" && a !== null && (a as { id?: unknown }).id === CREATIVE_APP) as { enabled?: unknown } | undefined;
       if (!creative) return { ok: false, message: NOT_INSTALLED };

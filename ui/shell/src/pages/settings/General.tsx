@@ -1,7 +1,8 @@
-// General: where Mini opens, how it lays out, quicklinks, running in the background, the welcome tour. (Look and feel: Appearance.)
-import { ErrorNote, Locked, Select, formatShortcut, Button } from "@mini/kit";
-import { apps as installedApps, launchable } from "../../state";
-import { startOptions } from "../../state/startPage";
+// General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
+// tips, the welcome tour. (Look and feel: Appearance.)
+import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
+import { contexts, apps as installedApps, launchable } from "../../state";
+import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
 import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { surfaceAppFor } from "../../state/layoutModeModel";
 import { useAction } from "../common/hooks";
@@ -11,7 +12,14 @@ import { useCoreSettings } from "./core";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
+import { LinkApps } from "./LinkApps";
+import { labBar, labMoving, labSeasons } from "../../state/labSignals";
+import { PalettePins } from "./PalettePins";
+import { seasonWhyNow } from "../../state/seasonsStore";
+import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
+import { START_IN_STRIP_KEY, STRIP_WIDTH } from "../../state/stageModeModel";
+import { startTour } from "../../state/welcomeTour";
 
 export function General(props: PageProps) {
   const cs = useCoreSettings();
@@ -23,7 +31,14 @@ export function General(props: PageProps) {
   const start = startChoices.some((o) => o.value === rawStart) ? rawStart : "restore";
   // The organization fixed where Mini opens in its workspaces (dashboard.startPage): the host says so, and saving would be refused.
   const startLocked = cs.get<boolean>("general.startPageLocked", false) === true;
-  const startLabel = rawStart === "home" ? "New tab" : startChoices.find((o) => o.value === rawStart)?.label ?? "Where I left off";
+  // Flow ACC-22's locked copy: "Fieldwork Studio · Dashboard", the organisation in front and what it chose.
+  const lockedLine = lockedStartLine(contexts.value, labelOfStart(rawStart, startChoices));
+  /** Keep the new start page and say where Mini opens next time (the mock's "Saved." toast). */
+  const saveStart = async (v: string) => {
+    if (v === rawStart) return;
+    const ok = await act.run(() => cs.save("general.startPage", v));
+    if (ok !== undefined) props.toast("Saved. Mini opens there next time.");
+  };
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
@@ -32,28 +47,57 @@ export function General(props: PageProps) {
       <SectionHead title="General" sub="Where Mini opens and how it is laid out" />
       {loading ? <Loading rows={3} /> : (
         <SettingGroup>
-          <Setting id="start-page" title="Start page" sub={startLocked ? "Your organization decides what Mini shows when it opens in its workspaces." : "What Mini shows when it opens."}
+          <Setting id="start-page" title="Start page"
+            sub={startLocked
+              ? <><span style={{ display: "block" }}>Set by your organisation</span><span style={{ display: "block" }}>Your admin chose this. You can still open a new tab any time.</span></>
+              : "What Mini shows when it opens."}
             control={startLocked
-              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
-              : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))} options={startChoices} />} />
+              ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-body)", color: "var(--muted)" }}><Icon name="lock" size={13} /><span>{lockedLine}</span></span>
+              : <Select width={240} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
+          <Setting id="reopen-windows" title="Reopen windows and tabs" control={
+            <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
+              onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
           <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
-            control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
           <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
             help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}
-            control={<span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
+            control={<span style={{ display: "inline-flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button onClick={() => startEdit()}>Edit layout…</Button>
               {hasSavedEdits.value && (layoutEditSaved.value.enabled
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
-          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
+          {labMoving.value && (
+            <Setting id="move-in" title="Move in from another browser" sub="Bring bookmarks from a file your old browser exported, one labelled box at a time, with an undo."
+              control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
+          )}
+          {labSeasons.value && (
+            <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}. Name a few seasons of your week, each with its room, start page, quiet and schedule.`}
+              control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
+          )}
+          {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
+          <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
+          <Setting id="tips" title="Don't show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
+            control={<Toggle label="Don't show tips" on={tipsOff.value} onChange={setTipsOff} />} />
+          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent, in first run's steps. Nothing is changed or reinstalled."
+            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
+        </SettingGroup>
+      )}
+      {!loading && (
+        // Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so.
+        <SettingGroup title="Window">
+          <Setting id="start-in-strip" title="Start in the launcher strip" sub={`Open Mini as a ${STRIP_WIDTH} px strip when it has no panes to restore. From the next start.`}
+            help="Only the sidebar shows; pick an app and the stage attaches to its right. A window that restores panes opens in full. Setting: shell.startInStrip."
+            control={<Toggle label="Start in the launcher strip" on={cs.get<unknown>(START_IN_STRIP_KEY, false) === true} disabled={act.busy}
+              onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
         </SettingGroup>
       )}
       {!loading && (
         <SettingGroup>
-          <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: 10, borderTop: 0 }}>
+          <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-25)", borderTop: 0 }}>
             <div>
               <div class="ti">Quicklinks</div>
               <div class="su">Open a site from {formatShortcut("Mod+K")} by name; {"{query}"} searches it.</div>
@@ -62,6 +106,8 @@ export function General(props: PageProps) {
           </div>
         </SettingGroup>
       )}
+      {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
+      {!loading && labBar.value && <PalettePins />}
       <Background toast={props.toast} />
       <ErrorNote error={act.error ?? cs.error} />
     </>

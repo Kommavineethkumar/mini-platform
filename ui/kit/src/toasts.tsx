@@ -1,11 +1,20 @@
 // Stacked, actionable toasts. Up to `max` show as a stack (newest in front), the rest fold behind it; hovering or
 // focusing the stack fans it out. Each toast can carry inline actions (Approve / Deny …), is dismissed with its
-// close button, a sideways swipe or Esc while it has focus. Timers belong to the owner (it removes items).
+// close button, a sideways swipe or Esc while it has focus (unless it is not `dismissible`). Timers belong to the owner (it removes items), unless a
+// toast carries a `duration`: then the stack dismisses it itself, and the opt-in timer props apply (start-command.md
+// §7 item 3, Tide's first piece): `pauseOnHover`, `pauseWhenHidden`, `countdown` and `undoWindowMs`. Without them
+// nothing changes. `onDismiss` is told whether the person closed a toast or its timer ran out (`DismissReason`), so an
+// owner can keep the timed-out ones somewhere (the shell's tide line, start-command.md §7 item 10).
 import type { ComponentChildren, JSX } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "./components";
 
-export interface ToastAction { label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown> }
+export interface ToastAction {
+  label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
+  /** True: drawn but not pressable yet. The owner clears it when the action may act (the shell's click-through guard on a
+   *  request's Approve, TRUST-SPEC 5.10), so a press is never taken and then silently dropped. */
+  disabled?: boolean;
+}
 export interface StackToast {
   id: string | number;
   text: ComponentChildren;
@@ -15,16 +24,80 @@ export interface StackToast {
   actions?: ToastAction[];
   /** Pulse a "needs you" ring around the icon. */
   attention?: boolean;
+  /** Milliseconds until the stack dismisses this toast by itself. Without it the owner removes it (no timer here). */
+  duration?: number;
+  /** False: the person cannot put it away from the stack (no close button, no swipe, Esc does nothing); only its own
+   *  actions and its owner end it. The shell's approval requests under Tide, which are answered or snoozed, never
+   *  swiped away (command.html#tide). Default true. */
+  dismissible?: boolean;
+  /** Lines drawn under the text, across the toast's full width, before its actions: the shell's approval requests under
+   *  Tide show their card's four cells here in the Line form (TRUST-SPEC 5.11, command.html#tide). Not clamped with the
+   *  text, so the text running long never hides it. */
+  detail?: ComponentChildren;
+}
+
+/** Why a toast left: the person closed it (close button, Esc, a swipe), or its own timer ran out. */
+export type DismissReason = "closed" | "timeout";
+
+/** The undo window the shell asks for under Tide: a toast with an action stays up at least this long (8 s). */
+export const UNDO_WINDOW_MS = 8000;
+
+/** How long a timed toast stays up: its `duration`, raised to the undo window when it has an action. */
+export function toastDuration(t: Pick<StackToast, "duration" | "actions">, undoWindowMs?: number): number | undefined {
+  if (t.duration == null) return undefined;
+  return t.actions?.length && undoWindowMs ? Math.max(t.duration, undoWindowMs) : t.duration;
 }
 
 const GAP = 8;
 
-export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center }: { items: StackToast[]; onDismiss: (id: StackToast["id"]) => void; max?: number; label?: string; center?: boolean }) {
+/** Menus, popovers and the command palette (`.mini-menu`, `.collab-pop`, `.palette`) are what a person is using right now; a toast stack that has grown up over
+ * one of them, as it does on a narrow window over the last rows of a tall panel, steps aside until they close. */
+const OPEN_SURFACES = ".mini-menu, .collab-pop, .palette";
+function yieldsToOpenSurface(stack: HTMLElement): boolean {
+  const cards = [...stack.querySelectorAll<HTMLElement>(".mini-toast:not(.hidden)")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+  if (!cards.length) return false;
+  const left = Math.min(...cards.map((r) => r.left)), right = Math.max(...cards.map((r) => r.right));
+  const top = Math.min(...cards.map((r) => r.top)), bottom = Math.max(...cards.map((r) => r.bottom));
+  for (const m of document.querySelectorAll<HTMLElement>(OPEN_SURFACES)) {
+    const r = m.getBoundingClientRect();
+    if (Math.min(right, r.right) - Math.max(left, r.left) > 2 && Math.min(bottom, r.bottom) - Math.max(top, r.top) > 2) return true;
+  }
+  return false;
+}
+
+/** The whole message as a tooltip: a toast shows two or three lines, and a long one is otherwise unreadable past the ellipsis. */
+export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | undefined {
+  const parts = [t.text, t.sub].filter((p): p is string | number => typeof p === "string" || typeof p === "number").map(String);
+  const all = parts.join("\n");
+  return all.length > 60 ? all : undefined;
+}
+
+export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center, pauseOnHover, pauseWhenHidden, countdown, undoWindowMs }: {
+  items: StackToast[]; onDismiss: (id: StackToast["id"], reason: DismissReason) => void; max?: number; label?: string; center?: boolean;
+  /** Timed toasts wait while the pointer is over the stack or focus is inside it, and resume with the time they had left. */
+  pauseOnHover?: boolean;
+  /** Timed toasts wait while the window is hidden (`document.visibilityState`), and resume with the time they had left. */
+  pauseWhenHidden?: boolean;
+  /** Timed toasts show a thin bar of the time left (still under reduced motion); screen readers get it as text on focus. */
+  countdown?: boolean;
+  /** A timed toast with an action stays up at least this long (see UNDO_WINDOW_MS). */
+  undoWindowMs?: number;
+}) {
   const [open, setOpen] = useState(false);
+  // Hover and focus are kept apart for the pause: leaving with the pointer must not resume a toast that still has focus.
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const regionRef = useRef<HTMLElement | null>(null);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const refs = useRef(new Map<string, HTMLElement>());
   const order = [...items].reverse(); // newest first = front
-  useLayoutEffect(() => {
+  const latest = useRef({ order, heights });
+  latest.current = { order, heights };
+  // scrollHeight forces layout, so it is read only when the toasts or their content change (`contentKey`) or a card
+  // resizes (the observer: a width, density or text-scale change, a folded toast opening out). Without an observer,
+  // on every render.
+  const [measure] = useState(() => () => {
+    const { order, heights } = latest.current;
     const next: Record<string, number> = {};
     let changed = false;
     for (const t of order) {
@@ -33,43 +106,140 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       next[String(t.id)] = h;
       if (heights[String(t.id)] !== h) changed = true;
     }
-    if (changed || Object.keys(heights).length !== order.length) setHeights(next);
+    if (changed || Object.keys(heights).length !== order.length) { latest.current.heights = next; setHeights(next); }
   });
+  const observed = typeof ResizeObserver === "function";
+  // The shell rebuilds the item objects on every render, so content is compared by value where it is a primitive.
+  const contentKey = order.flatMap((t) => [t.id, t.text, t.sub, t.actions?.map((a) => a.label).join("\n"), t.dismissible === false]);
+  useLayoutEffect(measure, observed ? contentKey : undefined);
+  const ids = order.map((t) => String(t.id)).join("\n");
+  useLayoutEffect(() => {
+    if (!observed || !ids) return;
+    // Measured in the next frame: new heights resize the folded cards, and doing that inside the observer's own
+    // callback would raise "ResizeObserver loop completed with undelivered notifications".
+    let frame = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    for (const el of refs.current.values()) ro.observe(el);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [observed, ids, measure]);
+  // A focused toast that is removed takes its focus along without a focusout in every engine: a stack that still
+  // believed it had focus would hold the other toasts' timers forever.
+  useLayoutEffect(() => {
+    if (focused && !regionRef.current?.contains(document.activeElement)) setFocused(false);
+  }, [ids, focused]);
+  // A toast removed from under the pointer sends no mouseleave: when the set of toasts changes, a stack that neither the
+  // pointer nor the focus is in folds back, instead of staying fanned out over the page.
+  useLayoutEffect(() => {
+    const el = regionRef.current;
+    if (open && el && !el.matches(":hover") && !el.contains(document.activeElement)) setOpen(false);
+  }, [ids]);
+  const pageHidden = usePageHidden(!!pauseWhenHidden);
+  const paused = (!!pauseOnHover && (hovered || focused)) || pageHidden;
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
-  if (!order.length) { if (open) setOpen(false); return <section class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />; }
+  // The stack steps aside while a menu, popover or the palette is open over it.
+  useEffect(() => {
+    const el = regionRef.current;
+    if (!el || !ids) return;
+    let frame = 0;
+    const check = () => { frame = 0; el.toggleAttribute("data-yield", yieldsToOpenSurface(el)); };
+    const soon = () => { if (!frame) frame = requestAnimationFrame(check); };
+    soon();
+    // Menus come and go as children of the page: look again when the set of them changes or the window is resized.
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of [...r.addedNodes, ...r.removedNodes]) if (n instanceof Element && (n.matches(OPEN_SURFACES) || n.querySelector(OPEN_SURFACES))) return soon();
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    addEventListener("resize", soon);
+    return () => { cancelAnimationFrame(frame); mo.disconnect(); removeEventListener("resize", soon); el.removeAttribute("data-yield"); };
+  }, [ids, open]);
+  if (!order.length) {
+    if (open) setOpen(false);
+    if (hovered) setHovered(false);
+    if (focused) setFocused(false);
+    return <section ref={regionRef} class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />;
+  }
   let y = 0;
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });
   const total = Math.max(0, y - GAP);
-  const hidden = Math.max(0, order.length - max);
+  const folded = Math.max(0, order.length - max);
   const fh = heights[String(order[0]!.id)] ?? 44;
   return (
-    <section class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
-      onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}
-      onFocusIn={() => setOpen(true)} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOpen(false); }}
+    <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
+      onMouseEnter={() => { setOpen(true); setHovered(true); }} onMouseLeave={() => { setOpen(false); setHovered(false); }}
+      onFocusIn={() => { setOpen(true); setFocused(true); }}
+      onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) { setOpen(false); setFocused(false); } }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
-      {hidden > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{hidden} more</span>}
+      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
       {order.map((t, i) => (
         <ToastCard key={t.id} t={t} i={i} y={ys[i]!} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
           refFn={(el) => { if (el) refs.current.set(String(t.id), el); else refs.current.delete(String(t.id)); }}
-          onDismiss={() => onDismiss(t.id)} />
+          ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown}
+          onDismiss={(reason) => onDismiss(t.id, reason)} />
       ))}
     </section>
   );
 }
 
-function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss }: { t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: () => void }) {
+/** True while the window is hidden, followed through `visibilitychange`; always false when not asked to follow. */
+function usePageHidden(follow: boolean): boolean {
+  const read = () => follow && typeof document !== "undefined" && document.visibilityState === "hidden";
+  const [hidden, setHidden] = useState(read);
+  useEffect(() => {
+    setHidden(read());
+    if (!follow || typeof document === "undefined") return;
+    const on = () => setHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [follow]);
+  return hidden;
+}
+
+function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, paused, pauseOnHover, countdown }: {
+  t: StackToast; i: number; y: number; z: number; hidden: boolean; behind: boolean; fh: number; refFn: (el: HTMLElement | null) => void; onDismiss: (reason: DismissReason) => void;
+  /** This toast's own timer, when the stack times it. */
+  ms?: number; paused: boolean; pauseOnHover: boolean; countdown: boolean;
+}) {
   const [busy, setBusy] = useState<number | null>(null);
   const [leaving, setLeaving] = useState<0 | 1 | -1>(0);
   const drag = useRef<{ x0: number; dx: number; id: number } | null>(null);
   const el = useRef<HTMLElement | null>(null);
-  const leave = (dir: 1 | -1 = 1) => { setLeaving(dir); setTimeout(onDismiss, 150); };
+  const gone = useRef(false);
+  const leave = (dir: 1 | -1 = 1, reason: DismissReason = "closed") => {
+    if (gone.current) return;
+    gone.current = true; setLeaving(dir); setTimeout(() => onDismiss(reason), 150);
+  };
+  // The dismiss timer: `left` ms remain, counted from `at` while it runs. A pause banks the time that passed.
+  const timer = useRef<{ total: number; left: number; at: number } | null>(null);
+  const running = !!ms && !paused && !leaving;
+  useEffect(() => {
+    if (!ms) { timer.current = null; return; }
+    if (timer.current?.total !== ms) timer.current = { total: ms, left: ms, at: 0 };
+    const s = timer.current;
+    if (!running) return;
+    s.at = Date.now();
+    const h = setTimeout(() => { s.left = 0; leave(1, "timeout"); }, s.left);
+    return () => { clearTimeout(h); s.left = Math.max(0, s.left - (Date.now() - s.at)); };
+  }, [ms, running]);
+  // What is left, as words for a screen reader, written once when focus comes in: never ticking, never announced.
+  const [leftText, setLeftText] = useState("");
+  const leftId = useId();
+  const tellLeft = () => {
+    const s = timer.current;
+    if (!countdown || !s) return;
+    const left = running ? s.left - (Date.now() - s.at) : s.left;
+    const secs = Math.max(1, Math.ceil(left / 1000));
+    const unit = secs === 1 ? "second" : "seconds";
+    setLeftText(pauseOnHover ? `Waiting while you are here. Closes ${secs} ${unit} after you move away.` : `Closes in about ${secs} ${unit}.`);
+  };
+  const described = countdown && ms && leftText ? leftId : undefined;
   const run = async (a: ToastAction, n: number) => {
     setBusy(n);
     try { await a.run(); } finally { setBusy(null); }
   };
+  const fixed = t.dismissible === false;
   const onDown = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest("button")) return;
+    if (fixed || (e.target as HTMLElement).closest("button")) return;
     drag.current = { x0: e.clientX, dx: 0, id: e.pointerId };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -90,19 +260,23 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss }: { t: St
   };
   const icon = t.icon ?? (t.kind === "warn" || t.kind === "danger" ? "warn" : t.kind === "agent" || t.kind === "needs" ? "agent" : "check");
   return (
-    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}`} role="status" tabIndex={-1}
+    <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role="status" tabIndex={-1}
       aria-hidden={hidden ? "true" : undefined} inert={behind || hidden ? true : undefined}
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); leave(); } }}>
+      onFocusIn={tellLeft} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setLeftText(""); }}
+      onKeyDown={(e) => { if (e.key === "Escape" && !fixed) { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
-      <span class="tt">{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      {t.detail != null && t.detail !== false && <span class="td">{t.detail}</span>}
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
-          {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
+          {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null || a.disabled === true} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}
         </span>
       )}
-      <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => leave()}><Icon name="x" size={13} /></button>
+      {!fixed && <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" aria-describedby={described} onClick={() => leave()}><Icon name="x" size={13} /></button>}
+      {countdown && ms ? <span class="tbar" aria-hidden="true" style={{ "--toast-ms": `${ms}ms` } as JSX.CSSProperties} /> : null}
+      {described && <span id={leftId} class="sr-only" aria-live="off">{leftText}</span>}
     </div>
   );
 }

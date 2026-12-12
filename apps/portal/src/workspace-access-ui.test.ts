@@ -1,0 +1,191 @@
+// @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkspaceAccessRequests } from "./sections/WorkspaceAccessRequests";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
+
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined }));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body: unknown) {
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (method === "GET" && path === "/orgs/acme/workspace-access") {
+            state.reads++;
+            if (state.posts.length && state.holdList) await state.holdList;
+            if (state.listStatus !== 200) throw { status: state.listStatus, message: "fixture approval list unavailable" };
+            return { available: [], toDecide: state.waiting };
+          }
+          if (method === "POST") {
+            if (state.fail) throw { status: 409, message: "This request was already approved." };
+            state.posts.push({ path, body });
+            state.waiting = state.waiting.filter((r: any) => !path.includes(`/${r.id}/`));
+            return { request: {} };
+          }
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent === label).at(-1)?.click(); });
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(WorkspaceAccessRequests, { org: "acme" }), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
+  requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; document.body.append(root); });
+afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
+const mount = () => act(() => render(h(Harness, {}), root));
+
+it("lists who is asking to join which workspace", async () => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  expect(root.textContent).toContain("Workspace access");
+});
+
+it("keeps Approve and Deny visible without hover: the row is marked and the stylesheet shows its actions", async () => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  expect(root.querySelector(".mini-lr.decide-row")).not.toBeNull();
+  const css = readFileSync(join(process.cwd(), "src/portal.css"), "utf8");
+  expect(css).toMatch(/\.portal-list \.decide-row \.mini-lr-actions\s*\{\s*opacity:\s*1;/);
+});
+
+it("renders nothing when no request is waiting", async () => {
+  state.waiting = [];
+  mount();
+  await new Promise((r) => setTimeout(r, 30));
+  expect(root.textContent).not.toContain("Workspace access");
+});
+
+it("approves once even while the old workspace access row is waiting for refresh", async () => {
+  let release!: () => void;
+  state.holdList = new Promise<void>(resolve => { release = resolve; });
+  mount();
+  try {
+    await findText("Ines Ferreira wants to join Platform");
+    const oldApprove = [...root.querySelectorAll("button")].find(b => b.textContent === "Approve");
+    expect(oldApprove).toBeDefined();
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    expect(state.posts).toHaveLength(0);
+    press("Approve");
+    await findText("Ines Ferreira added to Platform");
+    expect(state.posts).toEqual([{ path: "/workspaces/ws_platform/access-requests/war_1/decision", body: { decision: "approve" } }]);
+    expect(root.textContent).toContain("wants to join");
+    act(() => oldApprove?.click());
+    expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
+    expect(state.posts).toHaveLength(1);
+  } finally { release(); }
+  await vi.waitFor(() => expect(root.textContent).not.toContain("wants to join"));
+});
+
+it("denies after a confirmation, and Cancel decides nothing", async () => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Deny");
+  await findText("Deny Ines Ferreira's request?");
+  press("Cancel");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(state.posts).toHaveLength(0);
+  press("Deny");
+  press("Deny");
+  await findText("Request from Ines Ferreira denied");
+  expect(state.posts[0].body).toEqual({ decision: "deny" });
+});
+
+it("says why a decision was refused and keeps the request", async () => {
+  state.fail = true;
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  press("Approve");
+  await findText("This request was already approved.");
+  expect(root.textContent).toContain("wants to join Platform");
+});
+
+it("words who the request goes to, and copes with a portal that does not know the endpoint", () => {
+  expect(approverWords(["Priya Nair"])).toBe("Request goes to Priya Nair");
+  expect(approverWords(["A", "B", "C"])).toBe("Request goes to A, B and C");
+  expect(approverWords([])).toBe("Ask a workspace admin to add you");
+  expect(sentWords(["Priya Nair", "B"])).toBe("Request sent to Priya Nair");
+  expect(normWorkspaceAccess({})).toEqual({ available: [], mine: [], toDecide: [] });
+});
+
+it("words a pending request and keeps the request id Withdraw needs", () => {
+  expect(pendingWords(["Priya Nair"])).toBe("Pending with Priya Nair");
+  expect(pendingWords(["A", "B", "C"])).toBe("Pending with A, B or C");
+  expect(pendingWords([])).toBe("Pending with a workspace admin");
+  const { available } = normWorkspaceAccess({ available: [
+    { workspaceId: "platform", name: "Platform", approvers: ["Priya Nair"], request: { id: "war_1", status: "pending" } },
+    { workspaceId: "finance", name: "Finance", approvers: [], request: { status: "pending" } },
+    { workspaceId: "ops", name: "Ops", approvers: [], request: { id: "war_9", status: "denied" } },
+    { workspaceId: "legal", name: "Legal", approvers: [], request: null },
+  ] });
+  expect(available.map((a) => [a.workspaceId, a.requested, a.requestId])).toEqual([
+    ["platform", true, "war_1"], ["finance", true, undefined], ["ops", false, undefined], ["legal", false, undefined],
+  ]);
+  expect(available.map((a) => "requestId" in a)).toEqual([true, false, false, false]);
+});
+
+it("offers approval-list recovery without recording a decision", async () => {
+  state.listStatus = 503;
+  mount();
+  await findText("Could not check workspace access requests.");
+  expect(root.textContent).not.toContain("wants to join");
+  expect(state.reads).toBe(1);
+  state.listStatus = 200;
+  press("Retry workspace requests");
+  await findText("Ines Ferreira wants to join Platform");
+  expect(state.reads).toBe(2);
+  expect(state.posts).toHaveLength(0);
+});
+
+it("keeps the approval section hidden when an older Portal lacks the route", async () => {
+  state.listStatus = 404;
+  mount();
+  await vi.waitFor(() => expect(state.reads).toBe(1));
+  expect(root.textContent).not.toContain("Workspace access");
+});
+
+it.each(["withdrawn", "changed"] as const)("dismisses the old approval once the reviewed row is %s", async (change) => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  const oldConfirm = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent === "Approve").at(-1)!;
+  state.waiting = change === "withdrawn" ? [] : [{ ...waiting()[0], workspaceName: "Renamed Platform" }];
+  act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["members"] } })); });
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?"));
+  act(() => oldConfirm.click());
+  expect(state.posts).toHaveLength(0);
+  if (change === "changed") {
+    await findText("Ines Ferreira wants to join Renamed Platform");
+    press("Approve");
+    await findText("Add Ines Ferreira to Renamed Platform?");
+    press("Approve");
+    await findText("Ines Ferreira added to Renamed Platform");
+    expect(state.posts).toHaveLength(1);
+  }
+});

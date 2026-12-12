@@ -2,7 +2,7 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -10,7 +10,8 @@ import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { hasMenubarWidget, menubarPrefs, menubarWidgetsFull } from "../../state/menubarPrefs";
-import { galleryWidgets, prerequisite, targetsFor, type GalleryWidget, type Target } from "../../state/widgetsModel";
+import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
+import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target } from "../../state/widgetsModel";
 import { useContexts } from "../common/data";
 import { useLoad } from "../common/hooks";
 import { shellToast } from "../common/shell";
@@ -18,29 +19,47 @@ import { AppIcon } from "../common/ui";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { installSource, type RichEntry } from "../library/logic";
 
+/** Whether Schedule's River lab is on, which turns its Up next widget into the next two islands. Off when Schedule is not here. */
+async function riverOn(): Promise<boolean> {
+  const lab = labById("river");
+  if (!lab || !(appsSignal.peek() ?? []).some((a) => a.id === SCHEDULE_APP)) return false;
+  return readLab(lab).catch(() => false);
+}
+
 /** Everything the gallery can offer in this context: installed apps' widgets, switched-off apps' and the Library's. */
 export function useGallery() {
   const tree = useContexts();
   const data = useLoad(async () => {
-    const [listed, catalog] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[])]);
-    return { listed, catalog };
+    const [listed, catalog, river] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[]), riverOn()]);
+    return { listed, catalog, river };
   }, [appsSignal.value, catalogVersion.value]);
-  const widgets = useMemo(() => galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), [appsSignal.value, data.data]);
-  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, reload: data.reload, tree: tree.data };
+  const widgets = useMemo(
+    () => withLabPreviews(galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), { river: data.data?.river === true }),
+    [appsSignal.value, data.data],
+  );
+  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, cause: data.error && !data.data ? data.cause : undefined, reload: data.reload, tree: tree.data };
 }
 
 const ORDER: WidgetSize[] = ["s", "m", "l", "xl"];
 const CELL = 160, ROW = 150, GAP = 14;
 
+/**
+ * The two looks the add-widget preview can show (LIB-20). Both are the one shipped preset: Glass as it draws where the Mac can
+ * blur, Flat as the same preset draws opaque (Reduce transparency, Increase contrast, or no glass). The picker changes the
+ * preview only: a placed widget takes Mini's look, which picks between the two.
+ */
+export type PreviewLook = "glass" | "flat";
+export const PREVIEW_LOOKS: { value: PreviewLook; label: string }[] = [{ value: "glass", label: "Glass" }, { value: "flat", label: "Flat" }];
+
 /** A widget's static preview in the shared card, drawn at its real size and scaled to `width` (the Dashboard catalog's look). */
-export function PreviewCard({ w, size, width = 272 }: { w: GalleryWidget; size: WidgetSize; width?: number }) {
+export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: GalleryWidget; size: WidgetSize; width?: number; look?: PreviewLook }) {
   const cols = size === "s" ? 1 : size === "xl" ? 4 : 2, rows = size === "l" || size === "xl" ? 2 : 1;
   const W = cols * CELL + (cols - 1) * GAP, H = rows * ROW + (rows - 1) * GAP;
   const k = Math.min(1, width / W);
   return (
-    <div class="wg-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
+    <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
-        <WidgetCard size={size} title={w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
+        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={(w.preview ?? null) as WgData | null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
@@ -49,6 +68,7 @@ export function PreviewCard({ w, size, width = 272 }: { w: GalleryWidget; size: 
 
 function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
   const [size, setSize] = useState<WidgetSize>(w.defaultSize);
+  const [look, setLook] = useState<PreviewLook>("glass");
   const team = teamTarget.value;
   const targets = targetsFor(w, {
     teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
@@ -69,13 +89,18 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
         <div style={{ minWidth: 0, flex: 1 }}><div class="tt">{w.title}</div><div class="st">{w.appName}</div></div>
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}
       </div>
-      <div class="wg-stage" aria-label={`Preview, ${WG_SIZE_LABEL[size]}`}><PreviewCard w={w} size={size} /></div>
+      <div class="wg-stage" aria-label={`Preview, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
       {w.description && <p class="wg-desc">{w.description}</p>}
-      {w.sizes.length > 1 && (
-        <span class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`}>
-          {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+      <div class="wg-pick">
+        {w.sizes.length > 1 && (
+          <span class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`}>
+            {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+          </span>
+        )}
+        <span title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+          <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
-      )}
+      </div>
       <div class="wg-actions">
         {targets.map((t) => (
           <span key={t.target} title={t.why}>
@@ -92,7 +117,7 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
 
 /** A grid of cards with the install-then-place flow. `onPlaced` fires after a widget was added (the page refreshes). */
 export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
-  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string) => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
+  widgets: GalleryWidget[]; tree: ContextsTree | undefined; toast: (t: string, action?: undefined, tone?: "error") => void; onPlaced?: () => void; empty?: { title: string; sub?: string };
 }) {
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<{ target: InstallTarget; then: () => Promise<void> } | null>(null);
@@ -102,7 +127,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
     try {
       toast(await placeWidget({ widget: w, target: t, size }));
       onPlaced?.();
-    } catch (e) { toast(explain(e)); } finally { setBusy(false); }
+    } catch (e) { toast(explain(e), undefined, "error"); } finally { setBusy(false); }
   };
   const add = async (w: GalleryWidget, t: Target, size: WidgetSize) => {
     const pre = prerequisite(w);
@@ -110,7 +135,7 @@ export function GalleryGrid({ widgets, tree, toast, onPlaced, empty }: {
       const e = w.catalog as RichEntry;
       setFlow({ target: { source: installSource(e), name: e.name, icon: e.icon, category: e.category }, then: () => place(w, t, size) });
     } else if (pre.kind === "enable") {
-      try { await api.enable(w.appId, true); } catch (e) { toast(explain(e)); return; }
+      try { await api.enable(w.appId, true); } catch (e) { toast(explain(e), undefined, "error"); return; }
       await place(w, t, size);
     } else await place(w, t, size);
   };

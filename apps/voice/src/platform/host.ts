@@ -3,10 +3,13 @@ import type { Mini } from "@mini/sdk";
 import { BOT_PICTURE_ACTION, botLookOf, readBotPictures } from "@mini/types";
 import type { Platform } from "../controller";
 import type { BotTarget, RunInfo } from "../core/handoff";
-import { speechProviders, type ModelEntry } from "../core/providers";
+import { speakers, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
 import { canRecord, startMeterOnly, startRecording } from "./mic";
+import { createPlayer, createRoutedTts } from "./servertts";
 import { createTts } from "./tts";
+import { toWav } from "./wav";
+import { readPacks, type SpeechPacks } from "../core/installs";
 import { recognitionCtor, startWebSpeech } from "./webspeech";
 
 export interface Host {
@@ -14,17 +17,47 @@ export interface Host {
   /** False once we know the Agent app is not installed (so hand-offs fail with a clear message). */
   agentInstalled(): boolean | null;
   refreshAgent(): Promise<boolean>;
+  /** Who can turn speech into text and who can read text aloud, from `model/models`. */
+  speech(): Promise<SpeechCatalog>;
+  /** The speech models that can be downloaded to this computer, and where each one stands. */
+  packs(): Promise<SpeechPacks>;
+  /** Start a download (`install`), stop one (`cancel`), or delete an installed model (`remove`). Answers with the list afterwards. */
+  pack(op: "install" | "cancel" | "remove", id: string): Promise<SpeechPacks>;
+  /** True when this browser has a voice of its own (speechSynthesis). */
+  browserVoice: boolean;
+}
+
+export interface SpeechCatalog {
+  listeners: SpeechProvider[];
+  speakers: Speaker[];
 }
 
 export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
   let agent: boolean | null = null;
+  let known: Speaker[] = [];
+  const browserTts = createTts();
 
-  const refreshAgent = async () => {
-    try {
-      const list = await mini.actions.list();
-      agent = list.some((a: { id?: string }) => a.id === "agent.runs.list.v1" || a.id === "agent.ask.v1");
-    } catch { /* keep the last answer */ }
-    return agent !== false;
+  // Asked of the host directly: the SDK's `model.models()` keeps the model rows only, and the declared speech models
+  // are on the provider rows.
+  const speech = async (): Promise<SpeechCatalog> => {
+    const r = await mini.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ProviderRow[] }>("model", "models", {});
+    const models = Array.isArray(r) ? r : (r?.models ?? []);
+    const rows = Array.isArray(r) ? [] : (r?.providers ?? []);
+    known = speakers(rows);
+    return { listeners: speechProviders(models, rows), speakers: known };
+  };
+
+  let agentInflight: Promise<boolean> | null = null;
+  const refreshAgent = () => {
+    if (agentInflight) return agentInflight;
+    agentInflight = (async () => {
+      try {
+        const list = await mini.actions.list();
+        agent = list.some((a: { id?: string }) => a.id === "agent.runs.list.v1" || a.id === "agent.ask.v1");
+      } catch { /* keep the last answer */ }
+      return agent !== false;
+    })().finally(() => { agentInflight = null; });
+    return agentInflight;
   };
 
   const platform: Platform = {
@@ -33,18 +66,17 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
     navigatorLanguage: () => navigator.language || "en-US",
-    async speechProviders() {
-      const models = (await mini.model.models()) as ModelEntry[];
-      return speechProviders(models);
-    },
+    speechProviders: async () => (await speech()).listeners,
     webSpeech: recognitionCtor(),
     canRecord,
     startRecording,
     startMeter: startMeterOnly,
     startWebSpeech,
     async transcribe(clip, o) {
-      const audio = await clip.audio();
-      const r = await mini.cap<{ text: string }>("model", "transcribe", { audio, mime: clip.mime, ...(o.language ? { language: o.language } : {}), ...(o.provider ? { provider: o.provider } : {}) });
+      const recorded = await clip.audio();
+      // Speech on this computer reads WAV only; everything else takes the recording as it is.
+      const audio = o.wav ? await toWav(window, recorded) : recorded;
+      const r = await mini.cap<{ text: string }>("model", "transcribe", { audio, mime: o.wav ? "audio/wav" : clip.mime, ...(o.language ? { language: o.language } : {}), ...(o.provider ? { provider: o.provider } : {}) });
       return r?.text ?? "";
     },
     async listRuns() {
@@ -84,10 +116,11 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
         return r.output as { status?: string; text?: string };
       });
     },
-    async getRun(id) {
-      const result = await mini.invoke("agent.run.get.v1", { task: id });
+    async getRun(id, o) {
+      // `card` only for per-step narration (Labs): the plan's step titles and the current one, never what a step read or wrote.
+      const result = await mini.invoke("agent.run.get.v1", { task: id, ...(o?.card ? { card: true } : {}) });
       if (result.status !== "ok") throw new Error("The Agent run is unavailable.");
-      return result.output as { status: string; text?: string };
+      return result.output as { status: string; text?: string; card?: unknown };
     },
     async cancelRun(runId) {
       // Always by id: without one the Agent stops whichever run is newest, which may not be ours.
@@ -97,11 +130,23 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     },
     handOff(launch) {
       if (agent === false) throw new Error("The Agent app is not installed. Install it from the Library, then try again.");
-      mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, params: launch.params });
+      mini.ui.openView({ app: launch.app, view: launch.view, slot: launch.slot, ...(launch.instance ? { instance: launch.instance } : {}), params: launch.params });
     },
     notify: (text) => mini.ui.toast(text),
     allowMic: () => mini.ui.openView({ app: "core", view: "library", params: { app: "dev.mini.voice", section: "permissions" } }),
-    tts: createTts(),
+    tts: createRoutedTts({
+      browser: browserTts,
+      fetchClip: async (text, o) => {
+        const r = await mini.cap<{ audio: string; mime: string }>("model", "speak", { text, provider: o.provider, speed: o.speed });
+        if (!r?.audio) throw new Error("The voice provider sent no audio.");
+        return r;
+      },
+      play: createPlayer(),
+      spareProvider: () => known[0]?.id,
+      onFail: (message) => mini.ui.toastError(`Voice: ${message}${browserTts ? " Using the browser voice for this reply." : ""}`),
+    }),
   };
-  return { platform, agentInstalled: () => agent, refreshAgent };
+  const packs = async () => readPacks(await mini.cap("speech", "catalog", {}));
+  const pack = async (op: "install" | "cancel" | "remove", id: string) => readPacks(await mini.cap("speech", op, { id }));
+  return { platform, agentInstalled: () => agent, refreshAgent, speech, packs, pack, browserVoice: !!browserTts };
 }

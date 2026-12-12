@@ -35,13 +35,13 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
   const narrow = width > 0 && width < NARROW;
 
   return (
-    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       <Legend />
       {res.data === undefined && !res.error ? <LoadingRows rows={4} />
         : map.lanes.length === 0 ? <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>
         : narrow ? <Agenda map={map} today={today} onOpen={onOpen} /> : <Timeline map={map} today={today} onOpen={onOpen} />}
       {map.unplaced.length > 0 && (
-        <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", alignItems: "center" }}>
           <span>Not on the roadmap yet:</span>
           {map.unplaced.map((r) => <Button key={r.key} size="sm" kind="ghost" onClick={() => onOpen(r.key)}>{r.name}</Button>)}
         </div>
@@ -94,10 +94,10 @@ function Timeline({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>
         <ul class="portal-list" aria-label="Roadmap. Use the arrow keys to move between dates." onKeyDown={onKey}>
           {map.lanes.map((lane, li) => (
             <li key={lane.row.key} class="portal-roadmap-lane">
-              <button type="button" class="portal-rowbtn" onClick={() => onOpen(lane.row.key)} style={{ flexDirection: "column", alignItems: "flex-start", gap: 2 }}
+              <button type="button" class="portal-rowbtn" onClick={() => onOpen(lane.row.key)} style={{ flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-05)" }}
                 aria-label={`${lane.row.name}, ${HEALTH_LABEL[lane.row.health]}${lane.row.status ? `, ${STATUS_LABEL[lane.row.status]}` : ""}. Open details`}>
-                <span class="ell" style={{ fontWeight: 600, maxWidth: "100%" }}>{lane.row.name}</span>
-                <span style={{ display: "flex", gap: 4, alignItems: "center", maxWidth: "100%" }}>
+                <span class="ell" style={{ fontWeight: "var(--fw-semibold)", maxWidth: "100%" }}>{lane.row.name}</span>
+                <span style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", maxWidth: "100%" }}>
                   <Pill kind={HEALTH_KIND[lane.row.health]} dot>{HEALTH_LABEL[lane.row.health]}</Pill>
                   {lane.undated.length > 0 && <span class="muted num ell" style={{ fontSize: "var(--fs-meta)" }}>+{lane.undated.length} undated</span>}
                 </span>
@@ -138,15 +138,15 @@ function MarkButton({ m, at, today, focusable, dataAt, onFocus, onClick }: { m: 
 function Agenda({ map, today, onOpen }: { map: ReturnType<typeof buildRoadmap>; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
   const months = useMemo(() => agenda(map), [map]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       {months.map((g) => (
         <section key={g.month} aria-label={g.label}>
-          <h3 class="cap" style={{ margin: "0 0 4px" }}>{g.label}</h3>
+          <h3 class="cap" style={{ margin: "0 0 var(--sp-1)" }}>{g.label}</h3>
           <ul class="portal-list">
             {g.marks.map((m) => (
               <li key={m.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => onOpen(m.key, m.kind === "milestone" ? "milestones" : "overview")} aria-label={markWords(m, today)}>
-                  <span class="num" style={{ width: 28, textAlign: "right", fontWeight: 600, flex: "none" }} aria-hidden="true">{Number(m.day.slice(8))}</span>
+                  <span class="num" style={{ width: 28, textAlign: "right", fontWeight: "var(--fw-semibold)", flex: "none" }} aria-hidden="true">{Number(m.day.slice(8))}</span>
                   <span class="portal-roadmap-dot" style={{ background: TONE_FILL[m.tone] }} aria-hidden="true" />
                   <span style={{ flex: 1, minWidth: 0 }} aria-hidden="true">
                     <span class="ell" style={{ display: "block" }}>{m.kind === "target" ? `${m.project} target` : m.title}</span>

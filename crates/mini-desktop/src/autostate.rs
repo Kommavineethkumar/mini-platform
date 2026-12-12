@@ -11,7 +11,7 @@ use std::time::Instant;
 
 /// Whether this engine reports every request with method and status (`network` result `complete`): WebKitGTK
 /// (resource-load signals) and WebView2 (CDP `Network.*`) do; WKWebView only has resource timing.
-pub const NETWORK_COMPLETE: bool = cfg!(any(target_os = "linux", windows));
+pub const NETWORK_COMPLETE: bool = !mini_host::os::Os::current().is_mac();
 
 /// Entries kept per page and per log.
 pub const RING: usize = 500;
@@ -165,11 +165,79 @@ pub struct PageLogs {
     /// `false`: only resource timing is available (no method or status for subresources).
     pub network_complete: bool,
     last_error_event: Option<Instant>,
+    /// Until when a `watch` (a pending wait) accepts the page's DOM-change notices.
+    watch_until: Option<Instant>,
+    last_dom_event: Option<Instant>,
+    /// Whether the page's overlay asked for presses on the agent's cursor (Visible hands, `overlay {grab: true}`).
+    grab: bool,
+    last_grab_event: Option<Instant>,
+    /// Gathered highlights: the marks asked for presses.
+    mark_press: bool,
+    last_mark_event: Option<Instant>,
+    /// X-ray: the other origins the current top-level document sent requests to (`origins`).
+    sites: mini_host::engines::sites::SiteCounts,
+    /// Look again: the current top document's `Cache-Control` (`docCache`); `None` until the engine reports its response,
+    /// `Some(None)` when the response had none.
+    doc_cache: Option<Option<String>>,
 }
+
+/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
+pub const DOM_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(40);
+/// Longest `watch` lease.
+pub const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(120);
+/// Least time between two `overlayGrab` events of one page (a press is one event; the page side holds 300 ms too).
+pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None, mark_press: false, last_mark_event: None, sites: Default::default(), doc_cache: None }
+    }
+
+    /// The overlay asked for presses on the agent's cursor (`true`), or stopped asking or went (`false`).
+    pub fn set_grab(&mut self, on: bool) {
+        self.grab = on;
+    }
+
+    /// A press on the agent's cursor arrived: whether to send an `overlayGrab` event. Only while the overlay asks for
+    /// presses, at most one per [`GRAB_EVENT_GAP`]; a press is answered once, so the page must ask again for the next.
+    pub fn grab_notice(&mut self, now: Instant) -> bool {
+        let emit = self.grab && self.last_grab_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            self.last_grab_event = Some(now);
+            self.grab = false;
+        }
+        emit
+    }
+
+    /// The page's marks asked for presses (`true`), or were set without them, cleared or went (`false`).
+    pub fn set_mark_press(&mut self, on: bool) {
+        self.mark_press = on;
+    }
+
+    /// A press on a mark arrived: whether to send a `marksPressed` event. Only while the marks ask for presses, at most
+    /// one per [`GRAB_EVENT_GAP`]; the marks stay pressable.
+    pub fn mark_notice(&mut self, now: Instant) -> bool {
+        let emit = self.mark_press && self.last_mark_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            self.last_mark_event = Some(now);
+        }
+        emit
+    }
+
+    /// Arm (`Some(lease)`, capped at [`WATCH_MAX`]) or disarm (`None`) the page's DOM-change notices.
+    pub fn watch(&mut self, lease: Option<std::time::Duration>, now: Instant) {
+        self.watch_until = lease.map(|l| now + l.min(WATCH_MAX));
+    }
+
+    /// A DOM-change notice arrived: whether to send a `domChanged` event (the page is armed and the last event is at
+    /// least [`DOM_EVENT_GAP`] old). Notices of a page nobody is waiting on are dropped.
+    pub fn dom_notice(&mut self, now: Instant) -> bool {
+        let armed = self.watch_until.is_some_and(|u| now < u);
+        let emit = armed && self.last_dom_event.is_none_or(|t| now.duration_since(t) >= DOM_EVENT_GAP);
+        if emit {
+            self.last_dom_event = Some(now);
+        }
+        emit
     }
 
     /// Add a console entry; returns its seq and whether a `console` event should be sent (errors only, at
@@ -185,7 +253,37 @@ impl PageLogs {
     }
 
     pub fn push_network(&mut self, e: NetEntry) -> u64 {
+        self.sites.note(&e.url, &e.kind, e.failed);
         self.network.push(e)
+    }
+
+    /// A new top-level document started loading at `url`: X-ray counts its other origins afresh.
+    pub fn page_started(&mut self, url: &str) {
+        self.sites.start(url, now_ms());
+        self.doc_cache = None;
+    }
+
+    /// The top document's own response arrived, with this `Cache-Control` (`None`: it had none).
+    pub fn doc_response(&mut self, cache_control: Option<String>) {
+        self.doc_cache = Some(cache_control);
+    }
+
+    /// `docCache` result (CONTRACT § 3.1.1): `{top, noStore, private}`, `null`s while the response is unknown (an engine
+    /// that does not report it, or a page restored without a response).
+    pub fn doc_cache_result(&self) -> Value {
+        let top = self.sites.result(self.network_complete)["top"].as_str().map(str::to_string);
+        mini_host::engines::sites::doc_cache_result(top.as_deref(), self.doc_cache.as_ref().map(Option::as_deref))
+    }
+
+    /// `origins` result (CONTRACT § 3.1.1): `{top, origins:[{origin, count, failed, kinds}], other, since, complete}`.
+    pub fn sites_result(&self) -> Value {
+        self.sites.result(self.network_complete)
+    }
+
+    /// The hosts of the current document and of the other origins it reached (X-ray's "Stored about you").
+    pub fn site_hosts(&self) -> (Option<String>, Vec<String>) {
+        let r = self.sites.result(self.network_complete);
+        (r["top"].as_str().map(str::to_string), self.sites.hosts())
     }
 
     /// `console` result: `{entries:[{seq, level, text, source?, line?, ts}], next}`.
@@ -240,6 +338,12 @@ pub enum HookEvent {
     Net(NetEntry),
     /// The person pressed the mouse (or a pen, a finger) in the page.
     Press,
+    /// The top document changed while a wait was pending (the agent's `watch`).
+    Dom,
+    /// The person pressed the agent's cursor (Visible hands).
+    Grab,
+    /// The person pressed one of their marks (Gathered highlights).
+    Mark,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -277,6 +381,10 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                 }));
             }
             Some("p") => out.push(HookEvent::Press),
+            // One per message counts: a batch of them says no more than one.
+            Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
+            Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),
+            Some("m") if !out.contains(&HookEvent::Mark) => out.push(HookEvent::Mark),
             _ => {}
         }
     }
@@ -661,6 +769,85 @@ mod tests {
     }
 
     #[test]
+    fn dom_notices_need_the_nonce_and_count_once_per_message() {
+        let msg = json!({"n": "secret", "b": [{"k": "d", "ts": 5}, {"k": "d"}, {"k": "p"}, {"k": "d", "junk": [1, 2]}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Dom, HookEvent::Press]);
+        assert!(parse_hook_message(&msg, "guess").is_empty());
+    }
+
+    #[test]
+    fn dom_notices_reach_the_app_only_while_armed_and_at_most_every_40_ms() {
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.dom_notice(t0), "nobody is waiting: dropped");
+        logs.watch(Some(Duration::from_secs(5)), t0);
+        assert!(logs.dom_notice(t0));
+        assert!(!logs.dom_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.dom_notice(t0 + DOM_EVENT_GAP));
+        assert!(!logs.dom_notice(t0 + Duration::from_secs(5)), "the lease ran out");
+        logs.watch(Some(Duration::from_secs(3600)), t0);
+        assert!(!logs.dom_notice(t0 + WATCH_MAX + Duration::from_millis(1)), "a lease is capped");
+        logs.watch(Some(Duration::from_secs(5)), t0);
+        logs.watch(None, t0);
+        assert!(!logs.dom_notice(t0 + Duration::from_secs(1)), "disarmed");
+    }
+
+    #[test]
+    fn x_ray_counts_other_origins_of_the_current_document_and_says_when_it_may_miss_some() {
+        let net = |url: &str, failed: bool| NetEntry { method: "".into(), url: url.into(), status: None, kind: "image".into(), ms: None, bytes: None, ts: 1, failed };
+        let mut logs = PageLogs::new(false);
+        logs.page_started("https://a.test/");
+        logs.push_network(net("https://a.test/logo.png", false));
+        logs.push_network(net("https://px.test/1.gif", false));
+        logs.push_network(net("https://px.test/2.gif", true));
+        let v = logs.sites_result();
+        assert_eq!(v["origins"], json!([{"origin": "https://px.test", "count": 2, "failed": 1, "kinds": ["image"]}]));
+        assert_eq!(v["complete"], false, "timing-only engines may miss requests");
+        assert_eq!(logs.network.read(None, 10, |_| true).0.len(), 3, "every request still reaches the network log");
+        logs.page_started("https://b.test/");
+        assert_eq!(logs.sites_result()["origins"], json!([]));
+        assert_eq!(logs.sites_result()["top"], "https://b.test");
+    }
+
+    #[test]
+    fn grab_notices_need_the_nonce_and_count_once_per_message() {
+        let msg = json!({"n": "secret", "b": [{"k": "g", "ts": 5}, {"k": "g"}, {"k": "d"}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Grab, HookEvent::Dom]);
+        assert!(parse_hook_message(&msg, "guess").is_empty());
+    }
+
+    #[test]
+    fn a_press_on_the_cursor_reaches_the_app_only_while_the_overlay_asks_and_once() {
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.grab_notice(t0), "the overlay did not ask for presses: dropped");
+        logs.set_grab(true);
+        assert!(logs.grab_notice(t0));
+        assert!(!logs.grab_notice(t0 + GRAB_EVENT_GAP), "one press is answered once; the overlay asks again for the next");
+        logs.set_grab(true);
+        assert!(!logs.grab_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.grab_notice(t0 + GRAB_EVENT_GAP));
+        logs.set_grab(true);
+        logs.set_grab(false);
+        assert!(!logs.grab_notice(t0 + Duration::from_secs(5)), "stopped asking");
+    }
+
+    #[test]
+    fn a_press_on_a_mark_reaches_the_app_only_while_the_marks_ask_and_stays_pressable() {
+        let msg = json!({"n": "secret", "b": [{"k": "m", "ts": 5}, {"k": "m"}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Mark]);
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.mark_notice(t0), "the marks did not ask for presses: dropped");
+        logs.set_mark_press(true);
+        assert!(logs.mark_notice(t0));
+        assert!(!logs.mark_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.mark_notice(t0 + GRAB_EVENT_GAP), "the marks stay pressable");
+        logs.set_mark_press(false);
+        assert!(!logs.mark_notice(t0 + Duration::from_secs(5)), "cleared");
+    }
+
+    #[test]
     fn prompts_are_answered_once_by_the_right_page_and_kind() {
         let mut p: Prompts<&'static str> = Prompts::new();
         let t0 = Instant::now();
@@ -773,5 +960,18 @@ mod tests {
         assert_eq!(kind_of_mime("application/vnd.api+json", false), "fetch");
         assert_eq!(kind_of_mime("video/mp4", false), "media");
         assert_eq!(kind_of_mime("", false), "other");
+    }
+
+    #[test]
+    fn look_again_hears_the_top_document_s_cache_rules_and_forgets_them_with_the_document() {
+        let mut logs = PageLogs::new(true);
+        logs.page_started("https://a.test/");
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://a.test", "noStore": null, "private": null}));
+        logs.doc_response(Some("private, max-age=0".into()));
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://a.test", "noStore": false, "private": true}));
+        logs.page_started("https://b.test/");
+        assert_eq!(logs.doc_cache_result()["private"], json!(null));
+        logs.doc_response(None);
+        assert_eq!(logs.doc_cache_result(), json!({"top": "https://b.test", "noStore": false, "private": false}));
     }
 }

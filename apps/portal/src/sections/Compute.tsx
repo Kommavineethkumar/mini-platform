@@ -1,23 +1,54 @@
-import { useState } from "preact/hooks";
-import { Button, Card, Field, Pill, Section, Select, Table, TextArea, ago } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Card, Field, Pill, Section, Select, Stat, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
-import { toPortalError } from "../host";
+import { mini, toPortalError } from "../host";
+import {
+  computeSubmissionCanRetry, computeSubmissionFingerprint, computeSubmissionReceipt, computeSubmissionStore,
+  newComputeSubmission, retryComputeSubmission, type PendingComputeSubmission,
+} from "../computeReceipt";
 import { bare, plural } from "../util";
 import {
-  SUMMARIZE_OPS, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
-  type ComputeJob, type ComputePools, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
+  SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
+  type ComputeJob, type ComputePools, type ComputeSummary, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
 } from "../compute";
 
 export function Compute() {
   const s = useSession();
   const org = bare(s.org.id);
-  const pools = useResource(() => api.computePools(org), [org]);
-  const jobs = useResource(() => api.computeJobs(org), [org]);
-  const owner = can(s.role, "compute.manage");
-  const refresh = async () => { await Promise.all([pools.reload(), jobs.reload()]); };
+  const person = s.me.user.id, workspace = mini.context?.workspace;
+  return <ScopedCompute key={JSON.stringify([s.account, person, org, s.role, workspace])}
+    account={s.account} person={person} workspace={workspace} org={org} owner={can(s.role, "compute.manage")} teamName={s.org.name} />;
+}
+
+function ScopedCompute({ account, person, workspace, org, owner, teamName }: { account: string; person: string; workspace?: string; org: string; owner: boolean; teamName: string }) {
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const isCurrent = () => active.current && mini.context?.workspace === workspace;
+  const pools = useResource(() => api.computePools(account, org), []);
+  const jobs = useResource(() => api.computeJobs(account, org), []);
+  const refreshJobs = () => { if (isCurrent()) void jobs.reload(); };
+  useEffect(() => {
+    let inactive = false;
+    let queued: ReturnType<typeof setTimeout> | undefined;
+    const onReturn = () => {
+      if (queued !== undefined || !isCurrent()) return;
+      queued = setTimeout(() => { queued = undefined; refreshJobs(); }, 0);
+    };
+    const off = mini.onActive?.(shown => {
+      if (!shown) inactive = true;
+      else if (inactive) { inactive = false; onReturn(); }
+    });
+    window.addEventListener("focus",onReturn);
+    return () => {
+      off?.(); window.removeEventListener("focus",onReturn);
+      if (queued !== undefined) clearTimeout(queued);
+    };
+  }, [jobs.reload, workspace]);
+  const jobStatus = jobs.data === undefined ? "unconfirmed" : jobs.error || jobs.loading ? "last-confirmed" : "current";
+  const refresh = async () => { if (isCurrent()) await Promise.all([pools.reload(), jobs.reload()]); };
   const empty = (p: ComputePools) => p.owned.length === 0 && p.granted.length === 0 && !owner;
   return (
     <Page>
@@ -25,12 +56,18 @@ export function Compute() {
       <Note icon="lock">
         Pools take structured data jobs and the mock provider only. They never take remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
       </Note>
+      <div style={{ display:"flex", alignItems:"center", gap:"var(--sp-2)" }}>
+        <Button size="sm" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button>
+        {jobs.loading && <span role="status">{jobs.data === undefined ? "Checking job status…" : "Checking job status. Showing the last confirmed results."}</span>}
+        {jobs.error && <span role="status">{jobs.data === undefined ? "Could not check job status." : "Could not refresh job status. Showing the last confirmed results."}</span>}
+      </div>
       <Async res={pools} isEmpty={empty} empty={<EmptyState icon="cpu" title="No shared compute yet" sub="When another organisation gives yours a share of a pool, it appears here." />}>
         {(p) => (
-          <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: 14 }}>
-            {p.granted.map((g) => <GrantedCard key={g.id} pool={g} org={org} jobs={(jobs.data ?? []).filter((j) => j.poolId === g.id)} onChange={refresh} />)}
-            {p.owned.map((o) => <OwnedCard key={o.id} pool={o} onChange={refresh} />)}
-            {owner && <NewPool org={org} onChange={refresh} />}
+          <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: "var(--sp-35)" }}>
+            {p.owned.length + p.granted.length > 0 && <ComputeStrip summary={computeSummary(p, jobs.data ?? [])} jobsKnown={jobs.data !== undefined} team={teamName} />}
+            {p.granted.map((g) => <GrantedCard key={g.id} account={account} person={person} workspace={workspace} isCurrent={isCurrent} pool={g} org={org} jobs={(jobs.data ?? []).filter((j) => j.poolId === g.id)} jobStatus={jobStatus} onChange={refresh} />)}
+            {p.owned.map((o) => <OwnedCard key={o.id} account={account} isCurrent={isCurrent} pool={o} onChange={refresh} />)}
+            {owner && <NewPool account={account} org={org} onChange={refresh} />}
           </div>
         )}
       </Async>
@@ -38,20 +75,171 @@ export function Compute() {
   );
 }
 
+/** PTL-17: runners online, this team's jobs running and waiting, and whose they are, above the pools. */
+export function ComputeStrip({ summary, jobsKnown, team }: { summary: ComputeSummary; jobsKnown: boolean; team: string }) {
+  const jobsN = (n: number) => (jobsKnown ? n : "…");
+  return (
+    <section class="portal-stats" data-testid="compute-strip" aria-label="Shared compute summary">
+      <Card><Stat size={20} n={`${summary.runnersOnline} / ${summary.runners}`} label="runners online" /></Card>
+      <Card><Stat size={20} n={jobsN(summary.running)} label="jobs running" /></Card>
+      <Card><Stat size={20} n={jobsN(summary.queued)} label="jobs queued" /></Card>
+      <Card><Stat size={20} n={<span class="ell">{team}</span>} label="your team" /></Card>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- a pool someone gave this team
 
-function GrantedCard({ pool, org, jobs, onChange }: { pool: GrantedPool; org: string; jobs: ComputeJob[]; onChange: () => Promise<void> }) {
+type JobStatus = "unconfirmed" | "last-confirmed" | "current";
+
+function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, jobStatus, onChange }: { account: string; person: string; workspace?: string; isCurrent: () => boolean; pool: GrantedPool; org: string; jobs: ComputeJob[]; jobStatus: JobStatus; onChange: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
+  const jobStatusNow = useRef(jobStatus);
+  jobStatusNow.current = jobStatus;
   const [draft, setDraft] = useState<JobDraft>({ kind: "data.summarize", values: "", op: "sum" });
   const [error, setError] = useState<string | null>(null);
+  const receipts = computeSubmissionStore(account, person, org, pool.id, workspace);
+  const pending = useResource(() => receipts.read(), [], false, []);
+  const [receiptNote, setReceiptNote] = useState("");
+  const [unconfirmedId, setUnconfirmedId] = useState("");
+  const [closableId, setClosableId] = useState("");
+  const [review, setReview] = useState<Extract<PendingComputeSubmission, { v: 2 }> | null>(null);
+  const [legacy, setLegacy] = useState(false);
   const full = shareFull(pool.share);
   const draining = pool.status === "draining";
+  const numeric = draft.kind === "data.summarize";
+  const savedReceipt = async (marker: PendingComputeSubmission, value: unknown) => {
+    const receipt = computeSubmissionReceipt(value, pool.id, marker.id);
+    if (!isCurrent()) return false;
+    setClosableId("");
+    setUnconfirmedId("");
+    if (receipt.state === "expired" || receipt.state === "unconfirmed") {
+      if (receipt.state === "unconfirmed") {
+        if (receipt.canClose) setClosableId(marker.id);
+        else setUnconfirmedId(marker.id);
+      }
+      setReceiptNote(receipt.state === "expired"
+        ? "The check expired. Portal cannot confirm whether this job was admitted."
+        : receipt.canClose ? "The retry window ended. You can review closing this submission without sending it again."
+        : "Portal has not confirmed this submission. Nothing was sent again.");
+      return false;
+    }
+    setReceiptNote(receipt.state === "admitted" ? "Portal admitted this job. This does not mean it finished."
+      : "Closed without queuing a job. No job was cancelled.");
+    if (await receipts.exchange(marker, undefined)) pending.set(undefined);
+    else await pending.reload();
+    if (isCurrent()) await onChange();
+    return receipt.state === "admitted";
+  };
+  const check = () => wrap(async () => {
+    const marker = pending.data;
+    if (!marker || !isCurrent()) return;
+    setError(null);
+    setReview(null);
+    setUnconfirmedId("");
+    setClosableId("");
+    try { await savedReceipt(marker, await api.checkComputeSubmission(account, org, pool.id, marker.id)); }
+    catch (e) { if (isCurrent()) setError(toPortalError(e).message); }
+  });
+  const reviewClose = () => wrap(async () => {
+    const marker = pending.data;
+    if (!marker || marker.id !== closableId || !isCurrent()) return;
+    const confirmed = await confirmDialog({
+      title: "Close this submission?",
+      body: "Portal will close the original request only if it did not admit a job. This does not submit, cancel, or rerun any job.",
+      confirmLabel: "Close submission",
+    });
+    if (!confirmed || !isCurrent()) return;
+    setError(null);
+    setClosableId("");
+    setReview(null);
+    try {
+      const current = await api.checkComputeSubmission(account, org, pool.id, marker.id);
+      if (!isCurrent()) return;
+      const checked = computeSubmissionReceipt(current, pool.id, marker.id);
+      if (checked.state !== "unconfirmed" || !checked.canClose) {
+        await savedReceipt(marker, current);
+        return;
+      }
+      if (!(await receipts.exchange(marker, marker))) { await pending.reload(); return; }
+      if (!isCurrent()) return;
+      try { await savedReceipt(marker, await api.closeComputeSubmission(account, org, pool.id, marker.id)); }
+      catch { if (isCurrent()) setReceiptNote("No closure confirmation came back. Check the saved submission before closing it again."); }
+    } catch (e) { if (isCurrent()) setError(toPortalError(e).message); }
+  });
+  const original = async (marker: Extract<PendingComputeSubmission, { v: 2 }>) => {
+    if (!computeSubmissionCanRetry(marker.id)) throw new Error("The retry window ended. You can still check whether the original was admitted.");
+    const b = jobBody(draft);
+    if ("error" in b || draft.kind !== "data.summarize" || await computeSubmissionFingerprint(marker.id, b.body) !== marker.fingerprint) {
+      throw new Error("This input does not match the original submission. Re-enter the original numbers and summary.");
+    }
+    return b.body;
+  };
+  const reviewOriginal = () => wrap(async () => {
+    const marker = pending.data;
+    if (marker?.v !== 2 || marker.id !== unconfirmedId || !isCurrent()) return;
+    setError(null);
+    setReview(null);
+    try { await original(marker); if (isCurrent()) setReview(marker); }
+    catch (e) { if (isCurrent()) setError(toPortalError(e).message); }
+  });
+  const retryOriginal = () => wrap(async () => {
+    const marker = review;
+    if (!marker || marker.id !== unconfirmedId || !isCurrent() || draining) return;
+    setReview(null);
+    setUnconfirmedId("");
+    setError(null);
+    try {
+      const body = await original(marker);
+      if (!isCurrent()) return;
+      const value = await api.checkComputeSubmission(account, org, pool.id, marker.id);
+      if (!isCurrent()) return;
+      const fresh = computeSubmissionReceipt(value, pool.id, marker.id);
+      if (fresh.state !== "unconfirmed") { await savedReceipt(marker, value); return; }
+      if (!computeSubmissionCanRetry(marker.id)) throw new Error("The retry window ended. Nothing was sent again.");
+      const claimed = retryComputeSubmission(marker);
+      if (!(await receipts.exchange(marker, claimed))) { await pending.reload(); return; }
+      if (!isCurrent()) return;
+      pending.set(claimed);
+      try {
+        const ok = await savedReceipt(claimed, await api.putComputeSubmission(account, org, pool.id, claimed.id, body));
+        if (ok && isCurrent()) setDraft({ kind: "data.summarize", values: "", op: "sum" });
+      } catch { if (isCurrent()) setReceiptNote("No admission confirmation came back. Check the saved submission before sending again."); }
+    } catch (e) { if (isCurrent()) setError(toPortalError(e).message); }
+  });
   const submit = () => wrap(async () => {
     const b = jobBody(draft);
     if ("error" in b) { setError(b.error); return; }
     setError(null);
+    setReceiptNote("");
+    if (numeric && !legacy) {
+      if (pending.loading || pending.error || pending.data || !isCurrent()) return;
+      try {
+        const marker = await newComputeSubmission(b.body);
+        if (!isCurrent()) return;
+        const probe = await api.checkComputeSubmission(account, org, pool.id, marker.id);
+        if (!isCurrent()) return;
+        if (computeSubmissionReceipt(probe, pool.id, marker.id).state !== "unconfirmed") throw new Error("Portal did not return a new submission check.");
+        if (!(await receipts.exchange(undefined, marker))) { await pending.reload(); return; }
+        if (!isCurrent()) return;
+        pending.set(marker);
+        try {
+          const ok = await savedReceipt(marker, await api.putComputeSubmission(account, org, pool.id, marker.id, b.body));
+          if (ok && isCurrent()) setDraft({ ...draft, values: "" });
+        } catch { if (isCurrent()) setReceiptNote("No admission confirmation came back. Check the saved submission before sending again."); }
+      } catch (e) {
+        if (!isCurrent()) return;
+        const pe = toPortalError(e);
+        if (pe.code === "not_found" && pe.message === "No such endpoint.") {
+          setLegacy(true);
+          setReceiptNote("This Portal does not support submission receipts. You can choose to submit without a receipt.");
+        } else setError(pe.message);
+      }
+      return;
+    }
     try {
-      await api.submitComputeJob(org, pool.id, b.body);
+      if (!isCurrent()) return;
+      await api.submitComputeJob(account, org, pool.id, b.body);
       if (draft.kind === "data.summarize") setDraft({ ...draft, values: "" }); else setDraft({ ...draft, prompt: "" });
       await onChange();
     } catch (e) {
@@ -62,13 +250,13 @@ function GrantedCard({ pool, org, jobs, onChange }: { pool: GrantedPool; org: st
     }
   });
   const cancel = async (j: ComputeJob) => {
-    if (!(await confirmDialog({ title: "Cancel this job?", body: "A job that is running is stopped and its scratch space is wiped.", confirmLabel: "Cancel job", danger: true }))) return;
-    await run({ done: "Job cancelled" }, () => api.cancelComputeJob(org, j.id), onChange);
+    if (jobStatus !== "current" || !(await confirmDialog({ title: "Cancel this job?", body: "A job that is running is stopped and its scratch space is wiped.", confirmLabel: "Cancel job", danger: true })) || !isCurrent() || jobStatusNow.current !== "current") return;
+    await run({ done: "Job cancelled" }, () => api.cancelComputeJob(account, org, j.id), onChange);
   };
   return (
     <Section title={pool.name} sub={`run by ${pool.owner}`} right={<Pill kind={draining ? "warn" : "ok"} dot>{draining ? "Draining: no new jobs" : "Open"}</Pill>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div data-testid="share" style={{ fontSize: 13 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+        <div data-testid="share" style={{ fontSize: "var(--fs-body)" }}>
           <b>Your team's share:</b> {shareLine(pool.share)}
           <span class="muted"> · {pool.queueDepth} waiting across all teams</span>
         </div>
@@ -76,7 +264,7 @@ function GrantedCard({ pool, org, jobs, onChange }: { pool: GrantedPool; org: st
         <div class="muted" style={{ fontSize: 12.5 }}>
           Runners: {pool.runners.length === 0 ? "none yet. Jobs wait until one is added." : pool.runners.map((r) => `${r.name} (${runnerState({ status: r.status, online: r.online }).label.toLowerCase()})`).join(", ")}
         </div>
-        <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <Select label="Kind" value={draft.kind} onChange={(v) => setDraft(v === "mock.complete" ? { kind: "mock.complete", prompt: "" } : { kind: "data.summarize", values: "", op: "sum" })}
             options={pool.accepts.map((k) => ({ value: k.kind, label: `${k.kind}: ${k.does}` }))} />
           {draft.kind === "data.summarize" ? (
@@ -88,30 +276,45 @@ function GrantedCard({ pool, org, jobs, onChange }: { pool: GrantedPool; org: st
             <TextArea label="Prompt for the mock provider" rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
           )}
           {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
-          <div><Button kind="primary" disabled={busy || draining} onClick={submit}>{draining ? "Pool is draining" : "Submit job"}</Button></div>
+          {receiptNote && <p role="status">{receiptNote}</p>}
+          {pending.error && numeric && <div role="alert">{pending.error.message} <Button size="sm" onClick={() => void pending.reload()}>Check local storage again</Button></div>}
+          {pending.data && <Button disabled={busy} onClick={check}>Check saved submission</Button>}
+          {pending.data && pending.data.id === closableId && <Button disabled={busy} onClick={reviewClose}>Review closing submission</Button>}
+          {pending.data?.v === 2 && pending.data.id === unconfirmedId && numeric && !review && (
+            <Button disabled={busy || draining} onClick={reviewOriginal}>Review original submission</Button>
+          )}
+          {review && numeric && (
+            <div>
+              <p>The numbers and summary match the saved submission. Retry only queues this exact request if it was not already admitted.</p>
+              <Button disabled={busy || draining} onClick={retryOriginal}>Retry exact submission</Button>
+              <Button disabled={busy} onClick={() => setReview(null)}>Cancel review</Button>
+            </div>
+          )}
+          <div><Button kind="primary" disabled={busy || draining || (numeric && (pending.loading || Boolean(pending.data) || Boolean(pending.error)))}
+            onClick={submit}>{draining ? "Pool is draining" : numeric && legacy ? "Submit without receipt" : "Submit job"}</Button></div>
         </Card>
-        <JobTable jobs={jobs} onCancel={cancel} />
+        {jobStatus !== "unconfirmed" && <JobTable jobs={jobs} stale={jobStatus === "last-confirmed"} onCancel={cancel} />}
       </div>
     </Section>
   );
 }
 
-function JobTable({ jobs, onCancel }: { jobs: ComputeJob[]; onCancel: (j: ComputeJob) => void }) {
-  if (jobs.length === 0) return <div class="muted" style={{ fontSize: 12.5 }}>No jobs from your team yet.</div>;
+function JobTable({ jobs, stale, onCancel }: { jobs: ComputeJob[]; stale: boolean; onCancel: (j: ComputeJob) => void }) {
+  if (jobs.length === 0) return <div class="muted" style={{ fontSize: 12.5 }}>{stale ? "No jobs in the last confirmed check." : "No jobs from your team yet."}</div>;
   return (
     <Table rows={jobs} columns={[
       { key: "k", title: "Kind", width: 130, render: (j) => <span class="mono">{j.kind}</span> },
-      { key: "s", title: "State", render: (j) => <span>{jobStateLine(j)}</span> },
+      { key: "s", title: "State", render: (j) => <span>{stale && "Last confirmed: "}{jobStateLine(j)}</span> },
       { key: "r", title: "Result", render: (j) => j.result === null || j.result === undefined ? <span class="muted">-</span> : <span class="mono">{JSON.stringify(j.result)}</span> },
       { key: "t", title: "Submitted", width: 100, render: (j) => <span class="muted">{ago(j.createdAt)}</span> },
-      { key: "a", title: "", width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" onClick={() => onCancel(j)}>Cancel</Button> : null },
+      { key: "a", title: "", width: 90, align: "right" as const, render: (j) => jobIsOpen(j) ? <Button size="sm" disabled={stale} onClick={() => onCancel(j)}>Cancel</Button> : null },
     ]} />
   );
 }
 
 // ---------------------------------------------------------------- a pool this org runs
 
-function OwnedCard({ pool, onChange }: { pool: OwnedPool; onChange: () => Promise<void> }) {
+function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; isCurrent: () => boolean; pool: OwnedPool; onChange: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
   const [token, setToken] = useState<string | null>(null);
   const [runnerName, setRunnerName] = useState("");
@@ -120,39 +323,39 @@ function OwnedCard({ pool, onChange }: { pool: OwnedPool; onChange: () => Promis
   const draining = pool.status === "draining";
 
   const addRunner = () => wrap(async () => {
-    await run({ done: "Runner added" }, async () => { setToken(await api.registerComputeRunner(pool.id, { name: runnerName })); setRunnerName(""); }, onChange);
+    await run({ done: "Runner added" }, async () => { setToken(await api.registerComputeRunner(account, pool.id, { name: runnerName })); setRunnerName(""); }, onChange);
   });
   const grant = () => wrap(async () => {
     const b = grantBody(g, pool);
     if ("error" in b) { setError(b.error); return; }
     setError(null);
-    await run({ done: "Share saved" }, () => api.putComputeGrant(pool.id, b.body), onChange);
+    await run({ done: "Share saved" }, () => api.putComputeGrant(account, pool.id, b.body), onChange);
   });
   const take = async (id: string, name: string) => {
-    if (!(await confirmDialog({ title: `Remove ${name}'s share?`, body: "Its waiting jobs are cancelled. A job already running finishes.", confirmLabel: "Remove share", danger: true }))) return;
-    await run({ done: "Share removed" }, () => api.removeComputeGrant(pool.id, id), onChange);
+    if (!(await confirmDialog({ title: `Remove ${name}'s share?`, body: "Its waiting jobs are cancelled. A job already running finishes.", confirmLabel: "Remove share", danger: true })) || !isCurrent()) return;
+    await run({ done: "Share removed" }, () => api.removeComputeGrant(account, pool.id, id), onChange);
   };
   return (
     <Section title={pool.name} sub="you run this pool" right={
-      <Button disabled={busy} onClick={() => wrap(() => run({ done: draining ? "Pool open" : "Pool draining" }, () => api.setComputePoolStatus(pool.id, draining ? "open" : "draining"), onChange))}>{draining ? "Open the pool" : "Drain the pool"}</Button>
+      <Button disabled={busy} onClick={() => wrap(() => run({ done: draining ? "Pool open" : "Pool draining" }, () => api.setComputePoolStatus(account, pool.id, draining ? "open" : "draining"), onChange))}>{draining ? "Open the pool" : "Drain the pool"}</Button>
     }>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ fontSize: 13 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+        <div style={{ fontSize: "var(--fs-body)" }}>
           Queue: <b>{pool.queued}</b> of {pool.maxQueue} · {plural(unallocated(pool), "place")} not yet promised to a team
           {draining && <> · <Pill kind="warn" dot>Draining: no new jobs, what is queued is still served</Pill></>}
         </div>
         <Note icon="eye">You see counts for each team, never a team's inputs or results.</Note>
         <Table rows={pool.teams} columns={[
-          { key: "n", title: "Team", render: (t) => <b style={{ fontWeight: 600 }}>{t.name}</b> },
+          { key: "n", title: "Team", render: (t) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{t.name}</b> },
           { key: "c", title: "Running", width: 110, render: (t) => `${t.counts.running} of ${t.maxConcurrent}` },
           { key: "q", title: "Waiting", width: 110, render: (t) => `${t.counts.queued} of ${t.maxQueued}` },
           { key: "d", title: "Done / failed", width: 120, render: (t) => `${t.counts.done} / ${t.counts.failed}` },
           { key: "a", title: "", width: 90, align: "right" as const, render: (t) => <Button size="sm" onClick={() => take(t.id, t.name)}>Remove</Button> },
         ]} />
-        <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <b style={{ fontSize: 13 }}>Give a team a share</b>
+        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+          <b style={{ fontSize: "var(--fs-body)" }}>Give a team a share</b>
           <Field label="Team (organisation slug)" value={g.team} onInput={(v) => setG({ ...g, team: v })} />
-          <div style={{ display: "flex", gap: 10 }}>
+          <div style={{ display: "flex", gap: "var(--sp-25)" }}>
             <Field label="Running at once" value={g.maxConcurrent} onInput={(v) => setG({ ...g, maxConcurrent: v })} />
             <Field label="Waiting at most" value={g.maxQueued} onInput={(v) => setG({ ...g, maxQueued: v })} />
           </div>
@@ -160,16 +363,16 @@ function OwnedCard({ pool, onChange }: { pool: OwnedPool; onChange: () => Promis
           <div><Button kind="primary" disabled={busy} onClick={grant}>Save share</Button></div>
         </Card>
         <Table rows={pool.runners} columns={[
-          { key: "n", title: "Runner", render: (r) => <b style={{ fontWeight: 600 }}>{r.name}</b> },
+          { key: "n", title: "Runner", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
           { key: "s", title: "State", width: 130, render: (r) => { const st = runnerState(r); return <Pill kind={st.tone} dot>{st.label}</Pill>; } },
           { key: "k", title: "Accepts", render: (r) => r.accepts.map((a) => a.kind).join(", ") || "nothing" },
           { key: "x", title: "Never accepts", render: (r) => <span class="muted">{r.refuses.join(", ")}</span> },
           { key: "l", title: "Seen", width: 90, render: (r) => <span class="muted">{r.lastSeen ? ago(r.lastSeen) : "never"}</span> },
-          { key: "a", title: "", width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(pool.id, r.id), onChange)}>Drain</Button> : null },
+          { key: "a", title: "", width: 90, align: "right" as const, render: (r) => r.status === "ready" ? <Button size="sm" onClick={() => run({ done: "Runner draining" }, () => api.drainComputeRunner(account, pool.id, r.id), onChange)}>Drain</Button> : null },
         ]} />
         {pool.runners.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No runners yet. Jobs wait until one is added.</div>}
-        <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-          <b style={{ fontSize: 13 }}>Add a runner</b>
+        <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+          <b style={{ fontSize: "var(--fs-body)" }}>Add a runner</b>
           <Field label="Name" value={runnerName} onInput={setRunnerName} />
           <div><Button kind="primary" disabled={busy || !runnerName.trim()} onClick={addRunner}>Add runner</Button></div>
           {token && (
@@ -184,14 +387,14 @@ function OwnedCard({ pool, onChange }: { pool: OwnedPool; onChange: () => Promis
   );
 }
 
-function NewPool({ org, onChange }: { org: string; onChange: () => Promise<void> }) {
+function NewPool({ account, org, onChange }: { account: string; org: string; onChange: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
   const [name, setName] = useState("");
   return (
-    <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-      <b style={{ fontSize: 13 }}>Start a pool</b>
+    <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+      <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
       <Field label="Pool name" value={name} onInput={setName} />
-      <div><Button disabled={busy || !name.trim()} onClick={() => wrap(() => run({ done: "Pool created" }, async () => { await api.createComputePool(org, { name }); setName(""); }, onChange))}>Create pool</Button></div>
+      <div><Button disabled={busy || !name.trim()} onClick={() => wrap(() => run({ done: "Pool created" }, async () => { await api.createComputePool(account, org, { name }); setName(""); }, onChange))}>Create pool</Button></div>
     </Card>
   );
 }

@@ -8,6 +8,14 @@ export function stripCapacity(winWidth: number, max = 5): number {
   return winWidth >= 1100 ? max : winWidth >= 800 ? Math.min(3, max) : 0;
 }
 
+/**
+ * The actions a "More actions" menu lists. The default top bar draws `visible` as buttons, so its menu lists only the overflow
+ * (`more`); a theme frame draws no strip, so with `every` its menu lists `visible` then `more`. Hidden actions are in neither.
+ */
+export function menuActions(model: { visible: TopbarAction[]; more: TopbarAction[] }, every: boolean): TopbarAction[] {
+  return every ? model.visible.concat(model.more) : model.more;
+}
+
 export type PressPlan =
   /** Run the action now through the dispatcher, as the person. */
   | { how: "run"; input: Record<string, unknown>; confirm?: { title: string; body: string; button: string; danger: boolean } }

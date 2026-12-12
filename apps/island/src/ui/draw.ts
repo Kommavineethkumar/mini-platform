@@ -74,6 +74,7 @@ export function drawWave(canvas: HTMLCanvasElement, cssW: number, cssH: number, 
   grad.addColorStop(0.55, css(mix(hues.a, hues.b, 0.55), alpha));
   grad.addColorStop(1, css(hues.b, alpha));
   c.fillStyle = grad;
+  c.beginPath();
   for (let i = 0; i < n; i++) {
     const f = i / Math.max(1, n - 1);
     const edge = Math.sin(Math.PI * f) ** 0.8; // the ends fade to nothing
@@ -84,8 +85,9 @@ export function drawWave(canvas: HTMLCanvasElement, cssW: number, cssH: number, 
     else a = 0.06;
     const bh = Math.max(2 * dpr, a * h * 0.9) * (0.35 + 0.65 * edge);
     const x = i * step, y = (h - bh) / 2, r = bw / 2;
-    c.beginPath(); if (c.roundRect) c.roundRect(x, y, bw, bh, r); else c.rect(x, y, bw, bh); c.fill();
+    if (c.roundRect) c.roundRect(x, y, bw, bh, r); else c.rect(x, y, bw, bh);
   }
+  c.fill();
 }
 
 /** The stage's night: a deep navy with two faint lights drifting through it, and the orb's glow where the orb is. */

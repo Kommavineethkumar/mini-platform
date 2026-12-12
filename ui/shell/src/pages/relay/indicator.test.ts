@@ -7,7 +7,7 @@ import { api, HostError } from "../../api/client";
 import { RelayIndicator } from "../../frame/RelayIndicator";
 import { TopBand } from "../../frame/TopBand";
 import { takeover } from "../../frame/voice/hostState";
-import { navigate, winW } from "../../state/store";
+import { navigate, topbarRelayChip, winW } from "../../state/store";
 import { lockedNow } from "../../state/audience";
 import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
 import { useRelayStatus } from "./useRelayStatus";
@@ -56,8 +56,23 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   current.status.state = "running"; current.status.sessions = 2;
   await tick(2100);
   expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
-  indicator()!.click();
-  expect(navigate).toHaveBeenCalledWith("relay");
+  vi.spyOn(api, "relaySessions").mockResolvedValue({ sessions: [
+    { id: "mrs_1", label: "My iPhone", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "full" },
+    { id: "mrs_2", label: "Studio iPad", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "read-only" },
+  ] });
+  // A press opens the chip's menu (SYN-07): what Relay is doing, the sessions by name, and Relay settings.
+  await act(() => indicator()?.click()); await tick(0);
+  expect(navigate).not.toHaveBeenCalled();
+  expect(indicator()?.getAttribute("aria-expanded")).toBe("true");
+  const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Mini Relay"]');
+  expect(menu()?.textContent).toContain("Relay is running");
+  expect(menu()?.textContent).toContain("My iPhone");
+  expect(menu()?.textContent).toContain("Studio iPad");
+  expect(menu()?.textContent).toContain("Read-only");
+  const settings = [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.includes("Relay settings…"));
+  await act(() => settings?.click()); await tick(0);
+  expect(navigate).toHaveBeenCalledWith("settings/relay");
+  expect(menu()).toBeNull();
   current.status.state = "error";
   await tick(2100);
   expect(root.textContent).toContain("Error");
@@ -208,11 +223,40 @@ function PageStatus() {
   return h("div", {}, h(RelayIndicator, { load }), h("button", { onClick: load.reload }, "Refresh status"));
 }
 it("keeps default page polling and manual refresh independent of band visibility and lock", async () => {
-  await visibility("hidden"); locked.value = true; enterStrip();
+  locked.value = true; enterStrip();
   await act(() => render(h(PageStatus, {}), root)); await tick(0);
   expect(api.relay).toHaveBeenCalledOnce();
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(2);
   await act(() => root.querySelector<HTMLButtonElement>("button")!.click()); await tick(0);
   expect(api.relay).toHaveBeenCalledTimes(3);
+});
+
+it("pauses the page poll while the window is hidden, keeps manual refresh, and catches up on return", async () => {
+  await visibility("hidden");
+  await act(() => render(h(PageStatus, {}), root)); await tick(0);
+  expect(api.relay).toHaveBeenCalledOnce();
+  await tick(60_000);
+  expect(api.relay).toHaveBeenCalledOnce();
+  const refresh = [...root.querySelectorAll("button")].find((b) => b.textContent === "Refresh status");
+  await act(() => refresh?.click()); await tick(0);
+  expect(api.relay).toHaveBeenCalledTimes(2);
+  await tick(2100);
+  await visibility("visible");
+  expect(api.relay).toHaveBeenCalledTimes(3);
+  await tick(2100);
+  expect(api.relay).toHaveBeenCalledTimes(4);
+});
+
+it("with the Relay chip hidden in Settings, keeps Mini Relay in Controls while it runs (SET-09)", async () => {
+  current.status.state = "running"; current.status.sessions = 2;
+  await act(() => { topbarRelayChip.value = false; });
+  try {
+    await mount();
+    expect(indicator()).toBeNull();
+    await act(() => root.querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')?.click());
+    expect(document.body.textContent).toContain("Mini Relay");
+    await act(() => { topbarRelayChip.value = true; });
+    expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
+  } finally { topbarRelayChip.value = true; }
 });

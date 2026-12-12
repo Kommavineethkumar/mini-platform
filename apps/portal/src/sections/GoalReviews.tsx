@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, TextArea } from "@mini/kit";
+import { mini, toPortalError } from "../host";
+import { getAccount } from "../portal";
+
+import { GoalReviewHolds, type GoalAcceptanceControl } from "./GoalReviewHolds";
+
+type Choice = "acknowledged" | "changes_requested";
+type Decision = { choice: Choice; reason: string | null; changesApplied: false };
+type Summary = {
+  shareId: string; proposalRevision: number; portfolioName: string; requesterName: string; currentProposal: boolean; decision: Choice | null;
+};
+type Details = {
+  shareId: string; currentProposal: boolean; decision: Decision | null; decisionBinding: string | null;
+  acceptanceControls?: GoalAcceptanceControl[];
+  proposal: {
+    portfolio: { name: string }; requester: { name: string }; recipient: { id: string; name: string }; proposalRevision: number;
+    proposedGoal: string; impact: { workOrderId: string; status: string; disposition: string }[]; changesApplied: false;
+  };
+};
+type Page = { workspaceId: string; reviews: Summary[]; next: string | null };
+const disposition: Record<string, string> = {
+  review_before_dispatch: "Review before dispatch", fresh_team_confirmation: "Needs fresh confirmation",
+  historical_evidence_only: "Historical evidence only", closed_no_carry_forward: "Closed; nothing carries forward",
+};
+const words: Record<Choice, string> = { acknowledged: "Acknowledged", changes_requested: "Changes requested" };
+
+export function GoalReviews({ account, workspace, workspaceName, onClose }: {
+  account: string; workspace: string; workspaceName: string; onClose: () => void;
+}) {
+  const [page, setPage] = useState<Page>();
+  const [open, setOpen] = useState<{ entry: Summary; detail: Details }>();
+  const [review, paintReview] = useState<{ choice: Choice }>();
+  const activeReview = useRef<typeof review>();
+  const setReview = (choice?: Choice) => {
+    const next = choice ? { choice } : undefined;
+    activeReview.current = next;
+    paintReview(next);
+  };
+  const [reason, paintReason] = useState("");
+  const currentReason = useRef("");
+  const setReason = (text: string) => { currentReason.current = text; paintReason(text); };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const active = useRef(false);
+  const lock = useRef(false);
+  const hostWorkspace = useRef(mini.context?.workspace).current;
+  const current = () => active.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const path = `/workspaces/${encodeURIComponent(workspace)}/goal-reviews`;
+  const perform = async (work: () => Promise<void>) => {
+    if (lock.current || !current()) return;
+    lock.current = true; setBusy(true); setError(undefined);
+    try { await work(); }
+    catch (err) { if (current()) setError(toPortalError(err).message); }
+    finally { lock.current = false; if (current()) setBusy(false); }
+  };
+  const load = (after?: string) => perform(async () => {
+    setPage(undefined); setOpen(undefined); setReview(undefined); setReason("");
+    const found = await mini.portal.request<Page>(account, "GET", path + (after ? `?after=${encodeURIComponent(after)}` : ""));
+    if (!current()) return;
+    if (found?.workspaceId !== workspace || !Array.isArray(found.reviews)) throw new Error("Portal did not return this workspace’s goal reviews.");
+    setPage(found);
+  });
+  useEffect(() => {
+    active.current = true; void load();
+    return () => { active.current = false; };
+  }, []);
+
+  const get = async (entry: Summary) => {
+    const found = await mini.portal.request<Details>(account, "GET", `${path}/${encodeURIComponent(entry.shareId)}`);
+    if (found?.shareId !== entry.shareId || found.proposal?.proposalRevision !== entry.proposalRevision ||
+        found.proposal?.recipient?.id !== workspace || found.proposal.changesApplied !== false) {
+      throw new Error("Portal did not return the exact goal review for this workspace.");
+    }
+    return found;
+  };
+  const preview = (entry: Summary) => perform(async () => {
+    setOpen(undefined); setReview(undefined); setReason("");
+    const detail = await get(entry);
+    if (current()) setOpen({ entry, detail });
+  });
+  const confirm = (entry: Summary, detail: Details, reviewed: NonNullable<typeof review>) => perform(async () => {
+    if (activeReview.current !== reviewed || !detail.currentProposal || !detail.decisionBinding) return;
+    const { choice } = reviewed;
+    const comment = choice === "changes_requested" ? currentReason.current.trim() : null;
+    if (choice === "changes_requested" && !comment) return;
+    setReview(undefined);
+    let sentError: unknown;
+    try {
+      await mini.portal.request(account, "POST", `${path}/${encodeURIComponent(entry.shareId)}/decision`,
+        { decisionBinding: detail.decisionBinding, choice, ...(comment ? { reason: comment } : {}) });
+    } catch (err) { sentError = err; }
+    if (!current()) return;
+    const fresh = await get(entry).catch(err => { if (current()) setOpen(undefined); throw err; });
+    if (!current()) return;
+    setOpen({ entry, detail: fresh });
+    setPage(prior => prior && { ...prior, reviews: prior.reviews.map(r => r.shareId === entry.shareId
+      ? { ...r, currentProposal: fresh.currentProposal, decision: fresh.decision?.choice ?? null } : r) });
+    if (fresh.decision?.choice !== choice || (fresh.decision?.reason ?? null) !== comment || fresh.decision.changesApplied !== false) {
+      throw sentError ?? new Error("Portal did not confirm the exact decision. Refresh the review before deciding again.");
+    }
+    setReason("");
+  });
+
+  const close = () => { setReview(); onClose(); };
+  return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={close}
+    footer={<><Button onClick={close}>Close</Button><Button disabled={busy} onClick={() => void load()}>Refresh reviews</Button></>}>
+    <p>A team response does not apply the proposed goal, pause orders, or start any work.</p>
+    <ErrorNote error={error} />
+    {busy && <p role="status">Checking Portal…</p>}
+    {page && !open && <>
+      {page.reviews.length === 0 && <p>No goal reviews are shared with this workspace.</p>}
+      <ul class="portal-list gap" aria-label="Received goal reviews">{page.reviews.map(entry => <li key={entry.shareId}>
+        <Button disabled={busy} onClick={() => void preview(entry)}>Review {entry.portfolioName} · revision {entry.proposalRevision} · {entry.requesterName}</Button>
+        <span>{entry.decision ? words[entry.decision] : entry.currentProposal ? " Awaiting review" : " Older proposal"}</span>
+      </li>)}</ul>
+      {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>More reviews</Button>}
+    </>}
+    {open && <section aria-label="Exact team goal review">
+      <Button size="sm" disabled={busy} onClick={() => { setOpen(undefined); setReview(undefined); }}>Back to reviews</Button>
+      <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
+      <p>{open.detail.proposal.proposedGoal}</p>
+      <ul>{open.detail.proposal.impact.map(item => {
+        const control = open.detail.acceptanceControls?.find(c => c.workOrderId === item.workOrderId);
+        return <li key={item.workOrderId}>
+          Work order {item.workOrderId.slice(-8)} · {item.status} · {disposition[item.disposition] ?? "Needs review"}
+          {control && <GoalReviewHolds account={account} workspace={workspace} share={open.entry.shareId}
+            revision={open.entry.proposalRevision} row={control} refresh={async () => {
+              const entry = open.entry;
+              const detail = await get(entry);
+              if (current()) setOpen(cur => cur?.entry.shareId === entry.shareId ? { entry, detail } : cur);
+            }} />}
+        </li>;
+      })}</ul>
+      {open.detail.decision ? <p role="status">{words[open.detail.decision.choice]}{open.detail.decision.reason && `: ${open.detail.decision.reason}`}</p>
+        : !open.detail.decisionBinding ? <p>{open.detail.currentProposal ? "The work has changed. A new share is needed before deciding." : "This proposal was superseded. It is available as history only."}</p>
+        : review ? <>
+          <p>Record your team’s response for revision {open.entry.proposalRevision} only.</p>
+          {review.choice === "changes_requested" && <TextArea label="Reason for requested changes" disabled={busy} value={reason} onInput={setReason} maxLength={500} />}
+          <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel decision</Button>
+          <Button kind="primary" disabled={busy || (review.choice === "changes_requested" && !reason.trim())}
+            onClick={() => void confirm(open.entry, open.detail, review)}>Record team response</Button>
+        </> : <>
+          <Button disabled={busy} onClick={() => setReview("acknowledged")}>Review acknowledgement</Button>
+          <Button disabled={busy} onClick={() => setReview("changes_requested")}>Review request for changes</Button>
+        </>}
+    </section>}
+  </Dialog>;
+}

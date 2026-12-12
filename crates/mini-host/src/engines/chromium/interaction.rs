@@ -76,7 +76,7 @@ impl Chromium {
             }
             let Ok(r) = r else { return };
             let Some(data) = r["data"].as_str() else { return };
-            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), t.scale);
+            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), stream_scale(t.scale));
             let mut tabs = me.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(&id).filter(|t| {
                 t.visible
@@ -204,7 +204,7 @@ impl Chromium {
             return Ok(json!({"id":id,"adopted":false,"reason":"fenced","fence":t.adopt_fence}));
         }
         settle_changes(&t.auto).await?;
-        let (session, quality, size) = {
+        let (session, spec) = {
             let mut tabs = self.tabs.lock().unwrap();
             let t = match tabs.get_mut(id) {
                 None => return Err(MiniError::not_found("That page is not open.")),
@@ -222,26 +222,25 @@ impl Chromium {
             if let Some(fence) = fence { t.adopt_fence = fence; }
             // A fresh stream with a fresh ack window (as `start_screencast(force)`), or none for a hidden page.
             t.new_stream();
-            let size = t.visible.then(|| {
+            // The previous view's scroll gesture is over for this one: it never sends that gesture's end.
+            t.scroll.reset();
+            if let Some(job) = t.scroll_watch.take() { job.abort(); }
+            let spec = t.visible.then(|| {
                 t.streaming = None;
                 t.restarting = true;
-                ((t.width as f64 * t.scale).round() as u32, (t.height as f64 * t.scale).round() as u32)
+                t.stream_spec()
             });
-            (t.session.clone(), t.quality, size)
+            (t.session.clone(), spec)
         };
         let restart_gen = self.tabs.lock().unwrap().get(id).map(|t| t.generation);
         let b = self.browser_of(&t);
         let issued = b.as_ref().map_err(Clone::clone).and_then(|b| {
-            let stream = match size {
+            let stream = match spec {
                 None => None,
-                Some((w, h)) => Some((
+                Some(spec) => Some((
                     b.cdp.issue("Page.stopScreencast", json!({}), Some(&session))?,
-                    b.cdp.issue(
-                        "Page.startScreencast",
-                        json!({ "format": "jpeg", "quality": quality, "maxWidth": w.max(1), "maxHeight": h.max(1), "everyNthFrame": 1 }),
-                        Some(&session),
-                    )?,
-                    (w, h),
+                    b.cdp.issue("Page.startScreencast", spec.screencast_params(), Some(&session))?,
+                    spec,
                 )),
             };
             Ok((stream, b.cdp.issue("Page.getNavigationHistory", json!({}), Some(&session)).ok()))
@@ -251,17 +250,17 @@ impl Chromium {
         let mut stream_error = None;
         let history = match issued {
             Ok((stream, history)) => {
-                if let Some((stop, start, (w, h))) = stream {
+                if let Some((stop, start, spec)) = stream {
                     // A stop with no stream to stop is refused; the start decides.
                     let _ = stop.wait().await;
                     let started = start.wait().await;
-                    self.finish_restart(id, restart_gen, started.as_ref().ok().map(|_| (w, h)));
+                    self.finish_restart(id, restart_gen, started.as_ref().ok().map(|_| spec));
                     if let Err(e) = started { stream_error = Some(e.message); }
                 }
                 history
             }
             Err(e) => {
-                if size.is_some() {
+                if spec.is_some() {
                     self.finish_restart(id, restart_gen, None);
                     stream_error = Some(e.message);
                 }
@@ -289,7 +288,7 @@ impl Chromium {
 
     /// Bookkeeping once an adoption's stream restart was answered, unless a later restart (a `show`, `setBounds`, or
     /// another adoption: a newer frame generation) took over since: its own answer decides then.
-    fn finish_restart(self: &Arc<Self>, id: &str, gen: Option<u64>, streaming: Option<(u32, u32)>) {
+    fn finish_restart(self: &Arc<Self>, id: &str, gen: Option<u64>, streaming: Option<StreamSpec>) {
         let current = {
             let mut tabs = self.tabs.lock().unwrap();
             match tabs.get_mut(id) {
@@ -382,23 +381,50 @@ impl Chromium {
         }
     }
 
-    pub(super) fn navigation_event(self: &Arc<Self>, id: &str, loaded: bool) {
-        let previous = { self.tabs.lock().unwrap().get(id).cloned() };
+    /// Reports "navigated" for the page's address once its history has been read (the report carries back/forward).
+    pub(super) fn navigation_event(self: &Arc<Self>, id: &str) {
+        let mut previous = None;
+        self.update(id, |t| {
+            t.announcing += 1;
+            previous = Some(t.clone());
+        });
         let Some(previous) = previous else { return };
         let navigation = previous.auto.nav_started();
         let (me, id) = (self.clone(), id.to_owned());
         tokio::spawn(async move {
             me.refresh_history(&id).await;
+            let mut owed = false;
+            me.update(&id, |t| {
+                t.announcing = t.announcing.saturating_sub(1);
+                owed = t.announcing == 0 && std::mem::take(&mut t.owed);
+            });
             let t = { me.tabs.lock().unwrap().get(&id).cloned() };
-            if let Some(t) = t.filter(|t| t.url == previous.url && t.auto.nav_started() == navigation && (!loaded || !t.loading)) {
-                me.page_event(
-                    &t.app_id,
-                    &id,
-                    if loaded { "loaded" } else { "navigated" },
-                    json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}),
-                );
+            let Some(t) = t else { return };
+            let state = json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward});
+            if t.url == previous.url && t.auto.nav_started() == navigation {
+                me.page_event(&t.app_id, &id, "navigated", state.clone());
+            }
+            if owed && !t.loading {
+                me.page_event(&t.app_id, &id, "loaded", state);
             }
         });
+    }
+
+    /// Reports the document's one "loaded". It follows the document's "navigated": a load can end while that report is
+    /// still waiting for the history, and an app that heard "loaded" first would act on the address the tab had before
+    /// (a redirect's source, say). So it is held until every pending "navigated" is out.
+    pub(super) fn loaded_event(self: &Arc<Self>, id: &str) {
+        let mut now = None;
+        self.update(id, |t| {
+            if t.announcing == 0 {
+                now = Some(t.clone());
+            } else {
+                t.owed = true;
+            }
+        });
+        if let Some(t) = now {
+            self.page_event(&t.app_id, id, "loaded", json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}));
+        }
     }
 
     pub async fn inspect_mode(&self, id: &str, app: &str, args: &Value) -> MiniResult<String> {

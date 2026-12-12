@@ -1,23 +1,23 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
-import { Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
+// Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
+import { Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { readStepOutput, type ReadOutputResult } from "../../core/output-spill";
+import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
+import { truncationLabel } from "./model";
 
 /** Characters read per page (the most `readStepOutput` returns at once). */
 export const OUTPUT_PAGE_CHARS = 20_000;
 const SEARCH_DEBOUNCE_MS = 150;
 
-const num = (n: number) => n.toLocaleString("en-US");
+/** The spill reader pulls in the prompt serializer; load it only when someone opens an output. */
+const readStepOutput: typeof import("../../core/output-spill").readStepOutput = (...args) =>
+  import("../../core/output-spill").then((m) => m.readStepOutput(...args));
 
-/** "Showing first 2,000 of 48,213 chars": how much of an output is on screen. Empty when all of it is. */
-export function truncationLabel(shown: number, total: number | undefined): string {
-  if (!total || shown >= total) return "";
-  return `Showing first ${num(shown)} of ${num(total)} chars`;
-}
+const num = (n: number) => n.toLocaleString("en-US");
 
 /** `text` with every occurrence of `query` (case-insensitive, as typed) marked. */
 export function highlight(text: string, query: string): ComponentChildren {
@@ -49,80 +49,146 @@ export function parseMatches(text: string): Match[] {
   return out;
 }
 
-export function OutputViewer({ store, outputRef, title, totalChars, onClose }: { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }) {
+interface OutputViewerProps { store: KvStore; outputRef: string; title: string; totalChars?: number; onClose: () => void }
+
+export function OutputViewer(props: OutputViewerProps) {
+  return <StepOutput key={props.outputRef} {...props} />;
+}
+
+function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputViewerProps) {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
+  const [pageReadFailed, setPageReadFailed] = useState(false);
+  const [failedJump, setFailedJump] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  const queryRevision = useRef(0);
+  const latestJump = useRef(0);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
+  const updateQuery = (next: string) => { queryRevision.current++; setFailedJump(undefined); setQuery(next); };
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
+  const [searchFailure, setSearchFailure] = useState<string | undefined>();
   const [active, setActive] = useState(0);
   const [focusLine, setFocusLine] = useState<number | undefined>();
   const alive = useRef(true);
+  const gone = useRef(false);
   const loaded = useRef({ text: "", remaining: 0 });
+  const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => () => { alive.current = false; }, []);
+  useLayoutEffect(() => () => { alive.current = false; }, []);
+  const close = () => {
+    alive.current = false;
+    onClose();
+  };
+
+  const markGone = () => {
+    gone.current = true;
+    loaded.current = { text: "", remaining: 0 };
+    setText("");
+    setFound(undefined);
+    setSearchFailure(undefined);
+    setPageReadFailed(false);
+    setPage(null);
+  };
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
-  const more = async (): Promise<number> => {
-    const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS });
-    if (!alive.current) return 0;
-    if (!r) {
-      setPage(null);
-      return -1;
-    }
-    loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
-    setText(loaded.current.text);
-    setPage(r);
-    return r.remaining;
+  const more = (): Promise<number> => {
+    if (moreInFlight.current) return moreInFlight.current;
+    const request = (async (): Promise<number> => {
+      const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
+      if (!alive.current || gone.current) return 0;
+      if (!r) {
+        markGone();
+        return -1;
+      }
+      loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
+      setText(loaded.current.text);
+      setPage(r);
+      return r.remaining;
+    })();
+    moreInFlight.current = request;
+    const clear = () => { if (moreInFlight.current === request) moreInFlight.current = null; };
+    void request.then(clear, clear);
+    return request;
   };
   const loadMore = async () => {
+    if (!alive.current || gone.current) return;
     setBusy(true);
-    await more().catch(() => setPage(null));
-    if (alive.current) setBusy(false);
+    setPageReadFailed(false);
+    try { await more(); }
+    catch { if (alive.current) setPageReadFailed(true); }
+    finally { if (alive.current) setBusy(false); }
   };
   useEffect(() => { void loadMore(); }, [outputRef]);
 
   // Search runs over everything that was kept, not only the pages on screen.
   useEffect(() => {
     const q = query.trim();
-    if (!q) {
+    if (!q || composingText || gone.current) {
       setFound(undefined);
+      setSearchFailure(undefined);
       return;
     }
+    setFound(undefined);
+    setSearchFailure(undefined);
     let live = true;
+    const current = () => live && alive.current && !gone.current && !composing.current && searchInput.current?.value.trim() === q;
     const t = setTimeout(() => {
-      void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS }).then((r) => {
-        if (!live || !alive.current) return;
+      if (!current()) return;
+      void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
+        if (!current()) return;
+        if (!r) {
+          markGone();
+          return;
+        }
         setFound({ query: q, matches: parseMatches(r?.text ?? ""), total: r?.matches ?? 0 });
+        setSearchFailure(undefined);
         setActive(0);
-      }, () => live && setFound({ query: q, matches: [], total: 0 }));
+      }, () => {
+        if (!current()) return;
+        setSearchFailure(q);
+      });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef]);
+  }, [query, outputRef, searchAttempt, composingText]);
+
+  const currentQuery = composingText ? "" : query.trim();
+  const currentSearchFailed = searchFailure === currentQuery;
+  const currentFound = !currentSearchFailed && found?.query === currentQuery ? found : undefined;
 
   useLayoutEffect(() => {
-    body.current?.querySelector<HTMLElement>(found ? '[aria-current="true"]' : ".out-focus")?.scrollIntoView?.({ block: "center" });
-  }, [active, focusLine, found?.query]);
+    body.current?.querySelector<HTMLElement>(currentFound ? '[aria-current="true"]' : ".out-focus")?.scrollIntoView?.({ block: "center" });
+  }, [active, focusLine, currentFound?.query]);
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
-  const jump = async (line: number) => {
+  const jump = async (line: number, matchedQuery: string) => {
+    if (!alive.current || gone.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
+    const revision = queryRevision.current;
+    const jumpId = ++latestJump.current;
+    const current = () => alive.current && !gone.current && latestJump.current === jumpId && queryRevision.current === revision;
+    setFailedJump(undefined);
     setBusy(true);
     try {
-      while (loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+      while (current() && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
     } catch {
-      // what is loaded so far is shown
+      if (current()) setFailedJump(line);
+      return;
+    } finally {
+      if (alive.current && latestJump.current === jumpId) setBusy(false);
     }
-    if (!alive.current) return;
-    setBusy(false);
+    if (!current()) return;
     setQuery("");
     setFocusLine(line);
   };
   const step = (d: number) => {
-    const n = found?.matches.length ?? 0;
-    if (n) setActive((active + d + n) % n);
+    const n = currentFound?.matches.length ?? 0;
+    if (n) setActive(index => (index + d + n) % n);
   };
 
   const total = page?.total ?? 0;
@@ -131,43 +197,51 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const lines = focusLine !== undefined ? text.split("\n") : [];
   const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
   return (
-    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
+    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={close} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
-        <Button onClick={onClose}>Close</Button>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
+        <Button onClick={close}>Close</Button>
       </>}>
-      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
-          <input class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
-            onInput={(e) => setQuery(e.currentTarget.value)}
+          <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} disabled={page === null} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+            onInput={(e) => updateQuery(e.currentTarget.value)}
+            onCompositionStart={() => { queryRevision.current++; composing.current = true; setComposingText(true); setFailedJump(undefined); }}
+            onCompositionEnd={(e) => { composing.current = false; setComposingText(false); updateQuery(e.currentTarget.value); }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.isComposing) return;
+              if (e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
             }} />
-          {found && <span class="muted num" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{found.total ? `${found.matches.length ? active + 1 : 0} of ${num(found.total)}` : "No matches"}</span>}
-          {found && found.matches.length > 1 && (
+          {currentFound && <span class="muted num" role="status" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>{currentFound.total ? `${currentFound.matches.length ? active + 1 : 0} of ${num(currentFound.total)}` : "No matches"}</span>}
+          {currentFound && currentFound.matches.length > 1 && (
             <>
               <IconButton icon="up" size={13} label="Previous match" onClick={() => step(-1)} />
               <IconButton icon="down" size={13} label="Next match" onClick={() => step(1)} />
             </>
           )}
         </div>
-        {page?.truncated && <div class="notice" role="note"><Icon name="info" size={13} /><span>Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</span></div>}
+        {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
+        {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {
+          searchInput.current?.focus();
+          setSearchAttempt(count => count + 1);
+        }}>Retry search</Button></Banner>}
+        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump, currentFound.query)}>Retry jump</Button></Banner>}
+        {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
         ) : page === undefined ? (
-          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8 }}><Spinner size={11} />Loading…</div>
-        ) : found ? (
-          <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
-            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "2px 0 6px" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
-            {found.matches.map((m, i) => (
-              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
+          !pageReadFailed && <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
+        ) : currentFound ? (
+          <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${currentFound.query}`}>
+            {currentFound.total > currentFound.matches.length && currentFound.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {currentFound.matches.length} of {num(currentFound.total)} matching lines.</div>}
+            {currentFound.matches.map((m, i) => (
+              <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line, currentFound.query)}>
                 <span class="muted num n">{m.line}</span>
-                <span class="t">{highlight(m.text, found.query)}</span>
+                <span class="t">{highlight(m.text, currentFound.query)}</span>
               </button>
             ))}
           </div>
@@ -176,7 +250,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
             <pre class="out-text">{hit < 0 ? text : <>{lines.slice(0, hit).join("\n")}{hit > 0 ? "\n" : ""}<mark class="out-focus">{lines[hit]}</mark>{hit < lines.length - 1 ? "\n" : ""}{lines.slice(hit + 1).join("\n")}</>}</pre>
           </div>
         )}
-        {page && !found && page.remaining > 0 && (
+        {page && !currentFound && !pageReadFailed && page.remaining > 0 && (
           <Button size="sm" icon="down" disabled={busy} onClick={() => void loadMore()} style={{ alignSelf: "flex-start" }}>{busy ? "Loading…" : `Load more (${num(page.remaining)} chars left)`}</Button>
         )}
       </div>

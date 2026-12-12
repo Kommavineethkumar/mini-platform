@@ -103,7 +103,7 @@ describe("trash", () => {
     const { ctx, store } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Groceries #home\n- [ ] milk", pinned: true }, ctx);
     const keep = await worker["notes.create.v1"]({ text: "Keep me" }, ctx);
-    expect(await worker["notes.delete.v1"]({ id }, ctx)).toEqual({ deleted: true });
+    expect(await worker["notes.delete.v1"]({ id }, ctx)).toMatchObject({ deleted: true, undo: { action: "notes.restore.v1", input: { id } } });
 
     expect((store.get(`note:${id}`) as Note).trashedAt).toEqual(expect.any(Number));
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([keep.id]);
@@ -136,6 +136,53 @@ describe("trash", () => {
     expect(await worker["notes.delete.v1"]({ id: b.id, permanent: true }, ctx)).toEqual({ deleted: true });
     expect([...store.keys()]).toEqual([]);
     await expect(worker["notes.restore.v1"]({ id: a.id }, ctx)).rejects.toThrow(/No note/);
+  });
+
+  it("binds a reviewed permanent delete to the exact trashed note even if it is restored during confirmation", async () => {
+    const { ctx, store, calls } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Original" }, ctx);
+    const ws = ctx.context.workspace;
+    await worker["notes.update.v1"]({ id, text: "Revised" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    const [review] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
+    const history = await worker["notes.revisions.list.v1"]({ id }, ctx);
+    expect(history.revisions).toHaveLength(1);
+    const expectedTrashedAt = review!.trashedAt!;
+    const input = { id, permanent: true, expectedWorkspace: ws, expectedTrashedAt };
+    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: expectedTrashedAt + 1 }, ctx)).toEqual({ deleted: false });
+    expect(calls.some(call => call.op === "compareExchangeMany")).toBe(false);
+    const cap = ctx.cap;
+    ctx.cap = async (capability, op, args) => {
+      if (op === "compareExchangeMany") {
+        ctx.cap = cap;
+        await worker["notes.restore.v1"]({ id, expectedWorkspace: ws }, ctx);
+      }
+      return cap(capability, op, args);
+    };
+    expect(await worker["notes.delete.v1"](input, ctx)).toEqual({ deleted: false });
+    expect(await worker["notes.revisions.list.v1"]({ id }, ctx)).toEqual(history);
+    expect((await worker["notes.list.v1"](undefined, ctx)).notes).toEqual([expect.objectContaining({ id, text: "Revised" })]);
+
+    await worker["notes.delete.v1"]({ id }, ctx);
+    const [fresh] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
+    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: fresh!.trashedAt! }, ctx)).toEqual({ deleted: true });
+    expect([...store.keys()]).toEqual([]);
+  });
+
+  it("never falls back to an unconditional delete when guarded storage is unavailable", async () => {
+    const { ctx, store, calls } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Keep the reviewed note" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    const [review] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
+    const cap = ctx.cap;
+    ctx.cap = async (capability, op, args) => {
+      if (op === "compareExchangeMany") throw new Error("unknown op compareExchangeMany");
+      return cap(capability, op, args);
+    };
+    await expect(worker["notes.delete.v1"]({ id, permanent: true, expectedTrashedAt: review!.trashedAt! }, ctx))
+      .rejects.toThrow(/Update Mini/);
+    expect(store.get(`note:${id}`)).toMatchObject({ text: "Keep the reviewed note", trashedAt: review!.trashedAt });
+    expect(calls.some(call => call.op === "delete" || call.op === "deleteGuarded")).toBe(false);
   });
 
   it("the sidebar drops a pinned note when it is trashed and gets it back on restore", async () => {

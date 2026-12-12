@@ -8,8 +8,7 @@
 //!
 //! Dialogs, permission prompts (camera, microphone, location), HTTP logins and the file panel are `auto_mac_ui.rs`: Mini's own
 //! `WKUIDelegate` and `WKNavigationDelegate` in front of wry's, raising the same prompts as the other engines. Native input is
-//! `NSEvent`s sent to the view (same file). Not done: scrolling by native input (the page script scrolls) and the file chooser's
-//! `accept` list (WebKit gives it only through private API).
+//! `NSEvent`s sent to the view (same file). The file chooser's `accept` list is unavailable through public WebKit API.
 //!
 //! Inspect (developer mode only): `isInspectable` (macOS 13.3+), the `developerExtrasEnabled` preference and WebKit's
 //! `_inspector` object, the same private calls wry's `open_devtools` makes (wry compiles that one only in debug builds
@@ -68,6 +67,12 @@ pub fn attach(view: &wry::WebView, shared: &Rc<crate::autoshared::Shared>, page:
     let hub = Rc::new(crate::auto_mac_ui::Hub { shared: shared.clone(), page: page.to_string() });
     let delegates = MainThreadMarker::new().map(|mtm| crate::auto_mac_ui::install(mtm, &wk, hub));
     Page { wk, rules: Rc::new(RefCell::new(None)), _delegates: delegates }
+}
+
+/// Native input to any of Mini's views, the shell's included (tests and tools; a page uses [`Page::native_input`]).
+pub fn input(view: &wry::WebView, events: &[crate::automation::RawEvent]) -> MiniResult<()> {
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    crate::auto_mac_ui::send_input(&wk, events)
 }
 
 impl Page {

@@ -10,12 +10,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { sanitizeToolName } from "../src/core/tools";
 import {
-  decide, describeNode, graphLines, loadGraph, nodeActions, nodePlatform, parseGraph, retryNode, runGraph, saveGraph,
+  decide, describeNode, graphLines, inspectGraphRecovery, K_GRAPH, loadGraph, nodeActions, nodePlatform, parseGraph, retryNode, runGraph, saveGraph,
   summarizeGraph,
   type GraphHost, type TaskGraph,
 } from "../src/core/task-graph";
 import type { CompleteRequest, ContentBlock, ModelChunk, Run } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 
 const ORIGINAL = "export function greet(name: string) {\n  return 'hi ' + name;\n}\n";
 const PATCHED = "export function greet(name: string) {\n  return `Hello, ${name}!`;\n}\n";
@@ -52,7 +57,7 @@ const turn = (req: CompleteRequest) => req.messages.filter((m) => m.role === "as
  * to travel the real path: graph signal, Prompt 12 child-job cancel, the child's stop key and control. `rogue` steps ask,
  * on their first turn, for a web fetch, mail and a write, none of which a read node is given.
  */
-interface Behaviour { fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; barrier?: { steps: Set<Step>; started: Set<Step> } }
+interface Behaviour { hangAfterApply?: boolean; failAfterApply?: boolean; fail?: Set<Step>; hang?: Set<Step>; rogue?: Set<Step>; barrier?: { steps: Set<Step>; started: Set<Step> } }
 
 function host(b: Behaviour = {}) {
   const calls: Step[] = [];
@@ -85,8 +90,11 @@ function host(b: Behaviour = {}) {
       calls.push(step);
       tools[step] = (req.tools ?? []).map((t) => t.name);
     }
+    if (b.failAfterApply && step === "Apply the change" && turn(req) > 0) {
+      throw Object.assign(new Error("Scripted provider refused after the local write"), { status: 400 });
+    }
     if (b.fail?.has(step)) throw Object.assign(new Error(`mock model refused ${step}`), { status: 400 });
-    if (b.hang?.has(step)) {
+    if (b.hang?.has(step) || (b.hangAfterApply && step === "Apply the change" && turn(req) > 0)) {
       const own = signals.get(req);
       await new Promise<void>((resolve) => !own || own.aborted ? resolve() : own.addEventListener("abort", () => resolve(), { once: true }));
       return [text("cut short"), done()];
@@ -314,12 +322,85 @@ describe("task graph on a disposable repository", () => {
     g.nodes[0].status = "running";
     g.nodes[0].attempts = 1;
     await saveGraph(p.store, g);
-    const loaded = (await loadGraph(p.store, g.id))!;
+    const loaded = need(await loadGraph(p.store, g.id), "saved graph");
     expect(loaded.nodes[0].status).toBe("interrupted");
     expect(describeNode(loaded, loaded.nodes[0])).toMatch(/stopped while this was running/);
     retryNode(loaded, "src");
     expect(loaded.nodes[0].status).toBe("pending");
   });
+
+  it("does not offer a retry when a stopped apply worker may already have changed the file", async () => {
+    const stop = new AbortController();
+    const { p } = host({ hangAfterApply: true });
+    const g = draft(p);
+    await runGraph(await graphHost(p), g);
+    decide(g, "review", "approve");
+    const running = runGraph(await graphHost(p, stop.signal), g);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 3000;
+        const timer = setInterval(() => {
+          if (readFileSync(join(repo, "src/greet.ts"), "utf8") === PATCHED) { clearInterval(timer); resolve(); }
+          else if (Date.now() > deadline) { clearInterval(timer); reject(new Error("Fixture write never landed")); }
+        }, 8);
+      });
+    } finally { stop.abort(); await running; }
+    const loaded = need(await loadGraph(p.store, g.id), "saved graph");
+    expect(status(loaded).apply).toBe("outcome_unknown");
+    expect(describeNode(loaded, loaded.nodes[3])).toContain("may already have changed");
+    expect(() => retryNode(loaded, "apply")).toThrow(/outcome is unknown/i);
+    expect(summarizeGraph(loaded).needsRetry).toEqual([]);
+    await runGraph(await graphHost(p), loaded);
+    expect(p.invocations.filter(i => i.action === "editor.write.v1")).toHaveLength(1);
+    expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(PATCHED);
+  });
+
+  it("does not offer a retry after an apply writes successfully but its provider later errors", async () => {
+    const { p, calls } = host({ failAfterApply:true });
+    const graph = draft(p);
+    graph.fromRunId = OWNER;
+    await runGraph(await graphHost(p), graph);
+    decide(graph, "review", "approve");
+    await runGraph(await graphHost(p), graph);
+    const loaded = need(await loadGraph(p.store, graph.id), "saved graph");
+    const apply = loaded.nodes[3];
+    expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(PATCHED);
+    expect(await p.store.get(`run:${apply.runId}`)).toMatchObject({ status:"error" });
+    expect(status(graph).apply).toBe("outcome_unknown");
+    expect(status(loaded).apply).toBe("outcome_unknown");
+    expect(describeNode(loaded, apply)).toMatch(/may already have changed/);
+    expect(() => retryNode(loaded, "apply")).toThrow(/outcome is unknown/i);
+    expect(summarizeGraph(loaded).needsRetry).toEqual([]);
+    const saved = await p.store.get(K_GRAPH(graph.id));
+    const before = p.invocations.length;
+    const report = await inspectGraphRecovery(p.store, graph.id);
+    expect(report.steps.find(step => step.id === "apply")).toEqual({
+      id: "apply", title: "Apply the change", kind: "apply", evidence: "error",
+    });
+    expect(JSON.stringify(report)).not.toContain("Scripted provider refused");
+    expect(await p.store.get(K_GRAPH(graph.id))).toEqual(saved);
+    expect(p.invocations).toHaveLength(before);
+    await runGraph(await graphHost(p), loaded);
+    expect(calls.filter(c => c === "Apply the change")).toHaveLength(1);
+    expect(p.invocations.filter(i => i.action === "editor.write.v1")).toHaveLength(1);
+  });
+
+  it.each(["running", "interrupted", "stopped", "error"] as const)(
+    "recovers a legacy %s apply with a durable worker reference as outcome unknown",
+    async oldStatus => {
+      const { p } = host();
+      const g = draft(p);
+      const apply = g.nodes[3];
+      apply.status = oldStatus;
+      apply.attempts = 1;
+      apply.childJobId = "old-worker";
+      await saveGraph(p.store, g);
+      const loaded = need(await loadGraph(p.store, g.id), "saved graph");
+      expect(status(loaded).apply).toBe("outcome_unknown");
+      expect(() => retryNode(loaded, "apply")).toThrow(/outcome is unknown/i);
+      expect(() => retryNode(g, "apply")).toThrow(/outcome is unknown/i);
+    },
+  );
 
   it("rejecting the review skips the apply node and leaves the repository untouched", async () => {
     const { p, calls } = host();

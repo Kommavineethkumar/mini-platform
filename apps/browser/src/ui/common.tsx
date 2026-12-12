@@ -11,13 +11,13 @@ export { tileColor };
 /** Icon for a site: the page's own favicon when it gave one, else a monochrome letter tile. */
 export function SiteTile({ url, title, size = 16 }: { url: string; title?: string; size?: number }) {
   if (url.startsWith("mini://")) {
-    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : "globe";
-    return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}><Icon name={icon} size={size - 2} /></span>;
+    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("extensions") ? "puzzle" : "globe";
+    return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}><Icon name={icon} size={size - 2} /></span>;
   }
   const host = hostOf(url) || title || "?";
   const real = siteIcons.value[host];
-  if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: 4, objectFit: "contain" }} />;
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: 4, background: "var(--fill2)", color: "var(--muted)", fontSize: Math.round(size * 0.62), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{siteLetter(host)}</span>;
+  if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", objectFit: "contain" }} />;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", background: "var(--fill2)", color: "var(--muted)", fontSize: Math.round(size * 0.62), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{siteLetter(host)}</span>;
 }
 
 /**
@@ -28,7 +28,7 @@ export function SiteBadge({ url, title }: { url: string; title?: string }) {
   const real = url.startsWith("mini://") ? undefined : siteIcons.value[host];
   return (
     <span class="site-badge" aria-hidden="true">
-      {real ? <img alt="" src={real} width={16} height={16} /> : url.startsWith("mini://") ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : "globe"} size={14} /> : siteLetter(host)}
+      {real ? <img alt="" src={real} width={16} height={16} /> : url.startsWith("mini://") ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("extensions") ? "puzzle" : "globe"} size={14} /> : siteLetter(host)}
     </span>
   );
 }

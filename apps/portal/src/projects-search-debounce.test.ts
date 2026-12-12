@@ -1,0 +1,359 @@
+// @vitest-environment happy-dom
+// Typing in the project search filters the list once, 250 ms after the last keystroke, not on every keystroke.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), orgTasks: vi.fn(async () => []), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn(), patchProject:vi.fn(), createMilestone:vi.fn() }));
+vi.mock("./projects", async (orig) => {
+  const real = await orig<typeof import("./projects")>();
+  spy.filterRows.mockImplementation(real.filterRows);
+  return { ...real, filterRows: spy.filterRows };
+});
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()),
+  orgTasks: spy.orgTasks, projects: async () => [], projectSummaries: async () => null,
+  projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
+  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone, patchProject:spy.patchProject, createMilestone:spy.createMilestone,
+}));
+vi.mock("./session", async (orig) => ({
+  ...(await orig<typeof import("./session")>()),
+  useSession: () => session,
+}));
+const session = {
+  account: "acct", people: [], isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
+  org: { id: "org_1", name: "Acme", role: "owner", workspaces: [{ id: "ws_1", name: "Engineering", projects: [{ id: "p1", name: "Payments" }, { id: "p2", name: "Search" }] }] },
+  badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }, go: () => {},
+} as never;
+
+const { Projects } = await import("./sections/Projects");
+const { ConfirmHost } = await import("./kitx");
+const { ProjectSheet } = await import("./sections/ProjectSheet");
+const { rollupProjects } = await import("./projects");
+import type { MeWorkspace } from "./types";
+const root = document.createElement("div");
+document.body.append(root);
+const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+const type = async (value: string) => {
+  const input = root.querySelector<HTMLInputElement>('input[type="search"]');
+  if (!input) throw new Error("no search box");
+  await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+
+beforeEach(() => { vi.useFakeTimers(); spy.getUpdates.mockResolvedValue([]); spy.getMilestones.mockResolvedValue([]); });
+afterEach(() => { render(null, root); vi.useRealTimers(); vi.clearAllMocks(); });
+
+it("does not show empty project task counts when the first task read fails", async () => {
+  spy.orgTasks.mockRejectedValueOnce(new Error("Fixture counts offline"));
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  expect(root.textContent).toContain("Task counts are not available right now");
+  const card = root.querySelector('article[aria-label="Payments"]');
+  if (!card) throw new Error("Missing Payments project");
+  expect(card.textContent).not.toContain("No tasks yet");
+  expect(card.textContent).toContain("Task counts unavailable");
+  const stats = () => [...root.querySelectorAll(".portal-stats > .card")].map(el => el.querySelector(".num")?.textContent);
+  expect(stats()).toEqual(["–", "–", "–", "–"]);
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Try again");
+  if (!retry) throw new Error("Missing task count retry");
+  await act(async () => { retry.click(); });
+  await advance(0);
+  expect(spy.orgTasks).toHaveBeenCalledTimes(2);
+  expect(card.textContent).toContain("No tasks yet");
+  expect(stats()).toEqual(["0", "0", "0", "0"]);
+});
+
+it("does not claim the project task and review lists are empty after a read fails", async () => {
+  spy.orgTasks.mockRejectedValueOnce(new Error("Fixture tasks offline"));
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  const control = (scope: ParentNode, label: string) => {
+    const button = [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!button) throw new Error(`Missing ${label}`);
+    return button;
+  };
+  const card = root.querySelector('article[aria-label="Payments"]');
+  if (!card) throw new Error("Missing Payments project");
+  await act(() => control(card, "Details").click());
+  await advance(0);
+  const sheet = () => {
+    const dialog = root.querySelector('[role="dialog"]');
+    if (!dialog) throw new Error("Missing Project details");
+    return dialog;
+  };
+  expect(sheet().textContent).not.toContain("Nothing is waiting for review");
+  expect(sheet().textContent).not.toContain("No open tasks outside review");
+  expect(sheet().textContent).toContain("Task list unavailable");
+  await act(() => control(sheet(), "Overview").click());
+  expect(sheet().textContent).not.toContain("No tasks yet");
+  expect(sheet().textContent).not.toContain("Nothing open here");
+  expect(sheet().textContent).toContain("Task list unavailable");
+  await act(async () => { control(root, "Try again").click(); });
+  await advance(0);
+  expect(sheet().textContent).toContain("Nothing open here");
+  expect(sheet().textContent).toContain("No tasks yet");
+});
+
+it("filters once for a burst of keystrokes, after the pause", async () => {
+  await act(async () => { render(h(Projects, {}), root); });
+  await advance(0);
+  const atMount = spy.filterRows.mock.calls.length;
+  for (const v of ["p", "pa", "pay", "paym", "payme"]) { await type(v); await advance(40); }
+  expect(spy.filterRows.mock.calls.length - atMount).toBe(0); // still typing
+  await advance(300);
+  const after = spy.filterRows.mock.calls.slice(atMount);
+  expect(after).toHaveLength(1);
+  expect(after[0][1]).toMatchObject({ q: "payme" });
+});
+
+
+it("saves current Portal project fields once and ignores a canceled editor", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1");
+  if (!row) throw new Error("Missing project");
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const type = (value: string) => {
+    const field = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
+    if (!field) throw new Error("Missing project description");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => button("Edit project").click());
+  await act(() => type("First draft"));
+  await act(() => { const save = button("Save project"); button("Cancel").click(); save.click(); });
+  expect(spy.patchProject).not.toHaveBeenCalled();
+  await act(() => button("Edit project").click());
+  await act(() => type("Previous draft"));
+  await act(() => { type("Latest reviewed scope"); const save = button("Save project"); save.click(); save.click(); });
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
+});
+
+it("adds only the current milestone draft and honors Cancel", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true }).find(row => row.projectId === "p1");
+  if (!row) throw new Error("Missing project");
+  await act(() => render(h(ProjectSheet, { row, initialTab: "milestones", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const input = (placeholder: string, text: string) => {
+    const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[placeholder="${placeholder}"]`);
+    if (!field) throw new Error(`Missing ${placeholder}`);
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    return field;
+  };
+  await act(() => button("New milestone").click());
+  await act(() => { input("Beta", "Canceled milestone"); });
+  await act(() => { const stale = button("Add milestone"); button("Cancel").click(); stale.click(); });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  await act(() => button("New milestone").click());
+  await act(() => { input("Beta", "Earlier milestone"); });
+  await act(() => { input("Beta", " "); button("Add milestone").click(); });
+  expect(spy.createMilestone).not.toHaveBeenCalled();
+  await act(() => {
+    const name = input("Beta", "Latest milestone");
+    input("Optional: what is done when this is done", "Latest description");
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button("Add milestone").click();
+  });
+  expect(spy.createMilestone).toHaveBeenCalledExactlyOnceWith("p1", { title: "Latest milestone", description: "Latest description" });
+});
+
+it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
+  const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
+  const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  spy.postCheckIn.mockReturnValue(gate);
+  const onChanged = vi.fn(async () => {});
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await advance(0);
+  await act(() => button("Post the first check-in").click());
+  const input = root.querySelector("textarea")!;
+  await act(() => { input.value = "Finished the synthetic review."; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  try {
+    await act(() => {
+      const dialog = root.querySelector('[aria-modal="true"].dialog') ?? [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+      const post = [...dialog.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+      post.click(); post.click();
+    });
+    expect(spy.postCheckIn.mock.calls).toEqual([["p1", { body:"Finished the synthetic review.", health:row.health }]]);
+    expect(input.disabled).toBe(true);
+  } finally { await act(async () => { finish(); await gate; }); }
+  await advance(0);
+  expect(onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("requires a fresh check-in after the sheet switches to another project", async () => {
+  const sharedName = "Weekly review";
+  const workspaces: MeWorkspace[] = [
+    { id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:sharedName, role:"manager" }] },
+    { id:"ws_2", name:"Support", role:"admin", projects:[{ id:"p2", name:sharedName, role:"manager" }] },
+  ];
+  const rows = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!, initialTab:"updates",
+    tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const begin = () => act(() => button("Post the first check-in").click());
+  const fill = (value: string) => act(() => { const input = root.querySelector("textarea")!; input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await draw("p1"); await advance(0);
+  await begin();
+  await fill("Private draft for engineering");
+  await draw("p2"); await advance(0);
+  expect(root.textContent).not.toContain("Private draft for engineering");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+  await begin();
+  expect(root.querySelector("textarea")?.value).toBe("");
+  await fill("Fresh update for support");
+  spy.postCheckIn.mockResolvedValue({});
+  await act(() => { [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!.click(); });
+  expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p2", expect.objectContaining({ body:"Fresh update for support" }));
+});
+
+it.skipIf(!process.env.MINI_P196_URL)("keeps a delayed check-in on its disposable Portal project", async () => {
+  vi.useRealTimers();
+  const base = new URL(process.env.MINI_P196_URL!);
+  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
+  expect(base.pathname).toBe("/portal/v1");
+  const { MINI_P196_ADMIN:admin, MINI_P196_ENG:eng, MINI_P196_SUPPORT:support,
+    MINI_P196_PROJECT:primary, MINI_P196_OTHER:secondary } = process.env;
+  if (!admin || !eng || !support || !primary || !secondary) throw new Error("Missing disposable Portal fixture values");
+  const rows = rollupProjects({ workspaces:[
+    { id:eng, name:"Engineering", role:"admin", projects:[{ id:primary, name:"Mini 1.4", role:"manager" }] },
+    { id:support, name:"Support", role:"admin", projects:[{ id:secondary, name:"Mini 1.4", role:"manager" }] },
+  ], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  const update = "One recorded synthetic check-in";
+  let release!: () => void;
+  let committed = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  spy.postCheckIn.mockImplementation(async (id: string, body: Record<string, unknown>) => {
+    const response = await fetch(`${base.href}/projects/${encodeURIComponent(id)}/updates`, {
+      method:"POST", headers:{ Authorization:`Bearer ${admin}`, "Content-Type":"application/json" },
+      body:JSON.stringify({ ...body, syncProjectHealth:false }), signal:AbortSignal.timeout(3000),
+    });
+    if (!response.ok) throw new Error(`Check-in fixture returned ${response.status}`);
+    committed = true;
+    await gate;
+    throw new Error("Simulated missing confirmation");
+  });
+  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!,
+    initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const begin = async () => {
+    await vi.waitFor(() => expect(button("Post the first check-in")).toBeTruthy());
+    await act(() => button("Post the first check-in")!.click());
+  };
+  const fill = (value: string) => act(() => {
+    const input = root.querySelector("textarea")!;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  try {
+    await draw(secondary);
+    await begin();
+    await fill("Private draft for support");
+    await draw(primary);
+    expect(root.querySelector("textarea")).toBeNull();
+    await begin();
+    expect(root.querySelector("textarea")?.value).toBe("");
+    await fill(update);
+    await act(() => {
+      const post = [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!;
+      post.click();
+      post.click();
+    });
+    await vi.waitFor(() => expect(committed).toBe(true));
+    expect(root.querySelector("textarea")?.disabled).toBe(true);
+    await act(async () => { release(); await gate; });
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe(update);
+    expect(root.textContent).toContain("Portal did not confirm this check-in");
+    const followUp = () => [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(followUp().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+    spy.getUpdates.mockImplementation(async (id?: string) => {
+      const response = await fetch(`${base.href}/projects/${encodeURIComponent(id!)}/updates`, {
+        headers:{ Authorization:`Bearer ${admin}` }, signal:AbortSignal.timeout(3000),
+      });
+      if (!response.ok) throw new Error(`Check-in lookup returned ${response.status}`);
+      return (await response.json()).updates;
+    });
+    await act(async () => { button("Check recent posts")!.click(); });
+    await vi.waitFor(() => expect(followUp().querySelector("ul")?.textContent).toContain(update));
+    expect(spy.getUpdates.mock.calls.at(-1)).toEqual([primary]);
+    expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith(primary, expect.objectContaining({ body:update }));
+  } finally { release(); }
+});
+
+it.each(["updates", "milestones"] as const)("cancels the old %s delete when the project changes", async (tab) => {
+  const rows = rollupProjects({ workspaces:[
+    { id:"eng", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Release", role:"manager" }] },
+    { id:"support", name:"Support", role:"admin", projects:[{ id:"p2", name:"Release", role:"manager" }] },
+  ], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  spy.getUpdates.mockImplementation(async (projectId?: string) => [{ id:`update-${projectId}`, author:{ id:"u1", name:"Uma" }, body:"Update", health:"on_track", createdAt:Date.now() }]);
+  spy.getMilestones.mockImplementation(async (projectId?: string) => [{ id:`milestone-${projectId}`, title:"Milestone", status:"open", totalTasks:0, doneTasks:0 }]);
+  const remove = tab === "updates" ? spy.deleteUpdate : spy.deleteMilestone;
+  remove.mockResolvedValue(undefined);
+  const draw = async (projectId: string) => {
+    await act(() => render(h("div", {}, h(ProjectSheet, { row:rows.find(r => r.projectId === projectId)!,
+      initialTab:tab, tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), h(ConfirmHost, {})), root));
+    await advance(0);
+  };
+  const choose = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Delete "]')!.click());
+  const confirm = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === (tab === "updates" ? "Delete check-in" : "Delete milestone"));
+  await draw("p1");
+  try {
+    await choose();
+    expect(confirm()).toBeTruthy();
+    await draw("p2");
+    expect(confirm()).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+
+    await choose();
+    expect(confirm()).toBeTruthy();
+    await act(() => confirm()!.click());
+    expect(remove).toHaveBeenCalledExactlyOnceWith(tab === "updates" ? "update-p2" : "milestone-p2");
+  } finally {
+    const cancel = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+    if (cancel) await act(() => cancel.click());
+  }
+});
+
+
+it("keeps a check-in draft from being resent before checking after an unconfirmed reply", async () => {
+  const row = rollupProjects({ workspaces:[{ id:"eng", name:"Engineering", role:"admin",
+    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  spy.postCheckIn.mockRejectedValue(new Error("No reply"));
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08",
+    onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await advance(0);
+  await act(() => button("Post the first check-in")!.click());
+  const dialog = () => [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+  const input = dialog().querySelector("textarea")!;
+  await act(() => { input.value = "My draft"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(async () => { dialog().querySelector<HTMLButtonElement>("button.primary")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("Portal did not confirm this check-in");
+  expect(input.value).toBe("My draft");
+  expect(dialog().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+  spy.getUpdates.mockRejectedValueOnce(new Error("Connection unavailable"));
+  await act(async () => { button("Check recent posts")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("Could not load recent check-ins");
+  expect(dialog().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+  await act(async () => { button("Check recent posts")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("That doesn't prove this post wasn't recorded");
+  expect(button("Post again")?.disabled).toBe(false);
+  expect(spy.postCheckIn).toHaveBeenCalledTimes(1);
+});

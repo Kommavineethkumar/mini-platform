@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
 import {
-  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, restoreSummary, sizeLabel, storeName, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
+  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, restoreRows, restoreSummary, sizeLabel, storeName, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
 } from "../settings/privacyModel";
 
 type S = Pick<DataProtectionStatus, "state" | "reason" | "unlockedBy" | "keystore" | "hasOsSlot">;
@@ -82,6 +82,10 @@ describe("auto-lock decisions", () => {
     expect(idleLabel(7)).toBe("7 minutes");
     expect(unlockHint({ hasPassphrase: true })).toContain("passphrase or your recovery key");
     expect(unlockHint({ hasPassphrase: false })).toContain("Add a passphrase");
+    const touch = (enabled: boolean, available = true) => ({ hasPassphrase: true, hasOsSlot: true, touchId: { available, enabled, canUnlock: false } });
+    expect(unlockHint(touch(true))).toContain("Touch ID");
+    expect(unlockHint(touch(false))).not.toContain("Touch ID");
+    expect(unlockHint(touch(true, false))).not.toContain("Touch ID");
   });
 });
 
@@ -112,5 +116,30 @@ describe("backup helpers", () => {
   it("round-trips bytes through base64, also past the chunk size", () => {
     const b = new Uint8Array(100_000).map((_, i) => (i * 31) % 256);
     expect(base64ToBytes(bytesToBase64(b))).toEqual(b);
+  });
+});
+
+describe("Delete browsing data reaches back as far as the chosen range", () => {
+  it("turns a range into a since time and a confirm question", () => {
+    const now = 10 * 86_400_000;
+    expect(clearSince("hour", now)).toBe(now - 3_600_000);
+    expect(clearSince("day", now)).toBe(now - 86_400_000);
+    expect(clearSince("week", now)).toBe(now - 7 * 86_400_000);
+    expect(clearSince("all", now)).toBeUndefined();
+    expect(CLEAR_RANGES.map((r) => r.label)).toEqual(["Last hour", "Last day", "Last 7 days", "All time"]);
+    expect(clearTitle("all")).toBe("Delete all browsing history?");
+    expect(clearTitle("week")).toBe("Delete browsing history from the last 7 days?");
+  });
+});
+
+describe("the restore report counts what was added, skipped and changed", () => {
+  it("adds up every section and never reports a change", () => {
+    const rows = restoreRows({ kv: { restored: 3, skipped: 2 }, history: { restored: 41, skipped: 7 }, vault: { restored: 0, skipped: 0 } });
+    expect(rows).toEqual([
+      { label: "Added", detail: "3 items, 41 history entries", count: "+44" },
+      { label: "Skipped", detail: "Already here with the same id", count: "9" },
+      { label: "Changed", detail: "Nothing was overwritten", count: "0" },
+    ]);
+    expect(restoreRows({})[0]).toEqual({ label: "Added", detail: "Nothing new", count: "0" });
   });
 });

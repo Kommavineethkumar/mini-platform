@@ -11,6 +11,9 @@ if (!process.env.CHROME_PATH) {
   ].find(existsSync) || '';
   if (!process.env.CHROME_PATH) throw new Error('Set CHROME_PATH to a Chromium executable');
 }
+/** Each test file is killed after this long. */
+/** A shard may be given longer on a loaded machine: BROWSER_TEST_LIMIT_MS. */
+const LIMIT_MS = Number(process.env.BROWSER_TEST_LIMIT_MS) || 90000;
 const tests = process.argv.slice(2);
 if (!tests.length) throw new Error('Pass browser test paths');
 const server = await createServer({ root: process.cwd(), server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
@@ -28,7 +31,7 @@ try {
     child = spawn(process.execPath, [resolve(test)], {
       stdio: 'inherit', env: { ...process.env, TEST_BASE_URL: `http://127.0.0.1:${port}` }
     });
-    const timer = setTimeout(() => { console.error(`${test} timed out`); child?.kill('SIGKILL'); }, 90000);
+    const timer = setTimeout(() => { console.error(`${test} timed out: killed after ${LIMIT_MS / 1000} s`); child?.kill('SIGKILL'); }, LIMIT_MS);
     const code = await new Promise((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', (code, signal) => resolve(signal ? 1 : code));

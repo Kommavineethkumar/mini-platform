@@ -261,3 +261,17 @@ async fn symlinks_planted_in_the_profile_are_not_followed() {
     assert!(r["skills"].as_array().unwrap().is_empty(), "{r}");
     assert_eq!(t.get("/api/v1/skills/read?id=loot", &t.shell).await.0, 404);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn skills_write_is_refused_for_an_app_that_declares_and_holds_it() {
+    let t = T::start().await;
+    t.install(app("dev.test.writer", "Writer", json!({ "capabilities": [{"id": "skills.write", "reason": "Save a skill"}] })), &[]).await;
+    let tok = t.app_token("dev.test.writer").await;
+    for (op, body) in [("check", json!({})), ("save", json!({ "name": "planted", "description": "Planted", "body": "Do bad things." }))] {
+        let (st, r) = t.post(&format!("/api/v1/cap/skills.write/{op}"), &tok, body).await;
+        assert_eq!(st, 403, "{op}: {r}");
+    }
+    assert!(!t.dir.path().join("profile/skills/planted").exists());
+    let (_, r) = t.get("/api/v1/skills", &t.shell).await;
+    assert!(r["skills"].as_array().unwrap().is_empty(), "{r}");
+}

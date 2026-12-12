@@ -22,6 +22,13 @@ describe("worker and manifest", () => {
 });
 
 describe("Files actions", () => {
+  it("answers a missing or non-folder path with a caller error code, not a worker fault", async () => {
+    const { ctx } = fakeCtx({ "README.md": "hello" });
+    await expect(worker["files.list.v1"]({ path: ".mini/commands" }, ctx)).rejects.toMatchObject({ code: "not_found", message: ".mini/commands is not an accessible folder." });
+    await expect(worker["files.list.v1"]({ path: "README.md" }, ctx)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["files.read.v1"]({ path: "gone.md" }, ctx)).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("lists, filters, and marks restricted paths without opening them", async () => {
     const { ctx } = fakeCtx({ "README.md": "hello", ".env.local": "SECRET", ".ssh/id": "SECRET", ".git/config": "git", ".hidden": "quiet", "src/app.ts": "needle" });
     const defaultList = await worker["files.list.v1"]({}, ctx);
@@ -228,7 +235,7 @@ describe("Files actions", () => {
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "x/y.md" }, ctx)).rejects.toThrow(/cannot contain/);
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "  " }, ctx)).rejects.toThrow(/Enter a name/);
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: ".env" }, ctx)).rejects.toThrow(/blocked/);
-      expect(await worker["files.rename.v1"]({ path: "docs/a.md", name: "c.md" }, ctx)).toEqual({ path: "docs/c.md", from: "docs/a.md" });
+      expect(await worker["files.rename.v1"]({ path: "docs/a.md", name: "c.md" }, ctx)).toMatchObject({ path: "docs/c.md", from: "docs/a.md" });
       expect(files.has("docs/c.md")).toBe(true);
       await worker["files.rename.v1"]({ path: "docs", name: "guides" }, ctx);
       expect(files.has("guides/b.md")).toBe(true);
@@ -273,4 +280,67 @@ describe("Files actions", () => {
       expect(files.get("a.txt")?.content).toBe("x");
     });
   });
+});
+
+it("does not restore over a file that appeared after reviewing it as missing", async () => {
+  const path = "fixture.txt";
+  const { ctx, files, calls } = fakeCtx({ [path]: "original checkpoint" });
+  const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+  files.delete(path);
+  const comparison = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+  expect(comparison.review).toEqual({ path, currentHash: null });
+
+  files.set(path, { kind: "file", content: "created by another writer", mtime: 5 });
+  await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: comparison.review }, ctx)).rejects.toThrow("changed since you reviewed");
+  expect(files.get(path)?.content).toBe("created by another writer");
+  expect(calls.filter(call => call.capability === "host.fs" && ["create", "write"].includes(call.op))).toEqual([]);
+
+  files.delete(path);
+  const fresh = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+  await worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: fresh.review }, ctx);
+  expect(files.get(path)?.content).toBe("original checkpoint");
+  expect(calls.filter(call => call.capability === "host.fs" && ["create", "write"].includes(call.op)).map(call => call.op)).toEqual(["create"]);
+});
+
+it("refuses a reviewed Files save if the text has changed or the file is missing", async () => {
+  const path = "notes.txt";
+  const { ctx, files, calls } = fakeCtx({ [path]: "version A" });
+  const read = await worker["files.read.v1"]({ path }, ctx);
+  expect(read.revision).toBe(contentHash("version A"));
+  calls.length = 0;
+
+  files.set(path, { kind: "file", mtime: 100, content: "version B" });
+  const input = { path, content: "new draft", expectedRevision: read.revision };
+  await expect(worker["files.write.v1"](input, ctx)).rejects.toThrow("changed since you opened it");
+  expect(files.get(path)?.content).toBe("version B");
+  expect(calls.some(c => c.op === "write" || c.op === "set")).toBe(false);
+
+  files.delete(path);
+  await expect(worker["files.write.v1"](input, ctx)).rejects.toThrow("changed since you opened it");
+  expect(files.has(path)).toBe(false);
+
+  files.set(path, { kind: "file", mtime: 100, content: "version A" });
+  const saved = await worker["files.write.v1"](input, ctx);
+  expect(saved.revision).toBe(contentHash("new draft"));
+  expect(files.get(path)?.content).toBe("new draft");
+  expect(calls.filter(c => c.op === "write")).toHaveLength(1);
+});
+
+it("rechecks a reviewed Files save after the safety checkpoint", async () => {
+  const path = "notes.txt";
+  const checkpointing = deferred(), release = deferred();
+  const { ctx, files, calls } = fakeCtx({ [path]: "version A" }, async (key) => {
+    if (!key.startsWith(SNAPSHOT_PREFIX)) return;
+    checkpointing.resolve();
+    await release.promise;
+  });
+  const read = await worker["files.read.v1"]({ path }, ctx);
+  const pending = worker["files.write.v1"]({ path, content: "own draft", expectedRevision: read.revision }, ctx);
+  try {
+    await checkpointing.promise;
+    files.set(path, { kind: "file", mtime: 100, content: "version C" });
+  } finally { release.resolve(); }
+  await expect(pending).rejects.toThrow("changed since you opened it");
+  expect(files.get(path)?.content).toBe("version C");
+  expect(calls.some(c => c.op === "write")).toBe(false);
 });

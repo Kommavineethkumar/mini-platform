@@ -305,6 +305,13 @@ async fn uninstall_of_one_scope_keeps_terminals_until_the_last_install_goes() {
     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "user"})).await;
     install(&base, &shell, &pkgs, SCOPED_APP, json!({"kind": "workspace", "id": ws})).await;
     let (sid, pid) = spawn_with_pid(&base, &shell, SCOPED_APP, &dir.path().join("pid"), "").await;
+    let (st, reviewed) = call("GET", format!("{base}/api/v1/apps/{SCOPED_APP}"), shell.clone(), json!({})).await;
+    assert_eq!(st, 200);
+    assert_eq!(reviewed["scope"]["kind"], "user");
+    let (st, _) = call("POST", format!("{base}/api/v1/apps/{SCOPED_APP}/uninstall-reviewed"), shell.clone(), json!({
+        "scope": format!("workspace:{ws}"), "review": reviewed["uninstallReview"]["keep"], "purge": false,
+    })).await;
+    assert_eq!(st, 409, "an exact review cannot be used on the other scope");
     // Removing one scope's install: the other install still owns the terminal, so it keeps running.
     let (st, r) = call("DELETE", format!("{base}/api/v1/apps/{SCOPED_APP}?scope=workspace:{ws}"), shell.clone(), json!({})).await;
     assert_eq!(st, 200, "{r}");
@@ -884,4 +891,96 @@ async fn a_refused_disconnect_keeps_the_account_and_its_token() {
     let (_, accounts) = call("GET", format!("{}/api/v1/accounts", t.base), t.shell.clone(), json!({})).await;
     assert!(!accounts.as_array().unwrap().iter().any(|x| x["id"] == t.acct.as_str()), "{accounts}");
     t.finish(b).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reviewed_removal_will_not_touch_an_identical_reinstall() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let id = "dev.test.reviewed-removal";
+    let app = format!("{base}/api/v1/apps/{id}");
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let pkg = app_pkg(&pkgs, id);
+    let install_same_package = || async {
+        let (status, first) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({
+            "source": {"kind": "file", "path": pkg}, "scope": {"kind": "user"},
+        })).await;
+        assert_eq!(status, 200, "{first}");
+        if first["status"] == "review" {
+            let (status, confirmed) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.clone(), json!({
+                "reviewId": first["review"]["id"], "grants": ["host.pty"],
+            })).await;
+            assert_eq!(status, 200, "{confirmed}");
+        }
+    };
+    install_same_package().await;
+    let (status, first) = call("GET", app.clone(), shell.clone(), json!({})).await;
+    assert_eq!(status, 200);
+    let original = first["uninstallReview"]["purge"].as_str().expect("the review names this exact install");
+    let (status, removed) = call("DELETE", format!("{app}?scope=user"), shell.clone(), json!({})).await;
+    assert_eq!(status, 200, "{removed}");
+    install_same_package().await;
+    let (_, second) = call("GET", app.clone(), shell.clone(), json!({})).await;
+    assert_eq!(first["sha256"], second["sha256"]);
+    let replacement = second["uninstallReview"]["purge"].as_str().unwrap();
+    assert_ne!(original, replacement);
+    let pty = spawn_in(&base, &shell, id, None, None).await;
+
+    let (_, token) = call("POST", format!("{app}/token"), shell.clone(), json!({"instance":"notes"})).await;
+    let app_token = token["token"].as_str().unwrap().to_string();
+    let (status, stored) = call("POST", format!("{base}/api/v1/cap/storage.kv/set"), app_token.clone(), json!({
+        "key":"synthetic-note", "value":"keep this replacement's data",
+    })).await;
+    assert_eq!(status, 200, "{stored}");
+
+    let decline = |token: &str, purge| call("POST", format!("{app}/uninstall-reviewed"), shell.clone(), json!({
+        "scope": "user", "review": token, "purge": purge,
+    }));
+    assert_eq!(decline(original, true).await.0, 409);
+    assert_eq!(decline(replacement, false).await.0, 409, "the review also binds the data choice");
+    assert!(running_ids(&base, &shell).await.contains(&pty));
+    let (status, stored) = call("POST", format!("{base}/api/v1/cap/storage.kv/get"), app_token, json!({"key":"synthetic-note"})).await;
+    assert_eq!(status, 200);
+    assert_eq!(stored["value"], "keep this replacement's data");
+    let (status, current) = call("GET", app.clone(), shell.clone(), json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(current["uninstallReview"]["purge"], replacement);
+    assert_eq!(decline(replacement, true).await.0, 200);
+    assert!(!running_ids(&base, &shell).await.contains(&pty));
+    host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires offline Shell UI dependencies and Corepack"]
+async fn rendered_library_removal_preserves_a_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, base, shell) = start_host(dir.path()).await;
+    let id = mini_contract::new_id("dev.test.shell-removal").replace('_', "-");
+    let pkg = app_pkg(dir.path(), &id);
+    let (status, first) = call("POST", format!("{base}/api/v1/apps/install"), shell.clone(), json!({
+        "source": {"kind": "file", "path": pkg}, "scope": {"kind": "user"},
+    })).await;
+    assert_eq!(status, 200);
+    if first["status"] == "review" {
+        let (status, _) = call("POST", format!("{base}/api/v1/apps/install/confirm"), shell.clone(), json!({
+            "reviewId": first["review"]["id"], "grants": [],
+        })).await;
+        assert_eq!(status, 200);
+    }
+    let passed = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini/shell", "exec", "vitest", "run",
+                "src/pages/tests/library.uninstall.ui.test.ts", "-t", "real Host"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P380_BASE", base)
+            .env("MINI_P380_TOKEN", shell)
+            .env("MINI_P380_APP", id)
+            .env("MINI_P380_PACKAGE", pkg)
+            .status()
+            .map(|status| status.success())
+    }).await.unwrap().unwrap();
+    host.stop().await.unwrap();
+    assert!(passed);
 }

@@ -26,6 +26,7 @@ pub mod cookies;
 pub mod devmode;
 pub mod er1;
 pub mod launchcheck;
+pub mod sites;
 
 #[cfg(test)]
 mod download_tests;
@@ -66,10 +67,10 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "edit", "hitTest", "cancelDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
-    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
+    "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "clearStore", "clearStore.check",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
@@ -267,6 +268,21 @@ pub(crate) fn kill_group(pid: Option<u32>, hard: bool) {
     }
     #[cfg(not(unix))]
     let _ = (pid, hard);
+}
+
+/// Delete everything in a pack folder except its `profiles`; the bytes freed. Blocking: call off the async workers.
+fn free_download(root: &Path) -> u64 {
+    let before = du(root);
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            if e.file_name() == "profiles" {
+                continue;
+            }
+            let p = e.path();
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+    }
+    before.saturating_sub(du(root))
 }
 
 fn du(p: &Path) -> u64 {
@@ -751,27 +767,32 @@ impl Engines {
                 discard_staging(&staging, &id2);
                 return;
             };
-            // Publish and record the terminal phase under the same cancellation boundary.
+            // Publish and record the terminal phase under the same cancellation boundary. Async handlers take this
+            // lock too, so only renames happen under it: the trees moved aside are deleted after it is released.
+            let replaced = staging.join("replaced");
             let result = result.and_then(|tmp| {
-                remove_download_dir(&dest).map_err(|e| e.to_string())?;
+                set_aside(&dest, &replaced).map_err(|e| e.to_string())?;
                 std::fs::rename(tmp, &dest).map_err(|e| e.to_string())
             });
             let progress_update = match result {
                 Ok(()) => {
-                    discard_staging(&staging, &id2);
+                    retire_staging(&staging, &id2);
                     tracing::info!(pack = %id2, %version, "engine downloaded");
                     Progress { phase: "ready", received: total, total, error: None }
                 }
                 Err(e) => {
                     let received = partial_len(&work);
                     if received == 0 || received >= total {
-                        discard_staging(&staging, &id2);
+                        retire_staging(&staging, &id2);
                     }
                     tracing::warn!(pack = %id2, error = %e, "engine download failed");
                     Progress { phase: "error", received: if received < total { received } else { 0 }, total, error: Some(e) }
                 }
             };
             me.record_progress(&id2, progress, progress_update);
+            drop(downloads);
+            discard_staging(&staging_trash(&staging), &id2);
+            discard_staging(&replaced, &id2);
         });
         json!({ "id": id, "phase": "downloading", "received": 0, "total": total })
     }
@@ -804,7 +825,7 @@ impl Engines {
             let _writer = self.download_writer(id).await?;
             self.remove_download_progress(id);
             let staging = pack_root(&self.profile, id).join(".download");
-            remove_download_dir(&staging).map_err(|e| MiniError::internal(e.to_string()))?;
+            remove_tree(staging).await.map_err(|e| MiniError::internal(e.to_string()))?;
             let marker = version_dir(&self.profile,id,&spec.version).join(MARKER);
             if marker.exists() { std::fs::remove_file(marker).map_err(|e|MiniError::internal(e.to_string()))?; }
         }
@@ -841,18 +862,8 @@ impl Engines {
         let stopped = self.chromium.stop_pack(id).await;
         self.remove_download_progress(id);
         let root = pack_root(&self.profile, id);
-        let before = du(&root);
-        if let Ok(rd) = std::fs::read_dir(&root) {
-            for e in rd.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name == "profiles" {
-                    continue;
-                }
-                let p = e.path();
-                let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
-            }
-        }
-        let freed = before.saturating_sub(du(&root));
+        // A browser build is thousands of files: walk and delete them off the async workers (`_writer` stays held).
+        let freed = tokio::task::spawn_blocking(move || free_download(&root)).await.unwrap_or(0);
         if current(state) == id {
             set_engine(state, SYSTEM, id);
         }
@@ -1111,7 +1122,7 @@ impl Engines {
                             Ok(_writer) => {
                                 if state.store.apps_by_id(app).is_ok_and(|apps| apps.is_empty()) {
                                     self.remove_download_progress(app);
-                                    if let Err(e) = remove_download_dir(&dir) {
+                                    if let Err(e) = remove_tree(dir).await {
                                         tracing::warn!(app, error = %e, "could not delete engine data");
                                     }
                                 }
@@ -1163,14 +1174,45 @@ fn remove_download_dir(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// `remove_download_dir` on the blocking pool, awaited. A browser profile or an unpacked engine is thousands of files:
+/// deleting it on an async worker stalls every task queued behind it.
+async fn remove_tree(path: PathBuf) -> std::io::Result<()> {
+    tokio::task::spawn_blocking(move || remove_download_dir(&path)).await.map_err(std::io::Error::other)?
+}
+
+/// Move `path` to `to` with one rename so it can be deleted after the caller lets go of its locks. A missing `path` is
+/// not an error, as with `remove_download_dir`.
+fn set_aside(path: &Path, to: &Path) -> std::io::Result<()> {
+    match std::fs::rename(path, to) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.exists() => Ok(()),
+        result => result,
+    }
+}
+
+/// Where a finished download's staging goes until it is deleted outside the `downloads` lock.
+fn staging_trash(staging: &Path) -> PathBuf {
+    staging.with_file_name(".download.old")
+}
+
 fn discard_staging(staging: &Path, pack: &str) {
     if let Err(e) = remove_download_dir(staging) {
         tracing::warn!(pack, error = %e, "could not clear engine download staging");
     }
 }
 
+/// Take staging out of view now (one rename) and leave the deletion to `discard_staging(&staging_trash(..))` once the
+/// lock is released. Falls back to deleting in place if it cannot be moved.
+fn retire_staging(staging: &Path, pack: &str) {
+    if let Err(e) = set_aside(staging, &staging_trash(staging)) {
+        tracing::debug!(pack, error = %e, "could not move engine download staging aside");
+        discard_staging(staging, pack);
+    }
+}
+
 fn prepare_download(staging: &Path, work: &Path) -> Result<(), String> {
     let prepare = || -> std::io::Result<()> {
+        // A host that ended between moving a finished staging aside and deleting it left it here; best effort.
+        let _ = remove_download_dir(&staging_trash(staging));
         std::fs::create_dir_all(work)?;
         restrict(staging);
         restrict(work);
@@ -1587,6 +1629,20 @@ impl WebviewRouter {
         }
     }
 
+    /// Start the default engine's personal browser ahead of the first page (see [`chromium::Chromium::prewarm`]). `false`
+    /// when the default is the system webview, which has nothing to start.
+    pub async fn prewarm_default(&self) -> MiniResult<bool> {
+        let state = self.0.state()?;
+        let Some(launch) = self.pick(&state, &Value::Null)? else { return Ok(false) };
+        self.0.chromium.prewarm(&launch).await?;
+        Ok(true)
+    }
+
+    /// The desktop app came to the foreground or went to the background (see [`chromium::Chromium::set_foreground`]).
+    pub fn set_foreground(&self, foreground: bool) {
+        self.0.chromium.set_foreground(foreground);
+    }
+
     /// The engine a `create` uses: `engine` if given, else the setting. A setting that names a pack
     /// that cannot open pages right now falls back to the built-in engine.
     fn pick(&self, state: &HostState, args: &Value) -> MiniResult<Option<Launch>> {
@@ -1809,7 +1865,7 @@ impl WebviewRouter {
                             result => result,
                         };
                     }
-                    if matches!(op.as_str(),"edit"|"setMuted"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
+                    if matches!(op.as_str(),"edit"|"setMuted"|"setBlocked"|"hitTest"|"cancelDownload") && !eng.system_has(&op) {
                         return Err(MiniError::new(ErrorCode::UnsupportedRole,format!("The native view handles {op} directly or does not support it.")));
                     }
                     if matches!(op.as_str(), "frameAck" | "input") && !eng.system_has(&op) {
@@ -1819,13 +1875,17 @@ impl WebviewRouter {
                 }
                 let out = match op.as_str() {
                     "adopt" => cr.adopt(&id, &app, arg_str(&args,"instance")?, opt_fence(&args)?).await?,
+                    "setBlocked" => cr.set_blocked(&id, &app, view_of(&args), crate::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?).await?,
                     "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
                     "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "navigate" => {
-                        cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await?;
-                        json!({})
+                        if cr.navigate(&id, &app, view_of(&args), &validate_nav_url(arg_str(&args, "url")?)?).await? {
+                            json!({})
+                        } else {
+                            json!({ "navigated": false, "loading": false })
+                        }
                     }
                     "setBounds" => {
                         let size = chromium::size_of(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?;
@@ -1893,7 +1953,13 @@ impl WebviewRouter {
                     "frames" => cr.frames_op(&id, &app).await?,
                     "console" => cr.console_op(&id, &app, &args).await?,
                     "network" => cr.network_op(&id, &app, &args).await?,
+                    "origins" => cr.origins_op(&id, &app).await?,
+                    "anchor" => cr.anchor_op(&id, &app, &args).await?,
+                    "marks" => cr.marks_op(&id, &app, &args).await?,
+                    "stored" => cr.stored_op(&id, &app).await?,
+                    "docCache" => cr.doc_cache_op(&id, &app)?,
                     "overlay" => cr.overlay(&id, &app, &args).await?,
+                    "watch" => cr.watch_op(&id, &app, &args).await?,
                     "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => cr.answer(&id, &app, &op, &args).await?,
                     "holdPrompt" => cr.hold(&id, &app, &args)?,
                     // handled above (developer mode gate); never reached
@@ -1912,7 +1978,9 @@ impl WebviewRouter {
                             (false, true) => cr.input_action(&id, &app, acting_of(&call.actor, &args)?, &args).await?,
                             (true, false) => {
                                 let events = args.get("events").and_then(Value::as_array).ok_or_else(|| autoplan::err::bad_args("events must be a list."))?;
-                                json!({ "sent": cr.input(&id, &app, acting_of(&call.actor, &args)?, events).await? })
+                                // Optional `scroll: "start" | "end"`: a scroll gesture's bounds, so the stream is cheaper in between.
+                                let scroll = chromium::ScrollPhase::of_args(&args)?;
+                                json!({ "sent": cr.input(&id, &app, acting_of(&call.actor, &args)?, events, scroll).await? })
                             }
                         }
                     }
@@ -1939,7 +2007,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "clearStore" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }
@@ -2026,6 +2094,138 @@ async fn switch_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tree the size of a browser profile or an unpacked engine: `n` small files in folders of 100.
+    fn large_tree(root: &Path, n: usize) {
+        for i in 0..n {
+            let folder = root.join(format!("d{}", i / 100));
+            if i % 100 == 0 {
+                std::fs::create_dir_all(&folder).unwrap();
+            }
+            std::fs::write(folder.join(format!("f{i}")), b"x").unwrap();
+        }
+    }
+
+    /// How late a 1 ms timer on a single-threaded runtime fires, at worst, while `work` runs on that runtime.
+    fn worst_timer_lateness(work: impl std::future::Future<Output = ()>) -> Duration {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let done = Arc::new(AtomicBool::new(false));
+            let ticking = done.clone();
+            let ticker = tokio::spawn(async move {
+                let mut worst = Duration::ZERO;
+                while !ticking.load(Ordering::Relaxed) {
+                    let t = Instant::now();
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                    worst = worst.max(t.elapsed().saturating_sub(Duration::from_millis(1)));
+                }
+                worst
+            });
+            tokio::task::yield_now().await;
+            work.await;
+            done.store(true, Ordering::Relaxed);
+            ticker.await.unwrap()
+        })
+    }
+
+    /// H9: a private profile or a purged pack was deleted on the async worker, which stalled every task behind it for
+    /// the whole deletion. `remove_tree` deletes on the blocking pool; the worker keeps its timers.
+    #[test]
+    fn deleting_a_large_tree_leaves_the_async_worker_free() {
+        let d = tempfile::tempdir().unwrap();
+        let (inline, off) = (d.path().join("inline"), d.path().join("off"));
+        large_tree(&inline, 5000);
+        large_tree(&off, 5000);
+        let stalled = worst_timer_lateness(async { remove_download_dir(&inline).unwrap() });
+        let free = worst_timer_lateness(async { remove_tree(off.clone()).await.unwrap() });
+        eprintln!("worst 1 ms timer lateness deleting 5000 files: on the worker {stalled:?}, remove_tree {free:?}");
+        assert!(!inline.exists() && !off.exists());
+        assert!(free < Duration::from_millis(50), "remove_tree stalled the worker {free:?} (inline: {stalled:?})");
+        // Gone is still gone, and a folder that is not there is not an error, as before.
+        assert!(tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(remove_tree(off)).is_ok());
+    }
+
+    /// H9: publishing a download over a runtime left without its marker (a repair) deleted that runtime while holding
+    /// `downloads`, the lock async handlers take (status, cancel, uninstall). Now only renames happen under it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn publishing_over_a_large_runtime_holds_the_progress_lock_only_for_renames() {
+        use sha2::Digest;
+        let dir = tempfile::tempdir().unwrap();
+        let engines = Engines::new(dir.path(), None);
+        let (id, version) = ("test.engine", "1.0");
+        let bytes = {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).unix_permissions(0o755);
+            zip.start_file("engine", opts).unwrap();
+            zip.write_all(b"#!/bin/sh\nexit 0\n").unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let art = Artifact {
+            url: "https://example.invalid/engine.zip".into(),
+            sha256: hex::encode(sha2::Sha256::digest(&bytes)),
+            size: bytes.len() as u64,
+            entry: "engine".into(),
+            team_id: None,
+            publisher: None,
+        };
+        let source = dir.path().join("engine.zip");
+        std::fs::write(&source, &bytes).unwrap();
+        let dest = version_dir(dir.path(), id, version);
+        large_tree(&dest, 5000);
+
+        let done = Arc::new(AtomicBool::new(false));
+        let probe = {
+            let (engines, done) = (engines.clone(), done.clone());
+            std::thread::spawn(move || {
+                let mut worst = Duration::ZERO;
+                while !done.load(Ordering::Relaxed) {
+                    let t = Instant::now();
+                    drop(engines.downloads.lock().unwrap());
+                    worst = worst.max(t.elapsed());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                worst
+            })
+        };
+        engines.start_artifact_download(id, version.into(), art, format!("file://{}", source.display()));
+        let ready = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let progress = engines.downloads.lock().unwrap()[id].0.clone();
+                if matches!(progress.phase, "error" | "ready") {
+                    return progress;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the download finished");
+        // What was moved aside is deleted after the lock is released, still under the pack's download writer.
+        drop(engines.download_writer(id).await.unwrap());
+        done.store(true, Ordering::Relaxed);
+        let worst = probe.join().unwrap();
+        eprintln!("worst wait for the downloads lock while publishing over 5000 files: {worst:?}");
+        assert_eq!(ready.phase, "ready", "{ready:?}");
+        assert!(dest.join(MARKER).is_file() && dest.join("engine").is_file());
+        assert!(!dest.join("d0").exists(), "the replaced runtime is gone");
+        let left: Vec<_> = std::fs::read_dir(pack_root(dir.path(), id)).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, [version], "nothing but the published runtime is left");
+        assert!(worst < Duration::from_millis(50), "the downloads lock was held {worst:?}");
+    }
+
+    #[test]
+    fn free_download_deletes_the_build_keeps_profiles_and_counts_the_bytes() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("chrome/lib")).unwrap();
+        std::fs::write(d.path().join("chrome/lib/a.so"), vec![0u8; 3000]).unwrap();
+        std::fs::write(d.path().join("manifest.json"), vec![0u8; 500]).unwrap();
+        std::fs::create_dir_all(d.path().join("profiles/personal")).unwrap();
+        std::fs::write(d.path().join("profiles/personal/Cookies"), vec![0u8; 700]).unwrap();
+        assert_eq!(free_download(d.path()), 3500);
+        let left: Vec<_> = std::fs::read_dir(d.path()).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["profiles"]);
+        assert!(d.path().join("profiles/personal/Cookies").exists());
+        assert_eq!(free_download(&d.path().join("missing")), 0);
+    }
 
     #[test]
     fn project_stores_parse_round_trip_and_stay_apart_from_the_fixed_stores() {

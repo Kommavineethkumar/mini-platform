@@ -1,0 +1,52 @@
+// A main or runtime window: the frame, what sits over it, and the wiring only such a window needs. The entry (main.tsx,
+// App.tsx) loads this module on demand (windowModule.ts), so the palette, menu bar popover and notch island windows, which
+// draw none of it, do not download or evaluate the frame.
+import { useEffect } from "preact/hooks";
+import { Frame, Gate, hasOnboardingPage } from "./Frame";
+import { lazyComponent } from "./lazy";
+import { installUiInvoke } from "./uiInvoke";
+import { IntentChooser, installIntents } from "./IntentChooser";
+import { Lasso } from "./Lasso";
+import { LassoCapture } from "./LassoCapture";
+import { TalkPointOverlay } from "./TalkPointOverlay";
+import { FirstLook, wireFirstLook } from "./FirstLook";
+import { Rehearse } from "./Rehearse";
+import { wireLassoPrefs } from "../state/lasso";
+import "../state/developerMode"; // answers the bridge message `developerMode.ask`
+import { pushAllSettings, pushSettingsNow } from "./settingsPush";
+import { firstRun, hooks, isRuntimeWindow } from "../state/store";
+import { wireRemoteSync } from "../state/remoteSync";
+import { wireAudience } from "../state/audience";
+import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
+import { wireGlance } from "../state/glanceBoot";
+import { whenIdle } from "../state/idle";
+
+const RuntimeWindow = lazyComponent(() => import("./PopWindow").then((m) => m.RuntimeWindow));
+
+let installed = false;
+/** The store's hooks into the frame layer. Once per window, as soon as this module has loaded (windowModule.ts). */
+export function installWindow() {
+  if (installed) return;
+  installed = true;
+  installUiInvoke();
+  installIntents();
+  hooks.afterApps = (ids) => { void pushAllSettings(ids); };
+  hooks.pushSettings = pushSettingsNow;
+}
+
+/** Rendered once the host has answered (App.tsx shows the boot states). */
+export function WindowApp() {
+  useEffect(() => {
+    wireAudience(); // who is looking at widgets: locked, presenting, org ceilings (AK9)
+    wireLassoPrefs(); // the Lasso shortcuts (core setting `lasso`)
+    if (!isRuntimeWindow) wireRemoteSync();
+    if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
+    if (!isRuntimeWindow) wireFirstLook(); // Labs: First look, Builder's switch
+    // Suggestions only ever add a quiet offer to the widget gallery: they wait until the first app view has had the
+    // processor and the connections to itself.
+    return whenIdle(wireSuggestions);
+  }, []);
+  if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
+  if (firstRun.value && hasOnboardingPage()) return <Gate />;
+  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
+}

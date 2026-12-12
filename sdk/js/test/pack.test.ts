@@ -1,7 +1,7 @@
 // The shell's theme pack (CONTRACT § 5 `pack`): the SDK writes the pack's validated tokens as custom properties on the root,
 // replaces them with each message, clears them on null, and leaves out any name or value that is not on its list.
 import { describe, expect, it } from "vitest";
-import { PACK_TOKENS_MAX, createMini, parsePackLayout, parsePackTokens } from "../src/index";
+import { PACK_TOKENS_MAX, createMini, parsePackFrame, parsePackLayout, parsePackTokens } from "../src/index";
 import { fakeRoot, makeFetch, makeShell } from "./harness";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -31,6 +31,11 @@ describe("parsePackTokens", () => {
     })).toEqual({});
   });
 
+  it("takes the accent-text lightness bounds as plain numbers from 0 to 1, and nothing else under those names", () => {
+    expect(parsePackTokens({ "accent-text-max": ".44", "accent-text-min": "0.82" })).toEqual({ "accent-text-max": ".44", "accent-text-min": "0.82" });
+    expect(parsePackTokens({ "accent-text-max": "2", "accent-text-min": "var(--x)", "accent-text-mid": ".5" })).toEqual({});
+  });
+
   it("is null for no pack, and undefined for anything that is not a map", () => {
     expect(parsePackTokens(null)).toBeNull();
     for (const bad of [undefined, "night", 3, true, ["ground"]]) expect(parsePackTokens(bad), String(bad)).toBeUndefined();
@@ -51,7 +56,41 @@ describe("parsePackLayout", () => {
   });
 });
 
+describe("parsePackFrame", () => {
+  it("takes a lowercase word, and nothing else", () => {
+    expect(parsePackFrame("lamp")).toBe("lamp");
+    expect(parsePackFrame("a-b2")).toBe("a-b2");
+    for (const bad of [null, undefined, "classic", "", "Lamp", "2lamp", "-lamp", "la mp", "lamp;x", 3, ["lamp"], "a".repeat(32)]) expect(parsePackFrame(bad), JSON.stringify(bad)).toBeNull();
+  });
+});
+
 describe("the pack message", () => {
+  it("writes which frame is on the root, and removes it for none, classic or a word that is not one", async () => {
+    const { shell, root } = await ready();
+    shell.send({ type: "pack", tokens: null, frame: "lamp" });
+    await tick();
+    expect(root.dataset.packFrame).toBe("lamp");
+    for (const off of [null, "classic", "Lamp;x", 3]) {
+      shell.send({ type: "pack", tokens: null, frame: "wall" });
+      await tick();
+      expect(root.dataset.packFrame).toBe("wall");
+      shell.send({ type: "pack", tokens: null, frame: off });
+      await tick();
+      expect("packFrame" in root.dataset, String(off)).toBe(false);
+    }
+  });
+
+  it("removes the frame when a pack message has no frame key at all", async () => {
+    const { shell, root } = await ready();
+    shell.send({ type: "pack", tokens: null, frame: "lamp" });
+    await tick();
+    expect(root.dataset.packFrame).toBe("lamp");
+    shell.send({ type: "pack", tokens: null });
+    await tick();
+    expect("packFrame" in root.dataset).toBe(false);
+  });
+
+
   it("writes where the pack places the field on the root, and removes it when the pack places nothing", async () => {
     const { shell, root } = await ready();
     shell.send({ type: "pack", tokens: { ground: "#07080c" }, layout: { field: "bottom" } });

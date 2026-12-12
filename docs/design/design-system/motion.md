@@ -1,0 +1,251 @@
+# Motion
+
+How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `flip.ts`,
+`motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts` (shell). The tokens are in
+`ui/kit/src/tokens.css` under "motion tokens".
+
+## 1. What motion is for
+
+A thing moves only when the movement tells the person something they would otherwise have to work out:
+
+- **where it came from or went**: a menu grows out of the button that opened it, a sheet leaves by the edge it came in from;
+- **what changed**: the selected segment slides, a count pops once, a row settles into its new place;
+- **that a press registered**: a button shrinks a little, a row, tab or switch takes a darker colour;
+- **what belongs to what**: a scrim fades in with the dialog it backs.
+
+Everything else stays still. In particular:
+
+- Nothing moves on a screen nobody touched. Loops are only for work in progress (a spinner, a recording dot).
+  When a loop may appear is set by how long the work has run: the ladder in `developer/ui-guidelines.md` ("Loading"),
+  in code in `ui/kit/src/pending.tsx`.
+- Nothing makes the person wait. A surface that closes is gone at once: focus, keys and presses move on in the same
+  frame, and only a picture of it fades (see "Exits").
+- Text the person is reading does not move. Search results do not slide while they type; a page's content does not
+  travel when the page opens.
+- Only `transform`, `opacity` and colours are animated. The few older exceptions animate `width` on something the layout has
+  to follow anyway (the sidebar, a sliding indicator).
+
+## 2. The three levels
+
+A person picks the level in Settings › Appearance › Motion (also in the Look panel): **System**, **Full**, **Reduced**
+or **Off**. System follows the device's "reduce motion".
+
+| Level | What is allowed | How the document is marked |
+| --- | --- | --- |
+| Full | everything in this document | `<html data-motion="full">`, or no mark when the system allows motion |
+| Reduced | fades and colour changes; no travel, no scale, no loops | `<html data-motion="reduced">`, or `prefers-reduced-motion` with no mark |
+| Off | nothing: every change is instant | `<html data-motion="reduced" data-motion-off>` |
+
+Off is reduced plus a second mark, so a rule written for reduced already covers most of off; `motion.css` then cuts
+every remaining duration and delay to 1 ms (not 0, so `transitionend` and `animationend` still fire).
+
+Every animated rule needs both reduced forms, the way the kit writes them:
+
+```css
+.thing { animation: mini-pop-c var(--dur-layout) var(--ease); }
+:root[data-motion="reduced"] .thing { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .thing { animation-name: mini-fade; } }
+```
+
+In code, ask `motionLevel()` (`"full" | "reduced" | "off"`) from `@mini/kit`; `reducedMotion()` is true for reduced
+and off.
+
+Apps are told the level by the shell (`motion` message, CONTRACT § 5). Off travels as `motion: "reduced"` with
+`off: true`: an app built before the level existed reduces, and an app built with this kit turns motion off.
+
+Whatever the level, and however an animation ends (finished, interrupted, the window hidden half way), the element
+must be in its final state. The ways the kit guarantees that:
+
+- enters are CSS animations with no `forwards` fill: when one is cut short the element is simply as it is drawn;
+- exits animate a copy that removes itself on `finish`, on `cancel`, by a timer, and when the window is hidden;
+- a count pop has no fill at all;
+- a cross-fade has a guard timer and never holds the page back.
+
+## 3. Tokens
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--dur-fast` | 70 ms | hover, colour, a menu opening |
+| `--dur-base` | 100 ms | a scrim, a tick, small fades |
+| `--dur-exit` | 100 ms | anything leaving |
+| `--dur-layout` | 140 ms | a dialog or sheet arriving, an indicator sliding, a row moving |
+| `--dur-enter` | 170 ms | larger arrivals (onboarding steps, the palette) |
+| `--dur-slow` | 240 ms | a slow settle: the window cross-fade, a count pop |
+| `--t-press` | 90 ms | how fast a pressed button, icon button or tab (`.btn`, `.ib`, `[role="tab"]`) shrinks or changes colour; coming back takes `--t-release` (= `--dur-base`). Chips, rows and switches ease their press colour over `--dur-fast` or `--dur-base` instead |
+| `--press-scale` | `.97` | the scale a pressed button shrinks to; `1` under reduced and off |
+| `--t-stagger` | 14 ms | the gap between rows that arrive one after another |
+| `--ease` | `cubic-bezier(.2,.8,.2,1)` | arriving and moving: fast start, soft landing |
+| `--ease-exit` | `cubic-bezier(.4,0,1,1)` | leaving: accelerates away |
+| `--ease-in-out` | `cubic-bezier(.45,0,.2,1)` | a change with no direction (cross-fade) |
+| `--ease-pop` | `cubic-bezier(.3,1.2,.5,1)` | a small overshoot: a tick, a count |
+| `--motion-pop` | `.97` | the scale an overlay grows from and shrinks back to |
+| `--motion-shift` | `6px` | how far a thing travels while it arrives or leaves |
+
+Exits are faster than enters, and nothing a person waits on is longer than `--dur-slow`. Use the tokens; a literal
+duration or easing in a stylesheet is a bug (`tools/lint-style.mjs` counts them).
+
+The shipped scale is quicker than the one in the vision mocks (SPEC § 8, question 1). It was left as it is: retuning
+it changes every surface at once and is the owner's call. Everything in this document reads the tokens, so that
+decision is one edit in `tokens.css`.
+
+## 4. Building blocks
+
+**Enter**: a CSS animation on the element, one of the kit's keyframes: `mini-fade`, `mini-pop` / `mini-pop-c`
+(fade and grow from `.97`), `mini-menu-in`, `mini-sheet` / `mini-sheet-up`, `mini-rise`, `mini-line-in`. Set
+`transform-origin` to where the thing came from. `Popover` does this itself: a menu grows from the point it was
+opened at, also when the window's edge pushed it aside.
+
+**Exit**: `useExit(ref)` from `@mini/kit`, plus an opt-in in CSS:
+
+```css
+.my-panel { --exit: on; --exit-y: calc(var(--motion-shift) * -1); --exit-scale: .98; }
+```
+
+| Property | Meaning | Default |
+| --- | --- | --- |
+| `--exit` | `on` leaves a fading copy; anything else leaves none | none |
+| `--exit-dur` | how long | `--dur-exit` |
+| `--exit-ease` | easing | `--ease-exit` |
+| `--exit-x`, `--exit-y` | how far it travels while it fades | 0 |
+| `--exit-scale` | the scale it shrinks to | 1 |
+
+When the component unmounts, the real element is removed as usual and a copy of what it drew is left in its place
+for the length of the exit. The copy is `inert`, `aria-hidden`, takes no pointer events, has no ids, loads no frames,
+and nothing inside it animates. Reduced motion keeps the fade and drops travel and scale; off leaves no copy. Only
+out-of-flow elements (`position: fixed` or `absolute`) can opt in: a copy of an in-flow element would push its
+neighbours about. `Dialog`, `Sheet`, `Scrim` and `Popover` already call `useExit`.
+
+**A whole-window change**: `crossfade(() => { …write the signals… })` from `ui/shell/src/state/crossfade.ts`. The old
+window fades into the new one over `--dur-slow` (View Transitions). The change itself is applied at once and the
+window stays usable while it fades. It runs the change with no fade when the browser has no view transitions, when
+motion is off, and when the window is hidden. Used for light/dark, another theme pack, and a saved Look.
+
+**A value that changed**: `useBump(ref, value)` from `@mini/kit` pops the element once when `value` changes (never on
+first paint). Reduced motion dips its opacity instead. For badges and counts.
+
+**Things that change place**: `useFlip` (`flip.ts`) moves rows from where they were to where they are (sidebar order,
+tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
+
+**Press**: one rule, in `tokens.css`, nothing to add per component.
+
+- Controls that scale (`.btn`, `.ib`, the tile and pill buttons in `tactile.css`, the pinned app tile in the sidebar) shrink to
+  `--press-scale` (`.97`) over `--t-press` and settle back over `--t-release`. A primary or danger button also darkens a little.
+  A new press scale reads the token; `ui/shell/src/pressScale.test.ts` fails on any other `scale()` in an `:active` rule
+  (the frame packs keep their own, see the follow-ups in the P1 notes).
+- Rows (`.row`, table and list rows, widget rows), segments, tabs, checkboxes, radios, switches and chips answer a press with a
+  colour change and do not scale, so a sliding indicator is never pulled out of line.
+- Under reduced and off `--press-scale` is `1`, so every press is a colour step then: icon buttons, primary and danger buttons
+  as before, a ghost `.btn` to `--press`, a plain `.btn` a step past its own fill (`--pill` mixed 8% toward the ink), with its
+  shadow unchanged. The colour is the same at all three motion levels; only the scale goes.
+
+**Tooltip**: icon-only controls in the shell show the kit tooltip (`ui/kit/src/tooltip.tsx`, `tooltip.css`) instead of the OS
+`title`: the label and, where there is one, the shortcut as keycaps. It opens after the pointer rests for `TOOLTIP_REST_MS`
+(500 ms), or at once on keyboard focus; the next control within `TOOLTIP_SKIP_MS` (300 ms) of one closing opens without the
+wait. It fades in by opacity over `--dur-fast`, with no travel and no scale, and has no exit fade: it is gone when the pointer
+leaves, a key is pressed, the control is pressed, or the page scrolls or resizes. Under reduced and off it appears with no fade.
+It does not open for touch, for a disabled control, or for a control whose menu is open. Over a native page it hands over to the
+system `title`, because only the system can draw above that page. A control reached by keyboard whose tooltip would land on a native
+page gets neither the kit tooltip nor a visible system one (its name is still announced). Apps are separate bundles and keep the `title`.
+
+## 5. What moves in Mini
+
+| Surface | Enter | Exit | Notes |
+| --- | --- | --- | --- |
+| Menus, popovers | fade and grow from the opening point, `--dur-fast` | fade, `--dur-exit` | origin follows the anchor |
+| Dialog and its scrim | fade and grow, `--dur-layout`; scrim fades | fade and shrink to `--motion-pop`; scrim fades | |
+| Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
+| Command palette, launcher | fade and grow | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
+| Palette results | none | none | text under the cursor must not move while typing |
+| Pages (Library, Themes, Settings, Requests) | none | none | a page opens at once |
+| Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |
+| Activity card (island) | grows from the pill | shrinks back to it | |
+| Toasts | rise in, restack with FLIP, leave | fade out | unchanged |
+| Sidebar sheet (narrow window, peek) | slides in from its edge | fades back toward it; scrim fades | the docked sidebar is in flow and does not exit |
+| Sidebar width, rail, groups | width transition, FLIP reorder | | unchanged |
+| Selected segment, current tab | indicator slides | | unchanged |
+| Panes splitting, closing, swapping | existing pane motion | | unchanged |
+| Theme, light/dark, saved Look | whole-window cross-fade, `--dur-slow` | | replaces a hard cut |
+| Checkbox | the tick pops in after the person ticks it | | boxes ticked on load do not move |
+| Toggle, segmented | knob and indicator slide | | unchanged |
+| Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
+| Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
+| Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
+| Drag and drop | existing lift, drop zones, settle | | unchanged |
+| First run | steps slide in the direction of travel, lines stagger | | unchanged |
+
+## 6. Patterns looked at and what was done with them
+
+The owner asked for a pass over the examples at motion.dev and the Motion account on X. What was taken is the idea in
+each case; none of it needs the library (see § 8).
+
+**Taken**
+
+| Pattern (motion.dev) | Where it went | Why |
+| --- | --- | --- |
+| Exit animations (`AnimatePresence`: dialogs, popovers, toasts) | `useExit` | Mini's overlays arrived with motion and left with a cut, so a closed dialog and a failed one looked the same. A short exit says "closed, on purpose". Done with a copy instead of holding the component mounted, so nothing waits on it. |
+| Origin-aware popovers (Radix and Base UI examples) | `Popover` transform origin | A menu that grows from its button is tied to it; one that grows from its own corner after being flipped by the window edge is not. |
+| Shared-element indicator (`layoutId` tabs, the "X tab bar" post) | already in `Segmented` and `Tabs` | Kept as it is. |
+| Layout animation for reorder (`Reorder`, `layout`) | already in `useFlip` | Kept as it is. |
+| Number and count changes (`AnimateNumber`, "characters remaining") | `useBump` | A badge that changes while the eye is elsewhere is easy to miss. One pop, no rolling digits: Mini's counts are one or two digits and are announced to assistive technology as text. |
+| Press feedback (`whileTap` scale) | already in the kit's press scale | Kept. Controls that scale shrink to `.97` through one token; rows, segments, tabs, checkboxes, radios and switches change colour instead, so small labels and sliding indicators stay put. Sharpness of 13 px labels while pressed is checked in the desktop app. |
+| Theme switch as one transition (View Transitions examples) | `crossfade()` | Changing theme repainted the window in one frame, which reads as a flash, worst from dark to light. A 240 ms cross-fade reads as "the same window, restyled". |
+| Checkbox tick (Forms examples) | `mini-tick` | Confirms the press at the point of the press. Opacity and scale on an 11 px glyph. |
+
+**Left out**
+
+| Pattern | Why not |
+| --- | --- |
+| A runtime animation library | Everything above is CSS, WAAPI and View Transitions: about 7.5 kB minified, 3.5 kB gzipped, of Mini's own code across the kit and the shell. Springs with real physics, gesture velocity and layout projection are what a library buys, and none of the chosen patterns needs them. |
+| Page transitions (curtains, blinds, iris, slides between routes) | They sit between the person and the page they asked for. Mini's pages open at once. |
+| Text effects (split text, scramble, typewriter, per-character stagger) | Moving text that is being read is the opposite of the rule in § 1. |
+| Shaders, motion blur, lens blur, flares (Motion FX posts) | Decoration, and expensive on a window that may hold several live apps. |
+| Blur on enter and exit (`filter: blur`) | Not transform or opacity: it repaints on every frame. |
+| Height `auto` accordions | Animates layout. A group that opens pushes the rows below it, which FLIP already handles without animating `height`. |
+| Scroll-linked and parallax effects | Nothing in Mini needs to be explained by scroll position. |
+| Staggered search results, animated result reordering | Results change on every key press; moving them moves text the person is reading and makes the list feel slow. |
+| A gliding selection highlight in lists | The sidebar can hold 60 rows of mixed height in groups that open and close; a highlight that travels across them draws the eye to the journey, not the destination, and the row's own colour change is already immediate. |
+| Hold to confirm, swipe actions with springs, confetti, ripples | Gestures and rewards Mini does not have. |
+| A fade or slide when a page opens (Library, Themes, Settings, Requests) | The page is what the person asked for; anything in front of it is a wait. The pane it opens in already settles with the pane motion. |
+| Rolling digits for counts | See "Number and count changes" above. |
+| Skeleton shimmer handover as a view transition | Mini's loading states are short and already cross-fade; a named view transition per card costs a snapshot each. |
+
+## 7. Frames and theme packs
+
+Motion is the same in every theme unless a frame has a reason to differ. A frame tunes it by setting motion tokens,
+scoped to its mark, in the "frames" block at the end of `ui/shell/src/motion.css`, never by writing new keyframes for a
+kit surface. Because exits, the tick, the count pop and the cross-fade all read tokens, one rule retunes all of them.
+
+One frame differs today. **Poster** is flat print: blocks of colour with hard edges, nothing that grows or drifts. Its
+surfaces fade in and fade out with no scale and no travel:
+
+```css
+:root[data-frame="poster"] { --motion-pop: 1; --motion-shift: 0px; }
+:root[data-frame="poster"] :is(.mini-dialog, .mini-menu, .qs) { animation-name: mini-fade; }
+```
+
+Looked at and left alone: a springier arrival for Pearl and Matte, whose mocks use an overshooting curve. At the
+shipped durations the overshoot of `--ease-pop` on a `.97` scale is under a pixel, so it would only show with longer
+durations, and that is the open duration question (§ 3), not a frame's to settle on its own.
+
+**Colour changes are instant in every frame.** A frame's hover, press and selected colours (`color`, `background`,
+`border-color`, `fill`, `stroke`) use `--t-swap`, which is `0ms`, so a control answers the pointer on the frame it
+arrives. Fading them over .14 to .2 s made the frames feel a beat behind. Entrance, spring and layout motion, and the
+slower whole-shell swaps at .3 s and up, keep their time. `frames/frameHover.test.ts` fails on a quick colour fade.
+`pnpm lint:style` counts every other time literal in a `transition` or `animation` (its `duration` rule) against a
+baseline, so the count only falls; the way down is a `--dur-*` or `--t-*` token.
+
+A theme file (`theme.json`) carries colours and a radius only; it cannot carry motion. A pack someone writes gets
+Mini's motion as it is.
+
+## 8. Adding motion
+
+1. Say what it explains (§ 1). If the answer is "it looks nice", leave it out.
+2. Use a building block (§ 4) and tokens (§ 3). Transform and opacity only.
+3. Write the reduced form next to it, and check off (it should need nothing: the 1 ms rule covers it).
+4. Put the rule in `motion.css` (kit for kit components, shell for the shell), not beside the styles that draw the thing.
+5. Check that the element ends in its final state when the animation is interrupted and when the window is hidden.
+6. Look at it. The motion lab (`ui/shell/lab/motion/index.html?theme=dark&motion=reduced`, served by `pnpm dev` in
+   `ui/shell`) shows the kit surfaces with no host. To see an animation frame by frame, pause it and step it:
+   `document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0.5 * a.effect.getComputedTiming().duration; })`.
+7. Add a test: the element ends where it should, and nothing is left behind with motion off (`exit.test.tsx`,
+   `bump.test.tsx`, `crossfade.test.ts` are the models).

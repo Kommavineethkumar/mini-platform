@@ -3,13 +3,14 @@
 // mock `mini.git`.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BranchBar, Chat, ConvList } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { DiffView } from "../src/ui/DiffView";
 import { WorktreeDialog } from "../src/ui/WorktreeDialog";
 import { computeUnifiedDiff } from "../src/core/diff";
 import { paletteCommands } from "../src/ui/CommandPalette";
+import { reviewNoteQueues } from "../src/ui/reviewNotes";
 
 const WT = "/w/repo/.mini/worktrees/mini-fix-login";
 
@@ -53,7 +54,7 @@ function stub() {
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
-      return () => listeners.get(ev)!.delete(cb);
+      return () => { listeners.get(ev)?.delete(cb); };
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
@@ -85,6 +86,7 @@ afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
   controllers.splice(0).forEach((c) => c.dispose());
+  reviewNoteQueues.reset();
 });
 
 async function setup() {
@@ -106,7 +108,7 @@ describe("worktree threads and the Changes pane", () => {
     let id: string | undefined;
     await act(async () => { id = await c.newWorktreeThread({ title: "Fix login" }); });
     expect(id).toBeTruthy();
-    expect(calls.find(([op]) => op === "worktreeAdd")![1]).toEqual({ branch: "mini/fix-login", base: "main" });
+    expect(calls.find(([op]) => op === "worktreeAdd")?.[1]).toEqual({ branch: "mini/fix-login", base: "main" });
     expect(c.state.conv?.worktree).toMatchObject({ path: WT, branch: "mini/fix-login", base: "main", repo: "/w/repo" });
     expect(c.state.convs.find((x) => x.id === id)?.worktree?.branch).toBe("mini/fix-login");
     await settle();
@@ -118,7 +120,7 @@ describe("worktree threads and the Changes pane", () => {
     // The palette offers the dialog and a terminal in the worktree.
     const cmds = paletteCommands(c, c.state);
     expect(cmds.some((x) => x.id === "chat.worktree")).toBe(true);
-    const term = cmds.find((x) => x.id === "terminal.here")!;
+    const term = cmds.find((x) => x.id === "terminal.here") as (typeof cmds)[number];
     expect(term.label).toBe("Open a terminal in mini/fix-login");
   });
 
@@ -127,10 +129,10 @@ describe("worktree threads and the Changes pane", () => {
     await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
     await act(async () => { c.toggleInspector(true, "files"); });
     await settle();
-    const pane = byLabel("Changes in the repository")!;
+    const pane = byLabel("Changes in the repository") as HTMLElement;
     expect(pane).toBeTruthy();
-    expect(calls.find(([op]) => op === "status")![1]).toEqual({ repo: WT });
-    expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
+    expect(calls.find(([op]) => op === "status")?.[1]).toEqual({ repo: WT });
+    expect(calls.find(([op]) => op === "diff")?.[1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
     const rows = [...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent);
     expect(rows).toEqual(["notes.md", "src/a.ts"]);
     expect(pane.textContent).toContain("2 files");
@@ -140,21 +142,82 @@ describe("worktree threads and the Changes pane", () => {
     // Stage it.
     await click(byLabel("Stage src/a.ts"));
     await settle();
-    expect(calls.find(([op]) => op === "stage")![1]).toEqual({ repo: WT, paths: ["src/a.ts"] });
+    expect(calls.find(([op]) => op === "stage")?.[1]).toEqual({ repo: WT, paths: ["src/a.ts"] });
     // Staged scope, then commit with a message.
     await click([...pane.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Staged")));
     await settle();
     expect([...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent)).toEqual(["src/a.ts"]);
-    const ta = pane.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
+    const ta = pane.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement;
     await act(() => { ta.value = "Fix the login redirect"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    await act(async () => { (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
     await settle();
-    expect(calls.find(([op]) => op === "commit")![1]).toEqual({ repo: WT, message: "Fix the login redirect" });
+    expect(calls.find(([op]) => op === "commit")?.[1]).toEqual({ repo: WT, message: "Fix the login redirect" });
     expect(pane.textContent).toContain("Committed def1234");
     // Open a terminal in the worktree.
     await click(byLabel("Open a terminal here"));
     await settle();
     expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
+  });
+
+  it("uses the current Include unstaged choice when committing before repaint", async () => {
+    const { c, calls } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    const pane = byLabel("Changes in the repository") as HTMLElement;
+    await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
+    await settle();
+    const form = pane.querySelector("form.ag-commit");
+    const choice = form?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const message = form?.querySelector("textarea");
+    if (!form || !choice || !message) throw new Error("Missing commit controls");
+    await act(() => { choice.click(); });
+    expect(choice.checked).toBe(true);
+    await act(async () => {
+      choice.click();
+      message.value = "Keep the unstaged notes out";
+      message.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([["commit", { repo: WT, message: "Keep the unstaged notes out" }]]);
+  });
+
+  it("commits the latest finished message once, not during text composition", async () => {
+    const { c, calls, mini } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    const pane = byLabel("Changes in the repository") as HTMLElement;
+    await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
+    await settle();
+    const ta = pane.querySelector('[aria-label="Commit message"]') as HTMLTextAreaElement;
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const commit = mini.git.commit;
+    mini.git.commit = async (a) => { const result = await commit(a); await held; return result; };
+    const send = () => (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const shortcut = (options: KeyboardEventInit = {}) =>
+      ta.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", metaKey: true, ...options }));
+    const type = (value: string) => { ta.value = value; ta.dispatchEvent(new Event("input", { bubbles: true })); };
+
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("途中");
+      shortcut({ isComposing: true });
+      send();
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      shortcut({ repeat: true });
+    });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([]);
+    await act(() => { type("Redirect updated"); shortcut(); send(); });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([["commit", { repo: WT, message: "Redirect updated" }]]);
+    await act(async () => { finish(); await held; });
+    await settle();
+    expect(pane.textContent).toContain("Committed def1234");
   });
 
   it("removes the worktree and keeps the chat", async () => {
@@ -164,7 +227,7 @@ describe("worktree threads and the Changes pane", () => {
     let ok = false;
     await act(async () => { ok = await c.removeWorktree(id!, { deleteBranch: true, force: true }); });
     expect(ok).toBe(true);
-    expect(calls.find(([op]) => op === "worktreeRemove")![1]).toEqual({ repo: "/w/repo", path: WT, deleteBranch: true, force: true });
+    expect(calls.find(([op]) => op === "worktreeRemove")?.[1]).toEqual({ repo: "/w/repo", path: WT, deleteBranch: true, force: true });
     expect(c.state.conv?.worktree).toBeUndefined();
     expect(c.state.convs.find((x) => x.id === id)).toBeTruthy();
   });
@@ -259,6 +322,8 @@ it("groups equal project names by workspace identity and keeps pinned first", as
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
+  // A title cut short with an ellipsis in a narrow list still reads in full on hover.
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.getAttribute("title"))).toEqual(["A"]);
   expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);
@@ -285,6 +350,44 @@ it("offers branches and preserves a custom base revision", async () => {
   await act(() => { input.value = "abc~2"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click([...document.querySelectorAll("button")].find((n) => n.textContent === "Make thread"));
   expect(calls.find(([op]) => op === "worktreeAdd")?.[1].base).toBe("abc~2");
+});
+
+it("asks once for a worktree thread even if the form and button fire in the same tick", async () => {
+  const { c } = await setup();
+  let finish!: (id: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const create = vi.spyOn(c, "newWorktreeThread").mockReturnValue(pending);
+  const close = vi.fn();
+  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
+  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
+  await act(() => { title.value = "Review a draft"; title.dispatchEvent(new Event("input", { bubbles:true })); });
+  const submit = () => title.form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+  try {
+    await act(() => {
+      [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click();
+      submit();
+    });
+    expect(create.mock.calls).toEqual([[{ title:"Review a draft" }]]);
+    expect(title.disabled).toBe(true);
+    expect([...root.querySelectorAll("button")].find(b => b.textContent === "Cancel")?.disabled).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+  } finally { await act(async () => { finish("fixture-thread"); await pending; }); }
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the reviewed worktree inputs when creation is not confirmed", async () => {
+  const { c } = await setup();
+  const create = vi.spyOn(c, "newWorktreeThread").mockResolvedValue(undefined);
+  const close = vi.fn();
+  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
+  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
+  await act(() => { title.value = "Keep this title"; title.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(() => [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click());
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check Chats before trying again"));
+  expect(title.value).toBe("Keep this title");
+  expect(title.disabled).toBe(false);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
 });
 
 it("loads only opened patches, caches them, invalidates scope and stages the chosen hunk", async () => {
@@ -343,8 +446,32 @@ it("marks refreshed comments stale and sends one context block to their chat wit
   expect(c.state.conv?.pinnedContext?.[0]?.content).toContain('"stale": true');
   expect(c.state.session.running).toBe(false);
   expect(root.textContent).not.toContain("1 pending comments");
+  // The note stays, marked as given to the agent, with nothing left to send.
+  const sendAll = () => [...root.querySelectorAll("button")].find((e) => /^Send \d+ comments to agent$/.test(e.textContent ?? ""));
+  const notes = () => root.querySelector('[aria-label="Review notes"]');
+  expect(notes()?.textContent).toContain("1 sent");
+  expect(notes()?.textContent).toContain("Check this");
+  expect(sendAll()).toBeUndefined();
+  // Editing it queues it again, and sending pins the new text as well.
+  await click(byLabel("Edit comment on src/a.ts line 2"));
+  await act(() => { const t = byLabel("Edit comment") as HTMLTextAreaElement; t.value = "Check this again"; t.dispatchEvent(new Event("input", {bubbles: true})); });
+  await click([...(notes()?.querySelectorAll("button") ?? [])].find((e) => e.textContent === "Save"));
+  expect(notes()?.textContent).toContain("1 pending comments");
+  expect(notes()?.textContent).not.toContain("Sent");
+  await click(sendAll()); await settle();
+  expect(c.state.conv?.id).toBe(chat);
+  expect(c.state.conv?.pinnedContext).toHaveLength(2);
+  expect(c.state.conv?.pinnedContext?.[1]?.content).toContain("Check this again");
+  expect(c.state.session.running).toBe(false);
+  // The queue outlasts the pane.
+  await act(() => { c.toggleInspector(false); }); await settle();
+  expect(notes()).toBeNull();
+  await act(() => { c.toggleInspector(true, "files"); }); await settle();
+  expect(notes()?.textContent).toContain("Check this again");
+  expect(notes()?.textContent).toContain("1 sent");
   await act(async () => { await c.newWorktreeThread({title: "Other chat"}); }); await settle();
   expect(c.state.conv?.pinnedContext ?? []).toHaveLength(0);
+  expect(notes()).toBeNull();
 });
 
 it("renders binary and renamed rows and expands their patches", async () => {

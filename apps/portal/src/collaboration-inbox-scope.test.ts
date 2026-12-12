@@ -1,0 +1,411 @@
+// @vitest-environment happy-dom
+import { request as http } from "node:http";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { OrgNotification } from "@mini/types";
+import { CollaborationInbox } from "./sections/CollaborationInbox";
+import { SessionProvider, type Session } from "./session";
+import { setAccount } from "./portal";
+import { publishLive } from "./live";
+
+function need<T>(v: T | null | undefined, what: string): T {
+	if (v == null) throw new Error(`missing ${what}`);
+	return v;
+}
+
+const world = vi.hoisted(() => ({
+  request: vi.fn(),
+  openBoard: vi.fn(),
+  listeners: new Map<string, Set<(event: unknown) => void>>(),
+}));
+vi.mock("./host", async (original) => ({ ...await original<typeof import("./host")>(), mini: { portal: { request: world.request } } }));
+vi.mock("@mini/sdk", async (original) => ({ ...await original<typeof import("@mini/sdk")>(), mini: {
+  on(type: string, listener: (event: unknown) => void) {
+    const handlers = world.listeners.get(type) ?? new Set();
+    handlers.add(listener);
+    world.listeners.set(type, handlers);
+    return () => { handlers.delete(listener); };
+  },
+} }));
+vi.mock("./sections/Projects", () => ({ openBoard: world.openBoard }));
+vi.mock("./sections/BlockedEscalation", () => ({ BlockedEscalation: () => null }));
+
+const row = (title: string): OrgNotification => ({
+  id: `notice-${title}`, title, body: title, kind: "task", taskId: `task-${title}`, commentId: "comment",
+  sender: "Fixture", workspaceId: "workspace", projectId: "project", createdAt: 123, readAt: null,
+});
+const deferred = () => {
+  let resolve!: (v: { notifications: OrgNotification[] }) => void;
+  const promise = new Promise<{ notifications: OrgNotification[] }>((ok) => { resolve = ok; });
+  return { promise, finish: (title: string) => resolve({ notifications: [row(title)] }) };
+};
+let root: HTMLElement;
+const go = vi.fn();
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const mount = async (account: string, org: string, ambient = account) => {
+  await act(async () => {
+    setAccount(ambient);
+    const organization = { id: org, name: org, role: "member", workspaces: [] };
+    const noop = async () => {};
+    const session: Session = {
+      account, org: organization, me: { user: { id: account, email: "fixture@example.test", name: "Fixture" }, orgs: [organization] },
+      role: "member", isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid", people: [],
+      nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
+      nav: { section: "home", params: {} }, go, switchOrg: () => {}, reloadMe: noop, reloadOrg: noop,
+      reloadPeople: noop, refreshBadges: noop, liveOn: true, liveAt: 0,
+    };
+    render(h(SessionProvider, { session, children: h(CollaborationInbox, {}) }), root);
+  });
+  await flush();
+};
+
+beforeEach(() => {
+  world.request.mockReset();
+  world.openBoard.mockClear();
+  go.mockClear();
+  world.listeners.clear();
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+it("clears the old organization inbox immediately on switch, with no false caught-up state", async () => {
+  const newer = deferred();
+  world.request.mockResolvedValueOnce({ notifications: [row("First-team-only")] }).mockReturnValueOnce(newer.promise);
+  await mount("alpha", "one");
+  expect(root.textContent).toContain("First-team-only");
+  await mount("alpha", "two");
+  expect(root.textContent).not.toContain("First-team-only");
+  expect(root.textContent).not.toContain("caught up");
+  await act(async () => { newer.finish("Second-team-only"); });
+  await flush();
+  expect(root.textContent).toContain("Second-team-only");
+});
+
+it("loads for the new account even when the organization ID matches, ignoring an old completion", async () => {
+  const old = deferred();
+  world.request.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ notifications: [row("New-account-only")] });
+  await mount("alpha", "same-id");
+  await mount("bravo", "same-id");
+  expect(world.request).toHaveBeenLastCalledWith("bravo", "GET", "/orgs/same-id/notifications", undefined);
+  expect(root.textContent).toContain("New-account-only");
+  await act(async () => { old.finish("Old-account-only"); });
+  await flush();
+  expect(root.textContent).not.toContain("Old-account-only");
+  expect(root.textContent).toContain("New-account-only");
+});
+
+it("ignores a superseded live refresh that would bring back unread rows", async () => {
+  const old = deferred(), newer = deferred();
+  world.request.mockReturnValueOnce(old.promise).mockReturnValueOnce(newer.promise);
+  await mount("alpha", "one");
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  await act(async () => { newer.finish("New-current-item"); });
+  await flush();
+  await act(async () => { old.finish("Old-superseded-item"); });
+  await flush();
+  expect(root.textContent).toContain("New-current-item");
+  expect(root.textContent).not.toContain("Old-superseded-item");
+});
+
+it("opens an unread thread and marks it read once while the reply is pending", async () => {
+  const data = row("Queued thread");
+  let finish!: () => void;
+  const mark = new Promise<void>(resolve => { finish = resolve; });
+  world.request.mockImplementation((_account, method) => method === "POST" ? mark : { notifications: [data] });
+  await mount("alpha", "one");
+  const open = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread") as HTMLButtonElement;
+  try {
+    act(() => { open.click(); open.click(); });
+    const writes = () => world.request.mock.calls.filter(([, method]) => method === "POST");
+    expect(writes()).toEqual([["alpha", "POST", "/orgs/one/notifications/notice-Queued%20thread/read", {}]]);
+    expect(world.openBoard).toHaveBeenCalledTimes(1);
+    expect(open.disabled).toBe(true);
+    expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+    world.request.mockResolvedValue({ notifications: [{ ...data, readAt: 456 }] });
+  } finally {
+    await act(async () => { finish(); });
+  }
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
+});
+
+it("opens the exact task and marks it read in the inbox's displayed account", async () => {
+  const data = row("Task marker");
+  world.request
+    .mockResolvedValueOnce({ notifications: [data] })
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ notifications: [{ ...data, readAt: 456 }] });
+  await mount("alpha", "one");
+  const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open thread");
+  expect(open).toBeDefined();
+  setAccount("ambient-other-account");
+  await act(async () => { open?.click(); });
+  await flush();
+  expect(world.openBoard).toHaveBeenCalledWith(expect.objectContaining({ account: "alpha" }), { workspaceId: "workspace", projectId: "project", task: data.kind === "task" && data.taskId });
+  expect(world.request.mock.calls[1]).toEqual(["alpha", "POST", "/orgs/one/notifications/notice-Task%20marker/read", {}]);
+  expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+});
+
+it("updates the open inbox from a burst of messages in the shown account and opens the exact mention", async () => {
+  const mention: OrgNotification = {
+    id: "notice-msg", title: "Launch thread", body: "@Fixture please review", kind: "message",
+    sender: "Teammate", conversationId: "conv-launch", messageId: "message-exact", workspaceId: null, projectId: null, createdAt: 150, readAt: null,
+  };
+  world.request.mockResolvedValueOnce({ notifications: [] }).mockResolvedValueOnce({ notifications: [mention] })
+    .mockResolvedValueOnce({}).mockResolvedValueOnce({ notifications: [{ ...mention, readAt: 200 }] });
+  await mount("alpha", "one");
+  const emit = (account: string, orgId: string, seq: number, action = "message.created") => act(() => {
+    for (const listener of world.listeners.get("portal.event") ?? []) {
+      listener({ account, orgId, seq, action, detail: { conversation: "conv-launch", seq } });
+    }
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await emit("bravo", "one", 1);
+    await emit("alpha", "other", 2);
+    await emit("alpha", "one", 3, "task.moved");
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(world.request).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("caught up");
+
+    await emit("alpha", "one", 4);
+    await emit("alpha", "one", 5);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(world.request.mock.calls).toEqual([
+      ["alpha", "GET", "/orgs/one/notifications", undefined],
+      ["alpha", "GET", "/orgs/one/notifications", undefined],
+    ]);
+  } finally { vi.useRealTimers(); }
+  await flush();
+  expect(root.textContent).toContain("@Fixture please review");
+  const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open message");
+  if (!open) throw new Error("The mention did not arrive");
+  await act(async () => { open.click(); });
+  await flush();
+  expect(go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: "conv-launch", message: "message-exact" });
+  expect(world.request.mock.calls[2]).toEqual(["alpha", "POST", "/orgs/one/notifications/notice-msg/read", {}]);
+  expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+});
+
+it.skipIf(!process.env.MINI_P22_HOST)("refreshes an open inbox from a real host message event and records the exact read", async () => {
+  const account = process.env.MINI_P22_ACCOUNT ?? "", org = process.env.MINI_P22_ORG ?? "";
+  const fixtureUrl = (base: string | undefined, path: string) => {
+    const url = new URL(path, base);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw new Error("Not a loopback fixture");
+    return url;
+  };
+  const call = <T,>(url: URL, method: string, body?: unknown, token?: string): Promise<T> => new Promise((resolve, reject) => {
+    const req = http(url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json" } }, (res) => {
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (part) => { data += part; });
+      res.on("end", () => {
+        if (res.statusCode !== 200) reject(new Error(`Fixture endpoint returned ${res.statusCode}`));
+        else { try { resolve(JSON.parse(data) as T); } catch (e) { reject(e); } }
+      });
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    req.setTimeout(18_000, () => req.destroy(new Error("Fixture endpoint timed out")));
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const token = process.env.MINI_P22_APP_TOKEN ?? "";
+  world.request.mockImplementation(async (shown, method, path, body) => {
+    expect(shown).toBe(account);
+    return call(fixtureUrl(process.env.MINI_P22_HOST, `/api/v1/portal/${shown}${path}`), method, body, token);
+  });
+  await mount(account, org);
+  await vi.waitFor(() => expect(root.textContent).toContain("caught up"));
+  const result = await call<{ event: unknown; body: string; messageId: string; conversationId: string }>(
+    fixtureUrl(process.env.MINI_P22_BRIDGE, "/send"), "POST");
+  expect(JSON.stringify(result.event)).not.toContain(result.body);
+  await act(() => {
+    for (const listener of world.listeners.get("portal.event") ?? []) listener(result.event);
+  });
+  await vi.waitFor(async () => { await flush(); expect(root.textContent).toContain("please check the live fixture"); });
+  const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open message");
+  if (!open) throw new Error("Missing incoming mention");
+  await act(async () => { open.click(); });
+  expect(go).toHaveBeenCalledExactlyOnceWith("messages", { conversation: result.conversationId, message: result.messageId });
+  await vi.waitFor(async () => { await flush(); expect(root.querySelector('[aria-label="Unread"]')).toBeNull(); });
+  expect(world.request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "POST", "GET"]);
+}, 22_000);
+
+it("shows a scoped Agent change notice and marks it read without opening or changing a task", async () => {
+  const data: OrgNotification = {
+    ...row("Exact plan task"),
+    kind:"assigned_plan_changes",
+    body:"Not for the inbox preview.",
+    taskId:"exact-task",
+  };
+  world.request.mockResolvedValueOnce({notifications:[data]}).mockResolvedValueOnce({})
+    .mockResolvedValueOnce({notifications:[{...data,readAt:456}]});
+  await mount("alpha","one");
+  expect(root.textContent).toContain("requested Agent plan changes for");
+  expect(root.textContent).toContain("Exact plan task");
+  expect(root.textContent).not.toContain("Not for the inbox preview.");
+  expect(root.textContent).not.toContain("Open thread");
+  setAccount("ambient-unrelated");
+  const mark = need([...root.querySelectorAll("button")].find(b => b.textContent === "Mark as read"), "[...root.querySelectorAll(\"button\")].find(b => b.t");
+  await act(async () => { mark.click(); });
+  await flush();
+  expect(world.request.mock.calls[1]).toEqual(["alpha","POST","/orgs/one/notifications/notice-Exact%20plan%20task/read",{}]);
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+  expect(root.querySelector('[aria-label="Unread"]')).toBeNull();
+});
+
+it("opens exact Agent feedback read-only and ignores mismatched and late replies", async () => {
+  const data: OrgNotification = {
+    ...row("Private plan review"),
+    kind:"assigned_plan_changes",
+    body:"",
+    taskId:"exact-task",
+  };
+  const note = "Name the teammate who owns rollback.";
+  const reply = {kind:"assigned-plan-change-feedback",notificationId:data.id,orgId:"one",
+    authorId:"alpha",taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,
+    feedback:note,recordedAt:400};
+  let release!: () => void;
+  const delayed = new Promise(resolve => { release = () => resolve(reply); });
+  world.request.mockResolvedValueOnce({notifications:[data]})
+    .mockResolvedValueOnce({...reply,taskId:"wrong-task"})
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce({notifications:[]})
+    .mockResolvedValueOnce({notifications:[data]})
+    .mockResolvedValueOnce(reply);
+  await mount("alpha","one");
+  const open = async () => act(async () => {
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+  });
+  expect(root.textContent).not.toContain(note);
+  setAccount("ambient-other-account");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact feedback"));
+  expect(root.textContent).not.toContain(note);
+  await open();
+  expect(root.textContent).toContain("Checking the exact review");
+  await mount("bravo","one");
+  await act(async () => release());
+  expect(root.textContent).not.toContain(note);
+  await mount("alpha","one");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain(note));
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
+  const opens = world.request.mock.calls.filter(([, ,path]) => String(path).endsWith("/assigned-plan-change"));
+  expect(opens).toEqual(Array.from({length:3},() => ["alpha","GET",
+    "/orgs/one/notifications/notice-Private%20plan%20review/assigned-plan-change",undefined]));
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+  await act(async () => need([...root.querySelectorAll("button")].find(b => b.textContent === "Close feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click());
+  expect(root.textContent).not.toContain(note);
+});
+
+it("previews only the exact published revision without recording a review or marking it read", async () => {
+  const data: OrgNotification = {...row("Published plan"),kind:"assigned_plan_revision_ready",body:"",taskId:"exact-task"};
+  const reply = {kind:"assigned-plan-revision-preview",version:2,notificationId:data.id,orgId:"one",reviewerId:"reviewer",
+    taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,text:"Second plan. Fixture rollback checklist."};
+  world.request.mockResolvedValueOnce({notifications:[data]})
+    .mockResolvedValueOnce({...reply,version:1})
+    .mockResolvedValueOnce(reply);
+  await mount("reviewer","one");
+  expect(root.textContent).toContain("published a revised Agent plan for");
+  expect(root.textContent).not.toContain(reply.text);
+  const preview = async () => act(async () => {
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Preview revised plan"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+  });
+  await preview();
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised plan"));
+  expect(root.textContent).not.toContain(reply.text);
+  await preview();
+  await vi.waitFor(() => expect(root.textContent).toContain(reply.text));
+  expect(root.textContent).toContain("Read-only preview");
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+});
+
+it.each(["signed-off","changes-requested"] as const)("reads the version 2 %s decision without changing its task",async decision => {
+  const data: OrgNotification = {...row("Version 2 review"),kind:"assigned_plan_revision_decided",body:"",taskId:"exact-task"};
+  const note = "Add the second reviewer to the rollback plan.";
+  const reply = {kind:"assigned-plan-revision-outcome",version:2,notificationId:data.id,orgId:"one",authorId:"author",
+    taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,decision,feedback:decision === "signed-off" ? null : note};
+  world.request.mockResolvedValueOnce({notifications:[data]})
+    .mockResolvedValueOnce({...reply,version:1})
+    .mockResolvedValueOnce(reply);
+  await mount("author","one");
+  expect(root.textContent).not.toContain(note);
+  const open = async () => act(async () => {
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open revised decision"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+  });
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised decision"));
+  expect(root.textContent).not.toContain(note);
+  await open();
+  const message = decision === "signed-off" ? "signed off on the version 2 text plan" : "requested changes to version 2";
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).toContain(message));
+  expect(root.textContent?.includes(note)).toBe(decision === "changes-requested");
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
+  expect(world.request.mock.calls[1]).toEqual(["author","GET","/orgs/one/notifications/notice-Version%202%20review/assigned-plan-outcome",undefined]);
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+});
+
+it("refreshes and retires Agent review notices from bodyless events for the displayed account and org",async () => {
+  const data: OrgNotification = {...row("Exact assigned plan"),kind:"assigned_plan_revision_ready",body:"",taskId:"exact-task"};
+  world.request.mockResolvedValueOnce({notifications:[]}).mockResolvedValueOnce({notifications:[data]}).mockResolvedValueOnce({notifications:[]});
+  await mount("reviewer","one");
+  const emit = (account:string, orgId:string) => act(() => {
+    for (const listener of world.listeners.get("portal.event") ?? []) {
+      listener({account,orgId,action:"inbox.assigned_plan.changed",detail:{}});
+    }
+  });
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+  try {
+    await emit("different-account","one");
+    await emit("reviewer","different-org");
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(world.request).toHaveBeenCalledTimes(1);
+    await emit("reviewer","one");
+    await emit("reviewer","one");
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(world.request).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Exact assigned plan");
+    expect(root.textContent).toContain("Preview revised plan");
+    await emit("reviewer","one");
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(world.request).toHaveBeenCalledTimes(3);
+    expect(root.textContent).not.toContain("Exact assigned plan");
+    expect(root.textContent).not.toContain("Preview revised plan");
+    expect(world.request.mock.calls.every(([,method,path]) => method === "GET" && path === "/orgs/one/notifications")).toBe(true);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(["preview","decision"] as const)("opens only the version 3 %s matching the displayed notification",async action => {
+  const preview = action === "preview";
+  const data: OrgNotification = {...row("Latest plan"),kind:preview ? "assigned_plan_successor_ready" : "assigned_plan_successor_decided",
+    body:"",taskId:"true-task"};
+  const reply = {kind:preview ? "assigned-plan-revision-preview" : "assigned-plan-revision-outcome",
+    version:3,notificationId:data.id,orgId:"one",authorId:"member",reviewerId:"member",
+    taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,
+    text:"Version 3 fixture text.",decision:"changes-requested",feedback:"Version 3 fixture feedback."};
+  world.request.mockResolvedValueOnce({notifications:[data]}).mockResolvedValueOnce({...reply,version:2}).mockResolvedValueOnce(reply);
+  await mount("member","one");
+  expect(root.textContent).toContain(preview ? "published version 3" : "reviewed version 3");
+  expect(root.textContent).not.toContain(reply.text);
+  expect(root.textContent).not.toContain(reply.feedback);
+  const open = async () => act(async () => {
+    need([...root.querySelectorAll("button")].find(b => b.textContent === (preview ? "Preview version 3" : "Open version 3 decision")), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+  });
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("The review may have changed."));
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain(preview ? reply.text : reply.feedback));
+  expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+  expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
+  expect(world.openBoard).not.toHaveBeenCalled();
+});

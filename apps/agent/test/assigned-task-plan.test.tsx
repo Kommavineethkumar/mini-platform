@@ -1,0 +1,1271 @@
+// @vitest-environment happy-dom
+import { execFile } from "node:child_process";
+import { request } from "node:http";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { findOwnedPacketCheck, finishOwnedPacketCheck } from "../../browser/src/packetChecks";
+import { makePacketDraft, readPacketDraft, replacePacketDraft, reservePacketDraftSend } from "../../browser/src/packetDraftJournal";
+import { publishPacket } from "../../browser/src/portalShare";
+import { MiniApiError } from "@mini/sdk";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { AgentSendChecks, AssignedTaskPlan } from "../src/ui/AssignedTaskPlan";
+import { AssignedPlanRevision } from "../src/ui/AssignedPlanRevision";
+import type { Mini } from "@mini/sdk";
+
+const root = document.createElement("div");
+const otherRoot = document.createElement("div");
+document.body.append(root, otherRoot);
+afterEach(() => { act(() => { render(null, root); render(null, otherRoot); }); });
+
+const seed = { account: "fixture", hostWorkspace: "fixture/work", orgId: "org", workspaceId: "work",
+  projectId: null, boardId: "board", taskId: "task", assigneeId: "alice", reviewedRevision: "a".repeat(64) };
+type Assignment = Omit<typeof seed, "projectId"> & { projectId: string | null };
+type MiniBridge = Pick<Mini, "context" | "portal" | "model" | "on" | "onViewParams" | "kv"> & Partial<Pick<Mini, "cap">>;
+const fixture = (assignment: Assignment, portal: ReturnType<typeof vi.fn>) => {
+  let ctx = { account: assignment.account, org: `${assignment.account}/${assignment.orgId}`, workspace: assignment.hostWorkspace,
+    project: assignment.projectId ? `${assignment.account}/${assignment.projectId}` : undefined };
+  let onCtx = () => {};
+  const complete = vi.fn(async function* () { yield { type: "text", text: "Verified fixture plan" }; yield { type: "done", stopReason: "stop" }; });
+  const journal = new Map<string, unknown>();
+  const mini = { get context() { return ctx; }, portal: { request: portal }, kv: {
+    get: async (k: string) => structuredClone(journal.get(k)),
+    compareExchange: async (k: string, before: unknown, next: unknown) => {
+      if (JSON.stringify(journal.get(k)) !== JSON.stringify(before)) return false;
+      journal.set(k, structuredClone(next)); return true;
+    },
+  }, model: { complete, catalog: vi.fn(async () => ({
+    textOnlyOnce: true, models: [{ provider: "fixture", kind: "openai_compatible", id: "fixture-model", name: "Fixture model" }],
+  })) }, on: (_event: string, cb: () => void) => { onCtx = cb; return () => {}; }, onViewParams: () => () => {} } as unknown as MiniBridge;
+  return { mini, complete, journal, switchWorkspace: () => { ctx = { ...ctx, workspace: "fixture/other" }; onCtx(); } };
+};
+const mount = (mini: MiniBridge, assignment: Assignment, container = root) =>
+  act(async () => render(h(AssignedTaskPlan, { mini, params: { assignment } }), container));
+const waitText = (s: string, container = root) => vi.waitFor(() => expect(container.textContent).toContain(s));
+const choose = () => act(async () => {
+  const select = need(root.querySelector("select"), "select");
+  select.value = "0"; select.dispatchEvent(new Event("change", { bubbles: true }));
+});
+const instructions = (value: string) => act(async () => {
+  const field = need(root.querySelector("textarea"), "textarea");
+  field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const start = () => act(async () => {
+  const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === "Draft plan");
+  expect(b).toBeDefined(); b?.click();
+});
+
+it("requires a fresh private plan preview after editing just before Save", async () => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const previewDigest = "c".repeat(64);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const portal = vi.fn(async (_account: string, method: string, path: string, body?: { replacementDigest?: string; output?: string }) => {
+    if (path === "/me") return { user: { id: "alice" } };
+    if (path.endsWith("/revision-preview")) return { previewDigest, preview: { ...source,
+      originalPlanDigest: source.planDigest, replacementDigest: body?.replacementDigest, reviewer: { id: "reviewer", name: "Reviewer" },
+    } };
+    if (method === "POST" && path.endsWith("/revision-draft") && body?.output) return { receipt: {
+      id: "revision", admissionId: source.admissionId, originalResultId: source.originalResultId,
+      digest: sha(body.output), previewDigest, savedAt: 1,
+    }, draft: { output: body.output } };
+    if (method === "POST" && path.endsWith("/revision-publication")) return {
+      kind: "text-plan-revision-published", receipt: { ...source, draftId: "revision",
+        digest: sha("Fresh unreviewed text"), publishedAt: 1 },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  const f = fixture(seed, portal);
+  await act(async () => { render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root); });
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled, `Waiting for ${name}: ${root.textContent}`).toBe(false));
+    await act(async () => { button(name)?.click(); });
+  };
+  await click("Write revised plan");
+  const field = need(root.querySelector("textarea"), "revision field");
+  const edit = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => edit("Old reviewed text"));
+  await click("Preview private revision");
+  await waitText("This revision is intended for Reviewer");
+  const stale = need(button("Save revised plan privately"), "old Save");
+  await act(() => { edit("Fresh unreviewed text"); stale.click(); });
+  await vi.waitFor(() => expect(button("Preview private revision")?.disabled).toBe(false));
+  const saves = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-draft"));
+  expect(saves()).toEqual([]);
+  expect(f.journal.size).toBe(0);
+  const previewReads = () => portal.mock.calls.filter(([, , path]) => path.endsWith("/revision-preview"));
+  const beforeComposition = previewReads().length;
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    edit("Fresh unreviewed");
+    need(button("Preview private revision"), "Preview").click();
+  });
+  await vi.waitFor(() => expect(button("Preview private revision")?.disabled, "Preview action should remain idle while composing").toBe(false));
+  expect(previewReads()).toHaveLength(beforeComposition);
+  expect(saves()).toEqual([]);
+  await act(async () => {
+    field.value = "Fresh unreviewed text";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Preview private revision");
+  await click("Save revised plan privately");
+  await waitText("Revised plan saved privately");
+  expect(saves()).toHaveLength(1);
+  expect(saves()[0]?.[3]).toMatchObject({ output: "Fresh unreviewed text" });
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  const beforeCancel = [...f.journal];
+  const cancelledConfirm = need(button("Confirm publish revised plan"), "cancelled Confirm");
+  await act(() => { need(button("Cancel publication"), "Cancel").click(); cancelledConfirm.click(); });
+  await vi.waitFor(() => expect(button("Review publication")?.disabled === false ||
+    root.textContent?.includes("Revised plan published for fresh review")).toBe(true));
+  const publications = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-publication"));
+  expect(publications()).toEqual([]);
+  expect([...f.journal]).toEqual(beforeCancel);
+
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  await click("Confirm publish revised plan");
+  await waitText("Revised plan published for fresh review");
+  expect(publications()).toHaveLength(1);
+  expect(publications()[0]?.[3]).toMatchObject({ draftId: "revision", previewDigest });
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("does not dispatch after a changed context while checking the assignment", async () => {
+  let release!: (v: unknown) => void;
+  let preflights = 0;
+  const portal = vi.fn(async (_account, method) => {
+    if (method === "POST") return ++preflights === 1 ? { verified: true } : new Promise(resolve => { release = resolve; });
+    return { reviewedRevision: seed.reviewedRevision, task: {
+      id: seed.taskId, orgId: seed.orgId, workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId,
+      assignee: "user:alice", title: "Release work", notes: "Private test card",
+    } };
+  });
+  const f = fixture(seed, portal);
+  await mount(f.mini, seed);
+  await waitText("Release work");
+  await choose();
+  await instructions("Alice's private edited request");
+  await start();
+  await vi.waitFor(() => expect(release).toBeDefined());
+  await act(async () => { f.switchWorkspace(); release({ verified: true }); });
+  await waitText("Assignment unavailable");
+  expect(root.textContent).not.toContain("Release work");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("does not call the model if assignment changes after the first admission reply", async () => {
+  let preflights = 0;
+  const portal = vi.fn(async (_account, method, route, body) => {
+    if (route.endsWith("/preflight")) {
+      if (++preflights === 3) throw new Error("Assignment changed");
+      return { verified: true };
+    }
+    if (method === "POST" && route.endsWith("/admissions")) return { newAdmission: true, admission: {
+      id: "recorded", taskId: seed.taskId, assigneeId: seed.assigneeId, reviewedRevision: seed.reviewedRevision,
+      operationId: body.operationId, intentDigest: body.intentDigest,
+    } };
+    return { reviewedRevision: seed.reviewedRevision, task: { id: seed.taskId, orgId: seed.orgId,
+      workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice",
+      title: "Reviewed task", notes: "Approved note" } };
+  });
+  const f = fixture(seed, portal);
+  await mount(f.mini, seed);
+  await waitText("Reviewed task");
+  await choose();
+  await start();
+  await waitText("Your text is still here");
+  expect(preflights).toBe(3);
+  expect(f.complete).not.toHaveBeenCalled();
+  expect(f.journal.size).toBe(1);
+});
+
+it("keeps the original Agent plan private when cancelling its reviewer preview", async () => {
+  const output = "Private plan fixture";
+  const digest = createHash("sha256").update(output).digest("hex");
+  const admissionId = "admitted", id = "result", taskTitle = "Reviewed task";
+  const receipt = { admissionId, resultId: id, previewDigest: "b".repeat(64), reviewerId: "bob",
+    workflowRevision: "workflow", reviewColumn: "review" };
+  const portal = vi.fn(async (_account: string, method: string, path: string) => {
+    if (path.endsWith("/preflight")) return { verified: true };
+    if (path.endsWith("/result")) return { result: { id, admissionId, digest, output } };
+    if (path.endsWith("/review-preview")) return { previewDigest: receipt.previewDigest, preview: {
+      taskId: seed.taskId, taskTitle, ownerId: seed.assigneeId, reviewedRevision: seed.reviewedRevision,
+      resultId: id, resultDigest: digest, admissionId, workflowRevision: receipt.workflowRevision,
+      reviewer: { id: receipt.reviewerId, name: "Bob" }, reviewColumn: { id: receipt.reviewColumn, name: "Review" },
+    } };
+    if (method === "POST" && path.endsWith("/review")) return { receipt };
+    return { reviewedRevision: seed.reviewedRevision, task: { id: seed.taskId, orgId: seed.orgId,
+      workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice",
+      title: taskTitle, notes: "" } };
+  });
+  const f = fixture(seed, portal);
+  const key = `assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`;
+  f.journal.set(key, { v: 1, operationId: "d54f97e8-7414-4bad-9b06-49b017b225bb",
+    intentDigest: "a".repeat(64), planSave: { admissionId, digest } });
+  await mount(f.mini, seed);
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const click = async (name: string) => {
+    await vi.waitFor(() => expect(button(name)?.disabled).toBe(false));
+    await act(async () => { button(name)?.click(); });
+  };
+  await click("Check saved plan");
+  await click("Preview for review");
+  const oldSend = need(button("Send to Bob"), "old Send");
+  const before = [...f.journal];
+  await act(async () => { need(button("Cancel preview"), "Cancel").click(); oldSend.click(); });
+  await vi.waitFor(() => expect(button("Preview for review")?.disabled === false ||
+    root.textContent?.includes("Portal recorded this plan’s send to Review")).toBe(true));
+  const sends = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/review"));
+  expect(sends()).toHaveLength(0);
+  expect([...f.journal]).toEqual(before);
+
+  await click("Preview for review");
+  await click("Send to Bob");
+  await waitText("Portal recorded this plan’s send to Review");
+  expect(sends()).toHaveLength(1);
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("hides the private send checks immediately when the Agent workspace changes", async () => {
+  const calls = vi.fn(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path === "/me") return { user: { id: seed.assigneeId } };
+    throw new Error("Opening this list must not check a send.");
+  });
+  const f = fixture(seed, calls);
+  const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const item = hash(seed);
+  const workspace = hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId]);
+  f.journal.set(`assigned-review-checks.v1.${workspace}`, [{ id: item, at: Date.now(), ref: seed }]);
+  f.journal.set(`assigned-plan.v1.${item}`, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
+    intentDigest: "a".repeat(64), planSave: { admissionId: "held", digest: "b".repeat(64) },
+    reviewSend: { admissionId: "held", resultId: "result", reviewerId: "reviewer", reviewColumn: "review",
+      previewDigest: "c".repeat(64), workflowRevision: "workflow" } });
+  await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
+  await waitText("Agent plan send");
+  await act(async () => f.switchWorkspace());
+  await waitText("The workspace changed. Reopen Agent send checks.");
+  expect(root.textContent).not.toContain("Agent plan send ·");
+  expect(calls.mock.calls).toEqual([[seed.account, "GET", "/me"]]);
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+if (process.env.MINI_P110_PORTAL) it("blocks Alice's stale draft on a real Portal even after assignment returns, then allows a fresh plan", async () => {
+  const base = new URL(need(process.env.MINI_P110_PORTAL, "MINI_P110_PORTAL"));
+  const { MINI_P110_ALLOCATOR: allocator, MINI_P110_ALICE: alice, MINI_P110_BOB: bob, MINI_P110_ALICE_ID: aliceId,
+    MINI_P110_BOB_ID: bobId, MINI_P110_TASK: taskId } = process.env;
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port || !allocator || !alice || !bob || !aliceId || !bobId || !taskId) {
+    throw new Error("Not a disposable test Portal");
+  }
+  const http = (token: string, method: string, route: string, body?: unknown) => new Promise<PortalReply>((resolve, reject) => {
+    const input = body === undefined ? "" : JSON.stringify(body);
+    const req = request(base.href.replace(/\/$/, "") + route, { method, headers: { authorization: `Bearer ${token}`,
+      ...(input ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(input) } : {}) } }, resp => {
+      let raw = ""; resp.setEncoding("utf8"); resp.on("data", part => { raw += part; });
+      resp.on("end", () => {
+        try {
+          const body = JSON.parse(raw);
+          resp.statusCode === 200 ? resolve(body) : reject(new Error(body.error?.message ?? "Portal check refused"));
+        } catch (err) { reject(err); }
+      });
+    });
+    req.on("error", reject); req.setTimeout(2000, () => req.destroy(new Error("Fixture request timed out"))); req.end(input);
+  });
+  const path = `/tasks/${taskId}`;
+  const load = async (): Promise<Assignment> => {
+    const { task, reviewedRevision } = await http(alice, "GET", path);
+    return { ...seed, taskId, orgId: task.orgId, workspaceId: task.workspaceId, projectId: task.projectId, boardId: task.boardId,
+      hostWorkspace: `${seed.account}/${task.workspaceId}`, reviewedRevision, assigneeId: aliceId };
+  };
+  const original = await load();
+  let loseReply = false, admissions = 0, savePosts = 0, hideSaveReply = false, wrongRead = false;
+  let reviewPosts = 0, wrongReceipt = false;
+  const a = fixture(original, vi.fn(async (account, method, route, body) => {
+    expect(account).toBe(original.account);
+    const response = await http(alice, method, route, body);
+    if (method === "POST" && route.endsWith("/admissions")) {
+      admissions++;
+      if (loseReply) throw new Error("Dropped committed admission reply");
+    }
+    if (method === "POST" && route.endsWith("/result")) {
+      savePosts++;
+      if (hideSaveReply) throw new Error("Dropped committed private save reply");
+    }
+    if (method === "GET" && route.endsWith("/result") && wrongRead) return {
+      ...response, result: { ...response.result, output: "Different result must never appear" },
+    };
+    if (method === "POST" && route.endsWith("/review")) {
+      reviewPosts++;
+      throw new Error("Dropped committed plan publication reply");
+    }
+    if (method === "GET" && route.endsWith("/review") && wrongReceipt) return {
+      ...response, receipt: { ...response.receipt, reviewerId: aliceId },
+    };
+    return response;
+  }));
+  await mount(a.mini, original);
+  await waitText("Plan an assigned task");
+  await choose();
+  await instructions("Alice's in-progress private draft");
+  if (process.env.MINI_P110_MID_RUN === "1") {
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    a.complete.mockImplementationOnce(async function* () {
+      await gate;
+      yield { type: "text", text: "Alice late private model result" };
+      yield { type: "done", stopReason: "stop" };
+    });
+    await start();
+    await vi.waitFor(() => expect(a.complete).toHaveBeenCalledTimes(1));
+    expect(admissions).toBe(1);
+    await http(allocator, "PATCH", path, { assignee: `user:${bobId}` });
+    const assigned = await http(bob, "GET", path);
+    expect(assigned.task.assignee).toBe(`user:${bobId}`);
+    finish();
+    await waitText("Alice late private model result");
+    await waitText("The assignment could not be confirmed after this plan finished.");
+    expect(root.querySelector("textarea")?.value).toBe("Alice's in-progress private draft");
+    expect([...root.querySelectorAll("button")].some(b => b.textContent === "Save private plan")).toBe(false);
+    await act(async () => { [...root.querySelectorAll("button")].find(b => b.textContent === "Recheck assignment")?.click(); });
+    await waitText("Mini still could not verify this assignment.");
+    expect([...root.querySelectorAll("button")].some(b => b.textContent === "Save private plan")).toBe(false);
+    expect(savePosts).toBe(0);
+    expect(reviewPosts).toBe(0);
+    expect(await http(bob, "GET", path)).toEqual(assigned);
+    const bobAssignment = { ...original, assigneeId: bobId, reviewedRevision: assigned.reviewedRevision };
+    const b = fixture(bobAssignment, vi.fn((_account, method, route, body) => http(bob, method, route, body)));
+    await mount(b.mini, bobAssignment, otherRoot);
+    await waitText("Plan an assigned task", otherRoot);
+    expect(otherRoot.textContent).not.toContain("Alice late private model result");
+    expect(b.complete).not.toHaveBeenCalled();
+    await act(async () => render(null, root));
+    await mount(a.mini, original);
+    await waitText("Assignment unavailable");
+    expect(root.textContent).not.toContain("Alice late private model result");
+    expect(a.complete).toHaveBeenCalledTimes(1);
+    expect(admissions).toBe(1);
+    expect(savePosts).toBe(0);
+    expect(reviewPosts).toBe(0);
+    return;
+  }
+  await http(allocator, "PATCH", path, { assignee: `user:${bobId}` });
+  const b = fixture(original, vi.fn((_account, method, route, body) => http(bob, method, route, body)));
+  await mount(b.mini, original, otherRoot);
+  await waitText("Assignment unavailable", otherRoot);
+  expect(otherRoot.querySelector("textarea")).toBeNull();
+  expect(b.complete).not.toHaveBeenCalled();
+  await http(allocator, "PATCH", path, { assignee: `user:${aliceId}` });
+  await start();
+  await waitText("Your text is still here");
+  expect(root.querySelector("textarea")?.value).toBe("Alice's in-progress private draft");
+  expect(a.complete).not.toHaveBeenCalled();
+
+  const fresh = await load();
+  expect(fresh.reviewedRevision).not.toBe(original.reviewedRevision);
+  await act(async () => render(null, root));
+  await mount(a.mini, fresh);
+  await waitText("Plan an assigned task");
+  await choose();
+  await start();
+  await waitText("Verified fixture plan");
+  expect(a.complete).toHaveBeenCalledTimes(1);
+  expect(a.complete).toHaveBeenCalledWith(expect.objectContaining({ tools: [], textOnly: true, provider: "fixture", model: "fixture-model" }));
+  const unchanged = await load();
+  expect(unchanged.reviewedRevision).toBe(fresh.reviewedRevision);
+  expect(admissions).toBe(1);
+  expect(savePosts).toBe(0);
+  const click = (label: string) => act(async () => {
+    const button = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === label);
+    expect(button).toBeDefined(); button?.click();
+  });
+  hideSaveReply = true;
+  await click("Save private plan");
+  await waitText("Portal did not confirm the private save");
+  expect(savePosts).toBe(1);
+  expect(root.textContent).toContain("Verified fixture plan");
+  expect(JSON.stringify([...a.journal.values()])).not.toContain("Verified fixture plan");
+  await act(async () => render(null, root));
+  await mount(a.mini, fresh);
+  await waitText("Check the saved plan without generating it again.");
+  expect(root.textContent).not.toContain("Verified fixture plan");
+  wrongRead = true;
+  await click("Check saved plan");
+  await waitText("Portal did not confirm the saved plan.");
+  expect(root.textContent).not.toContain("Different result must never appear");
+  wrongRead = false;
+  await click("Check saved plan");
+  await waitText("Saved privately to Portal.");
+  await waitText("Verified fixture plan");
+  expect(savePosts).toBe(1);
+  expect(a.complete).toHaveBeenCalledTimes(1);
+  const teammateView = await http(bob, "GET", path);
+  expect(teammateView.task.column).toBe("todo");
+  expect(JSON.stringify(teammateView)).not.toContain("Verified fixture plan");
+
+  await http(allocator, "PATCH", path, { notes: "A distinct reviewed plan" });
+  const later = await load();
+  await act(async () => render(null, root));
+  await mount(a.mini, later);
+  await waitText("A distinct reviewed plan");
+  await choose();
+  await instructions("Private second planning instruction");
+  loseReply = true;
+  await start();
+  await waitText("Your text is still here");
+  expect(a.complete).toHaveBeenCalledTimes(1);
+  expect(admissions).toBe(2);
+  expect(JSON.stringify([...a.journal.values()])).not.toContain("Private second planning instruction");
+  await act(async () => render(null, root));
+  await mount(a.mini, later);
+  await waitText("A saved start can be checked");
+  await act(async () => {
+    const check = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === "Check saved start");
+    expect(check).toBeDefined(); check?.click();
+  });
+  await waitText("Portal recorded permission to start, but the model outcome is not confirmed.");
+  expect(a.complete).toHaveBeenCalledTimes(1);
+  expect(admissions).toBe(2);
+
+  const project = `/projects/${later.projectId}`;
+  const { board } = await http(allocator, "GET", `${project}/board`);
+  await http(allocator, "PUT", `${project}/apps/dev.mini.teamboard/config`, { values: {
+    columns: board.columns, reviewWorkflow: { reviewColumn: "review", doneColumn: "done", reviewerId: bobId, requireExactReview: true },
+  } });
+  const { user: reviewer } = await http(bob, "GET", "/me");
+  await http(allocator, "PATCH", path, { notes: "A plan to share with the reviewer" });
+  const shareable = await load();
+  loseReply = false;
+  hideSaveReply = false;
+  await act(async () => render(null, root));
+  await mount(a.mini, shareable);
+  await waitText("A plan to share with the reviewer");
+  await choose();
+  await start();
+  await waitText("Verified fixture plan");
+  await click("Save private plan");
+  await waitText("Saved privately to Portal.");
+  await click("Preview for review");
+  await waitText(`Send to ${reviewer.name}`);
+  expect(root.querySelector('[aria-label="Confirm plan review"]')?.textContent).toContain(reviewer.id);
+  await click("Cancel preview");
+  expect(root.querySelector('[aria-label="Confirm plan review"]')).toBeNull();
+  expect(reviewPosts).toBe(0);
+  expect((await http(bob, "GET", path)).task.column).toBe("todo");
+  const unsupported = vi.fn(async () => { throw new MiniApiError("not_found", "Atomic batch unavailable", 404); });
+  a.mini.cap = unsupported;
+  await click("Preview for review");
+  await waitText(`Send to ${reviewer.name}`);
+  await click(`Send to ${reviewer.name}`);
+  await waitText("Portal did not confirm the send.");
+  expect(unsupported).toHaveBeenCalledTimes(1);
+  expect(reviewPosts).toBe(1);
+  expect((await http(bob, "GET", path)).task.column).toBe("review");
+  const exposed = await http(bob, "GET", `${path}/assigned-agent/review-plan`);
+  expect(exposed.plan.output).toBe("Verified fixture plan");
+  expect(JSON.stringify([...a.journal.values()])).not.toContain("Verified fixture plan");
+
+  await act(async () => render(null, root));
+  await mount(a.mini, shareable);
+  await waitText("Plan review receipt");
+  expect(root.textContent).not.toContain("Verified fixture plan");
+  wrongReceipt = true;
+  await click("Check sent plan");
+  await waitText("Portal did not confirm this exact send.");
+  wrongReceipt = false;
+  await click("Check sent plan");
+  await waitText("Portal recorded this plan’s send to Review.");
+  expect(reviewPosts).toBe(1);
+  expect(savePosts).toBe(2);
+  expect(a.complete).toHaveBeenCalledTimes(2);
+}, 10000);
+
+
+if (process.env.MINI_P110_AGENT_HOST) it("recovers an Agent send receipt after restarting a private packaged Mini", async () => {
+  const { MINI_P110_PORTAL: portal, MINI_P110_TASK: taskId, MINI_P110_ORG: org, MINI_P110_WORKSPACE: workspace,
+    MINI_P110_PROJECT: project, MINI_P110_ALLOCATOR: allocator, MINI_P110_ALICE_ID: authorId, MINI_P110_BOB_ID: reviewerId,
+    MINI_P110_AGENT_HOST: binary, MINI_P110_AGENT_HOST_SHA256: hostHash, MINI_P110_AGENT_SHA256: packageHash, MINI_P114_BROWSER_SHA256: browserHash, MINI_P114_DASHBOARD_SHA256: dashboardHash } = process.env;
+  const url = new URL(portal ?? "");
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || !taskId || !org || !workspace || !project ||
+    !allocator || !authorId || !reviewerId || !binary || !/^[0-9a-f]{64}$/.test(packageHash ?? "") ||
+    createHash("sha256").update(readFileSync(binary)).digest("hex") !== hostHash) throw new Error("Expected pinned disposable fixtures.");
+  const app = "dev.mini.agent";
+  const make = () => guardedHostFixture(binary, app, (code, message, status) => new MiniApiError(code as MiniApiError["code"], message, status));
+  const authorFixture = await make(), reviewerFixture = await make();
+  type Running = Awaited<ReturnType<typeof authorFixture.open>>;
+  const verify = async (host: Running) => expect(await host.shell("GET", `/apps/${app}`))
+    .toMatchObject({ id: app, sha256: packageHash, firstParty: true, enabled: true });
+  const connect = async (fixture: typeof authorFixture, email: string) => {
+    const host = await fixture.open();
+    const { id: account } = await host.shell("POST", "/accounts", { portalUrl: url.origin, email, password: "correct horse" });
+    const active = { account, org, workspace: `${account}/${workspace}` };
+    await host.shell("PUT", "/contexts/active", active);
+    const installed = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+    if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+      grants: installed.review.capabilities.filter((c: { id: string; autoGranted: boolean }) => !c.autoGranted && ["portal.api", "storage.kv"].includes(c.id)).map((c: { id: string }) => c.id) });
+    await verify(host);
+    return { host, active };
+  };
+  // Optional mixed-state rehearsal needs the pinned Browser catalog package in the same host.
+  const browser = "dev.mini.browser";
+  const verifyBrowser = async (host: Running) => expect(await host.shell("GET", `/apps/${browser}`))
+    .toMatchObject({ id: browser, sha256: browserHash, firstParty: true, enabled: true });
+  const installBrowser = async (host: Running) => {
+    const installed = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: browser }, trustFirstParty: true });
+    if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+      grants: installed.review.capabilities.filter((c: { id: string; autoGranted: boolean }) => !c.autoGranted && ["portal.api", "storage.kv"].includes(c.id)).map((c: { id: string }) => c.id) });
+    await verifyBrowser(host);
+  };
+  const path = `/tasks/${taskId}`;
+  const admin = async (method: string, route: string, body?: unknown) => {
+    const res = await fetch(`${url.origin}/portal/v1${route}`, { method, signal: AbortSignal.timeout(2500),
+      headers: { Authorization: `Bearer ${allocator}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!res.ok) throw new Error(`Fixture setup returned ${res.status}.`);
+    return res.json();
+  };
+  const click = async (label: string) => {
+    const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(async () => button()?.click());
+  };
+  try {
+    const author = await connect(authorFixture, "rahul@acme.test"), reviewer = await connect(reviewerFixture, "bob@acme.test");
+    const dashboard = "dev.mini.dashboard";
+    const installDashboard = async (host: Running) => {
+      const installed = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: dashboard }, trustFirstParty: true });
+      if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id, grants: ["shell.views"] });
+      expect(await host.shell("GET", `/apps/${dashboard}`)).toMatchObject({ sha256: dashboardHash, firstParty: true });
+    };
+    const status = (profile: typeof author, op: "readAgentCheck" | "readPacketCheck", from = dashboard) =>
+      profile.host.appRequest("POST", `/cap/shell.views/${op}`, { expectedContext: { ...profile.active, project } }, from);
+    const call = <T,>(profile: typeof author, method: string, route: string, body?: unknown) =>
+      profile.host.appRequest<T>(method, `/portal/${profile.active.account}${route}`, body);
+    const projectPath = `/projects/${project}`;
+    const board = (await admin("GET", `${projectPath}/board`)).board;
+    await admin("PUT", `${projectPath}/apps/dev.mini.teamboard/config`, { values: {
+      columns: board.columns, reviewWorkflow: { reviewColumn: "review", doneColumn: "done", reviewerId, requireExactReview: true },
+    } });
+    const opened = await call<{ task: { boardId: string }; reviewedRevision: string }>(author, "GET", path);
+    const assignment: Assignment = { account: author.active.account, hostWorkspace: author.active.workspace, orgId: org,
+      workspaceId: workspace, projectId: project, boardId: opened.task.boardId, taskId, assigneeId: authorId, reviewedRevision: opened.reviewedRevision };
+    let vault = await author.host.appKv();
+    let key: string | undefined, indexKey: string | undefined, ownResult: string | undefined;
+    let admissionWrites = 0, saves = 0, sends = 0, agentChecks = 0;
+    let badReceipt = false;
+    let feedbackReads = 0, replaceFeedback = false, delayFeedback = false;
+    let revisionKey: string | undefined, savedRevisionRoute: string | undefined;
+    let revisionWrites = 0, revisionReads = 0, wrongRevision = false;
+    const saveRetry = process.env.MINI_P134_SAVE_RETRY;
+    let droppedSave: {route:string; body:unknown} | undefined;
+    let changeRetryPreview = false, previews = 0;
+    let publicationWrites = 0, publicationReads = 0, wrongPublication = false, publicationKey: string | undefined;
+    const publishRetry = process.env.MINI_P134_PUBLISH_RETRY;
+    let droppedPublication: {route:string; body:unknown} | undefined;
+    let wrongPrivateDraftId = false;
+    let decisionReads = 0, wrongDecision = false, delayDecision = false;
+    let successorKey: string | undefined, successorRoute: string | undefined;
+    let successorWrites = 0, successorReads = 0, wrongSuccessor = false;
+    let successorPubKey: string | undefined, successorPubWrites = 0, successorPubReads = 0, wrongSuccessorPub = false;
+    let successorDecisionReads = 0, wrongSuccessorDecision = false;
+    const third = "Private version 3: bring in the named test owner before resuming.";
+    let releaseDecision: (() => void) | undefined;
+    const revision = "Private revision: name the teammate who can restore the fixture.";
+    let releaseFeedback: (() => void) | undefined;
+    const f = fixture(assignment, vi.fn(async (account, method, route, body) => {
+      expect(account).toBe(author.active.account);
+      if (route.includes("/successor/") && route.endsWith("/decision")) {
+        expect(method).toBe("GET");
+        expect(body).toBeUndefined();
+        successorDecisionReads++;
+        const result = await call<{parentId:string}>(author,method,route);
+        return wrongSuccessorDecision ? {...result,parentId:"wrong-parent"} : result;
+      }
+      if (route.includes("/published-revision/") && route.endsWith("/decision")) {
+        expect(method).toBe("GET");
+        expect(body).toBeUndefined();
+        decisionReads++;
+        const result = await call<{receipt:{planDigest:string}}>(author,method,route);
+        if (delayDecision) await new Promise<void>(resolve => { releaseDecision = resolve; });
+        return wrongDecision ? {...result,receipt:{...result.receipt,planDigest:"c".repeat(64)}} : result;
+      }
+      if (saveRetry && !droppedSave && method === "POST" && route.endsWith("/revision-draft")) {
+        droppedSave = {route,body};
+        throw new Error("Fixture dropped the private save before it reached Portal.");
+      }
+      if (publishRetry && !droppedPublication && method === "POST" && route.endsWith("/revision-publication")) {
+        droppedPublication = {route,body};
+        throw new Error("Fixture dropped the publication before it reached Portal.");
+      }
+      if (route.endsWith("/successor-preview")) {
+        expect(method).toBe("POST");
+        expect(body).not.toHaveProperty("output");
+        expect(JSON.stringify(body)).not.toContain(third);
+      }
+      if (route.includes("/successor-drafts/") && route.endsWith("/publication")) {
+        if (method === "GET") successorPubReads++;
+        const result = await call<{receipt:{parentId:string}}>(author,method,route,body);
+        if (method === "POST") {
+          successorPubWrites++;
+          expect(body).toHaveProperty("acknowledgment","publish-text-successor-only");
+          expect(body).not.toHaveProperty("output");
+          expect(await vault.get(need(successorPubKey, "successorPubKey"),assignment.hostWorkspace)).toEqual({
+            id:expect.any(String),digest:expect.stringMatching(/^[a-f0-9]{64}$/),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+          });
+          throw new Error("Fixture dropped the committed successor publication.");
+        }
+        return wrongSuccessorPub ? {...result,receipt:{...result.receipt,parentId:"wrong-parent"}} : result;
+      }
+      if (route.includes("/successor-drafts/")) {
+        const result = await call<{receipt:{parentId:string}}>(author,method,route,body);
+        if (method === "POST") {
+          successorWrites++; successorRoute = route;
+          expect(await vault.get(need(successorKey, "successorKey"),assignment.hostWorkspace)).toEqual({
+            digest:expect.stringMatching(/^[a-f0-9]{64}$/),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+          });
+          expect(body).toHaveProperty("acknowledgment","save-private-successor-only");
+          throw new Error("Fixture dropped the committed successor save.");
+        }
+        successorReads++;
+        return wrongSuccessor ? {...result,receipt:{...result.receipt,parentId:"wrong-parent"}} : result;
+      }
+      if (method === "GET" && route.endsWith("/revision-draft")) revisionReads++;
+      if (method === "GET" && route.endsWith("/revision-publication")) publicationReads++;
+      const result = await call(author, method, route, body);
+      if (method === "POST" && route.endsWith("/admissions")) admissionWrites++;
+      if (method === "POST" && route.endsWith("/result")) {
+        saves++; ownResult = route;
+        throw new Error("Fixture dropped the committed save response.");
+      }
+      if (method === "POST" && route.endsWith("/review")) {
+        sends++;
+        throw new Error("Fixture dropped the committed send response.");
+      }
+      if (route.endsWith("/revision-preview")) {
+        expect(body).not.toHaveProperty("output");
+        expect(JSON.stringify(body)).not.toContain(revision);
+        previews++;
+        if (changeRetryPreview) return {...(result as object),previewDigest:"d".repeat(64)};
+      }
+      if (route.endsWith("/revision-publication")) {
+        if (method === "POST") {
+          publicationWrites++;
+          expect(JSON.stringify(await vault.get(need(publicationKey, "publicationKey"), assignment.hostWorkspace))).not.toContain(revision);
+          expect(body).not.toHaveProperty("output");
+          if (!publishRetry) throw new Error("Fixture dropped the committed publication reply.");
+        }
+        if (wrongPublication) {
+          const real = result as {receipt:{draftId:string}};
+          return {...real,receipt:{...real.receipt,draftId:"wrong-draft"}};
+        }
+      }
+      if (route.endsWith("/revision-draft")) {
+        if (method === "POST") {
+          revisionWrites++;
+          savedRevisionRoute = route;
+          expect(JSON.stringify(await vault.get(need(revisionKey, "revisionKey"), assignment.hostWorkspace))).not.toContain(revision);
+          if (!saveRetry) throw new Error("Fixture dropped the committed private revision save.");
+        }
+        if (wrongPrivateDraftId) {
+          const real = result as {receipt:{id:string}};
+          return {...real,receipt:{...real.receipt,id:"wrong-private-draft"}};
+        }
+        if (wrongRevision) {
+          const real = result as {receipt:{previewDigest:string}};
+          return {...real,receipt:{...real.receipt,previewDigest:"b".repeat(64)}};
+        }
+      }
+      if (method === "GET" && route.endsWith("/request-changes")) {
+        feedbackReads++;
+        if (delayFeedback) await new Promise<void>(resolve => { releaseFeedback = resolve; });
+        if (replaceFeedback) {
+          const recognized = result as { receipt: { resultId: string } };
+          return { ...recognized, receipt: { ...recognized.receipt, resultId: "different-plan" } };
+        }
+      }
+      if (method === "GET" && route.endsWith("/review")) {
+        agentChecks++;
+        if (badReceipt) return {};
+      }
+      return result;
+    }));
+    // Only the local model output is scripted. Portal writes and guarded app storage go through the installed app token.
+    f.mini.kv = { get: (k: string, ws?: string) => vault.get(k, ws),
+      compareExchange: (k: string, old: unknown, next: unknown, ws?: string) => {
+        if (k.startsWith("assigned-review-checks.v1.")) indexKey = k;
+        else if (k.startsWith("assigned-plan-revision:") && k.endsWith(":publication")) publicationKey = k;
+        else if (k.startsWith("assigned-plan-revision:")) revisionKey = k;
+        else if (k.startsWith("assigned-plan-successor:") && k.endsWith(":publication")) successorPubKey = k;
+        else if (k.startsWith("assigned-plan-successor:")) successorKey = k;
+        else key = k;
+        return vault.compareExchange(k, old, next, ws);
+      },
+    } as MiniBridge["kv"];
+    const journal = () => vault.get(need(key, "key"), assignment.hostWorkspace);
+    const atomicCalls: string[][] = [];
+    let injectCollision = true;
+    f.mini.cap = async <T,>(capability: string, op: string, args: unknown) => {
+      const entries = (args as { entries?: Record<string, unknown> }).entries;
+      const keys = Object.keys(entries ?? {});
+      indexKey = keys.find(k => k.startsWith("assigned-review-checks.v1."));
+      atomicCalls.push(keys);
+      const dispatch = () => author.host.appRequest<T>("POST", `/cap/${capability}/${op}`, args);
+      if (!injectCollision || !indexKey) return dispatch();
+      injectCollision = false;
+      const competing = [{ id: "a".repeat(64), at: 1, ref: { ...assignment, taskId: "independent-fixture" } }];
+      expect(await vault.compareExchange(indexKey, undefined, competing, assignment.hostWorkspace)).toBe(true);
+      const result = await dispatch();
+      expect(result).toMatchObject({ swapped: false });
+      expect(await journal()).toEqual(privateHold);
+      expect(await vault.get(indexKey, assignment.hostWorkspace)).toEqual(competing);
+      expect(sends).toBe(0);
+      expect(await vault.compareExchange(indexKey, competing, undefined, assignment.hostWorkspace)).toBe(true);
+      return result;
+    };
+    const restart = async (openPlan = true) => {
+      await act(async () => render(null, root));
+      const pid = author.host.pid;
+      author.host = await authorFixture.restart();
+      expect(author.host.pid).not.toBe(pid);
+      expect((await author.host.shell("GET", "/contexts")).active).toMatchObject(author.active);
+      await verify(author.host);
+      vault = await author.host.appKv();
+      if (openPlan) await mount(f.mini, assignment);
+    };
+    const receiverPath = `${path}/assigned-agent/review-plan`;
+    await mount(f.mini, assignment);
+    await waitText("Plan an assigned task");
+    await vi.waitFor(() => expect(root.querySelector("select")?.options.length).toBeGreaterThan(1));
+    await choose();
+    await instructions("A private instruction that must not reach storage");
+    await start();
+    await waitText("Verified fixture plan");
+    await click("Save private plan");
+    await waitText("Portal did not confirm the private save");
+    const privateHold = await journal();
+    expect(privateHold).toBeDefined();
+    expect(JSON.stringify(privateHold)).not.toMatch(/Verified fixture plan|private instruction/);
+    await expect(call(reviewer, "GET", receiverPath)).rejects.toMatchObject({ status: 404 });
+    await expect(call(reviewer, "GET", need(ownResult, "ownResult"))).rejects.toMatchObject({ status: 404 });
+
+    await restart();
+    expect(await journal()).toEqual(privateHold);
+    await waitText("Check the saved plan without generating it again.");
+    await click("Check saved plan");
+    await waitText("Saved privately to Portal.");
+    await click("Preview for review");
+    const who = await call<{ user: { id: string; name: string } }>(reviewer, "GET", "/me");
+    expect(who.user.id).toBe(reviewerId);
+    const index = `assigned-review-checks.v1.${createHash("sha256").update(JSON.stringify([
+      assignment.account, assignment.orgId, assignment.hostWorkspace, assignment.projectId, assignment.assigneeId,
+    ])).digest("hex")}`;
+    const filled = Array.from({ length: 24 }, (_, n) => ({
+      id: createHash("sha256").update(String(n)).digest("hex"), at: n + 1, ref: { ...assignment, taskId: `fixture-saved-${n}` },
+    }));
+    expect(await vault.compareExchange(index, undefined, filled, assignment.hostWorkspace)).toBe(true);
+    await click(`Send to ${who.user.name}`);
+    await waitText("Agent send checks are full.");
+    expect(sends).toBe(0);
+    expect(await journal()).toEqual(privateHold);
+    expect(await vault.get(index, assignment.hostWorkspace)).toEqual(filled);
+    // Remove only the synthetic full-list seed. The real attempt now reserves both records before it leaves Mini.
+    expect(await vault.compareExchange(index, filled, undefined, assignment.hostWorkspace)).toBe(true);
+    await click(`Send to ${who.user.name}`);
+    await waitText("Portal did not confirm the send.");
+    expect(atomicCalls).toEqual([[key, index], [key, index]]);
+    const sentHold = await journal();
+    expect(sentHold).toMatchObject({ reviewSend: { reviewerId } });
+    expect(JSON.stringify(sentHold)).not.toMatch(/Verified fixture plan|private instruction/);
+    const visible = await call<{
+      plan: { id: string; digest: string; output: string }; workflowRevision: string; reviewedRevision: string;
+    }>(reviewer, "GET", receiverPath);
+    expect(visible.plan.output).toBe("Verified fixture plan");
+
+    expect(indexKey).toBeDefined();
+    const queue = await vault.get(need(indexKey, "indexKey"), assignment.hostWorkspace);
+    expect(queue).toEqual([expect.objectContaining({ id: expect.stringMatching(/^[a-f0-9]{64}$/), ref: assignment })]);
+    expect(JSON.stringify(queue)).not.toMatch(/Verified fixture plan|private instruction/);
+    const reviewerKv = await reviewer.host.appKv();
+    expect(await reviewerKv.get(need(indexKey, "indexKey"), reviewer.active.workspace)).toBeUndefined();
+    const reviewerMini = fixture({ ...assignment, account: reviewer.active.account, hostWorkspace: reviewer.active.workspace, assigneeId: reviewerId },
+      vi.fn((_account, method, route, body) => call(reviewer, method, route, body))).mini;
+    reviewerMini.kv = reviewerKv as MiniBridge["kv"];
+    await act(async () => render(h(AgentSendChecks, { mini: reviewerMini }), otherRoot));
+    await waitText("No saved Agent sends to check here.", otherRoot);
+    expect(otherRoot.textContent).not.toContain("Agent plan send ·");
+    await act(async () => render(null, otherRoot));
+    const scope = { account: author.active.account, workspace: author.active.workspace };
+    const binding = { ...scope, author: authorId, projectId: project, base: null };
+    const browserReads: string[] = [];
+    const browserBridge = async (profile: typeof author, readOnly = false) => {
+      const kv = await profile.host.appKv(browser);
+      return {
+        kv: kv as Mini["kv"] & typeof kv,
+        cap: <T,>(cap: string, op: string, args: unknown) =>
+          profile.host.appRequest<T>("POST", `/cap/${cap}/${op}`, args, browser),
+        portal: { request: <T,>(account: string, method: string, route: string, body?: unknown) => {
+          expect(account).toBe(profile.active.account);
+          if (readOnly) {
+            expect(method).toBe("GET");
+            if (profile === author) browserReads.push(route);
+          }
+          return profile.host.appRequest<T>(method, `/portal/${account}${route}`, body, browser);
+        } } as Mini["portal"],
+      };
+    };
+    const pages = [{ url: "https://docs.example.org/atlas", note: "Original reviewed note" }];
+    const address = { projectId: project, packetId: randomUUID(), submissionId: randomUUID(), baseRevision: 0 };
+    const browserSend = async () => {
+      if (!browserHash) return;
+      await installBrowser(author.host);
+      await installBrowser(reviewer.host);
+      const port = await browserBridge(author);
+      const draft = await makePacketDraft(binding, "Reviewed packet fixture", pages);
+      expect(await replacePacketDraft(port.kv, binding, undefined, draft)).toBe(true);
+      expect(await reservePacketDraftSend(port, binding, draft, address)).toBe(true);
+      const saved = await publishPacket(port.portal, scope.account, address, {
+        title: "Reviewed packet fixture", entries: [{ ...pages[0], title: "Atlas", addedAt: 1 }],
+      });
+      // The sender never applies this receipt; save newer notes while the original is still held.
+      const newer = await makePacketDraft(binding, "New private notes fixture", [{ ...pages[0], note: "New unsent note" }]);
+      expect(await replacePacketDraft(port.kv, binding, draft, newer)).toBe(true);
+      return { saved, newer };
+    };
+    const packet = await browserSend();
+    if (dashboardHash) {
+      await installDashboard(author.host);
+      await installDashboard(reviewer.host);
+      await author.host.shell("PUT", "/contexts/active", { ...author.active, project });
+      await reviewer.host.shell("PUT", "/contexts/active", { ...reviewer.active, project });
+    }
+    const agentChecksBefore = agentChecks;
+    await restart(false);
+    if (dashboardHash) {
+      expect(await status(author, "readAgentCheck")).toEqual({ status: "pending" });
+      expect(await status(reviewer, "readAgentCheck")).toEqual({ status: "unknown" });
+      await expect(status(author, "readAgentCheck", app)).rejects.toMatchObject({ status: 403 });
+      if (packet) {
+        expect(await status(author, "readPacketCheck")).toEqual({ status: "pending" });
+        expect(await status(reviewer, "readPacketCheck")).toEqual({ status: "unknown" });
+      }
+      expect(browserReads).toEqual([]);
+      expect(agentChecks).toBe(agentChecksBefore);
+    }
+    if (dashboardHash && packet) {
+      // Both signed-in identities now share one Mini process and local app storage.
+      const { id: account } = await author.host.shell("POST", "/accounts", {
+        portalUrl: url.origin, email: "bob@acme.test", password: "correct horse",
+      });
+      const alternate = { host: author.host, active: { account, org, workspace: `${account}/${workspace}` } };
+      const oldContext = { ...author.active, project };
+      const nextContext = { ...alternate.active, project };
+      expect(account).not.toBe(author.active.account);
+      await author.host.shell("PUT", "/contexts/active", nextContext);
+      expect((await author.host.shell("GET", "/contexts")).active).toEqual(nextContext);
+      expect(await call(alternate, "GET", "/me")).toMatchObject({ user: { id: reviewerId } });
+      for (const op of ["readAgentCheck", "readPacketCheck"] as const) {
+        expect(await status(alternate, op)).toEqual({ status: "unknown" });
+        expect(await status(author, op)).toEqual({ status: "unavailable" });
+      }
+      for (const [appId, viewId] of [[app, "agent-send-checks"], [browser, "packet-send-checks"]]) {
+        await expect(author.host.appRequest("POST", "/cap/shell.views/openHere", {
+          appId, viewId, expectedContext: oldContext,
+        }, dashboard)).rejects.toMatchObject({ status: 403 });
+      }
+      const otherBrowser = await browserBridge(alternate, true);
+      expect(await findOwnedPacketCheck(otherBrowser, { account, workspace: alternate.active.workspace }, () => true)).toBeUndefined();
+      const otherAgent = fixture({ ...assignment, account, hostWorkspace: alternate.active.workspace, assigneeId: reviewerId },
+        vi.fn((_account, method, route, body) => {
+          expect([method, route]).toEqual(["GET", "/me"]);
+          return call(alternate, method, route, body);
+        })).mini;
+      otherAgent.kv = (await author.host.appKv()) as MiniBridge["kv"];
+      await act(async () => render(h(AgentSendChecks, { mini: otherAgent }), otherRoot));
+      await waitText("No saved Agent sends to check here.", otherRoot);
+      await act(async () => render(null, otherRoot));
+      await author.host.shell("PUT", "/contexts/active", oldContext);
+      expect(await status(author, "readAgentCheck")).toEqual({ status: "pending" });
+      expect(await status(author, "readPacketCheck")).toEqual({ status: "pending" });
+      expect(browserReads).toEqual([]);
+      expect(agentChecks).toBe(agentChecksBefore);
+    }
+    if (packet) {
+      await verifyBrowser(author.host);
+      const sender = await browserBridge(author, true), teammate = await browserBridge(reviewer, true);
+      const peerScope = { account: reviewer.active.account, workspace: reviewer.active.workspace };
+      expect(await findOwnedPacketCheck(teammate, peerScope, () => true)).toBeUndefined();
+      const before = await teammate.portal.request(peerScope.account, "GET", `/projects/${project}/research-packets/${address.packetId}`);
+      expect(before).toMatchObject({ revisions: [expect.objectContaining({ revision: 1 })] });
+      const found = await findOwnedPacketCheck(sender, scope, () => true);
+      expect(found).toEqual({ address, author: authorId });
+      expect(browserReads).toEqual(["/me"]);
+      if (!found) throw new Error("The restarted Browser lost the exact check.");
+      expect(await finishOwnedPacketCheck(sender, scope, found, () => true)).toEqual(packet.saved);
+      expect(browserReads.filter(route => route !== "/me")).toEqual([
+        `/projects/${project}/research-packets/${address.packetId}/submissions/${address.submissionId}`,
+      ]);
+      expect(await findOwnedPacketCheck(sender, scope, () => true)).toBeUndefined();
+      expect(await readPacketDraft(sender.kv, binding)).toEqual(packet.newer);
+      if (dashboardHash) {
+        expect(await status(author, "readPacketCheck")).toEqual({ status: "clear" });
+        expect(await status(author, "readAgentCheck")).toEqual({ status: "pending" });
+      }
+      expect(await teammate.portal.request(peerScope.account, "GET", `/projects/${project}/research-packets/${address.packetId}`)).toEqual(before);
+      expect(agentChecks).toBe(agentChecksBefore);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+    }
+    expect(await journal()).toEqual(sentHold);
+    expect(await vault.get(need(indexKey, "indexKey"), assignment.hostWorkspace)).toEqual(queue);
+    // Start in the private checks view, with no task assignment parameters or saved pane.
+    await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
+    await waitText("Agent plan send");
+    expect(root.textContent).not.toContain("Verified fixture plan");
+    expect(root.textContent).not.toContain("Assigned plan fixture");
+    badReceipt = true;
+    await click("Check Agent send");
+    await waitText("Agent could not confirm this send.");
+    expect(await vault.get(need(indexKey, "indexKey"), assignment.hostWorkspace)).toEqual(queue);
+    if (dashboardHash) expect(await status(author, "readAgentCheck")).toEqual({ status: "pending" });
+    badReceipt = false;
+    [...root.querySelectorAll("button")].find(b => b.textContent === "Check Agent send")?.focus();
+    await click("Check Agent send");
+    await waitText("Portal recorded this plan’s send to Review.");
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("No saved Agent sends to check here."));
+    expect(await vault.get(need(indexKey, "indexKey"), assignment.hostWorkspace)).toEqual([]);
+    if (dashboardHash) expect(await status(author, "readAgentCheck")).toEqual({ status: "unknown" });
+    expect([admissionWrites, saves, sends]).toEqual([1, 1, 1]);
+    expect(f.complete).toHaveBeenCalledTimes(1);
+    expect(f.complete).toHaveBeenCalledWith(expect.objectContaining({ tools: [], textOnly: true }));
+    expect(await call(reviewer, "GET", receiverPath)).toEqual(visible);
+    const card = await call<{ task: { id: string; column: string } }>(reviewer, "GET", path);
+    expect(card.task).toMatchObject({ id: taskId, column: "review" });
+
+    if (process.env.MINI_P133_AUTHOR === "1") {
+      const feedbackPath = `${receiverPath}/${visible.plan.id}/request-changes`;
+      const note = "Explain which teammate can restore the fixture on rollback.";
+      await call(reviewer,"POST",feedbackPath, { planDigest:visible.plan.digest, workflowRevision:visible.workflowRevision,
+        reviewedRevision:visible.reviewedRevision, acknowledgment:"text-plan-changes", feedback:note });
+      const unrelated = await fetch(`${url.origin}/portal/v1${feedbackPath}`,{
+        headers:{Authorization:`Bearer ${process.env.MINI_P110_OTHER ?? ""}`},
+      });
+      expect(unrelated.status).toBe(404);
+      await restart();
+      expect(feedbackReads).toBe(0);
+      expect(root.textContent).not.toContain(note);
+      await click("Check sent plan");
+      await waitText("Portal recorded this plan’s send to Review.");
+      expect(feedbackReads).toBe(0);
+      replaceFeedback = true;
+      await click("Check reviewer feedback");
+      await waitText("Mini could not verify reviewer feedback for this exact plan.");
+      expect(root.textContent).not.toContain(note);
+      replaceFeedback = false;
+      await click("Check reviewer feedback");
+      await waitText(note);
+      expect(JSON.stringify(await journal())).not.toContain(note);
+      expect(await call(reviewer,"GET",path)).toEqual({
+        ...card,assignedPlanCompletion:{status:"awaiting-publication"},
+      });
+      expect([admissionWrites,saves,sends,feedbackReads]).toEqual([1,1,1,2]);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+      await click("Write revised plan");
+      const enter = async (value: string) => {
+        const editor = root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan text"]') ??
+          need([...root.querySelectorAll("textarea")].at(-1), "textarea");
+        await act(async () => { editor.value = value; editor.dispatchEvent(new Event("input",{bubbles:true})); });
+      };
+      await enter(revision);
+      await click("Preview private revision");
+      await waitText("Saving keeps it private and does not send it for review.");
+      expect(revisionWrites).toBe(0);
+      await click("Save revised plan privately");
+      await waitText("Mini could not verify the saved revision.");
+      expect(revisionWrites).toBe(saveRetry ? 0 : 1);
+      expect(await vault.get(need(revisionKey, "revisionKey"),assignment.hostWorkspace)).toEqual({
+        digest:expect.stringMatching(/^[a-f0-9]{64}$/),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+      });
+      await expect(call(reviewer,"GET",savedRevisionRoute ?? need(droppedSave, "droppedSave").route)).rejects.toMatchObject({status:404});
+      expect(await call(reviewer,"GET",receiverPath)).toEqual(visible);
+      await restart();
+      await click("Check sent plan");
+      await click("Check reviewer feedback");
+      await waitText("A private revision save needs checking");
+      expect(revisionReads).toBe(0);
+      expect(root.textContent).not.toContain(revision);
+      if (saveRetry) {
+        const previewsBefore = previews;
+        await click("Check saved revision");
+        await waitText("No saved revision was found. Mini did not resend it.");
+        expect([revisionWrites,revisionReads,previews]).toEqual([0,1,previewsBefore]);
+        await enter("Different private text.");
+        await click("Review private save retry");
+        await waitText("Enter the exact text of the original private save");
+        expect([revisionWrites,previews]).toEqual([0,previewsBefore]);
+        await enter(revision);
+        await click("Review private save retry");
+        await waitText("Saving keeps it private");
+        expect(revisionWrites).toBe(0);
+        changeRetryPreview = true;
+        await click("Confirm private save retry");
+        await waitText("Mini could not verify the saved revision.");
+        expect(revisionWrites).toBe(0);
+        changeRetryPreview = false;
+        await click("Check saved revision");
+        await waitText("No saved revision was found.");
+        await click("Review private save retry");
+        await waitText("Saving keeps it private");
+        const late = saveRetry === "late"
+          ? await call<{receipt:{id:string}}>(author,"POST",need(droppedSave, "droppedSave").route,need(droppedSave, "droppedSave").body) : undefined;
+        await click("Confirm private save retry");
+        await waitText("Revised plan saved privately.");
+        expect([revisionWrites,revisionReads]).toEqual([1,2]);
+        if (late) expect(await call(author,"GET",need(droppedSave, "droppedSave").route)).toEqual(late);
+        await expect(call(reviewer,"GET",need(droppedSave, "droppedSave").route)).rejects.toMatchObject({status:404});
+      } else {
+        wrongRevision = true;
+        await click("Check saved revision");
+        await waitText("Mini could not verify the saved revision.");
+        expect(root.textContent).not.toContain(revision);
+        wrongRevision = false;
+        await click("Check saved revision");
+        await waitText("Revised plan saved privately.");
+        expect([revisionWrites,revisionReads]).toEqual([1,2]);
+      }
+      await waitText(revision);
+      expect(await vault.get(need(revisionKey, "revisionKey"),assignment.hostWorkspace)).toBeUndefined();
+      expect(root.textContent).not.toContain("Publish revised plan");
+      if (process.env.MINI_P133_PUBLISH === "1") {
+        const reviewerRoute = `${receiverPath}/${visible.plan.id}/published-revision`;
+        await expect(call(reviewer,"GET",reviewerRoute)).rejects.toMatchObject({status:404});
+        await click("Review publication");
+        await waitText("Publish this exact revised plan to");
+        expect(publicationWrites).toBe(0);
+        await click("Confirm publish revised plan");
+        await waitText("Mini could not verify publication.");
+        expect(publicationWrites).toBe(publishRetry ? 0 : 1);
+        expect(await vault.get(need(publicationKey, "publicationKey"),assignment.hostWorkspace)).toEqual({
+          id:expect.any(String),digest:expect.stringMatching(/^[a-f0-9]{64}$/),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        if (publishRetry) await expect(call(reviewer,"GET",reviewerRoute)).rejects.toMatchObject({status:404});
+        await restart();
+        await click("Check sent plan");
+        await click("Check reviewer feedback");
+        await waitText("A revision publication needs checking");
+        expect(publicationReads).toBe(0);
+        if (publishRetry) {
+          const counts = [publicationWrites,revisionWrites,revisionReads,previews];
+          await click("Check revision publication");
+          await waitText("No publication receipt was found. Mini did not resend the revision.");
+          expect([publicationWrites,revisionWrites,revisionReads,previews]).toEqual(counts);
+          expect(root.textContent).not.toContain(revision);
+          wrongPrivateDraftId = true;
+          await click("Open exact saved revision");
+          await waitText("Mini could not verify the saved revision.");
+          expect(root.textContent).not.toContain(revision);
+          wrongPrivateDraftId = false;
+          await click("Open exact saved revision");
+          await waitText(revision);
+          await click("Review publication retry");
+          await waitText("Publish this exact revised plan to");
+          expect(publicationWrites).toBe(0);
+          changeRetryPreview = true;
+          await click("Confirm publication retry");
+          await waitText("Mini could not verify publication.");
+          expect(publicationWrites).toBe(0);
+          await expect(call(reviewer,"GET",reviewerRoute)).rejects.toMatchObject({status:404});
+          changeRetryPreview = false;
+          await click("Check revision publication");
+          await waitText("No publication receipt was found.");
+          await click("Review publication retry");
+          await waitText("Publish this exact revised plan to");
+          const late = publishRetry === "late"
+            ? await call(author,"POST",need(droppedPublication, "droppedPublication").route,need(droppedPublication, "droppedPublication").body) : undefined;
+          await click("Confirm publication retry");
+          await waitText("Revised plan published for fresh review.");
+          if (late) expect(await call(author,"GET",need(droppedPublication, "droppedPublication").route)).toEqual(late);
+        } else {
+          wrongPublication = true;
+          await click("Check revision publication");
+          await waitText("Mini could not verify publication.");
+          expect(await vault.get(need(publicationKey, "publicationKey"),assignment.hostWorkspace)).toBeDefined();
+          wrongPublication = false;
+          await click("Check revision publication");
+          await waitText("Revised plan published for fresh review.");
+        }
+        const revised = await call<{version:number; plan:{id:string; digest:string; output:string}}>(reviewer,"GET",reviewerRoute);
+        expect(revised).toMatchObject({version:2,plan:{output:revision}});
+        expect([publicationWrites,publicationReads,revisionWrites]).toEqual([1,2,1]);
+        expect(await vault.get(need(publicationKey, "publicationKey"),assignment.hostWorkspace)).toBeUndefined();
+        if (process.env.MINI_P133_DECISION_READ === "1") {
+          expect(decisionReads).toBe(0);
+          await click("Check revised decision");
+          await waitText("No decision on the revised plan was found.");
+          const outcomeRoute = `${reviewerRoute}/${revised.plan.id}/decision`;
+          const secondNote = "Keep the restored fixture read-only until its owner confirms.";
+          await call(reviewer,"POST",outcomeRoute, {planDigest:revised.plan.digest,reviewedRevision:visible.reviewedRevision,
+            workflowRevision:visible.workflowRevision, decision:"changes-requested", acknowledgment:"revised-text-plan-changes", feedback:secondNote});
+          wrongDecision = true;
+          await click("Check revised decision");
+          await waitText("Mini could not verify the decision for this exact revised plan.");
+          expect(root.textContent).not.toContain(secondNote);
+          wrongDecision = false;
+          await click("Check revised decision");
+          await waitText(secondNote);
+          expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).toContain(secondNote);
+          expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).not.toContain(note);
+          expect(root.textContent).toContain(note);
+          expect(decisionReads).toBe(3);
+          if (process.env.MINI_P137_AGENT_PRIVATE === "1") {
+            const successorPanel = () => root.querySelector('[aria-label="Private version 3 draft"]');
+            await click("Write version 3");
+            const editor = need(successorPanel()?.querySelector("textarea"), "editor");
+            await act(async () => { editor.value = third; editor.dispatchEvent(new Event("input",{bubbles:true})); });
+            await click("Preview private version 3");
+            expect(successorWrites).toBe(0);
+            await click("Save version 3 privately");
+            await waitText("Mini could not verify the saved revision.");
+            expect(successorWrites).toBe(1);
+            expect(await vault.get(need(successorKey, "successorKey"),assignment.hostWorkspace)).toEqual({
+              digest:expect.stringMatching(/^[a-f0-9]{64}$/),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+            });
+            await expect(call(reviewer,"GET",need(successorRoute, "successorRoute"))).rejects.toMatchObject({status:404});
+            await expect(call(reviewer,"GET",`${reviewerRoute}/${revised.plan.id}/successor`)).rejects.toMatchObject({status:404});
+            await restart();
+            await click("Check sent plan");
+            await click("Check reviewer feedback");
+            await click("Check saved revision");
+            await click("Check revision publication");
+            await click("Check revised decision");
+            await waitText("A private revision save needs checking");
+            expect(successorReads).toBe(0);
+            expect(root.textContent).not.toContain(third);
+            wrongSuccessor = true;
+            await click("Check saved version 3");
+            await waitText("Mini could not verify the saved revision.");
+            expect(root.textContent).not.toContain(third);
+            wrongSuccessor = false;
+            await click("Check saved version 3");
+            await waitText(third);
+            expect(successorPanel()?.textContent).toContain("Version 3 saved privately.");
+            expect([successorWrites,successorReads]).toEqual([1,2]);
+            expect(await vault.get(need(successorKey, "successorKey"),assignment.hostWorkspace)).toBeUndefined();
+            if (process.env.MINI_P137_AGENT_PUBLISH === "1") {
+              await click("Review version 3 publication");
+              await waitText("Publish this exact version 3 plan to");
+              expect(successorPubWrites).toBe(0);
+              await click("Confirm publish version 3");
+              await waitText("Mini could not verify publication.");
+              const v3Route = `${reviewerRoute}/${revised.plan.id}/successor`;
+              const v3 = await call<{version:number; plan:{id:string; digest:string; output:string}}>(reviewer,"GET",v3Route);
+              expect(v3).toMatchObject({version:3,plan:{output:third}});
+              await restart();
+              await click("Check sent plan");
+              await click("Check reviewer feedback");
+              await click("Check saved revision");
+              await click("Check revision publication");
+              await click("Check revised decision");
+              await waitText("A revision publication needs checking");
+              expect(successorPubReads).toBe(0);
+              wrongSuccessorPub = true;
+              await click("Check version 3 publication");
+              await waitText("Mini could not verify publication.");
+              expect(await vault.get(need(successorPubKey, "successorPubKey"),assignment.hostWorkspace)).toBeDefined();
+              wrongSuccessorPub = false;
+              await click("Check version 3 publication");
+              await waitText("Version 3 published for fresh review.");
+              expect([successorPubWrites,successorPubReads]).toEqual([1,2]);
+              expect(await vault.get(need(successorPubKey, "successorPubKey"),assignment.hostWorkspace)).toBeUndefined();
+              expect(successorDecisionReads).toBe(0);
+              await click("Check version 3 decision");
+              await waitText("No decision on the revised plan was found.");
+              const thirdNote = "Third review: keep the verification checklist with the release.";
+              await call(reviewer,"POST",`${v3Route}/${v3.plan.id}/decision`, {planDigest:v3.plan.digest,
+                reviewedRevision:visible.reviewedRevision,workflowRevision:visible.workflowRevision,
+                decision:"changes-requested",acknowledgment:"successor-text-plan-changes",feedback:thirdNote});
+              wrongSuccessorDecision = true;
+              await click("Check version 3 decision");
+              await waitText("Mini could not verify the decision for this exact revised plan.");
+              expect(root.textContent).not.toContain(thirdNote);
+              wrongSuccessorDecision = false;
+              await click("Check version 3 decision");
+              await waitText(thirdNote);
+              expect(root.querySelector('[aria-label="Version 3 decision"]')?.textContent).toContain(thirdNote);
+              expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).toContain(secondNote);
+              expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).not.toContain(thirdNote);
+              expect(root.textContent).not.toContain("Write version 4");
+              expect(successorDecisionReads).toBe(3);
+            }
+            expect(f.complete).toHaveBeenCalledTimes(1);
+          }
+          delayDecision = true;
+          await click("Check revised decision");
+          await vi.waitFor(() => expect(releaseDecision).toBeDefined());
+        }
+        expect(await call(reviewer,"GET",path)).toEqual({
+          ...card,assignedPlanCompletion:{status:process.env.MINI_P133_DECISION_READ === "1" ? "changes-requested" : "awaiting-decision"},
+        });
+        expect(await call(reviewer,"GET",receiverPath)).toEqual(visible);
+        expect(f.complete).toHaveBeenCalledTimes(1);
+      }
+      delayFeedback = true;
+      await click("Check reviewer feedback");
+      await vi.waitFor(() => expect(releaseFeedback).toBeDefined());
+      await act(async () => { f.switchWorkspace(); need(releaseFeedback, "releaseFeedback")(); releaseDecision?.(); });
+      expect(root.querySelector('[aria-label="Version 2 decision"]')).toBeNull();
+      expect(root.textContent).not.toContain(note);
+      expect(root.textContent).not.toContain("Check reviewer feedback");
+      expect([admissionWrites,saves,sends,feedbackReads]).toEqual([1,1,1,process.env.MINI_P133_PUBLISH === "1" ? (process.env.MINI_P137_AGENT_PRIVATE === "1" ? (process.env.MINI_P137_AGENT_PUBLISH === "1" ? 7 : 6) : 5) : 4]);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+    }
+
+    if (process.env.MINI_P110_JOINED_REVIEW === "1") {
+      const { MINI_P110_BOB: reviewerToken, MINI_P110_OTHER: otherToken, MINI_P110_HOST: teamboardHost,
+        MINI_P110_HOST_SHA256: teamboardHostHash, MINI_P110_TEAMBOARD_SHA256: teamboardHash } = process.env;
+      if (!reviewerToken || !otherToken || !teamboardHost || !teamboardHostHash || !teamboardHash) {
+        throw new Error("Expected pinned Team Board and disposable review identities.");
+      }
+      const fixture = { base: portal, org, workspace, project, reviewerToken, otherToken, allocatorToken: allocator,
+        reviewerEmail: "bob@acme.test", reviewerId, task: card.task, plan: visible.plan, mode: "recover",
+        workflowRevision: visible.workflowRevision, reviewedRevision: visible.reviewedRevision };
+      // Use the same board, card and plan published above, not a server-seeded substitute.
+      const { stdout } = await promisify(execFile)("corepack",
+        ["pnpm", "--filter", "@mini-app/teamboard", "exec", "vitest", "run", "test/collab-ui.test.ts",
+          "-t", "reviews an Agent plan on a real Portal"],
+        { cwd: resolve(process.cwd(), "../.."), timeout: 25000,
+          env: { ...process.env, MINI_P110_TEAMBOARD_FIXTURE: JSON.stringify(fixture) } });
+      expect(stdout).toMatch(/Tests\s+1 passed/);
+      const signoff = await call(reviewer, "GET", `${receiverPath}/${visible.plan.id}/sign-off`);
+      expect(signoff).toMatchObject({ kind: "text-plan-only", receipt: { taskId, resultId: visible.plan.id,
+        planDigest: visible.plan.digest, reviewerId, reviewedRevision: visible.reviewedRevision } });
+      expect(await call(reviewer, "GET", path)).toEqual(card);
+      expect(f.complete).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    await act(async () => render(null, root));
+    await Promise.all([authorFixture.close(), reviewerFixture.close()]);
+  }
+}, process.env.MINI_P110_JOINED_REVIEW === "1" ? 45000 : 28000);
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
+/** The shape of the disposable Portal replies this test reads; the Portal checks the values, the test reads only these fields. */
+type PortalReply = {
+  task: { orgId: string; workspaceId: string; projectId: string; boardId: string; column: string; assignee?: string };
+  reviewedRevision: string;
+  board: { columns: unknown };
+  user: { id: string; name: string };
+  result: object;
+  receipt: object;
+  plan: { output: string };
+};

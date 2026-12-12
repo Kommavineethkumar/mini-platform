@@ -1,11 +1,11 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
 // with the recovery key; Mini never stores either. Restore adds to what is on this computer and never overwrites.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, KV, Pill, Segmented, textPx, FilePicker } from "@mini/kit";
 import { api, type BackupInfo, type RestoreReport } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
+import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreRows, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
 
 export function downloadBytes(name: string, bytes: Uint8Array, mime = "application/octet-stream") {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
@@ -28,7 +28,7 @@ export function BackupSection() {
         control={<Button onClick={() => { setDone(undefined); setOpen(true); }}>Make a backup</Button>} />
       <Setting id="backup-restore" title="Restore from a backup" sub="Adds a backup's data to this computer without overwriting anything."
         control={<Button onClick={() => { setDone(undefined); setRestoring(true); }}>Restore from a backup</Button>} />
-      {done && <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 12px" }}>{done}</div>}
+      {done && <div role="status" style={{ fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>{done}</div>}
       {open && <MakeBackup onClose={() => setOpen(false)} onDone={(m) => { setOpen(false); setDone(m); }} />}
       {restoring && <RestoreBackup onClose={() => setRestoring(false)} onDone={(m) => { setRestoring(false); setDone(m); }} />}
     </SettingGroup>
@@ -52,7 +52,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
       footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !!problem} onClick={() => void go()}>{act.busy ? "Working..." : "Make backup"}</Button></>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <Segmented<SecretKind> label="Seal the backup with" value={kind} onChange={setKind} items={[{ value: "passphrase", label: "A passphrase" }, { value: "recovery", label: "My recovery key" }]} />
         {kind === "passphrase" ? (
           <>
@@ -92,10 +92,10 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
   return (
     <Dialog title="Restore from a backup" sub={`Adds the backup's data to this computer. Nothing here is overwritten or deleted.`} width={520} onClose={onClose}
       footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={act.busy || !info || !secret.trim()} onClick={() => void go()}>{act.busy ? "Working..." : "Restore"}</Button></>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
         <div>
           <label class="lbl" for="mini-restore-file">Backup file ({BACKUP_EXT})</label>
-          <input id="mini-restore-file" type="file" accept={BACKUP_EXT} onChange={(e) => void pick((e.target as HTMLInputElement).files?.[0])} />
+          <FilePicker ariaLabel={`Backup file (${BACKUP_EXT})`} accept={BACKUP_EXT} fileNames={file ? [file.name] : []} onFiles={(fs) => void pick(fs[0])} />
         </div>
         {info && file && (
           <>
@@ -106,6 +106,8 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
           </>
         )}
         {report && <div role="status" style={{ fontSize: textPx(12.5) }}>{restoreSummary(report)}</div>}
+        {report && <KV rows={restoreRows(report).map((r) => [r.label, <span>{r.detail} <Pill kind={r.label === "Added" && r.count !== "0" ? "ok" : "neutral"}>{r.count}</Pill></span>])} />}
+        {report && <div class="muted" style={{ fontSize: textPx(12.5) }}>Restore adds, never overwrites.</div>}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

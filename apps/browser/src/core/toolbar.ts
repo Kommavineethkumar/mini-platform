@@ -4,8 +4,21 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
+import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
+
+/** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
+export const LOOK_AGAIN_ITEM = "lookAgain";
+/** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
+export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
+/** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
+export const LENS_ITEM = "engine";
+/** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
+export const EXT_HOLE_ITEM = "exthole";
+/** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
+export const LOGIN_OFFER_ITEM = "vaultLogin";
 
 export interface ToolbarInput {
+  tabId?: string | null;
   url: string;
   title: string;
   isPrivate: boolean;
@@ -30,6 +43,10 @@ export interface ToolbarInput {
   canShare: boolean;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
+  /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
+  designPick?: boolean;
+  /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
+  lassoRegion?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -37,6 +54,19 @@ export interface ToolbarInput {
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
+  /** Look again (Labs) is what Reload does on this page (src/lookAgain.ts `hasKeptReading`): the band says so in Reload's place. */
+  lookAgain?: boolean;
+  /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
+   *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
+  changes?: { label: string; count: number; open: boolean };
+  /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
+   *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
+  lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
+  /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
+   *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
+  extHole?: { label: string; filled?: string };
+  /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
+  loginOffer?: { host: string };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
 }
@@ -56,12 +86,14 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
     ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
-    { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Remove bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "menu", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Alt+R" },
+    { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
+    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
     downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
+    ...(i.loginOffer ? [{ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" } as ToolbarItem] : []),
+    ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
   ];
   return list.map((x) => (x.live === false ? x : lean(x)));
 }
@@ -81,6 +113,9 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) m.push({ id: "menu:share", label: "Share page…", icon: "send", disabled: !i.canShare });
   if (!i.standalone) m.push({ id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: i.walkthroughOn });
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
+  if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
+  if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+  if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
   if (i.inspectable) {
@@ -116,21 +151,42 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     items: toolbarItems(i),
     menu: toolbarMenu(i),
   };
+  if (i.tabId !== undefined) state.tabId = i.tabId;
   if (i.engineBadge) state.engine = i.engineBadge;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;
+  // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
+  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
+  const ch = i.changes;
+  if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
+    state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
+    if (ch.open) state.changes.open = true;
+  }
+  // The lens ring: where the Browser's own address field would wear it (a web page), loading or not, since the engine is known.
+  const lens = i.lens;
+  if (lens && i.web && lens.name.trim() && lens.label.trim()) {
+    state.lens = { id: LENS_ITEM, kind: lens.kind, name: lens.name, label: lens.label };
+    if (lens.site) state.lens.site = true;
+  }
   return state;
 }
 
-/** The rows the band's address field shows: what the app's own field would, with what Tab completes each to. */
-export function suggestionRows(text: string, rows: readonly Suggestion[]): ToolbarSuggestion[] {
-  return rows.map((r) => {
+/**
+ * The rows the band's address field shows: what the app's own field would, with what Tab completes each to. `notes` (by row index)
+ * is what a row wears at its end: Look again's "2 changes since Tue" (Labs), as the app's own field shows it.
+ */
+export function suggestionRows(text: string, rows: readonly Suggestion[], notes?: ReadonlyMap<number, { text: string; title: string }>, enter?: Suggestion): ToolbarSuggestion[] {
+  return rows.map((r, i) => {
     const out: ToolbarSuggestion = { kind: r.kind, title: r.title, url: r.url, label: r.label };
     if (r.sub) out.sub = r.sub;
     if (r.top) out.top = true;
     if (r.tabId) out.tabId = r.tabId;
     const c = completion(text, r);
     if (c) out.complete = c;
+    const note = notes?.get(i);
+    if (note) out.note = note;
+    if (enter && r === enter) out.enter = true;
     return out;
   });
 }

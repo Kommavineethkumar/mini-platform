@@ -7,13 +7,17 @@ import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInst
 import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from "../core/bot-history";
 import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
 import { parseModelKey } from "../platform/common";
+import { parsePrecheck, prunePrechecks, readPrecheckLast, readPrechecks, runPrecheck, setPrecheck, type BotPrecheck, type PrecheckLast, type PrecheckResult } from "../core/bot-precheck";
 import { clearBotState, readBotState } from "../core/bot-state";
+import { cancelBotWake, pendingWakes, readBotWakes, type BotWake } from "../core/bot-wakes";
+import { readSettings } from "../core/settings";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
-  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, settleRetryingDeadLetter, triggerEventBlock,
-  type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
+  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, sameDeadLetterEvidence, settleRetryingDeadLetter, triggerEventBlock,
+  type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
 } from "../core/bot-engine";
-import { errMessage, type TurnResult } from "../core/loop";
+import { errMessage } from "../core/session";
+import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
@@ -126,6 +130,7 @@ export class BotActions {
     const was = await this.h.store.getConversation(id);
     const prior = extras && "triggers" in extras ? was?.botTriggers : undefined;
     await this.saveKept(id, was, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    if (extras && "triggers" in extras) await this.dropOrphanChecks(id);
     this.h.announce();
   }
 
@@ -395,6 +400,7 @@ export class BotActions {
 
   async saveBotTriggers(convId: string, triggers: BotTrigger[]): Promise<void> {
     await this.h.patchConv(convId, botExtras({ triggers }, true, (await this.h.store.getConversation(convId))?.botTriggers));
+    await this.dropOrphanChecks(convId);
     const stored = await this.h.store.listSchedules();
     for (const schedule of stored.filter(s => s.chatId === convId && s.bot && s.id.startsWith("trg_"))) {
       if (!triggers.some(t => t.id === schedule.id)) await this.h.store.deleteSchedule(schedule.id);
@@ -507,6 +513,58 @@ export class BotActions {
   async clearBotState(convId: string): Promise<void> {
     if (this.h.state.sessions[convId]?.running) throw new Error("Wait for the bot to finish its run before clearing its state.");
     await this.h.store.withBotLock(convId, () => clearBotState(this.h.kv, convId), true);
+  }
+
+  // ---------------------------------------------------------------- Labs: Wake me later (core/bot-wakes.ts)
+
+  /** The wake-ups a bot set itself and that have not fired, and whether the lab is on (off: none are shown or kept). */
+  async getBotWakes(convId: string): Promise<{ on: boolean; list: BotWake[] }> {
+    const on = readSettings(this.h.mini.settings as Record<string, unknown> | undefined).labsWakeLater;
+    return { on, list: on ? pendingWakes(await readBotWakes(this.h.kv, convId)) : [] };
+  }
+
+  /** Cancel one of a bot's wake-ups; Mini's host drops its entry at once. */
+  async cancelBotWake(convId: string, id: string): Promise<boolean> {
+    const removed = await cancelBotWake(this.h.kv, convId, id, Date.now());
+    if (removed) await registerBotSchedules(this.h.mini);
+    return removed;
+  }
+
+  // ---------------------------------------------------------------- a schedule's "check first" command (core/bot-precheck.ts)
+
+  /** The checks on a bot's schedules and each one's last result. */
+  async getBotPrechecks(convId: string): Promise<{ checks: Record<string, BotPrecheck>; last: Record<string, PrecheckLast> }> {
+    const [checks, last] = await Promise.all([readPrechecks(this.h.kv, convId), readPrecheckLast(this.h.kv, convId)]);
+    return { checks, last };
+  }
+
+  /**
+   * Set the check of one of a bot's saved schedules, or remove it (a blank command). Only this writes a check: it is the
+   * person's own act in Bot Studio. Throws with the reason when the check is not valid.
+   */
+  async setBotPrecheck(convId: string, triggerId: string, value: unknown): Promise<void> {
+    const parsed = parsePrecheck(value);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const triggers = (await this.h.store.getConversation(convId))?.botTriggers ?? [];
+    if (!triggers.some((t) => t.id === triggerId && t.kind === "schedule")) throw new Error("Save the schedule first.");
+    await setPrecheck(this.h.kv, convId, triggerId, parsed.value, triggers.map((t) => t.id));
+  }
+
+  /** Run a check now, as the bot's schedule would (same command, time limit and rules). Nothing is recorded. */
+  async testBotPrecheck(convId: string, value: unknown): Promise<PrecheckResult> {
+    const parsed = parsePrecheck(value);
+    if (!parsed.ok) throw new Error(parsed.error);
+    if (!parsed.value) throw new Error("Enter a command to run.");
+    const conv = await this.h.store.getConversation(convId);
+    return runPrecheck((input) => this.h.mini.cap("host.process", "run", input), parsed.value, { rules: conv?.permissionRules });
+  }
+
+  /** After a bot's triggers were saved: forget the checks of those it no longer has. An orphan runs nothing, so best effort. */
+  private async dropOrphanChecks(convId: string): Promise<void> {
+    try {
+      const conv = await this.h.store.getConversation(convId);
+      if (conv) await prunePrechecks(this.h.kv, convId, (conv.botTriggers ?? []).map((t) => t.id));
+    } catch { /* inert until the next save prunes it */ }
   }
 
   // ---------------------------------------------------------------- responsibilities (Recipes routines)
@@ -846,13 +904,32 @@ export class BotActions {
     await this.loadDeadLetters(this.deadLetterScope);
   }
 
+  async inspectDeadLetterRetry(id: string, conversationId: string, reviewed: DeadLetterEvidence): Promise<Run | undefined> {
+    const { kv } = this.h;
+    const entry = await getDeadLetter(kv, id, { repairDeleted: false });
+    if (!entry || entry.legacy || entry.conversationId !== conversationId || !sameDeadLetterEvidence(entry, reviewed)) {
+      throw new Error("This retry changed. Refresh and review the new attempt.");
+    }
+    const runId = entry.retryAttempt?.runId;
+    if (!runId || (entry.outcomeUnknown?.runId && entry.outcomeUnknown.runId !== runId)) return;
+    // The normal run loader can reconcile orphaned children; reviewing evidence is read-only.
+    const run = await kv.get<Run>(K.run(runId));
+    const fresh = await getDeadLetter(kv, id, { repairDeleted: false });
+    if (!fresh || fresh.legacy || fresh.conversationId !== conversationId || !sameDeadLetterEvidence(fresh, reviewed)) {
+      throw new Error("This retry changed. Refresh and review the new attempt.");
+    }
+    if (run?.id === runId && run.conversationId === conversationId && run.triggerSource === `deadletter:${id}`) return run;
+  }
+
   /**
    * Recover a dead letter stuck `retrying` (`reconcileDeadLetterRetry`): one whose retry never reached a run goes back to
    * waiting; one whose run's outcome is unknown needs the person's `decision`. Resolves what happened, for the view to say.
    */
-  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded"): Promise<"released" | "unknown" | "decided"> {
-    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), decision ? { decision } : {});
+  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded", reviewed?: DeadLetterEvidence): Promise<"released" | "unknown" | "decided"> {
+    if (decision && !reviewed) throw new Error("Review the exact retry before deciding its outcome.");
+    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), { decision, reviewed });
     await this.loadDeadLetters(this.deadLetterScope);
+    if (r.status === "changed") throw new Error("This retry changed. Review the new attempt before deciding.");
     if (r.status === "held") throw new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot first.");
     if (r.status === "not_found") throw new Error("That failed run is no longer kept.");
     if (r.status === "not_retrying") throw new Error("That failed run is not being retried.");

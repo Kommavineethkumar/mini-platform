@@ -1,23 +1,35 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
-import type { ConversationSummary } from "../core/types";
+import { runMayShare } from "../core/run-card";
+import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
+import type { ConversationSummary, Run } from "../core/types";
+import { forgetMore, forgetSpot, goBack, itemRefs, keepMore, keepSpot, pinChat, placesFor, restoreMore, undoUnpin } from "./chatPlace";
 import type { Controller } from "./controller";
+import { liveRowTitle } from "./run/summary";
 
 const MAX_CHATS = 40;
 const live = (s?: string) => s === "running" || s === "waiting";
 
 /**
  * Pinned chats first, then newest first (archived chats are left out), and one `run` entry under each chat whose run
- * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). Pure, tested.
+ * is still going. `running` is the chat this view drives, or every chat it has a run in (several can go at once). A pinned
+ * chat is a place (core/place.ts): its row offers the place actions, by `place`'s word on its kept spot. A chat copied from
+ * another (Passing paper's Copy, `view.duplicate`, or Fork: core/branch.ts `forkConversation` keeps `forkOf`) names that chat's
+ * row as Kin `forked` (CONTRACT § 3.4), ids only, while that chat has a row here too: one archived, deleted or past the list's
+ * end could not be named, so the link goes. A running run's row names the step it is on (AGT-02, `liveRowTitle`: a run the
+ * person started, read from `runs`, the latest copy of each), else "Working…". Pure, tested.
  */
-export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>): SidebarEntry[] {
+export function chatEntries(convs: readonly ConversationSummary[], openId?: string, running?: string | ReadonlySet<string>, place: (c: ConversationSummary) => PlaceState = () => null, runs?: Readonly<Record<string, Run | undefined>>, more: (c: ConversationSummary) => readonly MorePlaceRow[] = () => []): SidebarEntry[] {
   const out: SidebarEntry[] = [];
   const isRunning = (id: string) => (typeof running === "string" ? running === id : !!running?.has(id));
   const order = [...convs].filter((c) => !c.archived).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-  for (const c of order.slice(0, MAX_CHATS)) {
+  const shown = order.slice(0, MAX_CHATS);
+  const rows = new Set(shown.map((c) => c.id));
+  for (const c of shown) {
     const going = live(c.lastStatus) || isRunning(c.id);
     const interrupted = c.lastStatus === "interrupted" && !going;
+    const original = c.forkOf?.conversationId;
     out.push({
       id: c.id,
       kind: "chat",
@@ -25,15 +37,18 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       lastActiveAt: c.updatedAt,
       state: { active: c.id === openId, agent: going, unread: interrupted || c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
       actions: [
-        { id: "pin", label: c.pinned ? "Unpin" : "Pin to top" },
+        ...(c.pinned ? placeActions(place(c), more(c)) : [{ id: "pin", label: "Pin to top" }]),
         { id: "archive", label: "Archive" },
       ],
+      ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : "Working…",
+        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveRowTitle(runs?.[c.lastRunId]),
+        // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
+        subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
         state: { agent: going, loading: going && c.lastStatus !== "waiting", ...(interrupted ? { unread: true } : {}) },
@@ -44,28 +59,207 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
   return out;
 }
 
+// ---------------------------------------------------------------- Kin: what a run made or found (CONTRACT § 3.4 `from`, `made`, `found`)
+
+/** Found rows under one chat, and in all. */
+export const MAX_FOUND = 3;
+const MAX_FOUND_ALL = 40;
+const MAX_FOUND_TITLE = 120;
+/** The part of a run the found rows read. */
+export type FoundRun = Pick<Run, "id" | "conversationId" | "sources" | "files" | "context" | "steps" | "startedAt" | "endedAt" | "tabId">;
+
+const clipTitle = (t: string) => { const s = t.replace(/\s+/g, " ").trim(); return s.length > MAX_FOUND_TITLE ? `${s.slice(0, MAX_FOUND_TITLE - 1)}…` : s; };
+/** A web address as a found row keeps it: http(s) only, origin and path (no query or fragment, which can hold tokens). */
+function pageOf(url: string): { url: string; host: string } | undefined {
+  try {
+    const u = new URL(url);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return undefined;
+    return { url: `${u.origin}${u.pathname}`, host: u.hostname.replace(/^www\./, "") };
+  } catch { return undefined; }
+}
+
+/** A run whose findings may cross into the sidebar (core/run-card.ts, shared with the run card on the phone). */
+export { runMayShare };
+
+/**
+ * What one chat's newest run found, as sidebar rows (kind `item`) nested under the chat: the files it made or changed first,
+ * then the pages it cited, at most `MAX_FOUND`. Each carries a Kin link from the chat's own row (same app, ids only): `made`
+ * for a file the run created (its record says it did not exist before: a `x.create.v1` result, or a path the pre-write check
+ * found free), so Rooms shows it as "made by it"; `found` for a file it changed or might have (on doubt it existed) and for a
+ * page it cited, "found by it". Nothing for a run that may not share (`runMayShare`). Pure, tested.
+ */
+export function foundEntries(conv: Pick<ConversationSummary, "id" | "title" | "updatedAt">, run: FoundRun | undefined): SidebarEntry[] {
+  if (!run || run.conversationId !== conv.id || !runMayShare(run)) return [];
+  const chat = conv.title || "New chat";
+  const at = run.endedAt ?? run.startedAt ?? conv.updatedAt;
+  const out: SidebarEntry[] = [];
+  const row = (n: string, title: string, url?: string, rel: "found" | "made" = "found"): SidebarEntry => ({
+    id: `found:${run.id}:${n}`,
+    kind: "item",
+    title: clipTitle(title),
+    subtitle: `${rel === "made" ? "Made" : "Found"} in ${chat}`,
+    ...(url ? { url } : {}),
+    parentId: conv.id,
+    lastActiveAt: at,
+    from: [{ rel, id: conv.id }],
+  });
+  (run.files ?? []).forEach((f, i) => {
+    const name = f.title?.trim() || f.path?.split(/[\\/]/).filter(Boolean).pop()?.trim();
+    // Only a record that says the file was not there before counts as made (core/files.ts: doubt counts as existing).
+    if (name) out.push(row(`f${i}`, name, undefined, f.existed === false ? "made" : "found"));
+  });
+  const seen = new Set<string>();
+  (run.sources ?? []).forEach((src, i) => {
+    const p = typeof src?.url === "string" ? pageOf(src.url) : undefined;
+    if (!p || seen.has(p.url)) return;
+    seen.add(p.url);
+    out.push(row(`p${i}`, src.title?.trim() || p.host, p.url));
+  });
+  return out.slice(0, MAX_FOUND);
+}
+
+/**
+ * Kin: the chat's own sidebar row as where something opened from it came from (a file the person opens in the Editor), or
+ * undefined. An archived chat has no row; a chat whose run (the one shown, else its newest) may not share names nothing
+ * outside it (`runMayShare`: walled in a Room, private or Incognito). Ids only. Pure, tested.
+ */
+export function chatKinFrom(
+  conv: Pick<ConversationSummary, "id" | "archived" | "lastRunId"> | undefined,
+  runs?: Readonly<Record<string, FoundRun | undefined>>,
+  shown?: FoundRun,
+): string | undefined {
+  if (!conv?.id || conv.archived) return undefined;
+  if (shown && shown.conversationId !== conv.id) return undefined;
+  const run = shown ?? (conv.lastRunId ? runs?.[conv.lastRunId] : undefined);
+  return run && !runMayShare(run) ? undefined : conv.id;
+}
+
+/** The chats' rows with each chat's found rows after it (and after its live run row), at most `MAX_FOUND_ALL` in all. */
+export function withFound(entries: readonly SidebarEntry[], convs: readonly ConversationSummary[], runs: Readonly<Record<string, FoundRun | undefined>> | undefined): SidebarEntry[] {
+  if (!runs) return [...entries];
+  const byId = new Map(convs.map((c) => [c.id, c] as const));
+  const out: SidebarEntry[] = [];
+  let left = MAX_FOUND_ALL;
+  const flush = (chatId: string | undefined) => {
+    const c = chatId ? byId.get(chatId) : undefined;
+    if (!c?.lastRunId || left <= 0) return;
+    const found = foundEntries(c, runs[c.lastRunId]).slice(0, left);
+    left -= found.length;
+    out.push(...found);
+  };
+  let open: string | undefined;
+  for (const e of entries) {
+    if (e.kind === "chat") { flush(open); open = e.id; }
+    out.push(e);
+  }
+  flush(open);
+  return out;
+}
+
+/** The run a found row came from (`found:<runId>:<n>`), or undefined for any other row. */
+export const runOfFound = (id: string): string | undefined => (id.startsWith("found:") && id.lastIndexOf(":") > 6 ? id.slice(6, id.lastIndexOf(":")) : undefined);
+
 /** Keep the sidebar in step with the controller (debounced, only when something changed). Returns the stop function. */
 export function publishSidebar(mini: Mini, c: Controller): () => void {
   if (!mini.sidebar) return () => {};
   let last = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const schedule = () => { if (stopped) return; clearTimeout(timer); timer = setTimeout(push, 250); };
+  // Pins as places: the kept spots (this device only) and, for a pinned chat not open here, whether its kept message is
+  // still in it, read once per change of the chat or the spot. Only the state goes in the row, never the spot.
+  // More places in one chat are named from where they are in it ("the reply to message 3"), from the items' ids and kinds
+  // only, never their words; for a chat not open, from the same one read of the stored chat.
+  const places = placesFor(c);
+  const checked = new Map<string, { key: string; items: ItemRef[] | null }>();
+  /** The pinned chat's items (ids and kinds), or null while they are being read (or could not be). */
+  const itemsOf = (cv: ConversationSummary): ItemRef[] | null => {
+    const open = c.state.conv?.id === cv.id ? c.state.conv : undefined;
+    if (open) return itemRefs(open.items);
+    const key = `${cv.updatedAt}`;
+    const hit = checked.get(cv.id);
+    if (hit?.key === key) return hit.items;
+    checked.set(cv.id, { key, items: hit?.items ?? null });
+    const store = (c as { store?: Pick<Controller["store"], "getConversation"> }).store;
+    store?.getConversation(cv.id).then((full) => {
+      if (checked.get(cv.id)?.key !== key) return;
+      checked.set(cv.id, { key, items: full ? itemRefs(full.items) : null });
+      schedule();
+    }, () => undefined);
+    return hit?.items ?? null;
+  };
+  const placeOf = (cv: ConversationSummary): PlaceState => {
+    const spot = cv.pinned ? spotOf(places.places, cv.id) : undefined;
+    if (!spot) return null;
+    return placeStateOf(itemsOf(cv)?.map((i) => i.id) ?? null, spot);
+  };
+  const moreRows = (cv: ConversationSummary): MorePlaceRow[] => {
+    const more = cv.pinned ? moreOf(places.places, cv.id) : [];
+    return more.length ? morePlaceRows(cv.title, itemsOf(cv), more) : [];
+  };
+  let listed = 0;
   const push = () => {
     const s = c.state;
-    const entries = chatEntries(s.convs, s.conv?.id, c.runningConversations());
+    // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
+    if (!s.convs.length && listed) { checked.clear(); void places.load(true); }
+    listed = s.convs.length;
+    const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs);
     const json = JSON.stringify(entries);
     if (json === last) return;
     last = json;
     mini.sidebar.set(entries).catch((e) => { last = ""; console.warn("[agent] could not update the sidebar", e); });
   };
-  const unsub = c.subscribe(() => { clearTimeout(timer); timer = setTimeout(push, 250); });
+  const unsub = c.subscribe(schedule);
+  const unPlaces = places.subscribe(schedule);
+  void places.load();
   const offs = [
     mini.sidebar.on("activate", async ({ id }) => {
-      const conv = id.startsWith("run:") ? c.state.convs.find((x) => x.lastRunId === id.slice(4))?.id : id;
+      // A run's row or a row it found opens the run's chat.
+      const runId = id.startsWith("run:") ? id.slice(4) : runOfFound(id);
+      const conv = runId ? c.state.convs.find((x) => x.lastRunId === runId)?.id ?? c.state.runs?.[runId]?.conversationId : id;
       if (conv) await c.open(conv);
       return { opened: !!conv };
     }),
     mini.sidebar.on("action", async ({ id, action }) => {
-      if (action === "pin" && !id.startsWith("run:")) await c.pin(id, !c.state.convs.find((x) => x.id === id)?.pinned);
+      if (id.startsWith("found:")) return { done: false };
+      const chat = !id.startsWith("run:");
+      // A pinned chat's place actions (CONTRACT § 3.4), each the person's press: they only keep a spot or move the view.
+      if (chat && action === "place") return goBack(c, id);
+      // More places in one chat (core/place.ts): another place's way back, keeping one, forgetting one and its Undo.
+      const moreId = chat ? /^place:([a-z0-9]{1,40})$/i.exec(action)?.[1] : undefined;
+      if (moreId) {
+        const r = await goBack(c, id, moreId);
+        if (r.found === "none") { try { c.mini.ui.toast("This place is no longer kept in this chat."); } catch { /* outside the shell */ } }
+        return r;
+      }
+      if (chat && action === "addPlace") {
+        const { placeId, name } = await keepMore(c, id);
+        try { c.mini.ui.toast(`Mini will bring you back here too, as ${name}`); } catch { /* outside the shell */ }
+        return { done: true, placeId };
+      }
+      const forgetId = chat ? /^(?:movedPlace|forgetPlace):([a-z0-9]{1,40})$/i.exec(action)?.[1] : undefined;
+      if (forgetId) { await forgetMore(c, id, forgetId); return { done: true }; }
+      const restoreId = chat ? /^restorePlace:([a-z0-9]{1,40})$/i.exec(action)?.[1] : undefined;
+      if (restoreId) { await restoreMore(c, id, restoreId); return { done: true }; }
+      if (chat && action === UNDO_PLACE) {
+        const title = await undoUnpin(c, id);
+        try { c.mini.ui.toast(`Pinned ${title} to the sidebar again`); } catch { /* outside the shell */ }
+        return { done: true };
+      }
+      // Unpin from Mini's sidebar gives the place up for a minute: the answer names Undo, so Mini can offer it (Gravity on).
+      if (chat && action === "unpin") {
+        const was = !!c.state.convs.find((x) => x.id === id)?.pinned;
+        await pinChat(c, id, false);
+        return was ? { done: true, undo: UNDO_PLACE } : { done: true };
+      }
+      if (chat && action === "spot") {
+        await keepSpot(c, id);
+        const title = c.state.convs.find((x) => x.id === id)?.title || "this chat";
+        try { c.mini.ui.toast(`Mini will bring you back to this message in ${title}`); } catch { /* outside the shell */ }
+        return { done: true };
+      }
+      if (chat && action === "forgetSpot") { await forgetSpot(c, id); return { done: true }; }
+      if (action === "pin" && chat) await pinChat(c, id, !c.state.convs.find((x) => x.id === id)?.pinned);
       else if (action === "archive" && !id.startsWith("run:")) await c.archive(id, true);
       else if (action === "stop" && id.startsWith("run:")) await c.requestStop(id.slice(4));
       else if (action === "resume" && id.startsWith("run:")) void c.resumeInterrupted(id.slice(4));
@@ -75,5 +269,5 @@ export function publishSidebar(mini: Mini, c: Controller): () => void {
     }),
   ];
   push();
-  return () => { unsub(); clearTimeout(timer); offs.forEach((f) => f()); };
+  return () => { stopped = true; unsub(); unPlaces(); clearTimeout(timer); offs.forEach((f) => { f(); }); };
 }

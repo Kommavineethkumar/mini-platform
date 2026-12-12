@@ -1,0 +1,265 @@
+// @vitest-environment happy-dom
+// PTL-37: the Approvals queue counts every kind the approver can decide, and sending back needs a reason.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Approvals } from "./sections/Approvals";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
+import type { Device } from "./types";
+import type { JointRun } from "./jointRun";
+
+const state = vi.hoisted(() => ({
+  listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
+  posts: [] as { path: string; body: unknown }[], failListings: false, versions: [] as unknown[],
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body: unknown) {
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (method === "POST") {
+            state.posts.push({ path, body });
+            if (path.startsWith("/listings/")) state.listings = state.listings.filter((l: any) => !path.includes(`/${l.id}/`));
+            return {};
+          }
+          if (path.startsWith("/packages/") && path.endsWith("/versions")) return { versions: state.versions };
+          if (path.startsWith("/listings/pending")) { if (state.failListings) throw { status: 500, message: "down" }; return { listings: state.listings }; }
+          if (path.startsWith("/orgs/acme/agent-requests")) return { requests: state.agent };
+          if (path === "/orgs/acme/devices") return { devices: state.devices };
+          if (path.startsWith("/orgs/acme/joint-runs")) return { jointRuns: [] };
+          if (path === "/orgs/acme/project-access-requests") return { mine: [], toDecide: state.project };
+          if (path === "/orgs/acme/workspace-access") return { available: [], toDecide: [] };
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
+const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(Approvals, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+const listing = (id: string, name: string) => ({
+  id, packageId: `pkg_${id}`, version: "0.1.0", name, status: "pending", availability: "available", requestedAt: Date.now() - 60_000,
+  requestedBy: { id: "u_tom", name: "Tomasz Wren" }, scope: { kind: "workspace", id: "ws_p", name: "Platform" },
+  scan: { ok: true, findings: [] }, sha256: "a".repeat(64), size: 2048, capabilities: [{ id: "net.fetch", hosts: ["api.example.com"] }],
+});
+beforeEach(() => {
+  state.listings = [listing("l1", "Focus timer"), listing("l2", "Notes")];
+  state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
+  state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+  state.project = [];
+  state.posts.length = 0; state.failListings = false; state.versions = [];
+  document.body.append(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const mount = () => act(() => render(h(Harness, {}), root));
+
+describe("Approvals queue", () => {
+  it("BLD-15: shows what changed since the version before, read from the two manifests", async () => {
+    state.versions = [
+      { version: "0.0.9", sha256: "b", size: 1024, manifest: { capabilities: [{ id: "net.fetch", hosts: ["api.example.com"] }, { id: "notify" }] } },
+      { version: "0.1.0", sha256: "a", size: 2048, manifest: { capabilities: [{ id: "net.fetch", hosts: ["api.example.com", "cdn.example.com"] }, { id: "clipboard.write" }], actions: [{ id: "f.save.v1" }] } },
+    ];
+    mount();
+    await findText("Changes from 0.0.9");
+    const rows = [...root.querySelectorAll(".pt-changes tbody tr")].map((r) => r.textContent);
+    expect(rows).toEqual([
+      "net.fetchChanged: adds hosts cdn.example.com", "clipboard.writeAdded: New permission", "notifyRemoved: No longer asked for", "f.save.v1Added: New action",
+    ]);
+    expect(root.textContent).toContain("Package +1.0 KB since 0.0.9.");
+  });
+
+  it("BLD-15: says when there is no earlier version to compare with", async () => {
+    state.versions = [{ version: "0.1.0", sha256: "a", size: 2048, manifest: {} }];
+    mount();
+    await findText("No earlier version of this app is visible to you here");
+  });
+
+  it("BLD-16: tells an approver that the submission is their own, and still lets them decide", async () => {
+    state.listings = [{ ...listing("l1", "Focus timer"), requestedBy: { id: "me", name: "Me" } }, listing("l2", "Notes")];
+    mount();
+    await findText("You submitted this. You can approve it yourself");
+    press("Approve");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
+  });
+
+  it("BLD-16: says nothing about self-approval on someone else's submission", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    expect(root.textContent).not.toContain("You submitted this");
+  });
+
+  it("counts every kind and opens the first listing with its scan and permissions", async () => {
+    mount();
+    await findText("4 waiting.");
+    for (const t of ["Listings2", "Agent requests1", "Devices1", "Joint runs0"]) expect(root.textContent?.replace(/\s+/g, "")).toContain(t.replace(/\s+/g, ""));
+    await findText("Focus timer 0.1.0");
+    expect(root.textContent).toContain("Tomasz Wren · Platform");
+    expect(root.textContent).toContain("api.example.com");
+  });
+
+  it("will not send a listing back without a reason, and sends the reason when given", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    press("Send back");
+    await findText("Say why, so they know what to change.");
+    expect(state.posts).toHaveLength(0);
+    const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]')!;
+    act(() => { input.value = "Needs a privacy note"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    press("Send back");
+    await vi.waitFor(() => expect(state.posts).toHaveLength(1));
+    expect(state.posts[0]).toEqual({ path: "/listings/l1/decide", body: { decision: "reject", note: "Needs a privacy note" } });
+  });
+
+  it("approves a listing without a reason", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    press("Approve");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
+  });
+
+  it("will not deny an agent request without a reason", async () => {
+    state.listings = [];
+    mount();
+    await findText("Send email");
+    press("Don't allow");
+    await findText("Say why, so they know what to change.");
+    expect(state.posts).toHaveLength(0);
+  });
+
+  it("shows the Mac's card, who asked and where, and offers Allow once and Don't allow only (TRUST-SPEC.md 5.11)", async () => {
+    state.listings = [];
+    state.agent = [{
+      id: "ar2", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send the report", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { device: "studio-mac", input: { to: "ops@example.com", token: "abc" }, card: { title: "Send the report to ops@example.com", what: { text: "Send 1 email", source: "mini" }, where: { text: "ops@example.com", source: "mini" }, cost: { text: "Free", source: "mini" }, undo: { text: "Can't be undone", source: "mini", state: "no" }, preview: { kind: "text", text: "Hello team" } } },
+    }];
+    mount();
+    await findText("Send the report to ops@example.com");
+    expect(root.textContent).toContain("Asked by Ada on studio-mac");
+    expect([...root.querySelectorAll(".pt-card-cell dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
+    expect(root.textContent).toContain("Hello team");
+    expect(root.textContent).not.toContain("abc");
+    expect(root.textContent).toContain("It makes no lasting rule on Ada's Mac");
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(buttons("Don't allow")).toHaveLength(1);
+    expect(root.textContent).not.toMatch(/Allow for this task|Always for|Allow always/);
+    press("Allow once");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar2/decide", body: { decision: "allow" } }]));
+  });
+
+  it("shows the Mac card's Agent ID quietly under the cells, read-only, with the same buttons (Labs)", async () => {
+    state.listings = [];
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    state.agent = [{
+      id: "ar4", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Create a ticket", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { card: { title: "Create a ticket in tickets", what: { text: "Create a ticket" }, where: { text: "MCP · tickets" }, cost: { text: "Free" }, undo: { text: "Can't be undone", state: "no" },
+        offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+        agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" } } },
+    }];
+    mount();
+    await findText("Create a ticket in tickets");
+    const line = root.querySelector(".pt-agent-id");
+    expect(line?.textContent).toBe(`Agent ID: ${SIGNS_IN}`);
+    expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
+    expect(line?.querySelector("button")).toBeNull();
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(buttons("Don't allow")).toHaveLength(1);
+    expect(root.textContent).not.toMatch(/Allow for this task|Always for|Allow always/);
+  });
+
+  it("offers Allow for this task only where the Mac's card does, in the card's own words (plan row 12)", async () => {
+    state.listings = [];
+    const card = (offers: unknown[]) => ({ title: "Send the report to ops@acme.test", what: { text: "Send 1 email" }, where: { text: "ops@acme.test" }, cost: { text: "Free" }, undo: { text: "Can't be undone", state: "no" }, offers });
+    state.agent = [{
+      id: "ar3", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send the report", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { card: card([{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "task", decision: "allow_task_where", label: "Allow for this task, ops@acme.test only", bound: "ops@acme.test" }]) },
+    }];
+    mount();
+    await findText("Send the report to ops@acme.test");
+    expect(buttons("Allow for this task, ops@acme.test only")).toHaveLength(1);
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(root.textContent).toContain("or the rest of this task if you allow it for the task. It makes no lasting rule on Ada's Mac");
+    expect(root.textContent).not.toMatch(/Always for|Allow always/);
+    press("Allow for this task, ops@acme.test only");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar3/decide", body: { decision: "allow_task" } }]));
+  });
+
+  it("says a decided request was allowed for the task", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [
+      { id: "ar5", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 },
+      { id: "ar4", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Edit the plan", risk: "low", status: "allowed", allowedFor: "task", decidedAt: Date.now(), createdAt: Date.now() - 60_000, expiresAt: Date.now() + 3_600_000 },
+    ];
+    mount();
+    await findText("Send email");
+    press("Decided");
+    await findText("Allowed for this task. Decided");
+  });
+
+  it("shows project access requests the manager can decide, with a count", async () => {
+    state.listings = []; state.devices = []; state.agent = [];
+    state.project = [{ id: "par1", projectId: "p1", projectName: "Mini 1.4", requester: { userId: "u_d", name: "Dana" }, createdAt: Date.now() }];
+    mount();
+    await findText("1 waiting.");
+    await findText("Dana wants back into Mini 1.4");
+  });
+
+  it("still counts the other kinds when the listings source fails", async () => {
+    state.failListings = true;
+    mount();
+    await findText("2 waiting.");
+  });
+});
+
+describe("queue helpers", () => {
+  const c = { listings: 2, agent: 1, devices: 1, joint: 0, project: 0 };
+  it("totals and words the waiting count", () => {
+    expect(totalWaiting(c)).toBe(4);
+    expect(waitingLine(c)).toBe("4 waiting.");
+    expect(waitingLine({ listings: 0, agent: 0, devices: 0, joint: 0, project: 0 })).toBe("Nothing waiting.");
+  });
+  it("opens a deep-linked agent request first, else the first kind with something waiting", () => {
+    expect(defaultKind(c, true)).toBe("agent");
+    expect(defaultKind({ ...c, listings: 0, agent: 0 }, false)).toBe("devices");
+    expect(defaultKind({ listings: 0, agent: 0, devices: 0, joint: 0, project: 0 }, false)).toBe("listings");
+  });
+  it("requires a reason only when sending back", () => {
+    expect(reasonError("sendBack", "  ")).toMatch(/Say why/);
+    expect(reasonError("sendBack", "fix it")).toBeNull();
+    expect(reasonError("approve", "")).toBeNull();
+  });
+  it("only counts pending devices for managers, and only joint runs waiting on this sponsor", () => {
+    const ds = [{ status: "pending" }, { status: "approved" }] as Device[];
+    expect(pendingDevices(ds, true)).toHaveLength(1);
+    expect(pendingDevices(ds, false)).toHaveLength(0);
+    const runs = [
+      { state: "proposed", roles: { sponsor: true, requester: false } },
+      { state: "proposed", roles: { sponsor: false, requester: true } },
+      { state: "approved", roles: { sponsor: true, requester: false } },
+    ] as unknown as JointRun[];
+    expect(jointToDecide(runs)).toHaveLength(1);
+  });
+  it("titles a listing like the vision row", () => {
+    expect(listingTitle({ name: "Focus timer", packageId: "p", version: "0.1.0" })).toBe("Focus timer 0.1.0");
+    expect(listingSub({ requestedBy: "u", requestedByName: "Tomasz Wren", scopeName: "Platform" }, () => "?")).toBe("Tomasz Wren · Platform");
+  });
+});

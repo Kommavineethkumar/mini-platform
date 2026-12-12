@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 28 Lock screen</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The lock screen is ui/shell/src/frame/LockScreen.tsx (inline styles, copied below as classes) with LockedPanel from
+   ui/shell/src/pages/onboarding/Recovery.tsx and the widget row from frame/LockWidgets.tsx (.lw-* rules are in mini-ui.css,
+   from frame/lockWidgets.css). It sits over the whole shell; everything under it is inert. */
+.mk-lock { position: fixed; inset: 0; z-index: 1000; background: var(--ground-solid); display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; }
+.mk-lock .col { width: min(440px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.mk-lock .ico { display: flex; justify-content: center; color: var(--muted); }
+.mk-lock .panel { display: flex; flex-direction: column; gap: 12px; }
+.mk-lock .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.mk-lock .sub { font-size: var(--fs-body); margin-top: 3px; line-height: 1.5; }
+.mk-lock .err { font-size: var(--fs-sm); color: var(--danger-ink); }
+.mk-lock .erase { padding: 12px; border: 1px solid var(--danger); }
+.mk-lock .erase p { margin: 0; font-size: var(--fs-body); line-height: 1.5; }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mk-lock.leaving { opacity: 0; transition: opacity var(--dur-fast, .15s) var(--ease, ease); }
+@media (prefers-reduced-motion: reduce) { .mk-lock.leaving { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // The shell underneath (made inert while locked).
+  const notesHtml = `<div class="mk-app"><div style="padding:28px max(28px, calc((100% - 720px) / 2));font-size:14.5px;line-height:1.7"><h1 style="font-size:22px;margin:0 0 10px">Q1 planning</h1><p>Three things to settle before Friday: the sync fix, the empty states and the onboarding copy.</p><p>Noor owns the copy review; Teo has the release checklist.</p></div></div>`;
+  const schedHtml = `<div class="mk-app"><div style="padding:18px;display:flex;flex-direction:column;gap:8px">${[["9:00", "Design review", "30 min"], ["11:30", "1:1 with Teo", "25 min"], ["15:00", "Release check", "45 min"]].map((r) => `<div class="card" style="padding:10px 12px;display:flex;gap:12px;align-items:center"><span class="num" style="font-family:var(--mono);color:var(--muted);width:44px">${r[0]}</span><b style="flex:1;font-weight:550">${r[1]}</b><span class="muted">${r[2]}</span></div>`).join("")}</div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [{ title: "Today", rows: [{ app: "notes", title: "Q1 planning", sel: true }, { app: "schedule", title: "Thursday" }] }] },
+    title: "Q1 planning",
+    panes: [{ app: "notes", title: "Q1 planning", html: notesHtml, width: 1.4 }, { app: "schedule", title: "Thursday", html: schedHtml }],
+    focus: 0,
+  });
+
+  // Lock widgets (LockWidgets.tsx): glance text, or bars where something private was. Nothing here is a button.
+  const W = [
+    { icon: "cal", title: "Next up", glance: "Design review, 9:00", tint: "accent" },
+    { icon: "mail", title: "Mail", bars: 2, note: "3 items, hidden while locked" },
+    { icon: "cpu", title: "System", glance: "All quiet", tint: "ok" },
+    { icon: "agent", title: "Agent", glance: "1 run paused", tint: "agent" },
+  ];
+  const card = (w) => `<section class="lw" aria-label="${esc(w.title)}"><header class="lw-h">${I(w.icon, 13)}<span>${esc(w.title)}</span></header>${w.glance ? `<div class="lw-glance" data-tint="${w.tint}">${esc(w.glance)}</div>` : `<div class="lw-lines">${Array.from({ length: w.bars }, () => `<div class="lw-bar" aria-hidden="true"></div>`).join("")}<div class="lw-note">${esc(w.note)}</div></div>`}</section>`;
+
+  let mode = "pass", lockEl = null;
+  function panel() {
+    const pass = mode === "pass";
+    return `<div class="panel">
+  <div><b style="font-size:var(--fs-lead)">Mini is locked</b><div class="muted sub">Your data is closed. Enter your passphrase or your recovery key to open it.</div></div>
+  <div role="tablist" aria-label="Unlock with" class="row"><button type="button" role="tab" aria-selected="${pass}" class="btn sm ${pass ? "primary" : "ghost"}" data-mode="pass">Passphrase</button><button type="button" role="tab" aria-selected="${!pass}" class="btn sm ${!pass ? "primary" : "ghost"}" data-mode="key">Recovery key</button></div>
+  ${pass
+    ? `<div><label class="lbl" for="lk-pass">Passphrase</label><input id="lk-pass" class="inp" type="password" autocomplete="off" aria-describedby="lk-err"></div>`
+    : `<div><label class="lbl" for="lk-key">Recovery key</label><input id="lk-key" class="inp" type="text" placeholder="XXXX-XXXX-XXXX-..." style="font-family:var(--mono);font-size:12px" aria-describedby="lk-key-d lk-err"><div id="lk-key-d" class="hint">Capitals, dashes and spaces do not matter.</div></div>`}
+  <div id="lk-err" class="err" role="alert"></div>
+  <div class="row"><button type="button" class="btn primary" id="lk-go" disabled>${pass ? "Unlock" : "Unlock with recovery key"}</button><button type="button" class="btn ghost" id="lk-erase-t" aria-expanded="false" aria-controls="lk-erase">Erase sealed data</button></div>
+  <div class="card erase" id="lk-erase" hidden><p>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</p><div style="margin-top:8px"><button type="button" class="btn danger sm" id="lk-erase-go">Erase sealed data</button></div></div>
+</div>`;
+  }
+  function lock() {
+    [...f.shell.children].forEach((n) => n.setAttribute("inert", ""));
+    lockEl = document.createElement("div");
+    lockEl.className = "mk-lock"; lockEl.setAttribute("role", "dialog"); lockEl.setAttribute("aria-modal", "true"); lockEl.setAttribute("aria-label", "Mini is locked");
+    lockEl.innerHTML = `<div class="col"><div class="ico">${I("lock", 30)}</div><div class="card" style="padding:18px" id="lk-card"></div><div class="lw-row" role="group" aria-label="Widgets">${W.map(card).join("")}</div></div>`;
+    f.shell.appendChild(lockEl);
+    draw();
+  }
+  function draw() {
+    const c = lockEl.querySelector("#lk-card");
+    c.innerHTML = panel();
+    const inp = c.querySelector("#lk-pass, #lk-key"), go = c.querySelector("#lk-go"), err = c.querySelector("#lk-err");
+    inp.addEventListener("input", () => { go.disabled = !inp.value.trim(); err.textContent = ""; });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && inp.value.trim()) unlock(inp, err); });
+    go.addEventListener("click", () => unlock(inp, err));
+    c.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; draw(); }));
+    const t = c.querySelector("#lk-erase-t"), box = c.querySelector("#lk-erase");
+    t.addEventListener("click", () => { box.hidden = !box.hidden; t.setAttribute("aria-expanded", String(!box.hidden)); });
+    // Erasing opens Mini with a new key (Recovery.tsx: dpErase, then onUnlocked). The mock only pretends.
+    c.querySelector("#lk-erase-go").addEventListener("click", () => {
+      lockEl.remove(); lockEl = null; [...f.shell.children].forEach((n) => n.removeAttribute("inert"));
+      Mini.toast({ text: "Sealed data erased", sub: "Settings, apps and permissions stayed. Save the new recovery key in Settings › Privacy and data", ms: 9000 });
+    });
+    inp.focus();
+  }
+  function unlock(inp, err) {
+    const v = inp.value.trim();
+    // The mock takes any passphrase except "wrong", to show the error line.
+    if (v.toLowerCase() === "wrong") { err.textContent = "That passphrase did not open your data. Check it and try again."; inp.select && inp.select(); return; }
+    const go = lockEl.querySelector("#lk-go"); go.disabled = true; go.textContent = "Unlocking...";
+    setTimeout(() => {
+      const done = () => { lockEl.remove(); lockEl = null; f.shell.querySelectorAll("[inert]").forEach((n) => n.removeAttribute("inert")); };
+      if (Mini.reduced) done(); else { lockEl.classList.add("leaving"); setTimeout(done, 150); }
+      Mini.toast({ text: "Unlocked", sub: "Locks again after 15 minutes away", actions: [{ label: "Lock now", run: lock }] });
+    }, Mini.reduced ? 0 : 450);
+  }
+  lock();
+})();
+</script>
+</body>
+</html>

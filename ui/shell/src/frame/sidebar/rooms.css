@@ -1,0 +1,171 @@
+/* Rooms layout (frame/sidebar/Rooms.tsx, Miniature.tsx; ROOMS-SPEC.md 4.1). Sizes from the hub mock: big miniature
+   height clamp(84, width x 0.47, 124) px, small 104 x 48 px; cells 1.5 px apart; the dock a band 22% high; the sidebar
+   panel a notch on the left edge. Nothing real is drawn in a cell. */
+.rm-body { --rm-dur: var(--dur-room, 350ms); display: flex; flex-direction: column; gap: var(--sp-2, 8px); padding: 0 0 var(--sp-2, 8px); }
+
+/* Loose tabs from one thread (kinLoose.tsx): one quiet line per set under the loose tray, with Stack them and Not now. The list
+   and its rows sit here, ahead of the more specific `li` and `.t` rules below; the buttons in a row follow the kin rules. */
+.kin-loose { display: flex; flex-direction: column; margin: var(--sp-05) var(--sp-2) 0; padding: 0; list-style: none; }
+.kin-loose > li { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-2); color: var(--sb-label3); font-size: var(--fs-meta); }
+.kin-loose .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: var(--sb-label2); font-size: inherit; text-align: left; }
+
+/* ---- the miniature ------------------------------------------------------------------------------------------------------- */
+.rm-mini { position: relative; display: grid; gap: 1.5px; grid-template-rows: 1fr; padding: 3px; border-radius: 11px; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+  background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 10%, var(--sb-fill)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rm-color, var(--sb-accent)) 26%, transparent); }
+.rm-mini.has-dock { grid-template-rows: 1fr 22%; }
+.rm-mini.big { height: clamp(84px, calc((100cqw - 24px) * .47), 124px); margin: 0 var(--sp-3); }
+.rm-mini.small { flex: none; width: 104px; height: 48px; padding: var(--sp-05); border-radius: var(--r-md); }
+.rm-mini.loose { background: var(--sb-fill); box-shadow: none; outline: 1px dashed var(--sb-label3); outline-offset: -1px; }
+
+.rm-cell { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px; padding: var(--sp-1) 5px; overflow: hidden; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+  border: 0; border-radius: 7px; background: var(--sb-fill2); box-shadow: inset 0 0 0 .5px var(--sb-sep); color: var(--sb-label2); text-align: left; /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rm-mini.small .rm-cell { align-items: center; justify-content: center; padding: 0; border-radius: 5px; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell .hd { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: calc(9.5px * var(--text-scale, 1)); line-height: calc(12px * var(--text-scale, 1)); font-weight: 600; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell .hd .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-cell .hero { flex: 1; min-height: 6px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 26%, transparent); }
+.rm-cell .ln { height: 4px; border-radius: var(--r-2xs); background: var(--sb-fill3); }
+.rm-cell .ln.short { width: 60%; }
+.rm-cell[data-dock] .hero, .rm-cell[data-dock] .ln { display: none; }
+.rm-cell:is(button):hover { background: var(--sb-fill3); color: var(--sb-label); }
+.rm-cell[aria-pressed="true"] { color: var(--sb-label); box-shadow: 0 0 0 var(--bw-md) var(--rm-color, var(--sb-accent)), 0 0 10px color-mix(in srgb, var(--rm-color, var(--sb-accent)) 30%, transparent); } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell[data-hidden] { opacity: .5; outline: 1px dashed var(--sb-label3); outline-offset: -1px; }
+.rm-cell[data-missing] { filter: grayscale(1); outline: 1px dashed var(--sb-label3); outline-offset: -1px; }
+.rm-cell[data-missing] .hero { background: var(--sb-fill3); }
+/* Drop: an edge bar where a column would be inserted, an inset ring where the pane would be replaced. */
+.rm-cell[data-over="left"] { box-shadow: inset 5px 0 0 var(--sb-accent); background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-fill2)); } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell[data-over="right"] { box-shadow: inset -5px 0 0 var(--sb-accent); background: color-mix(in srgb, var(--sb-accent) 14%, var(--sb-fill2)); } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+.rm-cell[data-over="mid"] { box-shadow: inset 0 0 0 var(--bw-strong) var(--sb-accent); }
+
+.rm-notch { position: absolute; left: -1px; top: 30%; width: 3px; height: 40%; border-radius: var(--r-2xs); background: var(--rm-color, var(--sb-accent)); opacity: .7; }
+
+/* Grips between cells: a 12 px hit area, a 3 px bar that shows on hover, focus or drag. */
+.rm-grip { position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.rm-grip::after { content: ""; position: absolute; inset: 32% 4.5px; border-radius: var(--r-2xs); background: var(--sb-label3); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.rm-grip:hover::after, .rm-grip:active::after { opacity: 1; }
+.rm-grip:focus-visible::after { opacity: 1; background: var(--sb-accent); }
+
+/* ---- the room you are in ------------------------------------------------------------------------------------------------- */
+.rm-here { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-15); }
+.rm-head { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-3); min-height: var(--hit-sm, 24px); }
+.rm-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); }
+.rm-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--sb-label); font-weight: 600; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-name.static { color: var(--sb-label2); }
+.rm-badge { flex: none; padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-pill)); background: var(--c-badge-c, var(--sb-fill2)); color: var(--sb-label2); font-size: var(--fs-micro); }
+.rm-rename { flex: 1; min-width: 0; font: inherit; color: var(--sb-label); background: var(--sb-fill2); border: 0; border-radius: var(--r-sm); padding: 1px var(--sp-1); box-shadow: inset 0 0 0 1px var(--sb-accent); }
+
+.rm-save, .rm-ghost, .rm-add, .rm-all, .rm-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); font-size: var(--fs-meta); }
+.rm-save { background: var(--sb-accent); color: var(--sb-on-accent, #fff); }
+.rm-ghost, .rm-add, .rm-all { background: transparent; color: var(--sb-label2); }
+.rm-ghost:hover, .rm-add:hover, .rm-all:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.rm-add, .rm-all { margin: 0 var(--sp-2); justify-content: flex-start; }
+.rm-link { padding: 0; min-height: 0; background: none; color: var(--sb-accent); }
+
+.rm-suggest { margin: 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-fill)); color: var(--sb-label); display: flex; flex-direction: column; gap: var(--sp-15); }
+.rm-suggest .acts { display: flex; gap: var(--sp-15); }
+.rm-empty { margin: 0 var(--sp-3); color: var(--sb-label2); }
+.rm-empty p { margin: 0 0 var(--sp-15); }
+.rm-empty .sub, .rm-hint { color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-hint { margin: 0 var(--sp-3); }
+
+/* ---- the other rooms ----------------------------------------------------------------------------------------------------- */
+.rm-list { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rm-row { position: relative; display: flex; align-items: center; gap: var(--sp-2); height: 56px; margin: 0 var(--sp-2); padding: var(--sp-1); border-radius: var(--c-row-r, var(--r-lg)); cursor: default; outline: none; }
+.rm-row:hover { background: var(--c-row-hov-c, var(--sb-fill2)); }
+.rm-row:focus-visible { background: var(--sb-fill2); }
+.rm-row:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-row[data-over] { background: color-mix(in srgb, var(--rm-color, var(--sb-accent)) 16%, var(--sb-fill2)); }
+.rm-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rm-words .nm { display: flex; align-items: center; gap: var(--sp-1); color: var(--sb-label); font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-words .meta { color: var(--sb-label3); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Rooms that drift (labs.drift): the order choice above the list, and a moved row's "why here" line. */
+.rm-row[data-why] { height: auto; min-height: 56px; }
+.rm-words .rm-why { color: var(--sb-label2); font-size: var(--fs-meta); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-order { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2); padding: 0 var(--sp-1); border: 0; }
+.rm-order-t { flex: 1; color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-order-b { min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); }
+.rm-order-b:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.rm-order-b[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); font-weight: 550; }
+.rm-order-b:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+/* Forced colours drop fills and shadows: the pressed choice and the focus ring need a system-colour mark of their own. */
+@media (forced-colors: active) { .rm-order-b[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .rm-order-b:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; } }
+
+/* ---- what the room holds, and the hallway --------------------------------------------------------------------------------- */
+.rm-tabs { display: flex; flex-direction: column; }
+.rm-hall-head { display: flex; align-items: center; margin: 0 var(--sp-2); border-radius: var(--r-md); }
+.rm-body .rm-hall-head .t { flex: 1; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; background: none; color: var(--sb-label2); font-weight: 600; text-align: left; }
+.rm-hall-head[data-over] { background: var(--sb-fill2); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-pile { display: flex; align-items: center; gap: var(--sp-15); margin: 0 var(--sp-2); padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); color: var(--sb-label2); }
+.rm-pile .dot { width: 8px; height: 8px; border-radius: var(--r-2xs); }
+.rm-body .rm-pile .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Entering a room: the big miniature settles in. Reduced motion turns it off unless the person chose full motion. */
+.rm-here .rm-mini.big { animation: rm-in var(--rm-dur) var(--ease) both; }
+@keyframes rm-in { from { opacity: .4; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .rm-here .rm-mini.big { animation: none; }
+  :root:not([data-motion="full"]) .rm-cell, :root:not([data-motion="full"]) .rm-grip::after { transition: none; }
+}
+:root[data-motion="reduced"] .rm-here .rm-mini.big { animation: none; }
+:root[data-motion="reduced"] .rm-cell, :root[data-motion="reduced"] .rm-grip::after { transition: none; }
+
+/* ---- Kin (lab; ROOMS-SPEC.md 3.8): a quiet mark on rows that have kin, and a tab's thread listed under its row ---------- */
+.rm-kin-mark { display: inline-flex; align-items: center; color: var(--sb-label3); }
+.rm-kin-rel { color: var(--sb-accent); font-size: var(--fs-meta); white-space: nowrap; }
+/* While a thread is shown, the rows that are not part of it step back; nothing is hidden or moved. */
+.rm-body[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
+.rm-kin { margin: var(--sp-05) var(--sp-2) var(--sp-1) var(--sp-4); padding: var(--sp-1); border-radius: var(--r-md); background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.rm-kin-head { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); min-height: var(--hit-sm, 24px); color: var(--sb-label2); font-size: var(--fs-meta); }
+.rm-kin-head .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-kin-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.rm-kin-list > li { display: flex; align-items: center; gap: var(--sp-05); }
+.rm-kin-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: var(--hit-sm, 24px); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--sb-label); text-align: left; }
+.rm-kin-item:hover, .rm-kin-item:focus-visible { background: var(--sb-fill2); outline: none; }
+.rm-kin-item:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-kin-item[aria-disabled="true"] { color: var(--sb-label2); }
+.rm-kin-item .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rm-kin-item .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-kin-item .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
+/* A thread longer than one step: each step a little further in, and the row itself in its place, quiet and not a button. */
+.rm-kin-list[data-long] > li { padding-left: calc(var(--sp-2) * var(--rm-kin-d, 0)); }
+.rm-kin-here { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding-top: var(--sp-05); padding-bottom: var(--sp-05); padding-right: var(--sp-1); color: var(--sb-label2); }
+.rm-kin-list[data-long] > .rm-kin-here { padding-left: calc(var(--sp-1) + var(--sp-2) * var(--rm-kin-d, 0)); }
+.rm-kin-here .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rm-kin-here .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
+.rm-kin-here .sb-meta { color: var(--sb-accent); font-size: var(--fs-meta); }
+/* "Open beside" on a relative: a quiet icon button that puts it and the row in two panes (the person's press, with Undo). */
+.rm-kin-beside { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sb-label3); }
+.rm-kin-beside:hover, .rm-kin-beside:focus-visible { background: var(--sb-fill2); color: var(--sb-label); outline: none; }
+.rm-kin-beside:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+/* Loose tabs from one thread, continued: the buttons in a row (the list and its rows are near the top). */
+.kin-loose button.t { align-self: stretch; border-radius: var(--r-sm); }
+.kin-loose button.t:hover, .kin-loose button.t[aria-pressed="true"] { color: var(--sb-label); }
+.kin-loose button.t:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.kin-loose .rm-ghost:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.kin-loose-not { padding: 0 var(--sp-1); }
+/* A pane on screen that shows a relative: a ring on its cell in the big miniature while the thread is shown. */
+.rm-mini.big .rm-cell[data-kin] { outline: var(--bw-md) solid var(--sb-accent); outline-offset: -2px; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rm-body[data-kin] .sb-item.dim { transition: none; } }
+:root[data-motion="reduced"] .rm-body[data-kin] .sb-item.dim { transition: none; }
+
+/* Flow TAB-18: when you were in a room today, as spans on one shared strip of today's hours (the rows line up). */
+.rm-today { position: relative; display: block; height: 3px; margin-top: var(--sp-05); border-radius: var(--r-pill); background: var(--sb-sep); overflow: hidden; }
+.rm-stay { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: var(--r-pill); background: var(--rm-color, var(--sb-accent)); }
+.rm-row:has(.rm-today) { height: auto; min-height: 56px; }
+@media (forced-colors: active) { .rm-today { background: GrayText; } .rm-stay { background: CanvasText; } }
+
+/* Flow TAB-18, flattened: every tab of every room in one list, newest first. */
+.rm-flat-tgl { margin: 0 var(--sp-2); }
+.rm-flat { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rm-flat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-1) 0; }
+.rm-flat-title { color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
+.rm-flat .rm-where { color: var(--sb-label3); font-size: var(--fs-meta); white-space: nowrap; }
+.rm-flat-empty { margin: var(--sp-2) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }
+
+/* Lanes by pane (flow TAB-19, labs.lanes): a lane per pane, each that pane's trail, or zipped into one timeline. */
+.rm-plane { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rm-plane-bar { display: flex; justify-content: flex-end; margin: 0 var(--sp-2); }
+.rm-plane-lane { display: flex; flex-direction: column; margin: 0 var(--sp-1); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--sb-sep); }
+.rm-plane-lane:last-child { border-bottom: 0; }
+.rm-plane-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2); color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
+.rm-plane-empty { margin: var(--sp-1) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }

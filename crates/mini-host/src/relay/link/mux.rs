@@ -320,61 +320,48 @@ impl LinkStream {
                 "only the opening side gets a response".into(),
             ));
         }
-        self.wait(|state| {
-            match mem::take(&mut state.response) {
-                Response::Ready(head) => {
-                    state.response = Response::Taken;
-                    return Some(Ok(head));
-                }
-                Response::Taken => {
-                    state.response = Response::Taken;
-                    return Some(Err(LinkError::Reset("response already taken".into())));
-                }
-                Response::Waiting => {}
-            }
-            if let Some(error) = failure(state) {
-                return Some(Err(error));
-            }
-            state
-                .remote_end
-                .then(|| Err(LinkError::Reset("stream ended without a response".into())))
-        })
-        .await
+        self.wait(response_step).await
     }
 
     /// Sends `bytes` as `Data` frames of at most [`FRAME_MAX`], waiting for credit as needed.
     pub async fn send(&mut self, mut bytes: Bytes) -> Result<(), LinkError> {
         let id = self.cell.id;
         loop {
-            let queued = self
-                .wait(|state| {
-                    if let Some(error) = failure(state) {
-                        return Some(Err(error));
-                    }
-                    if state.local_end {
-                        return Some(Err(LinkError::Reset("send after end".into())));
-                    }
-                    if bytes.is_empty() {
-                        return Some(Ok(false));
-                    }
-                    if state.send_credit == 0 || state.out_bytes >= OUT_QUEUE_MAX {
-                        return None;
-                    }
-                    // Bounded by the credit, so the count fits in a `u32`.
-                    let len = bytes.len().min(FRAME_MAX).min(state.send_credit as usize);
-                    state.send_credit -= len as u32;
-                    state.out_bytes += len;
-                    state.out.push_back(Frame::Data {
-                        stream: id,
-                        bytes: bytes.split_to(len),
-                    });
-                    Some(Ok(true))
-                })
-                .await?;
+            let queued = self.wait(|state| queue_data(state, id, &mut bytes)).await?;
             if !queued {
                 return Ok(());
             }
             self.link.writer.notify_one();
+        }
+    }
+
+    /// Sends `bytes` like [`send`](Self::send) until the response head arrives (the opening
+    /// side, before taking the response). The head is looked for in the same wait that queues
+    /// each frame, so an upload parked on credit still sees the peer answer. On
+    /// [`Upload::Answered`] the bytes not yet queued are dropped and this half is neither ended
+    /// nor reset: the response can still be read in full. Fails as [`response`](Self::response)
+    /// would.
+    pub(crate) async fn send_or_response(&mut self, mut bytes: Bytes) -> Result<Upload, LinkError> {
+        if !self.cell.opened_here {
+            return Err(LinkError::Reset(
+                "only the opening side gets a response".into(),
+            ));
+        }
+        let id = self.cell.id;
+        loop {
+            let upload = self
+                .wait(|state| {
+                    if let Some(answer) = response_step(state) {
+                        return Some(answer.map(|head| Some(Upload::Answered(head))));
+                    }
+                    queue_data(state, id, &mut bytes)
+                        .map(|queued| queued.map(|queued| (!queued).then_some(Upload::Sent)))
+                })
+                .await?;
+            match upload {
+                Some(upload) => return Ok(upload),
+                None => self.link.writer.notify_one(),
+            }
         }
     }
 
@@ -439,6 +426,62 @@ impl LinkStream {
             self.cell.wake.notified().await;
         }
     }
+}
+
+/// How [`LinkStream::send_or_response`] ended.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Upload {
+    /// Every byte is queued for the peer.
+    Sent,
+    /// The peer answered first; the rest of the bytes were not queued.
+    Answered(ResHead),
+}
+
+/// One try at the response head: taken once it has arrived, or why it never will.
+fn response_step(state: &mut State) -> Option<Result<ResHead, LinkError>> {
+    match mem::take(&mut state.response) {
+        Response::Ready(head) => {
+            state.response = Response::Taken;
+            return Some(Ok(head));
+        }
+        Response::Taken => {
+            state.response = Response::Taken;
+            return Some(Err(LinkError::Reset("response already taken".into())));
+        }
+        Response::Waiting => {}
+    }
+    if let Some(error) = failure(state) {
+        return Some(Err(error));
+    }
+    state
+        .remote_end
+        .then(|| Err(LinkError::Reset("stream ended without a response".into())))
+}
+
+/// One try at queueing the next `Data` frame of `bytes`: `true` once queued, `false` when
+/// nothing is left, `None` while the credit or the queue is spent.
+fn queue_data(state: &mut State, id: u32, bytes: &mut Bytes) -> Option<Result<bool, LinkError>> {
+    if let Some(error) = failure(state) {
+        return Some(Err(error));
+    }
+    if state.local_end {
+        return Some(Err(LinkError::Reset("send after end".into())));
+    }
+    if bytes.is_empty() {
+        return Some(Ok(false));
+    }
+    if state.send_credit == 0 || state.out_bytes >= OUT_QUEUE_MAX {
+        return None;
+    }
+    // Bounded by the credit, so the count fits in a `u32`.
+    let len = bytes.len().min(FRAME_MAX).min(state.send_credit as usize);
+    state.send_credit -= len as u32;
+    state.out_bytes += len;
+    state.out.push_back(Frame::Data {
+        stream: id,
+        bytes: bytes.split_to(len),
+    });
+    Some(Ok(true))
 }
 
 impl Drop for LinkStream {
@@ -1495,6 +1538,56 @@ mod tests {
 
     fn body_of(len: usize) -> Vec<u8> {
         (0..len).map(|i| (i % 251) as u8).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_waiting_for_credit_still_takes_the_response() {
+        let (client, _incoming, mut raw) = with_raw(Role::Client);
+        let mut stream = client.open(req("/upload")).await.expect("open");
+        let upload = Bytes::from(body_of(2 * INITIAL_WINDOW as usize));
+        let uploader = tokio::spawn(async move {
+            let upload = stream.send_or_response(upload).await;
+            (stream, upload)
+        });
+
+        // The peer reads no request data: the upload spends the window and waits for credit.
+        let first = raw.drain().await;
+        assert_eq!(
+            first[0],
+            Frame::Req {
+                stream: 1,
+                head: req("/upload")
+            }
+        );
+        assert_eq!(data_bytes(&first, 1), INITIAL_WINDOW as usize);
+        assert!(!uploader.is_finished());
+
+        let body = body_of(1000);
+        raw.send(&[
+            Frame::Res {
+                stream: 1,
+                head: ok(),
+            },
+            Frame::Data {
+                stream: 1,
+                bytes: Bytes::from(body.clone()),
+            },
+            Frame::End { stream: 1 },
+        ])
+        .await;
+        let (mut stream, upload) = timeout(Duration::from_secs(5), uploader)
+            .await
+            .expect("the response wakes the upload")
+            .expect("the uploader finishes");
+        assert_eq!(upload, Ok(Upload::Answered(ok())));
+        assert_eq!(read_all(&mut stream).await, body);
+        // Nothing more of the request, and no `End` or `Rst`, while the response was read.
+        assert_eq!(raw.drain().await, vec![]);
+        drop(stream);
+        assert!(matches!(
+            raw.drain().await.as_slice(),
+            [Frame::Rst { stream: 1, .. }]
+        ));
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,46 +1,182 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
-import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
+import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
+import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
+import { labTouch } from "../../state/labs";
+import { labPremended, labTypedFields } from "../../state/labSignals";
+import { appSettingError, planFix } from "../common/fixPlanners";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
-import { apps as appsSignal } from "../../state";
+import { apps as appsSignal, toast as notify } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
-import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page } from "../common/ui";
+import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page, useStagedFix } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { SurfacePicker } from "../common/SurfacePicker";
 import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow } from "../../state/updatesModel";
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
+import { HostAddOns } from "./AddOnLoad";
+import { AppAgentTouch } from "./AppAgentTouch";
+import { agentsFor, type AppAgentYes } from "./appAgentYeses";
+import { FourCells } from "./InstallFlow";
+import { installedCells } from "./reviewCells";
+import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
+import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
+import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
+import { partMarksSay } from "../settings/partMarks";
+import "../settings/partFilter.css";
 
 export function AppSettings(props: {
-  appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
+  appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
+  /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
+  focus?: { section: string; row?: string; at?: unknown };
+  /** Opened from a part that names rows of these settings: show only those rows until the person shows all (appPartFilter.ts). */
+  part?: AppPartFilter;
+  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
+  askUninstall?: unknown;
+  /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
+  openLedgerLine?: (lineId: string) => void;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<Record<string, string | boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [confirm, setConfirm] = useState(false);
+  const [reviewedInstall, setReviewedInstall] = useState<string | null>(null);
+  const uninstalling = useRef(false);
+  const [uninstallNeedsCheck, setUninstallNeedsCheck] = useState(false);
   const [purge, setPurge] = useState(false);
   const save = useAction();
   const toggle = useAction();
   const revoke = useAction();
   const uninstall = useAction();
   const updatePolicy = useAction();
+  // What it can touch, agents in this app: which exported actions an agent may run without asking, from the Trust ledger.
+  const [agentYeses, setAgentYeses] = useState<AppAgentYes[]>([]);
+  // Bumped when "Don't allow any of it" struck or put back agent yeses, so Agents in this app reads the ledger again.
+  const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
+  // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
+  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
+  // this app, with one Undo for 10 minutes.
+  // Each area it took is also that tile's own put-back for 10 minutes ("tick an area again"), keyed as the map's revokes are.
+  const dontAllow = useDontAllow({ api, appId: props.appId, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, reloadAgents: () => setAgentsRead((n) => n + 1) });
+  // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
+  // what the line says. A host or app without such rows shows no line.
+  // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
+  const lastUse = useLoad(() => (labTouch.value ? api.activity({ app: props.appId, q: "capability.call", limit: 1000 })
+    .then((rows) => ({ last: lastUsedByAgent(rows), use: agentUse(rows, Date.now(), 1000) })).catch(() => undefined) : Promise.resolve(undefined)),
+    [props.appId, labTouch.value, a?.grants.length]);
+  const active = props.tree?.active;
+  const removalReview = a?.uninstallReview;
+  const installKey = a?.id === props.appId && !a.required && !app.error && removalReview?.keep && removalReview.purge
+    ? JSON.stringify([a.id, scopeParam(a.scope), removalReview.keep, removalReview.purge, active?.account, active?.org, active?.workspace, active?.project])
+    : null;
+  const liveInstall = useRef(installKey);
+  liveInstall.current = installKey;
+  useEffect(() => () => { liveInstall.current = null; }, []);
+  useEffect(() => {
+    if (reviewedInstall && reviewedInstall !== installKey) setReviewedInstall(null);
+  }, [reviewedInstall, installKey]);
+  // "Remove…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
+  const asked = useRef<unknown>(undefined);
+  useEffect(() => {
+    const ask = props.askUninstall;
+    if (ask === undefined || asked.current === ask || !installKey || a?.required || uninstalling.current) return;
+    asked.current = ask;
+    setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+  }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
+  // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
+  const loaded = !!a;
+  useEffect(() => {
+    const f = props.focus;
+    if (!loaded || !f || typeof document === "undefined") return;
+    const t = setTimeout(() => { lightAppSetting(document, f.section, f.row); }, 0);
+    return () => clearTimeout(t);
+  }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at]);
+  // Opened from a part (Change it by pointing): only the rows it names show until the person shows all settings. A new open of the
+  // page (another part, the same part again, another app) starts from what that open asks for.
+  const [partF, setPartF] = useState<AppPartFilter | null>(props.part ?? null);
+  // After Show all settings, the part's rows stay marked on the whole page (a dot, and a line naming them above the rows) until the
+  // person hides the marks, shows only the part again, or the page is opened anew. It only marks.
+  const [marks, setMarks] = useState<AppPartFilter | null>(null);
+  useEffect(() => { setPartF(props.part ?? null); setMarks(null); }, [props.appId, props.part?.at, props.focus?.at]);
+  const partDefs = partF && a ? appPartDefs(partF, defs) : [];
+  const partOnly = !!partF && partDefs.length > 0;
+  const markDefs = !partF && marks && a ? appPartDefs(marks, defs) : [];
+  const partStatus = useRef<HTMLSpanElement>(null);
+  // Said once each time a part opens the page, not on every change of a row.
+  useEffect(() => {
+    const el = partStatus.current;
+    if (!el || !partOnly || !partF || !a) return;
+    el.textContent = "";
+    const t = setTimeout(() => { el.textContent = appPartSays(partF.name, partDefs.length, a.manifest.name); }, 50);
+    return () => clearTimeout(t);
+  }, [partOnly, partF?.at, partF?.name, a?.id]);
+  // Show all settings keeps the person's place: the row the keyboard was on (else the part's first) is lit on the whole page, and
+  // the part's rows stay marked there. Show only these goes back the other way, onto the marked row the keyboard was on.
+  const relight = useRef<string | null>(null);
+  const keyboardRow = () => typeof document !== "undefined" ? document.activeElement?.closest<HTMLElement>("[data-app-setting]")?.dataset.appSetting : undefined;
+  const showAllSettings = () => {
+    relight.current = keyboardRow() ?? partDefs[0]?.key ?? null;
+    setMarks(partF);
+    setPartF(null);
+  };
+  const showOnlyMarked = () => {
+    if (!marks) return;
+    const on = keyboardRow();
+    relight.current = on && markDefs.some((d) => d.key === on) ? on : markDefs[0]?.key ?? null;
+    setPartF(marks);
+    setMarks(null);
+  };
+  // Hide marks keeps the keyboard on the page: on the first row that was marked, without lighting it.
+  const refocus = useRef<string | null>(null);
+  const hideMarks = () => { refocus.current = markDefs[0]?.key ?? null; setMarks(null); };
+  useEffect(() => {
+    const row = relight.current;
+    if (!row || typeof document === "undefined") return;
+    relight.current = null;
+    lightAppSetting(document, "settings", row);
+  }, [partF]);
+  useEffect(() => {
+    const row = refocus.current;
+    if (marks || !row || typeof document === "undefined") return;
+    refocus.current = null;
+    document.querySelector<HTMLElement>(`[data-app-setting="${row.replace(/["\\]/g, "")}"]`)
+      ?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  }, [marks]);
+  // Said once when the marks appear, so a screen reader hears which rows are marked as the whole page comes back.
+  useEffect(() => {
+    const el = partStatus.current;
+    if (!el || !marks || partF || !markDefs.length) return;
+    el.textContent = "";
+    const t = setTimeout(() => { el.textContent = appPartMarksStatus(marks.name, markDefs.map((d) => d.title)); }, 50);
+    return () => clearTimeout(t);
+  }, [marks, partF, markDefs.length]);
+  // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
+  const typed = labTypedFields.value;
   useEffect(() => {
     if (!a) return;
-    const v = initialValues(defs, a.settings);
+    const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
     setValues(v); setSaved(v); setErrors({});
-  }, [a?.id, a?.version, JSON.stringify(a?.settings)]);
+  }, [a?.id, a?.version, JSON.stringify(a?.settings), typed]);
+  // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
+  // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
+  const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
+  const choiceFix = useStagedFix(a && choiceErr ? planFix(choiceErr, {
+    app: a.id, defs, values,
+    setValue: (key, v) => { setValues((cur) => ({ ...cur, [key]: v })); setErrors((cur) => { const { [key]: _gone, ...rest } = cur; return rest; }); },
+  }) : undefined, choiceErr ? choiceErr.message : undefined);
 
-  if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} onRetry={app.reload} /></Body></Page>;
+  if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} cause={app.cause} onRetry={app.reload} title="Mini cannot load this app’s settings" safe="Nothing about this app was changed. Mini was only reading its settings." /></Body></Page>;
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
 
   const m = a.manifest;
@@ -53,43 +189,92 @@ export function AppSettings(props: {
   const slots = slotsOf(a);
 
   const doSave = async () => {
-    const { payload, errors: errs } = buildSettings(defs, values);
+    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const ok = await save.run(() => api.saveSettings(a.id, payload));
     if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
   };
 
+  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
+  // the rows of the part it was opened from are marked, with a line naming them.
+  const marked = new Set(markDefs.map((d) => d.key));
+  const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
+  const settingsSection = (shown: SettingDef[]) => (
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+      {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
+      {markWords && (
+        <div class="app-part-marks" data-part-note="">
+          <p class="set-part-note"><span class="set-part-dot" aria-hidden="true" />{markWords}</p>
+          <button type="button" class="btn ghost sm" onClick={showOnlyMarked}>Show only these</button>
+          <button type="button" class="btn ghost sm" onClick={hideMarks}>Hide marks</button>
+        </div>
+      )}
+      <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
+        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
+      </div>
+      <ErrorNote error={save.error} />
+    </Section></div>
+  );
+
   const doUninstall = async () => {
-    const ok = await uninstall.run(() => api.uninstall(a.id, scopeParam(a.scope), purge));
-    if (ok !== undefined) { props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`); props.onGone(); }
+    const proof = purge ? removalReview?.purge : removalReview?.keep;
+    if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallNeedsCheck) return;
+    uninstalling.current = true;
+    try {
+      const ok = await uninstall.run(() => api.uninstallReviewed(a.id, scopeParam(a.scope), proof, purge));
+      if (liveInstall.current !== reviewedInstall) return;
+      if (ok === undefined) { setUninstallNeedsCheck(true); return; }
+      setReviewedInstall(null);
+      props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
+      props.onGone();
+    } finally { uninstalling.current = false; }
   };
 
   return (
     <Page>
       <Body max={900}>
         <BackLink label="Library" onClick={props.onBack} />
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-35)" }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
-          {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
+          {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
-          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" onClick={() => { setPurge(false); uninstall.setError(undefined); setConfirm(true); }}>Uninstall</Button>}
+          {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
+            if (!installKey || uninstalling.current) return;
+            setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+          }}>Uninstall</Button>}
         </div>
+        {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
+        <span ref={partStatus} class="sr-only" role="status" aria-live="polite" aria-atomic="true" />
+        {partOnly && partF ? (
+          // biome-ignore lint/a11y/useSemanticElements: a part's rows of the page, not a form of its own; the tests find it by role="group"
+          <div class="app-part" role="group" aria-labelledby={`app-part-h-${a.id.replace(/[^\w-]/g, "_")}`} data-testid="app-part"
+            onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); showAllSettings(); } }}>
+            <div class="app-part-h">
+              <span id={`app-part-h-${a.id.replace(/[^\w-]/g, "_")}`} class="app-part-n">{partF.name}</span>
+              <span class="app-part-c">{appPartCount(partDefs.length)}</span>
+            </div>
+            {settingsSection(partDefs)}
+            <button type="button" class="btn ghost sm app-part-all" onClick={showAllSettings}><Icon name="list" size={13} />Show all settings</button>
+          </div>
+        ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
-        {(m.widgets?.length ?? 0) > 0 && <Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section>}
+        {(m.widgets?.length ?? 0) > 0 && <div data-app-section="widgets"><Section title="Widgets" sub="Small live views of this app. Add them to the top bar, the sidebar or the Dashboard."><AppWidgets appId={a.id} tree={props.tree} /></Section></div>}
         {inside.length > 0 && <Section title="Inside this app"><ul data-testid="inside-app" style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul></Section>}
 
-        <SurfacePicker appId={a.id} toast={props.toast} />
+        <div data-app-section="surfaces"><SurfacePicker appId={a.id} toast={props.toast} /></div>
+        {/* Add-on performance warning (labs.addonperf): this app's add-ons, their open frames and switches, and the warning at three. */}
+        <HostAddOns hostId={a.id} hostName={m.name} openApp={props.openApp} toast={props.toast} onChanged={() => { void app.reload(); }} />
 
-        <Section title="Updates" sub={policyText(policy)}>
-          <div class="card" style={{ padding: "2px 16px" }}>
+        <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
               control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
                 : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
@@ -97,16 +282,30 @@ export function AppSettings(props: {
           <ErrorNote error={updatePolicy.error} />
           {rich.updateError && <div role="alert" class="muted" style={{ fontSize: textPx(12.5) }}>The last update did not work: {rich.updateError.message}</div>}
           <div data-testid="update-history">
-            <div class="cap" style={{ margin: "6px 0" }}>Update history</div>
+            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
             {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5), padding: "4px 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
-        </Section>
+        </Section></div>
 
-        <Section title="Granted" sub="Revoking takes effect immediately.">
+        <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
+          {labTouch.value && (
+            <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+                recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
+              {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
+              <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
+                lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
+                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held, heldAgents: dontAllow.heldAgents,
+              })} />
+              <DontAllowAll appName={m.name} grants={a.grants} agents={agentYeses} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
+            </div>
+          )}
+          {labTouch.value && <ErrorNote error={mapRevoke.error} />}
+          {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <Table
-            empty={<div class="muted" style={{ padding: "10px 2px", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
             rows={a.grants}
             columns={[
               { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },
@@ -115,27 +314,23 @@ export function AppSettings(props: {
               { key: "until", title: "Until", render: (g) => grantUntil(g.expiresAt) },
               { key: "rev", title: "", align: "right", width: 80, render: (g) => <Button size="sm" kind="ghost" disabled={revoke.busy} onClick={async () => { const ok = await revoke.run(() => api.revokeGrant(g.id)); if (ok !== undefined) { props.toast("Permission revoked"); void app.reload(); } }}>Revoke</Button> },
             ]} />
-        </Section>
+        </Section></div>
 
-        {defs.length > 0 && (
-          <Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
-            <div class="card" style={{ padding: "4px 16px 14px" }}>
-              {defs.map((d, i) => <SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} />)}
-            </div>
-            <ErrorNote error={save.error} />
-          </Section>
-        )}
+        {defs.length > 0 && settingsSection(defs)}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
             <div>
               {m.actions.map((act, i) => {
                 const acc = agentAccess(act.sideEffect);
+                // A standing yes makes "Asks" not the whole truth: say who may run it without asking (lab only).
+                const free = labTouch.value ? agentsFor(act.id, agentYeses) : [];
                 return (
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
                       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
                     </div>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
                     <Pill kind={acc.kind}>{acc.text}</Pill>
@@ -146,25 +341,32 @@ export function AppSettings(props: {
           )}
         </Section>
 
-        <Section title="Data">
-          <div class="card" style={{ padding: "2px 16px" }}>
+        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
+
+        <div data-app-section="data"><Section title="Data">
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
-        </Section>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: 6 }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        </Section></div>
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        </>}
       </Body>
 
-      {confirm && (
-        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
-          onConfirm={doUninstall} onClose={() => setConfirm(false)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Radio name="purge" checked={!purge} onChange={() => setPurge(false)} label={<b style={{ fontWeight: 600 }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
-            <Radio name="purge" checked={purge} onChange={() => setPurge(true)} label={<b style={{ fontWeight: 600 }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
-          </div>
+      {reviewedInstall && reviewedInstall === installKey && (
+        <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
+          onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
+          <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
+            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+          </fieldset>
+          {uninstallNeedsCheck && <Button size="sm" onClick={() => {
+            setReviewedInstall(null);
+            void app.reload();
+          }}>Check installation</Button>}
         </ConfirmDialog>
       )}
     </Page>
@@ -172,9 +374,24 @@ export function AppSettings(props: {
 }
 
 /** One generated settings field (L3). */
-export function SettingField({ def, value, error, first, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; onChange: (v: string | boolean) => void }) {
+export function SettingField({ def, value, error, first, typed, marked, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean;
+  /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
+  marked?: boolean; onChange: (v: string | boolean) => void }) {
+  const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
+  if (typed && isJsonDef(def)) {
+    // The parse error shows as the text changes, so a stray comma is found before Save; Save's own error wins once there is one.
+    const shown = error ?? jsonError(String(value));
+    return (
+      <div>
+        <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
+          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+        {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
+      </div>
+    );
+  }
+  const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
-    return <SettingRow first={first} title={def.title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+    return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = def.type === "enum"
     ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: o }))} />
@@ -182,8 +399,27 @@ export function SettingField({ def, value, error, first, onChange }: { def: Sett
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
     <div>
-      <SettingRow first={first} title={def.title} sub={def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
-      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: 8 }}>{error}</div>}
+      <SettingRow first={first} title={title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
+}
+
+/**
+ * Bring a section of the app's settings page into view and light it; with `row` (a manifest `settings` key) light that row and put
+ * the keyboard on its control. A section the page does not show (an app with no settings) lights nothing. Returns what was lit.
+ */
+export function lightAppSetting(root: ParentNode, section: string, row?: string, ms = 1800): HTMLElement | null {
+  const clean = (s: string) => s.replace(/["\\]/g, "");
+  const sec = root.querySelector<HTMLElement>(`[data-app-section="${clean(section)}"]`);
+  const rowEl = row && section === "settings" ? sec?.querySelector<HTMLElement>(`[data-app-setting="${clean(row)}"]`) ?? null : null;
+  const el = rowEl ?? sec;
+  if (!el) return null;
+  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  el.classList.remove("app-set-flash");
+  void el.offsetWidth; // restart the animation when the same row is lit twice
+  el.classList.add("app-set-flash");
+  setTimeout(() => el.classList.remove("app-set-flash"), ms);
+  rowEl?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  return el;
 }

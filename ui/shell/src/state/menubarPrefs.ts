@@ -4,9 +4,9 @@
 import { signal } from "@preact/signals";
 import type { Manifest } from "@mini/types";
 import { supportsPlacement } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { eventTaps, readSetting, toast } from "./store";
+import { eventTaps, readSetting, failToast, toast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
@@ -129,7 +129,7 @@ export async function saveMenubar(next: MenubarPrefs): Promise<void> {
   const before = menubarPrefs.peek();
   if (next === before) return;
   menubarPrefs.value = next;
-  try { await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(next) ? null : next }); } catch (e) { menubarPrefs.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(next) ? null : next }); } catch (e) { menubarPrefs.value = before; failToast(e); }
 }
 /** Nothing placed, nothing pinned, nothing hidden. */
 export const resetMenubar = () => saveMenubar(EMPTY_MENUBAR);

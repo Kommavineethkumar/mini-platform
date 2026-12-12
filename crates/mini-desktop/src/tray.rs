@@ -14,6 +14,7 @@ use crate::app::UserEvent;
 use crate::background::{menu_model, MenuEntry, TrayCommand, TOOLTIP};
 use crate::glance::TrayMark;
 use mini_host::background::Snapshot;
+use mini_host::os::Os;
 use std::sync::Mutex;
 use tao::event_loop::EventLoopProxy;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
@@ -80,12 +81,10 @@ impl Tray {
 }
 
 pub fn area_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "menu bar"
-    } else if cfg!(windows) {
-        "notification area"
-    } else {
-        "system tray"
+    match Os::current() {
+        Os::Mac => "menu bar",
+        Os::Windows => "notification area",
+        Os::Linux => "system tray",
     }
 }
 

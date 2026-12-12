@@ -8,7 +8,13 @@ import type { BotAddress } from "@mini/types";
 import type { WorkTask } from "../src/core/work";
 import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
-import { WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+import type { Conversation } from "../src/core/types";
+import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -21,14 +27,14 @@ function task(o: Partial<WorkTask> = {}): WorkTask {
   };
 }
 
-function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
+function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readScheduled?: () => Promise<ScheduledRun[]>) {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const workAct = vi.fn(async () => ({ outcome: "done" as const }));
   let waiting = [...scheduled];
   const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
-  const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => waiting, startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
+  const c = { loadWork: async () => {}, workAct, scheduledRuns: readScheduled ?? (async () => waiting), startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
   // The page draws each bot's avatar in its state, which it reads from the view's sessions and runs.
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
@@ -37,14 +43,210 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
-  return { root, workAct, startScheduledRun, dismissScheduledRun };
+  const recover = (next: WorkTask, body: string) => {
+    const row = s.work!.bots[0]!;
+    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
+    act(() => render(<WorkView c={c} s={nextState} />, root));
+  };
+  const replaceBot = () => {
+    const convs = s.convs.map(bot => ({ ...bot, id: "b2", title: "Replacement" }));
+    c.state.convs = convs;
+    act(() => render(<WorkView c={c} s={{ ...s, convs }} />, root));
+  };
+  return { root, workAct, startScheduledRun, dismissScheduledRun, recover, replaceBot };
 }
 
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 
 afterEach(() => { document.body.innerHTML = ""; });
 
+describe("Bot Studio work settings", () => {
+  function settings() {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const setBotTakesWork = vi.fn(async (_bot: string, _on: boolean, _from: string) => {});
+    const setBotMayAssign = vi.fn(async (_bot: string, _on: boolean) => {});
+    const c = { workTeam: () => true, setBotTakesWork, setBotMayAssign } as unknown as Controller;
+    const show = (id: string) => act(() => render(<BotWorkSettings c={c} conv={{ id, title: id, botTakesWork: true, botAcceptsFrom: "owner" } as Conversation} />, root));
+    show("Scout");
+    const select = () => root.querySelector("select")!;
+    const changeAudience = (value: string) => {
+      select().value = value;
+      select().dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    return { root, show, select, changeAudience, setBotTakesWork, setBotMayAssign };
+  }
+
+  it("keeps the saved audience after a refusal and uses it for the next action", async () => {
+    const { root, select, changeAudience, setBotTakesWork } = settings();
+    setBotTakesWork.mockRejectedValueOnce(new Error("Not available"));
+    await act(() => changeAudience("org"));
+    await vi.waitFor(() => expect(root.textContent).toContain("Not saved: Not available"));
+    expect(select().value).toBe("owner");
+    await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(setBotTakesWork.mock.calls).toEqual([["Scout", true, "org"], ["Scout", false, "owner"]]);
+  });
+
+  it("does not change delegation while registration is pending or show its result on another bot", async () => {
+    const { root, show, changeAudience, setBotTakesWork, setBotMayAssign } = settings();
+    let finish!: () => void;
+    setBotTakesWork.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    try {
+      await act(() => {
+        changeAudience("team");
+        root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!.click();
+      });
+      expect(setBotTakesWork).toHaveBeenCalledExactlyOnceWith("Scout", true, "team");
+      expect(setBotMayAssign).not.toHaveBeenCalled();
+      show("Reader");
+    } finally { await act(() => finish()); }
+    expect(root.textContent).not.toContain("Registered:");
+  });
+});
+
+it("offers a read-only retry when the first team queue load fails", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const convs = [{ id: "b1", title: "Triage", bot: true }];
+  let state = { convs, sessions: {}, runs: {}, work: { team: true, loading: false, bots: [], error: "Team queue is unavailable." } } as unknown as UiState;
+  const workAct = vi.fn();
+  const row = { id: "b1", title: "Triage", registered: true, tasks: [task()] };
+  const loadWork = vi.fn(async () => {});
+  const c = { loadWork, workAct, scheduledRuns: async () => [], state } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={state} />, root);
+  await act(show);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Team queue is unavailable.");
+  expect(root.textContent).not.toContain("No bots yet");
+
+  loadWork.mockImplementationOnce(async () => {
+    state = { ...state, work: { team: true, loading: false, bots: [row] } };
+    show();
+  });
+  loadWork.mockClear();
+  await act(() => must(button(root, "Check now"), "Check now").click());
+  expect(loadWork).toHaveBeenCalledTimes(1);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(root.textContent).toContain(must(row.tasks[0], "the first task").title);
+});
+
 describe("the Work page's scheduled runs", () => {
+  it("loads the replacement bot's queue even when the bot count is unchanged", async () => {
+    const old: ScheduledRun = { id: "old", botId: "b1", triggerId: "daily", label: "Old bot check", scheduledAt: 1, queuedAt: 1 };
+    const next: ScheduledRun = { ...old, id: "new", botId: "b2", label: "Current bot check" };
+    let release!: (rows: ScheduledRun[]) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>().mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValue([next]);
+    const { root, replaceBot, startScheduledRun } = page(task(), undefined, [], read);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    replaceBot();
+    await act(() => release([old]));
+    await vi.waitFor(() => expect(root.textContent).toContain("Current bot check"));
+    expect(root.textContent).not.toContain("Old bot check");
+    await act(() => button(root, "Start")!.click());
+    expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b2", "new");
+  });
+
+  it("ignores the old scheduled action's failure and does not reload after its list was replaced", async () => {
+    const old: ScheduledRun = { id: "old", botId: "b1", triggerId: "daily", label: "Old bot check", scheduledAt: 1, queuedAt: 1 };
+    const next: ScheduledRun = { ...old, id: "new", botId: "b2", label: "Current bot check" };
+    const read = vi.fn<() => Promise<ScheduledRun[]>>().mockResolvedValueOnce([old]).mockResolvedValue([next]);
+    const { root, replaceBot, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
+    let fail!: (error: Error) => void;
+    startScheduledRun.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await vi.waitFor(() => expect(button(root, "Start")?.disabled).toBe(false));
+    await act(() => button(root, "Start")!.click());
+    expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", "old");
+    replaceBot();
+    await vi.waitFor(() => expect(root.textContent).toContain("Current bot check"));
+    await act(async () => { fail(new Error("The older run was refused")); });
+    expect(root.textContent).not.toContain("The older run was refused");
+    expect(root.textContent).not.toContain("Old bot check");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
+  it("does not dismiss a scheduled run while its Start action is pending", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    let release!: () => void;
+    startScheduledRun.mockImplementationOnce(() => new Promise<boolean>(resolve => { release = () => resolve(false); }));
+    await vi.waitFor(() => expect(button(root, "Start")).toBeDefined());
+    const start = button(root, "Start")!, dismiss = button(root, "Dismiss")!;
+    await act(() => { start.click(); dismiss.click(); start.click(); });
+    try {
+      expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+      expect(dismissScheduledRun).not.toHaveBeenCalled();
+      expect(start.disabled).toBe(true);
+      expect(dismiss.disabled).toBe(true);
+    } finally { await act(() => release()); }
+    await vi.waitFor(() => expect(button(root, "Dismiss")?.disabled).toBe(false));
+    await act(() => { button(root, "Dismiss")!.click(); });
+    expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
+  it.each(["Start", "Dismiss"])("explains an unconfirmed %s even if the run leaves the waiting list", async (action) => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    const actOnRun = action === "Start" ? startScheduledRun : dismissScheduledRun;
+    const removeFromQueue = actOnRun.getMockImplementation()!;
+    actOnRun.mockImplementationOnce(async (bot, id) => {
+      await removeFromQueue(bot, id);
+      return false;
+    });
+    await vi.waitFor(() => expect(button(root, action)).toBeDefined());
+    await act(() => { button(root, action)!.click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(`Could not confirm ${action.toLowerCase()} for “Daily check”`));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    expect(actOnRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
+  it("offers a read-only retry when the scheduled queue could not be loaded", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockRejectedValueOnce(new Error("Fixture queue read failed"))
+      .mockResolvedValueOnce([run]);
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Could not load scheduled runs"));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    await act(() => { button(root, "Retry scheduled runs")!.click(); });
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Daily check"));
+    expect(queue()?.textContent).not.toContain("Could not load");
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
+  it("can find a newly waiting run without closing an initially empty Work page", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    let finish!: (rows: ScheduledRun[]) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("No scheduled runs are waiting."));
+    await act(() => { button(root, "Check scheduled runs")!.click(); });
+    expect(queue()?.textContent).toContain("Checking scheduled runs");
+    expect(queue()?.textContent).not.toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(true);
+    expect(button(root, "Start")).toBeUndefined();
+    await act(() => { finish([run]); });
+    await vi.waitFor(() => expect(queue()?.textContent).toContain("Daily check"));
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
     const due = Date.now() - 60_000;
     const runs: ScheduledRun[] = [
@@ -60,7 +262,8 @@ describe("the Work page's scheduled runs", () => {
     expect(startScheduledRun).toHaveBeenCalledWith("b1", `daily@${due}`);
     await act(async () => { [...root.querySelector('[aria-label="Scheduled runs waiting for you"]')!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(dismissScheduledRun).toHaveBeenCalledWith("b1", `weekly@${due}`);
-    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')?.textContent).toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(false);
   });
 });
 
@@ -73,7 +276,7 @@ describe("the Work page's held report", () => {
     expect(box.maxLength).toBe(4000);
     // as shown
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
     // edited by the owner first
     const edited = "Checked: the notes are fine.";
     await act(async () => {
@@ -81,7 +284,55 @@ describe("the Work page's held report", () => {
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
+  });
+
+  it("does not put an earlier posting refusal under a newer report", async () => {
+    const initial = task();
+    const { root, workAct, recover } = page(initial, "Original report");
+    let fail!: (reason: Error) => void;
+    workAct.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const box = root.querySelector("textarea")!;
+    await act(() => {
+      box.value = "My private edits";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { button(root, "Post report")!.click(); });
+    const next = task({ work: { ...initial.work!, held: { run: "run_2", hash: "y" } } });
+    recover(next, "Replacement report");
+    expect(button(root, "Review current report")?.disabled).toBe(true);
+    await act(async () => { fail(new Error("Could not post the original report")); });
+    await vi.waitFor(() => expect(button(root, "Review current report")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("Could not post the original report");
+    expect([...root.querySelectorAll("textarea")].map(node => node.value)).toEqual(["Replacement report", "My private edits"]);
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "My private edits", { run: "run_1", hash: "x" });
+    await act(() => { button(root, "Review current report")!.click(); });
+    await act(() => { button(root, "Post report")!.click(); });
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", "Replacement report", { run: "run_2", hash: "y" });
+  });
+
+  it("turns down only the reviewed report and keeps its refusal off a replacement", async () => {
+    const initial = task();
+    const { root, workAct, recover } = page(initial, "Same report text");
+    let refuse!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => { refuse = reject; });
+    void pending.catch(() => {});
+    workAct.mockReturnValueOnce(pending);
+    await act(async () => { button(root, "Turn down")!.click(); });
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("decline", "t1", undefined, { run: "run_1", hash: "x" });
+    recover(task({ work: { ...initial.work!, held: { run: "run_2", hash: "x" } } }), "Same report text");
+    await act(async () => { refuse(new Error("The original decline could not be confirmed")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(button(root, "Turn down")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("The original decline could not be confirmed");
+    expect(root.querySelector("textarea")?.value).toBe("Same report text");
+    expect(workAct).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a posting refusal when the reviewed report is still current", async () => {
+    const { root, workAct } = page(task(), "Original report");
+    workAct.mockRejectedValueOnce(new Error("Could not post this report"));
+    await act(() => { button(root, "Post report")!.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not post this report"));
   });
 
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
@@ -103,8 +354,10 @@ describe("Bot Studio's work rules", () => {
       return undefined;
     });
     const c = { setBotWorkRules } as unknown as Controller;
-    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...conv } as never} />, root));
-    return { root, setBotWorkRules };
+    const show = (next: Record<string, unknown>) =>
+      act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Triage", bot: true, ...next } as never} />, root));
+    show(conv);
+    return { root, setBotWorkRules, show };
   }
   const select = (root: HTMLElement, id: string) => root.querySelector<HTMLSelectElement>(`#${id}`)!;
   const choose = async (el: HTMLSelectElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -130,6 +383,43 @@ describe("Bot Studio's work rules", () => {
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ apps: [{ app: "dev.mini.capital", start: "start", results: "hold" }] }), { confirm: false });
   });
 
+  it("accepts one reviewed Agent work rules confirmation before repaint", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+    await choose(select(root, "rule-b1-federated-results"), "post");
+    let settle!: () => void;
+    const held = new Promise<undefined>(resolve => { settle = () => resolve(undefined); });
+    setBotWorkRules.mockReturnValueOnce(held);
+    try {
+      const approve = button(root, "Allow anyway")!, cancel = button(root, "Keep it waiting")!;
+      await act(() => { approve.click(); approve.click(); cancel.click(); });
+      expect(setBotWorkRules).toHaveBeenCalledTimes(2);
+      expect(button(root, "Allow anyway")?.disabled).toBe(true);
+      expect(button(root, "Keep it waiting")?.disabled).toBe(true);
+      await act(async () => { settle(); await held; });
+      expect(root.querySelector("[role=alert]")).toBeNull();
+      expect(setBotWorkRules.mock.calls[1]?.[2]).toEqual({ confirm: true });
+    } finally { settle(); }
+  });
+
+  it("does not offer an earlier bot's work rule confirmation on a replacement bot", async () => {
+    const { root, setBotWorkRules, show } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
+    let reject!: (error: Error) => void;
+    const held = new Promise<undefined>((_, fail) => { reject = fail; });
+    setBotWorkRules.mockReturnValueOnce(held);
+    try {
+      await choose(select(root, "rule-b1-federated-results"), "post");
+      show({ id: "b2", title: "Second bot" });
+      await act(async () => {
+        reject(Object.assign(new Error("Original bot confirmation"), { code: "confirm_required" }));
+        await held.catch(() => {});
+      });
+      expect(button(root, "Allow anyway")).toBeUndefined();
+      expect(root.textContent).not.toContain("Original bot confirmation");
+      expect(setBotWorkRules).toHaveBeenCalledTimes(1);
+      expect(select(root, "rule-b2-federated-results").value).toBe("hold");
+    } finally { reject(new Error("Test completed")); }
+  });
+
   it("asks before remote mail may run with its answers going out, says why, and saves only on Allow anyway", async () => {
     const { root, setBotWorkRules } = editor({ botWorkRules: { rows: { federated: { start: "start", results: "hold" } } } });
     await choose(select(root, "rule-b1-federated-results"), "post");
@@ -144,5 +434,89 @@ describe("Bot Studio's work rules", () => {
     await act(async () => { button(root, "Allow anyway")!.click(); });
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ rows: expect.objectContaining({ federated: { start: "start", results: "post" } }) }), { confirm: true });
     expect(root.querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+it("keeps edited held report text private when a same-text replacement run arrives", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Same report text");
+  await act(async () => {
+    const box = root.querySelector("textarea")!;
+    box.value = "My unpublished change";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const replacement = task({ work: { ...original.work!, held: { run: "run_2", hash: "x" } } });
+  recover(replacement, "Same report text");
+  expect(root.querySelector("textarea")?.value).toBe("Same report text");
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  expect(workAct).not.toHaveBeenCalled();
+  await act(async () => { button(root, "Review current report")!.click(); });
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  await act(async () => { button(root, "Post report")!.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
+});
+
+it("sends one reviewed report when Post is clicked twice before repaint", async () => {
+  const { root, workAct } = page(task(), "Reviewed report");
+  const post = button(root, "Post report")!;
+  await act(async () => { post.click(); post.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Reviewed report", { run: "run_1", hash: "x" }]]);
+});
+
+describe("AGT-50 · Bot Studio's limits on board tasks", () => {
+  function editor(conv: Record<string, unknown> = {}) {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const setBotWorkRules = vi.fn(async () => undefined);
+    const c = { setBotWorkRules } as unknown as Controller;
+    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Finance helper", bot: true, ...conv } as never} />, root));
+    return { root, setBotWorkRules };
+  }
+  const typeTag = async (root: HTMLElement, v: string) => {
+    const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
+    await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { input.dispatchEvent(new Event("blur")); });
+  };
+
+  it("saves a tag and an at-once limit with the rows, and keeps them when a row changes", async () => {
+    const { root, setBotWorkRules } = editor();
+    await typeTag(root, "#Invoice");
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice" }), { confirm: false });
+    const max = must(root.querySelector<HTMLSelectElement>("#board-max-b1"));
+    await act(async () => { max.value = "3"; max.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3 }), { confirm: false });
+    const row = must(root.querySelector<HTMLSelectElement>("#rule-b1-colleague-start"));
+    await act(async () => { row.value = "start"; row.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3, rows: expect.objectContaining({ colleague: { start: "start", results: "hold" } }) }), { confirm: false });
+    expect(root.textContent).toContain("Only a task with #invoice in its title or notes starts on its own");
+  });
+
+  it("refuses a tag that is not one word, saves nothing, and clears the tag when emptied", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "invoice", maxAtOnce: 2 } });
+    expect(must(root.querySelector<HTMLInputElement>("#board-tag-b1")).value).toBe("#invoice");
+    expect(must(root.querySelector<HTMLSelectElement>("#board-max-b1")).value).toBe("2");
+    await typeTag(root, "two words");
+    expect(setBotWorkRules).not.toHaveBeenCalled();
+    expect(root.querySelector("[role=alert]")?.textContent).toContain("one word");
+    await typeTag(root, "");
+    const saved = (setBotWorkRules.mock.calls.at(-1) as unknown[] | undefined)?.[1] as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("tag");
+    expect(saved.maxAtOnce).toBe(2);
+  });
+
+  it("says on the Work page why an untagged task waits for the owner's Start", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const t = task({ title: "Reconcile Lumen Hosting", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const tagged = task({ id: "t2", title: "Check Brightside Cabs #invoice", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const c = { loadWork: async () => {}, workAct: vi.fn(), scheduledRuns: async () => [], state: { convs: [{ id: "b1", title: "Finance helper", bot: true }] } } as unknown as Controller;
+    const s = { convs: [{ id: "b1", title: "Finance helper", bot: true }], sessions: {}, runs: {}, work: { loading: false, team: true, bots: [{ id: "b1", title: "Finance helper", address: BOT, tag: "invoice", registered: true, tasks: [t, tagged] }] } } as unknown as UiState;
+    act(() => render(<WorkView c={c} s={s} />, root));
+    const items = [...root.querySelectorAll(".ag-mail-list li")].map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("Not tagged #invoice, so it waits for your Start.");
+    expect(items[1]).not.toContain("Not tagged");
+    expect(button(root, "Start")).toBeTruthy();
   });
 });

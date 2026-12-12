@@ -45,6 +45,15 @@
       "reason": "Open the Agent when you choose"
     }
   ],
+  "settings": [
+    {
+      "key": "labsCapitalWords",
+      "type": "boolean",
+      "title": "Labs: Capital in plain sentences",
+      "description": "Above the numbers on 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "actions": [
     {
       "id": "capital.hour.plan.v1",
@@ -603,8 +612,8 @@
     },
     {
       "id": "capital.promote.teamboard.v1",
-      "title": "Share to Team board",
-      "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+      "title": "Share to Board",
+      "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
       "input": {
         "type": "object",
         "properties": {

@@ -716,3 +716,321 @@ fn every_project_member_change_names_its_workspace() {
         assert_eq!(e["scope"], json!({"kind": "project", "projectId": c.w.project, "workspaceId": c.w.eng}), "{e}");
     }
 }
+
+// ---------------------------------------------------------------- idle log pruning
+
+use mini_portal::events::{CollabDraft, EventHub, HubStats, IDLE_LOG_TTL_MS};
+
+fn publish_ops(hub: &EventHub, org: &str, n: usize) {
+    for i in 0..n {
+        hub.publish_collab_ops(CollabDraft {
+            org_id: org.into(),
+            actor_id: "u1".into(),
+            workspace_id: "ws1".into(),
+            project_id: None,
+            target_id: "dev.mini.teamboard/prune".into(),
+            data: json!({"i": i}),
+        });
+    }
+}
+
+/// `after` as `(seqs, head, resync, more)`.
+fn after_seqs(hub: &EventHub, org: &str, since: u64) -> (Vec<u64>, u64, bool, bool) {
+    let (page, head, resync, more) = hub.after(org, since, 100);
+    (page.iter().map(|e| e.seq).collect(), head, resync, more)
+}
+
+/// Well past the idle window of anything published or subscribed to just now.
+fn idle_later() -> i64 {
+    mini_contract::now_ms() + IDLE_LOG_TTL_MS + 1
+}
+
+/// A pruned org keeps its head: the sequence carries on, a caught-up cursor misses nothing, and a cursor from before
+/// the prune is told to resync even after the new log has grown past it (it must never replay as if whole).
+#[test]
+fn a_pruned_org_carries_on_its_sequence_and_old_cursors_resync() {
+    let hub = EventHub::new();
+    publish_ops(&hub, "o", 5);
+    drop(hub.subscribe("o", Some(0)));
+    assert_eq!(hub.prune_idle(idle_later()), 1);
+    assert_eq!(
+        hub.stats(),
+        HubStats {
+            live_orgs: 0,
+            pruned_orgs: 1,
+            buffered_events: 0
+        }
+    );
+    assert_eq!(hub.head("o"), 5);
+    // the poll fallback answers from the kept head without making a log
+    assert_eq!(
+        after_seqs(&hub, "o", 5),
+        (vec![], 5, false, false),
+        "a caught-up poller is not resynced"
+    );
+    assert!(
+        hub.after("o", 2, 10).2,
+        "a cursor behind the head lost events"
+    );
+    assert!(hub.after("o", 0, 10).2);
+    assert!(
+        hub.after("o", 9, 10).2,
+        "a cursor ahead of the head is from another run"
+    );
+    assert_eq!(hub.stats().live_orgs, 0);
+
+    // a caught-up stream resumes without a resync and gets exactly the new events, numbered on from the head
+    let mut at_head = hub.subscribe("o", Some(5));
+    assert!(!at_head.resync && at_head.replay.is_empty() && at_head.head == 5);
+    assert!(hub.subscribe("o", Some(2)).resync);
+    publish_ops(&hub, "o", 10);
+    let live: Vec<u64> = (0..10)
+        .map(|_| at_head.rx.try_recv().unwrap().seq)
+        .collect();
+    assert_eq!(live, (6..=15).collect::<Vec<_>>());
+    assert!(at_head.rx.try_recv().is_err());
+
+    // the old cursor is now inside the new log's range and still resyncs, on both paths
+    let stale = hub.subscribe("o", Some(2));
+    assert!(stale.resync && stale.replay.is_empty() && stale.head == 15);
+    assert_eq!(after_seqs(&hub, "o", 2), (vec![], 15, true, false));
+    // a cursor at the prune boundary replays all the new events
+    assert_eq!(
+        after_seqs(&hub, "o", 5),
+        ((6..=15).collect(), 15, false, false)
+    );
+}
+
+/// Only logs nobody uses go: an open stream or a recent event keeps a log; an org that never had an event leaves
+/// nothing behind.
+#[test]
+fn only_idle_logs_without_listeners_are_pruned() {
+    // taken first, so every log below is at most this old (a stall here cannot make one look idle)
+    let now = mini_contract::now_ms();
+    let hub = EventHub::new();
+    publish_ops(&hub, "listened", 3);
+    let listener = hub.subscribe("listened", None);
+    publish_ops(&hub, "recent", 2);
+    drop(hub.subscribe("quiet", None));
+
+    assert_eq!(hub.prune_idle(now), 0, "nothing is an hour old yet");
+    assert_eq!(hub.prune_idle(now + IDLE_LOG_TTL_MS - 1), 0);
+    assert_eq!(
+        hub.prune_idle(idle_later()),
+        2,
+        "recent and quiet go once idle; the listened-to org stays"
+    );
+    assert_eq!(
+        hub.stats(),
+        HubStats {
+            live_orgs: 1,
+            pruned_orgs: 1,
+            buffered_events: 3
+        }
+    );
+    assert_eq!(
+        (hub.head("listened"), hub.head("recent"), hub.head("quiet")),
+        (3, 2, 0)
+    );
+    assert_eq!(after_seqs(&hub, "quiet", 0), (vec![], 0, false, false));
+
+    drop(listener);
+    assert_eq!(hub.prune_idle(idle_later()), 1, "the last stream closed");
+    assert_eq!(
+        hub.stats(),
+        HubStats {
+            live_orgs: 0,
+            pruned_orgs: 2,
+            buffered_events: 0
+        }
+    );
+    // pruning again is a no-op
+    assert_eq!(hub.prune_idle(idle_later()), 0);
+}
+
+/// Pruning while events are being published never detaches a log mid-publish: no event is lost and no `seq` is
+/// handed out twice, however often the logs come and go.
+#[test]
+fn pruning_during_publishes_loses_no_event_and_reuses_no_seq() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    const ORGS: usize = 3;
+    const THREADS: usize = 6;
+    const PER_THREAD: usize = 1_500;
+    let hub = Arc::new(EventHub::new());
+    let done = Arc::new(AtomicBool::new(false));
+    let pruner = {
+        let (hub, done) = (hub.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut pruned = 0;
+            while !done.load(Ordering::Relaxed) {
+                pruned += hub.prune_idle(idle_later());
+            }
+            pruned
+        })
+    };
+    let publishers: Vec<_> = (0..THREADS)
+        .map(|t| {
+            let hub = hub.clone();
+            std::thread::spawn(move || publish_ops(&hub, &format!("org{}", t % ORGS), PER_THREAD))
+        })
+        .collect();
+    for p in publishers {
+        p.join().unwrap();
+    }
+    done.store(true, Ordering::Relaxed);
+    let pruned = pruner.join().unwrap();
+    assert!(pruned > 0, "the logs were pruned while in use");
+
+    let per_org = (THREADS / ORGS * PER_THREAD) as u64;
+    for o in 0..ORGS {
+        let org = format!("org{o}");
+        assert_eq!(
+            hub.head(&org),
+            per_org,
+            "{org}: every publish got its own seq"
+        );
+        // whatever is still buffered is gapless up to the head
+        let (seqs, head, resync, _) = after_seqs(&hub, &org, per_org - 10);
+        assert_eq!(head, per_org);
+        assert!(
+            resync || seqs == (per_org - 9..=per_org).collect::<Vec<_>>(),
+            "{org}: {seqs:?}"
+        );
+    }
+}
+
+/// Over HTTP: after the hub drops an idle org's log, a poll or SSE resume from an old cursor gets `resync: true`,
+/// one from the head carries on, and new events keep their numbering.
+#[test]
+fn http_cursors_from_before_a_prune_are_told_to_resync() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let b = head(&p, org, &c.rahul);
+    for n in 1..=3 {
+        p.ok(p.post(
+            &format!("{ws}/tasks"),
+            &c.rahul,
+            json!({"title": format!("task {n}")}),
+        ));
+    }
+    let hub = p.portal.as_ref().unwrap().state().events().clone();
+    assert!(hub.prune_idle(idle_later()) >= 1);
+    assert_eq!(hub.head(org), b + 3);
+
+    let old = p.ok(p.get(&format!("{}?since={b}", events_path(org)), &c.rahul));
+    assert_eq!(
+        (
+            old["resync"].as_bool(),
+            old["events"].as_array().unwrap().len()
+        ),
+        (Some(true), 0)
+    );
+    let at_head = p.ok(p.get(&format!("{}?since={}", events_path(org), b + 3), &c.rahul));
+    assert_eq!(
+        (at_head["resync"].as_bool(), at_head["cursor"].as_u64()),
+        (Some(false), Some(b + 3))
+    );
+
+    let s = p.sse(&events_path(org), &c.rahul, Some(&(b + 1).to_string()));
+    let frames = [s.next_event(WAIT).unwrap(), s.next_event(WAIT).unwrap()];
+    assert_eq!(types(&frames), ["ready", "resync"]);
+    assert_eq!(frames[0].json()["head"].as_u64(), Some(b + 3));
+
+    p.ok(p.post(
+        &format!("{ws}/tasks"),
+        &c.rahul,
+        json!({"title": "after the prune"}),
+    ));
+    let next = p.ok(p.get(&format!("{}?since={}", events_path(org), b + 3), &c.rahul));
+    assert_eq!(poll_types(&next), ["task.created"]);
+    assert_eq!(
+        (next["events"][0]["seq"].as_u64(), next["resync"].as_bool()),
+        (Some(b + 4), Some(false))
+    );
+    let old = p.ok(p.get(&format!("{}?since={b}", events_path(org)), &c.rahul));
+    assert_eq!(
+        old["resync"], true,
+        "the old cursor is still stale after new events"
+    );
+}
+
+/// Live heap bytes of this test binary, for [`prune_measure`] (RSS would not show memory the allocator keeps).
+static HEAP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+struct CountingAlloc;
+unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+        let p = unsafe { std::alloc::System.alloc(l) };
+        if !p.is_null() {
+            HEAP.fetch_add(l.size() as isize, std::sync::atomic::Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(p, l) };
+        HEAP.fetch_sub(l.size() as isize, std::sync::atomic::Ordering::Relaxed);
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: std::alloc::Layout, size: usize) -> *mut u8 {
+        let q = unsafe { std::alloc::System.realloc(p, l, size) };
+        if !q.is_null() {
+            HEAP.fetch_add(
+                size as isize - l.size() as isize,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        q
+    }
+}
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+fn heap_kib() -> isize {
+    HEAP.load(std::sync::atomic::Ordering::Relaxed) / 1024
+}
+
+/// Measurement, not a check: what 100k events leave behind before and after a prune, what the prune costs, and the
+/// longest another caller waited on the hub meanwhile.
+/// `cargo test -p mini-portal --test events -- --ignored --nocapture prune_measure`
+#[test]
+#[ignore]
+fn prune_measure() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    for (orgs, per_org) in [(1usize, 100_000usize), (1_000, 100), (10_000, 10)] {
+        let hub = Arc::new(EventHub::new());
+        let heap0 = heap_kib();
+        for o in 0..orgs {
+            publish_ops(&hub, &format!("org{o}"), per_org);
+        }
+        let (before, heap1) = (hub.stats(), heap_kib() - heap0);
+        // a reader that keeps asking the hub for a head, timing its longest wait
+        let stop = Arc::new(AtomicBool::new(false));
+        let probe = {
+            let (hub, stop) = (hub.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let mut worst = Duration::ZERO;
+                while !stop.load(Ordering::Relaxed) {
+                    let t = std::time::Instant::now();
+                    hub.head("org0");
+                    worst = worst.max(t.elapsed());
+                }
+                worst
+            })
+        };
+        std::thread::sleep(Duration::from_millis(5));
+        let t = std::time::Instant::now();
+        let pruned = hub.prune_idle(idle_later());
+        let took = t.elapsed();
+        stop.store(true, Ordering::Relaxed);
+        let stall = probe.join().unwrap();
+        let (after, heap2) = (hub.stats(), heap_kib() - heap0);
+        let t = std::time::Instant::now();
+        let again = hub.prune_idle(idle_later());
+        let noop = t.elapsed();
+        println!(
+            "{orgs} orgs x {per_org}: before {before:?} heap {heap1} KiB | prune {pruned} in {took:?}, longest reader wait {stall:?}, no-op pass {again} in {noop:?} | after {after:?} heap {heap2} KiB"
+        );
+    }
+}

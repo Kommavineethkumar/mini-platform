@@ -2,6 +2,7 @@
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
 import { defineWorker } from "@mini/sdk/worker";
+import { expectedProblem, undoPause, undoResume } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
   BOT_TRIGGER,
@@ -40,6 +41,7 @@ import {
   dateVars,
   dayRange,
   digestActivity,
+  ASK_SKIPPED,
   gateReason,
   handoffFor,
   isHeartbeat,
@@ -62,6 +64,7 @@ import {
   type RoutineCreateInput,
   validateRecipe,
 } from "./core";
+import { type RunningMark, isLive, recipeEntries } from "./sidebar";
 
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
@@ -74,34 +77,60 @@ const kv = {
     const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix });
     return r?.keys ?? [];
   },
+  /**
+   * The values under `prefix`, in key order, in one `getPrefix`. A host without it, or a full page (the host caps it at
+   * PREFIX_LIMIT rows, so more may exist), takes `list` + one `get` per key, 8 at a time.
+   */
+  async values<T>(ctx: WorkerCtx, prefix: string): Promise<T[]> {
+    try {
+      const entries = (await ctx.cap<{ entries?: { value?: T | null }[] }>("storage.kv", "getPrefix", { prefix, limit: PREFIX_LIMIT }))?.entries;
+      if (Array.isArray(entries) && entries.length < PREFIX_LIMIT) return entries.flatMap((e) => (e?.value ? [e.value] : []));
+    } catch { /* list + get */ }
+    const out: T[] = [];
+    const keys = await kv.keys(ctx, prefix);
+    for (let i = 0; i < keys.length; i += 8) {
+      for (const value of await Promise.all(keys.slice(i, i + 8).map((key) => kv.get<T>(ctx, key)))) if (value) out.push(value);
+    }
+    return out;
+  },
+  /** The stored values of `keys` (missing ones absent): `getMany` per 500 keys, or one `get` each, 8 at a time. */
+  async many<T>(ctx: WorkerCtx, keys: string[]): Promise<Map<string, T>> {
+    const out = new Map<string, T>();
+    try {
+      for (let i = 0; i < keys.length; i += 500) {
+        const values = (await ctx.cap<{ values?: Record<string, T | null> }>("storage.kv", "getMany", { keys: keys.slice(i, i + 500) }))?.values ?? {};
+        for (const key of Object.keys(values)) { const v = values[key]; if (v != null) out.set(key, v); }
+      }
+      return out;
+    } catch { out.clear(); }
+    for (let i = 0; i < keys.length; i += 8) {
+      await Promise.all(keys.slice(i, i + 8).map(async (key) => { const v = await kv.get<T>(ctx, key); if (v !== null) out.set(key, v); }));
+    }
+    return out;
+  },
 };
+/** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
+const PREFIX_LIMIT = 2000;
 
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
-  const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
-  const stored: Recipe[] = [];
-  const keys = await kv.keys(ctx, KEY.recipe);
-  for (let i = 0; i < keys.length; i += 8) {
-    const batch = await Promise.all(keys.slice(i, i + 8).map((key) => kv.get<Recipe>(ctx, key)));
-    for (const recipe of batch) if (recipe) stored.push(recipe);
-  }
+  const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
+  const hidden = hiddenIds ?? [];
   const byId = new Map(stored.map((r) => [r.id, r]));
   const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
   const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
 }
 
-async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
-  const routines: (Routine & { history: RunRecord[] })[] = [];
-  const keys = await kv.keys(ctx, KEY.routine);
-  for (let i = 0; i < keys.length; i += 8) {
-    const batch = await Promise.all(keys.slice(i, i + 8).map(async (k) => {
-      const r = await kv.get<Routine>(ctx, k);
-      return r ? { ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) } : null;
-    }));
-    for (const routine of batch) if (routine) routines.push(routine);
-  }
+async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
+  const routines = await kv.values<Routine>(ctx, KEY.routine);
   routines.sort((a, b) => a.createdAt - b.createdAt);
   return routines;
+}
+
+async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
+  const routines = await listRoutinesOnly(ctx);
+  const history = await kv.many<RunRecord[]>(ctx, routines.map((r) => KEY.history + r.id));
+  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10) }));
 }
 
 // ---------------------------------------------------------------- routines and the host's scheduler
@@ -441,8 +470,13 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...values, inputs: values, ...dateVars(started, tz), routine: routine.label }, manual ? undefined : slot);
   }
   if (manual) out = { ...out, via: "manual" };
+  const comparison = routine.recipeId === "watch-page" && out.status === "ok"
+    ? out.steps.find((step) => step.action === "browser.page.compare.v1")?.output as { baseline?: boolean; changed?: boolean } | undefined
+    : undefined;
+  if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
   await remember(ctx, KEY.history + id, out);
-  if (!held) await notify(ctx, routine.notify, out, routine.label);
+  if (!isHeartbeat(routine)) await publishSidebar(ctx);
+  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
@@ -535,6 +569,12 @@ const senderOf = (ctx: WorkerCtx): string => (ctx.actor.kind === "app" ? `app:${
 
 const createdBy = callerOf;
 
+/** An undo's check (undo.ts): the routine must still be as the change left it, else nothing changes. */
+function unchangedSince(expected: unknown, r: Routine) {
+  const problem = expectedProblem(expected, r);
+  if (problem) throw Object.assign(new Error(problem), { code: "conflict", detail: { routine: r.id } });
+}
+
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
   if (!key) throw new Error('"id" is required');
@@ -544,7 +584,17 @@ async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
 }
 
 async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefined> {
-  return (await allRecipes(ctx)).find((r) => r.id === id);
+  if (!id) return undefined;
+  const builtin = BUILTIN.find((b) => b.id === id);
+  if (builtin) {
+    const [stored, hidden] = await Promise.all([
+      kv.get<Recipe>(ctx, KEY.recipe + id),
+      kv.get<string[]>(ctx, KEY.hidden),
+    ]);
+    if (hidden?.includes(id)) return undefined;
+    return { ...builtin, ...(stored ?? {}), builtin: true };
+  }
+  return (await kv.get<Recipe>(ctx, KEY.recipe + id)) ?? undefined;
 }
 
 /** Side-effect classes of the actions installed here (to apply the recipe's mode before a step runs). */
@@ -580,9 +630,48 @@ interface ExecOpts {
   slot?: number;
   /** Someone other than the person made or fired it: its agent part runs no looser than Ask. */
   untrusted?: boolean;
+  /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
+  confirmed?: ReadonlySet<number>;
 }
 
+/**
+ * Run a recipe, marked as running in Mini's sidebar while its steps go (flow TAB-30): the mark is kept under
+ * `running:<id>` and dropped at the end whatever happens. The caller publishes the finished run once it is remembered.
+ * Neither the mark nor the sidebar can fail the run.
+ */
 async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
+  const mark: RunningMark = { runId: newId("run"), recipeId: recipe.id, at: Date.now() };
+  let marked = false;
+  try { await kv.set(ctx, KEY.running + mark.runId, mark); marked = true; } catch (e) { ctx.log("running mark not kept", errText(e)); }
+  if (marked) await publishSidebar(ctx);
+  try {
+    return await runSteps(ctx, recipe, values, o);
+  } finally {
+    if (marked) await kv.del(ctx, KEY.running + mark.runId).catch((e: unknown) => ctx.log("running mark not removed", errText(e)));
+  }
+}
+
+/**
+ * Keep Mini's sidebar showing the recipes running now and the ones run lately (manual runs and recipe routines' runs),
+ * titles only (`recipeEntries`). Drops running marks too old to be a live run. Never fails the action: the sidebar is a
+ * view, not the data.
+ */
+async function publishSidebar(ctx: WorkerCtx) {
+  try {
+    const now = Date.now();
+    const [recipes, manual, routines, marks] = await Promise.all([allRecipes(ctx), kv.get<RunRecord[]>(ctx, KEY.recent), listRoutinesOnly(ctx), kv.values<RunningMark>(ctx, KEY.running)]);
+    const ofRecipes = routines.filter((r) => !isHeartbeat(r));
+    const history = ofRecipes.length ? await kv.many<RunRecord[]>(ctx, ofRecipes.map((r) => KEY.history + r.id)) : new Map<string, RunRecord[]>();
+    const runs = [...(manual ?? []), ...[...history.values()].flat()];
+    const titles = new Map(recipes.map((r) => [r.id, r.title] as const));
+    await ctx.cap("shell.sidebar", "set", { entries: recipeEntries(runs, marks, (id) => titles.get(id), now) });
+    for (const m of marks) {
+      if (m?.runId && !isLive(m, now)) await kv.del(ctx, KEY.running + m.runId).catch(() => undefined);
+    }
+  } catch (e) { ctx.log("sidebar not updated", errText(e)); }
+}
+
+async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, string>, o: ExecOpts): Promise<RunOutput> {
   const started = Date.now();
   const runId = newId("run");
   const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(started, o.tz), steps: [] as unknown[] };
@@ -607,6 +696,12 @@ async function execute(ctx: WorkerCtx, recipe: Recipe, values: Record<string, st
     if (!mayRun(recipe.mode, side)) {
       // A step the mode keeps from running was not done: the run says so (partial) instead of reporting ok.
       steps.push({ ...base, status: "skipped", error: gateReason(side), ms: 0 });
+      done.push({ error: "skipped" });
+      continue;
+    }
+    if (step.ask && !o.confirmed?.has(index)) {
+      // It asked the person first when it was done, so it never runs without their yes for this run.
+      steps.push({ ...base, status: "skipped", error: ASK_SKIPPED, ms: 0 });
       done.push({ error: "skipped" });
       continue;
     }
@@ -714,6 +809,7 @@ export default defineWorker<RecipesActions>({
       if (hidden.includes(r.id)) await kv.set(ctx, KEY.hidden, hidden.filter((h) => h !== r.id));
     }
     ctx.log("saved recipe", r.id);
+    await publishSidebar(ctx); // a new title shows on its row
     return { recipe: (await findRecipe(ctx, r.id)) ?? r };
   },
 
@@ -725,8 +821,10 @@ export default defineWorker<RecipesActions>({
     if (BUILTIN.some((b) => b.id === id)) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
+      await publishSidebar(ctx);
       return { deleted: true };
     }
+    if (existed) await publishSidebar(ctx); // a deleted recipe has no row
     return { deleted: existed };
   },
 
@@ -736,16 +834,24 @@ export default defineWorker<RecipesActions>({
     const values = resolveInputs(recipe, input?.inputs ?? {});
     // An agent calling this gets the prompt back to follow itself (never a nested agent run).
     const agentic = ctx.actor.kind === "agent" || ctx.actor.kind === "external";
-    const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual" });
-    await remember(ctx, KEY.recent, out);
-    return out;
+    // A yes to a step that asks first counts only from the person, or from Recipes' own view, which asked them.
+    const mayConfirm = ctx.actor.kind === "user" || (ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID);
+    const confirmed = mayConfirm && Array.isArray(input?.confirmed) ? new Set(input.confirmed.filter((n): n is number => Number.isInteger(n))) : undefined;
+    try {
+      const out = await execute(ctx, recipe, values, { headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", ...(confirmed ? { confirmed } : {}) });
+      await remember(ctx, KEY.recent, out);
+      return out;
+    } finally {
+      // The run's row stops saying Running, and shows how it went once it is remembered.
+      await publishSidebar(ctx);
+    }
   },
 
   async "recipes.trigger.event.v1"(input, ctx) {
     const event = typeof input?.event === "string" ? input.event.trim() : "";
     if (!event) throw new Error("An event is required.");
     const records: RunRecord[] = [];
-    for (const routine of await listRoutines(ctx)) {
+    for (const routine of await listRoutinesOnly(ctx)) {
       if (!routine.enabled || routine.triggerOnEvent !== event || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       const key = `event-cooldown:${routine.id}`;
       const now = Date.now();
@@ -861,11 +967,14 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.routine.pause.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
-    return { routine: next };
+    // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
+    const undo = undoPause(next, r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /**
@@ -878,11 +987,13 @@ export default defineWorker<RecipesActions>({
     if (by !== "you" && r.createdBy !== by) {
       throw Object.assign(new Error("Only the person can resume this routine (Recipes, or Bot Studio in Agent)."), { code: "forbidden", detail: { routine: r.id } });
     }
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
-    return { routine: next };
+    const undo = undoResume(next, !r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
@@ -907,17 +1018,20 @@ export default defineWorker<RecipesActions>({
   async "recipes.routine.delete.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
     await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
-    await kv.del(ctx, KEY.routine + r.id);
-    await kv.del(ctx, KEY.history + r.id);
-    await kv.del(ctx, KEY.manual + r.id);
-    await clearDeferral(ctx, r.id);
+    await Promise.all([
+      kv.del(ctx, KEY.routine + r.id),
+      kv.del(ctx, KEY.history + r.id),
+      kv.del(ctx, KEY.manual + r.id),
+      clearDeferral(ctx, r.id),
+    ]);
+    if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
     return { deleted: true };
   },
 
   async "recipes.widget.next.v1"(input, ctx) {
-    const routines = await reconciledRoutines(ctx);
-    const recipes = await allRecipes(ctx);
-    return nextRoutinesWidget(routines, (id) => recipes.find((r) => r.id === id)?.title, input);
+    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const titles = new Map(recipes.map((r) => [r.id, r.title]));
+    return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
   async "recipes.activity.v1"(input, ctx) {

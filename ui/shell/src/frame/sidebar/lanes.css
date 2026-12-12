@@ -1,0 +1,63 @@
+/* Lanes (labs.lanes; frame/sidebar/Lanes.tsx): the room you are in as a few horizontal lanes. Each lane is a band with its
+   name, a count, Open and a menu, and its items as chips that wrap. A chip that changes lane zips across to where it landed
+   (the kit's FLIP, at the slow settle) and keeps a soft ring for a moment; Reduce Motion turns both off. */
+.rm-lanes { --dur-layout: var(--dur-slow); display: flex; flex-direction: column; gap: var(--sp-15); margin: 0 var(--sp-2); animation: rm-lanes-in var(--dur-enter) var(--ease) both; }
+.rm-lane { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep);
+  transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rm-lane[data-over] { background: color-mix(in srgb, var(--sb-accent) 10%, var(--sb-fill)); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-lane-head { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-05) 0 var(--sp-1); }
+.rm-lane-name { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--sb-label); font-size: var(--fs-meta); font-weight: 600; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-lane-name:focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-md) var(--sb-accent); border-radius: var(--r-xs); }
+.rm-lane-rename { font-size: var(--fs-meta); }
+.rm-lane-head .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-lane-head .rm-ghost { min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); }
+.rm-lane-head .rm-ghost:disabled { opacity: var(--op-disabled); }
+.rm-lane-items { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.rm-lane-empty { margin: 0; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); outline: 1px dashed var(--sb-label3); outline-offset: -1px; color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-lane-add { align-self: flex-start; margin: 0; }
+
+.rm-chip { position: relative; display: flex; max-width: 100%; min-width: 0; border-radius: var(--c-chip-r, var(--r-md)); }
+.rm-chip-b { display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-chip-r, var(--r-md));
+  background: var(--c-chip-c, var(--sb-fill2)); box-shadow: var(--c-chip-sh, none); color: var(--sb-label); font-size: var(--fs-meta); text-align: left; }
+.rm-chip-b .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-chip-b:hover { background: var(--c-row-hov-c, var(--sb-fill3)); }
+.rm-chip-b:focus-visible { outline: none; box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-chip.sel .rm-chip-b { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-accent) 16%, var(--sb-fill2))); font-weight: 600; }
+.rm-chip.lifting { opacity: .5; }
+/* Where a dragged chip would land: a bar before this chip, or after the last one. */
+.rm-chip[data-drop]::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: 2px; border-radius: var(--r-2xs); background: var(--sb-accent); }
+.rm-chip[data-drop="before"]::before { left: calc(-1 * var(--sp-1) / 2 - 1px); }
+.rm-chip[data-drop="after"]::before { right: calc(-1 * var(--sp-1) / 2 - 1px); }
+/* Just landed: a soft ring that fades. */
+.rm-chip[data-landed] .rm-chip-b { animation: rm-landed var(--dur-slow) var(--ease) 2; }
+
+/* A room you are not in, as lanes, read only (LanesPeek): the same bands and chips, quieter, with what the room does not
+   keep said underneath. An item that is not open now is dimmed. */
+.rm-peek { margin-top: var(--sp-1); }
+.rm-peek-head { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05) 0 var(--sp-1); }
+.rm-peek-head .t { flex: 1; min-width: 0; color: var(--sb-label); font-size: var(--fs-meta); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-peek-sub { margin: 0; padding: 0 var(--sp-1); color: var(--sb-label3); font-size: var(--fs-meta); }
+.rm-peek .rm-lane-name { cursor: default; }
+.rm-peek-chip[data-closed] .rm-chip-b { background: none; color: var(--sb-label2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.rm-peek-missing { margin: 0; padding: 0 var(--sp-1) 0 var(--sp-35); color: var(--sb-label3); font-size: var(--fs-meta); }
+
+/* The rail (the sidebar collapsed, as Dusk sets it): the room's lanes as small labelled groups of icons. */
+.rm-rail-lane { display: flex; flex-direction: column; align-items: center; gap: var(--sp-05); width: 100%; padding-top: var(--sp-05); border-top: 1px solid var(--sb-sep); }
+.rm-rail-lane:first-child { border-top: 0; padding-top: 0; }
+.rm-rail-name { max-width: 100%; padding: 0 var(--sp-05); color: var(--sb-label3); font-size: var(--fs-micro); font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+@keyframes rm-lanes-in { from { opacity: .4; transform: scaleY(.96); transform-origin: top; } to { opacity: 1; transform: none; } }
+@keyframes rm-landed { 50% { box-shadow: 0 0 0 var(--bw-strong) color-mix(in srgb, var(--sb-accent) 45%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .rm-lanes, :root:not([data-motion="full"]) .rm-chip[data-landed] .rm-chip-b { animation: none; }
+  :root:not([data-motion="full"]) .rm-lanes { --dur-layout: 1ms; }
+  :root:not([data-motion="full"]) .rm-lane { transition: none; }
+}
+:root[data-motion="reduced"] .rm-lanes, :root[data-motion="reduced"] .rm-chip[data-landed] .rm-chip-b { animation: none; }
+:root[data-motion="reduced"] .rm-lanes { --dur-layout: 1ms; }
+:root[data-motion="reduced"] .rm-lane { transition: none; }
+
+/* The toggle beside the room's name. */
+.rm-lanes-tgl[aria-pressed="true"] { background: var(--sb-fill2); color: var(--sb-label); }
+

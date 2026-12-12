@@ -2,7 +2,11 @@
 // feeds it real data (pane names, pending-request count, whether anything was ever saved) and draws what it returns.
 
 /** Real facts captured when the session came back. Nothing here is guessed. */
-export interface ResumeInfo { paneNames: string[]; pendingRequests: number }
+export interface ResumeInfo {
+  paneNames: string[]; pendingRequests: number;
+  /** The apps of the restored panes (UPD-06): the tabs their sidebar rows list are counted on the strip. */
+  appIds?: string[];
+}
 export interface ResumeSummary { text: string; announcement: string }
 
 const MAX_NAMES = 4;
@@ -15,13 +19,27 @@ export function listPaneNames(names: readonly string[]): string {
   return parts.length > MAX_NAMES ? `${parts.slice(0, MAX_NAMES).join(", ")} and ${parts.length - MAX_NAMES} more` : parts.join(", ");
 }
 
-/** The strip's sentence, or null when nothing came back (so there is nothing to say). */
-export function resumeSummary(info: ResumeInfo | null): ResumeSummary | null {
+/**
+ * The strip's sentence, or null when nothing came back (so there is nothing to say). `tabs` (UPD-06) is how many tabs the
+ * restored panes' apps list in the sidebar; it is said only when there are some.
+ */
+export function resumeSummary(info: ResumeInfo | null, tabs = 0): ResumeSummary | null {
   if (!info || info.paneNames.length === 0) return null;
   const n = info.paneNames.length;
   let text = `Restored ${n} ${n === 1 ? "pane" : "panes"}: ${listPaneNames(info.paneNames)}`;
+  if (Number.isInteger(tabs) && tabs > 0) text += ` · ${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
   if (info.pendingRequests > 0) text += ` · ${info.pendingRequests} ${info.pendingRequests === 1 ? "request is" : "requests are"} waiting for review`;
-  return { text, announcement: `${text}. Focus is on the active pane.` };
+  return { text, announcement: `${text}.` };
+}
+
+/**
+ * UPD-06: the tabs the restored panes' apps list in the sidebar, counted (no titles). A row the agent holds, a snoozed one and
+ * a row of an app that came back with no pane are not counted.
+ */
+export function restoredTabCount(rows: readonly { appId: string; kind: string; snoozedUntil?: number; state?: { agent?: boolean } }[], appIds: readonly string[] | undefined, now = Date.now()): number {
+  if (!appIds?.length) return 0;
+  const apps = new Set(appIds);
+  return rows.filter((r) => r.kind === "tab" && apps.has(r.appId) && !r.state?.agent && !(typeof r.snoozedUntil === "number" && r.snoozedUntil > now)).length;
 }
 
 export interface ResumeVisibility { enabled: boolean; dismissed: boolean; info: ResumeInfo | null }
@@ -53,5 +71,5 @@ export function firstRunChoices(apps: readonly { id: string; name: string }[]): 
 
 /** Sentence for a saved layout that was just applied. */
 export function appliedSummary(name: string, paneNames: readonly string[]): string {
-  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}. Focus is on the active pane.` : `Applied layout “${name}”.`;
+  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}.` : `Applied layout “${name}”.`;
 }

@@ -1,0 +1,73 @@
+// Downloads land (Labs, browse.html#downloads-land): the live half. When a download that this Browser view started finishes,
+// a card lands at the bottom of this pane (ui/Landing.tsx); it settles onto the shelf after a while, and the shelf keeps recent
+// ones. The rules are in core/landing.ts. With the Labs switch (`labsDownloads`) off nothing lands and no strip is drawn; the
+// Downloads list works as before either way. Nothing here opens or runs a file: Open is the existing `open.file` intent, for
+// PDFs only (live.ts openDownloadInReader), and only on a press.
+import { computed, effect, signal } from "@preact/signals";
+import { MAX_HIDDEN, addLanded, hideOnShelf, justLanded, liveLanded, readHidden, shelfOf } from "./core/landing";
+import { KV } from "./core/types";
+import { downloadChanges, downloads, loadDownloads } from "./live";
+import { mini } from "./mini";
+import { settings } from "./state";
+
+/** The Browser app's own Labs switch (manifest setting `labsDownloads`, off by default). */
+export const downloadsLandOn = computed(() => settings.value.labsDownloads === true);
+
+/** Ids of the cards landed in this pane, newest first (this view only: the pane that started the download). */
+export const landedIds = signal<string[]>([]);
+/** The strip shows the shelf as well as the landed cards. */
+export const shelfOpen = signal(false);
+/** Downloads the person took off the shelf (ids only). */
+export const shelfHidden = signal<string[]>([]);
+
+/** The landed downloads, newest first, without rows removed from the list meanwhile. */
+export const landed = computed(() => {
+  const list = downloads.value;
+  return liveLanded(landedIds.value, list).map((id) => list.find((d) => d.id === id)!);
+});
+/** The shelf now (recomputed when the list or the removals change; the 7-day window is read at that moment). */
+export const shelf = computed(() => shelfOf(downloads.value, shelfHidden.value, Date.now()));
+
+/** Called with every live change to the list: a download that just finished lands here. */
+export function noteLanding(before: Parameters<typeof justLanded>[0], after: Parameters<typeof justLanded>[1]): void {
+  if (!downloadsLandOn.peek()) return;
+  const d = justLanded(before, after);
+  if (!d) return;
+  landedIds.value = addLanded(landedIds.peek(), d.id);
+  void loadHidden();
+}
+downloadChanges.add(noteLanding);
+
+/** One card settles onto the shelf (it leaves the landed row; it is on the shelf already unless taken off). */
+export function settle(id: string): void { landedIds.value = landedIds.peek().filter((x) => x !== id); }
+/** Every landed card settles, and the strip closes. */
+export function closeStrip(): void { landedIds.value = []; shelfOpen.value = false; }
+
+let hiddenLoaded: Promise<void> | null = null;
+function loadHidden(): Promise<void> {
+  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => { shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])]; }, () => {});
+  return hiddenLoaded;
+}
+
+/** Open the strip on the shelf (from the Downloads list). Reads the saved list first so older downloads are there too. */
+export async function openShelf(): Promise<void> {
+  if (!downloadsLandOn.peek()) return;
+  shelfOpen.value = true;
+  await Promise.all([loadHidden(), loadDownloads()]);
+}
+
+/** Take a download off the shelf. It stays in the Downloads list and the file stays where it was saved. */
+export function takeOffShelf(id: string): void {
+  settle(id);
+  // A private row is hidden for this session only (its id is never saved); the saved list is the one `hideOnShelf` keeps.
+  const saved = hideOnShelf(shelfHidden.peek(), id, downloads.peek());
+  const listed = new Set(downloads.peek().map((d) => d.id));
+  shelfHidden.value = [id, ...shelfHidden.peek().filter((x) => x !== id)].filter((x) => listed.has(x)).slice(0, MAX_HIDDEN);
+  void mini.kv.set(KV.downloadShelf, saved).catch(() => {});
+}
+
+// Turning the switch off takes the strip away at once.
+effect(() => { if (!downloadsLandOn.value) { landedIds.value = []; shelfOpen.value = false; } });
+
+/** Test hook. */
+export function resetLandingForTest(): void { landedIds.value = []; shelfOpen.value = false; shelfHidden.value = []; hiddenLoaded = null; }

@@ -202,6 +202,12 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("vault.status", {})); // no lock state: keep what we know
     expect(s.vaultLocked.value).toBe(false);
   });
+  it("trust.changed bumps the rules tick the Trust ledger watches (TRUST-SPEC 6.3)", async () => {
+    const s = await import("./store");
+    const t0 = s.rulesTick.value;
+    s.handleEvent(ev("trust.changed", { line: "rule:r1" }));
+    expect(s.rulesTick.value).toBe(t0 + 1);
+  });
 
   it("an install.review nobody here started is offered after a moment, and answered when the app is installed", async () => {
     const s = await import("./store");
@@ -244,6 +250,50 @@ describe("host events in the shell store", () => {
     expect(s.SIDEBAR_WIDTH_DEFAULT).toBe(252);
     expect(s.sidebarWidth.value).toBe(252);
     expect(s.sidebarShown.value).toBe(s.sidebarMode.value === "full" || s.sidebarSheet.value);
+  });
+
+  it("opens an exact check pane only for its current context and installation", async () => {
+    const s = await import("./store");
+    s.status.value = { version: "1", role: "desktop", profile: "fixture", uptimeMs: 1, relaySession: null, portals: [] };
+    const atlas = { account: "acct_fixture", org: "org_fixture", workspace: "acct_fixture/ws_fixture", project: "atlas" };
+    const other = { ...atlas, project: "orion" };
+    const appId = "dev.mini.browser", viewId = "packet-send-checks";
+    const identity = { sha256: "a".repeat(64), installedAt: 7 };
+    const app = {
+      id: appId, version: "1.0.0", enabled: true, ...identity,
+      manifest: { id: appId, name: "Browser", version: "1.0.0", entry: { ui: "index.html" },
+        views: [{ id: "main", title: "Browser main", slots: ["pane"] }, { id: viewId, title: "Send checks", slots: ["pane"] }] },
+    };
+    const set = (active: typeof atlas, installed: typeof app) => {
+      s.contexts.value = { active, local: [], accounts: [] };
+      s.apps.value = [installed] as never;
+      s.layout.value = { mode: 1, items: [] };
+    };
+    const deliver = (extra: Record<string, unknown> = {}) =>
+      s.handleEvent(ev("view.open.here", { appId, viewId, context: atlas, ...identity, ...extra }));
+    set(other, app);
+    deliver();
+    expect(s.activeContext.value).toEqual(other);
+    expect(s.layout.value.items).toEqual([]);
+    expect(calls).toEqual([]);
+
+    for (const rejected of [
+      { ...app, enabled: false },
+      { ...app, installedAt: 8 },
+      { ...app, sha256: "b".repeat(64) },
+      { ...app, manifest: { ...app.manifest, views: app.manifest.views.slice(0, 1) } },
+    ]) {
+      set(atlas, rejected);
+      deliver();
+      expect(s.layout.value.items).toEqual([]);
+    }
+    set(atlas, app);
+    deliver({ context: { ...atlas, account: "acct_other" } });
+    deliver({ context: { ...atlas, project: undefined } });
+    deliver({ context: undefined });
+    expect(s.layout.value.items).toEqual([]);
+    deliver();
+    expect(s.layout.value.items.map(i => i.viewId)).toEqual([viewId]);
   });
 
   it("decouples view.open and layout saves between Host and Mini Relay unless Follow App Opens is enabled", async () => {

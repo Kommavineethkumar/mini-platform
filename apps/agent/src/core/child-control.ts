@@ -8,7 +8,11 @@ export class ChildControl extends HeadlessControl {
   private id = "";
   private aborter = new AbortController();
   private linked: ReturnType<typeof anySignal>;
-  private timer?: ReturnType<typeof setInterval>;
+  // The worker runtime has setTimeout but no setInterval, so polling re-arms a timeout after each poll.
+  private timer?: ReturnType<typeof setTimeout>;
+  private live = false;
+  // Each bind starts a new chain; a poll from an older chain that finishes later does not re-arm.
+  private chain = 0;
   private polling = false;
   readonly signal: AbortSignal;
   constructor(store: KvStore, private parent?: RunControl, parentSignal?: AbortSignal, parentRunId?: string) {
@@ -29,8 +33,15 @@ export class ChildControl extends HeadlessControl {
   bind(id: string) {
     this.id = id;
     if (this.signal.aborted) return;
-    clearInterval(this.timer);
-    this.timer = setInterval(() => { void this.poll().catch(() => undefined); }, 500);
+    clearTimeout(this.timer);
+    this.live = true;
+    const chain = ++this.chain;
+    const tick = () => {
+      void this.poll().catch(() => undefined).finally(() => {
+        if (this.live && chain === this.chain) this.timer = setTimeout(tick, 500);
+      });
+    };
+    this.timer = setTimeout(tick, 500);
   }
   override get paused() { return super.paused || !!this.parent?.paused; }
   override get takenOver() { return super.takenOver || !!this.parent?.takenOver; }
@@ -40,5 +51,5 @@ export class ChildControl extends HeadlessControl {
     try { await this.parent?.poll?.(); await super.poll(); } finally { this.polling = false; }
   }
   cancel() { this.aborter.abort(); this.dispose(); }
-  dispose() { clearInterval(this.timer); this.linked.dispose(); }
+  dispose() { this.live = false; clearTimeout(this.timer); this.linked.dispose(); }
 }

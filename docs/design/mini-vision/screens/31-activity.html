@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 31 Activity</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Activity is a core page: ui/shell/src/pages/activity/index.tsx with Page/Body from pages/common/ui.tsx and kit pieces
+   (PageHead, Tile, Pill, Stat, HeatGrid, SegBar, Segmented, Select, Table .tbl, Sheet, KV) from ui/kit/src/components.tsx.
+   Their inline styles are reproduced as the classes below; .tbl, .mini-seg, .inp, .card, .mini-sheet come from mini-ui.css. */
+.ap-page { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--ground); }
+.ap-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ap-body { max-width: 1180px; margin: 0 auto; padding: 22px 28px 32px; display: flex; flex-direction: column; gap: 18px; }
+.ap-head { display: flex; align-items: center; gap: 12px; }
+.ap-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.ap-sub { font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill.danger { background: var(--danger-wash); color: var(--danger-ink); }
+.pill.progress { background: var(--progress-wash); color: var(--progress-ink); } .pill.agent { background: var(--agent-wash); color: var(--agent-ink); }
+.ap-cards { display: grid; grid-template-columns: minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr); gap: 12px; }
+.ap-cards .card { padding: 16px; }
+.ap-ct { display: flex; justify-content: space-between; font-size: var(--fs-body); font-weight: 600; }
+.ap-n { font-size: calc(30px * var(--text-scale)); font-weight: 600; line-height: 1.05; }
+.ap-n small { font-size: calc(14px * var(--text-scale)); color: var(--muted); font-weight: 500; }
+.ap-l { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
+.ap-heat { display: flex; gap: 3px; margin-top: 12px; overflow: hidden; }
+.ap-heat > div { display: flex; flex-direction: column; gap: 3px; }
+.ap-heat span { width: 11px; height: 11px; border-radius: 3px; }
+.ap-seg { display: flex; gap: 3px; margin-top: 14px; }
+.ap-seg span { height: 8px; border-radius: 4px; }
+.ap-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ap-field { position: relative; }
+.ap-field .ic { position: absolute; left: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.ap-sel { position: relative; }
+.ap-sel select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
+.ap-sel .ic { position: absolute; right: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.ap-who { display: inline-flex; align-items: center; gap: 8px; }
+.ap-who small { color: var(--muted); font-size: var(--fs-meta); }
+.tbl td.what { max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-kv { display: grid; grid-template-columns: 110px 1fr; row-gap: 9px; column-gap: 12px; font-size: calc(12.5px * var(--text-scale)); }
+.ap-kv > span:nth-child(2n) { min-width: 0; overflow-wrap: anywhere; }
+.ap-pre { margin: 0; font-size: calc(11.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--field); border-radius: 8px; box-shadow: var(--pill-shadow); padding: 10px; font-family: var(--mono); }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const H = 3600e3, NOW = new Date(2026, 11, 3, 16, 20).getTime();
+  // Events (fictional). actor: agent | you | app | system; dec: an approval decision, or st: a status.
+  const EV = [
+    { id: "e1", at: NOW - 0.1 * H, actor: "agent", who: "Agent", sub: "Run: weekly expenses", what: "Asked to send a mail to finance@northwind.example", app: "mail", st: "pending", action: "mail.send", task: "run-7f3a" },
+    { id: "e2", at: NOW - 0.4 * H, actor: "agent", who: "Agent", sub: "Run: weekly expenses", what: "Read 14 receipts in Files › Receipts › November", app: "files", st: "ok", action: "fs.read", task: "run-7f3a" },
+    { id: "e3", at: NOW - 0.9 * H, actor: "you", who: "You", what: "Allowed the agent to read Receipts for the task", app: "files", dec: "allow_task", action: "grant.decide", task: "run-7f3a" },
+    { id: "e4", at: NOW - 1.6 * H, actor: "app", who: "Browser", what: "Downloaded statement-nov.pdf to Downloads", app: "browser", st: "ok", action: "download.save" },
+    { id: "e5", at: NOW - 2.2 * H, actor: "you", who: "You", what: "Denied Teamboard access to the camera", app: "teamboard", dec: "deny", action: "grant.decide" },
+    { id: "e6", at: NOW - 3.5 * H, actor: "agent", who: "Agent", sub: "Run: tidy downloads", what: "Moved 23 files to Archive › 2026", app: "files", st: "ok", action: "fs.move", task: "run-6c21" },
+    { id: "e7", at: NOW - 4.1 * H, actor: "system", who: "Mini", what: "Updated Notes to 2.4.1", app: "notes", st: "ok", action: "app.update" },
+    { id: "e8", at: NOW - 5.0 * H, actor: "you", who: "You", what: "Allowed the agent to open schedule.example once", app: "browser", dec: "allow_once", action: "grant.decide", task: "run-6c21" },
+    { id: "e9", at: NOW - 26 * H, actor: "agent", who: "Agent", sub: "Run: draft standup", what: "Wrote a draft in Notes › Standup notes", app: "notes", st: "ok", action: "notes.write", task: "run-5b90" },
+    { id: "e10", at: NOW - 28 * H, actor: "app", who: "Terminal", what: "Ran npm test in ~/sync-app", app: "terminal", st: "failed", action: "proc.run" },
+    { id: "e11", at: NOW - 50 * H, actor: "system", who: "Mini", what: "Locked after 15 minutes away", app: "", st: "ok", action: "dp.lock" },
+    { id: "e12", at: NOW - 75 * H, actor: "you", who: "You", what: "Always allowed Notes to use the clipboard", app: "notes", dec: "allow_always", action: "grant.decide" },
+  ];
+  const DEC = { allow_once: ["Allowed once", "ok"], allow_task: ["Allowed for the task", "ok"], allow_always: ["Always allowed", "ok"], deny: ["Denied", "danger"] };
+  const ST = { ok: ["Done", "ok"], denied: ["Denied", "danger"], pending: ["Waiting", "progress"], failed: ["Failed", "danger"] };
+  const result = (e) => e.dec ? DEC[e.dec] : ST[e.st];
+  const ICON = { agent: "agent", you: "user", app: "box", system: "gear" };
+  const NAMES = { mail: "Mail", files: "Files", browser: "Browser", teamboard: "Teamboard", notes: "Notes", terminal: "Terminal" };
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const day = (t) => { const d = new Date(t), n = new Date(NOW); const diff = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : d.toLocaleDateString("en-GB", { weekday: "short" }); };
+  const full = (t) => new Date(t).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+  // Heat grid: 20 weeks, warm ramp (components.tsx RAMP).
+  const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const days = Array.from({ length: 140 }, (_, i) => { const wd = i % 7; return wd > 4 ? (rnd() < .6 ? 0 : 1) : Math.min(4, Math.floor(rnd() * 3 + i / 50)); });
+  const heat = Array.from({ length: 20 }, (_, w) => `<div>${days.slice(w * 7, w * 7 + 7).map((v) => `<span style="background:${RAMP[v]}"></span>`).join("")}</div>`).join("");
+
+  const st = { q: "", actor: "all", app: "", range: "30d", sel: null };
+  const appOpts = [["", "Any app"]].concat([...new Set(EV.map((e) => e.app).filter(Boolean))].map((a) => [a, NAMES[a]]));
+  const pageHtml = `<div class="mk-app"><div class="ap-page"><div class="ap-scroll"><div class="ap-body">
+  <div class="ap-head"><span class="ap-tile">${I("chart", 18)}</span><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Activity</h1><div class="muted ap-sub">Everything people, agents and apps did</div></div><span class="pill">Kept 90 days</span></div>
+  <div class="ap-cards">
+    <div class="card"><div class="ap-ct"><span>Actions</span><span class="muted" style="font-weight:400;font-size:var(--fs-sm)">Last 20 weeks</span></div><div style="margin-top:8px"><div class="ap-n num">2,184<small> actions</small></div><div class="ap-l">Busiest weekday: Tuesday</div></div><div class="ap-heat" role="img" aria-label="Activity per day">${heat}</div></div>
+    <div class="card"><div class="ap-ct"><span>Grants decided</span></div><div style="margin-top:8px"><div class="ap-n num">41</div><div class="ap-l">36 allowed · 5 denied</div></div><div class="ap-seg"><span style="flex:36;background:var(--ink)"></span><span style="flex:5;background:var(--hair2)"></span></div></div>
+    <div class="card"><div class="ap-ct"><span>Runs</span></div><div style="margin-top:8px"><div class="ap-n num">3</div><div class="ap-l">agent runs in this list</div></div></div>
+  </div>
+  <div class="ap-filters">
+    <div class="ap-field" style="width:240px"><span class="ic">${I("search", 15)}</span><input id="ap-q" class="inp" type="text" placeholder="Search activity" aria-label="Search activity" style="padding-left:30px"></div>
+    <div role="tablist" aria-label="Who" class="mini-seg" id="ap-who">${[["all", "All"], ["agent", "Agent"], ["you", "You"], ["app", "Apps"], ["system", "Mini"]].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === "all"}" tabindex="${v === "all" ? 0 : -1}">${l}</button>`).join("")}</div>
+    <div class="ap-sel" style="width:160px"><select id="ap-app" class="inp" aria-label="App">${appOpts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select><span class="ic">${I("down", 13)}</span></div>
+    <div class="ap-sel" style="width:150px"><select id="ap-range" class="inp" aria-label="Time range"><option value="today">Today</option><option value="7d">Last 7 days</option><option value="30d" selected>Last 30 days</option><option value="90d">Last 90 days</option></select><span class="ic">${I("down", 13)}</span></div>
+    <span style="flex:1"></span>
+    <button type="button" class="btn" id="ap-export">${I("download", 14)}Export JSON</button>
+  </div>
+  <div id="ap-table"></div>
+  <span class="mk-sr" role="status" aria-live="polite" id="ap-live"></span>
+</div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"],
+      sections: [{ title: "Today", rows: [{ icon: "chart", title: "Activity", sel: true }, { app: "notes", title: "Standup notes" }, { icon: "agent", title: "Weekly expenses", agent: true, meta: "Needs you" }] }] },
+    title: "Activity",
+    panes: [{ icon: "chart", appName: "Activity", app: "activity", html: pageHtml }],
+    island: { text: "Weekly expenses: send a mail?", kind: "needs" },
+  });
+  const B = f.bodies[0];
+  const since = { today: new Date(2026, 11, 3).getTime(), "7d": NOW - 7 * 24 * H, "30d": NOW - 30 * 24 * H, "90d": NOW - 90 * 24 * H };
+  const rows = () => EV.filter((e) => (st.actor === "all" || e.actor === st.actor) && (!st.app || e.app === st.app) && e.at >= since[st.range]
+    && (!st.q || (e.what + " " + e.who + " " + (e.sub || "")).toLowerCase().includes(st.q.toLowerCase())));
+  let cursor = 0;
+  function table(focusIdx) {
+    const r = rows(), host = B.querySelector("#ap-table");
+    B.querySelector("#ap-export").disabled = !r.length;
+    B.querySelector("#ap-live").textContent = `${r.length} ${r.length === 1 ? "event" : "events"}`;
+    if (!r.length) { host.innerHTML = `<div class="mini-empty"><span class="ap-tile" style="width:40px;height:40px;border-radius:12px;background:var(--wash);color:var(--muted)">${I("chart", 21)}</span><div class="et">No events match</div><div class="es">Try a wider time range or clear the search.</div><div class="ea"><button type="button" class="btn" id="ap-clear">Clear filters</button></div></div>`; host.querySelector("#ap-clear").addEventListener("click", clear); return; }
+    cursor = Math.min(cursor, r.length - 1);
+    host.innerHTML = `<table class="tbl" aria-label="Activity"><thead><tr><th style="width:110px">Time</th><th style="width:190px">Who</th><th>What</th><th style="width:170px">Result</th></tr></thead><tbody>${r.map((e, i) => { const [t, k] = result(e); return `<tr class="${st.sel === e.id ? "sel" : ""}" data-id="${e.id}" tabindex="${i === cursor ? 0 : -1}" style="cursor:default"><td><span class="num muted" title="${esc(full(e.at))}">${day(e.at) === "Today" ? clock(e.at) : day(e.at) + " " + clock(e.at)}</span></td><td><span class="ap-who"><span style="color:${e.actor === "agent" ? "var(--agent)" : "var(--muted)"};display:flex">${I(ICON[e.actor], 14)}</span>${esc(e.who)}${e.sub ? `<small>${esc(e.sub.replace("Run: ", ""))}</small>` : ""}</span></td><td class="what" title="${esc(e.what)}">${esc(e.what)}</td><td><span class="pill ${k}">${esc(t)}</span></td></tr>`; }).join("")}</tbody></table>`;
+    if (focusIdx != null) { const tr = host.querySelectorAll("tbody tr")[focusIdx]; tr && tr.focus(); }
+  }
+  let sheet = null;
+  function openSheet(id) {
+    const e = EV.find((x) => x.id === id); if (!e) return;
+    st.sel = id; table();
+    sheet && sheet.close();
+    const [t] = result(e);
+    const kv = [["When", full(e.at)], ["Who", e.who + (e.sub ? " · " + e.sub : "")], ["Action", `<span class="mono">${esc(e.action)}</span>`], e.app ? ["App", NAMES[e.app]] : null, ["Result", t], e.task ? ["Run", `<span class="mono">${esc(e.task)}</span>`] : null, ["Workspace", "Personal"]].filter(Boolean);
+    const detail = { summary: e.what, action: e.action, app: e.app || undefined, at: new Date(e.at).toISOString(), task: e.task };
+    sheet = Mini.sheet({ title: e.what, sub: `${e.dec ? "Grant decision" : e.actor === "agent" ? "Agent action" : "Event"} · ${clock(e.at)}`, width: 440,
+      html: `<div style="display:flex;flex-direction:column;gap:16px"><div class="ap-kv">${kv.map(([k, v]) => `<span class="muted">${esc(k)}</span><span>${k === "Action" || k === "Run" ? v : esc(v)}</span>`).join("")}</div><div><div class="cap" style="margin-bottom:6px">Detail</div><pre class="ap-pre">${esc(JSON.stringify(detail, null, 2))}</pre></div></div>`,
+      footer: `<button type="button" class="btn" data-a="rule">Make a rule...</button>${e.task ? `<button type="button" class="btn primary" data-a="run">Open run</button>` : ""}`,
+      onClose: () => { st.sel = null; sheet = null; table(); const tr = B.querySelector(`tr[data-id="${id}"]`); tr && tr.focus(); } });
+    sheet.el.querySelector('[data-a="rule"]').addEventListener("click", () => Mini.toast({ text: "Opened Settings › Agent with a new rule", sub: `Starts from ${e.action}` }));
+    const run = sheet.el.querySelector('[data-a="run"]'); run && run.addEventListener("click", () => Mini.toast({ text: `Opened run ${e.task} in Agent`, kind: "agent" }));
+  }
+  function clear() { st.q = ""; st.actor = "all"; st.app = ""; st.range = "90d"; B.querySelector("#ap-q").value = ""; B.querySelector("#ap-app").value = ""; B.querySelector("#ap-range").value = "90d"; seg(); table(); }
+  function seg() { B.querySelectorAll("#ap-who button").forEach((b) => { const on = b.dataset.v === st.actor; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); }
+  B.querySelector("#ap-q").addEventListener("input", (e) => { st.q = e.target.value; cursor = 0; table(); });
+  B.querySelector("#ap-app").addEventListener("change", (e) => { st.app = e.target.value; cursor = 0; table(); });
+  B.querySelector("#ap-range").addEventListener("change", (e) => { st.range = e.target.value; cursor = 0; table(); });
+  const segEl = B.querySelector("#ap-who");
+  segEl.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.actor = b.dataset.v; seg(); cursor = 0; table(); });
+  segEl.addEventListener("keydown", (e) => {
+    const bs = [...segEl.querySelectorAll("button")], i = bs.findIndex((b) => b.dataset.v === st.actor);
+    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : null;
+    if (n === null) return; e.preventDefault(); const b = bs[(n + bs.length) % bs.length]; st.actor = b.dataset.v; seg(); table(); b.focus();
+  });
+  B.querySelector("#ap-table").addEventListener("click", (e) => { const tr = e.target.closest("tbody tr"); if (tr) openSheet(tr.dataset.id); });
+  B.querySelector("#ap-table").addEventListener("keydown", (e) => {
+    const tr = e.target.closest && e.target.closest("tbody tr"); if (!tr || e.target !== tr) return;
+    const all = [...B.querySelectorAll("#ap-table tbody tr")], i = all.indexOf(tr);
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSheet(tr.dataset.id); return; }
+    const n = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : null;
+    if (n === null || n < 0 || n >= all.length) return; e.preventDefault(); all[i].tabIndex = -1; cursor = n; all[n].tabIndex = 0; all[n].focus();
+  });
+  B.querySelector("#ap-export").addEventListener("click", () => {
+    const r = rows(), d = new Date(NOW), name = `mini-activity-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(r.map((e) => ({ at: new Date(e.at).toISOString(), who: e.who, what: e.what, action: e.action, result: result(e)[0] })), null, 2)], { type: "application/json" }));
+      const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { /* the stub DOM has no Blob URLs */ }
+    Mini.toast({ text: `Exported ${r.length} ${r.length === 1 ? "event" : "events"}`, sub: name });
+  });
+  seg();
+  table();
+})();
+</script>
+</body>
+</html>

@@ -182,6 +182,7 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                             project_ids: Vec::new(),
                             message: Some("Welcome to Acme on Mini.".into()),
                             expires_in_days: None,
+                            operation_id: None,
                         },
                         None,
                     )
@@ -320,7 +321,7 @@ fn seed_fields(title: &str) -> Option<serde_json::Map<String, serde_json::Value>
         "Fix focus ring in the context switcher" => json!({"Type": "Bug", "Priority": "High", "Story points": 1, "Sprint": "Sprint 42", "Component": ["Frontend", "Design"]}),
         "Push release branch" => json!({"Type": "Chore", "Priority": "Urgent", "Story points": 2, "Sprint": "Sprint 42", "Component": ["Infra"]}),
         "Tab sleeping" => json!({"Type": "Feature", "Priority": "Low", "Story points": 5, "Sprint": "Sprint 41", "Component": ["Frontend"]}),
-        "Require Team board in the Acme template" => json!({"Type": "Feature", "Priority": "Medium", "Story points": 2, "Sprint": "Sprint 41", "Component": ["Backend"]}),
+        "Require Board in the Acme template" => json!({"Type": "Feature", "Priority": "Medium", "Story points": 2, "Sprint": "Sprint 41", "Component": ["Backend"]}),
         _ => return None,
     };
     v.as_object().cloned()
@@ -404,7 +405,7 @@ async fn seed_team_board(s: &PortalState, op: &User, eng_id: &str, users: &std::
                 column: Some("done".into()), assignee: person("rahul")?, labels: labels(&["Verified"]), ..Default::default()
             }, &[])?;
             add("sara", TaskIn {
-                title: "Require Team board in the Acme template".into(),
+                title: "Require Board in the Acme template".into(),
                 column: Some("done".into()), assignee: person("priya")?, labels: labels(&["Portal"]), ..Default::default()
             }, &[])?;
             Ok(())

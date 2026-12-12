@@ -1,8 +1,8 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { abortable, answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -43,6 +43,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
+    readPath: (path) => mini.cap("host.fs", "read", { path }),
     async createWorktree(input) {
       if (!mini.git) throw new Error("Git worktrees unavailable here.");
       const wt = await mini.git.worktreeAdd(input);
@@ -63,8 +64,13 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
-    complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
-      return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
+    async *complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
+      if (signal?.aborted) return;
+      try {
+        yield* mini.capStream<ModelChunk>("model", "complete", req, { signal });
+      } catch (e) {
+        if (!signal?.aborted) throw e;
+      }
     },
     async listSkills(context) {
       try {
@@ -73,8 +79,23 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return []; // older host: no skills
       }
     },
+    async listSkillsForResume(context) {
+      return asSkills(await mini.cap("actions.invoke", "skillsForResume", skillContext(context)));
+    },
     async readSkill(id, context) {
       return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
+    },
+    async canSaveSkills() {
+      try {
+        return (await mini.cap<{ ok?: unknown }>("skills.write", "check", {}))?.ok === true;
+      } catch {
+        return false; // not granted yet, an organisation's workspace, or an older host
+      }
+    },
+    async saveSkill(s) {
+      // The host's refusal (name taken, limit reached, invalid input) is thrown as it came: `saveRefusal` reads it.
+      const saved = await mini.cap<{ id: string; name: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      return { id: saved.id, name: saved.name };
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
     async listTools() {
@@ -84,35 +105,46 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode, context?: RunContext): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
+      const stain = extra?.stain ? { stain: extra.stain } : {};
+      // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
+      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
-        const err = (data?.error ?? {}) as { code?: string; message?: string };
-        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error" });
+        const err = (data?.error ?? {}) as { code?: string; message?: string; detail?: unknown };
+        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error", detail: err.detail });
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
-      // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.
-      if (!mode) return mini.invoke(action, input, { task, waitMs: 0 });
-      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, mode });
+      // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode` nor a retry key, so a call with either goes
+      // through the capability.
+      if (!mode && !extra?.idempotencyKey) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key });
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
+    watchHookContext(invalidate) {
+      const binding = () => {
+        const c = mini.context;
+        return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+      };
+      const expected = binding();
+      return mini.on("context", () => { if (binding() !== expected) invalidate(); });
+    },
     async waitRequest(id, signal): Promise<WaitResult> {
-      const ctl = new AbortController();
-      const abort = () => ctl.abort();
-      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) return { status: "pending" };
       try {
         const r = await fetch(`${host}/api/v1/requests/${encodeURIComponent(id)}/wait?timeoutMs=${WAIT_SLICE_MS}`, {
           headers: { Authorization: `Bearer ${o.token}` },
-          signal: ctl.signal,
+          signal,
         });
         if (!r.ok) {
           // The host answers 404 both for a request that does not exist and for one this caller may not see
@@ -130,12 +162,12 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         // This view invokes with `waitMs: 0`: Mini's host answers `pending` at once and that invocation ends there (it is
         // never resumed). An approval is only recorded on the request, used up by the next matching invoke, so an
         // `allowed` answer without a result means the action has not run (`WaitResult.execution`).
-        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+        // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
+        const swapped = swappedInputOf(req);
+        return { status, decision: typeof req.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch {
         if (!signal?.aborted) await backOff(signal);
         return { status: "pending" };
-      } finally {
-        signal?.removeEventListener("abort", abort);
       }
     },
     store: {
@@ -146,6 +178,10 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return r.swapped;
       },
       get: (k) => mini.kv.get(k, workspace),
+      getMany: batchKvReader(
+        (keys) => mini.cap("storage.kv", "getMany", { keys, ...(workspace === undefined ? {} : { expectedWorkspace: workspace }) }),
+        (key) => mini.kv.get(key, workspace),
+      ),
       set: (k, v) => mini.kv.set(k, v, workspace),
       delete: (k) => mini.kv.delete(k, workspace),
     },
@@ -181,6 +217,9 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async endTask(task) {
       await mini.cap("actions.invoke", "endTask", { task });
+    },
+    async stainChat(task, chat) {
+      await mini.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
 }

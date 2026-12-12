@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 19 Files</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/files/src/styles.css, every rule scoped under .mk-app .files (selectors unchanged otherwise; forced-colors and coarse-pointer blocks left out). */
+.mk-app .files .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.mk-app .files { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--ink); background: var(--ground); font-family: var(--sans); font-size: var(--fs-body); }
+.mk-app .files .toolbar { display: flex; align-items: center; gap: 6px; flex: none; height: 38px; min-height: 38px; padding: 0 10px; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.mk-app .files .toolbar-grow { flex: 1; min-width: 0; }
+.mk-app .files .toolbar.unified { gap: 6px; height: 38px; min-height: 38px; padding: 0 10px; }
+.mk-app .files .toolbar.unified nav, .mk-app .files .location nav { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); }
+.mk-app .files .toolbar.unified nav button, .mk-app .files .location nav button { max-width: 180px; overflow: hidden; text-overflow: ellipsis; border: 0; padding: 3px 6px; background: transparent; color: var(--muted); border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.mk-app .files .toolbar.unified nav button:hover, .mk-app .files .location nav button:hover { background: var(--hover); color: var(--ink); }
+.mk-app .files .toolbar.unified .root-switch select { min-width: 0; max-width: 160px; }
+.mk-app .files .root-switch { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); }
+.mk-app .files .root-switch select { max-width: min(50vw, 220px); min-width: 110px; height: 26px; border: 0; border-radius: 6px; background: var(--field); box-shadow: 0 0 0 1px var(--hair2); color: var(--ink); padding: 0 8px; font-size: 12px; }
+.mk-app .files .location { display: flex; align-items: center; gap: 7px; flex: none; height: 34px; min-height: 34px; padding: 0 10px; border-bottom: 1px solid var(--hair); color: var(--muted); background: var(--ground); }
+.mk-app .files .crumb { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.mk-app .files .crumb > span[aria-hidden] { color: var(--faint); }
+.mk-app .files .location-spacer { flex: 1; }
+.mk-app .files .location-count { white-space: nowrap; font: 500 11.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.mk-app .files .browser-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.mk-app .files .file-column { display: flex; flex-direction: column; flex: 0 0 300px; min-width: 0; min-height: 0; border-right: 1px solid var(--hair); background: var(--side); }
+.mk-app .files .search-row { display: flex; align-items: center; gap: 7px; flex: none; height: 30px; margin: 8px 8px 6px; padding: 0 9px; border-radius: 7px; background: var(--field); box-shadow: 0 0 0 1px var(--hair2); color: var(--faint); }
+.mk-app .files .search-row:focus-within { color: var(--ink2); box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.mk-app .files .search-row input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 12.5px; }
+.mk-app .files .search-row input::placeholder { color: var(--faint); }
+.mk-app .files .search-row kbd { font-family: var(--mono); font-size: 10.5px; color: var(--faint); padding: 1px 5px; border-radius: 4px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .files .quick-filters { display: flex; gap: 2px; padding: 0 8px 7px; border-bottom: 1px solid var(--hair); overflow-x: auto; flex: none; }
+.mk-app .files .filter-chip { height: 24px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.mk-app .files .filter-chip:hover { color: var(--ink); background: var(--hover); }
+.mk-app .files .filter-chip.active { background: var(--fill2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.mk-app .files .file-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 8px; outline-offset: -2px; }
+.mk-app .files .file-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
+.mk-app .files .file-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; min-height: 32px; border: 0; border-radius: 6px; padding: 0 8px; margin: 1px 0; text-align: left; background: transparent; color: var(--ink); cursor: pointer; }
+.mk-app .files .file-row:hover { background: var(--hover); }
+.mk-app .files .file-row.selected { background: var(--sel); font-weight: 500; }
+.mk-app .files .file-row.blocked { color: var(--warn-ink); }
+.mk-app .files .file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mk-app .files .ficon { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.mk-app .files .tone-folder { color: var(--ink2); }
+.mk-app .files .tone-blocked { color: var(--warn-ink); }
+.mk-app .files .file-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
+.mk-app .files .row-meta { flex: none; font-size: 11.5px; color: var(--muted); }
+.mk-app .files .row-meta.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.mk-app .files .loading, .mk-app .files .empty-list { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 140px; padding: 20px 18px; text-align: center; color: var(--muted); }
+.mk-app .files .empty-icon { color: var(--faint); margin-bottom: 2px; }
+.mk-app .files .empty-list strong { font-size: 13px; font-weight: 500; color: var(--ink2); }
+.mk-app .files .empty-list span { max-width: 240px; font-size: 12px; }
+.mk-app .files .error-note { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; border-radius: 7px; padding: 5px 8px; background: var(--danger-wash); color: var(--danger-ink); font-size: 12px; }
+.mk-app .files .error-note > :nth-child(2) { flex: 1; min-width: 0; }
+.mk-app .files .preview-column { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--ground); }
+.mk-app .files .preview-head { display: flex; align-items: center; gap: 6px; height: 38px; min-height: 38px; padding: 0 12px; border-bottom: 1px solid var(--hair); }
+.mk-app .files .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mk-app .files .preview-title strong { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.mk-app .files .preview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11.5px var(--mono); }
+.mk-app .files .preview-title .mk-swap { flex: none; color: var(--muted); }
+.mk-app .files .preview-meta { display: flex; align-items: center; gap: 8px; height: 30px; flex: none; padding: 0 12px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 11.5px; }
+.mk-app .files .preview-content { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.mk-app .files .preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; color: var(--muted); text-align: center; font-size: 12.5px; }
+.mk-app .files .preview-empty strong { color: var(--ink2); font-size: 13.5px; font-weight: 500; }
+.mk-app .files .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.mk-app .files .text-preview pre { flex: 1; min-width: 0; margin: 0; padding: 16px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--ink2); }
+.mk-app .files .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
+.mk-app .files .numbered-code { display: flex; flex: 1; min-width: 0; min-height: 0; padding: 14px 0; }
+.mk-app .files .numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.65; }
+.mk-app .files .numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: 10px; padding-right: 10px; border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mk-app .files .numbered-code .code { flex: 1; min-width: 0; padding-left: 14px; padding-right: 18px; color: var(--ink2); }
+.mk-app .files .json-tree { flex: 1; min-width: 0; overflow: auto; padding: 12px 16px; font-family: var(--mono); font-size: 12px; color: var(--ink2); }
+.mk-app .files .json-node > summary, .mk-app .files .json-leaf { display: flex; align-items: baseline; gap: 10px; min-height: 24px; }
+.mk-app .files .json-node > summary { cursor: pointer; color: var(--ink); }
+.mk-app .files .json-label { color: var(--progress-ink); }
+.mk-app .files .json-kind { color: var(--faint); font-size: 11px; }
+.mk-app .files .json-leaf code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+.mk-app .files .json-children { margin-left: 13px; padding-left: 12px; border-left: 1px solid var(--hair); }
+.mk-app .files .json-truncated { display: block; padding: 4px 0; color: var(--faint); font-family: var(--sans); font-size: 11.5px; }
+.mk-app .files .text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: 16px 18px; background: transparent; color: var(--ink); font: 12px/1.65 var(--mono); tab-size: 2; }
+.mk-app .files .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: 12px; color: var(--muted); font-size: 11.5px; }
+.mk-app .files .csv-wrap { width: 100%; overflow: auto; padding: 10px; }
+.mk-app .files .csv-wrap table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.mk-app .files .csv-wrap th, .mk-app .files .csv-wrap td { border-bottom: 1px solid var(--hair); padding: 6px 8px; text-align: left; vertical-align: top; }
+.mk-app .files .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: 600; }
+.mk-app .files .preview-footer { display: flex; justify-content: space-between; align-items: center; flex: none; height: 34px; padding: 0 12px; border-top: 1px solid var(--hair); color: var(--muted); font-size: 11.5px; }
+.mk-app .files .rewind-wrap { margin-bottom: 12px; }
+.mk-app .files .checkpoint-list { display: flex; flex-direction: column; gap: 6px; }
+.mk-app .files .checkpoint-card { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .files .checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
+.mk-app .files .checkpoint-main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.mk-app .files .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.mk-app .files .checkpoint-main strong, .mk-app .files .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .files .checkpoint-main small { color: var(--muted); font-size: 11.5px; }
+.mk-app .files .diff-panel { margin-top: 12px; border-top: 1px solid var(--hair); padding-top: 10px; }
+.mk-app .files .diff-panel > strong { font-size: 12px; }
+.mk-app .files .diff-panel pre { max-height: 38vh; overflow: auto; padding: 8px 10px; border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mk-app .files .restore-copy { color: var(--muted); }
+.mk-app .files .hidden-narrow { display: none !important; }
+.mk-app .files .narrow .file-column { flex: 1; border-right: 0; }
+.mk-app .files .narrow .preview-column { flex: 1; }
+.mk-app .files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.mk-app .files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
+@media (min-width: 900px) {
+.mk-app .files .file-column { flex-basis: 320px; }
+}
+@media (max-width: 420px) {
+.mk-app .files .root-switch select { max-width: 150px; }
+.mk-app .files .file-column { flex-basis: 100%; }
+.mk-app .files .preview-title strong { max-width: 120px; }
+.mk-app .files .preview-path { display: none; }
+.mk-app .files .outline { width: 110px; }
+}
+@media (prefers-reduced-motion: reduce) {
+.mk-app .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; }
+}
+
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // A fictional workspace. Structure and wording follow apps/files/src/App.tsx (hosted: one slim "unified" toolbar).
+  const FS = {
+    "": [
+      { name: "atlas-site", kind: "dir" }, { name: "invoices", kind: "dir" }, { name: ".ssh", kind: "dir", blocked: true, reason: "Credential folders are never shown to apps or the agent." },
+      { name: "README.md", kind: "file", size: 2140 }, { name: "budget-2027.csv", kind: "file", size: 1830 }, { name: "settings.json", kind: "file", size: 612 }, { name: "venue-contract.pdf", kind: "file", size: 284000 },
+    ],
+    "atlas-site": [{ name: "src", kind: "dir" }, { name: "index.html", kind: "file", size: 3120 }, { name: "deploy.sh", kind: "file", size: 410 }, { name: "package.json", kind: "file", size: 780 }],
+    "atlas-site/src": [{ name: "main.ts", kind: "file", size: 1460 }, { name: "styles.css", kind: "file", size: 2210 }],
+    "invoices": [{ name: "2026-11-studio.pdf", kind: "file", size: 98000 }, { name: "2026-10-studio.pdf", kind: "file", size: 96000 }],
+  };
+  const TEXT = {
+    "README.md": "# Atlas workspace\n\nEverything for the Atlas 2.3 launch lives here.\n\n## Folders\n- atlas-site: the marketing site\n- invoices: studio invoices, monthly\n\n## Notes\nThe budget sheet is the source of truth for spend. Ask Priya before changing the venue line.",
+    "budget-2027.csv": "Line,Q1,Q2,Q3,Q4\nVenue,4200,0,4200,0\nTravel,1800,950,1200,600\nPrinting,320,0,0,410\nSoftware,640,640,640,640",
+    "settings.json": '{\n  "theme": "light",\n  "autosave": true,\n  "checkpoints": { "beforeWrite": true, "keep": 20 },\n  "exclude": ["node_modules", ".cache"]\n}',
+    "atlas-site/index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Atlas 2.3</title>\n  <link rel=\"stylesheet\" href=\"src/styles.css\">\n</head>\n<body>\n  <main id=\"app\"></main>\n  <script type=\"module\" src=\"src/main.ts\"><\/script>\n</body>\n</html>",
+    "atlas-site/deploy.sh": "#!/bin/sh\nset -e\nnpm run build\nrsync -a dist/ deploy@site.example:/srv/atlas\necho \"Deployed\"",
+    "atlas-site/package.json": '{\n  "name": "atlas-site",\n  "version": "2.3.0",\n  "scripts": { "build": "vite build", "dev": "vite" }\n}',
+    "atlas-site/src/main.ts": "import { mount } from \"./app\";\n\nconst root = document.getElementById(\"app\");\nif (root) mount(root, { release: \"2.3\" });",
+    "atlas-site/src/styles.css": ":root { --brand: #3a5bd9; }\nbody { margin: 0; font: 16px/1.5 system-ui; }\nmain { max-width: 960px; margin: 0 auto; }",
+  };
+  const fmt = (b) => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1).replace(/\.0$/, "")} KB` : `${(b / 1048576).toFixed(1)} MB`;
+  const ext = (n) => (n.split(".").pop() || "").toLowerCase();
+  const tone = (e) => e.blocked ? "blocked" : e.kind === "dir" ? "folder" : ["ts", "sh", "css", "html"].includes(ext(e.name)) ? "code" : ["json", "csv"].includes(ext(e.name)) ? "data" : "doc";
+  const pill = (icon, text) => `<span style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale, 1));line-height:1;padding:4px 8px;border-radius:999px;background:var(--fill2);color:var(--muted);white-space:nowrap;flex:none;font-weight:500">${I(icon, 11)}${esc(text)}</span>`;
+
+  const html = `<div class="mk-app"><main class="files in-shell">
+  <header class="toolbar unified"><button type="button" class="btn sm" aria-label="Go to parent folder" id="fl-up">${I("left", 13)}</button><nav aria-label="Breadcrumbs" id="fl-crumbs"></nav><span class="toolbar-grow"></span><span class="location-count" id="fl-count"></span>
+    <label class="root-switch">${I("folder", 14)}<select aria-label="Workspace folder" id="fl-root"><option value="">Active workspace</option><option value="atlas-site">atlas-site</option></select></label>
+    <button type="button" class="ib" aria-label="Create checkpoint" title="Create checkpoint" id="fl-mkcp">${I("history", 16)}</button><button type="button" class="ib" aria-label="Open checkpoints" title="Open checkpoints" id="fl-cps">${I("clock", 16)}</button><button type="button" class="ib" aria-label="Bookmark this folder" title="Bookmark this folder" id="fl-star">${I("star", 16)}</button></header>
+  <div class="browser-body">
+    <section class="file-column" aria-label="Workspace files">
+      <div class="search-row">${I("search", 14)}<input id="fl-q" placeholder="Filter files…" aria-label="Filter and search workspace files"><kbd>⌘P</kbd></div>
+      <div class="quick-filters" role="group" aria-label="Quick filters">${["all", "files", "folders", "recent", "blocked"].map((f) => `<button type="button" class="filter-chip${f === "all" ? " active" : ""}" aria-pressed="${f === "all"}" data-f="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+      <div class="error-note" role="alert" id="fl-err" hidden>${I("warn", 13)}<span id="fl-errt"></span><button type="button" class="ib" aria-label="Dismiss message" title="Dismiss message" id="fl-errx">${I("x", 16)}</button></div>
+      <div class="file-list" role="listbox" aria-label="Files and folders" tabindex="0" id="fl-list"></div>
+    </section>
+    <section class="preview-column" aria-label="File preview">
+      <div class="preview-head" id="fl-phead"></div>
+      <div class="preview-meta" id="fl-meta" hidden></div>
+      <div class="preview-content" id="fl-content"></div>
+      <footer class="preview-footer" id="fl-foot" hidden><span>Workspace preview</span><button type="button" class="btn sm" id="fl-cps2">${I("history", 13)}Checkpoints</button></footer>
+    </section>
+  </div>
+</main></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Atlas team",
+      pins: ["files", "notes", "editor", "terminal", "browser"],
+      sections: [
+        { title: "Files", rows: [{ app: "files", title: "Atlas workspace", sel: true }, { app: "files", title: "Downloads" }] },
+        { title: "Recent", rows: [{ app: "editor", title: "main.ts", sub: "atlas-site/src" }, { app: "reader", title: "venue-contract.pdf" }] },
+      ],
+    },
+    panes: [{ app: "files", title: "README.md", sub: "Atlas workspace", html }],
+    focus: 0,
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  let path = "", sel = null, filter = "all", edit = false, recent = ["README.md", "budget-2027.csv"], draft = "";
+  const CPS = {
+    "budget-2027.csv": [{ id: "c2", label: "Before write", at: "Today 09:42", size: 1790 }, { id: "c1", label: "Manual checkpoint", at: "Mon 16:10", size: 1655 }],
+    "README.md": [{ id: "c3", label: "Before write", at: "Yesterday 18:03", size: 2010 }],
+  };
+  const full = (n) => (path ? path + "/" : "") + n;
+  const err = (t) => { $("#fl-err").hidden = !t; $("#fl-errt").textContent = t || ""; };
+
+  function list() {
+    const q = $("#fl-q").value.trim().toLowerCase();
+    let rows = FS[path] || [];
+    if (q) rows = Object.entries(FS).flatMap(([p, es]) => es.map((e) => ({ ...e, at: p }))).filter((e) => e.name.toLowerCase().includes(q));
+    else if (filter === "files") rows = rows.filter((e) => e.kind === "file");
+    else if (filter === "folders") rows = rows.filter((e) => e.kind === "dir");
+    else if (filter === "blocked") rows = rows.filter((e) => e.blocked);
+    else if (filter === "recent") rows = rows.filter((e) => recent.includes(full(e.name)));
+    const p = (e) => e.at != null ? (e.at ? e.at + "/" : "") + e.name : full(e.name);
+    $("#fl-list").innerHTML = rows.map((e) => `<button type="button" role="option" aria-selected="${sel === p(e)}" class="file-row${sel === p(e) ? " selected" : ""}${e.blocked ? " blocked" : ""}" data-path="${esc(p(e))}" title="${esc(e.blocked ? e.reason : p(e))}"><span class="ficon tone-${tone(e)}" aria-hidden="true">${I(e.blocked ? "lock" : e.kind === "dir" ? "folder" : "file", 14)}</span><span class="file-name">${esc(q ? p(e) : e.name)}</span>${e.blocked ? `<span class="num" style="font-size:var(--fs-meta);line-height:1;padding:3px 6px;border-radius:6px;background:var(--warn-wash);color:var(--warn-ink);flex:none">Blocked</span>` : e.kind === "dir" ? `<span class="row-meta">Folder</span>` : `<span class="row-meta mono">${fmt(e.size)}</span>`}</button>`).join("")
+      || `<div class="empty-list"><span class="empty-icon" aria-hidden="true">${I("folder", 20)}</span><strong>${q ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"}</strong><span>${q ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."}</span></div>`;
+    $("#fl-count").textContent = `${rows.length} items`;
+    $("#fl-crumbs").innerHTML = ` <button type="button" data-go="">Workspace</button>` + path.split("/").filter(Boolean).map((part, i, all) => `<span class="crumb"><span aria-hidden="true">/</span><button type="button" data-go="${esc(all.slice(0, i + 1).join("/"))}">${esc(part)}</button></span>`).join("");
+    $("#fl-up").disabled = !path;
+  }
+  const entryAt = (p) => { const i = p.lastIndexOf("/"); return (FS[i < 0 ? "" : p.slice(0, i)] || []).find((e) => e.name === p.slice(i + 1)); };
+
+  function preview() {
+    const head = $("#fl-phead"), c = $("#fl-content");
+    if (!sel) { head.innerHTML = `<div class="preview-title"><span class="ficon" aria-hidden="true">${I("reader", 14)}</span><strong>Preview</strong></div>`; c.innerHTML = `<div class="preview-empty"><span class="empty-icon" aria-hidden="true">${I("reader", 20)}</span><strong>Choose a file to preview</strong><span>Select any file from the workspace list.</span></div>`; $("#fl-meta").hidden = $("#fl-foot").hidden = true; return; }
+    const e = entryAt(sel), name = e.name, x = ext(name), text = TEXT[sel];
+    f.panes[0].querySelector(".phead .ttl").textContent = name;
+    head.innerHTML = `<div class="preview-title"><span class="ficon" aria-hidden="true">${I("file", 14)}</span><strong>${esc(name)}</strong><span class="preview-path">${esc(sel)}</span><button type="button" class="ib" aria-label="Copy path" title="Copy path" id="fl-copy" style="width:24px;height:24px">${I("copy", 14)}</button></div><span class="toolbar-grow"></span>`
+      + (text != null ? (edit ? `<button type="button" class="btn sm" id="fl-cancel">Cancel</button><button type="button" class="btn sm primary" id="fl-save">Save file</button>` : `<button type="button" class="btn sm" id="fl-edit">Edit</button>`) : "");
+    const kind = x === "md" ? "markdown" : x === "csv" ? "csv" : x === "json" ? "json" : x === "pdf" ? "pdf" : "code";
+    $("#fl-meta").hidden = false;
+    $("#fl-meta").innerHTML = pill(kind === "markdown" ? "note" : kind === "csv" ? "grid" : kind === "pdf" ? "doc" : "code", kind) + `<span class="mono">${fmt(e.size)}</span>` + (kind === "code" ? `<span class="mono">${x.toUpperCase()}</span>` : "");
+    $("#fl-foot").hidden = false;
+    if (kind === "pdf") { c.innerHTML = `<div class="preview-empty" role="group" aria-label="PDF document"><span class="empty-icon" aria-hidden="true">${I("file", 20)}</span><strong>${esc(name)}</strong><span>PDF document · ${fmt(e.size)}</span><button type="button" class="btn primary" id="fl-reader">${I("reader", 14)}Open in Reader</button><span>Open in Reader for page view, reflow, search, and citations.</span></div>`; return; }
+    if (edit) { c.innerHTML = `<div class="text-preview"><textarea aria-label="Edit ${esc(name)}" id="fl-draft"></textarea></div>`; $("#fl-draft").value = draft; $("#fl-draft").addEventListener("input", (ev) => { draft = ev.target.value; }); return; }
+    if (kind === "csv") { const rows = text.split("\n").map((l) => l.split(",")); c.innerHTML = `<div class="csv-wrap"><table><tbody>${rows.map((r, ri) => `<tr>${r.map((v) => ri === 0 ? `<th scope="col">${esc(v)}</th>` : `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; return; }
+    if (kind === "markdown") { const out = text.split("\n").filter((l) => /^#{1,6}\s/.test(l)).map((l) => `<span>${esc(l.replace(/^#+\s*/, ""))}</span>`).join(""); c.innerHTML = `<div class="text-preview"><nav aria-label="Markdown outline" class="outline">${out}</nav><pre class="markdown">${esc(text)}</pre></div>`; return; }
+    c.innerHTML = `<div class="text-preview"><div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">${text.split("\n").map((_, i) => i + 1).join("\n")}</pre><pre class="code">${esc(text)}</pre></div></div>`;
+  }
+  function select(p) {
+    const e = entryAt(p); if (!e) return;
+    if (e.blocked) { err(e.reason); return; }
+    if (e.kind === "dir") { path = p; $("#fl-q").value = ""; filter = "all"; syncChips(); sel = null; edit = false; list(); preview(); return; }
+    sel = p; edit = false; if (!recent.includes(p)) recent.unshift(p); list(); preview();
+  }
+  const syncChips = () => root.querySelectorAll(".filter-chip").forEach((b) => { const on = b.dataset.f === filter; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
+
+  root.addEventListener("click", (ev) => {
+    const t = ev.target;
+    const row = t.closest(".file-row"); if (row) return select(row.dataset.path);
+    const go = t.closest("[data-go]"); if (go) { path = go.dataset.go; sel = null; list(); preview(); return; }
+    const chip = t.closest(".filter-chip"); if (chip) { filter = chip.dataset.f; $("#fl-q").value = ""; syncChips(); list(); return; }
+    if (t.closest("#fl-up")) { path = path.split("/").slice(0, -1).join("/"); sel = null; list(); preview(); return; }
+    if (t.closest("#fl-errx")) return err("");
+    if (t.closest("#fl-edit")) { edit = true; draft = TEXT[sel]; preview(); $("#fl-draft").focus(); return; }
+    if (t.closest("#fl-cancel")) { edit = false; preview(); return; }
+    if (t.closest("#fl-save")) {
+      (CPS[sel] = CPS[sel] || []).unshift({ id: "c" + Date.now(), label: "Before write", at: "Just now", size: entryAt(sel).size });
+      TEXT[sel] = draft; entryAt(sel).size = draft.length; edit = false; preview(); list();
+      Mini.toast({ text: "Saved with a checkpoint", sub: "The earlier version is in Checkpoints", icon: "history" }); return;
+    }
+    if (t.closest("#fl-copy")) { Mini.toast({ text: "Copied path", sub: sel, icon: "copy", ms: 2500 }); return; }
+    if (t.closest("#fl-reader")) { Mini.toast({ text: `Opening ${entryAt(sel).name} in Reader`, icon: "reader", ms: 2500 }); return; }
+    if (t.closest("#fl-star")) { const b = $("#fl-star"), on = b.dataset.active !== "1"; b.dataset.active = on ? "1" : ""; b.setAttribute("aria-label", on ? "Remove folder bookmark" : "Bookmark this folder"); b.style.color = on ? "var(--ink)" : ""; return; }
+    if (t.closest("#fl-mkcp")) { if (!sel) return err("Select a file before creating a checkpoint."); (CPS[sel] = CPS[sel] || []).unshift({ id: "c" + Date.now(), label: "Manual checkpoint", at: "Just now", size: entryAt(sel).size }); openCps(); return; }
+    if (t.closest("#fl-cps, #fl-cps2")) return openCps();
+  });
+  $("#fl-root").addEventListener("change", (ev) => { path = ev.target.value; sel = null; list(); preview(); });
+  $("#fl-q").addEventListener("input", list);
+  const move = (ev) => {
+    const rows = [...root.querySelectorAll(".file-row")]; if (!rows.length) return;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault(); const at = rows.findIndex((r) => r.dataset.path === sel);
+      const n = rows[Math.max(0, Math.min(rows.length - 1, at + (ev.key === "ArrowDown" ? 1 : -1)))];
+      const e = entryAt(n.dataset.path); if (e && e.kind === "file" && !e.blocked) select(n.dataset.path); else { sel = n.dataset.path; list(); }
+      const cur = root.querySelector(".file-row.selected"); if (cur && document.activeElement !== $("#fl-q")) cur.focus();
+    } else if (ev.key === "Enter" && sel) select(sel);
+  };
+  $("#fl-q").addEventListener("keydown", move); $("#fl-list").addEventListener("keydown", move);
+  document.addEventListener("keydown", (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "p") { ev.preventDefault(); $("#fl-q").focus(); $("#fl-q").select(); }
+    if ((ev.metaKey || ev.ctrlKey) && ev.shiftKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); openCps(); }
+  });
+
+  // Checkpoints / Rewind sheet and the restore dialog (App.tsx: Sheet + Dialog from the kit).
+  function openCps() {
+    const name = sel ? entryAt(sel).name : "Workspace snapshots", rows = (sel && CPS[sel]) || [];
+    const s = Mini.sheet({ title: "Checkpoints / Rewind", sub: name, width: 420,
+      html: `<div class="mk-app" style="position:static;background:transparent"><div class="files" style="background:transparent;height:auto"><div class="checkpoint-list">${rows.map((cp) => `<article class="checkpoint-card"><button type="button" class="checkpoint-main" aria-pressed="false" data-cp="${cp.id}">${I("history", 16)}<span><strong>${esc(cp.label)}</strong><small>${esc(sel)} · ${fmt(cp.size)} · ${esc(cp.at)}</small></span></button><button type="button" class="btn sm" data-restore="${cp.id}">Restore</button></article>`).join("") || `<div class="empty-list"><span class="empty-icon" aria-hidden="true">${I("history", 20)}</span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>`}</div><section class="diff-panel" aria-label="Checkpoint difference" hidden><strong>Checkpoint comparison</strong><pre></pre></section></div></div>`,
+      footer: sel ? `<button type="button" class="btn primary" data-mkcp="1">${I("plus", 14)}Create checkpoint</button>` : "" });
+    s.el.addEventListener("click", (ev) => {
+      const m = ev.target.closest("[data-cp]");
+      if (m) { s.el.querySelectorAll(".checkpoint-card").forEach((c) => { const on = c.contains(m); c.classList.toggle("inspected", on); c.querySelector(".checkpoint-main").setAttribute("aria-pressed", String(on)); });
+        const d = s.el.querySelector(".diff-panel"); d.hidden = false; d.querySelector("pre").textContent = sel.endsWith(".csv") ? "@@ Venue @@\n-Venue,4200,0,4000,0\n+Venue,4200,0,4200,0\n@@ Printing @@\n+Printing,320,0,0,410" : "@@ Notes @@\n-The budget sheet is the source of truth.\n+The budget sheet is the source of truth for spend. Ask Priya before changing the venue line."; return; }
+      const r = ev.target.closest("[data-restore]");
+      if (r) { const cp = rows.find((x) => x.id === r.dataset.restore);
+        const dlg = Mini.dialog({ title: "Restore this checkpoint?", sub: `${sel} will be replaced with the saved version. The current file will be checkpointed first.`, width: 400,
+          html: `<p class="restore-copy" style="color:var(--muted);margin:0">You can compare or restore this file snapshot from the Checkpoints panel.</p>`,
+          footer: `<button type="button" class="btn" data-no="1">Cancel</button><button type="button" class="btn danger" data-yes="1">Restore file</button>` });
+        dlg.el.addEventListener("click", (e2) => {
+          if (e2.target.closest("[data-no]")) dlg.close();
+          if (e2.target.closest("[data-yes]")) { dlg.close(); s.close(); entryAt(sel).size = cp.size; preview(); list(); Mini.toast({ text: "Checkpoint restored", sub: `${entryAt(sel).name} is back to “${cp.label}”, ${cp.at}`, icon: "history" }); }
+        });
+        return; }
+      if (ev.target.closest("[data-mkcp]")) { rows.unshift({ id: "c" + Date.now(), label: "Manual checkpoint", at: "Just now", size: entryAt(sel).size }); CPS[sel] = rows; s.close(); openCps(); }
+    });
+  }
+
+  list(); select("budget-2027.csv");
+})();
+
+</script>
+</body>
+</html>

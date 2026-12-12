@@ -17,11 +17,12 @@ const workspaceApps = join(root, "apps");
 // fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it from there.
 const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
 
-// Retired apps are no longer packed or listed in the catalog (PL-21). Voice Island declares the same action ids as Voice 2.0
-// (`voiceisland.say.v1`, `voiceisland.stop.v1`), so offering it next to Voice hit `action_id_taken`. Copies already installed
-// are moved to Voice + Island by the shell (ui/shell/src/state/islandMigration.ts), which needs only the new packages.
-// Maps the app folder to the package id whose stale .minipkg is deleted from the output folder.
-export const RETIRED = { "voice-island": "dev.mini.voice-island" };
+// Retired package ids stay out of the catalog (PL-21). Voice Island (source folder removed) declared the same action ids as
+// Voice 2.0 (`voiceisland.say.v1`, `voiceisland.stop.v1`), so offering it next to Voice hit `action_id_taken`. Copies already
+// installed are moved to Voice + Island by the shell (ui/shell/src/state/islandMigration.ts), which needs only the new packages.
+// packAll deletes these ids' .minipkg from the output folder, so a package left by an older checkout never reaches the catalog,
+// including on a partial `--apps` run (which skips the general stale-package sweep).
+export const RETIRED_PACKAGE_IDS = ["dev.mini.voice-island"];
 
 const MAX_PACKAGE = 50 * 1024 * 1024;
 // DOS timestamps carry no timezone; local-time constructor => identical bytes on every machine.
@@ -126,13 +127,13 @@ export function buildCatalog(outDir) {
 export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages"), only, activeIds, quiet = false } = {}) {
   mkdirSync(outDir, { recursive: true });
   const log = (...a) => { if (!quiet) console.log(...a); };
-  const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory()).filter((n) => !(n in RETIRED))
+  const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory())
     .filter((n) => only ? only.includes(n) : appsDir !== workspaceApps || existsSync(join(appsDir, n, "manifest.json")));
   const packed = [];
   const problems = [];
-  for (const [folder, id] of Object.entries(RETIRED)) {
+  for (const id of RETIRED_PACKAGE_IDS) {
     const stale = join(outDir, `${id}.minipkg`);
-    if (existsSync(stale)) { unlinkSync(stale); log(`- ${folder}: retired, removed ${id}.minipkg`); }
+    if (existsSync(stale)) { unlinkSync(stale); log(`- retired package ${id}: removed ${id}.minipkg`); }
   }
   for (const name of names) {
     const dist = join(appsDir, name, "dist");

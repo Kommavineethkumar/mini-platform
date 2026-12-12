@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
@@ -51,6 +51,9 @@ async function frame(instance: string, opts: { cas?: boolean } = {}) {
   return { pages, state, claim, wv, emit: (e: any) => listener?.(e) };
 }
 
+// The first frame() transforms and evaluates the whole pages module graph cold (~2s alone, several times that on a loaded
+// machine): pay for it once here, with a timeout sized to it, instead of inside whichever test happens to run first.
+beforeAll(async () => { await frame("warm-up"); }, 30_000);
 beforeEach(() => { storage.clear(); onWrite = undefined; onRead = undefined; beforeWrite = undefined; });
 afterEach(() => { cleanups.splice(0).forEach((stop) => stop()); vi.unstubAllGlobals(); });
 

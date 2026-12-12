@@ -48,21 +48,29 @@ pub fn create_template(
 ) -> MiniResult<Template> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
-    let scope_id = match scope_kind {
-        ScopeKind::Org => org.id.clone(),
+    let scope_id = template_scope(tx, &org.id, scope_kind, scope_id)?;
+    insert_template(tx, user, org.id, scope_kind, scope_id, name, items)
+}
+
+fn template_scope(tx: &mut dyn Tx, org: &str, scope_kind: ScopeKind, scope_id: Option<&str>) -> MiniResult<String> {
+    match scope_kind {
+        ScopeKind::Org => Ok(org.to_string()),
         ScopeKind::Workspace => {
             let w = orgs::find_ws(tx, scope_id.ok_or_else(|| MiniError::invalid("scopeId is required for workspace templates."))?)?;
-            if w.org_id != org.id {
+            if w.org_id != org {
                 return Err(MiniError::invalid("That workspace is not in this organization."));
             }
-            w.id
+            Ok(w.id)
         }
-        _ => return Err(MiniError::invalid("Templates are for an org or a workspace.")),
-    };
+        _ => Err(MiniError::invalid("Templates are for an org or a workspace.")),
+    }
+}
+
+fn insert_template(tx: &mut dyn Tx, user: &User, org: String, scope_kind: ScopeKind, scope_id: String, name: &str, items: Vec<TemplateItem>) -> MiniResult<Template> {
     check_items(tx, &items)?;
     let t = Template {
         id: new_id("tpl"),
-        org_id: org.id.clone(),
+        org_id: org,
         scope_kind,
         scope_id,
         name: clean_name(name, "Template name")?,
@@ -71,8 +79,119 @@ pub fn create_template(
         updated_at: now_ms(),
     };
     tx.insert_template(&t)?;
-    audit(tx, Some(&org.id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
+    audit(tx, Some(&t.org_id), Some(user), "template.create", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
     Ok(t)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TemplateCreationIn {
+    expected_actor_id: String,
+    expected_org_id: String,
+    scope_kind: ScopeKind,
+    scope_id: String,
+    name: String,
+    items: Vec<TemplateItem>,
+}
+
+fn template_operation_org(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Org> {
+    if !(16..=128).contains(&operation.len())
+        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(MiniError::invalid("Invalid template operation ID."));
+    }
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditTemplates, &Target::Org(org.id.clone()))?;
+    Ok(org)
+}
+
+fn template_receipt(org: &str, operation: &str, state: &str) -> Value {
+    json!({"orgId": org, "operationId": operation, "state": state})
+}
+
+fn recorded_template(tx: &mut dyn Tx, org: &str, id: &str) -> MiniResult<Template> {
+    tx.template_by_id(id)?.filter(|t| t.org_id == org)
+        .ok_or_else(|| MiniError::not_found("Recorded template is unavailable."))
+}
+
+fn existing_template_receipt(t: &Template, operation: &str, created_at: i64) -> Value {
+    let mut result = template_receipt(&t.org_id, operation, if t.updated_at == created_at { "recorded" } else { "changed" });
+    result["templateId"] = json!(t.id);
+    result["scopeKind"] = json!(t.scope_kind);
+    result["scopeId"] = json!(t.scope_id);
+    result["createdAt"] = json!(created_at);
+    result
+}
+
+pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? else {
+        return Ok(template_receipt(&org.id, operation, "not_recorded"));
+    };
+    template_creation_outcome(tx, &org.id, operation, receipt)
+}
+
+fn template_creation_outcome(tx: &mut dyn Tx, org: &str, operation: &str, receipt: crate::store::TemplateCreation) -> MiniResult<Value> {
+    if receipt.closed {
+        return Ok(template_receipt(org, operation, "closed"));
+    }
+    let Some(id) = receipt.template_id else {
+        return Ok(template_receipt(org, operation, "removed"));
+    };
+    let t = recorded_template(tx, org, &id)?;
+    Ok(existing_template_receipt(&t, operation, receipt.created_at))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TemplateCreationCloseIn {
+    expected_actor_id: String,
+    expected_org_id: String,
+}
+
+pub fn close_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationCloseIn) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
+    if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
+        return template_creation_outcome(tx, &org.id, operation, receipt);
+    }
+    tx.close_template_creation(&org.id, &user.id, operation, now_ms())?;
+    Ok(template_receipt(&org.id, operation, "closed"))
+}
+
+fn verify_template_actor(user: &User, org: &Org, actor: &str, org_id: &str) -> MiniResult<()> {
+    if actor != user.id {
+        return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
+    }
+    if org_id != org.id {
+        return Err(conflict("The organization changed. Review the template again."));
+    }
+    Ok(())
+}
+
+pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
+    if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
+        let Some(id) = &receipt.template_id else {
+            return template_creation_outcome(tx, &org.id, operation, receipt);
+        };
+        let t = recorded_template(tx, &org.id, id)?;
+        if t.updated_at != receipt.created_at {
+            return Ok(existing_template_receipt(&t, operation, receipt.created_at));
+        }
+        if t.scope_kind != input.scope_kind || t.scope_id != input.scope_id || t.name != clean_name(&input.name, "Template name")? || t.items != input.items {
+            return Err(conflict("This operation already recorded different template details."));
+        }
+        return Ok(existing_template_receipt(&t, operation, receipt.created_at));
+    }
+    let scope_id = template_scope(tx, &org.id, input.scope_kind, Some(&input.scope_id))?;
+    if scope_id != input.scope_id {
+        return Err(conflict("The template destination changed. Review it again."));
+    }
+    let t = insert_template(tx, user, org.id, input.scope_kind, scope_id, &input.name, input.items)?;
+    tx.record_template_creation(&t, operation)?;
+    Ok(existing_template_receipt(&t, operation, t.updated_at))
 }
 
 pub fn list_templates(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
@@ -87,9 +206,21 @@ pub struct TemplatePatch {
     pub items: Option<Vec<TemplateItem>>,
 }
 
-pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
-    let mut t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+fn template_for_edit(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Template> {
+    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    if expected.is_some_and(|stamp| stamp != t.updated_at) {
+        return Err(MiniError::new(ErrorCode::Conflict, "This template changed. Review its current apps before trying again."));
+    }
+    Ok(t)
+}
+
+pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
+    update_template_at(tx, user, id, p, None)
+}
+
+pub fn update_template_at(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch, expected: Option<i64>) -> MiniResult<Template> {
+    let mut t = template_for_edit(tx, user, id, expected)?;
     if let Some(n) = p.name {
         t.name = clean_name(&n, "Template name")?;
     }
@@ -98,15 +229,19 @@ pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch)
         t.items = items;
     }
     t.updated_by = user.id.clone();
-    t.updated_at = now_ms();
+    let next = t.updated_at.checked_add(1).ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This template cannot be advanced."))?;
+    t.updated_at = now_ms().max(next);
     tx.update_template(&t)?;
     audit(tx, Some(&t.org_id), Some(user), "template.update", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
     Ok(t)
 }
 
 pub fn delete_template(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
-    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
-    perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    delete_template_at(tx, user, id, None)
+}
+
+pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Value> {
+    let t = template_for_edit(tx, user, id, expected)?;
     tx.delete_template(&t.id)?;
     audit(tx, Some(&t.org_id), Some(user), "template.delete", "template", &t.id, json!({"name": t.name}))?;
     Ok(json!({"ok": true}))
@@ -211,6 +346,13 @@ pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str,
     };
     if !json.is_object() {
         return Err(MiniError::invalid("A policy must be a JSON object."));
+    }
+    if area == PolicyArea::Data {
+        if let Some(v) = json.get("snapshotPayloadLimitBytes") {
+            if v.as_u64().is_none_or(|n| n > 1_099_511_627_776) {
+                return Err(MiniError::invalid("snapshotPayloadLimitBytes must be a whole number from 0 to 1099511627776."));
+            }
+        }
     }
     if serde_json::to_vec(&json).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
         return Err(MiniError::invalid("A policy must be under 256 KB."));
@@ -402,6 +544,7 @@ pub fn create_agent_request(tx: &mut dyn Tx, user: &User, org_key: &str, input: 
         note: None,
         created_at: now,
         expires_at: now + ttl,
+        allowed_for: None,
     };
     tx.insert_agent_request(&r)?;
     audit(tx, Some(&org.id), Some(user), "agent_request.create", "agent_request", &r.id, json!({"summary": r.summary, "risk": r.risk, "routedTo": r.routed_to_role, "requesterId": r.user_id}))?;
@@ -474,11 +617,19 @@ pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: Agent
         }
         s => return Err(conflict(format!("This request is already {s}."))),
     }
-    r.status = match input.decision.as_str() {
-        "allow" | "allow_once" | "allow_task" | "allow_always" | "approve" => AgentRequestStatus::Allowed,
-        "deny" | "reject" => AgentRequestStatus::Denied,
-        other => return Err(MiniError::invalid(format!("decision must be allow or deny (got '{other}')"))),
+    // Allow once, Allow for this task (only where the Mac's card offered a task yes) or Don't allow. An admin never makes a
+    // lasting line on the person's Mac (T7): an older client's `allow_always` covers this one request, as it always did.
+    let (status, allowed_for) = match input.decision.as_str() {
+        "allow" | "allow_once" | "allow_always" | "approve" => (AgentRequestStatus::Allowed, Some("once")),
+        "allow_task" if card_offers_task(&r.detail) => (AgentRequestStatus::Allowed, Some("task")),
+        "allow_task" => {
+            return Err(MiniError::invalid("This request can only be allowed once.").with_detail(json!({ "reason": "task_not_offered" })))
+        }
+        "deny" | "reject" => (AgentRequestStatus::Denied, None),
+        other => return Err(MiniError::invalid(format!("decision must be allow, allow_task or deny (got '{other}')"))),
     };
+    r.status = status;
+    r.allowed_for = allowed_for.map(String::from);
     r.decided_by = Some(user.id.clone());
     r.decided_at = Some(now_ms());
     r.note = input.note.map(|n| n.trim().chars().take(2000).collect::<String>()).filter(|n| !n.is_empty());
@@ -490,9 +641,21 @@ pub fn decide_agent_request(tx: &mut dyn Tx, user: &User, id: &str, input: Agent
         "agent_request.decide",
         "agent_request",
         &r.id,
-        json!({"decision": input.decision, "status": r.status, "routedTo": r.routed_to_role, "requesterId": r.user_id}),
+        json!({"decision": input.decision, "status": r.status, "allowedFor": r.allowed_for, "routedTo": r.routed_to_role, "requesterId": r.user_id}),
     )?;
     Ok(r)
+}
+
+/// Whether the card the person's Mac built for this request (`detail.card`, TRUST-SPEC.md 5.2) offers a yes for the task:
+/// "Allow for this task" (T) or "Allow for this task, {place} only" (T·). A blocked or flagged card (text from other sites,
+/// a likely injection) offers none, and neither does a request with no card (an older Mac). The Mac decides again from its
+/// own card when it reads the answer; this only keeps the Portal from storing a choice the card never offered.
+pub fn card_offers_task(detail: &Value) -> bool {
+    let card = &detail["card"];
+    let flagged = card["flags"].as_array().is_some_and(|f| f.iter().any(|x| matches!(x.as_str(), Some("injection" | "stained"))));
+    let blocked = card["blocked"].as_str().is_some_and(|b| !b.trim().is_empty());
+    let offered = card["offers"].as_array().is_some_and(|o| o.iter().any(|x| x["id"].as_str() == Some("task")));
+    offered && !flagged && !blocked
 }
 
 // ---------------------------------------------------------------- overview and operator

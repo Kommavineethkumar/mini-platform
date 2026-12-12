@@ -1,0 +1,218 @@
+// Lightweight room/channel hooks kept out of the lazy side-panel chunks so App can track unread counts,
+// open thread badges, and room lifecycles without eagerly bundling ChatPanel, FeedbackPanel, or WorkshopPanel.
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { CollabRoom, ConversationHandle, MessageSendReceipt, MiniCollab, MiniMessages } from "@mini/sdk";
+import { userAddress, type Address, type ChatMessage, type CollabScope, type Conversation } from "@mini/types";
+import { isChatReadOnly, openCanvasChannel, upsert } from "./chat";
+import type { CanvasRoom } from "./collab";
+import { FEEDBACK_ROOM, validNote, type Note } from "./feedback";
+import { WORKSHOP_ROOM, validEntry, type WorkshopEntry } from "./workshop";
+
+type Peer = { id: string; name: string };
+type Refusals = Awaited<ReturnType<NonNullable<ConversationHandle["refusals"]>>>;
+const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export interface CanvasChat {
+  identity: string;
+  status: "off" | "loading" | "ready" | "outside" | "error";
+  error: string | null;
+  conversation: Conversation | null;
+  canWrite: boolean;
+  items: ChatMessage[];
+  /** clientId → why the portal refused that send. */
+  failed: Record<string, string>;
+  refusals: Refusals;
+  dismissRefusal(clientId: string): Promise<boolean>;
+  names: Partial<Record<Address, string>>;
+  me: Address | null;
+  unread: number;
+  send(body: string, attemptId?: string): Promise<"confirmed" | "read_only" | undefined>;
+  readSendReceipt(attemptId: string, conversation: string, author: Address): Promise<MessageSendReceipt | undefined>;
+  markRead(): void;
+}
+
+export function useCanvasChat(api: MiniMessages | undefined, scope: CollabScope | undefined, room: string, peers: readonly Peer[], online = true): CanvasChat {
+  const [status, setStatus] = useState<CanvasChat["status"]>("off");
+  const [error, setError] = useState<string | null>(null);
+  const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [canWrite, setCanWrite] = useState(false);
+  const [items, setItems] = useState<ChatMessage[]>([]);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [refusals, setRefusals] = useState<Refusals>([]);
+  const [readSeq, setReadSeq] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const identity = JSON.stringify([scope?.key, scope?.self?.id, scope?.role, room]);
+  const account = scope?.account, org = scope?.orgId;
+  const scopedApi = useMemo(() => api && account ? api.at({ account, org }) : undefined, [api, account, org]);
+  const session = useMemo(() => ({ handle: null as ConversationHandle | null, asked: new Set<string>(), marking: new Set<number>(), refusalRead: 0 }), [scopedApi, identity, attempt]);
+  const active = useRef(session);
+  active.current = session;
+  const [loaded, setLoaded] = useState<typeof session>();
+  const me = scope?.self ? userAddress(scope.self.id) : null;
+  const team = !!api && !!scope && scope.kind !== "personal";
+
+  useEffect(() => {
+    if (!team || !scopedApi || !scope || !me) return;
+    let live = true;
+    const current = () => live && active.current === session;
+    setLoaded(session); setStatus("loading"); setError(null); setItems([]); setFailed({}); setRefusals([]); setConversation(null);
+    setCanWrite(false); setReadSeq(0);
+    const offs: (() => void)[] = [];
+    void (async () => {
+      try {
+        const ch = await openCanvasChannel(scopedApi, scope, room, me);
+        if (!current()) return;
+        if (!ch?.conversation) { setStatus("outside"); return; }
+        if (!ch.conversation.mine.some(reader => reader.address === me)) {
+          throw new Error("Chat is not available for this Canvas profile.");
+        }
+        const h = scopedApi.open(ch.conversation.id);
+        const ownRoom = (m: ChatMessage) => m.conversation === h.id && (!m.pending || m.from === me);
+        session.handle = h;
+        const refreshRefusals = async (newRefusal?: string) => {
+          if (!h.refusals) return;
+          const generation = ++session.refusalRead;
+          try {
+            const rows = await h.refusals(me);
+            if (!current() || generation !== session.refusalRead) return;
+            const own = rows.filter(row => row.conversation === h.id && row.from === me);
+            setRefusals(own);
+            if (newRefusal && own.some(row => row.clientId === newRefusal)) setCanWrite(false);
+          } catch { /* History remains usable if private receipt storage is unavailable. */ }
+        };
+        offs.push(h.subscribe("message", (m) => {
+          if (current() && ownRoom(m)) setItems((l) => upsert(l, m));
+        }));
+        offs.push(h.subscribe("error", (f) => {
+          if (!current()) return;
+          setFailed((x) => ({ ...x, [f.clientId]: f.error.message }));
+          if (isChatReadOnly(f.error)) void refreshRefusals(f.clientId);
+        }));
+        const history = await h.history();
+        if (!current()) return;
+        setItems((l) => history.filter(ownRoom).reduce(upsert, l));
+        setConversation(ch.conversation);
+        setCanWrite(ch.canWrite);
+        setReadSeq(ch.conversation.mine.find((x) => x.address === me)?.readSeq ?? 0);
+        setStatus("ready");
+        void refreshRefusals();
+      } catch (e) { if (current()) { setError(explain(e)); setStatus("error"); } }
+    })();
+    return () => {
+      live = false; for (const off of offs) off(); session.handle?.close(); session.handle = null;
+    };
+  }, [session, team]);
+  useEffect(() => { if (online && status === "error") setAttempt((n) => n + 1); }, [online]);
+
+  const names = useMemo(() => {
+    const n: Partial<Record<Address, string>> = { ...(conversation?.names ?? {}) };
+    for (const p of peers) { const a = userAddress(p.id); if (a) n[a] ??= p.name; }
+    if (me && scope?.self) n[me] = scope.self.name;
+    return n;
+  }, [conversation, peers, me]);
+  // Someone wrote who joined after the channel was read: ask the portal what to call them, once.
+  useEffect(() => {
+    if (!scopedApi || !conversation || !me || loaded !== session || status !== "ready") return;
+    const h = session.handle;
+    if (!h) return;
+    const unknown = items.find((m) => m.from && !m.notice && !names[m.from] && !session.asked.has(m.from));
+    if (!unknown?.from) return;
+    session.asked.add(unknown.from);
+    scopedApi.get(h.id).then((c) => {
+      if (active.current === session && session.handle === h && c.id === h.id && c.mine.some(reader => reader.address === me)) setConversation(c);
+    }, () => {});
+  }, [items, names, session, loaded, status]);
+
+  if (!team || loaded !== session) return {
+    identity, status: team ? "loading" : "off", error: null, conversation: null, canWrite: false,
+    items: [], failed: {}, refusals: [], names: {}, me, unread: 0, async send() { return undefined; }, async readSendReceipt() { return undefined; }, async dismissRefusal() { return false; }, markRead() {},
+  };
+  const latest = items.reduce((s, m) => (m.pending ? s : Math.max(s, m.seq)), 0);
+  const unread = items.filter((m) => !m.pending && m.seq > readSeq && m.from !== me).length;
+  return {
+    identity, status, error, conversation, canWrite, items, failed,
+    refusals: refusals.filter(row => !items.some(m => !m.pending && m.clientId === row.clientId)), names, me, unread,
+    async dismissRefusal(clientId) {
+      const h = session.handle;
+      const current = () => active.current === session && session.handle === h;
+      if (!h?.dismissRefusal || !me || !current() || status !== "ready" || !refusals.some(row => row.clientId === clientId)) return false;
+      const ok = await h.dismissRefusal(me, clientId);
+      if (ok && current()) {
+        session.refusalRead++;
+        setRefusals(rows => rows.filter(row => row.clientId !== clientId));
+        setItems(rows => rows.filter(row => !row.pending || row.clientId !== clientId));
+      }
+      return ok;
+    },
+    async readSendReceipt(attemptId, conversation, author) {
+      const h = session.handle;
+      const current = () => active.current === session && session.handle === h;
+      if (!h?.sendReceipt || h.id !== conversation || !me || author !== me || !current() || status !== "ready") return;
+      const receipt = await h.sendReceipt(attemptId, me);
+      return current() ? receipt : undefined;
+    },
+    async send(body, attemptId) {
+      const h = session.handle;
+      const current = () => active.current === session && session.handle === h;
+      if (!h || !me || !current() || status !== "ready" || !canWrite) return;
+      try {
+        const m = await h.send({ body, from: me, attemptId, ...(h.refusals ? { retainOnReadOnly: true } : {}) });
+        if (current() && m.conversation === h.id) setItems((l) => upsert(l, m));
+        if (attemptId && !m.pending && m.clientId === attemptId && m.from === me && m.conversation === h.id) return "confirmed";
+      } catch (e) {
+        const refused = isChatReadOnly(e);
+        if (current()) {
+          setError(explain(e));
+          if (refused) setCanWrite(false);
+        }
+        // A promise that already returned a queued/uncertain send never reaches this branch on a later refusal.
+        if (refused) return "read_only";
+      }
+    },
+    markRead() {
+      const h = session.handle;
+      if (!h || !me || active.current !== session || status !== "ready" || latest <= readSeq || session.marking.has(latest)) return;
+      session.marking.add(latest);
+      void h.markRead({ seq: latest, as: me }).then(() => {
+        if (active.current === session && session.handle === h) setReadSeq(seq => Math.max(seq, latest));
+      }, () => { /* Keep unread until another open or visibility change can mark it again. */ })
+        .finally(() => session.marking.delete(latest));
+    },
+  };
+}
+
+export type FeedbackRoom = CollabRoom<Note, never>;
+
+export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): { room: FeedbackRoom | null; error: string | null } {
+  const [room, setRoom] = useState<FeedbackRoom | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setRoom(null); setError(null);
+    if (!collab || !canvas) return;
+    let live = true, opened: FeedbackRoom | null = null;
+    collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0, notifySetConfirmation: true }).then(
+      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
+      (e) => { if (live) setError(`Comments could not be opened: ${explain(e)}`); },
+    );
+    return () => { live = false; opened?.close(); };
+  }, [collab, canvas]);
+  return { room, error };
+}
+
+export type WorkshopRoom = CollabRoom<WorkshopEntry, never>;
+
+export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): { room: WorkshopRoom | null; error: string | null } {
+  const [room, setRoom] = useState<WorkshopRoom | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setRoom(null); setError(null);
+    if (!collab || !canvas || canvas.scope.kind === "personal") return;
+    let live = true, opened: WorkshopRoom | null = null;
+    collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
+      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
+      (e) => { if (live) setError(`The workshop could not be opened: ${explain(e)}`); },
+    );
+    return () => { live = false; opened?.close(); };
+  }, [collab, canvas]);
+  return { room, error };
+}

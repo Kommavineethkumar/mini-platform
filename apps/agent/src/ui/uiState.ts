@@ -1,6 +1,6 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
-import type { FollowUp, Queued, SessionState } from "../core/loop";
+import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
@@ -8,6 +8,7 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
@@ -21,9 +22,25 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
  * `held`: the report waiting for the owner's yes, by task id, as it would be posted, when it is on this device. `details`: what
  * went wrong with a failed task in detail, by task id, when it ran on this device (the portal keeps a code).
  */
-export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
+export interface WorkBotView { id: string; title: string; address?: string; /** AGT-50 · its owner's tag for board tasks. */ tag?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+
+/**
+ * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
+ * `runIds` are the runs behind the offer, newest first. `draft` is there from `preview` on; `error` says why a save was
+ * refused (the card stays in `preview`).
+ */
+export interface SkillOfferUi {
+  convId: string;
+  hintId: string;
+  title: string;
+  count: number;
+  runIds: string[];
+  phase: "offer" | "drafting" | "preview" | "saving" | "saved";
+  draft?: SkillDraft;
+  error?: string;
+}
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -84,6 +101,13 @@ export interface QueuedTask {
   title: string;
   at: number;
   owner: string;
+}
+
+/** A queued run the person took out of the queue on the Tasks page (AGT-11), while Undo can still put it back. */
+export interface RemovedQueued {
+  id: string;
+  title: string;
+  at: number;
 }
 
 export interface DayUsage {
@@ -175,6 +199,7 @@ export interface DeleteOutcome {
 
 export interface TasksState {
   loaded: boolean;
+  readError?: boolean;
   runs: RunSummary[];
   queued: QueuedTask[];
   days: DayUsage[];
@@ -191,11 +216,11 @@ export interface SearchHit {
 
 export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
-export type ChatFilter = "all" | "bots" | "running" | "unread";
+export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "timeline" | "context" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "bot";
 /** Bot Studio's tabs. */
-export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
+export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
 export interface ContextReviewState {
@@ -222,9 +247,25 @@ export interface BotPicture { src: string }
 export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
 
 export interface UiState {
+  /**
+   * Replay (labs): a step row asked to open the scrubber at its turn (the chat's undo record itself is kept on the chat,
+   * `Conversation.replayUndo`). `step` is the world view's step id; `rewind` puts focus on the scrubber's Rewind button.
+   * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
+   */
+  replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
+  /**
+   * Replay (labs): what Trust did with the last take-back of the chat `convId` (core/replay-leash.ts): how many lasting yeses
+   * now ask every time again, and which (`lines`, the ledger's ids, so the note can open the first in the Trust ledger). Shown
+   * under the chat until dismissed; `n` tells one take-back's note from the next.
+   */
+  replayLeash?: { convId: string; shortened: number; touched: number; lines: string[]; n: number };
+  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
+  /** The workspace-wide permission rules, once read (core/workspace-rules.ts). */
+  workspaceRules?: import("../core/types").PermissionRule[];
   ready: boolean;
   convs: ConversationSummary[];
   conv?: Conversation;
@@ -236,6 +277,11 @@ export interface UiState {
   /** The limit on runs at once, how many go now, how many wait. */
   slots: { limit: number; running: number; queued: number };
   tasks: TasksState;
+  /**
+   * Queued runs taken out of the queue from the Tasks page (AGT-11) that this view can still put back: each never
+   * started and its message is held first in its chat's queue. Cleared when the Tasks page closes.
+   */
+  queueRemoved?: RemovedQueued[];
   search: { query: string; hits: SearchHit[] | null };
   showArchived: boolean;
   /** The chat whose name is being edited in the list. */
@@ -251,7 +297,10 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
+  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
+   *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
+  takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
   /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
    *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
   newChatKey: number;
@@ -286,7 +335,76 @@ export interface UiState {
   compacting: boolean;
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
+  /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
+  skillOffer?: SkillOfferUi;
   memory: MemorySheetState;
+  /**
+   * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
+   * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
+   * on tool results and replies, `sent` once the person sent them back out of this Room, with `back` (that press's time)
+   * for its Undo.
+   */
+  customs?: Record<string, { state: "bringing" | "brought" | "sent" | "failed"; text?: string; back?: number }>;
+  /**
+   * Customs (labs), the crossing: the customs note the person opened from a stop's "Ask in … instead", one at a time.
+   * `text` starts as only their own question and is theirs to edit; `copied` once their press put it on the clipboard for
+   * the other Room (the shell has no call to switch Rooms), `failed` when the copy did not work. Nothing comes back.
+   */
+  customsCrossing?: CustomsCrossing;
+  /**
+   * Customs (labs), round fifty-nine: the new chat on screen came across the wall from another Room (core/customs-arrival.ts):
+   * where from, and how many characters crossed (none for a fresh start). Shown over the message box until the chat starts
+   * or the person leaves it; never the words, which are in the box for them to read.
+   */
+  customsArrival?: import("../core/customs-arrival").Arrival;
+  /**
+   * Customs (labs), round nineteen: the customs note the person opened from a stop's "Bring it into this room", one at a
+   * time. It holds the other Room's note for the person to read and edit; only what it holds when they press crosses.
+   */
+  customsBring?: CustomsBring;
+  /**
+   * Stain (labs): the person's washes and vouches, by run (a sub-agent's under its lead run). Each ends a day after the press
+   * and is kept on this device across a reload (`stainKept`, ui/stainKept.ts); they change what the Agent's request card
+   * says, never the call or what the host asks (core/stain-wash.ts).
+   */
+  stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
+  stainKept?: import("./stainKept").StainKeptEntry[];
+  /**
+   * Stain (labs): what feeds the wash beyond the run (ui/stainKnown.ts): the person's own address and their team workspace's
+   * members, read from their own portal (memory only), and the addresses they allowed a clean send to, kept on this device.
+   */
+  stainPeople?: import("./stainKnown").StainPeople & { at: number };
+  stainSent?: import("./stainKnown").StainSentEntry[];
+  /**
+   * Stain (labs): addresses the host confirmed are the person's own (`actions.invoke/own`), by lead run. Asked only about
+   * an address a waiting stained call carries; kept in memory only, never saved or sent anywhere else.
+   */
+  stainOwn?: Record<string, string[]>;
+  /**
+   * Stain (labs): the swaps the host made on a waiting stained request (`actions.invoke/swap`), by request id: each the page's
+   * address the person replaced and the clean address they picked. Memory only; the host's request is the record.
+   */
+  stainSwapped?: Record<string, { from: string; to: string }[]>;
+  /**
+   * Stain (labs): the notes the person swapped a page's address in from a request card ("Swap in the note too"), keyed by
+   * note id and the page's address: what the note said before, when the swap was written, and when it was pressed (Undo
+   * stays 10 seconds). Memory only; Notes keeps its own earlier versions in History.
+   */
+  stainNoteSwaps?: Record<string, { note: string; from: string; to: string; before: string; updatedAt: number; at: number }>;
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
+   * page's address: the other waiting sends and the notes that press swapped, and when (Undo everywhere stays 10 seconds).
+   * Memory only.
+   */
+  stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[] }>;
+  /**
+   * Stain (labs): the values whose copies the person asked to see all of on a request card ("Show them"), keyed by run,
+   * step and the value's key (`${runId}\n${stepId}\n${key}`). The card then lists up to `MAX_COPIES_ALL` places, and a
+   * press reaches only the places listed. Memory only.
+   */
+  stainCopiesAll?: Record<string, true>;
+  /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
+  customsLab?: boolean;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -312,6 +430,8 @@ export interface UiState {
   inspectorTab: InspectorTab;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
+  branchCompare?: boolean;
   studioOpen: boolean;
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;
@@ -381,4 +501,49 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
+}
+
+/**
+ * "7-day use" in the Tasks header (AGT-11), from the same days the 7-day bars draw: how full those bars are on average,
+ * each day's runs against the busiest day's (the tallest bar is 100%). 0 with no run in the seven days. Nothing new is
+ * measured: it is the bars' own picture as one number.
+ */
+export function sevenDayUse(days: readonly DayUsage[]): number {
+  if (!days.length) return 0;
+  const max = Math.max(0, ...days.map((d) => d.runs));
+  if (!max) return 0;
+  const mean = days.reduce((n, d) => n + d.runs, 0) / days.length;
+  return Math.round((mean / max) * 100);
+}
+
+/** A note from another Room, as the person reads and edits it before it crosses (Customs, labs; see `UiState.customsBring`). */
+export interface CustomsBring {
+  runId: string;
+  stepId: string;
+  /** Where the note is kept, and the run's Room it would come into. */
+  roomName?: string;
+  hereName?: string;
+  text: string;
+  /** Present when the note has a detail: the person may edit or clear it. */
+  detail?: string;
+  state: "editing" | "bringing";
+}
+
+/** The customs note being written for another Room (Customs, labs; see `UiState.customsCrossing`). */
+export interface CustomsCrossing {
+  runId: string;
+  stepId: string;
+  /** The other Room: where the question is to be asked. */
+  room: string;
+  roomName?: string;
+  text: string;
+  /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
+  state: "editing" | "asking" | "asked" | "copied" | "failed" | "started";
+  /** Round fifty-nine: the ask on Mini's card is to start fresh there, with nothing (`started` once it did). */
+  fresh?: boolean;
+  error?: string;
+  /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
+  noAsk?: boolean;
+  /** The person cancelled Mini's card: nothing moved. */
+  declined?: boolean;
 }

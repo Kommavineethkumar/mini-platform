@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 // Reopening the Agent: the chat that was in front and its unsent text come back per workspace; nothing is sent or resumed.
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { createGoal } from "../src/core/goal";
 import { parseLaunch } from "../src/core/launch";
 import type { CompleteRequest } from "../src/core/types";
 import { useCtl } from "../src/ui/common";
@@ -15,11 +19,11 @@ document.body.append(root);
 afterEach(() => render(null, root));
 
 /** One kv namespace per workspace, like the host's; `switchTo` changes the context and tells the views. */
-function world() {
+function world(workspace = "local:a") {
   const spaces = new Map<string, Map<string, unknown>>();
   const listeners = new Set<(v: any) => void>();
   const requests: CompleteRequest[] = [];
-  const ctx = { workspace: "local:a" };
+  const ctx = { workspace };
   const ns = () => { if (!spaces.has(ctx.workspace)) spaces.set(ctx.workspace, new Map()); return spaces.get(ctx.workspace)!; };
   const mini = {
     context: ctx,
@@ -141,3 +145,108 @@ describe("reopening the Agent", () => {
     c.dispose();
   });
 });
+
+// Render current source against a pinned Agent install for capability identity, not the package's UI bundle.
+it.skipIf(!process.env.MINI_P186_HOST)("keeps a newer Agent draft in real host storage when a committed slash command replies late", async () => {
+  const { MINI_P186_HOST: binary, MINI_P186_HOST_SHA256: hostHash, MINI_P186_APP_SHA256: appHash } = process.env;
+  if (!binary || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
+    createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
+    throw new Error("Expected a checksum-pinned disposable Host and Agent package.");
+  }
+  const app = "dev.mini.agent";
+  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
+  type Running = Awaited<ReturnType<typeof fixture.open>>;
+  const verified = async (host: Running) => {
+    expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, firstParty: true, enabled: true });
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+  };
+  const view = async (host: Running, workspace: string) => {
+    const w = world(workspace);
+    const storage = await host.appKv();
+    const op = <T,>(name: string, args: object) => host.appRequest<T>("POST", `/cap/storage.kv/${name}`, { ...args, expectedWorkspace: workspace });
+    w.mini.kv = {
+      get: key => storage.get(key, workspace),
+      set: async (key, value) => { await op("setGuarded", { key, value }); },
+      delete: async key => { await op("deleteGuarded", { key }); },
+      list: async () => (await op<{ keys: string[] }>("listGuarded", { prefix: "" })).keys,
+    };
+    const stub = w.mini.cap;
+    w.mini.cap = (cap, name, args) => cap === "storage.kv"
+      ? op<Awaited<ReturnType<typeof stub>>>(name, args ?? {}) : stub(cap, name, args);
+    return { controller: mk(w), requests: w.requests };
+  };
+  let controller: Controller | undefined;
+  let release: () => void = () => {};
+  const mount = (c: Controller) => act(async () => { render(<View c={c} />, root); });
+  const type = (value: string) => act(() => {
+    const input = root.querySelector("textarea")!;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  try {
+    const host = await fixture.open();
+    const install = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+    if (install.status === "review") {
+      await host.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
+    }
+    await verified(host);
+    const workspace = (await host.shell("GET", "/contexts")).active.workspace as string;
+    expect(workspace.startsWith("local:")).toBe(true);
+    const first = await view(host, workspace), c = controller = first.controller;
+    const at = Date.now();
+    const seeded = createGoal({ objective: "Organise the fixture notes", now: at, newId: () => "fixture-goal" });
+    if ("error" in seeded) throw new Error(seeded.error);
+    await c.store.saveConversation({ id: "fixture-author", title: "Original chat", createdAt: at, updatedAt: at, items: [], history: [], goal: seeded.goal });
+    await c.store.saveConversation({ id: "fixture-other", title: "Other chat", createdAt: at, updatedAt: at, items: [], history: [] });
+    await c.load({ openLast: false });
+    await c.open("fixture-author");
+    await mount(c);
+
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const modify = c.store.modifyConversation.bind(c.store);
+    let committed = false;
+    const pauseOnce = vi.spyOn(c.store, "modifyConversation").mockImplementationOnce(async (id, update) => {
+      expect(id).toBe("fixture-author");
+      const saved = await modify(id, update);
+      expect(saved?.goal?.status).toBe("paused");
+      committed = true;
+      await gate;
+      return saved;
+    });
+    await type("/goal pause");
+    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await vi.waitFor(() => expect(committed).toBe(true));
+    await act(async () => { await c.open("fixture-other"); });
+    await type("Another chat's private note");
+    await act(async () => { await c.open("fixture-author"); });
+    await type("Keep the new fixture draft");
+    // Keep normal debounce/flush behavior but finish disk writes before giving the UI the old command response.
+    await c.flushDrafts();
+    release();
+    await vi.waitFor(() => expect(c.state.info).toBe("Goal paused."));
+    await settle(c);
+    await c.flushDrafts();
+    expect(pauseOnce).toHaveBeenCalledTimes(1);
+    expect(first.requests).toEqual([]);
+    expect(await c.store.getDraft("fixture-author")).toBe("Keep the new fixture draft");
+
+    await act(async () => { render(null, root); await c.dispose(); });
+    controller = undefined;
+    const restarted = await fixture.restart();
+    expect(restarted.pid).not.toBe(host.pid);
+    await verified(restarted);
+    const second = await view(restarted, workspace), reopened = controller = second.controller;
+    await reopened.load({ openLast: true });
+    await mount(reopened);
+    await settle(reopened);
+    expect(reopened.state.conv).toMatchObject({ id: "fixture-author", goal: { status: "paused" } });
+    expect(root.querySelector("textarea")!.value).toBe("Keep the new fixture draft");
+    expect(await reopened.store.getDraft("fixture-other")).toBe("Another chat's private note");
+    expect(second.requests).toEqual([]);
+  } finally {
+    release();
+    try {
+      await act(async () => { render(null, root); await controller?.dispose(); });
+    } finally { await fixture.close(); }
+  }
+}, 20000);

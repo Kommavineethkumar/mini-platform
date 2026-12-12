@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.9.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,12 +45,55 @@
       "default": "full-page"
     },
     {
+      "id": "nightcrew",
+      "keepAlive": true,
+      "title": "The night crew",
+      "slots": ["full-page", "pane"],
+      "default": "full-page"
+    },
+    {
+      "id": "assigned-task-plan",
+      "title": "Assigned task plan",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "agent-send-checks",
+      "title": "Agent send checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "playbook-checks",
+      "title": "Playbook checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "task-proposal",
+      "title": "Task proposal",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "handoff-preview",
+      "title": "Run handoff",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
       "id": "tasks",
       "title": "Tasks",
       "slots": [
         "pane",
         "full-page"
       ],
+      "default": "full-page"
+    },
+    {
+      "id": "stream",
+      "title": "Stream",
+      "slots": ["full-page", "pane"],
       "default": "full-page"
     }
   ],
@@ -402,6 +445,25 @@
             "minimum": 0,
             "maximum": 8,
             "description": "How many bot-to-bot handoffs led to this run."
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "description": "A label for the model (its last path segment, 60 characters). Never read as a path." },
+                "mimeType": { "type": "string" },
+                "data": { "type": "string", "description": "The file's bytes as plain base64 (no data: prefix)." }
+              },
+              "required": ["name", "mimeType", "data"]
+            }
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^run_[a-z0-9]{12,60}$",
+            "description": "The id this run gets, so the caller can follow it with agent.run.get.v1 before it ends. Only the owner's own caller may pass one. Refused with conflict when a run has it already."
           }
         },
         "required": [
@@ -430,6 +492,24 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -552,6 +632,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+      },
       "handler": "worker"
     },
     {
@@ -598,6 +682,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+      },
       "handler": "worker"
     },
     {
@@ -687,7 +775,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found) or error when its run failed."
+            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found, precheck_nothing when the schedule's check said there was nothing to do, precheck_failed when the check itself failed or timed out) or error when its run failed."
           },
           "skippedReason": {
             "type": "string"
@@ -748,16 +836,17 @@
     {
       "id": "agent.bot.work.v1",
       "title": "Run a bot's work",
-      "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
+      "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which needs the reviewed identity returned by held and posts exactly the text you pass.",
       "input": {
         "type": "object",
         "properties": {
           "op": { "type": "string", "enum": ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] },
           "id": { "type": "string", "minLength": 1, "maxLength": 300, "description": "queue_start, queue_dismiss: the waiting run's id (queued lists them)." },
           "tzOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "schedules: the device's offset from UTC, kept for registering schedules with no window open." },
-          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to." },
+          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Board's driver) the run belongs to." },
           "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "post: the report as you read it (and perhaps edited it), posted exactly." },
+          "reviewed": { "type": "object", "description": "post: the reviewed identity returned by held.", "properties": { "run": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "required": ["run", "hash"] },
           "host": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The device holding the claim." },
           "botId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "task": {
@@ -793,6 +882,7 @@
               "retry",
               "discard",
               "reconcile",
+              "inspect_retry",
               "keys",
               "recover_key",
               "import_legacy"
@@ -805,12 +895,23 @@
           },
           "id": {
             "type": "string",
-            "description": "For get, retry, discard and reconcile: the entry, looked up directly by id."
+            "description": "For get, retry, discard, reconcile and inspect_retry: the entry, looked up directly by id."
           },
           "decision": {
             "type": "string",
             "enum": ["resolved", "pending", "discarded"],
             "description": "For reconcile of a retry whose outcome is unknown: resolved (it did the work), pending (retry it) or discarded."
+          },
+          "reviewedRetry": {
+            "type": "object",
+            "description": "Required with a decision. Exact evidence returned by inspect_retry and reviewed by the person.",
+            "required": ["attemptId", "runId", "unknownAt"],
+            "additionalProperties": false,
+            "properties": {
+              "attemptId": { "type": "string" },
+              "runId": { "type": "string" },
+              "unknownAt": { "type": "integer" }
+            }
           },
           "key": {
             "type": "string",
@@ -1951,6 +2052,10 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+      },
       "handler": "worker"
     },
     {
@@ -2018,18 +2123,26 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+      },
       "handler": "worker"
     },
     {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
-      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
       "input": {
         "type": "object",
         "properties": {
           "task": {
             "type": "string",
             "description": "Run id."
+          },
+          "card": {
+            "type": "boolean",
+            "description": "Also return the run's card for the paired phone: its title, its plan's step titles with the current one, and progress (no page or file content)."
           }
         },
         "required": [
@@ -2059,6 +2172,39 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "card": {
+            "type": "object",
+            "description": "With card: true. The run's title, from (plan, todo or none), steps ({title, state}), current, done, total, waiting, lastAction (an action id) and private.",
+            "properties": {
+              "title": { "type": "string" },
+              "from": { "type": "string", "enum": ["plan", "todo", "none"] },
+              "steps": { "type": "array" },
+              "current": { "type": "integer" },
+              "done": { "type": "integer" },
+              "total": { "type": "integer" },
+              "waiting": { "type": "boolean" },
+              "lastAction": { "type": "string" },
+              "private": { "type": "boolean" }
+            }
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Only once the run has finished; absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -2086,6 +2232,27 @@
             "type": "array"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.health.printout.v1",
+      "title": "Run health printout",
+      "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -2838,6 +3005,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+      },
       "handler": "ui"
     }
   ],
@@ -3006,11 +3177,15 @@
     }
   ],
   "capabilities": [
-    { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions." },
-    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks through the host command allowlist, bounded output and timeout." },
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions, and read a repository's worktree setup file." },
+    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks, a bot schedule's check-first command and a worktree setup script you approved, through the host command allowlist with bounded output and a timeout." },
     {
       "id": "model",
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
+    },
+    {
+      "id": "condense",
+      "reason": "Shorten long replies on screen when you pinch the chat (Labs). Display only: the reply itself is kept as it is."
     },
     {
       "id": "actions.invoke",
@@ -3020,6 +3195,14 @@
     {
       "id": "storage.kv",
       "reason": "Keep conversations, runs and recipes."
+    },
+    {
+      "id": "skills.write",
+      "reason": "Save a task you repeat as a skill, after you review it."
+    },
+    {
+      "id": "storage.docs",
+      "reason": "Search a local index of your own chats in this workspace"
     },
     {
       "id": "storage.person",
@@ -3059,9 +3242,118 @@
     }
   ],
   "settings": [
+    {
+      "key": "lookBackdrop",
+      "type": "enum",
+      "title": "Look: Backdrop",
+      "description": "What sits behind the chat: plain, or the dithered forest artwork.",
+      "options": [
+        "plain",
+        "forest"
+      ],
+      "default": "plain"
+    },
+    {
+      "key": "lookAccent",
+      "type": "enum",
+      "title": "Look: Accent",
+      "description": "The colour that marks the agent. Shell follows Mini's accent.",
+      "options": [
+        "agent",
+        "shell",
+        "blue",
+        "green",
+        "violet",
+        "rose"
+      ],
+      "default": "agent"
+    },
+    {
+      "key": "lookWidth",
+      "type": "enum",
+      "title": "Look: Conversation width",
+      "description": "How wide the conversation and the message box may grow.",
+      "options": [
+        "narrow",
+        "regular",
+        "wide",
+        "full"
+      ],
+      "default": "regular"
+    },
+    {
+      "key": "lookDensity",
+      "type": "enum",
+      "title": "Look: Density",
+      "description": "Space between the parts of a conversation.",
+      "options": [
+        "compact",
+        "regular",
+        "roomy"
+      ],
+      "default": "regular"
+    },
+    {
+      "key": "lookMessages",
+      "type": "enum",
+      "title": "Look: Your messages",
+      "description": "Your messages as bubbles on the right, or flat on the left.",
+      "options": [
+        "bubble",
+        "flat"
+      ],
+      "default": "bubble"
+    },
+    {
+      "key": "lookSide",
+      "type": "enum",
+      "title": "Look: Chat list side",
+      "description": "Which side the chat list is on. The inspector takes the other.",
+      "options": [
+        "left",
+        "right"
+      ],
+      "default": "left"
+    },
+    {
+      "key": "lookSteps",
+      "type": "enum",
+      "title": "Look: Tool steps",
+      "description": "Whether a turn's tool steps are listed from the start, or folded to a one-line summary until opened. A step waiting on you always shows.",
+      "options": [
+        "open",
+        "folded"
+      ],
+      "default": "open"
+    },
+    {
+      "key": "lookDictation",
+      "type": "enum",
+      "title": "Look: Dictation",
+      "description": "A microphone in the message box that types what you say, where this device has speech recognition. Off by default.",
+      "options": [
+        "off",
+        "on"
+      ],
+      "default": "off"
+    },
+    {
+      "key": "lookListWidth",
+      "type": "number",
+      "title": "Look: Chat list width",
+      "description": "Width of the chat list in pixels, 180 to 420. Also set by dragging its edge.",
+      "default": 232
+    },
+    {
+      "key": "lookInspectorWidth",
+      "type": "number",
+      "title": "Look: Inspector width",
+      "description": "Width of the inspector in pixels, 260 to 560. Also set by dragging its edge.",
+      "default": 320
+    },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Version 1 hook configuration as JSON. User hooks run before .mini/hooks.json project hooks.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "Personal hooks as version 1 JSON. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -3118,12 +3410,13 @@
       "key": "followUp",
       "type": "enum",
       "title": "A message while the agent is working",
-      "description": "Queue: it is sent when the current run is done. Steer: the agent stops its current reply at once and carries on with the new message. Alt+Enter does the other one.",
+      "description": "Ask (ask each time, the default): the message box asks Steer now or Queue for next, and Alt+Enter steers without asking. Queue (always queue): it is sent when the current run is done. Steer (always steer): the agent stops its current reply at once and carries on with the new message. With Queue or Steer, Alt+Enter does the other one.",
       "options": [
+        "ask",
         "queue",
         "steer"
       ],
-      "default": "queue"
+      "default": "ask"
     },
     {
       "key": "research",
@@ -3184,6 +3477,13 @@
       "type": "boolean",
       "title": "Remember finished tasks",
       "description": "Keep a short record of tasks the agent finished (30 days by default, 90 when you keep one) so it can recall them.",
+      "default": true
+    },
+    {
+      "key": "suggestSkills",
+      "type": "boolean",
+      "title": "Suggest skills for repeated tasks",
+      "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
       "default": true
     },
     {
@@ -3277,11 +3577,106 @@
       "title": "Keep weekly digests (days)",
       "description": "How long a weekly digest stays in memory. Daily digests are kept as long as a task you chose to keep.",
       "default": 365
+    },
+    {
+      "key": "labsStain",
+      "type": "boolean",
+      "title": "Labs: Stain",
+      "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsStream",
+      "type": "boolean",
+      "title": "Labs: Stream",
+      "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReplay",
+      "type": "boolean",
+      "title": "Labs: Replay",
+      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsShades",
+      "type": "boolean",
+      "title": "Labs: Shades",
+      "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsZoom",
+      "type": "boolean",
+      "title": "Labs: Pinch to shorten",
+      "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCrew",
+      "type": "boolean",
+      "title": "Labs: Crew",
+      "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNightCrew",
+      "type": "boolean",
+      "title": "Labs: The night crew",
+      "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWorktreeSeed",
+      "type": "boolean",
+      "title": "Labs: Worktree setup file",
+      "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "crewConcurrency",
+      "type": "number",
+      "title": "Crew: sub-agents at once",
+      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "default": 4
+    },
+    {
+      "key": "labsPorthole",
+      "type": "boolean",
+      "title": "Labs: Porthole",
+      "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNotebook",
+      "type": "boolean",
+      "title": "Labs: Notebook",
+      "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWakeLater",
+      "type": "boolean",
+      "title": "Labs: Wake me later",
+      "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGenUi",
+      "type": "boolean",
+      "title": "Labs: Answers you can press",
+      "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+      "default": false
     }
+  ],
+  "retention": [
+    { "prefix": "runstamp:", "class": "transcripts", "days": 30 },
+    { "prefix": "rh:", "class": "transcripts", "days": 30 }
   ],
   "roles": [
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.1-beta.2"
 }

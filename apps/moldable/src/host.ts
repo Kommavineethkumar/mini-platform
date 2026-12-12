@@ -23,11 +23,14 @@ async function copy(text: string): Promise<boolean> {
 export async function makeServices(): Promise<Services> {
   const store = kvOver(cap);
   const ws = workspaceOver(cap);
-  try { await ws.list(""); } catch { ws.available = false; }
+  const [, tools] = await Promise.all([
+    ws.list("").catch(() => { ws.available = false; }),
+    listTools(store),
+  ]);
   const listActions: Services["listActions"] = async () =>
     (await mini.actions.list().catch(() => [])).map((a: { id: string; title?: string; appName?: string }) => ({ id: a.id, title: a.title ?? a.id, app: a.appName }));
   const session = new Session(hostGlobals(ws, listActions));
-  await session.loadTools(await listTools(store));
+  await session.loadTools(tools);
   let saved = session.listTools();
   session.onToolsChange(() => { const now = session.listTools(); void syncTools(store, saved, now); saved = now; });
   return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions };

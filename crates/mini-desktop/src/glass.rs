@@ -247,10 +247,12 @@ pub fn drawn(r: Reflection, increase_contrast: bool) -> Reflection {
 }
 
 /// The glass state, to the shell that sent `config`: `window.__MINI_SHELL__.glass({supported, enabled,
-/// increaseContrast})`. `enabled` is whether glass is on now (never while unsupported); `increaseContrast` is the
-/// system setting, so the shell can strengthen its tints. Sent again when Increase Contrast changes while glass is on.
-pub fn state_script(supported: bool, enabled: bool, increase_contrast: bool) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled},\"increaseContrast\":{increase_contrast}}})")
+/// increaseContrast, lowPower})`. `enabled` is whether glass is on now (never while unsupported); `increaseContrast`
+/// is the system setting, so the shell can strengthen its tints; `lowPower` is macOS Low Power Mode, under which the
+/// window is solid and the shell paints to match. Sent again when Increase Contrast changes while glass is on, and to
+/// every shell when a display option or Low Power Mode changes.
+pub fn state_script(supported: bool, enabled: bool, increase_contrast: bool, low_power: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({{\"supported\":{supported},\"enabled\":{enabled},\"increaseContrast\":{increase_contrast},\"lowPower\":{low_power}}})")
 }
 
 /// Can this Mac show native glass? macOS 26 (`NSGlassEffectView` exists) with Reduce Transparency off.
@@ -319,6 +321,10 @@ mod mac {
         pointer: Option<(f64, f64)>,
         /// The last `apply`, replayed when the light changes.
         shown: (Vec<GlassPanel>, Viewport, f64),
+        /// Whether `shown` matches what is currently installed on the native views (cleared on light/contrast changes).
+        shown_valid: bool,
+        /// The host view's `(width, height)` when `shown` was last applied.
+        shown_host_size: (f64, f64),
     }
 
     /// A panel in the host: its glass, the `group` whose container holds it (`None`: the host itself), and its drop
@@ -500,7 +506,7 @@ mod mac {
             }
             let system_shadow = system_shadow(&host, false);
             let (panels, groups, shines) = (HashMap::new(), HashMap::new(), HashMap::new());
-            let layer = GlassLayer { mtm, vibrancy, system_shadow, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default() };
+            let layer = GlassLayer { mtm, vibrancy, system_shadow, wallpaper, host, shadows, cutout, overlays, panels, groups, shines, reflection: Reflection::default(), contrast: increase_contrast(), pointer: None, shown: Default::default(), shown_valid: false, shown_host_size: (0.0, 0.0) };
             layer.set_active(wk_view.window().is_some_and(|w| w.isKeyWindow()));
             Some(layer)
         }
@@ -508,7 +514,17 @@ mod mac {
         /// Show exactly `panels`: create unknown ids, move and restyle known ones, remove the rest, and the same for their
         /// reflections. One transaction with actions disabled, so nothing animates behind the page.
         pub fn apply(&mut self, panels: &[GlassPanel], viewport: Viewport, scale: f64) {
-            let host_h = self.host.bounds().size.height;
+            let host_bounds = self.host.bounds().size;
+            let host_size = (host_bounds.width, host_bounds.height);
+            if self.shown_valid
+                && self.shown_host_size == host_size
+                && self.shown.1 == viewport
+                && self.shown.2 == scale
+                && self.shown.0 == panels
+            {
+                return;
+            }
+            let host_h = host_bounds.height;
             let flipped = self.host.isFlipped();
             let r = drawn(self.reflection, self.contrast);
             let lit = r.rim > 0.0 || r.sheen > 0.0;
@@ -614,6 +630,8 @@ mod mac {
             });
             CATransaction::commit();
             self.shown = (panels.to_vec(), viewport, scale);
+            self.shown_valid = true;
+            self.shown_host_size = host_size;
         }
 
         /// Light the glass with `reflection`: bloom the wallpaper and replay the last panels, which creates or removes
@@ -638,6 +656,7 @@ mod mac {
                 unsafe { layer.setFilters(filters.as_deref()) };
                 CATransaction::commit();
             }
+            self.shown_valid = false;
             let (panels, viewport, scale) = std::mem::take(&mut self.shown);
             self.apply(&panels, viewport, scale);
         }
@@ -649,6 +668,7 @@ mod mac {
                 return false;
             }
             self.contrast = on;
+            self.shown_valid = false;
             let (panels, viewport, scale) = std::mem::take(&mut self.shown);
             self.apply(&panels, viewport, scale);
             true
@@ -734,6 +754,7 @@ mod mac {
         let Some(window) = view.window() else { return false };
         let was = window.hasShadow();
         window.setHasShadow(on);
+        crate::macos::match_backing_to_shadow(&window);
         window.invalidateShadow();
         was
     }
@@ -916,7 +937,8 @@ mod tests {
 
     #[test]
     fn the_state_script_calls_the_shell() {
-        assert_eq!(state_script(true, false, true), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false,"increaseContrast":true})"#);
+        assert_eq!(state_script(true, false, true, false), r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.glass && window.__MINI_SHELL__.glass({"supported":true,"enabled":false,"increaseContrast":true,"lowPower":false})"#);
+        assert!(state_script(false, false, false, true).ends_with(r#""lowPower":true})"#));
     }
 
     #[cfg(not(target_os = "macos"))]

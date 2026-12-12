@@ -1,0 +1,15 @@
+{
+  "$comment": "Verdicts written after looking at crops and source. groups[].match is a RegExp tested against '<rule> <signature>'; first match wins. verdict 'fp' moves the group to the suspected-false-positive table; sev overrides the measured severity.",
+  "rules": {},
+  "groups": [
+    { "match": "^(controls-overlap|text-covered) .*(select\\.inp|details>section)", "verdict": "fp", "why": "the covering <select> sits inside a closed <details> (Relay 'Advanced connection settings'); WebKit gives it a box but checkVisibility() is false and Playwright reports it not visible (probe 2026-12-08). inpage.js now skips closed-details content" },
+    { "match": "^console-pageerror .*ResizeObserver loop", "verdict": "real", "sev": "S3", "why": "the browser's 'ResizeObserver loop completed with undelivered notifications' is reported as a page error, but nothing visibly breaks; it means a layout feedback loop, so polish" },
+    { "match": "^ua-details-marker", "verdict": "real", "sev": "S3", "why": "the browser's default disclosure triangle next to styled text; it works but looks unstyled (crop), so polish" },
+    { "match": "^no-scheme-response .*pal-item", "verdict": "fp", "why": "the highlighted palette row uses the on-accent ink, which is chosen against the accent fill, not the scheme, so it is the same in light and dark by design; it passes check 4 (screenshot classic-dark palette-results)" },
+    { "match": "^controls-overlap .*ruler-cover", "verdict": "fp", "why": "ruler-cover is a z-index 1 hit layer under the ruler footer; elementFromPoint at the footer button's centre returns the button itself (probe 2026-12-08), so nothing visible or clickable is covered" },
+    { "match": "^control-cut .*ruler-cover", "verdict": "fp", "why": "the invisible ruler-cover hit layer is wider than the 56px ruler; nothing is drawn in the cut part" },
+    { "match": "^control-cut .*ruler-me", "verdict": "real", "sev": "S3", "why": "the 'You' avatar button's hit box is 79px in a 56px ruler, so 23px of its target is unreachable; the drawn avatar is intact (crop)" },
+    { "match": "^traffic-zone-control .*mt-key", "verdict": "real", "sev": "S2", "why": "only at 700x800 after the matte bar is moved to the side (mt-tray): the first dock key sits 14px into the window-button zone; real but needs that bar position" },
+    { "match": "^contrast-text .*button\\.row>span\\.t", "verdict": "real", "why": "selected Settings nav row draws its label in the raw accent colour on the accent-tinted row; violet/pink/graphite on dark measure 2.8-3.4:1 (crop + full screenshot dial-dark-1440x900-accent-violet/settings-appearance)" }
+  ]
+}

@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildGlance, type GlanceModel } from "./glanceModel";
-import { GLANCE_PUBLISH_MS, createGlancePublisher, performGlanceAct, type GlanceEnv } from "./glanceWire";
+import { GLANCE_PUBLISH_MS, createGlancePublisher, glanceSurface, performGlanceAct, type GlanceEnv } from "./glanceWire";
 
+/** A host card that the Line form shows whole (What, Where and Undo known), at the given risk. */
+const card = (risk: "low" | "high") => ({
+  v: 1, kind: "edit", risk, title: "Edit the note", who: { kind: "agent", name: "Agent" },
+  what: { text: "Edit 3 lines in Q3 plan", source: "mini" }, where: { text: "Notes · Finance", source: "mini" },
+  cost: { text: "Free", source: "mini" }, undo: { text: "Rewind restores it", state: "undoable", source: "mini" },
+  offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once" }],
+  flags: [], routedTo: "user", expiresAt: 9000,
+});
 const model = (n: number, over: Partial<Parameters<typeof buildGlance>[0]> = {}): GlanceModel => buildGlance({
   audience: "open", activities: [], status: [], widgets: [], nameOf: (id) => id,
   requests: Array.from({ length: n }, (_, i) => ({
-    id: `r${i}`, kind: "action", actor: {} as never, appId: "app", summary: `Do ${i}`, detail: null, risk: i === 0 ? "low" : "high",
+    id: `r${i}`, kind: "action", actor: {} as never, appId: "app", summary: `Do ${i}`, detail: { card: card(i === 0 ? "low" : "high") }, risk: i === 0 ? "low" : "high",
     status: "pending", limits: null, createdAt: 100 - i, expiresAt: 9000, routedTo: "user",
   })),
   actions: [{ appId: "app", id: "new", label: "New" }], ...over,
@@ -77,16 +85,56 @@ describe("doing what a presenter asked", () => {
   it("decides, runs an action and opens", async () => {
     const e = env();
     expect(await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, e)).toEqual({ ok: true });
-    expect(e.decide).toHaveBeenCalledWith("r0", "allow");
+    expect(e.decide).toHaveBeenCalledWith("r0", "allow", "menubar");
     expect(await performGlanceAct(model(1), { kind: "action", appId: "app", id: "new" }, e)).toEqual({ ok: true });
     expect(e.invokeAction).toHaveBeenCalledWith("app", "new");
     expect(await performGlanceAct(model(1), { kind: "open", target: "requests" }, e)).toEqual({ ok: true });
     expect(e.open).toHaveBeenCalledWith("requests");
   });
 
+  it("decides via the surface the desktop says the press came from, never a longer yes (safety rule 7)", async () => {
+    const e = env();
+    await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, e, "island");
+    await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "deny" }, e, "menubar");
+    expect(e.decide).toHaveBeenNthCalledWith(1, "r0", "allow", "island");
+    expect(e.decide).toHaveBeenNthCalledWith(2, "r0", "deny", "menubar");
+    expect(glanceSurface("island")).toBe("island");
+    for (const from of ["menubar", "main", "", undefined]) expect(glanceSurface(from)).toBe("menubar");
+    for (const decision of ["allow_task", "allow_always", "allow_once"]) {
+      expect(await performGlanceAct(model(1), { kind: "decide", id: "r0", decision }, e, "island")).toEqual({ ok: false, message: "No longer available" });
+    }
+    expect(e.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it("a row that offers Review only takes no decision, Don't allow included", async () => {
+    const e = env();
+    expect(await performGlanceAct(model(2), { kind: "decide", id: "r1", decision: "deny" }, e)).toEqual({ ok: false, message: "No longer available" });
+    expect(e.decide).not.toHaveBeenCalled();
+    expect(await performGlanceAct(model(2), { kind: "open", target: { request: "r1" } }, e)).toEqual({ ok: true });
+    expect(e.open).toHaveBeenCalledWith({ request: "r1" });
+  });
+
   it("reports a failed decide with its message", async () => {
     const e = env({ decide: vi.fn(async () => { throw new Error("Request expired"); }) });
     expect(await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "deny" }, e)).toEqual({ ok: false, message: "Request expired" });
+  });
+
+  it("says a refused decide in plain words, not the host's error text (TRUST-HOST.md Decide)", async () => {
+    const refusal = (reason: string) => Object.assign(new Error(`invalid_input: ${reason}`), { detail: { reason } });
+    const said = async (reason: string) => (await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, env({ decide: vi.fn(async () => { throw refusal(reason); }) }))).message;
+    expect(await said("stained")).toBe("This has text from other sites, so it can only be allowed once.");
+    expect(await said("blocked")).toBe("Mini won't let anything spend without a stated amount. This can only be declined.");
+    expect(await said("not_a_reason")).toBe("invalid_input: not_a_reason");
+    expect(await said("once_only_here")).toBe("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.");
+  });
+
+  it("tells the main shell what a refusal left, so the row narrows", async () => {
+    const refused = vi.fn();
+    const no = Object.assign(new Error("invalid_input: blocked"), { detail: { reason: "blocked" } });
+    await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, env({ decide: vi.fn(async () => { throw no; }), refused }));
+    expect(refused).toHaveBeenCalledWith("r0", ["deny"]);
+    await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, env({ decide: vi.fn(async () => { throw new Error("expired"); }), refused }));
+    expect(refused).toHaveBeenCalledTimes(1);
   });
 
   it("reports an activity press the app no longer takes", async () => {

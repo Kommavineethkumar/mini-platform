@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Portal, Library and Builder · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+/* ---------- shared Portal / Library / Builder language ---------- */
+:root{--ok:var(--ground-ink);--warn:light-dark(#9a5b00,#ffb454);--warn-wash:light-dark(rgba(214,128,0,.13),rgba(255,180,84,.15));--err:light-dark(#b3261e,#ff8a80);--err-wash:light-dark(rgba(179,38,30,.09),rgba(255,138,128,.14))}
+.mut{color:var(--muted)}.small{font-size:12px}.big{font-size:26px;letter-spacing:-.02em}
+.pf{display:flex;min-height:380px;position:relative;font-size:13px;line-height:1.45;color:var(--ink)}
+.pf:has(.sc){min-height:560px}
+.pf h3{font-size:17px;letter-spacing:-.015em}.pf h5{font-size:13.5px;font-weight:650;margin-bottom:6px}
+.pf h6{font:600 10.5px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:2px 0 6px}
+.pf p{margin:0}.pf p+p{margin-top:6px}
+.pf-side{width:178px;flex:none;border-right:1px solid var(--hair);background:var(--surface-2);padding:10px 8px;display:flex;flex-direction:column;gap:1px}
+.pf-org{display:flex;align-items:center;gap:8px;padding:2px 6px 10px;font-size:13px}
+.pf-grp{display:flex;gap:2px;padding:2px;margin:0 2px 8px;border-radius:8px;background:var(--hair);font-size:11px}
+.pf-grp span{flex:1;text-align:center;padding:3px;border-radius:6px;color:var(--muted)}.pf-grp .on{background:var(--surface);color:var(--ink)}
+.pf-n{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;color:var(--ink-2);font-size:12.5px;border:0;background:transparent;text-align:left;width:100%;position:relative}
+button.pf-n{cursor:pointer}.pf-n.on{background:var(--accent-wash);color:var(--accent);font-weight:600}
+.pf-n b{margin-left:auto;background:var(--accent);color:var(--on-accent);border-radius:999px;font-size:10.5px;padding:0 6px;font-weight:600}
+.pf-me{margin-top:auto;display:flex;gap:8px;align-items:center;padding:8px 6px 2px;border-top:1px solid var(--hair);font-size:12px}.pf-me small{display:block;color:var(--muted)}
+.pf-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.pf-head{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:flex-start;padding:14px 18px 8px}
+.pf-eye{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.pf-act{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pf-body{padding:4px 18px 18px;display:grid;gap:12px;align-content:start}
+.pf-body.wide{padding:18px}
+.pf.narrow{max-width:370px;margin:0 auto;border-inline:1px solid var(--hair)}.pf.narrow .pf-side{display:none}
+.sh0 .rail{width:170px}.rail .pf-n{padding:6px 8px}.rail .newb,.newb{margin-left:auto;font:700 9.5px/1 var(--mono);text-transform:uppercase;background:var(--accent);color:var(--on-accent);border-radius:999px;padding:3px 6px;font-style:normal}
+.ai{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;flex:none;font:700 13px/1 var(--font);color:#fff;font-style:normal;background:light-dark(hsl(var(--h) 55% 48%),hsl(var(--h) 45% 42%))}
+.ai.sm{width:20px;height:20px;border-radius:6px;font-size:10.5px}
+.av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;flex:none;font:600 10px/1 var(--font);font-style:normal;background:light-dark(hsl(var(--h) 55% 86%),hsl(var(--h) 35% 30%));color:light-dark(hsl(var(--h) 50% 24%),hsl(var(--h) 60% 88%))}
+.wh{display:inline-flex;align-items:center;gap:7px}
+.pl{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--surface-2);color:var(--ink-2);border:1px solid var(--hair);white-space:nowrap}
+.pl.ok{background:var(--ground-wash);color:var(--ok);border-color:transparent}.pl.warn{background:var(--warn-wash);color:var(--warn);border-color:transparent}
+.pl.err{background:var(--err-wash);color:var(--err);border-color:transparent}.pl.info{background:var(--accent-wash);color:var(--accent);border-color:transparent}
+.udot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block}.ub{background:var(--accent);color:var(--on-accent);border-radius:999px;font-size:10.5px;padding:0 6px}
+.rws{border:1px solid var(--hair);border-radius:10px;background:var(--surface);overflow:hidden}
+.rw{display:flex;align-items:center;gap:10px;padding:9px 12px;border:0;border-bottom:1px solid var(--hair);background:transparent;width:100%;text-align:left;font:inherit;color:inherit}
+.rw:last-child{border-bottom:0}button.rw{cursor:pointer}button.rw:hover,.rw.on{background:var(--accent-wash)}
+.rm{flex:1;min-width:0}.rm b{display:block;font-weight:600}.rm small{display:block;color:var(--muted);font-size:12px}.rr{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.rl{flex:none}
+.cd{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;display:grid;gap:8px;align-content:start}
+.cd.hl{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}.cd.bad{border-color:var(--err);background:var(--err-wash)}.cd.danger{border-color:color-mix(in srgb,var(--err) 50%,transparent)}
+.cd.sug{border-style:dashed}.stack{display:grid;gap:10px}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.g2,.g3{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}
+.tbw{overflow-x:auto;border:1px solid var(--hair);border-radius:10px;background:var(--surface)}
+.pt{width:100%;border-collapse:collapse;font-size:12.5px}.pt th{font:600 10.5px/1.3 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--hair);white-space:nowrap}
+.pt td{padding:8px 10px;border-bottom:1px solid var(--hair);vertical-align:middle}.pt tr:last-child td{border-bottom:0}.pt.matrix td:not(:first-child),.pt.matrix th:not(:first-child){text-align:center}
+.lk{border:0;background:transparent;color:var(--accent);cursor:pointer;padding:0;font:inherit;text-decoration:underline}
+.pr{height:6px;border-radius:3px;background:var(--hair);overflow:hidden}.pr i{display:block;height:100%;background:var(--accent);border-radius:3px}.pr.err i{background:var(--err)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:0}.kv dt{color:var(--muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.nt{padding:9px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface-2);font-size:12.5px}
+.nt.info{background:var(--accent-wash);border-color:transparent}.nt.warn{background:var(--warn-wash);border-color:transparent}.nt.err{background:var(--err-wash);border-color:transparent}.nt.ok{background:var(--ground-wash);border-color:transparent}
+.sc{position:absolute;inset:0;background:color-mix(in srgb,#000 34%,transparent);display:grid;place-items:start center;padding:16px;z-index:5;overflow:auto}
+.sh{width:min(var(--w,520px),100%);background:var(--surface);border-radius:14px;box-shadow:0 20px 50px -12px rgba(0,0,0,.45),0 0 0 .5px var(--hair-2);padding:18px 18px 14px}
+.sh h4{font-size:15.5px;letter-spacing:-.01em;margin-bottom:3px}.sb{display:grid;gap:10px;margin:12px 0}.ft{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.ts{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;padding:9px 14px;border-radius:12px;background:var(--ink);color:var(--bg);font-size:12.5px;z-index:6;box-shadow:0 10px 30px -8px rgba(0,0,0,.5);max-width:calc(100% - 24px)}
+.ts .btn{color:var(--bg);min-height:26px;padding:0 8px}
+.pop{position:absolute;z-index:4;min-width:210px;background:var(--surface);border:1px solid var(--hair-2);border-radius:12px;box-shadow:0 16px 40px -10px rgba(0,0,0,.4);padding:4px;overflow:hidden}.pop.inl{position:static;margin-top:6px}
+.in{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;width:100%}
+textarea.in{padding:8px 10px;resize:vertical}.in.sm{min-height:28px;width:auto}.srch .sr{position:absolute;left:-9999px}
+.fl,.ff{display:grid;gap:4px}.fl>span,.ff>label{font-size:12px;color:var(--muted)}
+.tg{width:34px;height:20px;border-radius:999px;border:0;background:var(--hair-2);position:relative;cursor:pointer;padding:0;flex:none}.tg i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.tg[aria-checked=true]{background:var(--accent)}.tg[aria-checked=true] i{transform:translateX(14px)}
+.opts{display:grid;gap:6px}.opt{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:9px 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font:inherit;color:inherit}
+.opt .dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--hair-2);margin-top:2px;flex:none}.opt small{display:block;color:var(--muted);font-size:12px}
+.opt[aria-checked=true]{border-color:var(--accent);background:var(--accent-wash)}.opt[aria-checked=true] .dot{border-color:var(--accent);background:radial-gradient(var(--accent) 45%,transparent 50%)}.opt:disabled{opacity:.5;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:2px 18px}.chip{padding:3px 11px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);font-size:12px;color:var(--ink-2);font:inherit;font-size:12px}
+.chip.on{background:var(--accent);border-color:transparent;color:var(--on-accent)}button.chip{cursor:pointer}.sep{width:1px;height:16px;background:var(--hair-2);margin:0 4px}.lb .chips{padding-bottom:6px}.pf-body>.chips,.cd>.chips{padding:0}
+.lb-tabs{display:flex;gap:4px;padding:0 18px;border-bottom:1px solid var(--hair)}.lb-t{padding:7px 12px;border:0;background:transparent;font:inherit;font-size:13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}button.lb-t{cursor:pointer}.lb-t.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.shops{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.shop{position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;padding:26px 11px 10px;border-radius:8px 8px 10px 10px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit}
+button.shop{cursor:pointer}button.shop:hover{transform:translateY(-2px);box-shadow:0 8px 20px -10px rgba(0,0,0,.4)}
+.shop .aw{position:absolute;left:-1px;right:-1px;top:-1px;height:16px;border-radius:8px 8px 14px 14px/8px 8px 10px 10px;background:repeating-linear-gradient(90deg,light-dark(hsl(var(--h) 62% 55%),hsl(var(--h) 45% 40%)) 0 12px,light-dark(hsl(var(--h) 70% 90%),hsl(var(--h) 25% 24%)) 12px 24px)}
+.shop .st{display:flex;gap:8px;align-items:center}.shop small{color:var(--muted);font-size:11.5px}.shop .sfoot{margin-top:4px}.shop.blocked{background:repeating-linear-gradient(135deg,transparent 0 9px,var(--hair) 9px 11px);opacity:.85}
+.sw{width:20px;height:20px;border-radius:50%;background:light-dark(hsl(var(--h) 55% 50%),hsl(var(--h) 45% 45%));display:inline-block}
+.det{display:grid;gap:10px}.det-h{display:flex;gap:12px;align-items:center}.det h5{margin:0}.det section{display:grid;gap:6px;padding:8px 10px;border-radius:10px}.det section.hl{background:var(--accent-wash)}.det section.dim{opacity:.45}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.shots i{aspect-ratio:16/10;border-radius:8px;background:linear-gradient(135deg,var(--stage-a),var(--stage-b));border:1px solid var(--hair)}
+/* consent map */
+.tm{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.tm-z{display:grid;gap:6px;align-content:start}
+.tm-z h5{font:600 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 2px}
+.tm-t{position:relative;display:grid;grid-template-columns:auto 1fr;column-gap:8px;row-gap:1px;align-items:center;text-align:left;padding:8px 9px;border-radius:10px;border:1px dashed var(--hair-2);background:transparent;color:var(--muted);font:inherit;min-height:58px}
+.tm-t .gl{grid-row:1/3;font-size:16px;width:22px;text-align:center;font-style:normal}.tm-t b{font-size:12.5px;font-weight:600}.tm-t small{font-size:11px;line-height:1.3;opacity:.85;overflow-wrap:anywhere}
+.tm-t.lit{border:1px solid color-mix(in srgb,var(--accent) 60%,transparent);background:var(--accent-wash);color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent),0 6px 18px -8px var(--accent)}
+.tm-t.hot{border-color:color-mix(in srgb,var(--warn) 70%,transparent);background:var(--warn-wash);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 12%,transparent),0 6px 18px -8px var(--warn)}
+.tm-t em{position:absolute;top:-7px;right:8px;font:700 9.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;background:var(--warn);color:var(--surface);padding:3px 6px;border-radius:999px;font-style:normal}
+.tm-t.new{animation:pulse 1.8s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--warn) 28%,transparent)}}
+.tm-t[aria-pressed=true]{opacity:.45;border-style:dashed;background:transparent;box-shadow:none;text-decoration:line-through}button.tm-t{cursor:pointer}
+.tm.sm .tm-t{min-height:44px;padding:6px 7px}.tm.sm small{display:none}
+.sen{list-style:none;margin:0;padding:0;display:grid;gap:6px}.sen li{display:flex;gap:10px;align-items:flex-start;padding:3px 6px;border-radius:8px}.sen .gl{width:22px;text-align:center;flex:none}.sen li.new{background:var(--warn-wash)}
+/* misc flow parts */
+.hero{padding:24px 6px;display:grid;gap:8px;justify-items:start}.empty{display:grid;gap:8px;justify-items:start;padding:20px 4px}
+.use{display:inline-block;width:60px;height:5px;border-radius:3px;background:var(--hair);vertical-align:middle;margin-right:6px;overflow:hidden}.use i{display:block;height:100%;background:var(--ground-ink)}
+.steps{margin:0;padding-left:20px;display:grid;gap:4px;color:var(--muted)}.steps li.ok{color:var(--ink)}.steps li.ok::marker{color:var(--ok)}
+.upd{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;margin-left:auto}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--hair-2);border-top-color:var(--accent);animation:spin 1s linear infinite;margin-left:auto}@keyframes spin{to{transform:rotate(360deg)}}
+.tile{position:relative;display:flex;flex-direction:column;gap:6px;align-items:center;padding:12px 8px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font:inherit;color:inherit;min-width:0}button.tile{cursor:pointer}.tile .kbd{position:absolute;top:5px;right:5px;font-size:10px}.tile .upd{position:absolute;top:5px;left:5px;margin:0}
+.tile.hov{box-shadow:0 0 0 2px var(--accent)}.tile.ghosty{border-style:dashed;opacity:.6}.stage-c{display:grid;gap:12px;justify-items:start;padding:10px}.tip{background:var(--ink);color:var(--bg);padding:5px 10px;border-radius:8px;font-size:12px;justify-self:start}
+.launch{display:grid;gap:12px;padding:14px;border-radius:14px;background:var(--surface-2)}.lh{display:flex;justify-content:space-between;align-items:center}.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.targets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.tgt{padding:14px 8px;border:2px dashed var(--hair-2);border-radius:12px;text-align:center;color:var(--muted)}.tgt.on,.tgt.over,.dropz.over{border-color:var(--accent);color:var(--accent);background:var(--accent-wash)}
+.chooser{border:1px solid var(--hair-2);border-radius:12px;background:var(--surface);overflow:hidden;max-width:360px;box-shadow:0 12px 30px -10px rgba(0,0,0,.35)}.chk{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-top:1px solid var(--hair)}
+.wtile{display:grid;gap:2px;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--hair);min-height:78px;align-content:start;color:var(--ink)}.wtile b{font-size:19px;letter-spacing:-.02em}.wtile small{color:var(--muted);font-size:11.5px}.wtile svg{width:80px;height:24px;color:var(--accent)}
+.wtile.m{min-height:78px;grid-column:span 2}.wtile.paused{opacity:.55;border-style:dashed}.wtile.big{padding:18px}.wtile.glassy{background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.12));backdrop-filter:blur(8px)}
+.ring{width:26px;height:26px;border-radius:50%;background:conic-gradient(var(--accent) 0 62%,var(--hair) 0);-webkit-mask:radial-gradient(circle 8px,transparent 98%,#000);mask:radial-gradient(circle 8px,transparent 98%,#000)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.merge{text-align:center;color:var(--muted);padding:4px}
+.host{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:130px}.host .slot{border:1.5px dashed var(--accent);border-radius:8px;padding:8px;font-size:12px;color:var(--accent);background:var(--accent-wash)}.hostbody{grid-column:1/-1;border:1px solid var(--hair);border-radius:8px;padding:12px;color:var(--muted);background:var(--surface-2)}
+.mb{display:grid;grid-template-columns:90px 1fr 60px;gap:8px;align-items:center}.topbar{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;background:var(--win-bar);border-radius:10px;font-size:12px}.statusi{padding:2px 8px;border-radius:999px;background:var(--accent-wash);color:var(--accent)}
+.isl{border:0;background:var(--ink);color:var(--bg);border-radius:999px;padding:3px 12px;font:inherit;font-size:12px;cursor:pointer}.isl.on{box-shadow:0 0 0 3px var(--accent)}
+.plain{margin:0;padding-left:18px}.settings-h{padding:12px 4px;display:flex;gap:10px;align-items:center}.settings-h>div{display:flex;gap:10px;align-items:center}.focusring{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px;padding:4px 8px;display:inline-block}
+.drop{display:grid;gap:8px;justify-items:center;padding:24px;border:2px dashed var(--hair-2);border-radius:14px;text-align:center}.themeprev{display:flex;gap:6px;align-items:center;padding:10px;border-radius:10px;background:#1d2030;color:#cdd3f0}.themeprev i{width:20px;height:20px;border-radius:6px;background:#6ea0ff}
+.code{margin:0;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--hair);font:12px/1.55 var(--mono);overflow-x:auto;white-space:pre}.code span{display:block}
+.term{padding:10px 12px;border-radius:10px;background:#16171b;color:#d6d8e0;font:12px/1.6 var(--mono);overflow-x:auto}.term b{color:#7fd6a5}.term.live div:last-child::after{content:"▌";animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:0}}
+.stt{padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair)}.stt b{display:block;font-size:20px;letter-spacing:-.02em}.stt span{color:var(--muted);font-size:12px}.stt.bad b{color:var(--err)}.stt.warn b{color:var(--warn)}
+.pcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.pcard{display:grid;gap:4px;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font:inherit;color:inherit}button.pcard{cursor:pointer}.pcard small{color:var(--muted)}.od{color:var(--err);font-weight:600}
+.bub{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}.bub small{color:var(--muted);font-size:11.5px}.bub p{background:var(--surface-2);padding:6px 10px;border-radius:12px}.bub.me{justify-content:flex-end}.bub.me p{background:var(--accent);color:var(--on-accent)}.bub.live p{animation:pulse2 1.6s ease}@keyframes pulse2{from{background:var(--accent-wash)}}
+.composer{margin-top:6px}.route{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.route i{font-style:normal;color:var(--muted)}.narrowbox{max-width:340px;margin:0 auto;border:1px solid var(--hair);border-radius:12px;padding:10px}
+.cal{display:grid;gap:6px}.cal .mon{font:600 11px/1 var(--mono);text-transform:uppercase;color:var(--muted)}.cal .ev{display:flex;gap:12px;padding:8px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);border-left:4px solid var(--ok)}.cal .ev.warn{border-left-color:var(--warn)}.cal .ev.err{border-left-color:var(--err)}.ev b{min-width:44px}.ev small{display:block;color:var(--muted)}
+.cal:not(.agenda){grid-template-columns:repeat(2,1fr)}.cal:not(.agenda) .mon{grid-column:1/-1}
+.org{display:grid;gap:12px;justify-items:center}.row3{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}.net{width:100%;max-height:230px;color:var(--ink)}.net circle,.net rect{fill:var(--surface);stroke:currentColor;stroke-opacity:.4}.net text{font-size:9px;fill:currentColor;font-family:var(--font)}.net .nl{opacity:.6}.net .f circle,.net .f rect{fill:var(--accent-wash);stroke:var(--accent);stroke-opacity:1}
+.drag{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.drg{cursor:grab;border-color:var(--accent);background:var(--accent-wash)}.dropz{flex:1 1 150px;display:grid;padding:16px;border:2px dashed var(--hair-2);border-radius:12px;text-align:center}.dropz small{color:var(--muted)}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.zone{border:1.5px solid var(--hair-2);border-radius:12px;padding:10px;background:var(--surface);display:grid;gap:8px;align-content:start;position:relative}.zone.desk{border-style:dashed;background:var(--accent-wash)}
+.ppl{display:flex;flex-wrap:wrap;gap:3px}.ppl i{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.6}.rapps{display:flex;gap:4px}.reqs{display:flex;gap:5px}.rq{width:12px;height:12px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 3px var(--warn-wash)}
+.dotsg{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.dotsg i{width:9px;height:9px;border-radius:50%;background:var(--hair-2)}.dotsg i.hit{background:var(--warn)}
+.pols{display:grid;gap:10px}.polp{padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.compiled{display:grid;gap:3px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:12px}.compiled small{font:600 10px/1 var(--mono);text-transform:uppercase;color:var(--muted)}
+code.diff{display:block;white-space:pre;overflow-x:auto}.pol .chp,.chp{padding:1px 8px;border-radius:6px;background:var(--accent-wash);color:var(--accent);font-weight:600}
+.pv{border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--surface)}.pv-bar{display:flex;align-items:center;gap:10px;padding:6px 10px;background:var(--win-bar);border-bottom:1px solid var(--hair);font-size:12px}.pv-bar .lights i{width:9px;height:9px}.pv-body{padding:12px;display:grid;gap:10px;justify-items:start;min-height:180px}
+.part{opacity:.13;transform:translateY(6px) scale(.97);transition:opacity .4s,transform .4s;filter:grayscale(1)}.part.on{opacity:1;transform:none;filter:none}.clock{font:700 34px/1 var(--mono);letter-spacing:-.03em}
+.tree{margin:0;padding:0;list-style:none;font:12px/1.8 var(--mono)}.tree li::before{content:"▤ ";color:var(--muted)}.tree li.busy::after{content:" …";animation:blink 1s steps(2) infinite}
+.draftbar{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;border-radius:10px;background:var(--accent-wash);border:1px solid var(--accent)}.blk{padding:8px 10px;border:1px dashed var(--hair-2);border-radius:8px;margin-bottom:6px;background:var(--surface);cursor:grab}
+.ready{display:flex;gap:16px;align-items:flex-start}.score{display:grid;place-items:center;width:78px;height:78px;border-radius:50%;border:6px solid var(--ok);flex:none}.score b{font-size:22px;line-height:1}.score small{color:var(--muted);margin-top:-14px}
+.dashstrip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:10px;border-radius:12px;background:var(--surface-2)}.gate{display:grid;gap:8px;justify-items:start;padding:14px;border-radius:12px;border:2px solid var(--ok);background:var(--ground-wash)}
+.palette{border:1px solid var(--hair-2);border-radius:14px;padding:8px;background:var(--surface);box-shadow:0 14px 34px -12px rgba(0,0,0,.4);max-width:420px;display:grid;gap:6px}.ask{color:var(--ink-2)}.capr .rw{padding:0}
+.sr-live{color:var(--muted);font-size:12px}.handoff{background:var(--accent-wash)}.lbl-n{display:none}
+@media (max-width:720px){.pf-side:not(.rail){display:none}.rail{width:52px!important}.rail .lb2,.rail .newb,.rail .pl{display:none}.pf-head{padding:12px 14px 6px}.pf-body{padding:4px 14px 14px}.chips,.lb-tabs{padding-left:14px;padding-right:14px}.split,.g2,.g3,.tm,.cal:not(.agenda){grid-template-columns:1fr}.tm{grid-template-columns:repeat(2,1fr)}.tiles{grid-template-columns:repeat(2,1fr)}.dashstrip{grid-template-columns:repeat(2,1fr)}.ready{flex-direction:column}.mb{grid-template-columns:70px 1fr 50px}}
+/* ---------- concept stages ---------- */
+.c-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 16px;border-bottom:1px solid var(--hair)}.c-pad{padding:16px;display:grid;gap:14px}.c-foot{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--hair)}.c-foot .mut{margin-right:auto}
+.sky{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:12px;background:linear-gradient(90deg,var(--stage-a),var(--stage-c));font-size:12.5px}
+.sky b{font-family:var(--mono);letter-spacing:.1em;text-transform:uppercase;font-size:11.5px}.high,.lane{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.road{height:10px;border-radius:5px;background:repeating-linear-gradient(90deg,var(--hair-2) 0 22px,transparent 22px 36px);opacity:.7}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.lane{grid-template-columns:1fr 1fr}.lane>h6{grid-column:1/-1;margin:0}
+.sf{position:relative;display:flex;flex-direction:column;gap:3px;text-align:left;padding:26px 10px 10px;border-radius:8px 8px 6px 6px;border:1.5px solid var(--hair-2);background:var(--surface);font:inherit;color:inherit;cursor:pointer;transition:transform .2s}
+.sf:hover,.sf[aria-pressed=true]{transform:translateY(-3px)}.sf[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}.sf .aw{position:absolute;left:-1.5px;right:-1.5px;top:-1.5px;height:17px;border-radius:8px 8px 14px 14px/8px 8px 11px 11px;background:repeating-linear-gradient(90deg,light-dark(hsl(var(--h) 62% 55%),hsl(var(--h) 45% 40%)) 0 12px,light-dark(hsl(var(--h) 70% 90%),hsl(var(--h) 25% 24%)) 12px 24px)}
+.sf b{font-size:13px}.sf small{color:var(--muted);font-size:11.5px}.lamp{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}.lamp i{width:7px;height:7px;border-radius:50%;background:var(--hair-2)}.lamp.on i{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.plaque{font:600 9.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:light-dark(#7a5a12,#e8c36a);background:light-dark(#f6e7b4,#4a3b12);padding:3px 6px;border-radius:4px;align-self:flex-start}
+.sf.boarded{background:repeating-linear-gradient(135deg,transparent 0 9px,var(--hair) 9px 11px);cursor:not-allowed}.door{padding:14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);display:grid;gap:8px;min-height:96px}
+.c3{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px}.heard{display:flex;flex-wrap:wrap;gap:6px}.heard span{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--accent-wash);color:var(--accent)}.heard span::after{content:" ▸ " attr(data-to);color:var(--ink-2)}
+.who3{display:grid;gap:6px}.tl{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}.tl span{padding:2px 8px;border-radius:999px;border:1px solid var(--hair)}.tl .on{background:var(--ground-wash);color:var(--ok);border-color:transparent}
+.c4{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;padding:16px}.polp select{font:inherit;font-weight:600;color:var(--accent);background:var(--accent-wash);border:0;border-radius:6px;padding:2px 6px;cursor:pointer}.polp+code,.cmp{display:block;font-size:11.5px;color:var(--muted);margin:-4px 0 0 4px}
+.floor{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;padding:16px}.zones{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.zone[data-me=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}.zone.dim{opacity:.4}
+button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:transform .6s,opacity .6s}button.rq.go{transform:translateY(-30px) scale(1.8);opacity:0}button.rq[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}.newapp{animation:pulse 1.2s 2}.insp{display:grid;gap:8px;align-content:start}.logl{font-size:12px;color:var(--muted);display:grid;gap:3px}
+.c6{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;padding:18px 16px;min-height:290px}.gt{--sc:1;--g:1;width:calc(96px + 84px*var(--sc));display:grid;gap:6px;justify-items:center;text-align:center;transition:width .6s cubic-bezier(.3,.7,.2,1),filter .6s,transform .6s}
+.gt .ico{width:calc(44px + 56px*var(--sc));height:calc(44px + 56px*var(--sc));border-radius:calc(10px + 10px*var(--sc));display:grid;place-items:center;color:#fff;font-weight:700;font-size:calc(18px + 14px*var(--sc));background:light-dark(hsl(var(--h) 60% 48%),hsl(var(--h) 50% 42%));transition:all .6s cubic-bezier(.3,.7,.2,1);box-shadow:0 calc(8px*var(--sc)) calc(22px*var(--sc)) -8px hsl(var(--h) 70% 40%/.7)}
+.gt.wilt{filter:grayscale(.85) opacity(.75);transform:rotate(-3deg) translateY(4px)}.gt.wilt .ico{border-radius:50% 50% 12px 12px}.gt small{color:var(--muted);font-size:11.5px}.gt .st{font-size:11px;font-weight:600}.gt.wilt .st{color:var(--warn)}.gt.gone{display:none}
+.nudge{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--warn-wash)}
+.fl-tray{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--hair);background:var(--surface-2)}
+.fl-draft{display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border-radius:8px;border:1.5px dashed var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px;cursor:grab;touch-action:none;position:relative}
+.fl-draft[aria-pressed=true]{border-style:solid;border-color:var(--accent);background:var(--accent-wash)}.fl-draft.drag{z-index:6;cursor:grabbing;box-shadow:0 12px 26px -10px rgba(0,0,0,.45)}
+.zone.sel{border-color:var(--accent)}.zone.ran{border-color:var(--wild);box-shadow:0 0 0 3px var(--wild-wash)}.zone.over,.fl-t tr.over td,.fl-t tr.over th{box-shadow:inset 0 0 0 2px var(--accent)}.ppl i.hit{background:var(--wild);opacity:1}
+.zbtn{border:0;background:none;padding:0;font:600 10.5px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);cursor:pointer;text-align:left}.zbtn[aria-pressed=true]{color:var(--accent)}
+.fl-hit{font-size:12px}.fl-hit b,b.fl-hit{color:var(--wild)}.zone .btn.sm{justify-self:start}
+.fl-tw{overflow-x:auto}.fl-t{width:100%;border-collapse:collapse;font-size:12.5px}.fl-t th,.fl-t td{padding:7px 8px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}.fl-t thead th{font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.fl-t tr[aria-selected=true] td,.fl-t tr[aria-selected=true] th{background:var(--accent-wash)}.fl-t tr.dim{opacity:.45}.fl-t td .btn{margin:0 4px 4px 0}
+.fl-run{display:grid;gap:8px;padding:12px;border-radius:12px;border:1px solid var(--wild);background:var(--wild-wash);font-size:13px}
+@media (max-width:720px){.c3,.c4,.floor{grid-template-columns:1fr}.lane{grid-template-columns:1fr 1fr}.zones{grid-template-columns:1fr 1fr}}
+.c1-cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--hair);border-top:1px solid var(--hair);font-size:12px}
+.c1-cells>div{background:var(--surface);padding:6px 10px}.c1-cells small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.dr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;padding:16px}
+.dr .polp{margin:0 0 4px}
+.dr-head{padding:12px 14px;border-radius:12px;background:var(--surface-2);font-size:14px;line-height:1.5}.dr-head b{font-size:15px}
+.dr-bars{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:2px;align-items:end;height:64px}
+.dr-bars button{border:0;padding:0;background:var(--hair);border-radius:3px 3px 0 0;min-height:3px;cursor:pointer;align-self:end}
+.dr-bars button.hit{background:var(--wild)}.dr-bars button.out{opacity:.35}.dr-bars button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
+.dr-ln{display:grid;gap:4px}.dr-ln>button{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;text-align:left;border:1px solid var(--hair);background:var(--surface);color:var(--ink);border-radius:9px;padding:7px 10px;font-size:13px;cursor:pointer}
+.dr-ln .n{font:700 15px var(--mono);min-width:2ch;text-align:right}.dr-ev{margin:0 0 4px;padding:6px 10px;border-radius:8px;background:var(--surface-2);font:12px var(--mono);color:var(--ink-2);display:grid;gap:2px}
+.dr-cmp{font-size:12.5px;color:var(--ink-2)}
+.dr-evl{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}.dr-evl .btn{min-height:24px;padding:0 8px;font-size:11px}.dr-est{display:block;margin-top:8px;padding:8px 10px;border-radius:9px;border:1px dashed var(--hair-2);font-size:12.5px;color:var(--ink-2)}.dr-est b,.dr-estl .est{color:var(--warn,var(--ink))}.dr-estl{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;border:1px dashed var(--hair-2);border-radius:9px;padding:7px 10px;font-size:13px}
+.dr-askw{display:grid;gap:8px}.dr-ask{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface-2)}.dr-tm{display:flex;gap:6px;flex-wrap:wrap}.dr-tm span{padding:2px 9px;border-radius:99px;background:var(--surface);border:1px solid var(--hair);font-size:12px}.dr-ask textarea{width:100%;font:inherit;font-size:12.5px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);padding:8px}.dr-prev{display:grid;gap:4px;padding:10px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);font-size:12.5px}.dr-prev small{font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.dr-fake{justify-self:start;padding:4px 10px;border-radius:8px;border:1px solid var(--hair-2);font-weight:600}
+@media (max-width:720px){.dr{grid-template-columns:1fr}.c1-cells{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Portal, Library &amp; Builder</div>
+    <h1>Where Mini gets bigger than one person</h1>
+    <p class="lede">Installing an app, trusting it, making your own, and running a whole organisation of people, apps and policies. Six live ideas that turn permissions, stores and admin consoles into things you can see, walk through and replay against your own past, and one superseded one kept at the end.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- ===== 1 What it can touch ===== -->
+  <section class="concept" id="touch">
+    <div class="concept-head"><h2>What it can touch</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Consent drawn as a map of your own Mini. The parts an app can reach light up, sensitive ones glow amber (amber is the colour for "needs you"), and an update that wants more shows up as new lit areas. Switch app and mode; in Installed mode, click a lit area to revoke it.</p>
+    <div class="stage">
+      <div class="win" style="max-width:880px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Library · What it can touch</span></div>
+        <div class="c-bar"><div class="seg" id="c1-app" role="group" aria-label="App"></div><div class="seg" id="c1-mode" role="group" aria-label="Mode"><button type="button" data-m="install" aria-pressed="true">Adding it</button><button type="button" data-m="update" aria-pressed="false">Update asks for more</button><button type="button" data-m="installed" aria-pressed="false">Installed: revoke</button></div></div>
+        <div class="c-pad"><div id="c1-map"></div><div id="c1-sen"></div></div>
+        <div class="c1-cells" id="c1-4" aria-label="The request, in four cells"></div>
+        <div class="c-foot"><span class="mut" id="c1-sum" role="status"></span><button type="button" class="btn" id="c1-no">Don’t allow</button><button type="button" class="btn primary" id="c1-yes">Allow once</button></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has clicked "Allow" without reading. Also approvers, who read the same map on a listing.</p></div>
+      <div><h4>Why it surprises</h4><p>A permission list is language. A map is place: you see at a glance that Terminal Buddy reaches your machine and Meeting Notes reaches your microphone, and that nothing else is lit.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The same map shows on install, update, Builder (what you will ask), Portal approvals and App settings. In a split pane it shrinks to the compact 2-column form.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Tiles are fixed; a new capability needs a new tile</li><li>Must always carry the plain sentence too (hover, focus, list)</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> One component over today's <code>capabilityInfo</code> data.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux are identical; only the OS microphone prompt after consent differs.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== 2 Street ===== -->
+  <section class="concept" id="street">
+    <div class="concept-head"><h2>A street, not a store</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The Library as a street of small shopfronts. Your organisation's approved apps are the high street. Makers have lanes. A blocked app is a boarded-up shop. Click a shop to walk up to its door.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Library</span></div>
+        <div class="c-bar"><div class="seg" role="group" aria-label="View"><button type="button" id="st-v1" aria-pressed="true">Walk the street</button><button type="button" id="st-v2" aria-pressed="false">Plain list</button></div><span class="mut small" id="st-hint">Org policy: members add approved apps; anything else is asked for.</span></div>
+        <div class="c-pad" id="st-root"></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who find app stores cold, and orgs who want "approved" to feel like a place, not a restriction.</p></div>
+      <div><h4>Why it surprises</h4><p>Curation becomes geography. Approved apps sit at eye level with a brass plaque; what is risky is down a lane, with a maker's name over the door.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a half-width pane the street folds to a single column of shops. "Plain list" is always one press away.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Slower to scan than a list for 500 apps</li><li>Needs good maker lanes to feel alive</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Illustration system and lane curation, on the existing catalog sources.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Without backdrop blur the street sky is a flat tint.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== 3 Sentence to app ===== -->
+  <section class="concept" id="sentence">
+    <div class="concept-head"><h2>From sentence to app</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The Builder starts from one sentence. The app forms live in a pane, each word you used lights the part it made, and publishing is a single review sheet: what it can touch, and who gets it.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto;position:relative">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Builder · New app</span></div>
+        <div class="c3">
+          <div style="display:grid;gap:10px;align-content:start">
+            <label class="fl"><span>Describe it in one sentence</span><textarea class="in" id="c3-t" rows="3">A focus timer that logs my sessions and tells me when one ends</textarea></label>
+            <div class="seg" id="c3-ex" role="group" aria-label="Examples"><button type="button" data-t="A focus timer that logs my sessions and tells me when one ends" aria-pressed="true">Timer</button><button type="button" data-t="A snippet shelf my team can copy from" aria-pressed="false">Snippets</button><button type="button" data-t="A standup bot that asks everyone at 09:30 and posts one summary" aria-pressed="false">Standup bot</button></div>
+            <div class="acts"><button type="button" class="btn primary" id="c3-go">Form it</button><button type="button" class="btn" id="c3-pub" disabled>Publish…</button></div>
+            <div><h6 class="mut small" style="margin:0 0 4px">What I heard</h6><div class="heard" id="c3-heard" aria-live="polite"></div></div>
+          </div>
+          <div style="display:grid;gap:10px;align-content:start"><div id="c3-pane"></div><div id="c3-touch"></div></div>
+        </div>
+        <div class="sc" id="c3-sheet" hidden>
+          <div class="sh" role="dialog" aria-label="Publish review" style="--w:560px"><h4>Publish <span id="c3-name">Focus timer</span> 0.1.0</h4><p class="mut small">One sheet. Nothing is sent until you press Submit.</p>
+            <div class="sb"><div><h6>What it can touch</h6><div id="c3-sen"></div></div><div><h6>Who gets it</h6><div class="seg" id="c3-who" role="group" aria-label="Who gets it"><button type="button" data-w="me" aria-pressed="true">Just me</button><button type="button" data-w="proj" aria-pressed="false">Atlas</button><button type="button" data-w="ws" aria-pressed="false">Platform</button><button type="button" data-w="org" aria-pressed="false">Whole org</button></div><p class="mut small" id="c3-appr" style="margin-top:6px"></p></div><div class="tl" id="c3-tl" aria-live="polite"></div></div>
+            <div class="ft"><button type="button" class="btn" id="c3-x">Cancel</button><button type="button" class="btn primary" id="c3-ok">Submit</button></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The person who knows exactly what they want and has never written a manifest. Also developers who want a scaffold in seconds.</p></div>
+      <div><h4>Why it surprises</h4><p>Words become parts, visibly. "Tells me when one ends" lights the top bar alert and its access, so consent is learned while building, not at the end.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The pane is a real preview, so it docks beside any app being changed. Compose and the review sheet fit a half-width pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Draft quality depends on the model</li><li>"Who gets it" must say who really approves, in names</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Builder Compose and DraftBar already exist; add the heard-chips and live pane.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Without a model it falls back to blueprints.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== 4 Dry-run the past ===== -->
+  <section class="concept" id="dryrun">
+    <div class="concept-head"><h2>Dry-run the past</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Write a draft policy as plain sentences and Mini replays it against the last 30 days of real events: &ldquo;it would have blocked 14 installs, held 6 agent runs for an approver&rdquo;. Change a word, move the window, tap a day or a line to see the events (by team, never by name), ask the people it would have hit, then publish only when the past looks like what you meant. A rule that loosens something is estimated, not counted, and says so.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Portal · Admin › Policies › draft v4</span></div>
+        <div class="dr">
+          <div>
+            <div class="cd"><h6>Draft v4, in sentences</h6><div id="dr-s"></div></div>
+            <div class="acts" style="margin-top:10px"><button type="button" class="btn" id="dr-reset">Discard changes</button><button type="button" class="btn primary" id="dr-pub">Publish v4</button></div>
+            <p class="mut small" id="dr-pre" role="status"></p>
+            <p class="mut small" id="dr-out" role="status"></p>
+          </div>
+          <div style="display:grid;gap:10px;align-content:start">
+            <div class="c-bar" style="padding:0;border:0"><span class="mut small" id="dr-wl">Replay window</span><div class="seg" id="dr-win" role="group" aria-label="Replay window"><button type="button" data-w="7" aria-pressed="false">7 days</button><button type="button" data-w="14" aria-pressed="false">14 days</button><button type="button" data-w="30" aria-pressed="true">30 days</button></div></div>
+            <div class="dr-head" id="dr-head" role="status" aria-live="polite"></div>
+            <div class="dr-bars" id="dr-bars" role="group" aria-label="Affected events per day, oldest on the left"></div>
+            <div class="dr-ln" id="dr-ln"></div>
+            <div class="dr-askw" id="dr-ask"></div>
+            <p class="dr-cmp" id="dr-cmp"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Admins who inherit policy and are afraid to touch it, because no one can say what a stricter rule would have done to Tuesday.</p></div>
+      <div><h4>Why it surprises</h4><p>A policy is normally a promise about the future. Here it is tested on the past, in numbers a person can open: every count is a button that lists the events behind it, and the people it would have hit can say &ldquo;this would have broken my work&rdquo; before anyone is affected.</p></div>
+      <div><h4>Why nobody has this</h4><p>Microsoft Intune and Google Workspace offer a report-only mode that watches a rule after you turn it on; none replays a draft against history before anyone is affected, lets you tap a number to see the events, or asks the people it would have hit.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: the audit log already records installs, device checks and agent runs with the facts a rule tests (publisher, approval, path), so the rule engine runs the draft in a side-effect-free mode over that log. Counts for a rule that tightens are exact because they come from the same evaluator Publish uses. A rule that loosens cannot be replayed exactly: the log holds what got through, and an attempt a rule blocked never reached it, so Mini shows a range from the requests members made and labels it estimated. The note to the affected goes out as one message; answers come back as counts by team.</p></div>
+      <div><h4>Flows it changes</h4><p>PTL-32 (Policies), PTL-37 (approvals queue), PTL-39 (audit log), SET-35 (settings under org policy) and BLD-16 (self-approve rule). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The sentences and the replay sit side by side in the Policies page; in a narrow pane the replay stacks under the sentences. The same count appears beside the Publish button in any pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>It can only replay what the log kept, so it states the window and the event count</li><li>It shows counts by team and the events by team and kind, never a per-person history: a member is named to the admin only when the admin opens a case, and then the member is told that it was opened and why</li><li>Reviewing a submission (a listing, an update, a device) keeps Approve and Send back because it is a review, not a permission; deciding what an agent may do uses the card&rsquo;s own verbs</li><li>Keys Mini does not enforce yet must say so in the sentence</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A dry-run mode on the policy evaluator and a read over the audit log; the sentence templates already exist.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== 6 Grow ===== -->
+  <section class="concept" id="grow">
+    <div class="concept-head"><h2>Apps that grow</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">An app's tile grows with how much it helps you and wilts when unused, then nudges you to remove it. Drag the slider to skip ahead, press Open to feed an app, and flip to the admin view for the org-wide picture.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Library · Installed</span></div>
+        <div class="c-bar"><label class="mut small" for="c6-w">Weeks from now</label><input type="range" id="c6-w" min="0" max="8" value="0" style="width:min(220px,40vw)"><output id="c6-o" class="mono">0</output><div class="seg" id="c6-v" role="group" aria-label="View"><button type="button" data-v="me" aria-pressed="true">Member</button><button type="button" data-v="org" aria-pressed="false">Admin (org)</button></div></div>
+        <div class="c6" id="c6-g" role="list"></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People whose sidebar grew by accident, and admins who pay for seats nobody opens.</p></div>
+      <div><h4>Why it surprises</h4><p>Housekeeping becomes a garden. You do not audit your apps; you notice the grey drooping one.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The sidebar entry can carry a tiny size cue; in Library Installed the full tiles show. Updates never reset growth.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Can feel judgy; the nudge is dismissible and quiet</li><li>Usage stays on this Mac; admins see counts, never people</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> Local open counts plus a tile style. The org view needs an aggregate endpoint.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Meaning is always also stated in words, never size alone.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== 5 Floor plan ===== -->
+  <section class="concept" id="floor">
+    <div class="concept-head"><h2>The org at a glance</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">A floor plan of teams, apps and waiting requests that is only a view over the Overview table: one toggle flips between them and keeps the same selection, so admins who live in tables never lose anything. What the table can&rsquo;t do: pick up a draft rule and drop it on a team, and the plan replays it against that team&rsquo;s past with the same evaluator as <a href="#dryrun">Dry-run the past</a>, lighting how many people it would have hit. Counts only: a lit dot is a count, never a person.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Portal · Overview</span></div>
+        <div class="c-bar"><div class="seg" id="c5-m" role="group" aria-label="Show as"><button type="button" data-m="floor" aria-pressed="true">Floor plan</button><button type="button" data-m="table" aria-pressed="false">Table</button></div><div class="seg" id="c5-v" role="group" aria-label="View as"><button type="button" data-v="admin" aria-pressed="true">Admin: Priya</button><button type="button" data-v="member" aria-pressed="false">Member: Dana</button></div><span class="mut small" id="c5-desk" role="status"></span></div>
+        <div class="fl-tray" id="c5-tray" role="group" aria-label="Draft rules: drag one onto a team, or press it and then Dry-run here">
+          <span class="mut small">Draft rules</span>
+          <button type="button" class="fl-draft" data-d="apr" aria-pressed="false">Installs: approved apps only</button>
+          <button type="button" class="fl-draft" data-d="mic" aria-pressed="false">Microphone: held for an approver</button>
+          <button type="button" class="fl-draft" data-d="full" aria-pressed="false">Agent Full mode: not allowed</button>
+          <button type="button" class="fl-draft" data-d="sec" aria-pressed="false">Stop prompts with secrets</button>
+          <span class="mut small" id="c5-hint" role="status">Drag a rule onto a team, or press it, then Dry-run here.</span>
+        </div>
+        <div class="floor">
+          <div class="fl-body" id="c5-body" role="group" aria-label="Teams"><div class="zones" id="c5-zones"></div><div class="fl-tw" id="c5-table" hidden></div></div>
+          <div style="display:grid;gap:10px;align-content:start"><div id="c5-run" role="group" aria-label="Dry-run result"></div><div class="insp" id="c5-insp" role="group" aria-label="Request details"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Admins of a few hundred people who want to feel where work is stuck before reading a table, and admins who live in the table and want to try a rule on one team first.</p></div>
+      <div><h4>Why it surprises</h4><p>A policy becomes a thing you carry. Drop &ldquo;approved apps only&rdquo; on Platform and its zone lights up with how many of its 14 people the rule would have stopped last month, before anyone is affected.</p></div>
+      <div><h4>Why nobody has this</h4><p>Okta, Intune and Google Workspace admin consoles are tables and report-only toggles; org charts in HR tools such as Workday show people, not policy. None lets you drag a draft rule onto a team and see its past effect there.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked as a large build for admins who live in tables; now the plan is just a second view of the same table (one toggle, same selection, a real keyboard table), and it earns its place with a control the table can&rsquo;t give: drag a draft onto a team to dry-run it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a narrow pane the plan becomes one column of zones, and the toggle remembers which view you chose per pane. Every token is also a row in Approvals.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Zones are a convention (teams), not geography</li><li>Counts by team only; an affected count under 3 shows as &ldquo;fewer than 3&rdquo; so a lit dot can&rsquo;t point at someone</li><li>The team dry-run is a slice of the org-wide replay, not a team-scoped policy yet</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A second renderer over the Overview and Approvals rows, plus a team filter on the dry-run evaluator that Dry-run the past already needs.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Dragging uses pointer events (mouse, pen, touch); press a rule and then Dry-run here works from the keyboard in both views. Token motion stops under reduced motion.</p></div>
+    </div>
+  </section>
+
+  <!-- ===== superseded: policy you can read ===== -->
+  <section class="concept" id="policy">
+    <div class="concept-head"><h2>Policy you can read</h2><span class="pill">Superseded</span></div>
+    <p class="sub"><b>Superseded by <a href="#dryrun">Dry-run the past</a>.</b> Plain sentences that compile to rules, with a dot-grid of who a change reaches, were readable but only guessed at the effect; the sentences live on as the draft in Dry-run the past, where the effect is measured against 30 days of real events. Its flows (PTL-32 and friends) are unchanged.</p>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">All 99 flows are clickable end to end: the Library and launcher (LIB), the Builder and publishing (BLD), the organisation Portal for members and admins (PTL) and one notification flow (NTF). Pick one, then use Next or the controls inside the screen.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>"What it can touch": one small component over the capability data that already exists. It lands in install, update, Builder and Portal approvals at once, and makes every later idea (the street, the review sheet, Dry-run the past) easier to trust. Next comes <a href="#dryrun">Dry-run the past</a>, because the audit log it replays is already there.</p>
+  </div>
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="portal-flows.js"></script>
+<script>
+{
+  const U = window.PORTAL_UI, $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
+  const reduced = () => !!(window.hub && window.hub.reduced);
+  const pressed = (box, b) => $$('button', box).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  let DRY = null; // Dry-run the past exposes its evaluator here so the floor plan uses the same counts
+
+  /* ---- 1 What it can touch ---- */
+  {
+    const apps = [U.A.notes, U.A.term, U.A.stand]; let ai = 1, mode = 'install';
+    const appBox = $('#c1-app'), map = $('#c1-map'), sen = $('#c1-sen'), sum = $('#c1-sum'), yes = $('#c1-yes'), no = $('#c1-no');
+    appBox.innerHTML = apps.map((a, i) => `<button type="button" data-i="${i}" aria-pressed="${i === ai}">${a.n}</button>`).join('');
+    const draw = () => {
+      const a = apps[ai], o = mode === 'update' ? { add: a.up.add, d: a.up.d } : mode === 'installed' ? { rv: true } : {};
+      map.innerHTML = U.touch(a, o); sen.innerHTML = mode === 'installed' ? '' : U.sentences(a, mode === 'update' ? o : {});
+      const all = a.caps.concat(mode === 'update' ? a.up.add : []); const hot = all.filter(c => c.endsWith('+') || /^(bro|vault|pty|proc|mic|msg|portal|act)/.test(c)).length;
+      yes.textContent = mode === 'update' ? 'Allow once for the new areas' : mode === 'installed' ? 'Done' : 'Allow once'; no.textContent = mode === 'update' ? 'Don’t allow the new areas' : mode === 'installed' ? 'Don’t allow any of it' : 'Don’t allow';
+      $('#c1-4').innerHTML = [['What', mode === 'update' ? a.n + ' ' + a.up.v + ', +' + a.up.add.length + ' areas' : mode === 'installed' ? 'Revoke an area' : 'Add ' + a.n + ', ' + all.length + ' areas'], ['Where', 'Library · just you'], ['Cost', 'Free'], ['Undo', mode === 'installed' ? 'Undo for 10 minutes (tick it again)' : 'Undo for 30 days (its data stays)']].map(c => `<div><small>${c[0]}</small>${c[1]}</div>`).join('');
+      sum.textContent = mode === 'update' ? `${a.n} ${a.up.v} adds ${a.up.add.length} areas. Nothing installs until you accept.` : mode === 'installed' ? 'Click a lit area to revoke it. The app is told at once.' : `${all.length} areas reachable, ${hot} sensitive. Everything else stays out of reach.`;
+    };
+    appBox.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ai = +b.dataset.i; pressed(appBox, b); draw(); });
+    $('#c1-mode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; pressed($('#c1-mode'), b); draw(); });
+    map.addEventListener('click', e => { const t = e.target.closest('.tm-t[data-tg]'); if (!t) return; t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); const n = $$('.tm-t[data-tg][aria-pressed=true]', map).length; sum.textContent = n ? `${n} revoked. It can no longer reach ${n === 1 ? 'that area' : 'those areas'}.` : 'Nothing revoked.'; });
+    yes.addEventListener('click', () => { sum.textContent = mode === 'update' ? 'Updated. On probation for 24 hours, then it stays. Undo for 30 days.' : mode === 'installed' ? 'Saved.' : 'Added. Beyond these areas it has to ask each time. Undo for 30 days.'; });
+    no.addEventListener('click', () => { if (mode === 'installed') $$('.tm-t[data-tg]', map).forEach(t => t.setAttribute('aria-pressed', 'true')); sum.textContent = mode === 'update' ? 'Not allowed. The current version keeps its areas; the new one waits in Updates.' : mode === 'installed' ? 'All access revoked. Undo for 10 minutes: tick an area again.' : 'Not allowed, so nothing was added.'; });
+    draw();
+  }
+
+  /* ---- 2 Street ---- */
+  {
+    const S = [
+      { n: 'Team board', h: 262, m: 'Halcyon Works', hi: 1, d: 'Kanban backed by your portal.', r: ['Portal', 'Top bar alerts'] }, { n: 'Focus', h: 215, m: 'Halcyon Works', hi: 1, d: 'Focus timer with daily notes.', r: ['Own storage', 'Top bar alerts'] },
+      { n: 'Reader', h: 20, m: 'Halcyon Works', hi: 1, d: 'PDF and article reader.', r: ['Files (read)'] }, { n: 'Check-in', h: 160, m: 'Halcyon Works', hi: 1, d: 'Weekly check-ins for projects.', r: ['Portal'] }, { n: 'Release notes', h: 330, m: 'Halcyon Works', hi: 1, d: 'Drafts notes from merged work.', r: ['Own storage', 'AI models'] },
+      { n: 'Terminal Buddy', h: 160, m: 'Lumen Labs', d: 'Explains command output.', r: ['Terminal', 'Run programs', 'Files (change)', 'Network'] }, { n: 'GitLens Lite', h: 190, m: 'Lumen Labs', d: 'Blame panel for Editor.', r: ['Files (read)', 'Network'] },
+      { n: 'Meeting Notes', h: 28, m: 'Okra Tools', d: 'Records and summarises.', r: ['Microphone', 'AI models'] }, { n: 'Standup bot', h: 95, m: 'Okra Tools', d: 'Posts one standup summary.', r: ['Team messages', 'Schedule'] },
+      { n: 'Gradient charts', h: 330, m: 'Gradient Co', d: 'Sparklines and rings.', r: ['Network'] }, { n: 'Pie-O-Matic', h: 45, m: 'Gradient Co', d: 'Pie charts.', r: ['Network'], blocked: 'Priya Nair · security review SR-14' }];
+    const got = new Set(), asked = new Set(); let view = 'street', cur = null; const root = $('#st-root');
+    const shopH = (s, i) => `<button type="button" class="sf${s.blocked ? ' boarded' : ''}" data-i="${i}" style="--h:${s.h}" aria-pressed="${cur === i}"><span class="aw" aria-hidden="true"></span><b>${s.n}</b><small>${s.blocked ? 'Boarded up' : s.m}</small>${s.hi ? '<span class="plaque">Approved by Halcyon Works</span>' : ''}<span class="lamp ${got.has(i) ? 'on' : ''}"><i></i>${got.has(i) ? 'You have this' : s.blocked ? 'Closed' : 'Open'}</span></button>`;
+    const doorH = () => { if (cur == null) return '<div class="door"><b>Walk up to a shop.</b><span class="mut">Its door shows who made it and what it can reach.</span></div>'; const s = S[cur];
+      return `<div class="door" role="region" aria-live="polite"><b>${s.n} <span class="mut small">by ${s.m}</span></b><span>${s.d}</span><span class="acts">${s.r.map(r => `<span class="pl ${/Terminal|Run|change|Microphone|messages/.test(r) ? 'warn' : ''}">${r}</span>`).join('')}</span>${s.blocked ? `<span class="nt err">Blocked by ${s.blocked}. It cannot be installed.</span>` : got.has(cur) ? '<span class="nt ok">Added to your Mini.</span>' : s.hi ? `<span class="acts"><button type="button" class="btn primary" data-act="add">Step inside: add it</button></span>` : asked.has(cur) ? '<span class="nt info">Asked Priya Nair. She is told which areas it reaches.</span>' : `<span class="nt warn">Not on your high street. Your org adds apps after review.</span><span class="acts"><button type="button" class="btn primary" data-act="ask">Ask Priya Nair to add it</button></span>`}</div>`; };
+    const draw = () => {
+      if (view === 'list') { root.innerHTML = `<div class="rws">${S.map((s, i) => `<button type="button" class="rw${cur === i ? ' on' : ''}" data-i="${i}"><span class="rm"><b>${s.n}</b><small>${s.m}</small></span>${s.hi ? '<span class="pl info">Approved</span>' : s.blocked ? '<span class="pl err">Blocked</span>' : ''}</button>`).join('')}</div>${doorH()}`; return; }
+      const lanes = ['Lumen Labs', 'Okra Tools', 'Gradient Co'].map(m => `<div class="lane"><h6>${m}</h6>${S.map((s, i) => s.m === m ? shopH(s, i) : '').join('')}</div>`).join('');
+      root.innerHTML = `<div class="sky"><b>Halcyon high street</b><span>approved by your organisation</span></div><div class="high">${S.map((s, i) => s.hi ? shopH(s, i) : '').join('')}</div><div class="road" aria-hidden="true"></div><div class="lanes">${lanes}</div>${doorH()}`;
+    };
+    root.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { cur = +b.dataset.i; draw(); const f = $('[data-i="' + cur + '"]', root); if (f) f.focus(); return; } const a = e.target.closest('[data-act]'); if (!a) return; (a.dataset.act === 'add' ? got : asked).add(cur); draw(); });
+    $('#st-v1').addEventListener('click', e => { view = 'street'; pressed(e.target.parentNode, e.target); draw(); }); $('#st-v2').addEventListener('click', e => { view = 'list'; pressed(e.target.parentNode, e.target); draw(); });
+    draw();
+  }
+
+  /* ---- 3 Sentence to app ---- */
+  {
+    const KB = [[/focus|timer|pomodoro/i, 'Focus timer', [['timer', 'Clock'], ['logs', 'Session list'], ['when one ends', 'Top bar alert']], { caps: ['kv', 'ntf'], d: {} }, 4],
+      [/snippet|shelf|copy/i, 'Snippet shelf', [['snippet', 'List'], ['copy', 'Copy button'], ['team', 'Shared storage']], { caps: ['kv', 'portal+'], d: { portal: 'Share the shelf with your team' } }, 3],
+      [/standup|bot|09:30/i, 'Standup bot', [['asks everyone', 'Message prompt'], ['09:30', 'Schedule'], ['one summary', 'Post to #standup']], { caps: ['sched', 'msg+', 'ntf'], d: { msg: 'Post in #standup as the bot', sched: 'Weekdays at 09:30' } }, 4]];
+    const APPR = { me: 'No one needs to approve. It stays private to you.', proj: 'A project manager (Priya Nair) must approve for Atlas.', ws: 'A workspace admin (Priya Nair) must approve for Platform.', org: 'An org admin or approver (Marcus Lee, Priya Nair) must approve.' };
+    const t = $('#c3-t'), pane = $('#c3-pane'), heard = $('#c3-heard'), tc = $('#c3-touch'), pub = $('#c3-pub'), sheet = $('#c3-sheet'); let hit = null, who = 'me', timers = [];
+    const pv = (k, n) => { const parts = ['<div class="clock">25:00</div>', '<button type="button" class="btn primary" tabindex="-1">Start session</button>', '<ul class="plain"><li>09:10 · 25 min</li><li>10:05 · 25 min</li></ul>', '<div class="wtile"><small>Focus today</small><b>75 min</b></div>'];
+      const alt = k === 1 ? ['<input class="in" tabindex="-1" value="Search snippets">', '<div class="rws" style="width:100%"><div class="rw"><span class="rm"><b>Standup link</b></span><span class="pl">Copy</span></div></div>', '<button type="button" class="btn" tabindex="-1">Add snippet</button>'] : k === 2 ? ['<div class="pl info">Weekdays 09:30</div>', '<div class="rws" style="width:100%"><div class="rw"><span class="rm"><b>Ines</b><small>asked, waiting</small></span></div></div>', '<div class="nt info">Summary posts in #standup</div>', ''] : parts;
+      return `<div class="pv"><div class="pv-bar"><span class="lights"><i></i><i></i><i></i></span><b>${hit ? hit[1] : 'Your app'}</b></div><div class="pv-body">${alt.map((h, i) => `<div class="part ${i < n ? 'on' : ''}">${h || '&nbsp;'}</div>`).join('')}</div></div>`; };
+    const form = () => { timers.forEach(clearTimeout); timers = []; hit = KB.find(k => k[0].test(t.value)); const k = hit ? KB.indexOf(hit) : 0; if (!hit) hit = KB[0];
+      heard.innerHTML = hit[2].map(([a, b]) => `<span data-to="${b}">${a}</span>`).join(''); pane.innerHTML = pv(k, 0); tc.innerHTML = '';
+      const n = hit[4]; const step = i => { pane.innerHTML = pv(k, i); if (i < n) timers.push(setTimeout(() => step(i + 1), reduced() ? 0 : 420)); else { tc.innerHTML = U.touch({ n: hit[1], caps: hit[3].caps, d: hit[3].d }, { sm: true }); pub.disabled = false; } }; timers.push(setTimeout(() => step(1), 0)); };
+    $('#c3-go').addEventListener('click', form);
+    $('#c3-ex').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; t.value = b.dataset.t; pressed($('#c3-ex'), b); pub.disabled = true; form(); });
+    const tl = s => { $('#c3-tl').innerHTML = ['Submitted', 'Scan', 'Approval', 'In the catalog'].map((x, i) => `<span class="${i <= s ? 'on' : ''}">${x}</span>`).join(''); };
+    pub.addEventListener('click', () => { $('#c3-name').textContent = hit[1]; $('#c3-sen').innerHTML = U.sentences({ n: hit[1], caps: hit[3].caps, d: hit[3].d }); $('#c3-appr').textContent = APPR[who]; $('#c3-tl').innerHTML = ''; $('#c3-ok').disabled = false; sheet.hidden = false; $('#c3-ok').focus(); });
+    $('#c3-who').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; who = b.dataset.w; pressed($('#c3-who'), b); $('#c3-appr').textContent = APPR[who]; });
+    $('#c3-x').addEventListener('click', () => { sheet.hidden = true; });
+    $('#c3-ok').addEventListener('click', () => { tl(who === 'me' ? 3 : 0); $('#c3-appr').textContent = who === 'me' ? 'Installed for you only.' : 'Pending. ' + APPR[who].split(' must')[0] + ' is told.'; $('#c3-ok').disabled = true; });
+    form();
+  }
+
+  /* ---- 4 Dry-run the past ---- */
+  {
+    const OPT = {
+      inst: [['verified', 'verified publishers'], ['approved', 'approved apps only'], ['any', 'anyone']],
+      mic: [['allowed', 'allowed'], ['approver', 'held for an approver'], ['blocked', 'not allowed']],
+      full: [['never', 'never needs approval'], ['outside', 'needs an approver outside the workspace'], ['blocked', 'is not allowed']],
+      key: [['blocked', 'never'], ['approver', 'only after an approver says yes'], ['allowed', 'freely']]
+    };
+    const LBL = { inst: 'Installs allowed from', mic: 'Microphone use', full: 'Full mode', key: 'Own model key' };
+    const V3 = { inst: 'any', mic: 'allowed', full: 'never', sec: false, key: 'blocked' }, BASE = { inst: 'verified', mic: 'allowed', full: 'outside', sec: true, key: 'blocked' };
+    const RANK = { key: { allowed: 0, approver: 1, blocked: 2 } };
+    const TEAMS = ['Product', 'Platform', 'Finance Ops', 'Design', 'Other'], TEAM = w => w < 22 ? 'Product' : w < 36 ? 'Platform' : w < 45 ? 'Finance Ops' : w < 53 ? 'Design' : 'Other';
+    const KEYREQ = 5;
+    let st = Object.assign({}, BASE), win = 30, selDay = null, openLine = null, pub = false, ask = { stage: 'idle', sig: '', text: '' }, caseSet = new Set(), caseAsk = null;
+    const APPS = ['Terminal Buddy 0.9.2', 'Meeting Notes 0.2.1', 'Standup bot 0.4.1', 'Gradient charts 0.7.0', 'Pie-O-Matic 1.0', 'Focus timer 0.1.0', 'GitLens Lite 1.3'];
+    const PEOPLE = ['Dana O.', 'Kofi M.', 'Aiko T.', 'Tomasz W.', 'Sam O.', 'Ines F.', 'Marcus L.', 'Priya N.', 'Jun K.', 'Lena B.'];
+    const EV = [];
+    for (let i = 0; i < 46; i++) EV.push({ k: 'inst', d: (i * 7 + 3) % 30, who: (i * 13) % 58, verified: !(i < 42 && i % 3 === 0), approved: i % 3 !== 0 && i % 2 === 1, t: 'Installed ' + APPS[i % APPS.length] });
+    for (let i = 0; i < 12; i++) EV.push({ k: 'mic', d: (i * 11 + 2) % 30, who: (i * 13 + 5) % 58, t: 'Meeting Notes used the microphone' });
+    for (let i = 0; i < 18; i++) EV.push({ k: 'full', d: (i * 5 + 1) % 30, who: (i * 13 + 10) % 58, outside: i % 3 === 0, t: i % 3 === 0 ? 'Agent ran in Full mode outside the workspace' : 'Agent ran in Full mode in the workspace' });
+    EV.push({ k: 'sec', d: 3, who: 7, t: 'A prompt held an API key' }, { k: 'sec', d: 17, who: 21, t: 'A prompt held a password' });
+    EV.forEach((e, i) => { e.id = i; });
+    const TOTAL = { 7: 301, 14: 640, 30: 1284 };
+    const verdict = (e, pol) => {
+      if (e.k === 'inst') return pol.inst === 'any' ? null : pol.inst === 'verified' ? (e.verified ? null : 'block') : (e.approved ? null : 'block');
+      if (e.k === 'mic') return pol.mic === 'allowed' ? null : pol.mic === 'approver' ? 'hold' : 'block';
+      if (e.k === 'full') return pol.full === 'never' ? null : pol.full === 'blocked' ? 'block' : (e.outside ? 'hold' : null);
+      return pol.sec ? 'block' : null;
+    };
+    const LINES = [
+      ['inst', 'block', n => `${n} install${n === 1 ? '' : 's'} blocked`], ['mic', 'block', n => `${n} microphone use${n === 1 ? '' : 's'} blocked`], ['mic', 'hold', n => `${n} microphone use${n === 1 ? '' : 's'} held for an approver`],
+      ['full', 'block', n => `${n} agent run${n === 1 ? '' : 's'} blocked`], ['full', 'hold', n => `${n} agent run${n === 1 ? '' : 's'} held for an approver`], ['sec', 'block', n => `${n} prompt${n === 1 ? '' : 's'} with secrets stopped`]
+    ];
+    const inWin = e => e.d < win;
+    const calc = pol => {
+      const hits = EV.filter(e => inWin(e) && verdict(e, pol)); const lines = LINES.map(([k, v, f], i) => ({ i, k, v, f, ev: hits.filter(e => e.k === k && verdict(e, pol) === v) })).filter(l => l.ev.length);
+      const people = new Set(hits.map(e => e.who)), byTeam = {}; people.forEach(w => { const t = TEAM(w); byTeam[t] = (byTeam[t] || 0) + 1; });
+      const est = Object.keys(RANK).filter(k => RANK[k][pol[k]] < RANK[k][V3[k]]).map(k => { const m = KEYREQ * win / 30; return { k, lo: Math.max(1, Math.round(m)), hi: Math.max(2, Math.round(m * 3)) }; });
+      return { hits, lines, who: people.size, byTeam, est };
+    };
+    const teamTxt = bt => TEAMS.filter(t => bt[t]).map(t => `${t} ${bt[t]}`).join(' · ');
+    const sel = k => `<select aria-label="${LBL[k]}" data-k="${k}">${OPT[k].map(([v, l]) => `<option value="${v}"${st[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const sent = () => `<div class="polp">Members may install apps from ${sel('inst')}.</div><div class="polp">Microphone use by an app is ${sel('mic')}.</div><div class="polp">Agent Full mode ${sel('full')}.</div><div class="polp">Members may use their own model key ${sel('key')}.</div><div class="polp"><label class="tg"><input type="checkbox" id="dr-sec" ${st.sec ? 'checked' : ''}> Stop prompts that contain secrets</label></div>`;
+    const sig = () => JSON.stringify(st) + win;
+    const when = e => e.d === 0 ? 'Today' : e.d + ' days ago';
+    const evLine = e => { const on = caseSet.has(e.id), nm = PEOPLE[e.who % PEOPLE.length];
+      return `<span class="dr-evl"><span>${when(e)} · ${TEAM(e.who)} · ${e.t}${on ? ` · <b>${nm}</b>, who was told an admin opened a case` : ''}</span>${on ? '' : caseAsk === e.id ? `<button type="button" class="btn sm" data-case="${e.id}">Confirm: tell the member</button>` : `<button type="button" class="btn sm" data-case="${e.id}" aria-label="Open a case about this event: the member is told">Open a case</button>`}</span>`; };
+    const askHtml = r => {
+      if (!r.who) return '<p class="mut small">No one would have noticed this draft, so there is no one to ask.</p>';
+      if (ask.stage === 'idle') return `<button type="button" class="btn" id="dr-ask-b">Ask the people it would have hit</button><p class="mut small">Drafts one note to the ${r.who} members it would have affected. You see counts by team, never who.</p>`;
+      const tm = `<div class="dr-tm" aria-label="Recipients by team, counts only">${TEAMS.filter(t => r.byTeam[t]).map(t => `<span>${t} <b>${r.byTeam[t]}</b></span>`).join('')}</div>`;
+      const prev = `<div class="dr-prev" role="img" aria-label="Read-only preview of what each member would see"><small>What they would see (read-only)</small><b>Your admin is thinking about a new rule</b><span>${r.lines.map(l => l.f(l.ev.length).replace(/^\d+ /, '')).slice(0, 2).join('; ') || 'A change to what apps may do'}.</span><span class="dr-fake">This would have broken my work</span></div>`;
+      if (ask.stage === 'draft') return `<div class="dr-ask" role="group" aria-label="Draft note to the affected"><b>One note to ${r.who} members</b>${tm}<label for="dr-note" class="mut small">The same note goes to everyone. Edit it if you like.</label><textarea id="dr-note" rows="4">${ask.text}</textarea>${prev}<div class="acts"><button type="button" class="btn primary" id="dr-send">Send to ${r.who} members</button><button type="button" class="btn" id="dr-nosend">Don’t send</button></div></div>`;
+      if (ask.stage === 'sent') return `<div class="dr-ask" role="status"><b>Sent to ${r.who} members</b>${tm}<p class="mut small">Each of them gets the read-only card and one tap. Answers come back to you as counts by team. Nobody is named.</p><button type="button" class="btn" id="dr-replies">Demo: show the answers after a day</button></div>`;
+      const br = {}; let n = 0; TEAMS.forEach(t => { if (r.byTeam[t]) { br[t] = Math.max(1, Math.round(r.byTeam[t] * .25)); n += br[t]; } });
+      return `<div class="dr-ask" role="status"><b>${n} of ${r.who} said it would have broken their work</b><div class="dr-tm" aria-label="Answers by team">${TEAMS.filter(t => br[t]).map(t => `<span>${t} <b>${br[t]}</b></span>`).join('')}</div><p class="mut small">${r.who - n} have not tapped. The count is anonymous. To talk to someone, open a case from an event below: they are told.</p></div>`;
+    };
+    const askN = r => { const br = {}; let n = 0; TEAMS.forEach(t => { if (r.byTeam[t]) n += Math.max(1, Math.round(r.byTeam[t] * .25)); }); return n; };
+    const draw = () => {
+      const r = calc(st), base = calc(V3);
+      if (ask.stage !== 'idle' && ask.sig !== sig()) { ask = { stage: 'idle', sig: '', text: '' }; $('#dr-pre').textContent = ''; $('#dr-out').textContent = 'The draft changed, so the earlier note no longer matches. Ask again if you want fresh answers.'; }
+      $('#dr-s').innerHTML = sent();
+      $$('#dr-win button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === win)));
+      const bits = r.lines.map(l => l.f(l.ev.length));
+      $('#dr-head').innerHTML = (bits.length ? `Replayed against the last ${win} days (${TOTAL[win].toLocaleString('en-GB')} events), draft v4 <b>would have</b> ${bits.join(', ')}. <b>${r.who}</b> of 58 members would have noticed${r.who ? ' (' + teamTxt(r.byTeam) + ')' : ''}. These counts are exact: they come from the same evaluator Publish uses.` : `Replayed against the last ${win} days (${TOTAL[win].toLocaleString('en-GB')} events), draft v4 would have changed <b>nothing</b> that was logged. Every event passes.`) +
+        r.est.map(x => `<span class="dr-est"><b>Estimated, not exact:</b> this draft loosens “${LBL[x.k].toLowerCase()}”. The log shows what got through, not what v3 stopped, so Mini can only guess: about ${x.lo} to ${x.hi} more uses in ${win} days, from the ${KEYREQ} requests members made to IT.</span>`).join('');
+      const per = Array.from({ length: 30 }, (_, d) => r.hits.filter(e => e.d === d).length), mx = Math.max(1, ...per);
+      $('#dr-bars').innerHTML = per.map((n, i) => { const d = 29 - i; return `<button type="button" data-d="${d}" class="${n ? 'hit' : ''}${d >= win ? ' out' : ''}" aria-pressed="${selDay === d}" aria-label="${d === 0 ? 'Today' : d + ' days ago'}: ${n} affected${d >= win ? ' (outside the window)' : ''}" style="height:${Math.max(5, n / mx * 100)}%"></button>`; }).join('');
+      const dayEv = selDay == null ? null : r.hits.filter(e => e.d === selDay);
+      let h = r.lines.map(l => `<button type="button" data-l="${l.i}" aria-expanded="${openLine === l.i}"><span class="n">${l.ev.length}</span><span>${l.f(l.ev.length).replace(/^\d+ /, '')}</span><span class="mut small">${openLine === l.i ? 'Hide' : 'Show the events'}</span></button>${openLine === l.i ? `<div class="dr-ev">${l.ev.slice(0, 5).map(evLine).join('')}${l.ev.length > 5 ? `<span>and ${l.ev.length - 5} more, by team: ${teamTxt(l.ev.reduce((a, e) => { const t = TEAM(e.who); a[t] = (a[t] || 0) + 1; return a; }, {}))}</span>` : ''}</div>` : ''}`).join('');
+      if (dayEv) h = `<div class="dr-ev"><b>${selDay === 0 ? 'Today' : selDay + ' days ago'}: ${dayEv.length} affected</b>${dayEv.map(evLine).join('') || '<span>Nothing would have been affected.</span>'}</div>` + h;
+      h += r.est.map(x => `<div class="dr-estl"><span class="n">≈</span><span>${x.lo} to ${x.hi} more own-key uses allowed <b class="est">estimated</b></span><span class="mut small">No events to open</span></div>`).join('');
+      $('#dr-ln').innerHTML = h || '<p class="mut small">No rule would have fired in this window.</p>';
+      $('#dr-cmp').textContent = `For comparison, today’s published v3 would have affected ${base.hits.length} event${base.hits.length === 1 ? '' : 's'} in the same window; this draft affects ${r.hits.length}. Events name a team, never a member, unless you open a case.`;
+      $('#dr-ask').innerHTML = askHtml(r);
+      if (ask.stage === 'replied') $('#dr-pre').textContent = `Before you publish: ${askN(r)} of ${r.who} told you it would have broken their work.`; else if (ask.stage !== 'idle') $('#dr-pre').textContent = 'Before you publish: the note is out, no answers counted yet.'; else $('#dr-pre').textContent = '';
+    };
+    DRY = { run: pol => calc(Object.assign({}, V3, pol)), team: TEAM, win: () => win, open: pol => { st = Object.assign({}, V3, pol); selDay = null; openLine = null; pub = false; $('#dr-out').textContent = 'Opened from the floor plan with one draft rule. Change any word to compare.'; draw(); } };
+    $('#dr-s').addEventListener('change', e => { const k = e.target.getAttribute('data-k'); if (e.target.id === 'dr-sec') st.sec = e.target.checked; else if (k) st[k] = e.target.value; else return; pub = false; $('#dr-out').textContent = ''; draw(); const f = k ? $('[data-k="' + k + '"]') : $('#dr-sec'); if (f) f.focus(); });
+    $('#dr-win').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; win = +b.dataset.w; selDay = null; openLine = null; draw(); });
+    $('#dr-bars').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const d = +b.dataset.d; selDay = selDay === d ? null : d; draw(); });
+    $('#dr-ln').addEventListener('click', e => {
+      const c = e.target.closest('button[data-case]');
+      if (c) { const id = +c.dataset.case; if (caseAsk === id) { caseSet.add(id); caseAsk = null; $('#dr-out').textContent = 'Case opened. The member was told that you opened it and why. It is in the audit log.'; draw(); } else { caseAsk = id; $('#dr-out').textContent = 'Opening a case names the member to you and tells them. Press Confirm to go on.'; draw(); const f = $('[data-case="' + id + '"]'); if (f) f.focus(); } return; }
+      const b = e.target.closest('button[data-l]'); if (!b) return; const i = +b.dataset.l; openLine = openLine === i ? null : i; draw(); });
+    $('#dr-ask').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const r = calc(st);
+      if (b.id === 'dr-ask-b') { ask = { stage: 'draft', sig: sig(), text: `Hi, we are thinking about a new rule for apps and agents. In the last ${win} days it would have affected you at least once. If it would have broken your work, tap “This would have broken my work”. If not, ignore this. Nothing changes until I publish it, and I only see counts by team, not who tapped.` }; draw(); const f = $('#dr-note'); if (f) f.focus(); }
+      else if (b.id === 'dr-nosend') { ask = { stage: 'idle', sig: '', text: '' }; $('#dr-out').textContent = 'Not sent. Nobody was contacted.'; draw(); const f = $('#dr-ask-b'); if (f) f.focus(); }
+      else if (b.id === 'dr-send') { const t = $('#dr-note'); ask = { stage: 'sent', sig: sig(), text: t ? t.value : ask.text }; $('#dr-out').textContent = `One note went to ${r.who} members. You see counts by team.`; draw(); const f = $('#dr-replies'); if (f) f.focus(); }
+      else if (b.id === 'dr-replies') { ask.stage = 'replied'; draw(); }
+    });
+    $('#dr-reset').addEventListener('click', () => { st = Object.assign({}, BASE); selDay = null; openLine = null; $('#dr-out').textContent = 'Back to the published draft.'; draw(); });
+    $('#dr-pub').addEventListener('click', () => {
+      const out = $('#dr-out'); out.textContent = '';
+      const r = calc(st), n = r.hits.length, loose = r.est.length ? ' The part that loosens a rule was an estimate, so its real counts will show in the audit log after publishing.' : '';
+      out.append(`Published v4. It affects ${n} of the last ${win} days’ events, as shown.${loose}${ask.stage === 'replied' ? ' ' + askN(r) + ' members told you it would have broken their work.' : ''} Members see it in plain words on Home. Undo for 30 days: `);
+      const u = document.createElement('button'); u.type = 'button'; u.className = 'btn'; u.textContent = 'Roll back to v3'; u.addEventListener('click', () => { out.textContent = 'Rolled back to v3. Nothing was lost; v4 stays as a draft.'; }); out.append(u);
+    });
+    draw();
+  }
+
+  /* ---- 5 Floor plan: a view over the Overview table, with drag-a-draft dry-run ---- */
+  {
+    const ZONES = [{ n: 'Product', p: 22, a: ['F', 'B', 'N'] }, { n: 'Platform', p: 14, a: ['F', 'T', 'S', 'B'] }, { n: 'Finance Ops', p: 9, a: ['F', 'R'] }, { n: 'Design', p: 8, a: ['F', 'C'] }];
+    const RQ = [{ id: 'r1', zone: 1, t: 'Standup bot 0.4.1', k: 'Listing', v: 'review', by: 'Aiko Tanaka', d: 'Reaches team messages and a schedule.', add: 'S', mine: 0 }, { id: 'r2', zone: 1, t: 'Terminal Buddy 1.0.0', k: 'Update needs more', v: 'review', by: 'Tomasz Wren', d: 'Adds Vault and Browser data.', add: 'T', mine: 0 }, { id: 'r3', zone: 0, t: 'Linux box · Kofi', k: 'Device', v: 'review', by: 'Kofi Mensah', d: 'Mini 1.8.2, disk encrypted.', add: '', mine: 1 }, { id: 'r4', zone: 2, t: 'Reconcile Q4 spend', k: 'Joint run', v: 'perm', by: 'Ines Ferreira', d: 'Platform and Finance Ops both approve.', add: 'R', mine: 0 }];
+    const DRAFTS = { apr: { n: 'Installs: approved apps only', pol: { inst: 'approved' } }, mic: { n: 'Microphone: held for an approver', pol: { mic: 'approver' } }, full: { n: 'Agent Full mode: not allowed', pol: { full: 'blocked' } }, sec: { n: 'Stop prompts with secrets', pol: { sec: true } } };
+    let view = 'admin', mode = 'floor', sel = null, team = null, held = null, run = null, drag = null, swallow = false; const log = []; const done = new Set();
+    const root = $('#c5-zones'), tbox = $('#c5-table'), body = $('#c5-body'), insp = $('#c5-insp'), tray = $('#c5-tray'), hint = $('#c5-hint'), runBox = $('#c5-run');
+    const shown = n => n > 0 && n < 3 ? 'fewer than 3' : String(n);
+    const slice = (d, z) => {
+      if (!DRY) return null;
+      const r = DRY.run(DRAFTS[d].pol), nm = ZONES[z].n, ev = r.hits.filter(e => DRY.team(e.who) === nm), ppl = new Set(ev.map(e => e.who)).size;
+      const lines = r.lines.map(l => ({ f: l.f, n: l.ev.filter(e => DRY.team(e.who) === nm).length })).filter(l => l.n);
+      return { ev: ev.length, ppl, lines, org: r.who, orgEv: r.hits.length, win: DRY.win() };
+    };
+    const zoneHtml = (r, i, mem) => {
+      const mine = i === 0, tok = RQ.filter(q => q.zone === i && !done.has(q.id) && (!mem || q.mine)), extra = RQ.filter(q => q.zone === i && done.has(q.id) && q.add).map(q => q.add);
+      const s = run && run.z === i ? slice(run.d, i) : null, dotsN = Math.min(r.p, 14), lit = s ? (s.ppl ? Math.max(s.ppl < 3 ? 2 : 1, Math.round(s.ppl / r.p * dotsN)) : 0) : 0;
+      return `<div class="zone${mem && !mine ? ' dim' : ''}${team === i ? ' sel' : ''}${s ? ' ran' : ''}" data-me="${mem && mine}" data-zone="${i}"><h6><button type="button" class="zbtn" data-z="${i}" aria-pressed="${team === i}">${r.n}${mem && mine ? ' · yours' : ''}</button></h6><div class="ppl" aria-hidden="true">${Array.from({ length: dotsN }, (_, j) => `<i class="${j < lit ? 'hit' : ''}"></i>`).join('')}</div><div class="rapps">${r.a.concat(extra).map((a, j) => `<i class="ai sm${j >= r.a.length ? ' newapp' : ''}" style="--h:${a.charCodeAt(0) * 7 % 360}">${a}</i>`).join('')}</div><div class="reqs">${tok.map(q => `<button type="button" class="rq" data-r="${q.id}" aria-pressed="${sel === q.id}" aria-label="Request: ${q.t}, ${q.k}"></button>`).join('')}</div><small class="mut">${r.p} people${tok.length ? ' · ' + tok.length + ' waiting' : ''}</small>${s ? `<span class="fl-hit"><b>${shown(s.ppl)} of ${r.p}</b> would have been affected · ${s.ev} event${s.ev === 1 ? '' : 's'}</span>` : ''}${held && !mem ? `<button type="button" class="btn sm" data-drop="${i}">Dry-run here</button>` : ''}</div>`;
+    };
+    const tableHtml = mem => `<table class="fl-t" aria-label="Overview by team: the same data as the floor plan"><thead><tr><th scope="col">Team</th><th scope="col">People</th><th scope="col">Apps</th><th scope="col">Waiting</th><th scope="col">Dry-run</th></tr></thead><tbody>${ZONES.map((r, i) => {
+      const tok = RQ.filter(q => q.zone === i && !done.has(q.id) && (!mem || q.mine)), s = run && run.z === i ? slice(run.d, i) : null;
+      return `<tr data-zone="${i}" aria-selected="${team === i}"${mem && i ? ' class="dim"' : ''}><th scope="row"><button type="button" class="zbtn" data-z="${i}" aria-pressed="${team === i}">${r.n}</button></th><td>${r.p}</td><td>${r.a.length + RQ.filter(q => q.zone === i && done.has(q.id) && q.add).length}</td><td>${tok.map(q => `<button type="button" class="btn sm" data-r="${q.id}" aria-pressed="${sel === q.id}">${q.t}</button>`).join(' ') || '<span class="mut">none</span>'}</td><td>${s ? `<b class="fl-hit">${shown(s.ppl)} of ${r.p}</b> · ${s.ev} events` : held && !mem ? `<button type="button" class="btn sm" data-drop="${i}">Dry-run here</button>` : '<span class="mut">&mdash;</span>'}</td></tr>`; }).join('')}</tbody></table>`;
+    const draw = () => {
+      const mem = view === 'member', pend = RQ.filter(r => !done.has(r.id) && (!mem || r.mine));
+      tray.hidden = mem; root.hidden = mode !== 'floor'; tbox.hidden = mode !== 'table';
+      if (mode === 'floor') root.innerHTML = ZONES.map((r, i) => zoneHtml(r, i, mem)).join(''); else tbox.innerHTML = tableHtml(mem);
+      $$('.fl-draft', tray).forEach(b => b.setAttribute('aria-pressed', String(held === b.dataset.d)));
+      $('#c5-desk').textContent = mem ? `${pend.length} of your requests waiting. You see your own only.` : `Front desk: ${pend.length} waiting`;
+      const s = run && !mem ? slice(run.d, run.z) : null;
+      runBox.innerHTML = s ? `<div class="fl-run"><b>Dry-run: &ldquo;${DRAFTS[run.d].n}&rdquo; on ${ZONES[run.z].n}</b><span>Over the last ${s.win} days it would have affected <b>${shown(s.ppl)} of ${ZONES[run.z].p}</b> people there: ${s.lines.map(l => l.f(l.n)).join(', ') || 'nothing logged'}. Org-wide the same draft would have reached ${s.org} of 58.</span><span class="mut small">Counts by team, from the same evaluator Publish uses. Nothing was published and nobody was told.</span><div class="acts"><button type="button" class="btn" data-run="open">Open the full replay</button><button type="button" class="btn ghost" data-run="clear">Clear</button></div></div>` : '';
+      const q = RQ.find(x => x.id === sel && !done.has(x.id));
+      insp.innerHTML = q ? `<div class="cd"><h6>${q.k}</h6><b>${q.t}</b><span class="mut">${q.by} · ${ZONES[q.zone].n}</span><span>${q.d}</span>${mem ? '<span class="pl warn">Waiting for an approver</span>' : q.v === 'perm' ? '<span class="mut small">This decides what an agent may do, so it uses the same card as everywhere. An admin&rsquo;s choice never creates a lasting rule.</span><div class="acts"><button type="button" class="btn primary" data-a="once">Allow once</button><button type="button" class="btn" data-a="task">Allow for this task</button><button type="button" class="btn" data-a="no">Don&rsquo;t allow</button></div>' : '<span class="mut small">A review of a submission, not a permission: it decides whether the item is published or enrolled, and gives it no access by itself.</span><div class="acts"><button type="button" class="btn primary" data-a="ok">Approve</button><button type="button" class="btn" data-a="no">Send back</button></div>'}</div>` : `<div class="cd"><b>${mem ? 'Your Product zone' : team != null ? ZONES[team].n : 'Pick a glowing token'}</b><span class="mut">${mem ? 'You can see your own requests and zones you belong to. Other zones stay dim.' : team != null ? `${ZONES[team].p} people, ${RQ.filter(x => x.zone === team && !done.has(x.id)).length} waiting. The same row is selected in the table.` : 'Each token is a waiting request in the zone it concerns. Selection carries across Floor plan and Table.'}</span></div>`;
+      insp.innerHTML += `<div class="logl" aria-live="polite">${log.slice(-3).map(l => `<span>${l}</span>`).join('')}</div>`;
+    };
+    const focusSoon = sel2 => { const f = $(sel2); if (f && f.focus) f.focus(); };
+    const apply = (d, z) => { run = { d, z }; held = null; team = z; hint.textContent = `Dry-ran “${DRAFTS[d].n}” on ${ZONES[z].n}.`; draw(); focusSoon('[data-run="open"]'); };
+    const pick = d => { held = held === d ? null : d; hint.textContent = held ? `Picked up “${DRAFTS[d].n}”. Choose Dry-run here on a team, or press Esc.` : 'Put down. Nothing ran.'; draw(); if (held) focusSoon('[data-drop]'); };
+    const zoneAt = (x, y) => { for (const el of $$('[data-zone]', body)) { if (el.closest('[hidden]')) continue; const r = el.getBoundingClientRect(); if (r.width && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return +el.dataset.zone; } return null; };
+    const mark = z => $$('[data-zone]', body).forEach(el => el.classList.toggle('over', z != null && +el.dataset.zone === z));
+    tray.addEventListener('click', e => { const b = e.target.closest('.fl-draft'); if (!b) return; if (swallow) { swallow = false; return; } pick(b.dataset.d); });
+    tray.addEventListener('pointerdown', e => { const b = e.target.closest('.fl-draft'); if (!b || e.button) return; drag = { b, d: b.dataset.d, x: e.clientX, y: e.clientY, on: false }; });
+    addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.on && Math.hypot(dx, dy) < 6) return; drag.on = true; drag.b.classList.add('drag'); drag.b.style.transform = `translate(${dx}px,${dy}px)`; mark(zoneAt(e.clientX, e.clientY)); });
+    const endDrag = (e, cancel) => { if (!drag) return; const d = drag; drag = null; d.b.classList.remove('drag'); d.b.style.transform = ''; mark(null); if (!d.on) return; swallow = true; setTimeout(() => { swallow = false; }, 0); const z = cancel ? null : zoneAt(e.clientX, e.clientY); if (z != null) apply(d.d, z); else hint.textContent = 'Dropped outside a team. Nothing ran.'; };
+    addEventListener('pointerup', e => endDrag(e, false)); addEventListener('pointercancel', e => endDrag(e, true));
+    $('#floor').addEventListener('keydown', e => { if (e.key === 'Escape' && held) { held = null; hint.textContent = 'Put down. Nothing ran.'; draw(); focusSoon('.fl-draft'); } });
+    body.addEventListener('click', e => {
+      const dz = e.target.closest('[data-drop]'); if (dz && held) { apply(held, +dz.dataset.drop); return; }
+      const z = e.target.closest('[data-z]'); if (z) { const i = +z.dataset.z; team = team === i ? null : i; draw(); focusSoon(`[data-z="${i}"]`); return; }
+      const b = e.target.closest('[data-r]'); if (!b) return; sel = b.dataset.r; team = RQ.find(x => x.id === sel).zone; draw(); focusSoon(`[data-r="${sel}"]`);
+    });
+    runBox.addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (!b || !run) return;
+      if (b.dataset.run === 'clear') { run = null; hint.textContent = 'Cleared. Nothing was published.'; draw(); focusSoon('.fl-draft'); return; }
+      if (DRY) { DRY.open(DRAFTS[run.d].pol); const t = $('#dryrun'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); focusSoon('#dr-s select'); } });
+    insp.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (!a) return; const q = RQ.find(x => x.id === sel); if (!q) return; const fin = () => { done.add(q.id); log.push(`${({ ok: 'Approved', once: 'Allowed once', task: 'Allowed for this task', no: q.v === 'perm' ? 'Not allowed' : 'Sent back' })[a.dataset.a]}: ${q.t} (by Priya Nair)`); if (a.dataset.a === 'no') q.add = ''; sel = null; draw(); };
+      const tk = $('[data-r="' + q.id + '"]', root); if (tk && mode === 'floor' && !reduced()) { tk.classList.add('go'); setTimeout(fin, 520); } else fin(); });
+    $('#c5-v').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; view = b.dataset.v; sel = null; held = null; pressed($('#c5-v'), b); draw(); });
+    $('#c5-m').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; pressed($('#c5-m'), b); draw(); });
+    draw();
+  }
+
+  /* ---- 6 Apps that grow ---- */
+  {
+    const G = [{ n: 'Focus', h: 215, s: 0.92, o: 31, org: 41 }, { n: 'Team board', h: 262, s: 0.7, o: 22, org: 52 }, { n: 'Notes', h: 40, s: 0.52, o: 14, org: 49 }, { n: 'Reader', h: 20, s: 0.3, o: 5, org: 17 }, { n: 'GitLens Lite', h: 190, s: 0.16, o: 2, org: 6 }, { n: 'Quick commands', h: 330, s: 0.07, o: 1, org: 2 }];
+    let weeks = 0, view = 'me'; const fed = {}, gone = new Set(), kept = new Set(); const box = $('#c6-g');
+    const score = a => Math.min(1, a.s * Math.pow(0.72, weeks) + (fed[a.n] || 0) * 0.2);
+    const draw = () => {
+      box.innerHTML = G.map(a => { if (gone.has(a.n)) return ''; const sc = score(a), wilt = sc < 0.2, st = view === 'org' ? `Used by ${Math.round(a.org * Math.max(sc, .05) / Math.max(a.s, .05) > 58 ? 58 : a.org * Math.max(sc, .05) / Math.max(a.s, .05))} of 58` : wilt ? `Wilted · unused ${Math.max(weeks, 4)} weeks` : sc > 0.6 ? 'Thriving' : 'Growing quietly'; const n = Math.round(a.o * Math.pow(0.72, weeks)) + (fed[a.n] || 0);
+        return `<div class="gt${wilt ? ' wilt' : ''}" role="listitem" style="--sc:${sc.toFixed(2)};--h:${a.h}"><div class="ico" aria-hidden="true">${a.n[0]}</div><b>${a.n}</b><span class="st">${st}</span><small>${view === 'org' ? (wilt ? 'Retire org-wide?' : 'In use') : 'Opened ' + n + '× this month'}</small>${view === 'me' ? `<button type="button" class="btn" data-o="${a.n}">Open</button>` : ''}</div>`; }).join('')
+        + G.filter(a => !gone.has(a.n) && !kept.has(a.n) && score(a) < 0.2).map(a => `<div class="nudge" role="status"><span><b>${a.n}</b> hasn't helped in a while.${view === 'me' ? ' Because you opened it ' + (Math.round(a.o * Math.pow(0.72, weeks)) + (fed[a.n] || 0)) + '× this month.' : ''} ${view === 'org' ? 'Only ' + Math.max(1, Math.round(a.org * .1)) + ' of 58 people open it. Retire it from the org template?' : 'Remove it to free 3 MB? Its data stays. Undo for 30 days: reinstall it from the Library (the 3 MB comes back).'}</span><button type="button" class="btn primary" data-rm="${a.n}">${view === 'org' ? 'Retire from template' : 'Remove'}</button><button type="button" class="btn" data-keep="${a.n}">Keep</button></div>`).join('');
+    };
+    box.addEventListener('click', e => { const o = e.target.closest('[data-o]'), r = e.target.closest('[data-rm]'), k = e.target.closest('[data-keep]'); if (o) fed[o.dataset.o] = (fed[o.dataset.o] || 0) + 1; if (r) gone.add(r.dataset.rm); if (k) kept.add(k.dataset.keep); draw(); });
+    $('#c6-w').addEventListener('input', e => { weeks = +e.target.value; $('#c6-o').textContent = weeks; draw(); });
+    $('#c6-v').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; view = b.dataset.v; pressed($('#c6-v'), b); draw(); });
+    draw();
+  }
+
+  /* ---- flows ---- */
+  if (window.hub && hub.flows) hub.flows.mount($('#flows-mount'), { page: 'portal.html', renderers: window.PORTAL_RENDERERS });
+}
+</script>
+</body>
+</html>

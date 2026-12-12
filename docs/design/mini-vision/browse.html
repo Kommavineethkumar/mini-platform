@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Browse and work apps · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  .k-w{--eng:light-dark(#2f6fe4,#6ea0ff)}.k-c{--eng:light-dark(#c2410c,#ffa766)}.k-b{--eng:light-dark(#1b8a52,#4fc58a)}
+  .k-bad{--bad:light-dark(#b3261e,#ff8a80)}
+  .k-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:var(--win-bar);border-bottom:1px solid var(--hair)}
+  .k-ib{min-width:26px;height:26px;display:inline-grid;place-items:center;color:var(--muted);font-size:14px}
+  .k-addr{flex:1;display:flex;align-items:center;gap:8px;height:32px;padding:0 6px 0 12px;border-radius:17px;background:var(--surface);box-shadow:0 0 0 2px var(--eng,var(--hair-2));font-size:13px;position:relative;transition:box-shadow .35s}
+  .k-addr .h{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .k-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:11px;font:600 11px/1 var(--font);background:color-mix(in srgb,var(--eng) 15%,transparent);color:var(--eng);border:0;white-space:nowrap}
+  .k-chip.n{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--hair)}
+  .k-chip.ok{background:var(--ground-wash);color:var(--ground-ink)}
+  .k-pulse{animation:k-pulse .7s ease-out}
+  @keyframes k-pulse{0%{box-shadow:0 0 0 2px var(--eng),0 0 0 2px var(--eng)}100%{box-shadow:0 0 0 2px var(--eng),0 0 0 14px transparent}}
+  .k-body{display:grid;grid-template-columns:200px 1fr;min-height:300px}
+  .k-side{padding:10px;border-right:1px solid var(--hair);background:var(--surface-2);display:grid;gap:6px;align-content:start}
+  .k-side h5{margin:4px 2px;font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  #l-sites{display:grid;gap:6px}
+  .k-site{display:grid;gap:2px;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid transparent;background:transparent;cursor:pointer;color:var(--ink)}
+  .k-site small{color:var(--muted);font-size:11.5px}
+  .k-site[aria-pressed=true]{background:var(--surface);border-color:var(--hair-2);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .k-main{padding:16px 18px;display:grid;gap:12px;align-content:start;position:relative;background:var(--surface)}
+  .k-why{padding:10px 14px;border-top:1px solid var(--hair);background:var(--surface-2);font-size:13px;color:var(--ink-2);display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .k-why b{color:var(--eng)}
+  .k-lens{display:flex;gap:8px;flex-wrap:wrap}
+  .k-lens button{display:grid;place-items:center;gap:3px;width:78px;padding:8px 4px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:11.5px}
+  .k-lens button i{width:30px;height:30px;border-radius:50%;border:3px solid var(--eng);box-shadow:inset 0 0 0 4px var(--surface),inset 0 0 0 9px color-mix(in srgb,var(--eng) 35%,transparent);display:block}
+  .k-lens button[aria-pressed=true]{background:color-mix(in srgb,var(--eng) 12%,var(--surface));border-color:var(--eng)}
+  .k-ln{height:8px;border-radius:4px;background:var(--hair)}.k-ln.s{width:60%}.k-ln.m{width:82%}
+  .k-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.k-grid>div{height:56px;border-radius:8px;background:var(--surface-2);border:1px solid var(--hair)}
+  .k-grid.bug>div:nth-child(2){transform:translateY(14px) rotate(2deg);background:var(--wild-wash)}.k-grid.bug>div:nth-child(3){grid-column:span 2;margin-left:-14px}
+  .k-note{padding:9px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
+  .k-note.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+  .k-note.good{border-color:var(--ground-ink);background:var(--ground-wash)}
+  .k-tog{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;cursor:pointer}
+  /* look again */
+  .la-bar{position:relative}
+  .la-in{flex:1;height:100%;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none;min-width:0}
+  .k-addr:focus-within{box-shadow:0 0 0 2px var(--accent)}
+  .la-rl{border:0;background:var(--accent-wash);color:var(--accent);height:24px;padding:0 10px;border-radius:12px;font:600 11.5px/1 var(--font);cursor:pointer;white-space:nowrap}
+  .la-rl[data-mode=reload]{background:var(--surface-2);color:var(--ink-2);border:1px solid var(--hair)}
+  .la-list{list-style:none;margin:0;padding:6px;display:grid;gap:3px;background:var(--surface);border-bottom:1px solid var(--hair);box-shadow:0 14px 30px -18px rgba(0,0,0,.4)}
+  .la-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;padding:7px 9px;border-radius:9px;border:1px solid transparent}
+  .la-row[aria-selected=true]{background:var(--accent-wash);border-color:var(--accent)}
+  .la-row b{font-size:13px}.la-row small{color:var(--muted);font-size:11.5px;grid-column:1}
+  .la-d{display:inline-flex;gap:6px;flex-wrap:wrap;grid-column:1}
+  .la-chip{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:10px;font:600 10.5px/1 var(--font);background:var(--accent-wash);color:var(--accent)}
+  .la-chip.none{background:var(--surface-2);color:var(--muted)}
+  .la-acts{grid-column:2;grid-row:1/span 3;display:flex;gap:6px;align-items:center}
+  .la-acts .btn{min-height:28px;padding:0 10px;font-size:12px}
+  @media (max-width:560px){.la-row{grid-template-columns:1fr}.la-acts{grid-column:1;grid-row:auto;flex-wrap:wrap}.la-foot .btn#la-forget{margin-left:0!important}}
+  .la-view{position:relative;height:250px;overflow:auto;background:var(--surface);padding:14px 18px;display:grid;gap:10px;align-content:start;outline:none}
+  .la-view:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .la-blk{padding:6px 10px;border-radius:8px;border-left:3px solid transparent;font-size:13.5px;line-height:1.5}
+  .la-blk.chg{border-left-color:var(--accent);background:var(--accent-wash)}
+  .la-blk.cur{box-shadow:0 0 0 2px var(--accent)}
+  .la-blk.flash{animation:la-fl .9s ease-out}
+  @keyframes la-fl{from{box-shadow:0 0 0 8px var(--accent-wash)}to{box-shadow:0 0 0 2px var(--accent)}}
+  .la-blk del{color:var(--muted);display:block;font-size:12.5px;margin-bottom:2px}
+  .la-blk .tg{display:inline-block;margin-right:6px;font:700 9.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+  .la-links{margin-top:6px;padding-top:10px;border-top:1px dashed var(--hair-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px}.la-lnk{display:inline-flex;gap:6px;align-items:center;border:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;padding:3px 4px;border-radius:6px}.la-lnk.off{color:var(--muted);text-decoration:none;cursor:default}.la-blk.seen{border-left-color:var(--hair-2);background:transparent}.la-blk .sn{margin-left:6px;font-size:11px;color:var(--muted)}
+  .la-foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-top:1px solid var(--hair);background:var(--surface-2);font-size:12.5px}
+  .c4{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:9px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px;--bad:light-dark(#b3261e,#ff8a80)}
+  .c4>div{background:var(--surface);padding:5px 9px}.c4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .c4 .bad{background:color-mix(in srgb,var(--bad) 10%,var(--surface))}
+  /* permission */
+  .p-stage{position:relative;min-height:340px}
+  .p-page{padding:16px 18px;display:grid;gap:12px;background:var(--surface);min-height:300px;position:relative}
+  .p-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.p-tiles>div{height:72px;border-radius:10px;background:linear-gradient(135deg,var(--stage-a),var(--stage-c))}
+  .p-btns{display:flex;flex-wrap:wrap;gap:10px}
+  .p-req{position:relative;display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:13px;font-weight:550}
+  .p-req.asking{outline:2px solid var(--accent);outline-offset:3px;animation:p-glow 1.1s ease-in-out infinite alternate}
+  @keyframes p-glow{to{outline-offset:6px;outline-color:transparent}}
+  .p-mark{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--ground-wash);color:var(--ground-ink);font:700 10px/1 var(--mono);padding:0 5px}
+  .p-mark.no{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+  .p-pop{position:absolute;z-index:5;width:min(330px,calc(100% - 16px));padding:14px;border-radius:14px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 18px 50px -10px rgba(0,0,0,.45);display:grid;gap:9px;font-size:13px;transform-origin:var(--ox,30px) -8px;animation:p-grow .26s cubic-bezier(.2,.9,.3,1.2)}
+  .p-pop::before{content:"";position:absolute;top:-6px;left:var(--ax,30px);width:11px;height:11px;background:var(--surface);border-left:1px solid var(--hair-2);border-top:1px solid var(--hair-2);transform:rotate(45deg)}
+  @keyframes p-grow{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+  .p-pop h4{font-size:13.5px;margin:0}.p-pop p{margin:0;color:var(--ink-2);font-size:12.5px}
+  .p-acts{display:flex;gap:6px;flex-wrap:wrap}.p-acts .btn{min-height:30px;padding:0 11px;font-size:12.5px}
+  .p-sitemenu{position:absolute;top:44px;right:10px;z-index:6;padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 14px 40px -10px rgba(0,0,0,.4);min-width:210px;font-size:12.5px}
+  .p-sitemenu div{display:flex;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:7px}
+  /* downloads */
+  .d-wrap{display:grid;grid-template-columns:1fr 210px;min-height:340px;position:relative}
+  .d-pane{padding:16px 18px;background:var(--surface);display:grid;gap:10px;align-content:start;position:relative}
+  .d-file{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--hair);border-radius:10px}
+  .d-ico{width:30px;height:38px;border-radius:5px;background:var(--surface-2);border:1px solid var(--hair-2);display:grid;place-items:end center;font:700 8px var(--mono);padding-bottom:4px;color:var(--muted);flex:none}
+  .d-fs{border-left:1px solid var(--hair);background:var(--surface-2);padding:10px;display:grid;gap:8px;align-content:start}
+  .d-folder{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:10px;border:1.5px dashed var(--hair-2);font-size:12.5px;transition:transform .2s,background .2s}
+  .d-folder.over{background:var(--accent-wash);border-color:var(--accent);transform:scale(1.04)}.d-folder.landed{animation:d-bump .5s}
+  @keyframes d-bump{40%{transform:scale(1.08);background:var(--ground-wash)}}
+  .d-folder b{flex:1}.d-folder span{font:600 11px var(--mono);color:var(--muted)}
+  .d-card{position:absolute;z-index:8;width:176px;padding:9px 10px;border-radius:12px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 14px 34px -8px rgba(0,0,0,.45);display:grid;gap:6px;font-size:12px;cursor:grab;touch-action:none;transition:left .45s cubic-bezier(.3,.8,.3,1),top .45s cubic-bezier(.3,.8,.3,1),transform .2s}
+  .d-card.drag{cursor:grabbing;transition:none;transform:rotate(-3deg) scale(1.04)}
+  .d-card .r{width:22px;height:22px;border-radius:50%;background:conic-gradient(var(--accent) var(--p,0%),var(--hair) 0);display:inline-grid;place-items:center;flex:none}
+  .d-card .r::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--surface)}
+  .d-card .t{display:flex;gap:8px;align-items:center}.d-card .t b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .d-card .a{display:flex;gap:4px;flex-wrap:wrap}.d-card .a button{border:1px solid var(--hair-2);background:var(--surface-2);border-radius:7px;padding:2px 7px;font-size:11px;cursor:pointer}
+  .d-obj{position:absolute;display:grid;gap:4px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--accent);background:var(--accent-wash);font-size:12px;width:150px}
+  /* reader */
+  .r-ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-bottom:1px solid var(--hair);background:var(--surface-2)}
+  .r-view{position:relative;min-height:340px}
+  .r-page{padding:14px 18px;display:grid;gap:10px;background:var(--surface)}
+  .r-clutter{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;border:1px dashed var(--hair-2);border-radius:8px;font-size:12px;color:var(--muted)}
+  .r-spread{--fs:15px;display:grid;grid-template-columns:1fr 1fr 190px;background:var(--paper);color:var(--ink-p);font-family:ui-serif,Georgia,"Iowan Old Style",serif;transition:background .3s,color .3s;animation:k-in .4s ease both}
+  @keyframes k-in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:none}}
+  .r-spread[data-th=paper]{--paper:light-dark(#f6f1e5,#26231d);--ink-p:light-dark(#2a2418,#e7dfca);--mg:light-dark(#ebe4d0,#1e1b16)}
+  .r-spread[data-th=sepia]{--paper:light-dark(#efdfbd,#35291a);--ink-p:light-dark(#3b2c14,#ecd8b0);--mg:light-dark(#e3d0a5,#2b2113)}
+  .r-spread[data-th=night]{--paper:#15161a;--ink-p:#d9d9df;--mg:#101114}
+  .r-pg{padding:20px 22px;font-size:var(--fs);line-height:1.62;text-align:justify;hyphens:auto;display:grid;gap:8px;align-content:start;position:relative}
+  .r-pg+.r-pg{border-left:1px solid color-mix(in srgb,var(--ink-p) 14%,transparent);box-shadow:inset 14px 0 18px -16px rgba(0,0,0,.3)}
+  .r-pg h3{font-size:1.5em;line-height:1.1;margin:0;text-align:left;letter-spacing:-.01em}.r-pg .by{font-style:italic;font-size:.8em;text-align:left;margin-bottom:4px;opacity:.75}
+  .r-pg p{margin:0}.r-pg .dc::first-letter{float:left;font-size:3.1em;line-height:.85;padding:2px 6px 0 0;font-weight:700}
+  .r-pg .no{position:absolute;bottom:8px;left:0;right:0;text-align:center;font-size:.7em;opacity:.55}
+  .r-pg .pq{font-size:1.15em;font-style:italic;border-block:1px solid color-mix(in srgb,var(--ink-p) 30%,transparent);padding:6px 0;text-align:center}
+  .r-pg [data-n]{cursor:help;border-bottom:1px dotted currentColor}.r-pg [data-n].on{background:color-mix(in srgb,var(--accent) 24%,transparent)}
+  .r-mg{background:var(--mg);padding:18px 14px;font:12px/1.5 var(--font);display:grid;gap:10px;align-content:start;border-left:1px solid color-mix(in srgb,var(--ink-p) 14%,transparent)}
+  .r-mg h5{margin:0;font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;opacity:.7}
+  .r-mg .n{padding:7px 9px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--ink-p) 6%,transparent);border-radius:0 8px 8px 0;transition:background .2s}.r-mg .n.on{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+  /* terminal */
+  .t-term{background:#14151a;color:#d7d9e0;font:13px/1.65 var(--mono);padding:14px 16px;min-height:300px;white-space:pre-wrap;outline:none;display:block;position:relative}
+  .t-term:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .t-term .ps{color:#7fd6a8}.t-term .gh{color:#6e7286}.t-term .rk{color:#ff9d94;background:rgba(255,138,128,.2);border-radius:4px;padding:0 2px;box-shadow:inset 0 -2px 0 #ff8a80}.t-term .ok{color:#8bd8a8}.t-term .dm{color:#8b8fa3}
+  .t-term .why{font:12px/1.4 var(--font);color:#ffb3ab;background:rgba(255,138,128,.1);border:1px solid rgba(255,138,128,.4);border-radius:8px;padding:6px 10px;margin:2px 0 4px 18px;white-space:normal}
+  .t-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px;background:#1c1d24;border-top:1px solid rgba(255,255,255,.08);color:#c4c5cd;font-size:12px}
+  .t-bar .btn{min-height:28px;padding:0 10px;font-size:12px;background:#262833;color:#e6e7ec;border-color:rgba(255,255,255,.14)}.t-bar .btn.primary{background:var(--accent);color:var(--on-accent)}
+  .t-ghostbar{color:#9ba0b4}.t-term .cur{display:inline-block;width:8px;height:15px;background:#d7d9e0;vertical-align:-3px}
+  /* vault */
+  .v-form{max-width:310px;margin:10px auto;display:grid;gap:12px;position:relative}
+  .v-form label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}
+  .v-in{height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:14px;width:100%}
+  .v-pop{position:absolute;left:0;right:0;top:62px;z-index:4;padding:10px;border-radius:13px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 18px 44px -12px rgba(0,0,0,.45);display:grid;gap:8px;animation:p-grow .22s ease both;transform-origin:30px -6px}
+  .v-acct{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface-2);cursor:pointer;width:100%;text-align:left;font:inherit;font-size:13px;color:var(--ink)}
+  .v-acct:hover,.v-acct:focus-visible{border-color:var(--accent);background:var(--accent-wash)}
+  .v-logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:700;color:#fff;background:var(--lg,#2f6fe4);flex:none}
+  .v-dots{letter-spacing:3px}
+  /* xray */
+  .x-stage{position:relative;min-height:380px;overflow:hidden;outline:none}
+  .x-stage:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .x-page{padding:16px 20px;display:grid;gap:10px;align-content:start;max-width:62%;background:var(--surface);min-height:380px;position:relative;z-index:1;transition:filter .35s,opacity .35s}
+  .x-on .x-page{filter:saturate(.3) blur(.6px);opacity:.55}
+  .x-layer{position:absolute;left:8%;width:46%;height:56px;border-radius:12px;border:1.5px solid var(--lc);background:color-mix(in srgb,var(--lc) 12%,transparent);backdrop-filter:blur(2px);z-index:2;opacity:0;transform:translateY(0) scale(.98);transition:opacity .35s,transform .45s cubic-bezier(.3,.8,.3,1);padding:8px 12px;font-size:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+  .x-on .x-layer{opacity:1;transform:translate(var(--tx),var(--ty)) skewX(-6deg)}
+  .x-layer b{color:var(--lc)}
+  .x-svg{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;opacity:0;transition:opacity .4s}.x-on .x-svg{opacity:1}
+  .x-svg path{fill:none;stroke-width:1.6;stroke-linecap:round;stroke-dasharray:6 5;animation:x-flow 1.4s linear infinite}
+  .x-svg path.cut{stroke:var(--hair-2);animation:none;stroke-dasharray:2 8}
+  @keyframes x-flow{to{stroke-dashoffset:-22}}
+  .x-doms{position:absolute;right:10px;top:12px;bottom:12px;width:34%;display:grid;gap:7px;align-content:space-around;z-index:4;opacity:0;pointer-events:none;transition:opacity .4s}.x-on .x-doms{opacity:1;pointer-events:auto}
+  .x-dom{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--hair-2);font-size:12px;box-shadow:0 6px 18px -8px rgba(0,0,0,.3)}
+  .x-dom.cut{opacity:.55;text-decoration:line-through}.x-dom b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.x-dom small{color:var(--muted)}
+  .x-dom button{border:1px solid var(--hair-2);background:var(--surface-2);border-radius:7px;font-size:11px;padding:2px 8px;cursor:pointer}
+  .x-store{position:absolute;left:12px;bottom:12px;z-index:4;padding:8px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--hair-2);font-size:12px;opacity:0;transition:opacity .4s;display:grid;gap:2px}.x-on .x-store{opacity:1}
+  .x-hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;font-size:12px;padding:4px 12px;border-radius:999px;background:var(--ink);color:var(--bg)}
+  .k-hold{touch-action:none;user-select:none}
+  .k-cap{font-size:12.5px;color:var(--muted)}
+  /* extensions: the extension-shaped hole (v1) and the guest (v2) */
+  .ex-top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--hair);background:var(--surface-2)}
+  .ex-addr{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:32px;padding:0 4px 0 12px;border-radius:17px;background:var(--surface);box-shadow:0 0 0 1.5px var(--hair-2)}
+  .ex-addr input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px}
+  .ex-addr .btn{min-height:26px;height:26px;font-size:12px;border-radius:13px}
+  .ex-try{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;font-size:12px;color:var(--muted)}
+  .ex-try button{min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+  .ex-body{display:grid;gap:10px;padding:12px;min-height:240px;align-content:start;background:var(--surface)}
+  .ex-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  @media (max-width:720px){
+    .k-body{grid-template-columns:1fr}.k-side{border-right:0;border-bottom:1px solid var(--hair)}#l-sites{grid-template-columns:1fr 1fr 1fr}
+    .d-wrap{grid-template-columns:1fr}.d-fs{border-left:0;border-top:1px solid var(--hair)}
+    .r-spread{grid-template-columns:1fr}.r-pg+.r-pg,.r-mg{border-left:0;border-top:1px solid color-mix(in srgb,var(--ink-p) 14%,transparent)}
+    .x-page{max-width:100%}.x-doms{width:44%}.x-layer{width:50%}
+  }
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Browse, engines and work apps</div>
+    <h1>The browser that shows its work</h1>
+    <p class="lede">Mini's browser is the one app that talks to every site, every engine and every permission. These nine ideas make that visible, and the ninth answers the one thing it does not run yet: extensions. The one to look at first changes what the address bar does: it knows what a page said when you left. The others show which engine runs a page, who is asking, where a download went, and what a page is doing behind your back.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 0 LOOK AGAIN -->
+  <section class="concept" id="look-again">
+    <div class="concept-head"><h2>Look again</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Mini remembers what each page said the last time you saw it, so every visited link, in the address bar and on any page, wears &ldquo;2 changes since Tue&rdquo;, and Enter or a click opens the page at the change. It is <span class="mono">:visited</span> rebuilt as a diff. Reload becomes &ldquo;Look again&rdquo;: it reloads, shows what moved, and takes the new version as the one it remembers only after you have seen every change; until then the marks stay. Click the bar, type <span class="mono">fern</span> or <span class="mono">har</span>, use the arrow keys, press Enter, then try the links inside a page.</p>
+    <div class="stage"><div class="win" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="la-title">Browser</span></div>
+      <div class="k-bar k-w la-bar"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span>
+        <div class="k-addr"><span aria-hidden="true">&#9673;</span><input class="la-in" id="la-in" type="text" role="combobox" aria-label="Address bar" aria-expanded="false" aria-controls="la-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search or type an address"><button type="button" class="la-rl" id="la-rl" data-mode="reload">Reload</button></div></div>
+      <ul class="la-list" id="la-list" role="listbox" aria-label="Suggestions" hidden></ul>
+      <div class="la-view" id="la-view" tabindex="0" aria-label="Page" hidden></div>
+      <div class="la-foot" id="la-foot">
+        <span id="la-say" role="status" aria-live="polite">Nothing open. Mini has kept the text of 4 pages for up to 30 days, on this Mac only.</span>
+        <span id="la-nav" style="display:inline-flex;gap:6px;align-items:center" hidden><button type="button" class="btn" id="la-prev" aria-label="Previous change">&lsaquo;</button><span id="la-pos" aria-live="polite">0 of 0</span><button type="button" class="btn" id="la-next" aria-label="Next change">&rsaquo;</button><label class="k-tog"><input type="checkbox" id="la-old"> Show what it said before</label></span>
+        <button type="button" class="btn" id="la-forget" style="margin-left:auto">Forget what Mini saw</button>
+      </div>
+    </div></div>
+    <p class="k-cap la-store" id="la-store" style="margin-top:10px">Kept on this Mac only: page text for 30 days (Look again: one readable-text baseline per page you visit, never private windows, the Vault or your never-store list) and a history of what each pane showed for 90 days (Half-remembered: title, kind, shape, author, time, and which panes were beside it and on which side; no page text). To forget: this page&rsquo;s Forget button, or Settings &rsaquo; Privacy &rsaquo; Clear history for both. Forgetting can&rsquo;t be undone.</p>
+    <p class="k-cap" style="margin-top:10px"><span class="kbd">&uarr;</span> <span class="kbd">&darr;</span> choose &middot; <span class="kbd">&#8629;</span> open at the change &middot; <span class="kbd">&#8997;&#8629;</span> open the page as it is now, no marks &middot; in the page <span class="kbd">[</span> <span class="kbd">]</span> step through changes &middot; <span class="kbd">Esc</span> closes the list.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who reopens the same docs, listing or news page and has to hunt for what is different. Today you re-read all of it.</p></div>
+      <div><h4>Why it surprises</h4><p>The bar stops being a way to get to a page and becomes a way to get to the change, and so does every link on every page. A page you left is not a title in a list or a purple link; it is &ldquo;2 changes since Tuesday&rdquo;, one Enter away.</p></div>
+      <div><h4>Why nobody has this</h4><p>Distill and Visualping watch pages you list by hand, outside the browser. Chrome and Safari history keep titles, never what the page said. Mini already holds the Reader extract of every page, so it can answer for pages you never set up a watch on.</p></div>
+      <div><h4>What it needs</h4><p>The engine reports the page&rsquo;s readable text when you leave. Mini keeps one baseline per page, the version you last saw, locally and per profile for 30 days, keyed by block. The baseline moves forward only once you have seen every change (stepping to it, or Look again after seeing it); leaving a page with unseen changes keeps the old baseline and the marks. Private windows, the Vault and pages on your never-store list are skipped.</p></div>
+      <div><h4>Flows it changes</h4><p>BRW-01 (suggestions carry a change count and a second Enter), BRW-03 (Reload becomes Look again when a snapshot exists), BRW-18 (History shows the same chips).</p></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> Reader extract exists; the diff and store are new</li><li>Text of pages you visited sits on disk for 30 days: one button forgets it all, and it can&rsquo;t be undone</li><li>Link chips cost one local lookup per visited link, never a request to the site</li><li>Pages that rewrite on every load need a noise filter</li></ul></div>
+    </div>
+  </section>
+
+  <!-- 1 ENGINE LENS -->
+  <section class="concept" id="engine-lens">
+    <div class="concept-head"><h2>Engine as a lens</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Swap WebKit, Chromium or the built-in engine per site, like changing a camera lens. The ring around the address is the lens: its colour says which engine is rendering, and one line says why. Pick a site, then turn the lens.</p>
+    <div class="stage"><div class="win k-w" id="l-win" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="l-title">Harbourline Times</span></div>
+      <div class="k-bar"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span><span class="k-ib" aria-hidden="true">&#8635;</span>
+        <div class="k-addr" id="l-addr"><span aria-hidden="true">&#9673;</span><span class="h" id="l-host">harbourline.example</span><span class="k-chip n" id="l-rule" hidden>rule</span><span class="k-chip" id="l-chip">WebKit</span></div></div>
+      <div class="k-body">
+        <div class="k-side"><h5>Sites</h5><div id="l-sites" role="group" aria-label="Sites"></div></div>
+        <div class="k-main">
+          <div class="k-lens" id="l-lens" role="group" aria-label="Engine lens"></div>
+          <div id="l-page" aria-live="polite"></div>
+          <label class="k-tog"><input type="checkbox" id="l-pin"> Always open this site in this engine</label>
+        </div>
+      </div>
+      <div class="k-why" id="l-why" aria-live="polite"></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Developers and anyone with one stubborn site: the video call that needs Chromium, the intranet that only works in the built-in engine.</p></div>
+      <div><h4>Why it surprises</h4><p>Engines stop being a settings page. The choice lives on the address itself, with a colour you learn in a day and a reason in plain words, and a site rule is one tick away.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Each pane carries its own ring, so two panes can show two engines side by side. Other apps that open a page (Notes, Agent) inherit the site rule, so a link opens in the right lens.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Three colours to learn</li><li>Chromium is a 200 MB developer pack</li><li>Rule list needs a tidy-up view (ENG-07)</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Per-tab engine and the "ask first" setting exist; the per-site rule and the ring are new.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux use the same ring; the Built-in engine is WebView2 or WebKitGTK there, so it is labelled by its real name.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 ASK FROM WHERE -->
+  <section class="concept" id="ask-where">
+    <div class="concept-head"><h2>Ask from where it asked</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A permission prompt grows out of the exact button that asked, so you can see who is asking and why. It is the one four-cell approval card, in its compact form: what, where, cost, and how long you can undo. Your answer is remembered per site and left behind as a small mark, on the button and in the address. Click each button on the page.</p>
+    <div class="stage"><div class="win" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Huddle</span></div>
+      <div class="k-bar k-w"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span><span class="k-ib" aria-hidden="true">&#8635;</span>
+        <div class="k-addr"><span aria-hidden="true">&#9673;</span><span class="h">huddle.example/review</span><span id="p-marks" class="row" style="display:flex;gap:4px"></span><span class="k-chip">WebKit</span></div></div>
+      <div class="p-stage" id="p-stage">
+        <div class="p-page" id="p-page">
+          <b style="font-size:17px;letter-spacing:-.01em">Design review, 10:30</b>
+          <div class="p-tiles"><div></div><div></div></div>
+          <div class="p-btns">
+            <button class="p-req" type="button" data-ask="camera">Join with camera <span class="p-mark" hidden></span></button>
+            <button class="p-req" type="button" data-ask="location">Find a room near me <span class="p-mark" hidden></span></button>
+            <button class="p-req" type="button" data-ask="notifications">Notify me at 10:25 <span class="p-mark" hidden></span></button>
+          </div>
+          <div class="row" style="display:flex;gap:8px;align-items:center"><button class="btn" type="button" id="p-reset">Forget this site</button><span class="k-cap" id="p-cap">Nothing asked yet. The page is not paused.</span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Everyone who has clicked Allow on a prompt without knowing which part of the page wanted it.</p></div>
+      <div><h4>Why it surprises</h4><p>The prompt is not a bar above the page. It is attached to its cause, with the asking button highlighted, and the page behind it pauses. The answer becomes a visible mark you can click to undo.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The prompt belongs to the pane that asked, so a background pane shows a pulse on its tab instead of stealing focus. The agent answers or hands over the same prompt in its own tabs.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs the engine to report which element had focus</li><li>Pop-ups from scripts with no element fall back to the address</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> The approval card and per-site memory exist; anchoring and marks are shell work.</p></div>
+      <div><h4>Platforms</h4><p>Same on all three. macOS system prompts (camera, location) still appear after yours, once per app.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 DOWNLOADS LAND -->
+  <section class="concept" id="downloads-land">
+    <div class="concept-head"><h2>Downloads land</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A download becomes an object, not a row in a list. It is born where you clicked, rides along the bottom of the pane, and you drop it where it belongs: onto a Files folder, or into the page. Click Download, then drag the card.</p>
+    <div class="stage"><div class="win" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Browser + Files</span></div>
+      <div class="d-wrap" id="d-wrap">
+        <div class="d-pane" id="d-pane">
+          <b style="font-size:16px">Quarterly reports</b><span class="k-cap">Quarry Files</span>
+          <div class="d-file"><span class="d-ico">PDF</span><div style="flex:1"><b>harbour-report-q3.pdf</b><div class="k-cap">18.2 MB</div></div><button class="btn primary" type="button" data-dl="harbour-report-q3.pdf" data-ext="PDF">Download</button></div>
+          <div class="d-file"><span class="d-ico">CSV</span><div style="flex:1"><b>crossings-2026.csv</b><div class="k-cap">640 kB</div></div><button class="btn primary" type="button" data-dl="crossings-2026.csv" data-ext="CSV">Download</button></div>
+          <span class="k-cap" id="d-cap">Policy: archives from unmanaged sites are blocked by your organisation.</span>
+        </div>
+        <div class="d-fs" id="d-fs"><b style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)">Files</b>
+          <div class="d-folder" data-folder="reports"><b>reports</b><span>0</span></div>
+          <div class="d-folder" data-folder="Desktop"><b>Desktop</b><span>0</span></div>
+          <div class="d-folder" data-folder="Agent inbox"><b>Agent inbox</b><span>0</span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who download, then hunt through a folder named Downloads to move the file where it should have gone.</p></div>
+      <div><h4>Why it surprises</h4><p>The file is a thing you can pick up. Dropping on Files files it; dropping on the page pins it as an object beside the link; dropping on Agent inbox hands it to the agent. There is no list to manage.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>With Files in the next pane the folders are real drop targets. With no Files pane, a thin shelf of folders slides up from the pane edge and disappears after the drop.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Dragging is hard on touch and for some users, so every card has buttons too</li><li>Needs a history view for audits (BRW-15 keeps the list)</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Download events exist; drop targets need the Files pane contract.</p></div>
+      <div><h4>Platforms</h4><p>macOS drags to Finder too. On Windows and Linux the card drags to the system file manager through the same OS drag payload.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 TYPESET READER -->
+  <section class="concept" id="typeset-reader">
+    <div class="concept-head"><h2>Typeset Reader</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Reader mode re-sets a cluttered page as a well-typeset book spread: justified text, a drop cap, page numbers, and the agent's summary and notes in a marginal column. Hover a margin note to see the passage it speaks about.</p>
+    <div class="stage"><div class="win" style="max-width:900px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Harbourline Times</span></div>
+      <div class="r-ctl">
+        <div class="seg" id="r-mode" role="group" aria-label="View"><button type="button" aria-pressed="false" data-v="page">Page</button><button type="button" aria-pressed="true" data-v="reader">Reader</button></div>
+        <div class="seg" id="r-th" role="group" aria-label="Paper"><button type="button" aria-pressed="true" data-t="paper">Paper</button><button type="button" aria-pressed="false" data-t="sepia">Sepia</button><button type="button" aria-pressed="false" data-t="night">Night</button></div>
+        <label class="k-tog">Size <input type="range" id="r-size" min="13" max="19" value="15" aria-label="Text size"></label>
+        <label class="k-tog"><input type="checkbox" id="r-ag" checked> Agent margin</label>
+      </div>
+      <div class="r-view" id="r-view"></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Long-form readers, researchers and anyone who prints articles to read them.</p></div>
+      <div><h4>Why it surprises</h4><p>Reader stops being a stripped-down column and becomes a typeset object. The agent's summary sits in the margin, anchored to the lines it summarises, like a good edition with notes.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a narrow pane it collapses to one page with notes as footnotes. The same typesetting powers the Reader app's Reading view (APP-READER-05), so PDFs and web pages feel alike.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Hyphenation and justification need care per language</li><li>Margin notes cost width, so they hide under 700 px</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Reflow exists; spread layout and anchored notes are new CSS and a notes API.</p></div>
+      <div><h4>Platforms</h4><p>Uses system serif fonts: New York on macOS, Cambria on Windows, a Noto serif on Linux, so spreads differ slightly but keep the same grid.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 COPILOT TERMINAL -->
+  <section class="concept" id="copilot-terminal">
+    <div class="concept-head"><h2>Co-pilot terminal</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The agent proposes commands as ghost text. You accept one line at a time with Tab, and the risky part of a line glows so you read it before it runs. Click the terminal, then press Tab (Esc hands Tab back to the browser), or use the buttons.</p>
+    <div class="stage"><div class="win" style="max-width:860px;margin:0 auto;background:#14151a">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Terminal · harbour · deploy plan</span></div>
+      <div class="t-term" id="t-term" tabindex="0" role="application" aria-label="Terminal with agent suggestions. Tab accepts a suggestion, Escape leaves."></div>
+      <div class="t-bar"><span class="t-ghostbar" id="t-hint" aria-live="polite"></span><span style="flex:1"></span>
+        <button class="btn" type="button" id="t-skip">Skip &#9003;</button><button class="btn primary" type="button" id="t-acc">Accept &#8677;</button><button class="btn" type="button" id="t-run" hidden>Run accepted &#9166;</button><button class="btn" type="button" id="t-rst">Start over</button></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who like the shell but not typing deploy incantations, and teams who want an agent in the terminal without giving it the keys.</p></div>
+      <div><h4>Why it surprises</h4><p>No chat window and no "run all". The suggestion lives where the cursor is, per line, and danger is marked inside the line (the flag, the host) instead of in a warning dialog after the fact.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The same ghost lines appear in the Editor's terminal pane and when the agent works in a task. Selecting output and pressing Ask Agent (APP-TERM-09) feeds the next suggestion.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Tab is overloaded with shell completion, so Esc releases it and a setting remaps accept</li><li>Risk detection is heuristic; never a guarantee</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Shell integration marks (OSC 133) already tell Mini where the prompt is.</p></div>
+      <div><h4>Platforms</h4><p>PowerShell and bash on Windows get the same ghost line; risk rules are per shell. Linux matches macOS.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 VAULT WITHOUT A VAULT -->
+  <section class="concept" id="vault-field">
+    <div class="concept-head"><h2>Vault without a vault</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Passwords appear at the field, wearing the site's own logo, and never as a list you browse. A look-alike domain gets no offer at all. Focus a field, pick a site below, then use Touch ID.</p>
+    <div class="stage"><div class="win" style="max-width:760px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="v-title">Northwind</span></div>
+      <div class="k-bar k-w"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span><span class="k-ib" aria-hidden="true">&#8635;</span><div class="k-addr"><span aria-hidden="true">&#9673;</span><span class="h" id="v-host">northwind.example/login</span><span class="k-chip">WebKit</span></div></div>
+      <div style="padding:14px 18px;background:var(--surface);min-height:300px">
+        <div class="seg" id="v-site" role="group" aria-label="Site"><button type="button" aria-pressed="true" data-s="real">northwind.example</button><button type="button" aria-pressed="false" data-s="fake">northwlnd.example</button><button type="button" aria-pressed="false" data-s="new">tidepool.example/signup</button></div>
+        <form class="v-form" id="v-form" onsubmit="return false" autocomplete="off">
+          <b style="font-size:18px" id="v-h">Sign in</b>
+          <label>Email<input class="v-in" id="v-email" aria-label="Email" placeholder="you@example.com"></label>
+          <label>Password<input class="v-in" id="v-pass" type="password" aria-label="Password" placeholder="Password"></label>
+          <div class="k-note" id="v-note">Click the email field.</div>
+        </form>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Everyone who reuses passwords because opening a manager is a chore, and anyone phished by a look-alike.</p></div>
+      <div><h4>Why it surprises</h4><p>The Vault app is still there for managing items, but day to day you never open it. Matching is by exact site, so a look-alike simply gets nothing: the absence is the warning.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The offer anchors to the field in whichever pane has focus. The agent's login tool follows each item's Agent access rule (ask, allow, never) and never sees the secret.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>No list means no overview, so Vault keeps one for audits</li><li>Needs engine hooks to find fields reliably</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Vault sealing and unlock exist; field detection and logos are new.</p></div>
+      <div><h4>Platforms</h4><p>Touch ID on macOS; Windows Hello and the Linux polkit prompt use the same sheet.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 XRAY -->
+  <section class="concept" id="xray">
+    <div class="concept-head"><h2>X-ray</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Hold a key to see through the page. Trackers become threads running to the companies on the right, scripts become layers, and the corner shows what the site stores about you. Focus the stage and hold <span class="kbd">X</span>, or hold the button. Cut a thread to block it (tick Keep on to click with one hand).</p>
+    <div class="stage"><div class="win" style="max-width:900px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Harbourline Times</span></div>
+      <div class="x-stage" id="x-stage" tabindex="0" aria-label="Page with X-ray. Hold X to see through the page.">
+        <div class="x-page"><div class="pg-nav" style="display:flex;gap:12px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--hair);padding-bottom:6px"><b style="color:var(--ink)">Harbourline</b><span>World</span><span>Local</span></div>
+          <h3 style="font:700 21px/1.15 ui-serif,Georgia,serif;margin:0">The ferry that taught a harbour town to wait</h3>
+          <div class="k-ln m"></div><div class="k-ln"></div><div class="k-ln s"></div><div class="k-ln m"></div><div class="k-ln"></div><div class="k-ln s"></div></div>
+        <div class="x-layer" style="--lc:var(--accent);top:0;--tx:0px;--ty:40px"><b>First party</b><span>4 scripts · 61 kB</span></div>
+        <div class="x-layer" style="--lc:var(--wild);top:0;--tx:26px;--ty:118px"><b>Ads</b><span>3 scripts · 410 kB</span></div>
+        <div class="x-layer" style="--lc:#b4325c;top:0;--tx:52px;--ty:196px"><b>Analytics</b><span>2 scripts · 88 kB</span></div>
+        <svg class="x-svg" id="x-svg" viewBox="0 0 600 380" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="x-doms" id="x-doms"></div>
+        <div class="x-store" id="x-store"><b>Stored about you</b><span>14 cookies · 3.2 MB localStorage · 1 IndexedDB</span><span class="k-cap">Longest cookie lives 400 days</span></div>
+        <span class="x-hint" id="x-hint" hidden>X-ray</span>
+      </div>
+      <div class="k-why"><button class="btn k-hold" type="button" id="x-hold" aria-pressed="false">Hold to X-ray</button><label class="k-tog"><input type="checkbox" id="x-lock"> Keep on (for touch and switch control)</label><span id="x-count" class="k-cap" aria-live="polite"></span></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The curious, journalists, and privacy-minded teams who want evidence rather than a blocked count.</p></div>
+      <div><h4>Why it surprises</h4><p>It makes the invisible web physical. You do not read a tracker list; you see who the page is quietly talking to, and you can cut the line.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Works per pane, and the agent can ask for an X-ray report as a page snapshot. The shield (BRW-20) is the quiet version that stays in the address.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs network and script inspection hooks per engine</li><li>Heavy pages draw many threads, so it groups by company</li><li>A showpiece; shield counts cover daily use</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Request graph, storage inspector and a canvas overlay in the page host.</p></div>
+      <div><h4>Platforms</h4><p>Chromium gives the richest request data first; WebKit follows with content-rule events. Same overlay on Windows and Linux.</p></div>
+    </div>
+  </section>
+
+  <!-- 8 EXTENSIONS -->
+  <section class="concept" id="extensions">
+    <div class="concept-head"><h2>Extensions: the extension-shaped hole</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Mini does not run browser extensions in v1, and it says so in a useful way. Paste or open a Chrome Web Store link and Mini reads the listing, says in one sentence what the extension does, and offers the built-in or a recipe that does the same job; a dashed piece in the toolbar is the hole the extension would fill, and the built-in fills it. Switch to v2 to see the shape after that: an extension comes in as a guest, drawn in violet, under the same four-cell card, with What it can touch and an end date. Pick a store link below or paste one, press Open, then fill the hole.</p>
+    <div class="stage"><div class="win ex-root" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="ex-title">Browser</span></div>
+      <div class="ex-top"><div class="seg" role="group" aria-label="Which version" id="ex-ver"><button type="button" data-v="1" aria-pressed="true">v1: the hole</button><button type="button" data-v="2" aria-pressed="false">v2: a guest</button></div><span class="k-cap" id="ex-cap">v1 ships with nothing that runs extension code.</span></div>
+      <div class="k-bar"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span><form class="ex-addr" id="ex-form"><label class="ex-sr" for="ex-in">Address</label><input id="ex-in" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Chrome Web Store link"><button type="submit" class="btn">Open</button></form><span id="ex-slot"></span></div>
+      <div class="ex-try" role="group" aria-label="Example store links">Try: <button type="button" data-ex="link-saver">Link Saver</button><button type="button" data-ex="tab-corral">Tab Corral</button><button type="button" data-ex="quote-clip">Quote Clip</button><button type="button" data-ex="coupon-hawk">Coupon Hawk</button></div>
+      <div class="ex-body" id="ex-body" role="group" aria-label="What Mini read from the listing" aria-live="polite"></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People arriving from Chrome with a handful of extensions they rely on, who need to know on day one what replaces each, and admins who want no unreviewed code in the browser.</p></div>
+      <div><h4>Why it surprises</h4><p>&ldquo;Not supported&rdquo; becomes an answer: paste the thing you miss and Mini tells you what it did and hands you the part of Mini that does it. Later, an extension is not a permanent resident with broad rights; it is a guest with an end date.</p></div>
+      <div><h4>Why nobody has this</h4><p>Browsers without extensions (Orion&rsquo;s early days, mobile Safari before 15) just say no; Chrome and Firefox install with a one-shot permission list and no end date. Nobody reads the listing to point you at a built-in, and nobody treats an extension as a guest under the same card as an agent.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Out of scope for v1 because nothing in the browser app or the Chromium pack runs extensions; v1 still runs none, it reads the store listing and fills the hole with a built-in or a recipe, and v2 is drawn so the guest model is settled before any code runs.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The hole lives in the toolbar of the pane that opened the link. In v2 a guest is per profile and its violet mark shows in every pane it can touch, so you can see where it is working.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Reading a listing is a fetch of the store page; it says so and never installs anything</li><li>The map from extension to built-in is curated: unknown ones get &ldquo;no built-in yet&rdquo;</li><li>v2 needs the Chromium pack&rsquo;s extension host and a review story</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> for v1: listing reader, a curated map of the top 200 extensions, recipe links. <span class="cost">L</span> for v2: extension host per engine, guest grants with end dates, What it can touch.</p></div>
+      <div><h4>Platforms</h4><p>Same on all three. In v2, Chromium-engine panes host extensions first; WebKit panes show the guest as not running there rather than pretending.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">All 107 flows for browsing, engines, downloads, permissions, extensions and blocking, plus the Reader, Files, Terminal, Editor, Vault and Remote apps. Pick one on the left and step through it; the screens use the concepts above.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Ask from where it asked, in its four-cell form. It is the smallest change (the prompt card and per-site memory already exist), it fixes the most common blind click in a browser, and the anchor it needs from the engine (which element asked) is the same hook that Vault-at-the-field and X-ray rely on later. Look again is the one to prototype next: it is the only idea here that changes what the address bar is for.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="browse-flows.js"></script>
+<script>
+{
+  const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const red = () => !!(window.hub && window.hub.reduced);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---- 0 Look again ---- */
+  {
+    const PAGES = [
+      { id: 'hl', title: 'Harbourline Times', host: 'harbourline.example', seen: 'Tue 9:12', links: ['fd', 'gs', 'tides.example'], blocks: [
+        { t: 'Council approves the north quay plan', o: 'Council delays vote on the north quay plan', k: 'edit' },
+        { t: 'Ferries run to the winter timetable from Monday.' },
+        { t: 'Update: the quay budget is now 4.1 million, up from 3.6.', k: 'new' },
+        { t: 'Weather: wind easing by evening.' },
+        { t: 'Correction: the library opens at 9, not 10.', k: 'new' },
+        { t: 'Letters to the editor' }] },
+      { id: 'fd', title: 'Fernhill Docs · Deploying', host: 'fernhill.example', seen: 'Mon 16:40', links: ['fp', 'hl'], blocks: [
+        { t: 'Deploying to Fernhill takes four steps.' },
+        { t: 'Step 3: run migrate before you push the build.', o: 'Step 3: push the build.', k: 'edit' },
+        { t: 'Step 4: check the status page.' }] },
+      { id: 'gs', title: 'Gearshed · Trail shell', host: 'gearshed.example', seen: 'Sun 11:05', links: ['hl', 'fp'], blocks: [
+        { t: 'Trail shell, size M' },
+        { t: 'Price: $99', o: 'Price: $129', k: 'edit' },
+        { t: 'In stock: 3 left', o: 'In stock: 12', k: 'edit' },
+        { t: 'Free returns for 30 days.' }] },
+      { id: 'fp', title: 'Fernhill · Pricing', host: 'fernhill.example/pricing', seen: 'Mon 16:42', links: ['fd'], blocks: [
+        { t: 'Team plan, 12 per seat.' }, { t: 'Billed monthly. Cancel any time.' }] }
+    ];
+    const $in = $('#la-in'), $list = $('#la-list'), $view = $('#la-view'), $say = $('#la-say'), $rl = $('#la-rl');
+    const st = { q: '', sel: 0, cur: null, mark: true, idx: 0, forgot: false, cleared: {}, seen: {} };
+    const seenSet = id => st.seen[id] || (st.seen[id] = new Set());
+    const changes = p => (st.forgot || st.cleared[p.id]) ? [] : p.blocks.map((b, i) => b.k ? i : -1).filter(i => i >= 0);
+    const unseen = p => changes(p).filter(i => !seenSet(p.id).has(i));
+    const delta = p => { const n = changes(p).length, u = unseen(p).length; return st.forgot ? 'No memory of this page' : n ? n + (n === 1 ? ' change' : ' changes') + ' since ' + p.seen + (u < n ? ' (' + u + ' unseen)' : '') : 'Unchanged since ' + p.seen; };
+    const matches = () => { const q = st.q.trim().toLowerCase(); return PAGES.filter(p => !q || (p.title + ' ' + p.host).toLowerCase().includes(q)); };
+    const drawList = () => {
+      const m = matches(); if (st.sel >= m.length) st.sel = Math.max(0, m.length - 1);
+      $list.replaceChildren(...m.map((p, i) => {
+        const li = document.createElement('li'); li.className = 'la-row'; li.id = 'la-o-' + p.id; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', String(i === st.sel));
+        const n = changes(p).length;
+        li.innerHTML = `<b>${esc(p.title)}</b><small>${esc(p.host)}</small><span class="la-d"><span class="la-chip ${n ? '' : 'none'}">${esc(delta(p))}</span></span><span class="la-acts"><button type="button" class="btn ${n ? 'primary' : ''}" data-at="${p.id}">${n ? 'Open at the change' : 'Open'}</button><button type="button" class="btn" data-plain="${p.id}" aria-label="Open ${esc(p.title)} without marks">Open plain</button></span>`;
+        return li;
+      }));
+      if (!m.length) { const li = document.createElement('li'); li.className = 'la-row'; li.innerHTML = '<small>No page you left matches. Enter would search the web.</small>'; $list.appendChild(li); }
+      const row = m[st.sel]; if (row) $in.setAttribute('aria-activedescendant', 'la-o-' + row.id); else $in.removeAttribute('aria-activedescendant');
+    };
+    const showList = on => { $list.hidden = !on; $in.setAttribute('aria-expanded', String(on)); if (on) drawList(); };
+    const blocks = () => { const p = PAGES.find(x => x.id === st.cur), ch = changes(p), here = ch[st.idx];
+      $view.replaceChildren(...p.blocks.map((b, i) => { const d = document.createElement('div'); const c = ch.includes(i) && st.mark; const sn = c && seenSet(p.id).has(i); d.className = 'la-blk' + (c ? ' chg' : '') + (sn ? ' seen' : '') + (c && i === here ? ' cur' : ''); d.dataset.i = i;
+        d.innerHTML = (c && $('#la-old').checked && b.o ? `<del>${esc(b.o)}</del>` : '') + (c ? `<span class="tg">${b.k === 'new' ? 'New' : 'Changed'}</span>` : '') + esc(b.t) + (sn ? '<span class="sn">seen</span>' : ''); return d; }), links(p)); };
+    const links = p => { const d = document.createElement('div'); d.className = 'la-links'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Links on this page'); d.append(Object.assign(document.createElement('span'), { className: 'k-cap', textContent: 'Links on this page:' }));
+      (p.links || []).forEach(id => { const q = PAGES.find(x => x.id === id); if (!q) { const o = document.createElement('span'); o.className = 'la-lnk off'; o.textContent = id + ' (never visited: no memory, no chip)'; d.append(o); return; } const b = document.createElement('button'); b.type = 'button'; b.className = 'la-lnk'; b.dataset.lk = id; const n = changes(q).length; b.setAttribute('aria-label', q.title + ': ' + delta(q) + '. Press to open ' + (n ? 'at the change' : 'it') + '.'); b.innerHTML = esc(q.title) + ` <span class="la-chip ${n ? '' : 'none'}">${esc(delta(q))}</span>`; d.append(b); });
+      return d; };
+    const reveal = flash => { const p = PAGES.find(x => x.id === st.cur), ch = changes(p); if (!st.mark || !ch.length) return; seenSet(p.id).add(ch[st.idx]); const el = $(`[data-i="${ch[st.idx]}"]`, $view); if (!el) return;
+      const top = Math.max(0, el.offsetTop - 40); if ($view.scrollTo) $view.scrollTo({ top, behavior: red() ? 'auto' : 'smooth' }); else $view.scrollTop = top; if (flash && !red()) { el.classList.add('flash'); } };
+    const drawPage = flash => {
+      const p = PAGES.find(x => x.id === st.cur), ch = changes(p), on = st.mark && ch.length > 0;
+      $view.hidden = false; showList(false); $('#la-title').textContent = p.title; $in.value = p.host;
+      $('#la-nav').hidden = !on; $('#la-pos').textContent = (on ? st.idx + 1 : 0) + ' of ' + ch.length;
+      $rl.textContent = ch.length || (!st.forgot && !st.cleared[p.id]) ? 'Look again' : 'Reload'; $rl.dataset.mode = !st.forgot && !st.cleared[p.id] ? 'look' : 'reload';
+      $rl.setAttribute('aria-label', $rl.dataset.mode === 'look' ? 'Look again: reload and show what changed' : 'Reload');
+      if (on) seenSet(p.id).add(ch[st.idx]);
+      blocks(); reveal(flash);
+    };
+    const leave = () => { if (!st.cur) return ''; const q = PAGES.find(x => x.id === st.cur), n = changes(q).length, u = unseen(q).length; if (!n) return ''; if (!u) { st.cleared[q.id] = true; return `Left ${q.title}: you had seen all ${n} change${n === 1 ? '' : 's'}, so Mini took the version you left as the one it remembers. `; } return `Left ${q.title} with ${u} of ${n} change${n === 1 ? '' : 's'} unseen, so Mini kept the old version and the marks. `; };
+    const open = (id, mark) => { const lv = st.cur && st.cur !== id ? leave() : ''; st.cur = id; st.mark = mark; st.idx = 0; const p = PAGES.find(x => x.id === id), n = changes(p).length;
+      drawPage(true);
+      const u = unseen(p).length;
+      $say.textContent = lv + (!mark ? `Opened ${p.title} as it is now, no marks, so nothing counts as seen. Mini still remembers the version from ${p.seen}.` : n ? `Opened at change 1 of ${n}${n > 1 ? ` (${u} still unseen)` : ''}. Mini keeps the version from ${p.seen} until you have seen all ${n}, so the marks stay until then.` : st.forgot ? 'Opened. Mini has nothing to compare, so it shows no marks.' : 'Opened. Nothing changed since ' + p.seen + '.');
+      $view.focus(); };
+    $in.addEventListener('focus', () => { st.q = ''; showList(true); });
+    $in.addEventListener('input', () => { st.q = $in.value; st.sel = 0; showList(true); });
+    $in.addEventListener('keydown', ev => {
+      const m = matches();
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); if ($list.hidden) showList(true); else { st.sel = Math.min(m.length - 1, st.sel + 1); drawList(); } }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); st.sel = Math.max(0, st.sel - 1); drawList(); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); if (m[st.sel]) open(m[st.sel].id, !ev.altKey); else $say.textContent = 'No saved page matches, so Enter would search the web.'; }
+      else if (ev.key === 'Escape') { showList(false); }
+    });
+    $view.addEventListener('click', ev => { const a = ev.target.closest('[data-lk]'); if (a) open(a.dataset.lk, !ev.altKey); });
+    $list.addEventListener('click', ev => { const a = ev.target.closest('[data-at]'), b = ev.target.closest('[data-plain]'); if (a) open(a.dataset.at, true); else if (b) open(b.dataset.plain, false); });
+    const step = d => { const p = PAGES.find(x => x.id === st.cur), n = changes(p).length; if (!n || !st.mark) return; st.idx = (st.idx + d + n) % n; $('#la-pos').textContent = (st.idx + 1) + ' of ' + n; seenSet(p.id).add(changes(p)[st.idx]); blocks(); reveal(true); const u = unseen(p).length; $say.textContent = `Change ${st.idx + 1} of ${n}. ${u ? u + ' still unseen.' : 'All seen: leaving or Look again now moves the remembered version forward.'}`; };
+    $('#la-next').addEventListener('click', () => step(1)); $('#la-prev').addEventListener('click', () => step(-1));
+    $view.addEventListener('keydown', ev => { if (ev.key === ']') step(1); else if (ev.key === '[') step(-1); });
+    $('#la-old').addEventListener('change', () => { if (st.cur) { blocks(); reveal(false); } });
+    $rl.addEventListener('click', () => {
+      if (!st.cur) { $say.textContent = 'Nothing open to reload.'; return; }
+      const p = PAGES.find(x => x.id === st.cur);
+      if ($rl.dataset.mode === 'look') { const n = changes(p).length, u = unseen(p).length; if (u) { st.mark = true; st.idx = 0; drawPage(false); const u2 = unseen(p).length; $say.textContent = u2 ? `Looked again: the page reloaded and showed what moved. ${u2} of ${n} change${n === 1 ? ' is' : 's are'} still unseen, so Mini keeps the old version and the marks. Press [ or ] to step to them.` : `Looked again: the page reloaded and showed what moved. You have now seen all ${n}, so the next Look again, or leaving, moves the remembered version forward.`; return; } st.cleared[p.id] = true; $say.textContent = n ? `Looked again. You had seen all ${n} change${n === 1 ? '' : 's'}, so the new version is now the one Mini remembers and the next visit starts clean.` : 'Looked again. Nothing new, still the same version.'; }
+      else $say.textContent = 'Reloaded.';
+      st.mark = true; st.idx = 0; drawPage(false);
+    });
+    $('#la-forget').addEventListener('click', () => { st.forgot = true; st.cleared = {}; $say.textContent = 'Forgot all saved page text, for good: this can’t be undone. Suggestions and link chips show no changes until you visit again.'; if (st.cur) drawPage(false); if (!$list.hidden) drawList(); });
+  }
+
+  /* ---- 1 Engine lens ---- */
+  {
+    const ENG = { w: ['WebKit', 'k-w'], c: ['Chromium', 'k-c'], b: ['Built-in', 'k-b'] };
+    const SITES = [
+      { id: 'hl', host: 'harbourline.example', title: 'Harbourline Times', sub: 'news · default', def: 'w',
+        why: { w: ['Default engine.', 'Light and native text rendering. Nothing on this site needs more.'], c: ['Works, but heavier.', 'Same layout as WebKit here, for +180 MB of memory. No reason to switch.'], b: ['Older renderer.', 'The grid below shows a spacing bug in the built-in engine.'] },
+        page: e => `<b style="font-size:17px">Today's front page</b><div class="k-grid ${e === 'b' ? 'bug' : ''}"><div></div><div></div><div></div></div><div class="k-ln m"></div><div class="k-ln s"></div>${e === 'b' ? '<div class="k-note bad">Layout bug: cards overlap in the built-in engine.</div>' : ''}` },
+      { id: 'hu', host: 'huddle.example', title: 'Huddle', sub: 'video calls · needs Chromium', def: 'w',
+        why: { w: ['This site works better in Chromium.', 'Background blur needs a feature WebKit does not have yet. Mini can open it for you next time.'], c: ['Chromium: full call features.', 'Background blur, screen sharing with audio. Rule is a good idea for this site.'], b: ['Basic calls only.', 'No blur and no screen share with audio.'] },
+        page: e => `<b style="font-size:17px">Design review, 10:30</b><div class="k-grid"><div></div><div></div><div></div></div>${e === 'c' ? '<div class="k-note good">Background blur is on. Screen sharing includes audio.</div>' : '<div class="k-note bad">Background blur unavailable in this engine.</div>'}` },
+      { id: 'fd', host: 'fernhill.example', title: 'Fernhill Docs', sub: 'docs · built-in is fine', def: 'b',
+        why: { w: ['Fine in WebKit.', 'Everything renders the same; no need to change.'], c: ['Fine, but not needed.', 'Chromium adds nothing here.'], b: ['Built-in engine.', 'Lightest option; zero extra download, so it is the rule for this site.'] },
+        page: e => `<b style="font-size:17px">Deploying to Fernhill</b><div class="k-ln"></div><div class="k-ln m"></div><div class="k-ln s"></div><div class="k-note good">Search and code blocks work in every engine.</div>` }
+    ];
+    const st = { site: 0, eng: {}, pin: {} };
+    SITES.forEach(s => { st.eng[s.id] = s.def; });
+    const sites = $('#l-sites'), lens = $('#l-lens'), win = $('#l-win');
+    const draw = () => {
+      const s = SITES[st.site], e = st.eng[s.id];
+      sites.replaceChildren(...SITES.map((x, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'k-site'; b.setAttribute('aria-pressed', String(i === st.site)); b.innerHTML = `<b>${esc(x.title)}</b><small>${esc(x.sub)}${st.pin[x.id] ? ' · rule' : ''}</small>`; b.onclick = () => { st.site = i; draw(); }; return b; }));
+      lens.replaceChildren(...Object.keys(ENG).map(k => { const b = document.createElement('button'); b.type = 'button'; b.className = ENG[k][1]; b.setAttribute('aria-pressed', String(k === e)); b.innerHTML = `<i></i>${ENG[k][0]}`; b.onclick = () => { if (st.eng[s.id] === k) return; st.eng[s.id] = k; draw(); pulse(); }; return b; }));
+      win.className = 'win ' + ENG[e][1];
+      $('#l-host').textContent = s.host; $('#l-title').textContent = s.title;
+      $('#l-chip').textContent = ENG[e][0];
+      const rule = $('#l-rule'); rule.hidden = !st.pin[s.id]; rule.textContent = 'rule';
+      $('#l-page').innerHTML = s.page(e);
+      const w = s.why[e]; $('#l-why').innerHTML = `<b>${esc(ENG[e][0])}</b> ${esc(w[0])} <span>${esc(w[1])}</span>`;
+      $('#l-pin').checked = !!st.pin[s.id];
+    };
+    const pulse = () => { if (red()) return; const a = $('#l-addr'); a.classList.remove('k-pulse'); void a.offsetWidth; a.classList.add('k-pulse'); };
+    $('#l-pin').addEventListener('change', ev => { st.pin[SITES[st.site].id] = ev.target.checked; draw(); });
+    draw();
+  }
+
+  /* ---- 2 Ask from where ---- */
+  {
+    const MSG = { camera: ['camera', 'Cam'], location: ['location', 'Loc'], notifications: ['send notifications', 'Bell'] };
+    const memo = {}; let open = null;
+    const stage = $('#p-stage'), page = $('#p-page');
+    const marks = $('#p-marks');
+    const redraw = () => {
+      $$('[data-ask]').forEach(b => { const m = $('.p-mark', b), v = memo[b.dataset.ask]; b.classList.toggle('asking', open === b.dataset.ask); m.hidden = !v; if (v) { m.className = 'p-mark' + (v === 'deny' ? ' no' : ''); m.textContent = v === 'deny' ? '×' : v === 'once' ? '1×' : '✓'; } });
+      marks.replaceChildren(...Object.keys(memo).map(k => { const b = document.createElement('button'); b.type = 'button'; b.className = 'p-mark' + (memo[k] === 'deny' ? ' no' : ''); b.style.border = '0'; b.style.cursor = 'pointer'; b.textContent = MSG[k][1] + (memo[k] === 'deny' ? ' ×' : ' ✓'); b.title = 'Click to change'; b.setAttribute('aria-label', `${MSG[k][0]}: ${memo[k]}. Reset`); b.onclick = () => { delete memo[k]; closePop(); redraw(); $('#p-cap').textContent = 'Reset ' + MSG[k][0] + ' for this site. It will ask again.'; }; return b; }));
+    };
+    const closePop = () => { open = null; const p = $('.p-pop', stage); if (p) p.remove(); const m = $('.p-sitemenu', stage); if (m) m.remove(); page.removeAttribute('inert'); page.style.filter = ''; };
+    stage.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-ask]'); if (!b) return;
+      const k = b.dataset.ask; if (memo[k]) { $('#p-cap').textContent = `${MSG[k][0]} is already ${memo[k] === 'deny' ? 'not allowed' : 'allowed'} for this site. Click the mark in the address to change it.`; return; }
+      closePop(); open = k;
+      const sr = stage.getBoundingClientRect(), br = b.getBoundingClientRect();
+      const left = Math.max(8, Math.min(br.left - sr.left, sr.width - 340)), ax = Math.max(14, br.left - sr.left - left + br.width / 2 - 6);
+      const pop = document.createElement('div'); pop.className = 'p-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Permission request');
+      pop.style.cssText = `left:${left}px;top:${br.bottom - sr.top + 12}px;--ax:${ax}px;--ox:${ax + 5}px`;
+      const WH = { camera: ['Share live video with huddle.example', 'Shown to everyone in the call'], location: ['Share your approximate location', 'Used to rank venues by distance'], notifications: ['Show alerts from huddle.example', 'Appear even when the tab is in the background'] };
+      const label = esc(b.firstChild.textContent.trim());
+      pop.innerHTML = `<h4>huddle.example wants to use your ${esc(MSG[k][0])}</h4><div class="c4"><div><small>What</small>${esc(MSG[k][0].charAt(0).toUpperCase() + MSG[k][0].slice(1))} for huddle.example</div><div><small>Where</small>This tab, from the <b>${label}</b> button</div><div><small>Cost</small>${esc(WH[k][0])}. ${esc(WH[k][1])}.</div><div><small>Undo</small>Undo for 30 days: the mark in the address resets it</div></div><div class="p-acts"><button class="btn" type="button" data-a="once">Allow once</button><button class="btn primary" type="button" data-a="always">Always for huddle.example</button><button class="btn" type="button" data-a="deny">Don&rsquo;t allow</button></div>`;
+      stage.appendChild(pop); page.style.filter = 'saturate(.5)'; $('.btn.primary', pop).focus();
+      pop.addEventListener('click', e2 => { const a = e2.target.closest('[data-a]'); if (!a) return; memo[k] = a.dataset.a; closePop(); redraw(); $('#p-cap').textContent = `Remembered for huddle.example in this profile: ${MSG[k][0]} ${a.dataset.a === 'deny' ? 'not allowed' : a.dataset.a === 'once' ? 'allowed once' : 'always allowed'}. Undo for 30 days.`; });
+      pop.addEventListener('keydown', e2 => { if (e2.key === 'Escape') { closePop(); redraw(); b.focus(); } });
+      redraw();
+    });
+    $('#p-reset').addEventListener('click', () => { Object.keys(memo).forEach(k => delete memo[k]); closePop(); redraw(); $('#p-cap').textContent = 'Forgot this site. Nothing asked yet.'; });
+    redraw();
+  }
+
+  /* ---- 3 Downloads land ---- */
+  {
+    const wrap = $('#d-wrap'), pane = $('#d-pane'), cap = $('#d-cap');
+    let n = 0;
+    const counts = {};
+    const land = (card, target, name) => {
+      if (target === 'pane') {
+        const o = document.createElement('div'); o.className = 'd-obj'; const wr = wrap.getBoundingClientRect(), cr = card.getBoundingClientRect();
+        o.style.cssText = `left:${Math.max(8, Math.min(cr.left - wr.left, pane.clientWidth - 160))}px;top:${Math.max(40, Math.min(cr.top - wr.top, 240))}px`;
+        o.innerHTML = `<b>${esc(name)}</b><span class="k-cap">Pinned here, next to its link</span><span class="p-acts"><button class="btn" type="button" data-keep>Keep</button></span>`;
+        wrap.appendChild(o); o.querySelector('[data-keep]').onclick = () => { o.remove(); cap.textContent = `${name} moved to reports.`; bump('reports'); };
+        cap.textContent = `${name} pinned in the page. It is an object: open it, or keep it in a folder.`;
+      } else { bump(target); cap.textContent = `${name} landed in Files / ${target}.`; }
+      card.remove();
+    };
+    const bump = f => { counts[f] = (counts[f] || 0) + 1; const el = $(`[data-folder="${f}"]`); el.lastElementChild.textContent = counts[f]; el.classList.remove('landed'); void el.offsetWidth; el.classList.add('landed'); };
+    $$('[data-dl]').forEach(b => b.addEventListener('click', () => {
+      const name = b.dataset.dl, wr = wrap.getBoundingClientRect(), br = b.getBoundingClientRect();
+      const card = document.createElement('div'); card.className = 'd-card'; card.tabIndex = 0; card.setAttribute('aria-label', name + ' download. Drag onto a folder or use the buttons');
+      card.style.cssText = `left:${br.left - wr.left - 120}px;top:${br.top - wr.top}px`;
+      card.innerHTML = `<div class="t"><span class="r"></span><b>${esc(name)}</b></div><span class="k-cap">Downloading…</span><span class="a" hidden><button type="button" data-t="reports">reports</button><button type="button" data-t="Desktop">Desktop</button><button type="button" data-t="Agent inbox">Agent inbox</button><button type="button" data-t="pane">pin here</button></span>`;
+      wrap.appendChild(card); n++;
+      requestAnimationFrame(() => { card.style.left = (10 + (n % 3) * 8) + 'px'; card.style.top = (wrap.clientHeight - 112 - (n % 3) * 8) + 'px'; });
+      let p = 0, ready = false; const r = card.querySelector('.r'), t = card.querySelector('.k-cap'), a = card.querySelector('.a');
+      const done = () => { ready = true; r.style.setProperty('--p', '100%'); t.textContent = 'Ready. Drag me onto a folder.'; a.hidden = false; };
+      if (red()) done(); else { const iv = setInterval(() => { p += 14; r.style.setProperty('--p', Math.min(p, 100) + '%'); if (p >= 100) { clearInterval(iv); done(); } }, 120); }
+      a.addEventListener('click', ev => { const x = ev.target.closest('[data-t]'); if (x) land(card, x.dataset.t, name); });
+      let drag = null;
+      card.addEventListener('pointerdown', ev => { if (ev.target.closest('button')) return; const cr = card.getBoundingClientRect(); drag = { dx: ev.clientX - cr.left, dy: ev.clientY - cr.top }; card.setPointerCapture(ev.pointerId); card.classList.add('drag'); });
+      card.addEventListener('pointermove', ev => {
+        if (!drag) return; const wr2 = wrap.getBoundingClientRect(); card.style.left = (ev.clientX - wr2.left - drag.dx) + 'px'; card.style.top = (ev.clientY - wr2.top - drag.dy) + 'px';
+        $$('.d-folder').forEach(f => { const fr = f.getBoundingClientRect(); f.classList.toggle('over', ev.clientX > fr.left && ev.clientX < fr.right && ev.clientY > fr.top && ev.clientY < fr.bottom); });
+      });
+      card.addEventListener('pointerup', ev => {
+        if (!drag) return; drag = null; card.classList.remove('drag');
+        const over = $('.d-folder.over'); $$('.d-folder').forEach(f => f.classList.remove('over'));
+        const pr = pane.getBoundingClientRect();
+        if (over) land(card, over.dataset.folder, name); else if (ev.clientX > pr.left && ev.clientX < pr.right && ev.clientY > pr.top && ev.clientY < pr.bottom && ready) land(card, 'pane', name);
+      });
+    }));
+  }
+
+  /* ---- 4 Typeset reader ---- */
+  {
+    const view = $('#r-view');
+    const st = { v: 'reader', t: 'paper', size: 15, ag: true };
+    const draw = () => {
+      if (st.v === 'page') {
+        view.innerHTML = `<div class="r-page"><div class="r-clutter"><span>Cookie banner: We value your privacy</span><span class="pill">Accept all</span></div><div class="r-clutter"><span>Ad · Ferry insurance, 20% off</span><span>×</span></div><b style="font:700 21px/1.15 ui-serif,Georgia,serif">The ferry that taught a harbour town to wait</b><div class="k-ln m"></div><div class="k-ln"></div><div class="k-ln s"></div><div class="r-clutter"><span>Newsletter: get Harbourline weekly</span><span class="pill">Subscribe</span></div><div class="k-ln m"></div><div class="k-ln s"></div></div>`; return;
+      }
+      view.innerHTML = `<div class="r-spread" data-th="${st.t}" style="--fs:${st.size}px;${st.ag ? '' : 'grid-template-columns:1fr 1fr'}">
+        <div class="r-pg"><h3>The ferry that taught a harbour town to wait</h3><span class="by">Elin Marsh &middot; 8 minute read</span>
+          <p class="dc">When the old crossing closed, the town of Saltmere had to decide whether to <span data-n="1">rebuild the ferry or let the island go quiet.</span> Nobody expected the vote to be close; the harbour committee had met every Thursday for a year.</p>
+          <p>Boats had run on the half hour since before the war. Skipper Anna Lind remembers a time when the timetable was written in chalk on the harbour wall.</p><span class="no">1</span></div>
+        <div class="r-pg"><p class="pq">&ldquo;We were not voting on a boat. We were voting on whether to keep waiting for each other.&rdquo;</p>
+          <p>In the end the margin was three votes: <span data-n="2">61 to 58</span>. The new ferry, funded by a mix of grants and a levy on holiday lets, is due in spring.</p>
+          <p>Not everyone is convinced. <span data-n="3">The cost estimate has not been audited</span>, and critics say the committee has leaned on optimistic ridership numbers.</p><span class="no">2</span></div>
+        ${st.ag ? `<aside class="r-mg" aria-label="Agent margin"><h5>Summary</h5><div>A small town voted narrowly to rebuild its ferry. Funding is mixed; critics doubt the numbers.</div><h5>Notes</h5><div class="n" data-m="1">The island has 340 residents.</div><div class="n" data-m="2">Source: council minutes, 14 Oct.</div><div class="n" data-m="3">Unaudited. See the 2025 estimate: 1.8M.</div></aside>` : ''}</div>`;
+      $$('[data-n]', view).forEach(el => { const on = f => { $$('.on', view).forEach(x => x.classList.remove('on')); if (f) { el.classList.add('on'); const m = $(`[data-m="${el.dataset.n}"]`, view); if (m) m.classList.add('on'); } }; el.addEventListener('mouseenter', () => on(true)); el.addEventListener('mouseleave', () => on(false)); });
+      $$('[data-m]', view).forEach(m => { const on = f => { $$('.on', view).forEach(x => x.classList.remove('on')); if (f) { m.classList.add('on'); const p = $(`[data-n="${m.dataset.m}"]`, view); if (p) p.classList.add('on'); } }; m.addEventListener('mouseenter', () => on(true)); m.addEventListener('mouseleave', () => on(false)); });
+    };
+    $('#r-mode').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; st.v = b.dataset.v; $$('#r-mode button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); });
+    $('#r-th').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; st.t = b.dataset.t; $$('#r-th button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); const sp = $('.r-spread', view); if (sp) sp.dataset.th = st.t; });
+    $('#r-size').addEventListener('input', ev => { st.size = +ev.target.value; const sp = $('.r-spread', view); if (sp) sp.style.setProperty('--fs', st.size + 'px'); });
+    $('#r-ag').addEventListener('change', ev => { st.ag = ev.target.checked; draw(); });
+    draw();
+  }
+
+  /* ---- 5 Co-pilot terminal ---- */
+  {
+    const term = $('#t-term'), hint = $('#t-hint');
+    const PLAN = [
+      { parts: ['git status'], out: 'On branch main · clean' },
+      { parts: ['npm run build'], out: 'built in 3.1 s · dist/ 1.2 MB' },
+      { parts: ['rm ', ['-rf', 'Deletes everything under dist/ without asking and cannot be undone.'], ' dist/old'], out: 'removed dist/old' },
+      { parts: ['rsync -av dist/ ', ['deploy@staging.harbour.example', 'Sends files off this Mac to a remote server.'], ':/var/www'], out: '12 files sent' }
+    ];
+    let i, acc, pend, ran, log;
+    const reset = () => { i = 0; acc = []; pend = false; ran = false; log = []; draw(); };
+    const lineHtml = (l, ghost) => l.parts.map(p => Array.isArray(p) ? `<span class="rk" title="${esc(p[1])}">${esc(p[0])}</span>` : esc(p)).join('');
+    const draw = () => {
+      let h = `<span class="dm">Agent plan: ship build to staging (4 steps)</span>\n`;
+      acc.forEach(k => { h += `<span class="ps">harbour ❯</span> ${lineHtml(PLAN[k])}\n`; if (ran) h += `<span class="ok">✓ ${esc(PLAN[k].out)}</span>\n`; });
+      if (!ran && i < PLAN.length) {
+        const l = PLAN[i], risky = l.parts.some(Array.isArray);
+        h += `<span class="ps">harbour ❯</span> <span class="gh">${l.parts.map(p => Array.isArray(p) ? `<span class="rk">${esc(p[0])}</span>` : esc(p)).join('')}</span><span class="cur"></span>\n`;
+        if (risky) { const w = l.parts.find(Array.isArray); h += `<div class="why"><b>Check this part:</b> ${esc(w[1])}${pend ? ' <b>Press Tab again to accept anyway.</b>' : ''}</div>`; }
+      } else if (!ran) h += `<span class="ps">harbour ❯</span> <span class="cur"></span>\n`;
+      else h += `<span class="ps">harbour ❯</span> <span class="cur"></span>`;
+      term.innerHTML = h;
+      const done = !ran && i >= PLAN.length;
+      hint.textContent = ran ? 'Done. ' + acc.length + ' lines ran.' : done ? (acc.length ? 'Review done. Enter runs the lines you accepted.' : 'Nothing accepted.') : `Line ${i + 1} of ${PLAN.length} · Tab accepts · Backspace skips · Esc leaves`;
+      $('#t-acc').hidden = ran || done; $('#t-skip').hidden = ran || done; $('#t-run').hidden = ran || !done || !acc.length;
+    };
+    const accept = () => { if (ran || i >= PLAN.length) return; const risky = PLAN[i].parts.some(Array.isArray); if (risky && !pend) { pend = true; draw(); return; } acc.push(i); i++; pend = false; draw(); };
+    const skip = () => { if (ran || i >= PLAN.length) return; i++; pend = false; draw(); };
+    const run = () => { if (!acc.length) return; ran = true; draw(); };
+    term.addEventListener('keydown', ev => {
+      if (ev.key === 'Tab' && !ev.shiftKey && !ran && i < PLAN.length) { ev.preventDefault(); accept(); }
+      else if (ev.key === 'Backspace') { ev.preventDefault(); skip(); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); if (i >= PLAN.length) run(); }
+    });
+    $('#t-acc').onclick = () => { accept(); term.focus(); }; $('#t-skip').onclick = () => { skip(); term.focus(); }; $('#t-run').onclick = run; $('#t-rst').onclick = () => { reset(); term.focus(); };
+    reset();
+  }
+
+  /* ---- 6 Vault at the field ---- */
+  {
+    const form = $('#v-form'), SITE = {
+      real: { host: 'northwind.example/login', title: 'Northwind', h: 'Sign in', lg: '#2f6fe4', l: 'N', note: 'Click the email field.', accts: [['sam@harbour.example', 'Personal'], ['sam@northwind.example', 'Work']] },
+      fake: { host: 'northwlnd.example/login', title: 'Northwlnd', h: 'Sign in', note: 'Click the email field. This is a look-alike domain.', accts: [] },
+      new: { host: 'tidepool.example/signup', title: 'Tidepool TV', h: 'Create account', lg: '#c2410c', l: 'T', note: 'Type an email, then a password. Mini offers to save.', accts: [] }
+    };
+    let cur = 'real'; let pop = null;
+    const close = () => { if (pop) { pop.remove(); pop = null; } };
+    const show = field => {
+      close(); const s = SITE[cur]; const f = $('#v-' + field);
+      pop = document.createElement('div'); pop.className = 'v-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Vault suggestion');
+      if (cur === 'fake') { pop.innerHTML = `<div class="k-note bad"><b>No saved login for this site.</b> It is not northwind.example. Look at the address before you type anything.</div>`; }
+      else if (cur === 'new') { if (field === 'pass') { pop.innerHTML = `<div class="v-acct" style="cursor:default"><span class="v-logo" style="--lg:${s.lg}">${s.l}</span><div style="flex:1"><b>Save this login for tidepool.example?</b><div class="k-cap">Sealed in Vault, never in a list</div></div></div><div class="p-acts"><button class="btn primary" type="button" data-save>Save</button><button class="btn" type="button" data-x>Not now</button></div>`; } else return; }
+      else pop.innerHTML = s.accts.map((a, k) => `<button class="v-acct" type="button" data-k="${k}"><span class="v-logo" style="--lg:${s.lg}">${s.l}</span><span style="flex:1"><b>${esc(s.title)}</b><br><span class="k-cap">${esc(a[0])} · ${esc(a[1])}</span></span><span class="k-cap">Touch ID</span></button>`).join('');
+      f.closest('label').after(pop); pop.style.top = (f.closest('label').offsetTop + f.closest('label').offsetHeight + 4) + 'px';
+      pop.addEventListener('click', ev => {
+        const a = ev.target.closest('[data-k]'), sv = ev.target.closest('[data-save]'), x = ev.target.closest('[data-x]');
+        if (a) { const acct = SITE.real.accts[+a.dataset.k]; $('#v-email').value = acct[0]; const p = $('#v-pass'); p.value = 'sample-secret'; close(); $('#v-note').innerHTML = `<b>Filled with Touch ID.</b> The page received it. The agent and the model did not.`; }
+        if (sv) { close(); $('#v-note').innerHTML = '<b>Saved.</b> Next visit it appears right here, at the field.'; }
+        if (x) close();
+      });
+      pop.addEventListener('keydown', ev => { if (ev.key === 'Escape') { close(); f.focus(); } });
+    };
+    ['email', 'pass'].forEach(k => $('#v-' + k).addEventListener('focus', () => { if (cur === 'new' && k === 'email') return; if ($('#v-pass').value && cur === 'new') { return; } show(k); }));
+    $('#v-pass').addEventListener('input', () => { if (cur === 'new' && $('#v-pass').value.length === 1) show('pass'); });
+    $('#v-site').addEventListener('click', ev => {
+      const b = ev.target.closest('button'); if (!b) return; cur = b.dataset.s; const s = SITE[cur];
+      $$('#v-site button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); close();
+      $('#v-host').textContent = s.host; $('#v-title').textContent = s.title; $('#v-h').textContent = s.h; $('#v-email').value = ''; $('#v-pass').value = ''; $('#v-note').textContent = s.note;
+    });
+  }
+
+  /* ---- 7 X-ray ---- */
+  {
+    const stage = $('#x-stage'), svg = $('#x-svg'), doms = $('#x-doms');
+    const D = [['adtrace.example', 'ad network', 3, 62], ['pixelhub.example', 'pixel', 2, 130], ['metricly.example', 'analytics', 4, 198], ['fontcdn.example', 'fonts (kept)', 1, 266, 1], ['socialbutton.example', 'share widget', 2, 330]];
+    const cut = new Set(); const lc = ['var(--wild)', '#b4325c', '#b4325c', 'var(--accent)', 'var(--wild)'];
+    const draw = () => {
+      const w = stage.clientWidth || 800, h = stage.clientHeight || 380; svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+      const xs = w * 0.42, xe = w * (w < 640 ? 0.56 : 0.64);
+      svg.innerHTML = D.map((d, k) => { const y0 = 70 + k * 34, y1 = (h / D.length) * (k + .5); return `<path class="${cut.has(k) ? 'cut' : ''}" d="M${xs} ${y0} C ${xs + 90} ${y0}, ${xe - 90} ${y1}, ${xe} ${y1}" style="stroke:${lc[k]}"/>`; }).join('');
+      doms.innerHTML = D.map((d, k) => `<div class="x-dom ${cut.has(k) ? 'cut' : ''}"><b>${esc(d[0])}</b><small>${esc(d[1])} · ${d[2]} req</small>${d[4] ? '<small>first-party-ish</small>' : cut.has(k) ? '<small>blocked</small>' : `<button type="button" data-c="${k}" aria-label="Block ${esc(d[0])}">Cut</button>`}</div>`).join('');
+      const n = D.length - cut.size; $('#x-count').textContent = `${n} of ${D.length} companies are talking to this page · ${cut.size} cut`;
+    };
+    const on = f => { stage.classList.toggle('x-on', f); $('#x-hint').hidden = !f; $('#x-hold').setAttribute('aria-pressed', String(f)); if (f) draw(); };
+    doms.addEventListener('click', ev => { const b = ev.target.closest('[data-c]'); if (b) { cut.add(+b.dataset.c); draw(); } });
+    let key = false;
+    stage.addEventListener('keydown', ev => { if ((ev.key === 'x' || ev.key === 'X') && !ev.repeat) { key = true; on(true); } });
+    stage.addEventListener('keyup', ev => { if ((ev.key === 'x' || ev.key === 'X') && key && !$('#x-lock').checked) { key = false; on(false); } });
+    stage.addEventListener('focusout', ev => { if (!stage.contains(ev.relatedTarget) && !$('#x-lock').checked) on(false); });
+    const hold = $('#x-hold');
+    hold.addEventListener('pointerdown', ev => { ev.preventDefault(); on(true); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => hold.addEventListener(t, () => { if (!$('#x-lock').checked) on(false); }));
+    hold.addEventListener('keydown', ev => { if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); on(true); } });
+    hold.addEventListener('keyup', ev => { if ((ev.key === ' ' || ev.key === 'Enter') && !$('#x-lock').checked) on(false); });
+    $('#x-lock').addEventListener('change', ev => on(ev.target.checked));
+    window.addEventListener('resize', () => { if (stage.classList.contains('x-on')) draw(); });
+    draw();
+  }
+
+  /* ---- flows ---- */
+
+  /* ---- 8 Extensions: v1 the extension-shaped hole, v2 a guest ---- */
+  {
+    const XK = window.BROWSE_EXT, body = $('#ex-body'), slot = $('#ex-slot'), inp = $('#ex-in');
+    const EXT = {
+      'link-saver': { n: 'Link Saver', does: 'saves the page you are on to a reading list, with tags', perms: ['Read and change data on every site', 'See your tabs and their titles'], kind: 'built', alt: ['Reading list', 'Press ⌘D, pick Reading list, add tags. Built in, on this Mac.', 'Reading list'] },
+      'tab-corral': { n: 'Tab Corral', does: 'groups your open tabs by site and puts old ones to sleep', perms: ['See your tabs', 'Read your browsing history'], kind: 'built', alt: ['Rooms and Gravity', 'The sidebar keeps tabs in rooms, and tabs you ignore sink to Later on their own.', 'Rooms'] },
+      'quote-clip': { n: 'Quote Clip', does: 'copies the text you selected with a link back to where it came from', perms: ['Read and change data on every site', 'Write to the clipboard'], kind: 'recipe', alt: ['Recipe: Copy with source', '⌘⇧C copies the selection plus “from <page title>, <address>”. A two-step recipe you can open and edit.', 'Copy with source'] },
+      'coupon-hawk': { n: 'Coupon Hawk', does: 'tries coupon codes on checkout pages', perms: ['Read and change data on every site', 'Fill in forms on checkout pages'], kind: 'none' }
+    };
+    const st = { ver: 1, id: null, filled: {}, guest: {}, touch: { site: true, all: false, agent: false }, ends: '30 days' };
+    const say = t => { $('#ex-cap').textContent = t; };
+    const hole = () => { const x = EXT[st.id]; slot.innerHTML = st.id && st.guest[st.id] === 'ok' ? XK.exHole('guest', x.n + ' · guest') : st.id && st.filled[st.id] ? XK.exHole('fill', x.alt[2]) : XK.exHole(''); };
+    const draw = () => {
+      hole(); const x = EXT[st.id];
+      $('#ex-title').textContent = x ? x.n + ' · Chrome Web Store' : 'Browser';
+      if (!x) { body.innerHTML = `<div class="ex-card"><p class="ex-one">No extensions run in Mini ${st.ver === 1 ? 'yet' : 'without a guest card'}.</p><p>Paste a store link, or pick one above. The dashed piece in the toolbar is the hole an extension would fill.</p></div>`; return; }
+      const one = `<p class="ex-one">${esc(x.n)} ${esc(x.does)}.</p>`;
+      if (st.ver === 1) {
+        const offer = x.kind === 'none' ? `<div class="ex-card"><h5>No built-in for this, and no recipe</h5><p>Mini won’t make a recipe that types codes into checkout pages for you. In v2 it could come in as a guest, under the card, if you choose.</p></div>`
+          : `<div class="ex-alt"><b>${x.kind === 'recipe' ? 'A recipe does this' : 'Mini already does this'}: ${esc(x.alt[0])}</b><span>${esc(x.alt[1])}</span></div><div class="ex-row">${st.filled[st.id] ? `<span class="chip ok">${esc(x.alt[2])} is in the toolbar</span><button type="button" class="btn" data-x="unfill">Take it out</button>` : `<button type="button" class="btn primary" data-x="fill">${x.kind === 'recipe' ? 'Make the recipe' : 'Use the built-in'}</button>`}</div>`;
+        body.innerHTML = `<div class="ex-card"><h5>${esc(x.n)} · read from its store listing</h5>${one}${offer}</div><div class="ex-cmp"><div class="ex-card"><h5>${esc(x.n)} would need</h5><ul>${x.perms.map(p => `<li>${esc(p)}</li>`).join('')}<li>Updates from its developer, any time</li></ul></div><div class="ex-card"><h5>${x.kind === 'none' ? 'Mini offers' : esc(x.alt[0]) + ' needs'}</h5><ul>${x.kind === 'none' ? '<li>Nothing for now</li><li>The v2 guest, with an end date</li>' : '<li>Nothing new: it is part of Mini</li><li>Stays on this Mac</li><li>Undo for 30 days</li>'}</ul></div></div>`;
+      } else {
+        const g = st.guest[st.id];
+        body.innerHTML = `<div class="ex-card guest"><h5><span class="ex-gl">${esc(x.n)}</span> wants to come in as a guest</h5>${one}${XK.c4('Run ' + esc(x.n) + ' in this profile', st.touch.all ? 'Every site; never private windows or Vault' : 'harbourline.example only; never private windows or Vault', st.touch.all ? 'It can read and change every page you open' : 'It can read and change pages on that site', 'Remove it any time; pages it changed stay changed')}
+          <div class="ex-touch" role="group" aria-label="What it can touch"><b style="font-size:12px">What it can touch</b><label><input type="checkbox" id="ex-t-site" ${st.touch.site ? 'checked' : ''} ${g ? 'disabled' : ''}> harbourline.example</label><label><input type="checkbox" id="ex-t-all" ${st.touch.all ? 'checked' : ''} ${g ? 'disabled' : ''}> All sites</label><label><input type="checkbox" id="ex-t-agent" ${st.touch.agent ? 'checked' : ''} ${g ? 'disabled' : ''}> For agents: let the agent press its button</label></div>
+          <div class="ex-row"><span class="k-cap">Ends after</span><div class="seg" role="group" aria-label="Ends after" id="ex-ends">${['7 days', '30 days'].map(v => `<button type="button" data-v="${v}" aria-pressed="${st.ends === v}" ${g ? 'disabled' : ''}>${v}</button>`).join('')}</div><span class="k-cap">Every grant ends; renewing is a new card.</span></div>
+          <div class="ex-row">${g ? `<span class="chip ${g === 'ok' ? 'acc' : ''}">${g === 'ok' ? 'Allowed once · a guest until ' + (st.ends === '7 days' ? '11 Dec' : '3 Jan') : 'Not allowed · nothing installed'}</span><button type="button" class="btn" data-x="reset">${g === 'ok' ? 'Remove the guest' : 'Ask again'}</button>` : `<button type="button" class="btn primary" data-x="allow">Allow once</button><button type="button" class="btn" data-x="deny">Don’t allow</button>`}</div></div>`;
+      }
+    };
+    const open = id => { st.id = id; inp.value = 'chromewebstore.google.com/detail/' + id; draw(); const x = EXT[id]; say(st.ver === 1 ? `Read the listing for ${x.n}: nothing was installed.` : `${x.n} as a v2 guest: the card says what, where, cost and undo before anything runs.`); };
+    $('#ex-form').addEventListener('submit', ev => { ev.preventDefault(); const v = inp.value.trim().toLowerCase(), id = Object.keys(EXT).find(k => v.includes(k)); if (id) open(id); else { st.id = null; draw(); say(v ? 'This mock knows four listings: try one of the links below. Mini itself reads any store page you open.' : 'Paste a store link first.'); } });
+    document.querySelector('.ex-try').addEventListener('click', ev => { const b = ev.target.closest('[data-ex]'); if (b) open(b.dataset.ex); });
+    $('#ex-ver').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; st.ver = +b.dataset.v; $$('#ex-ver button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); say(st.ver === 1 ? 'v1 ships with nothing that runs extension code.' : 'v2: an extension is a guest, violet, under the four-cell card, with an end date.'); });
+    body.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-x]'), x = EXT[st.id]; if (!b || !x) { const e2 = ev.target.closest('#ex-ends button'); if (e2) { st.ends = e2.dataset.v; draw(); $(`#ex-ends [data-v="${st.ends}"]`).focus(); } return; }
+      const a = b.dataset.x;
+      if (a === 'fill') { st.filled[st.id] = 1; say(`${x.alt[2]} fills the hole in the toolbar. Undo for 30 days.`); }
+      else if (a === 'unfill') { delete st.filled[st.id]; say('The hole is empty again.'); }
+      else if (a === 'allow') { st.guest[st.id] = 'ok'; say(`${x.n} is a guest until ${st.ends === '7 days' ? '11 Dec' : '3 Jan'}, on ${st.touch.all ? 'every site' : 'harbourline.example'} only${st.touch.agent ? ', and the agent may press its button' : ''}.`); }
+      else if (a === 'deny') { st.guest[st.id] = 'no'; say(`${x.n} was not allowed. Nothing was installed.`); }
+      else if (a === 'reset') { delete st.guest[st.id]; say('Removed. The guest and what it stored are gone.'); }
+      draw(); const f = body.querySelector('[data-x]'); if (f) f.focus();
+    });
+    body.addEventListener('change', ev => { const t = ev.target; if (!t.id || !t.id.startsWith('ex-t-')) return; st.touch[t.id.slice(5)] = t.checked; if (t.id === 'ex-t-all' && t.checked) st.touch.site = true; draw(); const f = $('#' + t.id); if (f) f.focus(); });
+    draw();
+  }
+  if (window.hub && window.hub.flows) window.hub.flows.mount($('#flows-mount'), { page: 'browse.html', renderers: window.BROWSE_RENDERERS || {} });
+}
+</script>
+</body>
+</html>

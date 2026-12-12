@@ -32,6 +32,10 @@ export const join = (dir: string, name: string): string => (dir ? `${dir}/${name
 export const dirname = (rel: string): string => rel.slice(0, Math.max(0, rel.lastIndexOf("/")));
 export const basename = (rel: string): string => rel.slice(rel.lastIndexOf("/") + 1);
 export const extname = (name: string): string => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
+export const isMarkdownPath = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);
+
+/** Prose files soft-wrap (a sentence shouldn't need sideways scrolling in a narrow pane); code keeps its lines. */
+export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|text)$/i.test(path);
 
 export type Lang = "javascript" | "jsx" | "typescript" | "tsx" | "rust" | "markdown" | "json" | "css" | "html" | null;
 export function langOf(name: string): Lang {

@@ -13,7 +13,7 @@ One file per app: what it does today (with file paths), mature references in its
 | Team board | [teamboard.md](teamboard.md) | no search (P1); thin keyboard coverage (P1); polling, not live sync (P1) | Wave 9 |
 | Recipes | [recipes.md](recipes.md) | a step skipped by the mode gate reports "ok" (P0); routines run only while Mini is open (P1); agent cannot create routines (P1) | Wave 7C |
 | Voice | [voice.md](voice.md) | shortcut only works with the view focused (P0); replies not spoken (P1); no quiet stop (P1) | Wave 10 |
-| Voice Island | [voice-island.md](voice-island.md) | shortcut only works with the shell focused (P0); covered-bar state not reported (P1); no palette entry (P1) | Wave 10 |
+| Voice Island (retired, source removed 2026-11-26) | [voice-island.md](voice-island.md) | shortcut only works with the shell focused (P0); covered-bar state not reported (P1); no palette entry (P1) | Wave 10 |
 | Portal | [portal.md](portal.md) | no OIDC sign-in (P0); no SCIM (P1); audit cannot be exported (P1) | Wave 7D, 11 |
 
 ## Already decided by "all features of the original Mini and Aside"

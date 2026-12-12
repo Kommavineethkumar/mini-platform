@@ -6,27 +6,33 @@
 // hidden and the bar carries that view's title, so a one-view window looks like the pop-out it replaces.
 //
 // `PopWindow` is the older single-view window, kept under its name until every import has moved.
-import { useEffect, useState } from "preact/hooks";
+//
+// Both wear the chosen material (Materials, not themes; lab `labs.materials`) on their bar, like the main window's chrome
+// (frame/materials.css); Liquid Glass still draws the window where it is on.
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE, columns } from "../state/layout";
 import { openLauncher } from "../state/launcher";
 import { pageIcon, pageTitle } from "../state/pages";
-import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, showMainWindow, windowTitleText } from "../state/popWindows";
-import { appById, closeRuntimeWindow, closeView, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarTint, sidebarWidth, titles, windowMode } from "../state/store";
+import { bindWebPopSelf, closeThisWindow, desktopWindowId, moveBackToMain, popFrameId, requestWindows, setNativeTitle, setWindowFloat, showMainWindow, windowFloats, windowTitleText } from "../state/popWindows";
+import { appById, closeRuntimeWindow, closeView, declaresSidebarPanel, dockInMainSidebar, dockInMainTopBar, dockPopInMain, dragging, focused, hiddenFrames, itemTitle, layout, mergeAllInto, peerWindows, popFrameHandoff, popParamsOverride, receivePopParams, sidebarResizing, sidebarTint, titles, windowMode } from "../state/store";
 import { urlPopParams } from "../state/popHandoff";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
-import { Overlays } from "./Frame";
+import { Overlays } from "./FrameOverlays";
 import { FrameLayer } from "./layer/FrameLayer";
+import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { MagnetOverlay } from "./MagnetOverlay";
 import { Panes } from "./Panes";
 import { RuntimeSwitcher, openRuntimeSwitcher, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
 import { Sidebar } from "./Sidebar";
+import { WindowCaption } from "./WindowCaption";
 import { detachedSidebarScope, runtimeSidebarOpen, setDetachedSidebarScope, toggleRuntimeSidebar } from "../state/sidebar";
 import { wireLayoutEdit } from "../state/layoutEdit";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
+import { wireMaterialsInWindow } from "../state/materialsStore";
 import "./pop.css";
 import "./magnet.css";
 
@@ -39,8 +45,16 @@ export function popParams(search = location.search): unknown {
   return urlPopParams(search);
 }
 
+/** "Keep on top" for this window: the choice, and a way to flip it. A reloaded shell tells the desktop again. */
+function useWindowFloat(): [boolean, () => void] {
+  const [floats, setFloats] = useState(windowFloats);
+  useEffect(() => { if (windowFloats()) setWindowFloat(true); }, []);
+  return [floats, () => { setWindowFloat(!floats); setFloats(!floats); }];
+}
+
 /** A runtime window: its own panes, and a sidebar on request. */
 export function RuntimeWindow() {
+  const [floats, toggleFloat] = useWindowFloat();
   const items = layout.value.items.filter((i) => i.slot !== "sidebar-panel");
   const cols = columns(layout.value);
   const single = items.length === 1;
@@ -50,7 +64,8 @@ export function RuntimeWindow() {
   const live = shown ? titles.value[shown.id]?.title : undefined;
   const name = t?.app ?? "Window";
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const mainThere = peerWindows.value.some((p) => p.windowId === "main");
+  // In a browser the main window has a generated id and says it is the main one; on the desktop its id is "main".
+  const mainThere = peerWindows.value.some((p) => p.main === true || p.windowId === "main");
   const seed = windowMode.kind === "runtime" ? windowMode.seed : undefined;
   const webKey = new URLSearchParams(location.search).get("window");
   const effectiveWebKey = !seed || desktopWindowId() ? undefined : (webKey ?? `${seed.appId}_${seed.viewId}`);
@@ -58,8 +73,9 @@ export function RuntimeWindow() {
   const nativeTitle = windowTitleText(name, live);
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   useEffect(() => { requestWindows(); }, []);
-  // My layout applies here too (the shell's chrome and every frame); editing happens in the main window.
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); }, []);
+  // My layout applies here too (the shell's chrome and every frame); editing happens in the main window. So does the chosen
+  // material (labs.materials): the bar, the gutter and the pane heads wear it, light and dark, as the main window does.
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
   useEffect(() => (seed ? bindWebPopSelf(effectiveWebKey, seed.appId, seed.viewId, receivePopParams) : undefined), [effectiveWebKey, seed?.appId, seed?.viewId]);
   // Ctrl/Cmd+W closes the focused view (the last one takes the window); Mod+Shift+W always closes the window;
   // Mod+Shift+M / Ctrl+Alt+M toggles the runtime switcher symmetrically with the main window.
@@ -100,11 +116,13 @@ export function RuntimeWindow() {
 
   const pick = (f: () => void) => () => { setMenu(null); f(); };
   const sbOpen = runtimeSidebarOpen.value;
+  const shell = useRef<HTMLDivElement>(null);
+  useSidebarWidthVar(shell, sbOpen);
   const scope = detachedSidebarScope.value;
   const openAppIds = [...new Set(items.filter((i) => i.appId !== CORE).map((i) => i.appId))];
   return (
-    <div class={`pop shell rt${sbOpen ? " with-sb" : " nosb"}${single ? " single" : ""}${dragging.value ? " is-dragging" : ""}${sidebarResizing.value ? " is-resizing sb-live" : ""}`} data-tint={sidebarTint.value} data-views={items.length} data-focus-col={focusCol}
-      style={sbOpen ? { "--sbw": `${sidebarWidth.value}px` } : undefined}>
+    <div ref={shell} class={`pop shell rt${sbOpen ? " with-sb" : " nosb"}${single ? " single" : ""}${dragging.value ? " is-dragging" : ""}${sidebarResizing.value ? " is-resizing sb-live" : ""}`} data-tint={sidebarTint.value} data-views={items.length} data-focus-col={focusCol}
+      style={sbOpen ? { "--sbw": sidebarWidthPx() } : undefined}>
       {sbOpen && <Sidebar detachedAppIds={openAppIds} />}
       <div class="pop-bar">
         <IconButton icon="sidebar" label={sbOpen ? "Hide sidebar" : "Show sidebar"} pressed={sbOpen} onClick={() => toggleRuntimeSidebar()} />
@@ -122,7 +140,10 @@ export function RuntimeWindow() {
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={pick(showMainWindow)}>Show main window</MenuItem>
             <MenuItem icon="sidebar" disabled={!items.length || !mainThere} onClick={pick(() => { void mergeAllInto("main"); })}>Move all to main window</MenuItem>
+            {shown && declaresSidebarPanel(shown) && <MenuItem icon="sidepanel" disabled={!mainThere} onClick={pick(() => { void dockInMainSidebar(shown.id); })}>Dock in main window's sidebar</MenuItem>}
+            {shown && shown.appId !== CORE && <MenuItem icon="pin" disabled={!mainThere} onClick={pick(() => { void dockInMainTopBar(shown.id); })}>Dock under main window's top bar</MenuItem>}
             <MenuItem icon="columns" onClick={pick(() => openRuntimeSwitcher())}>Attach to window…</MenuItem>
+            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={pick(toggleFloat)}>Keep on top</MenuItem>}
             <MenuSep />
             <MenuItem icon="sidebar" shortcut={formatShortcut("Mod+\\")} onClick={pick(() => toggleRuntimeSidebar())}>{sbOpen ? "Hide sidebar" : "Show sidebar"}</MenuItem>
             <MenuItem icon="window" check={scope === "app"} onClick={pick(() => setDetachedSidebarScope("app"))}>Sidebar: Current app</MenuItem>
@@ -131,6 +152,7 @@ export function RuntimeWindow() {
             <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={pick(closeRuntimeWindow)}>Close window</MenuItem>
           </Popover>
         )}
+        <WindowCaption />
       </div>
       <main id="main" class="rt-main" role="main"><Panes /></main>
       <FrameLayer />
@@ -155,6 +177,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   const name = isCore ? pageTitle(viewId) : app?.manifest.name ?? appId;
   const live = titles.value[item.id]?.title;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [floats, toggleFloat] = useWindowFloat();
   const gone = !isCore && (!app || !app.enabled);
 
   // The native title is the app's name (and the view's own title when it has one).
@@ -162,7 +185,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   useEffect(() => { document.title = `${nativeTitle} · Mini`; setNativeTitle(nativeTitle); }, [nativeTitle]);
   // The desktop tells every shell which pop-outs exist (it decides which window answers an app's UI actions).
   useEffect(() => { requestWindows(); }, []);
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
   useEffect(() => bindWebPopSelf(effectiveWebKey, appId, viewId, receivePopParams), [effectiveWebKey, appId, viewId]);
   // Ctrl/Cmd+W closes this window, like closing a view in the main one.
   useEffect(() => {
@@ -180,6 +203,7 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
   }, [gone]);
 
   const back = () => { setMenu(null); moveBackToMain({ appId, viewId, params }); };
+  const dock = (edge: "side" | "top") => { setMenu(null); void dockPopInMain({ appId, viewId, ...(params !== undefined ? { params } : {}) }, edge); };
   return (
     <div class="pop shell nosb" data-tint={sidebarTint.value}>
       <div class="pop-bar">
@@ -191,10 +215,14 @@ export function PopWindow({ appId, viewId }: { appId: string; viewId: string }) 
         {menu && (
           <Popover x={menu.x} y={menu.y} width={252} onClose={() => setMenu(null)} label="Window options">
             <MenuItem icon="window" onClick={back}>Move back to main window</MenuItem>
+            {!isCore && declaresSidebarPanel({ appId, viewId }) && <MenuItem icon="sidepanel" onClick={() => dock("side")}>Dock in main window's sidebar</MenuItem>}
+            {!isCore && <MenuItem icon="pin" onClick={() => dock("top")}>Dock under main window's top bar</MenuItem>}
+            {desktopWindowId() && <MenuItem icon="layers" check={floats} onClick={() => { setMenu(null); toggleFloat(); }}>Keep on top</MenuItem>}
             <MenuSep />
             <MenuItem icon="x" shortcut={formatShortcut("Mod+W")} onClick={() => { setMenu(null); closeThisWindow(); }}>Close window</MenuItem>
           </Popover>
         )}
+        <WindowCaption />
       </div>
       <div class="pbody" id="main" role="main">
         {isCore ? <CorePage pageId={viewId} params={params} /> : gone ? <div class="frame-note"><Icon name="warn" size={20} /><div>{name} is not available any more. This window will close.</div></div> : <AppFrame item={item} app={app!} slotOverride="window" handoff={handoff} />}

@@ -1,13 +1,15 @@
 // What a run waits on, in the thread: a question the agent asked (answered right here) or a request to allow something
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
-import { Button, Icon, Pill, Spinner } from "@mini/kit";
+import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { StainValues } from "./StainValues";
+import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
 function expiresIn(at?: number): string {
   if (!at) return "";
@@ -24,21 +26,37 @@ function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--agent)", marginTop: 6, flex: "none" }} />;
+export const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
 /** How a risk class reads to a person, and what it means for them. */
-export const RISK: Record<RiskClass, { label: string; kind: PillKind; effect: string }> = {
-  read: { label: "Reads", kind: "neutral", effect: "Only reads; nothing changes." },
-  write_local: { label: "Changes in Mini", kind: "agent", effect: "Changes something in Mini on this device." },
-  write_external: { label: "Changes outside Mini", kind: "warn", effect: "Changes something outside Mini." },
-  send_publish: { label: "Sends or publishes", kind: "warn", effect: "Sends or publishes something other people can see." },
-  destructive: { label: "Deletes", kind: "danger", effect: "Deletes or overwrites something; it may not be possible to undo." },
-  credential: { label: "Uses credentials", kind: "danger", effect: "Uses a sign-in, key or other credential." },
+export const RISK: Record<RiskClass, { label: string; kind: PillKind; effect: string; because: string }> = {
+  read: { label: "Reads", kind: "neutral", effect: "Only reads; nothing changes." , because: "only reads; nothing changes" },
+  write_local: { label: "Changes in Mini", kind: "agent", effect: "Changes something in Mini on this device." , because: "changes something in Mini on this device" },
+  write_external: { label: "Changes outside Mini", kind: "warn", effect: "Changes something outside Mini." , because: "changes something outside Mini" },
+  send_publish: { label: "Sends or publishes", kind: "warn", effect: "Sends or publishes something other people can see." , because: "sends or publishes something other people can see" },
+  destructive: { label: "Deletes", kind: "danger", effect: "Deletes or overwrites something; it may not be possible to undo." , because: "deletes or overwrites something" },
+  credential: { label: "Uses credentials", kind: "danger", effect: "Uses a sign-in, key or other credential." , because: "uses a sign-in, key or other credential" },
 };
+
+/** The card's kind glyph and risk word for each class (TRUST-SPEC 5): only what the class itself says. */
+const RISK_KIND: Record<RiskClass, ApprovalKind> = {
+  read: "read", write_local: "change", write_external: "change", send_publish: "send", destructive: "delete", credential: "change",
+};
+const RISK_LEVEL: Record<RiskClass, ApprovalRisk> = {
+  read: "low", write_local: "low", write_external: "medium", send_publish: "medium", destructive: "high", credential: "high",
+};
+/**
+ * The Undo cell while the host's card is not there (a legacy request, or before it is read): "Read only" for a read, and
+ * otherwise "Can't be undone", because an Undo nobody stated is never shown as better than no (TRUST-SPEC 5.7, rule 9).
+ */
+const RISK_UNDO: Partial<Record<RiskClass, { state: ApprovalUndoState; text: string }>> = {
+  read: { state: "readonly", text: "Read only" },
+};
+const NO_UNDO = { state: "no" as const, text: "Can't be undone" };
 
 export function RiskPill({ risk }: { risk?: RiskClass }) {
   const r = risk ? RISK[risk] : undefined;
@@ -46,7 +64,7 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "6px 8px", borderRadius: 8, background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 function inputPreview(input: unknown): string {
   if (input === undefined || input === null) return "";
@@ -66,14 +84,56 @@ function inputPreview(input: unknown): string {
   }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
 }
 
-/** A request to allow an action: what it is, how risky, what it would do, and Review (the shell decides, never this pane). */
+/**
+ * The host's card for a waiting request, read once per request (`threadCard.ts`) and again each time the host rewrote the
+ * request (`rev`: the Stain swaps made on it), so the card never keeps naming an address the call no longer carries.
+ * Undefined until it is read, and for a request that has none.
+ */
+function useThreadCard(c: Controller, requestId: string | undefined, rev = 0): ThreadCard | undefined {
+  const [card, setCard] = useState<{ id?: string; rev?: number; card?: ThreadCard }>({});
+  const host = (c as Partial<Controller>).mini as HostReader | undefined;
+  useEffect(() => {
+    let live = true;
+    void fetchThreadCard(host, requestId).then((got) => { if (live) setCard({ id: requestId, rev, card: got }); });
+    return () => { live = false; };
+  }, [requestId, rev]);
+  return card.id === requestId && card.rev === rev ? card.card : undefined;
+}
+
+/**
+ * Stain (labs): the input a request waits with on the host after the person swapped an address on its card (`rev` swaps):
+ * the step still holds the input the model wrote. Undefined with no swap, until it is read, and when the read fails.
+ */
+function useSwappedInput(c: Controller, requestId: string | undefined, rev: number): unknown {
+  const [got, setGot] = useState<{ id?: string; rev?: number; input?: unknown }>({});
+  const host = (c as Partial<Controller>).mini as HostReader | undefined;
+  useEffect(() => {
+    if (!requestId || !rev || typeof host?.request !== "function") return;
+    let live = true;
+    void host.request("GET", `/api/v1/requests/${encodeURIComponent(requestId)}`)
+      .then((r) => { if (live) setGot({ id: requestId, rev, input: (r as { detail?: { input?: unknown } } | undefined)?.detail?.input }); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [requestId, rev]);
+  return got.id === requestId && got.rev === rev ? got.input : undefined;
+}
+
+/**
+ * A request to allow an action, in the thread's compact form (TRUST-SPEC 5.11): the title, who asks and the risk label, the
+ * What and Where lines and the Undo glyph, from the host's card when the request has one, then Review. The shell decides,
+ * never this pane: the only button is Review, which opens the shell's dialog over this pane (`request.review`).
+ */
 export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
+  // Stain (labs): a swap rewrote the waiting call on the host, so the card and the preview are read again from the host;
+  // until that read is back the step's own (now old) input is not shown.
+  const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
+  const card = useThreadCard(c, step.request, swaps);
+  const swapped = useSwappedInput(c, step.request, swaps);
   const [steering, setSteering] = useState(false);
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const preview = step.diff ? "" : inputPreview(step.input);
-  const risk = step.risk ? RISK[step.risk] : undefined;
+  const preview = step.diff ? "" : swaps ? (swapped === undefined ? "" : inputPreview(swapped)) : inputPreview(step.input);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -118,51 +178,60 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
       setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
+  // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
+  const hint = inputHint(swaps ? swapped : step.input);
+  const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
+  const place = review?.path ?? step.diff?.path;
+  const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
+  const undo = (step.risk ? RISK_UNDO[step.risk] : undefined) ?? NO_UNDO;
+  const expires = expiresIn(step.requestExpiresAt);
+  const riskClass = card?.riskClass ?? step.risk;
+  const title = card?.title ?? step.title.split(" · ")[0];
   return (
-    <div class="req req-card" role="group" aria-label={`The agent asks to ${what}`}
-      onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target === e.currentTarget) { e.preventDefault(); reviewRequest(c, step.request); } }} tabIndex={-1}>
-      <Dot />
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-        <div>
-          <div class="q">Allow {what}?</div>
-          <div class="sub">{[inputHint(step.input), `Mini asked you in Requests and the island. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ")}</div>
+    <div class="req-thread req-card">
+      <ApprovalCard class="req" variant="compact" who="agent" source="Agent" title={title}
+        kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
+        riskLabel={riskClass ? RISK[riskClass].label : undefined}
+        what={card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title} where={card ? card.where.text : where}
+        undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
+        expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
+        attrs={{ "data-card": card ? "host" : "step" }}
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        note={<>
+          {card?.agentId && (
+            <span class="req-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
+              <span class="sr-only">Agent ID: </span>{card.agentId.text}
+            </span>
+          )}
+          Mini asked you in Requests and the island. You allow or deny it in the review.
+        </>}
+        actions={canSteer && !said ? <>
+          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
+          {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
+        </> : undefined} />
+      {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
+      <StainValues step={step} c={c} runId={runId} />
+      {review && (
+        <div class="ask-acts" style={{ alignItems: "center" }}>
+          <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${review.path} in the Editor (read-only)`} onClick={() => void toEditor()}>
+            {sending ? "Sending…" : "Review in Editor"}
+          </Button>
+          {sent && <span role={sent.ok ? "status" : "alert"} class="muted" style={{ fontSize: "var(--fs-meta)" }}>
+            {sent.ok ? (sent.status === "duplicate" ? "Already in the Editor. Allow or deny it here." : "Shown in the Editor. Nothing is applied until you allow it here.") : sent.error}
+          </span>}
         </div>
-        {risk && (
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-            <RiskPill risk={step.risk} />
-            <span>{risk.effect}</span>
-          </div>
-        )}
-        {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
-        {review && (
-          <div class="ask-acts" style={{ alignItems: "center" }}>
-            <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${review.path} in the Editor (read-only)`} onClick={() => void toEditor()}>
-              {sending ? "Sending…" : "Review in Editor"}
-            </Button>
-            {sent && <span role={sent.ok ? "status" : "alert"} class="muted" style={{ fontSize: "var(--fs-meta)" }}>
-              {sent.ok ? (sent.status === "duplicate" ? "Already in the Editor. Allow or deny it here." : "Shown in the Editor. Nothing is applied until you allow it here.") : sent.error}
-            </span>}
-          </div>
-        )}
-        {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
-        {canSteer && !said && (
-          <div class="ask-acts">
-            <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
-            {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
-          </div>
-        )}
-        {steering && !said && (
-          <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(); }}>
-            <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}
-              ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
-              onInput={(e) => setText(e.currentTarget.value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSteering(false); } }} />
-            <Button type="submit" size="sm" disabled={!text.trim()}>Deny and send</Button>
-          </form>
-        )}
-        <div role="status" class={said ? "muted ask-note" : "visually-hidden"}>{said || `The agent is waiting for you to allow: ${what}.`}</div>
-      </div>
-      <Button kind="primary" size="sm" label="Review and allow" onClick={() => reviewRequest(c, step.request)}>Review</Button>
+      )}
+      {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
+      {steering && !said && (
+        <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(); }}>
+          <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}
+            ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
+            onInput={(e) => setText(e.currentTarget.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setSteering(false); } }} />
+          <Button type="submit" size="sm" disabled={!text.trim()}>Deny and send</Button>
+        </form>
+      )}
+      {said && <div role="status" class="muted ask-note">{said}</div>}
     </div>
   );
 }
@@ -226,11 +295,11 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText }: { q: 
     next.click();
   };
   return (
-    <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: 600, overflowWrap: "anywhere" }}>
-        {total > 1 && <span class="num muted" style={{ fontWeight: 500, marginRight: 6 }}>{n} of {total}</span>}
+    <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+      <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>
+        {total > 1 && <span class="num muted" style={{ fontWeight: "var(--fw-medium)", marginRight: "var(--sp-15)" }}>{n} of {total}</span>}
         {q.prompt}
-        {multi && <span class="muted" style={{ fontWeight: 400 }}> (pick any)</span>}
+        {multi && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}> (pick any)</span>}
       </div>
       {choices.length > 0 && (
         <div class="ask-choices" role={multi ? "group" : "radiogroup"} aria-labelledby={labelId} onKeyDown={arrows}>
@@ -239,12 +308,12 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText }: { q: 
             const tab = multi || on || (!picks.length && i === 0) ? 0 : -1;
             return (
               <button key={ch.id} type="button" class="ask-choice ask-option" role={multi ? "checkbox" : "radio"} aria-checked={on} tabIndex={tab} disabled={busy}
-                style={{ ...(on ? picked : {}), ...(ch.description ? { borderRadius: 12, alignItems: "flex-start" } : {}) }} onClick={() => onPick(ch.id)}>
+                style={{ ...(on ? picked : {}), ...(ch.description ? { borderRadius: "var(--r-xl)", alignItems: "flex-start" } : {}) }} onClick={() => onPick(ch.id)}>
                 <span aria-hidden="true" style={{ ...mark, borderRadius: multi ? 3 : "50%", marginTop: ch.description ? 2 : 0 }}>
-                  {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "50%", background: "currentColor" }} />)}
+                  {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: 6, fontSize: "var(--fs-micro)", fontWeight: 600, color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{ch.description}</span>}
                 </span>
               </button>
@@ -279,17 +348,20 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const [picks, setPicks] = useState<Picks>({});
   const [texts, setTexts] = useState<Texts>({});
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const submitted = useRef(false);
   const shellHere = inShell() && !!step.request;
   const send = async (decision: "answer" | "deny", reply: QuestionReply = {}, what: string = decision) => {
-    if (!step.request || state.busy || state.done) return;
+    if (!step.request || submitted.current) return;
     if (decision === "answer" && !reply.choiceId && !reply.done && !reply.text?.trim()) {
       setState({ error: choices.length ? "Pick a choice or write an answer." : "Write an answer." });
       return;
     }
+    submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else {
+      submitted.current = false;
       setState({ error: r.error });
       if (r.fallback) openRequests(c, step.request);
     }
@@ -318,13 +390,13 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   return (
     <div class="req ask-card" role="group" aria-label={`The agent asks: ${ask?.prompt ?? "a question"}`}>
       <Dot />
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
           <div class="q">{ask?.prompt ?? "The agent has a question"}</div>
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
         {shellHere && !state.done && multi && (
-          <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: 12 }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
+          <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
             {parts.map((q, i) => (
               <QuestionPart key={q.id} q={q} n={i + 1} total={parts.length} picks={picks[q.id] ?? []} texts={texts[q.id] ?? ""} busy={busy} onPick={(id) => pick(q, id)}
                 onText={(t) => { setTexts((prev) => ({ ...prev, [q.id]: t })); clearError(); }} />
@@ -334,7 +406,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing.length} of {parts.length} answered</span>}
               <span style={{ flex: 1 }} />
-              <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
+              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
             </div>
           </form>
         )}
@@ -361,7 +433,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               {handoff && <Button size="sm" kind="primary" disabled={busy} onClick={() => void send("answer", { done: true }, "done")}>{state.busy === "done" ? "Sending…" : "Done"}</Button>}
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               <span style={{ flex: 1 }} />
-              <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
+              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
             </div>
           </>
         )}

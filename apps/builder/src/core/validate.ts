@@ -5,6 +5,7 @@ import { parseBotPack } from "./bot";
 import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
 import { LIMITS, byteLength, draftToManifest, scaffoldFiles, skillName, slugify, totalBytes } from "./generate";
+import { INTRO_LIMITS, chars, hasControl, introProblems } from "./intro";
 import type { Draft, Fix, Issue, ManifestPart, Severity } from "./types";
 
 /** `dev.mini` and everything under it is Mini's (crates/mini-contract namespace.rs). */
@@ -70,6 +71,18 @@ export function manifestProblems(m: any): Issue[] {
   }
   for (const [i, c] of (Array.isArray(m?.capabilities) ? m.capabilities : []).entries()) {
     if (!(CAPABILITY_IDS as readonly string[]).includes(c?.id)) e("manifest.capability", `unknown capability ${c?.id}`, `capabilities[${i}].id`);
+  }
+  if (m?.intro !== undefined) {
+    // First look: the host's `validate_intro`. Plain text, short, one to three notes, known views.
+    const text = (v: unknown, max: number) => typeof v === "string" && !!v.trim() && chars(v) <= max && !hasControl(v);
+    const notes: any[] = Array.isArray(m.intro?.notes) ? m.intro.notes : [];
+    if (notes.length < 1 || notes.length > INTRO_LIMITS.notes) e("manifest.intro-notes", `intro.notes must have 1 to ${INTRO_LIMITS.notes} notes`, "intro.notes");
+    if (m.intro?.badge !== undefined && !text(m.intro.badge, INTRO_LIMITS.badge)) e("manifest.intro-badge", `intro.badge must be 1 to ${INTRO_LIMITS.badge} characters, without control characters`, "intro.badge");
+    for (const [i, n] of notes.entries()) {
+      if (!text(n?.title, INTRO_LIMITS.title)) e("manifest.intro-title", `intro.notes[${i}].title must be 1 to ${INTRO_LIMITS.title} characters, without control characters`, `intro.notes[${i}].title`);
+      if (!text(n?.body, INTRO_LIMITS.body)) e("manifest.intro-body", `intro.notes[${i}].body must be 1 to ${INTRO_LIMITS.body} characters, without control characters`, `intro.notes[${i}].body`);
+      if (n?.view !== undefined && !views.some((v) => v?.id === n.view)) e("manifest.intro-view", `intro.notes[${i}].view names the unknown view ${n.view}`, `intro.notes[${i}].view`);
+    }
   }
   return out;
 }
@@ -189,11 +202,17 @@ export function validateDraft(d: Draft): Issue[] {
     for (const c of hardcodedColors(d.files.styles)) add("styles.color", "warn", `src/styles.css line ${c.line} writes the colour ${c.value}. Use a kit token like var(--ink), so it follows light and dark.`, "files.styles");
   }
 
+  // ---- First look (Labs): the note members see the first time they open this version
+  const viewIds = (Array.isArray(manifest.views) ? manifest.views : []).map((v: any) => String(v?.id));
+  for (const p of introProblems(d, viewIds)) add(p.code, "error", p.message, p.path);
+
   // ---- the generated manifest, and size
   // The id, name and version already have friendlier rows above; the contract check adds the rest (and is the safety net for those three).
   const friendly = new Set(["manifest.id", "manifest.name", "manifest.version", "manifest.publisher"]);
   const covered = (c: string) => out.some((o) => o.code.startsWith({ "manifest.id": "id.", "manifest.name": "name.", "manifest.version": "version.", "manifest.publisher": "publisher." }[c] ?? "\0"));
-  out.push(...manifestProblems(manifest).filter((p) => !(friendly.has(p.code) && covered(p.code))));
+  // The First look rows above say the same as the contract's intro rows, in plainer words.
+  const introSaid = out.some((o) => o.code.startsWith("intro."));
+  out.push(...manifestProblems(manifest).filter((p) => !(friendly.has(p.code) && covered(p.code)) && !(introSaid && p.code.startsWith("manifest.intro"))));
   const files = scaffoldFiles(d);
   if (byteLength(files["manifest.json"]!) > LIMITS.manifestBytes) add("size.manifest", "error", "manifest.json is over 64 KB.", "manifest");
   for (const [p, t] of Object.entries(files)) if (byteLength(t) > LIMITS.fileBytes) add("size.file", "warn", `${p} is over ${LIMITS.fileBytes / 1024} KB. Split it or trim it.`, `files.${p}`);

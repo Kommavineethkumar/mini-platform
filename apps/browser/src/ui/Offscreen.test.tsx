@@ -4,18 +4,32 @@ import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
-const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn();
+const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
+const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
+const splitTab = vi.fn();
+const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
-vi.mock("../pages", () => ({ pages }));
+vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../webview", () => ({ wv: { hitTest } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
-vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title }));
+vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));
+vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
+vi.mock("../live", () => ({ quietToast }));
+vi.mock("../tabActions", () => ({ copyText, openTab, splitTab }));
+vi.mock("../siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
+const { PageActions } = await import("./PageActions");
+const { PageContextMenu } = await import("./PageContextMenu");
 const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); hitTest.mockReset(); });
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear(); splitTab.mockClear();
+  pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
+  tabs.value = { activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
+  scope.workspace = "fixture/engineering";
+});
 afterEach(() => { render(null, root); root.remove(); });
 
 it("maps the context point to page pixels and includes the host hit result", async () => {
@@ -44,4 +58,179 @@ it("blocks context interactions and keyboard binding while the agent drives", as
   expect(menu).not.toHaveBeenCalled(); expect(hitTest).not.toHaveBeenCalled();
   expect(root.querySelector("textarea")!.disabled).toBe(true);
   expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), false);
+});
+
+const dispatchMenu = (target: ParentNode) => {
+  target.querySelector("canvas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+};
+
+it("drops a delayed hit test after the same-address document reloads", async () => {
+  const menu = vi.fn();
+  let finish!: (hit: { selectionText: string }) => void;
+  hitTest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(() => { dispatchMenu(root); });
+  expect(hitTest).toHaveBeenCalledOnce();
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  await act(async () => { finish({ selectionText: "Old selection" }); await new Promise(r => setTimeout(r, 0)); });
+  expect(menu).not.toHaveBeenCalled();
+});
+
+it.each(["same-address reload", "workspace change", "current visit"])("keeps an open context menu's selection bound to its source (%s)", async (change) => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ selectionText: "Deliberately selected text" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => { dispatchMenu(root); });
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
+  const ask = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  if (change === "workspace change") scope.workspace = "fixture/design";
+  await act(async () => { ask.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  if (change === "current visit") {
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from A",
+      attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Deliberately selected text" }] } });
+  } else {
+    expect(send).not.toHaveBeenCalled();
+    expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+  }
+});
+
+it("accepts one direct action per page menu, then accepts an action on a newly opened menu", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const first = menu.mock.calls[0][0];
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
+  await act(async () => { item("Open Link in New Tab").click(); item("Open Link in New Tab").click(); item("Copy Link Address").click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", { after: "a", parentId: "a", private: false });
+  expect(copyText).not.toHaveBeenCalled();
+  await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
+  await act(async () => item("Copy Link Address").click());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+});
+
+it("a link or image opened from the page menu remembers the tab it came from (Kin opener)", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", srcUrl: "https://img.example/a.png", mediaType: "image" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const item = (text: string) => { const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === text); if (!b) throw new Error(`no menu item ${text}`); return b; };
+  for (const [label, url] of [["Open Link in New Tab", "https://link.example/"], ["Open Link in Split Pane", "https://link.example/"], ["Open Image in New Tab", "https://img.example/a.png"]] as const) {
+    openTab.mockClear().mockResolvedValue("new");
+    await act(async () => render(h(PageContextMenu, { menu: { ...menu.mock.calls[0][0] }, onClose: close }), root));
+    await act(async () => item(label).click());
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledOnce());
+    expect(openTab.mock.calls[0]).toEqual([url, expect.objectContaining({ after: "a", parentId: "a" })]);
+  }
+});
+
+it("shares the context menu action lock with its Agent and Notes items", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(async () => { item("Ask Agent about Selection").click(); item("Save Selection to Notes").click(); item("Open Link in New Tab").click(); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
+  expect(openTab).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("accepts one toolbar page action before closing, and one after an explicit reopen", async () => {
+  const close = vi.fn();
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
+  await show("first-opening");
+  await act(async () => {
+    item("Ask Agent about Selection").click();
+    item("Ask Agent about Selection").click();
+    item("Save Selection to Notes").click();
+  });
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Explain this selection from A",
+    attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Reviewed selection" }],
+  } });
+  await show("second-opening");
+  await act(async () => item("Save Selection to Notes").click());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ intent: "create.note" }));
+});
+
+it.each(["same-address reload", "workspace change", "tab change"])("refuses a stale toolbar menu after %s", async (changed) => {
+  const close = vi.fn();
+  const show = (key: string) => act(async () => render(h(PageActions, { key, tabId: "a", selection: "Reviewed selection", onDone: close }), root));
+  const ask = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  await show("old");
+  if (changed === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  if (changed === "workspace change") scope.workspace = "fixture/design";
+  if (changed === "tab change") tabs.value = { ...tabs.value, activeId: "other" };
+  await act(async () => ask().click());
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+  tabs.value = { ...tabs.value, activeId: "a" };
+  await show("fresh");
+  await act(async () => ask().click());
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as soon as the popover requests dismissal", async action => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const first = menu.mock.calls[0][0];
+  const item = (text: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+    if (!found) throw new Error(`Missing ${text} action`);
+    return found;
+  };
+  await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
+  await act(async () => {
+    const old = item(action);
+    old.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(openTab).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
+  await act(async () => item("Copy Link Address").click());
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+it.each(["workspace changes", "source stays current"])("splits a new link tab only if its source is still current (%s)", async (change) => {
+  const menu = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  let opened = (_id: string) => {};
+  openTab.mockReturnValueOnce(new Promise<string>(resolve => { opened = resolve; }));
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: vi.fn() }), root));
+  const split = [...root.querySelectorAll("button")].find(node => node.textContent?.trim() === "Open Link in Split Pane");
+  if (!split) throw new Error("Missing split pane action");
+  await act(async () => split.click());
+  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", {
+    after: "a", parentId: "a", private: false, activate: false,
+  });
+  if (change === "workspace changes") scope.workspace = "fixture/new-workspace";
+  await act(async () => opened("opened-background-tab"));
+  if (change === "workspace changes") expect(splitTab).not.toHaveBeenCalled();
+  else expect(splitTab).toHaveBeenCalledExactlyOnceWith("opened-background-tab");
 });

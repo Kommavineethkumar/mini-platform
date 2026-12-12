@@ -2,23 +2,39 @@
 // Island app would (state/islandActivities.ts), and is what the person sees when that app is not installed, is turned off or has stopped
 // answering. When the Island app is live this renders only an empty slot (the app's box sits over it) and the shell's own "Mic in use" chip.
 import { useRef } from "preact/hooks";
-import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useFocusScope, textPx } from "@mini/kit";
+import type { JSX } from "preact";
+import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
+import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
-import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
+import { activityNow, activityState, routeAct } from "../state/islandActivities";
+import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
+import { glanceRequest, shields } from "../state/glanceSafe";
+import { stainLabOn } from "../state/stainLab";
+import { requestStainHint } from "../state/trustModel";
+import { StainHint } from "../pages/common/StainHint";
+import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
-import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
+import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
+import { labTide, labTideSnooze } from "../state/labSignals";
+import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
+import { forgetSettled, settledLines, settledShown, type SettledLine } from "../state/tideSettled";
+import "./tideSettled.css";
+import { TideCells } from "./tideCells";
+import { IslandAnswerButtons, islandAnswerOf } from "./tideIsland";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
-import { dock, pillW } from "./voice/hostState";
+import { dock, pillW, takeover } from "./voice/hostState";
 import { routeEnv } from "./voice/routeEnv";
-
-const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
-const presented = () => buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
+import { tailShown } from "../state/pointerTailStore";
+import { labIslandControls } from "../state/labSignals";
+import { CC_HINT } from "../state/islandControls";
+import { ccOpen, ccPress, openControls, openEntry, pressAbort, pressCancel, pressEnd, pressMove, pressStart } from "../state/islandControlsStore";
+import { IslandControls } from "./IslandControls";
 
 const legacyState = (a: PresentedActivity) => a.legacy?.state ?? "";
 const label = (a: PresentedActivity) => (a.legacy ? ISLAND_LABEL[(legacyState(a) as keyof typeof ISLAND_LABEL)] ?? "Working" : ({ progress: "Working", timer: "Timer", recording: "Recording", media: "Playing", agent: "Agent", download: "Downloading", call: "On a call", generic: "Activity" } as const)[a.kind]);
@@ -29,8 +45,8 @@ function Bar({ a }: { a: PresentedActivity }) {
   if (a.progress === undefined) return null;
   const done = Math.round(a.progress * total);
   return (
-    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: 2, flex: "none" }}>
-      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
+    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
+      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </span>
   );
 }
@@ -40,8 +56,8 @@ const tint = (t?: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var
 function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t">Mini</span></>;
   const ls = legacyState(a);
-  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
-  if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
+  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
+  if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
   if (ls === "done") return <><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span><span class="tx">{a.title || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
   if (ls === "admin") return <><Icon name="org" size={13} /><span class="tx">{a.title}</span><span class="muted">{nameOf(a.appId)}</span></>;
   if (a.endedAt) return <><span style={{ color: tint(a.tint ?? "ok"), display: "flex" }}><Icon name={a.icon ?? "check"} size={13} /></span><span class="tx">{a.title}</span></>;
@@ -50,10 +66,10 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   return (
     <>
       {a.kind === "recording" || a.kind === "call"
-        ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--danger)", flex: "none", animation: "mic-rec 1.4s ease-in-out infinite" }} />
+        ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "var(--r-round)", background: "var(--danger)", flex: "none", animation: "mic-rec 1.4s ease-in-out infinite" }} />
         : a.kind === "progress" || a.kind === "agent" || ls === "working" ? <Breath size={7} /> : <span style={{ color: tint(a.compact?.tint ?? a.tint), display: "flex" }}><Icon name={icon} size={13} /></span>}
       {live(a) && (a.kind === "progress" || a.kind === "agent" || ls === "working")
-        ? <Shimmer style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
+        ? <Shimmer style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
         : <span class="tx" style={a.stale ? { opacity: 0.6 } : undefined}>{a.title}</span>}
       {text && <span class="num" style={{ color: tint(a.compact?.tint ?? a.tint), flex: "none" }}>{text}</span>}
       {a.progress !== undefined && live(a) && <span class="isl-line"><ProgressLine value={a.progress} label="Progress" /></span>}
@@ -73,9 +89,9 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
   const actions = a.endedAt ? [] : a.actions ?? [];
   return (
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
-      <button type="button" class="isl-run" onClick={() => act("open", a)} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
+      <button type="button" class="isl-run" onClick={() => { if (labIslandControls.peek()) openEntry(a.key, a.appId); else act("open", a); }} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
-        <span style={{ fontWeight: 600 }}>{nameOf(a.appId)}</span>
+        <span style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
         <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
@@ -88,36 +104,92 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
   );
 }
 
+/** Tide: what became of a request this window was showing, when it was settled away from it (answered on the phone or by
+ *  an admin, or lapsed). It only shows; the button only opens Requests, and the close only forgets the line. While anyone
+ *  else may be looking the line says only where it was settled. */
+function SettledRow({ l, short, page }: { l: SettledLine; short: boolean; page: boolean }) {
+  return (
+    <div class="isl-settled" data-how={l.how}>
+      <span class="isl-settled-icon" data-icon={l.icon} aria-hidden="true"><Icon name={l.icon} size={13} /></span>
+      <span class="isl-settled-text">{short ? l.short : l.text}</span>
+      {page && <Button size="sm" onClick={() => { islandOpen.value = false; navigate(`requests/${l.id}`); }}>Show in Requests</Button>}
+      <IconButton icon="x" label="Forget this line" onClick={() => { forgetSettled(l.id); }} />
+    </div>
+  );
+}
+
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
+  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; }, trap: true });
+  useExit(ref); // closing leaves a fading copy that shrinks back toward the island (kit exit.ts, motion.css)
   const list = presented();
   const top = list[0] ?? null;
   const rows = list.filter((a) => !a.appId.startsWith("core"));
-  const pending = livePending.value.filter((r) => !dismissedRequests.value.has(r.id)).slice(0, 4);
+  // Requests wait for an answer (labs.tidesnooze, with Tide): a request is never put away here either. "Not now" becomes
+  // Snooze (its toast leaves for ten minutes; the row stays), and an earlier "Not now" no longer hides a request.
+  const asks = labTide.value && labTideSnooze.value;
+  const pending = livePending.value.filter((r) => asks || !dismissedRequests.value.has(r.id)).slice(0, 4);
   const more = livePending.value.length - pending.length;
   const now = activityNow.value;
+  // Tide: requests settled away from this window keep a line here for a while (state/tideSettled.ts). Read from the wall
+  // clock, as the snooze words are; a request that is waiting again (the same id) is shown as waiting, not settled.
+  const settled = labTide.value ? settledShown(settledLines.value, Date.now()).filter((l) => !livePending.value.some((r) => r.id === l.id)) : [];
+  const settledPage = settled.length > 0 && getPages().some((p) => p.id === "requests");
+  /** Snooze never runs past the request's expiry ("Snooze 6 min"), and is not offered when it expires too soon. */
+  // Read from the wall clock: the activity clock only moves with activity.
+  const snoozeWords = (r: { expiresAt?: number | null }) => snoozeLabel(Date.now(), r.expiresAt);
+  const seenOf = (r: { summary: string; appId?: string | null; kind: string }) => glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value);
+  /** Tide: how soon a request expires, once that is near, as the toast says it (it only shows; not while someone else may
+   *  be looking, as in the toast). */
+  /** Labs Stain: "Carries a value from …" under a request that carries a value a page showed (never while someone else may
+   *  be looking, as the text above). It only shows; the row's buttons are the same. */
+  const stainLab = stainLabOn.value;
+  const stainOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : requestStainHint(r, stainLab));
+  const soonText = (r: { expiresAt?: number | null }) => {
+    const soon = labTide.value ? expiryText(Date.now(), r.expiresAt) : undefined;
+    return soon ? <span class="muted"> · {soon}</span> : null;
+  };
   return (
     <>
       <div class="isl-scrim" aria-hidden="true" onClick={() => { islandOpen.value = false; }} />
       <div ref={ref} tabIndex={-1} class="island-card" role="dialog" aria-label="Activity">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-25)" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
-            <div style={{ fontSize: textPx(13.5), marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
+            <div style={{ fontSize: textPx(13.5), marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
         {rows.map((a) => <Row key={a.key} a={a} now={now} />)}
-        {pending.map((r) => (
-          <div class="isl-need" key={r.id}>
+        {pending.map((r, place) => { const seen = seenOf(r), hint = seen.reduced ? undefined : stainOf(r);
+          // Tide: the card's four cells under the summary, and Deny and Approve in place of Review only beside them
+          // (frame/tideIsland.tsx, the toast's own rule; never while someone else may be looking).
+          const quick = islandAnswerOf(r, labTide.value, seen.inPlace && !seen.reduced);
+          return (
+          <div class="isl-need" key={r.id} data-tide-answer={quick ? "" : undefined}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
-            <span class="s"><b>Needs you:</b> {r.summary}</span>
-            <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>
-            <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
+            <span class="isl-need-body">
+              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}</span>
+              {quick && <TideCells line={quick.line} />}
+              {hint && <StainHint text={hint} class="isl-need-stain" />}
+            </span>
+            {asks
+              ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
+              : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
+            {quick
+              ? <IslandAnswerButtons r={r} answer={quick} place={place} />
+              : <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>}
           </div>
-        ))}
+        ); })}
+        {settled.map((l) => <SettledRow key={l.id} l={l} short={shields(glanceAudience.value)} page={settledPage} />)}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
+        {labIslandControls.value && (
+          // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.
+          <div class="isl-cc-foot" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+            <span class="muted" style={{ flex: 1 }}>Hold the island, or hold Enter on it, for controls.</span>
+            <Button size="sm" icon="gear" onClick={() => { openControls(); }}>Controls</Button>
+          </div>
+        )}
       </div>
     </>
   );
@@ -127,25 +199,72 @@ export function IslandView() {
   const list = presented();
   const shown = list.slice(0, DEFAULT_VISIBLE), more = Math.max(0, list.length - DEFAULT_VISIBLE);
   const e = shown[0] ?? null;
-  const voice = voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice");
+  // The Voice button can be hidden in Settings › Appearance › Top bar (SET-09); the talk shortcut still starts Voice, and
+  // "Mic in use" always shows.
+  const voice = topbarVoiceButton.value && (voiceAvailable() || launchable.value.some((a) => a.id.split(".").pop() === "voice"));
   const open = islandOpen.value;
   const mic = micActive.value;
   const micWho = mic ? appById.value.get(mic.appId)?.manifest.name ?? mic.appId : "";
   const text = e ? `${label(e)}: ${e.title}` : "Mini is idle";
   const byApp = presenter.value === "app";
   const now = activityNow.value;
+  // Pointer tail (labs.pointertail): while the window is focused (and not on touch) the tail is the status, so the island's
+  // pill steps aside; Voice, "Mic in use" and the live region below stay. Unfocused, the island is the status again.
+  // One island as a controller (labs.islandcc): while the island is pressed or its control centre is open, it stays where it
+  // is (a press on an unfocused window focuses it, which would otherwise hand the status to the Pointer tail mid-press).
+  const cc = labIslandControls.value;
+  const ccUp = cc && ccOpen.value;
+  const press = cc ? ccPress.value : "idle";
+  const tail = !byApp && tailShown.value && !ccUp && press === "idle";
+  // With the Island app presenting, its docked pill steps aside the same way (frame/voice/IslandHost.tsx); the shell's quiet
+  // Voice pill stands in for it, so Voice is still one press away.
+  const appTailed = byApp && tailShown.value && press === "idle" && takeover.value === "rest" && dock.value.h <= 48;
+  const bare = !ccUp && (byApp || (tail && !voice && !mic));
+  const swallow = useRef(false);
+  const holdProps: JSX.HTMLAttributes<HTMLButtonElement> = cc ? {
+    // The press keeps the pointer: the hint appearing re-centres the wrap and moves the island under a still pointer, so
+    // "the pointer left" says nothing; moving away is the slop (pressMove), which capture keeps reporting here.
+    onPointerDown: (ev) => {
+      if (ev.button !== 0) return;
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* a synthetic pointer: nothing to capture */ }
+      pressStart({ x: ev.clientX, y: ev.clientY });
+    },
+    onPointerMove: (ev) => { pressMove({ x: ev.clientX, y: ev.clientY }); },
+    onPointerUp: () => { const r = pressEnd(); swallow.current = r === "held" || r === "cancelled"; },
+    onPointerCancel: () => { pressCancel(); },
+    // A long press on touch would open the system menu.
+    onContextMenu: (ev) => { if (ccPress.peek() !== "idle" || ccOpen.peek()) ev.preventDefault(); },
+    // Focus left while Enter (or the pointer) was still down: the release will not come back here, so it is not a hold.
+    onBlur: () => { if (ccPress.peek() === "pressing") pressCancel(); },
+    onKeyDown: (ev) => {
+      // Escape lets go of a press without opening anything: neither the control centre nor, on release, the card.
+      if (ev.key === "Escape" && ccPress.peek() === "pressing") { ev.preventDefault(); ev.stopPropagation(); pressAbort(); return; }
+      if (ev.key !== "Enter" || ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+      ev.preventDefault(); // the button would click on Enter's way down: the click waits for the release
+      if (!ev.repeat) pressStart();
+    },
+    onKeyUp: (ev) => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      if (pressEnd() === "click") islandOpen.value = !islandOpen.peek();
+    },
+  } : {};
+  const onIsland = () => { if (swallow.current) { swallow.current = false; return; } islandOpen.value = !open; };
   return (
     <>
-      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} style={byApp ? { background: "transparent", boxShadow: "none" } : undefined}
-        data-glass={byApp ? undefined : ""} data-glass-id={byApp ? undefined : "island"} data-glass-depth={byApp ? undefined : "1"}>
-        {byApp
+      <div class="island-wrap" role="group" aria-label="Activity island" data-presenter={byApp ? "app" : "builtin"} data-tail={tail || undefined} data-cc={ccUp || undefined} data-cc-press={press !== "idle" ? press : undefined} style={bare ? { background: "transparent", boxShadow: "none" } : undefined}
+        data-glass={bare ? undefined : ""} data-glass-id={bare ? undefined : "island"} data-glass-depth={bare ? undefined : "1"}>
+        {ccUp
+          // The control centre takes the island's own place in the band, at its height: it never covers a pane header.
+          ? <IslandControls />
+          : byApp
           // The Island app draws the pill in a box over this slot; the slot keeps the band's layout steady. Under Liquid
           // Glass the shell's own pills are glass capsules (liquid.css); the app's box is the app's to mark.
           ? (
             <>
               <div class="island-slot" aria-hidden="true" style={{ width: Math.max(pillW.value, 120), height: "var(--isl-h, 30px)" }} />
               {/* The app has nothing on show (it docks no box): the shell keeps a quiet pill here, the way into Voice. */}
-              {dock.value.w === 0 && voice && !mic && (
+              {(dock.value.w === 0 || appTailed) && voice && !mic && (
                 <button type="button" class="island rest" data-testid="island-rest" data-glass="" data-glass-id="island-rest" data-glass-depth="1" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}
                   style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)" }}>
                   <Icon name="mic" size={13} /><span class="rest-label">Voice</span>
@@ -155,7 +274,8 @@ export function IslandView() {
           )
           : (
             <>
-              <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} onClick={() => { islandOpen.value = !open; }}>
+              {!tail && <button type="button" class="island" aria-haspopup="dialog" aria-expanded={open} aria-label={`${text}. ${open ? "Close" : "Open"} activity`} aria-describedby={cc ? "isl-cc-hint" : undefined}
+                title={cc ? `Click for every entry. ${CC_HINT}.` : undefined} {...holdProps} onClick={onIsland}>
                 <Face a={e} now={now} />
                 {shown.length > 1 && (
                   <span class="isl-more" aria-hidden="true">
@@ -163,7 +283,8 @@ export function IslandView() {
                     {more > 0 && <span class="isl-n">+{more}</span>}
                   </span>
                 )}
-              </button>
+              </button>}
+              {cc && !tail && <span id="isl-cc-hint" class="isl-cc-hint">{CC_HINT}</span>}
               {voice && <button type="button" class="voice" aria-label="Start voice" title="Start voice" onClick={() => startVoice("button")}><Icon name="mic" size={13} />{!e && <span>Voice</span>}</button>}
             </>
           )}

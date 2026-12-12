@@ -1,123 +1,88 @@
 // The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
-// Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
-// window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
+// Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
+// window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
+// ("Browser"), Day and Stacks, then Tab Zero and Sites. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
+import { anchorOf, slowUse } from "../state/firstHints";
 import { batch } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
-import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
-import { AppSurfaceMenu } from "./AppSurfaceMenu";
+import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
-import type { InstalledApp } from "@mini/types";
-import { api } from "../api/client";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges, useTooltip } from "@mini/kit";
+import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
+import { sidePanelRoom } from "../state/agentPanel";
 import {
-  activeLabel, askConfirm, badges, closeRuntimeWindow, contexts, isRuntimeWindow, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, signOut, slotsOf, switchContext, toggleAgentPanel as toAgent, toast, winH,
+  activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
-import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openApp, openLauncher, wireLauncher } from "../state/launcher";
+import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
+import { offeredHere } from "../state/phoneShell";
+import { needsComputer } from "@mini/types/needsComputer";
 import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
-import { closeThisWindow } from "../state/popWindows";
+import { wireGravity } from "../state/gravity";
+import { wireAttention } from "../state/attentionStore";
+import { growTiles } from "../state/growStore";
+import { closeMainWindow } from "./closeMain";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
+import { ThreadHeader, ThreadList } from "./sidebar/Thread";
+import { RoomsList } from "./sidebar/Rooms";
+import { JournalList } from "./sidebar/Journal";
+import { labJournal, labTape } from "../state/labs";
+import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { entries, now } from "../state/sidebar";
-import { keyOf, present } from "../state/sidebarModel";
+import { entries, now, rowShow } from "../state/sidebar";
+import { currentPeekEdge } from "../state/sidebarPeek";
+import { keyOf, present, type SbEntry } from "../state/sidebarModel";
+import { currentLanes } from "../state/lanesStore";
+import { RailLanes } from "./sidebar/Lanes";
 import { EntryIcon } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
+import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
+import { SnoozePicker } from "./sidebar/SnoozePicker";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
-import { beginPaneDrag, sbAnnounce } from "./sidebar/dnd";
-import { Grip } from "./sidebar/Grip";
+import { attention, useAppButton } from "./sidebar/appButton";
+import { AccountMenu } from "./sidebar/AccountMenu";
+import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
-import { WorkspaceMenuItem, WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
+import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
+import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
+import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
+import { CairnChip } from "./Cairn";
+import { RehearseChip } from "./Rehearse";
+import { CueSheetChip } from "./CueSheet";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
 const GLASS = !!(MINI?.desktop && MINI.platform === "macos");
+/** A menu, or the snooze picker (a kit Popover drawn as a small dialog): focus in either is still the sidebar's, for peek. */
+const POPOVER = "[role=menu], .mini-menu[role=dialog]";
+/** macOS draws its window buttons over the header; the room for them is released in full screen, where they are hidden. */
 const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
-const attention = (id: string) => (islands.value[id] && islands.value[id]!.kind !== "rest") || !!badges.value[id];
-
-// ---------------------------------------------------------------- context switcher
-function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const t = contexts.value;
-  const act = t?.active;
-  const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
-  return (
-    <Popover x={x} y={y} width={284} onClose={onClose} label="Switch workspace">
-      <EnvironmentList onClose={onClose} />
-      <div class="sb-mh">Local</div>
-      {t?.local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
-      {t?.accounts.map((a) => (
-        <div key={a.id}>
-          <MenuSep />
-          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: 500 }}>{a.status}</span>}</div>
-          {a.orgs.map((o) => (
-            <div key={o.id}>
-              <div style={{ padding: "6px 8px 2px", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
-              {o.workspaces.map((w) => (
-                <div key={w.id}>
-                  <WorkspaceMenuItem seed={w.id} indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
-                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      ))}
-      <MenuSep />
-      <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New local workspace…</MenuItem>
-      <MenuItem icon="org" onClick={() => { onClose(); openCore("settings", "accounts"); }}>Join an organisation…</MenuItem>
-    </Popover>
-  );
-}
-
-// ---------------------------------------------------------------- account menu (PM4)
-function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const t = contexts.value;
-  const act = t?.active;
-  const name = t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "you";
-  const personal = !act?.account;
-  const firstLocal = t?.local[0];
-  return (
-    <Popover x={x} y={y} width={290} up onClose={onClose} label="Account and organisation">
-      <div class="sb-mh">{t?.accounts.length ? `Signed in as ${name}` : "This Mac"}</div>
-      <MenuItem icon="user" check={personal} sub="Your own workspaces" onClick={() => { onClose(); if (!personal && firstLocal) void switchContext({ workspace: firstLocal.id }); }}>Personal</MenuItem>
-      {t?.accounts.flatMap((a) => a.orgs.map((o) => (
-        <MenuItem key={`${a.id}${o.id}`} icon="org" check={act?.org === o.id && act?.account === a.id} sub={`${o.role} · ${o.workspaces.length} workspace${o.workspaces.length === 1 ? "" : "s"}`}
-          onClick={() => { onClose(); const w = o.workspaces[0]; if (w) void switchContext({ account: a.id, org: o.id, workspace: w.id }); else toast("That organisation has no workspaces yet."); }}>{o.name}</MenuItem>
-      )))}
-      <MenuSep />
-      <MenuItem icon="plus" onClick={() => { onClose(); openCore("settings", "accounts"); }}>Join an organisation…</MenuItem>
-      <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "accounts"); }}>Account settings</MenuItem>
-      {t?.accounts.map((a) => (
-        <MenuItem key={a.id} icon="logout" onClick={() => { onClose(); askConfirm({ title: "Sign out?", body: `This removes ${a.user.email} and its organisations from this Mac. Their cached data and org-scoped apps are removed too. Local workspaces stay.`, confirm: "Sign out", danger: true, run: () => signOut(a.id) }); }}>
-          Sign out{(t.accounts.length > 1 ? ` of ${a.user.email}` : "")}
-        </MenuItem>
-      ))}
-    </Popover>
-  );
-}
 
 // ---------------------------------------------------------------- sidebar menu (layouts)
 function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const cur = sidebarLayout.value;
+  const labs = LAB_LAYOUTS.filter((l) => (l.lab === "journal" && labJournal.value) || (l.lab === "tape" && labTape.value));
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe", journal: "book", tape: "history" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -125,6 +90,8 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
       <div class="sb-mh">Sidebar layout</div>
       {LAYOUTS.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
+      {labs.length > 0 && <div class="sb-mh">Labs</div>}
+      {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
       <MenuSep />
       <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); sidebarCollapsed.value = true; }}>Collapse to a rail</MenuItem>}
@@ -134,7 +101,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuSep />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
-      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeThisWindow(); }}>Close window</MenuItem>
+      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
 }
@@ -146,10 +113,10 @@ function RunCard() {
   const total = 5, done = Math.round((e.progress ?? 0) * total);
   return (
     <button type="button" class="run-card" onClick={() => { const it = layout.value.items.find((i) => i.appId === e.appId); if (it) openOnStage(() => focusView(it.id)); }} aria-label={`Run: ${e.text}`}>
-      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: 600, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: "var(--fw-semibold)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
       {e.progress !== undefined && (
-        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: 4 }}>
-          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
+        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: "var(--sp-1)" }}>
+          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
         </div>
       )}
     </button>
@@ -172,20 +139,22 @@ function SidePanel() {
   );
 }
 
-function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: boolean }) {
+function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
-  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  const badge = useRef<HTMLSpanElement>(null);
+  useBump(badge, n); // a count that changes pops once (kit bump.ts)
+  const btn = useAppButton(a);
+  // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
+  const grow = growTiles.value.get(a.id);
   return (
-    <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} onClick={() => openApp(a)}
-        onPointerDown={(e) => beginPaneDrag(e as PointerEvent, { appId: a.id, title: a.manifest.name })}
-        onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); }}>
+    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+        {big && n ? <span ref={badge} class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" />
-      {ctx && <AppSurfaceMenu a={a} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} />}
+      {btn.menu}
     </span>
   );
 }
@@ -209,8 +178,34 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
+/** The "All apps" button of the rail and of the apps row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function AllAppsButton({ label, onClick, children }: { label: string; onClick: () => void; children: ComponentChildren }) {
+  const { anchor, tip } = useTooltip({ label: "All apps", shortcut: "Mod+Shift+A" });
+  return (
+    <>
+      <button type="button" class="app-btn" aria-label={label} {...anchor} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={onClick}>{children}</button>
+      {tip}
+    </>
+  );
+}
+
+/** The header's "Sidebar layout" menu button. */
+function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
+  const { anchor, tip } = useTooltip({ label: "Sidebar layout" });
+  return (
+    <>
+      <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={15} /></button>
+      {tip}
+    </>
+  );
+}
+
+/** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
+function WidthGrip(props: Omit<GripProps, "width">) {
+  return <Grip width={sidebarWidth.value} {...props} />;
+}
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
-  useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -219,7 +214,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const scopeKey = detached && detachedSidebarScope.value === "app" && detachedAppIds!.length ? [...new Set(detachedAppIds)].sort().join("\n") : "";
   const scoped = scopeKey ? scopeKey.split("\n") : null;
   useLayoutEffect(() => { sidebarAppScope.value = scopeKey ? scopeKey.split("\n") : null; return () => { sidebarAppScope.value = null; }; }, [scopeKey]);
-  const lay = sidebarLayout.value;
+  // A lab layout chosen earlier shows the default while its lab is off; the choice is kept for when it is on again.
+  const lay: SidebarLayout = (sidebarLayout.value === "journal" && !labJournal.value) || (sidebarLayout.value === "tape" && !labTape.value) ? "thread" : sidebarLayout.value;
   const [menu, setMenu] = useState<Menu>(null);
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
@@ -233,11 +229,21 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  // The Agent button opens the Agent here, as the sidebar panel, only while this sidebar is drawn in full beside the stage
+  // (flow SHL-07, state/agentPanel.ts); a rail, a sheet, a detached window or first-run setup leaves it to a pane.
+  const panelRoom = !rail && !sheet && !detached && !locked;
+  useLayoutEffect(() => { sidePanelRoom.value = panelRoom; return () => { sidePanelRoom.value = false; }; }, [panelRoom]);
+  useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
+  const listRef = useRef<HTMLElement>(null);
+  useScrollEdges(listRef, entries.value.length);
+  // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
+  useAttentionHold(listRef);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
-      if (event.target instanceof Element && event.target.closest('[role=menu]') && !(event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event);
+      if (event.target instanceof Element && event.target.closest(POPOVER) && !(event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event);
     };
     document.addEventListener("focusout", onMenuBlur);
     return () => document.removeEventListener("focusout", onMenuBlur);
@@ -252,7 +258,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
   // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
   const stored = launcher.pinned.value;
-  const apps_ = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  // At phone widths (labs.phoneshell) an app that needs a computer is left out of the sidebar, not greyed (SYN-17). Only what is
+  // drawn changes: the pins themselves are kept, so a wider window shows it where it was.
+  const scopedApps = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
   const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));
@@ -320,17 +329,26 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
   // Docked, the sidebar is a Liquid Glass panel (liquid.css). The sheet is not: it floats over the panes, whose app
   // frames the webview draws above the native glass, so it keeps its own painted material.
+  // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
+  const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  const railLanes = rail && !!currentLanes.value;
+  const show = rowShow.value;
+  const railBtn = (e: SbEntry) => (
+    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+      <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+    </button>
+  );
   return (
-    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
+    <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest(POPOVER))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest(POPOVER))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} data-edge={peek ? currentPeekEdge() : undefined} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
-      <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
+      <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
               <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
-            <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
+            <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
           </>
         )}
       </div>
@@ -338,10 +356,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
-          <IconButton icon="search" label="Search, open or ask" onClick={() => { paletteOpen.value = true; }} />
+          <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
           <div class="app-row" role="toolbar" aria-label="Apps">
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} rail />)}
-            <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
+            <AllAppsButton label={hiddenLabel(rail_.hidden.length)} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</AllAppsButton>
           </div>
           <PinnedLayouts rail />
           <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
@@ -349,18 +367,24 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
-          <button type="button" class="search-pill" onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
+          <button type="button" class="search-pill" onClick={(e) => {
+            // From the floating sheet the pill leaves with the sheet, so there is nothing for a hint to stand by.
+            const sheet = sidebarSheet.peek();
+            sidebarSheet.value = false; paletteOpen.value = true;
+            if (!sheet) slowUse("palette", anchorOf(e.currentTarget));
+          }} aria-label={shortcutTitle("Search, open or ask", "Mod+K")}>
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
-          {lay === "browser" && (favApps.length + pins.length + pending.length > 0) && (
+          {lay === "thread" && <ThreadHeader />}
+          {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length > 0) && (
             <div class="sb-pins" role="toolbar" aria-label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
               {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
               {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} big />)}
             </div>
           )}
-          {lay === "browser" && apps_.length > 0 && (
+          {(lay === "browser" || lay === "thread") && apps_.length > 0 && (
             <button type="button" class="sb-allapps" aria-haspopup="dialog" aria-expanded={launcherOpen.value} aria-label={hiddenLabel(grid.hidden.length)} onClick={openLauncher}>
               <Icon name="grid" size={14} /><span class="t">All apps</span>
               {grid.hidden.length > 0 && <span class="n num" aria-hidden="true">{grid.hidden.length}</span>}
@@ -371,23 +395,19 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
-        {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
-          <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
-            <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
-          </button>
-        )) : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
-      {!rail && lay !== "browser" && apps_.length + pending.length > 0 && (
+      {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
         <div class="sb-apps" role="toolbar" aria-label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
           {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
           {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} />)}
-          <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
+          <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher}>{allBtn(row.hidden.length)}</AllAppsButton>
         </div>
       )}
 
@@ -397,6 +417,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
         </button>
       )}
+      <CairnChip rail={rail} />
+      <RehearseChip rail={rail} />
+      <CueSheetChip rail={rail} />
+      {!rail && lay !== "tape" && <TimeRibbon />}
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">
         <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />
@@ -412,7 +436,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       </div>
 
       {!sheet && !rail && !strip && (
-        <Grip width={sidebarWidth.value} registerCancel={(fn) => { cancelResize.current = fn; }}
+        <WidthGrip registerCancel={(fn) => { cancelResize.current = fn; }}
           onStart={() => { resizeFrom.current = sidebarWidth.peek(); sidebarResizing.value = true; }}
           onPreview={(w) => { sidebarWidth.value = w; }}
           onCommit={(action) => batch(() => { if (action === "hide") { sidebarWidth.value = resizeFrom.current; sidebarHidden.value = true; } sidebarResizing.value = false; })}
@@ -422,12 +446,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           onCollapse={() => { sidebarDetent.value = null; sidebarCollapsed.value = true; }} />
       )}
 
-      <span class="sr-only" role="status" aria-live="polite">{sbAnnounce.value}</span>
-      {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {/* Sidebar announcements (`sbAnnounce`) are the shell's polite region, mounted once in FrameOverlays: a second
+          region here made every polite sentence be read twice. */}
+      {menu?.kind === "ctx" && <WorkspaceMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
-      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
-      {entryMenu?.snooze && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} />}
+      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
+      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
+      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
     </aside>
   );
 }

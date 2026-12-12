@@ -2,6 +2,7 @@
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
 import { configDefaults } from "vitest/config";
+import { bootPacks } from "./bootPacks";
 
 // The host embeds ui/shell/dist. For `pnpm --filter @mini/shell dev` the API and app assets are proxied to a host
 // started with `mini serve --dev` (default port 7410).
@@ -58,13 +59,72 @@ const sharedFonts: Plugin = {
   },
 };
 
+/** Where a Mini host serves the kit's base stylesheets, as one file shared by the shell and every app. */
+const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
+/** The four stylesheets `@mini/kit` loads for every page, by resolved path. Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+const FONT_PRELOAD_RE = /([ \t]*)<link\b[^>]*\brel=["']?preload\b[^>]*\/shared\/v1\/fonts\/[^>]*>[ \t]*\r?\n?/i;
+const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
+
+/** True for a module id that is one of the kit's base stylesheets imported as CSS. An id with a query (`?raw`, `?inline`, `?url`) asks for the text or a URL, and keeps it. */
+export function isKitBaseCss(id: string): boolean {
+  return !id.includes("?") && KIT_BASE_CSS_RE.test(id.replaceAll("\\", "/"));
+}
+
+/**
+ * `html` with the link to the host's shared kit stylesheet: right after the font preload, else right before the page's
+ * first stylesheet link, else first in `<head>`. Each place is ahead of the shell's own stylesheet (Vite's link, at the end
+ * of `<head>`), which is where the kit's rules stood when they led the shell's bundle, so the cascade is the same.
+ */
+export function withSharedKitCss(html: string): string {
+  if (html.includes(`href="${SHARED_KIT_CSS_HREF}"`)) return html;
+  const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}" />`;
+  const headEnd = html.search(/<\/head\s*>/i);
+  const head = headEnd < 0 ? "" : html.slice(0, headEnd);
+  const preload = FONT_PRELOAD_RE.exec(head);
+  if (preload) {
+    const at = preload.index + preload[0].length;
+    const eol = preload[0].endsWith("\n") ? "" : "\n";
+    return `${html.slice(0, at)}${eol}${preload[1]}${link}\n${html.slice(at)}`;
+  }
+  const first = STYLESHEET_LINK_RE.exec(head);
+  if (first) return `${html.slice(0, first.index)}${first[1]}${link}\n${html.slice(first.index)}`;
+  return html.replace(/<head\b[^>]*>/i, (open) => `${open}\n${link}`);
+}
+
+/**
+ * Keeps the kit's base stylesheets (about 77 KB) out of the shell's bundle: each one becomes an empty module, and the page
+ * links the host's shared copy (the one every app links, so it is fetched and parsed once). Build only: the dev server
+ * serves the kit's own files, with hot reload.
+ */
+function sharedKitCss(): Plugin {
+  let emptied = 0;
+  return {
+    name: "mini-shell-shared-kit-css",
+    apply: "build",
+    enforce: "pre",
+    buildStart() { emptied = 0; },
+    transform(_code, id) {
+      if (!isKitBaseCss(id)) return null;
+      emptied++;
+      return { code: "", map: null };
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler: (html) => (emptied ? withSharedKitCss(html) : html),
+    },
+  };
+}
+
 export default defineConfig({
   base: "/",
-  plugins: [sharedFonts, preact()],
+  plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact()],
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 400 },
   server: { proxy: PROXY },
   test: {
     environment: "node",
+    // A working `localStorage` for the DOM tests on every Node version (see the file).
+    setupFiles: ["@mini/types/testStorage.ts"],
     include: ["src/**/*.test.ts"],
     // `ownReferer`'s tests live in this file. Vitest's default exclude names every tool's config file, this one
     // included; keep the defaults and let only `vite.config.*` through.
@@ -114,6 +174,40 @@ if (import.meta.vitest) {
         expect(proxied(path)).toBe(true);
       }
       expect(proxied("/src/main.tsx")).toBe(false);
+    });
+    it("sends the shared kit stylesheet on to the host", () => {
+      expect(proxied(SHARED_KIT_CSS_HREF)).toBe(true);
+    });
+  });
+
+  describe("shared kit stylesheet", () => {
+    it("leaves out the kit's four base stylesheets, and nothing else", () => {
+      for (const name of ["tokens", "tactile", "keyboard", "flow"]) {
+        expect(isKitBaseCss(`/repo/ui/kit/src/${name}.css`)).toBe(true);
+        expect(isKitBaseCss(`C:\\repo\\ui\\kit\\src\\${name}.css`)).toBe(true);
+        expect(isKitBaseCss(`/repo/node_modules/@mini/kit/src/${name}.css`)).toBe(true);
+      }
+      expect(isKitBaseCss("/repo/ui/kit/src/widgets.css")).toBe(false);
+      expect(isKitBaseCss("/repo/ui/shell/src/styles.css")).toBe(false);
+      expect(isKitBaseCss("/repo/ui/shell/src/tokens.css")).toBe(false);
+      for (const query of ["?raw", "?inline", "?url"]) expect(isKitBaseCss(`/repo/ui/kit/src/tokens.css${query}`)).toBe(false);
+    });
+    const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}" />`;
+    const preload = `<link rel="preload" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" as="font" type="font/woff2" crossorigin />`;
+    const own = `<link rel="stylesheet" crossorigin href="/assets/index-abc.css">`;
+    it("links it right after the font preload, ahead of the shell's own stylesheet", () => {
+      const out = withSharedKitCss(`<html>\n<head>\n<title>Mini</title>\n${preload}\n<script>var t;</script>\n${own}\n</head>\n<body></body>\n</html>`);
+      expect(out).toContain(`${preload}\n${link}\n<script>`);
+      expect(out.indexOf(link)).toBeLessThan(out.indexOf(own));
+      expect(out.split(SHARED_KIT_CSS_HREF)).toHaveLength(2);
+    });
+    it("links it before the first stylesheet, or first in the head, on a page without the preload", () => {
+      expect(withSharedKitCss(`<head>\n  ${own}\n</head>`)).toBe(`<head>\n  ${link}\n  ${own}\n</head>`);
+      expect(withSharedKitCss(`<head><title>Mini</title></head>`)).toBe(`<head>\n${link}<title>Mini</title></head>`);
+    });
+    it("leaves a page that already links it alone", () => {
+      const html = `<head>\n${link}\n${own}\n</head>`;
+      expect(withSharedKitCss(html)).toBe(html);
     });
   });
 }

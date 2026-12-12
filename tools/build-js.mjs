@@ -12,7 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { availableParallelism } from "node:os";
 import { dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RETIRED, packAll } from "./pack-apps.mjs";
+import { packAll } from "./pack-apps.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_VERSION = 1;
@@ -99,7 +99,6 @@ function discoverAndHashInputs(root) {
         relDir: `${dir}/${name}`,
         folder: name,
         group,
-        retired: group === "apps" && Object.hasOwn(RETIRED, name),
         dir: pkgDir,
         name: json.name ?? `${dir}/${name}`,
         hasBuild: Boolean(json.scripts?.build),
@@ -240,7 +239,7 @@ export function buildJs({
 
   // Build shared SDK/UI prerequisites first. The shell and apps can share the next pass,
   // including when the shell imports an app's source directly.
-  const buildPkgs = pkgs.filter((pkg) => pkg.hasBuild && !pkg.retired);
+  const buildPkgs = pkgs.filter((pkg) => pkg.hasBuild);
   const dependedOn = new Set(buildPkgs.flatMap((pkg) => pkg.deps));
   const stalePrereqs = [];
   const staleLeaves = [];
@@ -273,7 +272,7 @@ export function buildJs({
 
   const packerHash = hashFiles(root, ["tools/pack-apps.mjs", "tools/listing.mjs"]);
   const appsDir = join(root, "apps");
-  const activeApps = pkgs.filter((p) => p.group === "apps" && !p.retired && existsSync(join(p.dir, "dist/manifest.json")));
+  const activeApps = pkgs.filter((p) => p.group === "apps" && existsSync(join(p.dir, "dist/manifest.json")));
 
   const nextPackInputs = new Map();
   const stalePackApps = [];

@@ -3,10 +3,14 @@
 // Portal or Recipes shows up without reopening Voice.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BotTarget } from "../src/core/handoff";
 import { TargetSelector } from "../src/ui/Main";
 import { useBots } from "../src/ui/useBots";
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(1_700_000_000_000); });
+afterEach(() => { vi.useRealTimers(); });
+const stepClock = (ms = 350) => { vi.setSystemTime(Date.now() + ms); };
 
 it("refreshes the bots and the pinned target on focus, on visibility and when the shell shows the view", async () => {
   let rows: BotTarget[] = [{ id: "scout", title: "Scout" }];
@@ -28,11 +32,13 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   expect(options()).toEqual(["Default Agent", "Scout"]);
   expect(selected()).toContain("Scout");
   // A bot made in the Portal while Voice was in the background.
+  stepClock();
   rows = [...rows, { id: "release", title: "Release bot" }];
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await tick();
   expect(options()).toEqual(["Default Agent", "Scout", "Release bot"]);
   // Renamed in Agent, and pinned from another Voice view.
+  stepClock();
   rows = [{ id: "scout", title: "Scout 2" }, { id: "release", title: "Release bot" }];
   pinned = "release";
   await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
@@ -40,6 +46,7 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   expect(options()).toEqual(["Default Agent", "Scout 2", "Release bot"]);
   expect(selected()).toContain("Release bot");
   // Deleted elsewhere: the pin falls back to the default Agent.
+  stepClock();
   rows = [{ id: "scout", title: "Scout 2" }];
   await act(() => { shown?.(); });
   await tick();
@@ -47,6 +54,32 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   expect(selected()).toContain("Default Agent");
   await act(() => render(null, root));
   expect(offShown).toBe(1);
+  root.remove();
+});
+
+it("coalesces focus, visibilitychange, and shell shown triggers within 300ms into a single refresh", async () => {
+  const bots = vi.fn(async () => [{ id: "scout", title: "Scout" }]);
+  const target = vi.fn(async () => "scout");
+  let shown: (() => void) | undefined;
+  const platform = { bots, target };
+  function Picker() {
+    const state = useBots(platform, (fn) => { shown = fn; return () => {}; });
+    return <TargetSelector bots={state.bots} target={state.target} onTarget={state.setTarget} />;
+  }
+  const root = document.createElement("div"); document.body.append(root);
+  const tick = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
+  await act(() => render(<Picker />, root));
+  await tick();
+  expect(bots).toHaveBeenCalledTimes(1);
+  stepClock(350);
+  await act(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    shown?.();
+  });
+  await tick();
+  expect(bots).toHaveBeenCalledTimes(2);
+  await act(() => render(null, root));
   root.remove();
 });
 
@@ -73,12 +106,14 @@ it("shows the list at once and the pictures after, passing the ones already read
   await tick();
   expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
   // A refresh hands the read pictures back.
+  stepClock();
   botPictures.mockImplementationOnce(async (_b: BotTarget[], have: Record<string, string>) => have);
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await tick();
   expect(botPictures).toHaveBeenLastCalledWith(rows, { scout: PNG });
   expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
   // A read that fails leaves the list and the faces alone.
+  stepClock();
   botPictures.mockRejectedValueOnce(new Error("down"));
   await act(() => { window.dispatchEvent(new Event("focus")); });
   await tick();

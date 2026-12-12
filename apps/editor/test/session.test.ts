@@ -21,6 +21,12 @@ const fakeKv = (hostWorkspace = { current: "local:a" }) => {
 const slot = (ws: string) => `${ws}|${sessionKey(ws)}`;
 
 describe("open-tabs memory", () => {
+  it("skips saved and legacy tabs when reopening is disabled", async () => {
+    const { kv } = fakeKv();
+    const store = new SessionStore(kv, local().kv);
+    expect(await store.load("local:a", false)).toBeNull();
+    expect(kv.get).not.toHaveBeenCalled();
+  });
   it("keeps workspace files, the one in front and its cursor; never draft tabs", () => {
     expect(toSession(["a.ts", "draft:1234", "src/b.md", "a.ts"], "src/b.md", { line: 12, column: 4 }))
       .toEqual({ paths: ["a.ts", "src/b.md"], active: "src/b.md", line: 12, column: 4 });

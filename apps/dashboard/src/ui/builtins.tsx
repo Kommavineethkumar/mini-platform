@@ -1,9 +1,10 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityTitle } from "../client";
+import { activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -11,17 +12,18 @@ import type { Store, WState } from "../store";
 import { useStore } from "./ctx";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
 import { audience, redact } from "./Redacted";
+import { NEEDS_YOU_LABEL, dashboardMayAllow, needsYouOffers } from "../core/needsYouOffers";
 
 export function BuiltinView({ inst, state, id, preview }: { inst: Instance; state: WState; id: string; preview?: boolean }) {
   switch (id) {
     case "today": return <Today state={state} />;
     case "greeting": return <Greeting inst={inst} preview={preview} />;
-    case "needs-you": return <NeedsYou state={state} preview={preview} />;
+    case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
-    default: return <div class="empty"><div class="e-tx">This built-in widget is not available in this version.</div></div>;
+    default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
   }
 }
 
@@ -83,19 +85,41 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const timer = useRef<number>();
-  const send = async (prompt: string) => {
+  const edit = useRef(0);
+  const sending = useRef(false);
+  const active = useRef(true);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; window.clearTimeout(timer.current); };
+  }, []);
+  const send = async (prompt: string, typed = false) => {
     const p = prompt.trim();
-    if (!p || preview) return;
-    setText("");
+    if (!p || preview || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    window.clearTimeout(timer.current);
+    const sentEdit = edit.current;
+    const restore = () => { if (typed && edit.current === sentEdit) setText(prompt); };
+    if (typed) setText("");
     setStatus("Asking the Agent…");
     try {
       const how = await store.host.askAgent(p);
-      if (how === "cancelled") setText(p);
+      if (!active.current) return;
+      if (how === "cancelled") restore();
       else store.noteSetup("asked");
       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
+    } catch (e) {
+      if (!active.current) return;
+      const error = asDashError(e);
+      setStatus(error.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask."
+        : error.code === "handoff_unconfirmed" ? error.message
+        : error.code === "request_denied" ? "The Agent request wasn’t approved." : "Couldn't reach the Agent. Try again.");
+      restore();
+    } finally {
+      sending.current = false;
+      if (active.current) { setBusy(false); timer.current = window.setTimeout(() => setStatus(null), 5000); }
     }
-    catch (e) { setStatus((e as { code?: string })?.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask." : "Couldn't reach the Agent. Try again."); setText(p); }
-    window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setStatus(null), 5000);
   };
   return (
     <div class="greet">
@@ -103,15 +127,19 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
       </div>
-      <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => setText((e.target as HTMLInputElement).value)} maxLength={4000} />
+      <form class="composer" onSubmit={(e) => {
+        e.preventDefault();
+        const field = e.currentTarget.elements.namedItem("question");
+        if (field instanceof HTMLInputElement) void send(field.value, true);
+      }}>
+        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <button key={s} type="button" class="btn-chip" onClick={() => void send(s)}>{s}</button>)}
+            {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           <span class="c-spacer" />
-          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={!text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
+          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
         </div>
       </form>
     </div>
@@ -120,16 +148,20 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
+// A run that failed or stopped needs a look, so its dot must not read as done.
+const runDot = (status: string | undefined) => status === "running" ? "var(--agent)" : status === "error" || status === "interrupted" ? "var(--danger)" : status === "waiting" ? "var(--warn)" : "var(--ok)";
 const validRuns = (data: InboxData | undefined) => (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
 
 /** How many things a built-in widget has waiting (shown as the count pill in its header), or undefined when it has no count. */
 export function waitingCount(id: string, data: unknown): number | undefined {
   if (id !== "needs-you" || !data || typeof data !== "object") return undefined;
   const d = data as RequestsResult & InboxData;
-  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + validRuns(d).length;
+  // The inbox also lists recent runs and bot reports to read, but "waiting" counts only what needs you: requests plus
+  // runs waiting, failed or interrupted. The pulse chip counts the same (core/needs.ts), so the two never disagree.
+  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
 }
 
-function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
+function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; preview?: boolean }) {
   const store = useStore();
   const data = state.data as (RequestsResult & InboxData) | undefined;
   const inline = store.inline.value;
@@ -137,7 +169,13 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const requests = data?.ok ? data.requests : [];
   const runs = validRuns(data);
   const count = requests.length + runs.length;
-  const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  // Approve or Deny (NTF-05): Mini raises its own approval card over the Dashboard, the person answers there, and the row
+  // clears in place once the answer lands (Store.watchAnswer). Review, Enter and the foot link open the Requests page.
+  const openRequests = (id?: string, decision?: string) => {
+    store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined });
+    if (id && decision && !preview) { store.watchAnswer(inst.id, id); store.say("Confirm it on Mini's own card. The row clears once you answer."); }
+    else if (id) store.say("Opening Requests so you can confirm.");
+  };
   const openRun = (r: InboxRun) => store.open({ app: "dev.mini.agent", view: "run", params: { runId: r.id } });
   useEffect(() => {
     if (preview || !count) return;
@@ -150,27 +188,55 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
       if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
       else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
-      else if ((e.key === "a" || e.key === "d") && index < requests.length) { e.preventDefault(); openRequests(requests[index]?.id, inline.on ? (e.key === "a" ? "approve" : "deny") : undefined); }
+      else if ((e.key === "a" || e.key === "d") && index < requests.length) {
+        e.preventDefault();
+        // No yes at medium or high risk from here: "a" only opens the request (TRUST-SPEC.md 5.11).
+        const r = requests[index];
+        const yes = e.key === "a" && !!r && dashboardMayAllow(r.risk);
+        openRequests(r?.id, inline.on && (yes || e.key === "d") ? (e.key === "a" ? "approve" : "deny") : undefined);
+      }
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   }, [preview, selected, count, requests, runs, inline.on]);
+  const inboxScroller = useScrollCue<HTMLDivElement>([count]);
   if (!data) return null;
   return <div class="wv" aria-label="Smart Inbox">
-    {!data.ok && <div class="empty"><div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div><Button size="sm" onClick={() => openRequests()}>Open Requests</Button></div>}
-    {!count && data.ok && <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>}
-    {count > 0 && <ul class="list ny" role="list">
+    {!data.ok && <EmptyPanel size="compact" fill icon={null} title={data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message} action={{ label: "Open Requests", onClick: () => openRequests() }} />}
+    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. Nothing is waiting for you." />}
+    {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
-        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
+        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
+          <span aria-hidden="true"> · </span><span class="ny-agent" data-outside={r.agentId.outside ? "" : undefined} title={r.agentId.text}><span class="sr-only">. Agent ID: </span>{r.agentId.short}</span>
+        </>}</span></span>
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
-        <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
+        <span class="ny-btns">{needsYouOffers(r.risk, inline.on).map((o) => (
+          <Button key={o} size="sm" kind={o === "deny" ? "danger" : o === "once" ? "primary" : undefined} label={`${NEEDS_YOU_LABEL[o]}: ${r.summary}`}
+            onClick={() => openRequests(r.id, o === "deny" ? "deny" : o === "once" ? "approve" : undefined)}>{NEEDS_YOU_LABEL[o]}</Button>
+        ))}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: r.status === "running" ? "var(--agent)" : "var(--ok)" }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
-    </ul>}
-    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+    </ul></div>}
+    {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
+    <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;
+}
+
+/** Marks a scrolling list whose rows continue below (or above), so the widget can fade that edge. */
+function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const cue = () => {
+      el.toggleAttribute("data-more-start", el.scrollTop > 1);
+      el.toggleAttribute("data-more-end", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    };
+    cue(); el.addEventListener("scroll", cue, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(cue) : null; ro?.observe(el);
+    return () => { el.removeEventListener("scroll", cue); ro?.disconnect(); };
+  }, deps);
+  return ref;
 }
 
 const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };
@@ -178,10 +244,12 @@ const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", exter
 function Activity({ state }: { state: WState }) {
   const store = useStore();
   const rows = (state.data as ActivityRow[] | undefined) ?? [];
+  const scroller = useScrollCue<HTMLDivElement>([rows.length]);
   if (!state.data) return null;
-  if (!rows.length) return <div class="empty"><span class="e-ic"><Icon name="history" size={16} /></span><div class="e-tx">Nothing has happened yet. Activity appears here as you and your agents use Mini.</div></div>;
+  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing has happened yet." body="Activity appears here as you and your agents use Mini." />;
   return (
     <div class="wv">
+      <div class="wv-main dash-scroll" ref={scroller}>
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
@@ -193,7 +261,8 @@ function Activity({ state }: { state: WState }) {
           </li>
         ))}
       </ul>
-      <button type="button" class="wv-foot link" onClick={() => store.open({ app: "core", view: "activity" })}>All activity<Icon name="right" size={12} /></button>
+      </div>
+      <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton></div>
     </div>
   );
 }
@@ -216,7 +285,7 @@ export async function openLink(store: Store, l: QuickLink) {
 function Links({ inst }: { inst: Instance }) {
   const store = useStore();
   const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
-  if (!links.length) return <div class="empty"><span class="e-ic"><Icon name="link" size={16} /></span><div class="e-tx">No links yet. Choose Edit, then the gear on this widget, to add some.</div></div>;
+  if (!links.length) return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Choose Edit, then the gear on this widget, to add some." />;
   return (
     <div class="links" role="list">
       {links.map((l) => (
@@ -249,7 +318,7 @@ function Summary({ state }: { state: WState }) {
         <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
         <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
-          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Team board</Button>
+          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
         </div>
       </>}

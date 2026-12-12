@@ -4,9 +4,11 @@ import { appendBotRunLedger, ledgerEntryFromRun } from "./bot-ledger";
 import { stricterMode } from "./guard";
 import type { RunGuard } from "./guard";
 import { parseModelKey } from "./tools";
-import { READ_ONLY_VIRTUAL } from "./virtual";
-import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions } from "./types";
+import { verifiedResumeSkills } from "./skillUse";
+import { READ_ONLY_VIRTUAL } from "./virtual-names";
+import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
+import { chatScope, provideResume } from "./session";
 
 export const OWNER_ID = globalThis.crypto.randomUUID();
 export const HEARTBEAT_MS = 10_000;
@@ -66,7 +68,8 @@ export class ExecutionCheckpoint {
   }
 
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, ...savedOptions } = options;
+    // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,
@@ -120,6 +123,16 @@ export class ExecutionCheckpoint {
       this.run.resume.segmentIndex = this.run.segments.length;
       this.run.resume.guardState = this.guardState();
     }
+    await this.save();
+    await this.assertOwned();
+  }
+
+  /** The pending call goes out again under another retry key (or none): saved before it is sent. */
+  async rekey(id: string, idempotencyKey: string | undefined): Promise<void> {
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === id);
+    if (!tool || tool.result) return;
+    if (idempotencyKey) tool.idempotencyKey = idempotencyKey;
+    else delete tool.idempotencyKey;
     await this.save();
     await this.assertOwned();
   }
@@ -200,7 +213,7 @@ async function resumedHandoffs(p: AgentPlatform, store: AgentStore, source: Conv
   const payload = base?.triggerPayload ? JSON.stringify(base.triggerPayload) : undefined;
   const chain = [...(run.handoffChain ?? []), source.id];
   const handoffs = evaluateBotHandoffs(source, run, result.text, run.handoffDepth ?? 0, { handoffChain: chain, payloadText: payload });
-  const { runTurn } = await import("./loop");
+  const { runTurn } = await import("./engine-entry");
   // a handoff from someone else's work is theirs too (runHandoffs in the worker): quoted as theirs, held to Ask
   const trust = base?.handoffTrust;
   for (const handoff of handoffs) {
@@ -292,12 +305,22 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
   if (!cas) return [];
   const interrupted: Run[] = [];
   const chats = new Map((await store.listConversations()).map((conv) => [conv.id, conv]));
-  for (const summary of await store.listRuns()) {
+  const summaries = await store.listRuns();
+  const candidates = new Map<string, Pick<RunSummary, "id" | "conversationId" | "status">>(summaries.map(s => [s.id, s]));
+  // Recent activity is bounded. A retained chat's unfinished run can still be recovered after it ages out.
+  for (const chat of chats.values()) {
+    if (!chat.lastRunId || candidates.has(chat.lastRunId)) continue;
+    const status = chat.lastStatus;
+    if (status === "running" || status === "waiting" || status === "interrupted") {
+      candidates.set(chat.lastRunId, { id: chat.lastRunId, conversationId: chat.id, status });
+    }
+  }
+  for (const summary of candidates.values()) {
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
     const run = await store.getRun(summary.id);
-    if (!run?.resume) continue;
+    if (!run?.resume || run.conversationId !== summary.conversationId) continue;
     if (run.status === "interrupted") {
       const conv = await store.getConversation(run.conversationId);
       if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
@@ -341,12 +364,13 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   if (!p.ask && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
     throw new Error("This host cannot ask what to do with the interrupted action.");
   }
+  const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
+  await verifiedResumeSkills(p, run, chatScope(conv, options));
   const next: Run = { ...run, status: "running", reason: undefined, endedAt: undefined, resume: { ...run.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);
-    const { runTurn } = await import("./loop");
-    const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
+    const { runTurn } = await import("./engine-entry");
     if (options.keepBotClaim) options.resumeFollowupGuard = true;
     if (!input.options?.permissionRules && conv.permissionRules) options.permissionRules = conv.permissionRules;
     const admission = run.resume.admission;
@@ -371,8 +395,22 @@ export async function discardInterruptedRun(store: AgentStore, runId: string): P
   if (!cas) throw new Error("Atomic storage is required to discard a run safely.");
   const run = await store.getRun(runId);
   if (!run?.resume || run.status !== "interrupted") throw new Error("This run is not interrupted.");
-  const next: Run = { ...run, status: "stopped", reason: "discarded", endedAt: Date.now(), resume: { ...run.resume, generation: run.resume.generation + 1 } };
+  const endedAt = Date.now();
+  const unknown = new Set((run.resume.pendingTools ?? [])
+    .filter((tool) => tool.state === "dispatched" && !tool.result).map((tool) => tool.toolUseId));
+  const steps = run.steps.map((step): Run["steps"][number] => {
+    if (step.status !== "running" && step.status !== "waiting") return step;
+    const error = step.status === "waiting" && step.request
+      ? "Discarded while waiting for approval. Check the original approval separately."
+      : step.toolUseId && unknown.has(step.toolUseId)
+        ? "Discarded after dispatch. The outcome is unknown; check whether the action ran."
+        : "Discarded before this step finished.";
+    return { ...step, status: "stopped", endedAt, error };
+  });
+  const next: Run = { ...run, steps, status: "stopped", reason: "discarded", endedAt, resume: { ...run.resume, generation: run.resume.generation + 1 } };
   if (!await cas(K.run(runId), run, next)) throw new Error("This run changed before it could be discarded.");
   await publishStatus(store, next);
   return next;
 }
+
+provideResume({ resumeRun });

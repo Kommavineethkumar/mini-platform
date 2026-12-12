@@ -3,12 +3,19 @@
 
 mod knowledge;
 mod p32_doc_review;
+
 mod p34_check_digest;
 mod p39_external_review;
+mod p93_review_coverage;
+mod p106_service_rehearsals;
 mod p59_escalation;
+mod workspace_access;
+mod project_access_request;
+mod webhook_inbox;
 
-use super::{Backend, CountTable, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
+use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
 use crate::model::*;
+use super::review_coverage::{CoverageScope, ReviewCoverageTx};
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
@@ -750,7 +757,833 @@ CREATE INDEX IF NOT EXISTS run_handoffs_expiry ON run_handoffs(expires_at) WHERE
     // A team bot's tagline and look (`org_bots.tagline`, `org_bots.look_json`; null look: draw it from the bot's id, which is
     // what every bot made before this has). Added by the hook, not in the table's `CREATE`, as `orgs.shared_bots` was.
     Migration { name: "bot_identity", hooks: &[bot_identity], sql: "SELECT 1;" },
+    Migration { name: "p83_playbook_publications", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS project_playbook_revisions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  publisher_id TEXT NOT NULL, playbook_id TEXT NOT NULL, revision INTEGER NOT NULL,
+  method_hash TEXT NOT NULL, title TEXT NOT NULL, method_json TEXT NOT NULL,
+  published_at INTEGER NOT NULL, retired_at INTEGER,
+  PRIMARY KEY(project_id, publisher_id, playbook_id, revision));
+CREATE INDEX IF NOT EXISTS project_playbook_revisions_live
+  ON project_playbook_revisions(project_id, published_at DESC) WHERE retired_at IS NULL;
+"# },
+    Migration { name: "p87_research_packet_revisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_revisions (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  packet_id TEXT NOT NULL, revision INTEGER NOT NULL,
+  author_id TEXT NOT NULL, submission_id TEXT NOT NULL, content_hash TEXT NOT NULL,
+  snapshot_id TEXT NOT NULL, published_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, packet_id, revision),
+  UNIQUE (project_id, packet_id, submission_id));
+"# },
+    Migration { name: "p87_packet_snapshot_lookup", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS research_packet_snapshot ON research_packet_revisions(snapshot_id, project_id);
+"# },
+    Migration { name: "p43_handoff_preparations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS handoff_preparations (
+  id TEXT PRIMARY KEY, handoff_id TEXT NOT NULL REFERENCES run_handoffs(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL, instruction TEXT NOT NULL, prepared_at INTEGER NOT NULL, canceled_at INTEGER,
+  UNIQUE (handoff_id, request_id));
+CREATE UNIQUE INDEX IF NOT EXISTS handoff_one_preparation
+  ON handoff_preparations(handoff_id) WHERE canceled_at IS NULL;
+"# },
+    Migration { name: "p43_handoff_dispatch", hooks: &[handoff_dispatch_columns], sql: "SELECT 1;" },
+    Migration { name: "p61_agent_service_revisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS agent_service_revisions (
+  id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL, spec_json TEXT NOT NULL, retired INTEGER NOT NULL CHECK(retired IN (0,1)),
+  created_at INTEGER NOT NULL, PRIMARY KEY(id, revision));
+CREATE INDEX IF NOT EXISTS agent_service_org ON agent_service_revisions(org_id, created_at DESC, id);
+"# },
+    Migration { name: "p61_work_order_service", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS work_order_services (
+  work_order_id TEXT PRIMARY KEY REFERENCES work_orders(id) ON DELETE CASCADE,
+  service_id TEXT NOT NULL, service_revision INTEGER NOT NULL,
+  FOREIGN KEY(service_id,service_revision) REFERENCES agent_service_revisions(id,revision) ON DELETE CASCADE);
+"# },
+    Migration { name: "p65_service_stewardship", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS agent_service_transfers (
+  id TEXT PRIMARY KEY, service_id TEXT NOT NULL, workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  proposer_id TEXT NOT NULL, nominee_id TEXT NOT NULL, listing_revision INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('offered','accepted','declined','cancelled')),
+  accepted_revision INTEGER, created_at INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_agent_service_transfer ON agent_service_transfers(service_id) WHERE state='offered';
+CREATE INDEX IF NOT EXISTS agent_service_transfer_history ON agent_service_transfers(service_id,created_at DESC,id DESC);
+"# },
+    Migration { name: "p44_workshop_publication_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS workshop_publications (
+  board_id TEXT NOT NULL REFERENCES task_boards(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL, workshop_key TEXT NOT NULL, digest TEXT NOT NULL, receipt_json TEXT NOT NULL,
+  PRIMARY KEY(board_id,author_id,workshop_key));
+"# },
+    // Indexes only: no table or column changes. Three groups, each `IF NOT EXISTS` so a database that
+    // already carries some of them (the first group used to be created on every open) takes the rest.
+    Migration { name: "missing_indexes", hooks: &[], sql: r#"
+-- Hot read paths and periodic sweeps.
+CREATE INDEX IF NOT EXISTS tasks_workspace ON tasks(workspace_id);
+CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS tokens_expires ON tokens(expires_at);
+CREATE INDEX IF NOT EXISTS project_updates_workspace ON project_updates(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS milestones_project ON milestones(project_id);
+CREATE INDEX IF NOT EXISTS webhook_deliveries_org_pending ON webhook_deliveries(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS fed_nonces_at ON fed_nonces(at);
+CREATE INDEX IF NOT EXISTS oidc_states_expires ON oidc_states(expires_at);
+CREATE INDEX IF NOT EXISTS portfolios_org ON portfolios(org_id);
+CREATE INDEX IF NOT EXISTS portfolio_viewers_user ON portfolio_viewers(user_id);
+CREATE INDEX IF NOT EXISTS portfolio_dependencies_portfolio ON portfolio_dependencies(portfolio_id);
+CREATE INDEX IF NOT EXISTS org_gateway_requests_waiting ON org_gateway_requests(org_id, at) WHERE state = 'waiting';
+CREATE INDEX IF NOT EXISTS org_gateway_requests_idempotency ON org_gateway_requests(org_id, user_id, client_request_id, at)
+  WHERE client_request_id IS NOT NULL AND state IN ('waiting', 'allowed');
+CREATE INDEX IF NOT EXISTS compute_jobs_runner ON compute_jobs(runner_id);
+CREATE INDEX IF NOT EXISTS snapshots_org_project ON snapshots(org_id, project_id);
+-- Child keys of rows the portal deletes (a workspace, a project, a task, a conversation, and what
+-- those cascade to). Without an index on the child key, every deleted parent row scans the child table.
+CREATE INDEX IF NOT EXISTS task_comment_threads_parent ON task_comment_threads(parent_id);
+CREATE INDEX IF NOT EXISTS org_notifications_task ON org_notifications(task_id);
+CREATE INDEX IF NOT EXISTS org_notifications_conversation ON org_notifications(conversation_id);
+CREATE INDEX IF NOT EXISTS task_boards_workspace ON task_boards(workspace_id);
+CREATE INDEX IF NOT EXISTS task_boards_project ON task_boards(project_id);
+CREATE INDEX IF NOT EXISTS run_handoffs_project ON run_handoffs(project_id);
+CREATE INDEX IF NOT EXISTS org_bots_workspace ON org_bots(workspace_id);
+CREATE INDEX IF NOT EXISTS org_bot_members_workspace ON org_bot_members(workspace_id);
+CREATE INDEX IF NOT EXISTS agent_service_revisions_workspace ON agent_service_revisions(workspace_id);
+CREATE INDEX IF NOT EXISTS agent_service_transfers_workspace ON agent_service_transfers(workspace_id);
+CREATE INDEX IF NOT EXISTS work_order_services_service ON work_order_services(service_id, service_revision);
+CREATE INDEX IF NOT EXISTS p59_work_orders_decider ON p59_work_orders(decider_ws);
+CREATE INDEX IF NOT EXISTS p59_work_orders_requester ON p59_work_orders(requester_ws);
+CREATE INDEX IF NOT EXISTS portfolio_projects_project ON portfolio_projects(project_id);
+CREATE INDEX IF NOT EXISTS portfolio_shares_project ON portfolio_shares(project_id);
+CREATE INDEX IF NOT EXISTS portfolio_dependencies_dependent ON portfolio_dependencies(dependent_project_id);
+-- Filters that had no index to use.
+CREATE INDEX IF NOT EXISTS deliverables_org ON deliverables(org_id);
+CREATE INDEX IF NOT EXISTS access_notices_scope ON access_notices(scope_kind, scope_id);
+CREATE INDEX IF NOT EXISTS templates_scope ON templates(scope_kind, scope_id);
+"# },
+    Migration { name: "p91_playbook_successors", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS playbook_successors (
+  project_id TEXT NOT NULL, publisher_id TEXT NOT NULL, playbook_id TEXT NOT NULL, revision INTEGER NOT NULL,
+  next_publisher_id TEXT NOT NULL, next_playbook_id TEXT NOT NULL, next_revision INTEGER NOT NULL, next_hash TEXT NOT NULL,
+  PRIMARY KEY (project_id, publisher_id, playbook_id, revision),
+  FOREIGN KEY (project_id, publisher_id, playbook_id, revision)
+    REFERENCES project_playbook_revisions(project_id, publisher_id, playbook_id, revision) ON DELETE CASCADE
+);
+"# },    // An org's tasks newest first ("My tasks", its keyset pages), all of them or one assignee's, without sorting.
+    Migration { name: "tasks_org_created", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS tasks_org_created ON tasks(org_id, created_at DESC, id);
+CREATE INDEX IF NOT EXISTS tasks_org_assignee_created ON tasks(org_id, assignee, created_at DESC, id);
+"# },
+    Migration { name: "p91_playbook_comparison", hooks: &[playbook_comparison_column], sql: "SELECT 1;" },
+    Migration { name: "p91_retired_playbook_listing", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS project_playbook_revisions_retired
+ ON project_playbook_revisions(project_id, publisher_id, published_at DESC, playbook_id, revision)
+ WHERE retired_at IS NOT NULL;
+"# },
+    Migration { name: "p93_review_coverage", hooks: &[], sql: p93_review_coverage::SCHEMA },
+    Migration { name: "p93_review_coverage_acceptance", hooks: &[review_coverage_acceptance], sql: "SELECT 1;" },
+    Migration { name: "account_recovery", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS recovery_codes (
+ user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ code_hash TEXT NOT NULL,
+ expires_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p93_review_coverage_proof", hooks: &[review_coverage_proof_column], sql: "SELECT 1;" },
+    Migration { name: "p93_review_coverage_recipient", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS task_review_coverage_recipient
+    ON task_review_coverage(to_user,expires_at) WHERE status IN ('offered','accepted');
+"# },
+    // `reviewed_completion_at`: a reviewer's newest completion of one task, from only the completion rows, instead of
+    // every row of the actor (`audit_actor`) or of the org (`audit_org_at`).
+    Migration { name: "p94_audit_review_completion", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS audit_review_completion
+    ON audit(org_id, target_id, actor_user_id, at) WHERE action = 'task.review.complete';
+"# },
+    Migration { name: "p106_service_rehearsal_publications", hooks: &[], sql: p106_service_rehearsals::SCHEMA },
+    Migration { name: "p106_service_rehearsal_decisions", hooks: &[], sql: p106_service_rehearsals::DECISIONS_SCHEMA },
+    Migration { name: "p106_service_rehearsal_discovery", hooks: &[], sql: p106_service_rehearsals::DISCOVERY_INDEXES },
+    Migration { name: "p66_shared_action_fixture_publications", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p66_shared_action_fixture_publications (
+    owner_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision > 0),
+    audience_workspace_id TEXT NOT NULL,
+    contract_json TEXT NOT NULL,
+    retired INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner_workspace_id, revision)
+);
+"# },
+    Migration { name: "p66_shared_action_fixture_offers", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS p66_shared_action_fixture_offers
+    ON p66_shared_action_fixture_publications(audience_workspace_id, owner_workspace_id, revision) WHERE retired=0;
+"# },
+    Migration { name: "p66_fixture_rehearsal_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p66_fixture_rehearsal_receipts (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    actor_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    request_fingerprint TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    PRIMARY KEY(project_id, actor_user_id, request_id)
+);
+"# },
+    Migration { name: "p67_goal_proposals", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p67_goal_proposals (
+    portfolio_id TEXT NOT NULL REFERENCES portfolios(id) ON DELETE CASCADE,
+    requesting_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision > 0),
+    author_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    proposal_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(portfolio_id, requesting_workspace_id, revision),
+    UNIQUE(portfolio_id, requesting_workspace_id, author_id, request_id)
+);
+"# },
+    Migration { name: "p67_goal_options_index", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS p67_goal_options_orders ON work_orders(from_workspace_id, id);
+"# },
+    Migration { name: "p67_goal_team_reviews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p67_goal_team_reviews (
+    id TEXT PRIMARY KEY,
+    portfolio_id TEXT NOT NULL,
+    requester_workspace_id TEXT NOT NULL,
+    proposal_revision INTEGER NOT NULL,
+    recipient_workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    review_binding TEXT NOT NULL,
+    projection_json TEXT NOT NULL,
+    shared_at INTEGER NOT NULL,
+    FOREIGN KEY(portfolio_id, requester_workspace_id, proposal_revision)
+      REFERENCES p67_goal_proposals(portfolio_id, requesting_workspace_id, revision) ON DELETE CASCADE,
+    UNIQUE(portfolio_id, requester_workspace_id, proposal_revision, recipient_workspace_id)
+);
+"# },
+    Migration { name: "p67_goal_team_decisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p67_goal_team_decisions (
+    share_id TEXT PRIMARY KEY REFERENCES p67_goal_team_reviews(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    choice TEXT NOT NULL CHECK (choice IN ('acknowledged','changes_requested')),
+    reason TEXT,
+    decided_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p67_goal_review_inbox_index", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS p67_goal_reviews_recipient ON p67_goal_team_reviews(recipient_workspace_id, id);
+"# },
+    Migration { name: "p67_goal_acceptance_holds", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p67_goal_acceptance_holds (
+    id TEXT PRIMARY KEY,
+    work_order_id TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    share_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    binding TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    released_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS p67_one_active_goal_hold ON p67_goal_acceptance_holds(work_order_id) WHERE released_at IS NULL;
+"# },
+    Migration { name: "p107_fixture_dispatches", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p107_fixture_dispatches (
+    work_order_id TEXT PRIMARY KEY NOT NULL,
+    job_id TEXT NOT NULL UNIQUE,
+    actor_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    queued_at INTEGER NOT NULL
+);
+-- Versions survive grant removals and ignore queue fairness and identical rewrites.
+CREATE TABLE IF NOT EXISTS p107_pool_policy_versions (
+    pool_id TEXT NOT NULL REFERENCES compute_pools(id) ON DELETE CASCADE,
+    team_scope TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY(pool_id, team_scope)
+);
+CREATE TRIGGER IF NOT EXISTS p107_pool_status_version AFTER UPDATE OF status ON compute_pools
+WHEN OLD.status IS NOT NEW.status BEGIN
+    INSERT INTO p107_pool_policy_versions VALUES(NEW.id, '', 1)
+    ON CONFLICT(pool_id, team_scope) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS p107_grant_insert_version AFTER INSERT ON compute_grants BEGIN
+    INSERT INTO p107_pool_policy_versions VALUES(NEW.pool_id, NEW.team_org_id, 1)
+    ON CONFLICT(pool_id, team_scope) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS p107_grant_policy_version AFTER UPDATE OF max_concurrent, max_queued, terms_ref ON compute_grants
+WHEN OLD.max_concurrent IS NOT NEW.max_concurrent OR OLD.max_queued IS NOT NEW.max_queued OR OLD.terms_ref IS NOT NEW.terms_ref BEGIN
+    INSERT INTO p107_pool_policy_versions VALUES(NEW.pool_id, NEW.team_org_id, 1)
+    ON CONFLICT(pool_id, team_scope) DO UPDATE SET version=version+1;
+END;
+CREATE TRIGGER IF NOT EXISTS p107_grant_delete_version AFTER DELETE ON compute_grants
+WHEN EXISTS (SELECT 1 FROM compute_pools WHERE id=OLD.pool_id) BEGIN
+    INSERT INTO p107_pool_policy_versions VALUES(OLD.pool_id, OLD.team_org_id, 1)
+    ON CONFLICT(pool_id, team_scope) DO UPDATE SET version=version+1;
+END;
+"# },
+    Migration { name: "p107_fixture_dispatch_controls", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p107_fixture_dispatch_controls (
+    job_id TEXT NOT NULL REFERENCES p107_fixture_dispatches(job_id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK(action IN ('hold','release')),
+    binding TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    PRIMARY KEY(job_id, version),
+    UNIQUE(job_id, actor_id, request_id)
+);
+"# },
+    Migration { name: "p107_fixture_dispatch_review_revisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p107_fixture_dispatch_review_revisions (
+    job_id TEXT NOT NULL REFERENCES p107_fixture_dispatches(job_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    actor_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    binding TEXT NOT NULL,
+    contract_binding TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    PRIMARY KEY(job_id, revision),
+    UNIQUE(job_id, actor_id, request_id)
+);
+"# },
+    Migration { name: "p107_fixture_result_publications", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p107_fixture_result_publications (
+    job_id TEXT PRIMARY KEY NOT NULL REFERENCES p107_fixture_dispatches(job_id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, request_id TEXT NOT NULL, review_binding TEXT NOT NULL,
+    approval_revision INTEGER NOT NULL, sum INTEGER NOT NULL,
+    observed_at INTEGER NOT NULL, published_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p109_task_merge_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p109_task_merge_receipts (
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, request_id TEXT NOT NULL, merge_revision TEXT NOT NULL,
+    fingerprint TEXT NOT NULL, applied INTEGER NOT NULL, recorded_at INTEGER NOT NULL,
+    PRIMARY KEY(task_id, actor_id, request_id)
+);
+"# },
+    Migration { name: "p69_partner_order_drafts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_order_drafts (
+    org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    review_digest TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    objective TEXT NOT NULL,
+    acceptance_condition TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY(org_id, author_id, request_id)
+);
+"# },
+    Migration { name: "p69_partner_draft_discovery", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS p69_partner_drafts_by_author_and_time
+    ON p69_partner_order_drafts(org_id, author_id, saved_at DESC, request_id DESC);
+"# },
+    Migration { name: "p69_partner_draft_discard", hooks: &[partner_draft_discard_column], sql: "SELECT 1;" },
+    Migration { name: "p69_partner_proposals", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_proposals (
+    org_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    send_digest TEXT NOT NULL,
+    message_id TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY(org_id, author_id, request_id),
+    FOREIGN KEY(org_id, author_id, request_id) REFERENCES p69_partner_order_drafts(org_id, author_id, request_id) ON DELETE CASCADE
+);
+"# },
+    Migration { name: "p69_partner_proposal_history", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS p69_partner_proposals_by_author_and_time
+    ON p69_partner_proposals(org_id, author_id, created_at DESC, request_id DESC);
+"# },
+    Migration { name: "p69_partner_proposal_delivery_result", hooks: &[partner_proposal_delivery_column], sql: "SELECT 1;" },
+    Migration { name: "p69_partner_proposal_acceptance", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_proposal_acceptance (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposals(message_id) ON DELETE CASCADE,
+    review_digest TEXT NOT NULL,
+    accepted_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p69_partner_proposal_counters", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_proposal_counters (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposals(message_id) ON DELETE CASCADE,
+    base_digest TEXT NOT NULL,
+    counter_digest TEXT NOT NULL,
+    objective TEXT NOT NULL,
+    acceptance_condition TEXT NOT NULL,
+    proposed_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p69_partner_counter_decisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_counter_decisions (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposal_counters(message_id) ON DELETE CASCADE,
+    counter_digest TEXT NOT NULL,
+    choice TEXT NOT NULL CHECK(choice IN ('accept','decline')),
+    decided_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p69_partner_proposal_withdrawals", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_proposal_withdrawals (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposals(message_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision IN (1,2)),
+    digest TEXT NOT NULL,
+    withdrawn_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p69_partner_proposal_results", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_proposal_results (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposals(message_id) ON DELETE CASCADE,
+    agreement_revision INTEGER NOT NULL CHECK(agreement_revision IN (1,2)),
+    agreement_digest TEXT NOT NULL,
+    share_id TEXT NOT NULL,
+    result_digest TEXT NOT NULL,
+    attached_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p69_partner_result_acceptance", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p69_partner_result_acceptance (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposal_results(message_id) ON DELETE CASCADE,
+    result_digest TEXT NOT NULL,
+    accepted_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p110_assigned_agent_admissions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p110_assigned_agent_admissions (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    assignee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reviewed_revision TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    intent_digest TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    UNIQUE(task_id, assignee_id, operation_id),
+    UNIQUE(task_id, reviewed_revision)
+);
+"# },
+    Migration { name: "p110_assigned_agent_plan_results", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p110_assigned_agent_plan_results (
+    id TEXT PRIMARY KEY,
+    admission_id TEXT NOT NULL UNIQUE REFERENCES p110_assigned_agent_admissions(id) ON DELETE CASCADE,
+    output TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    saved_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p110_assigned_agent_review_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p110_assigned_agent_review_receipts (
+    admission_id TEXT PRIMARY KEY REFERENCES p110_assigned_agent_admissions(id) ON DELETE CASCADE,
+    result_id TEXT NOT NULL UNIQUE REFERENCES p110_assigned_agent_plan_results(id) ON DELETE CASCADE,
+    reviewer_id TEXT NOT NULL,
+    workflow_revision TEXT NOT NULL,
+    review_column TEXT NOT NULL,
+    preview_digest TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    request_digest TEXT NOT NULL
+);
+"# },
+    Migration { name: "p110_assigned_agent_review_task_revision", hooks: &[assigned_agent_review_task_revision_column], sql: "SELECT 1;" },
+    Migration { name: "p110_assigned_agent_plan_signoffs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p110_assigned_agent_plan_signoffs (
+    result_id TEXT PRIMARY KEY REFERENCES p110_assigned_agent_review_receipts(result_id) ON DELETE CASCADE,
+    recorded_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p115_fixture_review_goal_replacement", hooks: &[fixture_review_goal_replacement_column], sql: "SELECT 1;" },
+    Migration { name: "p119_compute_submission_receipts", hooks: &[], sql: crate::compute_pool::sqlite::SUBMISSION_RECEIPTS_SQL },
+    Migration { name: "p119_compute_submission_closures", hooks: &[], sql: crate::compute_pool::sqlite::SUBMISSION_CLOSURES_SQL },
+    Migration { name: "p121_packet_reservations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_reservations (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    packet_id TEXT NOT NULL,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    base_revision INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS packet_reservation_author ON research_packet_reservations(author_id, expires_at);
+CREATE INDEX IF NOT EXISTS packet_reservation_expiry ON research_packet_reservations(expires_at);
+"# },
+    Migration { name: "p121_packet_reservation_closure", hooks: &[packet_reservation_closed_column], sql: "SELECT 1;" },
+    Migration { name: "p121_packet_prepare_key", hooks: &[packet_prepare_key_column], sql: "SELECT 1;" },
+    Migration { name: "p122_rehearsal_decision_feedback", hooks: &[rehearsal_decision_feedback_column], sql: "SELECT 1;" },
+    Migration { name: "p125_partner_result_change_requests", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p125_partner_result_change_requests (
+    message_id TEXT NOT NULL PRIMARY KEY REFERENCES p69_partner_proposal_results(message_id) ON DELETE CASCADE,
+    result_digest TEXT NOT NULL,
+    note TEXT NOT NULL,
+    requested_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p126_private_partner_result_replacements", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p126_private_partner_result_replacements (
+    message_id TEXT NOT NULL REFERENCES p69_partner_proposal_results(message_id) ON DELETE CASCADE,
+    previous_result_digest TEXT NOT NULL,
+    share_id TEXT NOT NULL,
+    result_digest TEXT NOT NULL,
+    review_digest TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY(message_id, previous_result_digest)
+);
+"# },
+    Migration { name: "p126_published_partner_result_replacements", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p126_published_partner_result_replacements (
+    message_id TEXT NOT NULL,
+    previous_result_digest TEXT NOT NULL,
+    published_at INTEGER NOT NULL,
+    PRIMARY KEY(message_id, previous_result_digest),
+    FOREIGN KEY(message_id, previous_result_digest) REFERENCES p126_private_partner_result_replacements(message_id, previous_result_digest) ON DELETE CASCADE
+);
+"# },
+    Migration { name: "p126_partner_result_revision_approvals", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p126_partner_result_revision_approvals (
+    message_id TEXT NOT NULL,
+    previous_result_digest TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK(version=2),
+    result_digest TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    accepted_at INTEGER NOT NULL,
+    PRIMARY KEY(message_id, previous_result_digest),
+    FOREIGN KEY(message_id, previous_result_digest) REFERENCES p126_published_partner_result_replacements(message_id, previous_result_digest) ON DELETE CASCADE
+);
+"# },
+    Migration { name: "p129_work_order_assignment_offers", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS work_order_assignment_offers (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    lead_id TEXT NOT NULL,
+    nominee_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    review_binding TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('offered','accepted','declined','withdrawn')),
+    UNIQUE(order_id, lead_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS work_order_assignment_offers_active ON work_order_assignment_offers(order_id,state,expires_at);
+"# },
+    Migration { name: "gateway_usage_review_refs", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_usage_review_refs(
+  request_id TEXT PRIMARY KEY REFERENCES org_gateway_requests(id) ON DELETE CASCADE,
+  provider_reference TEXT NOT NULL);
+"# },
+    Migration { name: "gateway_usage_hold_releases", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_usage_hold_releases(
+  request_id TEXT PRIMARY KEY REFERENCES org_gateway_requests(id) ON DELETE CASCADE,
+  reviewed_updated_at INTEGER NOT NULL, released_micros INTEGER NOT NULL,
+  provider_reference TEXT NOT NULL, evidence_reference TEXT NOT NULL,
+  released_by TEXT NOT NULL, released_at INTEGER NOT NULL);
+"# },
+    Migration { name: "gateway_usage_hold_charges", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_usage_hold_charges(
+  request_id TEXT PRIMARY KEY REFERENCES org_gateway_requests(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  reviewed_updated_at INTEGER NOT NULL, held_micros INTEGER NOT NULL,
+  provider_kind TEXT NOT NULL, provider_reference TEXT NOT NULL, evidence_reference TEXT NOT NULL,
+  recorded_by TEXT NOT NULL, recorded_at INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cost_micros INTEGER NOT NULL,
+  UNIQUE(org_id, provider_kind, provider_reference));
+"# },
+    Migration { name: "gateway_usage_review_closures", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_usage_review_closures(
+  request_id TEXT NOT NULL REFERENCES org_gateway_requests(id) ON DELETE CASCADE,
+  reviewed_updated_at INTEGER NOT NULL, next_reviewed_updated_at INTEGER NOT NULL,
+  held_micros INTEGER NOT NULL, provider_reference TEXT NOT NULL, closed_by TEXT NOT NULL, closed_at INTEGER NOT NULL,
+  PRIMARY KEY(request_id, reviewed_updated_at),
+  CHECK(next_reviewed_updated_at > reviewed_updated_at));
+"# },
+    Migration { name: "gateway_estimate_corrections", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS org_gateway_estimate_corrections(
+  request_id TEXT PRIMARY KEY REFERENCES org_gateway_requests(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  provider_kind TEXT NOT NULL, provider_reference TEXT NOT NULL, receipt_json TEXT NOT NULL,
+  UNIQUE(org_id, provider_kind, provider_reference));
+"# },
+    Migration { name: "p133_assigned_agent_plan_changes", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p133_assigned_agent_plan_changes (
+    result_id TEXT PRIMARY KEY REFERENCES p110_assigned_agent_review_receipts(result_id) ON DELETE CASCADE,
+    feedback TEXT NOT NULL CHECK(length(feedback) BETWEEN 1 AND 2000),
+    recorded_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p133_assigned_agent_revision_drafts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p133_assigned_agent_revision_drafts (
+    id TEXT PRIMARY KEY,
+    admission_id TEXT NOT NULL UNIQUE REFERENCES p110_assigned_agent_admissions(id) ON DELETE CASCADE,
+    original_result_id TEXT NOT NULL UNIQUE REFERENCES p133_assigned_agent_plan_changes(result_id) ON DELETE CASCADE,
+    output TEXT NOT NULL, digest TEXT NOT NULL, preview_digest TEXT NOT NULL,
+    saved_at INTEGER NOT NULL
+);
+"# },
+    Migration { name: "p133_assigned_agent_revision_publications", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p133_assigned_agent_revision_publications (
+    draft_id TEXT PRIMARY KEY REFERENCES p133_assigned_agent_revision_drafts(id) ON DELETE CASCADE,
+    reviewer_id TEXT NOT NULL, workflow_revision TEXT NOT NULL, reviewed_revision TEXT NOT NULL,
+    published_at INTEGER NOT NULL, request_digest TEXT NOT NULL
+);
+"# },
+    Migration { name: "p133_assigned_agent_revision_decisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p133_assigned_agent_revision_decisions (
+    draft_id TEXT PRIMARY KEY REFERENCES p133_assigned_agent_revision_publications(draft_id) ON DELETE CASCADE,
+    decision TEXT NOT NULL, feedback TEXT, recorded_at INTEGER NOT NULL,
+    CHECK((decision='signed-off' AND feedback IS NULL) OR
+          (decision='changes-requested' AND feedback IS NOT NULL AND length(feedback) BETWEEN 1 AND 2000))
+);
+"# },
+    Migration { name: "p136_assigned_plan_change_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    Migration { name: "p136_assigned_plan_revision_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    Migration { name: "p136_assigned_plan_decision_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    Migration { name: "p137_assigned_plan_successor_drafts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p137_assigned_plan_successor_drafts (
+    id TEXT PRIMARY KEY,
+    admission_id TEXT NOT NULL REFERENCES p110_assigned_agent_admissions(id) ON DELETE CASCADE,
+    original_result_id TEXT NOT NULL,
+    parent_id TEXT NOT NULL,
+    output TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    preview_digest TEXT NOT NULL,
+    request_digest TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    UNIQUE(admission_id,parent_id)
+);
+"# },
+    Migration { name: "p137_assigned_plan_successor_publications", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p137_assigned_plan_successor_publications (
+    draft_id TEXT PRIMARY KEY REFERENCES p137_assigned_plan_successor_drafts(id) ON DELETE CASCADE,
+    reviewer_id TEXT NOT NULL,
+    workflow_revision TEXT NOT NULL,
+    reviewed_revision TEXT NOT NULL,
+    published_at INTEGER NOT NULL,
+    request_digest TEXT NOT NULL
+);
+"# },
+    Migration { name: "p137_assigned_plan_successor_decisions", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS p137_assigned_plan_successor_decisions (
+    draft_id TEXT PRIMARY KEY REFERENCES p137_assigned_plan_successor_publications(draft_id) ON DELETE CASCADE,
+    decision TEXT NOT NULL,
+    feedback TEXT,
+    recorded_at INTEGER NOT NULL,
+    CHECK((decision='signed-off' AND feedback IS NULL) OR
+          (decision='changes-requested' AND feedback IS NOT NULL AND length(feedback) BETWEEN 1 AND 2000))
+);
+"# },
+    Migration { name: "p138_assigned_plan_successor_notifications", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    Migration { name: "canvas_workshop_close_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS canvas_workshop_close_receipts(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  workshop_id TEXT NOT NULL, seal TEXT NOT NULL, counted_json TEXT NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, workshop_id),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+"# },
+    Migration { name: "service_pilot_plan_reviews", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS service_pilot_plans (
+    publication_id TEXT PRIMARY KEY NOT NULL REFERENCES service_rehearsal_publications(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL CHECK(length(digest) = 64), snapshot_json TEXT NOT NULL, shared_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_pilot_plan_decisions (
+    publication_id TEXT NOT NULL REFERENCES service_pilot_plans(publication_id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN ('owner', 'independentReviewer')),
+    choice TEXT NOT NULL CHECK(choice IN ('recommend', 'hold')),
+    recorded_at INTEGER NOT NULL,
+    PRIMARY KEY(publication_id, role)
+);
+CREATE TRIGGER IF NOT EXISTS service_pilot_plan_immutable BEFORE UPDATE ON service_pilot_plans
+BEGIN SELECT RAISE(ABORT, 'pilot plan snapshot is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS service_pilot_plan_decision_immutable BEFORE UPDATE ON service_pilot_plan_decisions
+BEGIN SELECT RAISE(ABORT, 'pilot plan decision is immutable'); END;
+"# },
+    Migration { name: "research_packet_correction_requests", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_corrections (
+    project_id TEXT NOT NULL, packet_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    snapshot_id TEXT NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    id TEXT PRIMARY KEY NOT NULL, author_id TEXT NOT NULL, requester_id TEXT NOT NULL, request_key TEXT NOT NULL,
+    note TEXT NOT NULL CHECK(length(note) BETWEEN 1 AND 500), created_at INTEGER NOT NULL,
+    CHECK(author_id <> requester_id), UNIQUE(project_id, packet_id, requester_id, request_key),
+    FOREIGN KEY(project_id, packet_id, revision) REFERENCES research_packet_revisions(project_id, packet_id, revision) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS research_packet_corrections_scope ON research_packet_corrections(project_id,packet_id,revision,created_at,id);
+CREATE TRIGGER IF NOT EXISTS research_packet_correction_immutable BEFORE UPDATE ON research_packet_corrections
+BEGIN SELECT RAISE(ABORT, 'packet correction request is immutable'); END;
+"# },
+    Migration { name: "research_packet_correction_responses", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_correction_responses (
+    correction_id TEXT PRIMARY KEY NOT NULL REFERENCES research_packet_corrections(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK(action IN ('acknowledged','declined')), recorded_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS research_packet_correction_response_immutable BEFORE UPDATE ON research_packet_correction_responses
+BEGIN SELECT RAISE(ABORT, 'packet correction response is immutable'); END;
+"# },
+    #[cfg(feature = "agent-progress-checkpoints")]
+    Migration { name: "agent_progress_checkpoints", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS agent_progress_checkpoints (
+    id TEXT PRIMARY KEY NOT NULL, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    from_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('running','waiting-for-review','outcome-unknown','not-running')),
+    observed_at INTEGER NOT NULL, shared_at INTEGER NOT NULL, revoked_at INTEGER,
+    CHECK(from_user_id <> to_user_id), UNIQUE(project_id,from_user_id,request_key)
+);
+CREATE TRIGGER IF NOT EXISTS agent_progress_immutable
+BEFORE UPDATE ON agent_progress_checkpoints
+WHEN OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR NEW.id <> OLD.id OR NEW.project_id <> OLD.project_id
+    OR NEW.from_user_id <> OLD.from_user_id OR NEW.to_user_id <> OLD.to_user_id
+    OR NEW.request_key <> OLD.request_key OR NEW.status <> OLD.status OR NEW.observed_at <> OLD.observed_at OR NEW.shared_at <> OLD.shared_at
+BEGIN SELECT RAISE(ABORT, 'progress checkpoint is immutable'); END;
+"# },
+    #[cfg(feature = "agent-progress-checkpoints")]
+    Migration { name: "agent_progress_checkpoint_retention", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS agent_progress_due ON agent_progress_checkpoints(shared_at,id);
+CREATE INDEX IF NOT EXISTS agent_progress_recent ON agent_progress_checkpoints(project_id,from_user_id,shared_at);
+"# },
+    Migration { name: "research_packet_correction_follow_ups", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_correction_follow_ups (
+    correction_id TEXT PRIMARY KEY NOT NULL REFERENCES research_packet_correction_responses(correction_id) ON DELETE CASCADE,
+    target_revision INTEGER NOT NULL CHECK(target_revision > 0), target_snapshot_id TEXT NOT NULL, recorded_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS research_packet_correction_follow_up_immutable BEFORE UPDATE ON research_packet_correction_follow_ups
+BEGIN SELECT RAISE(ABORT, 'packet correction follow-up is immutable'); END;
+"# },
+    Migration { name: "research_packet_correction_follow_up_closures", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS research_packet_correction_follow_up_closures (
+    correction_id TEXT NOT NULL REFERENCES research_packet_correction_responses(correction_id) ON DELETE CASCADE,
+    attempt_id TEXT NOT NULL, target_revision INTEGER NOT NULL CHECK(target_revision > 0),
+    target_snapshot_id TEXT NOT NULL, closed_at INTEGER NOT NULL,
+    PRIMARY KEY(correction_id, attempt_id)
+);
+CREATE TRIGGER IF NOT EXISTS research_packet_correction_follow_up_closure_immutable
+BEFORE UPDATE ON research_packet_correction_follow_up_closures
+BEGIN SELECT RAISE(ABORT, 'packet correction follow-up closure is immutable'); END;
+"# },
+    Migration { name: "rollout_reviewed_promotion_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollout_reviewed_promotion_receipts (
+    rollout_id TEXT PRIMARY KEY NOT NULL REFERENCES rollouts(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, expected_review TEXT NOT NULL, offered_version TEXT NOT NULL, promoted_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS rollout_reviewed_promotion_receipt_immutable
+BEFORE UPDATE ON rollout_reviewed_promotion_receipts
+BEGIN SELECT RAISE(ABORT, 'reviewed rollout promotion receipt is immutable'); END;
+"# },
+    Migration { name: "rollout_promotion_attempt_outcomes", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollout_promotion_attempt_outcomes (
+    rollout_id TEXT NOT NULL REFERENCES rollouts(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, attempt_id TEXT NOT NULL, expected_review TEXT NOT NULL,
+    offered_version TEXT NOT NULL, recorded INTEGER NOT NULL CHECK(recorded IN (0,1)),
+    decided_at INTEGER NOT NULL CHECK(decided_at > 0),
+    PRIMARY KEY(rollout_id, actor_id, attempt_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_recorded_rollout_promotion_attempt
+ON rollout_promotion_attempt_outcomes(rollout_id) WHERE recorded=1;
+CREATE TRIGGER IF NOT EXISTS rollout_promotion_attempt_outcome_immutable
+BEFORE UPDATE ON rollout_promotion_attempt_outcomes
+BEGIN SELECT RAISE(ABORT, 'rollout promotion attempt outcome is immutable'); END;
+"# },
+    Migration { name: "walkthrough_share_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, operation_id TEXT NOT NULL,
+  started INTEGER NOT NULL, portal_epoch INTEGER NOT NULL, revision INTEGER NOT NULL, step INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
+"# },
+    Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
+    // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
+    Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
+    Migration { name: "manual_checkin_operations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS project_checkin_operations(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL,
+  update_id TEXT UNIQUE REFERENCES project_updates(id) ON DELETE SET NULL,
+  PRIMARY KEY(org_id, project_id, author_id, operation_id));
+CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
+"# },
+    Migration { name: "workspace_access_withdrawal_receipts", hooks: &[], sql: workspace_access::WITHDRAWAL_RECEIPTS },
+    Migration { name: "workspace_access_withdrawal_history_index", hooks: &[], sql: r#"
+CREATE INDEX IF NOT EXISTS workspace_access_withdrawal_history
+ON workspace_access_withdrawal_receipts(org_id, user_id, withdrawn_at DESC, id DESC);
+"# },
+    Migration { name: "template_creation_operations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS template_creation_operations(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL,
+  template_id TEXT UNIQUE REFERENCES templates(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, actor_id, operation_id));
+"# },
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it (a database from
+    // before names runs every later migration again).
+    Migration { name: "template_creation_closure", hooks: &[template_creation_closed_column], sql: "SELECT 1;" },
+    // An admin's yes on an agent request covers this one request (`once`) or the rest of its task (`task`), where the Mac's
+    // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,
+    // so the migration runs again harmlessly over a database that has it.
+    Migration { name: "agent_request_allowed_for", hooks: &[agent_request_allowed_for_column], sql: "SELECT 1;" },
+    // Webhook inboxes: a public address the portal answers for a host that has none, and the deliveries waiting for
+    // that host to drain (`service::webhook_inbox`).
+    Migration { name: "webhook_inboxes", hooks: &[], sql: webhook_inbox::SCHEMA },
+    // The highest delivery a drain has returned, which an acknowledgement may not pass (`webhook_inboxes.read_seq`).
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
+    Migration { name: "webhook_inbox_read_seq", hooks: &[webhook_inbox_read_seq_column], sql: "SELECT 1;" },
 ];
+
+/// An inbox from before the mark starts at its `last_seq`: what its host had read was not recorded, and a host that
+/// read a page before the upgrade must still be able to acknowledge it after. The backfill is part of adding the
+/// column, so it happens once and never over a mark that is already kept.
+fn webhook_inbox_read_seq_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("webhook_inboxes", "read_seq",
+        "ALTER TABLE webhook_inboxes ADD COLUMN read_seq INTEGER NOT NULL DEFAULT 0; UPDATE webhook_inboxes SET read_seq = last_seq;")])
+}
+
+fn template_creation_closed_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("template_creation_operations", "closed",
+        "ALTER TABLE template_creation_operations ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1) AND (closed=0 OR template_id IS NULL))")])
+}
+
+fn agent_request_allowed_for_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("agent_requests", "allowed_for",
+        "ALTER TABLE agent_requests ADD COLUMN allowed_for TEXT NULL CHECK(allowed_for IS NULL OR allowed_for IN ('once','task'))")])
+}
+
+fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("service_rehearsal_decisions", "feedback",
+        "ALTER TABLE service_rehearsal_decisions ADD COLUMN feedback TEXT CHECK (feedback IS NULL OR (decision='request_changes' AND length(feedback) BETWEEN 1 AND 500))")])
+}
+
+fn packet_prepare_key_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("research_packet_reservations", "prepare_key",
+        "ALTER TABLE research_packet_reservations ADD COLUMN prepare_key TEXT")])?;
+    c.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS packet_prepare_key ON research_packet_reservations(author_id,prepare_key) WHERE prepare_key IS NOT NULL")
+        .map_err(db_err)
+}
+
+fn packet_reservation_closed_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("research_packet_reservations", "closed_at",
+        "ALTER TABLE research_packet_reservations ADD COLUMN closed_at INTEGER")])
+}
+
+fn assigned_agent_review_task_revision_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("p110_assigned_agent_review_receipts", "reviewed_task_revision",
+        "ALTER TABLE p110_assigned_agent_review_receipts ADD COLUMN reviewed_task_revision TEXT")])
+}
+
+fn fixture_review_goal_replacement_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("p107_fixture_dispatch_review_revisions", "replacement_goal_review_id",
+        "ALTER TABLE p107_fixture_dispatch_review_revisions ADD COLUMN replacement_goal_review_id TEXT")])
+}
+
+fn partner_proposal_delivery_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("p69_partner_proposals", "final_delivery", "ALTER TABLE p69_partner_proposals ADD COLUMN final_delivery TEXT")])
+}
+
+fn partner_draft_discard_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("p69_partner_order_drafts", "discarded_at", "ALTER TABLE p69_partner_order_drafts ADD COLUMN discarded_at INTEGER")])
+}
 
 /// One step of the schema, known by a name that never changes. A database records the names it applied
 /// (`schema_migrations`), so a migration another branch appended is applied wherever it is in the list after a merge,
@@ -770,6 +1603,37 @@ type Hook = fn(&Connection) -> MiniResult<()>;
 /// migration is applied by name only: one a numbered database already has runs once more, so every one of them must be
 /// safe to run again (`every_migration_after_the_numbered_ones_runs_again_harmlessly`).
 const NUMBERED: usize = 16;
+
+// A restored schema can already have some or all of these columns. Re-recording the migration must not
+// overwrite an admitted dispatch, make it runnable again, or drop its completed output.
+fn handoff_dispatch_columns(c: &Connection) -> MiniResult<()> {
+    ensure_columns(
+        c,
+        &[
+            ("handoff_preparations", "dispatch_id", "ALTER TABLE handoff_preparations ADD COLUMN dispatch_id TEXT"),
+            ("handoff_preparations", "started_at", "ALTER TABLE handoff_preparations ADD COLUMN started_at INTEGER"),
+            ("handoff_preparations", "finished_at", "ALTER TABLE handoff_preparations ADD COLUMN finished_at INTEGER"),
+            ("handoff_preparations", "output", "ALTER TABLE handoff_preparations ADD COLUMN output TEXT"),
+        ],
+    )
+}
+
+fn playbook_comparison_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("playbook_successors", "comparison_json", "ALTER TABLE playbook_successors ADD COLUMN comparison_json TEXT")])
+}
+
+fn review_coverage_acceptance(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("task_review_coverage", "accepted_at",
+        "ALTER TABLE task_review_coverage ADD COLUMN accepted_at INTEGER")])?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS task_review_coverage_accepted
+        ON task_review_coverage(task_id,workflow_revision,accepted_at DESC,id)
+        WHERE accepted_at IS NOT NULL").map_err(db_err)
+}
+
+fn review_coverage_proof_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("task_review_coverage", "accepted_task_revision",
+        "ALTER TABLE task_review_coverage ADD COLUMN accepted_task_revision TEXT")])
+}
 
 fn collab_field_versions(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("collab_entries", "field_versions_json", "ALTER TABLE collab_entries ADD COLUMN field_versions_json TEXT NOT NULL DEFAULT '{}'")])
@@ -924,10 +1788,10 @@ fn work_error_codes(c: &Connection) -> MiniResult<()> {
 }
 
 /// Kinds of `org_notifications` rows. A merge that adds kinds on two branches unions them here.
-const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "review_requested"];
+const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "review_requested", "assigned_plan_changes", "assigned_plan_revision_ready", "assigned_plan_revision_decided", "assigned_plan_successor_ready", "assigned_plan_successor_decided"];
 /// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning (or asking again) in a loop
 /// cannot flood an inbox.
-const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested')";
+const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested','assigned_plan_changes','assigned_plan_revision_ready','assigned_plan_revision_decided','assigned_plan_successor_ready','assigned_plan_successor_decided')";
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -945,6 +1809,11 @@ fn notifications_ddl(table: &str) -> String {
     WHEN 'task_assigned' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL
     WHEN 'task_work' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND address IS NOT NULL AND state IS NOT NULL
     WHEN 'review_requested' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL
+    WHEN 'assigned_plan_changes' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND state IS NOT NULL
+    WHEN 'assigned_plan_revision_ready' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND state IS NOT NULL
+    WHEN 'assigned_plan_revision_decided' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND state IS NOT NULL
+    WHEN 'assigned_plan_successor_ready' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND state IS NOT NULL
+    WHEN 'assigned_plan_successor_decided' THEN task_id IS NOT NULL AND comment_id IS NULL AND conversation_id IS NULL AND message_id IS NULL AND state IS NOT NULL
     ELSE (task_id IS NOT NULL AND comment_id IS NOT NULL) <> (conversation_id IS NOT NULL AND message_id IS NOT NULL) END))"
     )
 }
@@ -971,6 +1840,8 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
     }
     c.execute_batch(&format!(
         "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
+         CREATE INDEX IF NOT EXISTS org_notifications_task ON org_notifications(task_id);
+         CREATE INDEX IF NOT EXISTS org_notifications_conversation ON org_notifications(conversation_id);
          DELETE FROM org_notifications AS o WHERE {ONE_PER_TASK} AND EXISTS
            (SELECT 1 FROM org_notifications n WHERE n.kind = o.kind AND n.task_id = o.task_id AND n.recipient_id = o.recipient_id
               AND (n.created_at > o.created_at OR (n.created_at = o.created_at AND n.rowid > o.rowid)));
@@ -1109,7 +1980,6 @@ impl SqliteBackend {
     pub fn open(path: &Path, size: usize) -> MiniResult<Self> {
         let writer = open_conn(path)?;
         migrate(&writer)?;
-        ensure_perf_indexes(&writer)?;
         let reader_count = size.max(1);
         let mut readers = Vec::with_capacity(reader_count);
         for _ in 0..reader_count {
@@ -1146,29 +2016,6 @@ impl SqliteBackend {
     }
 }
 
-fn ensure_perf_indexes(c: &Connection) -> MiniResult<()> {
-    // Additive idempotent indexes for hot query paths (never alters schema_migrations or tables).
-    c.execute_batch(
-        "CREATE INDEX IF NOT EXISTS tasks_workspace ON tasks(workspace_id);
-         CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_id);
-         CREATE INDEX IF NOT EXISTS tokens_expires ON tokens(expires_at);
-         CREATE INDEX IF NOT EXISTS project_updates_workspace ON project_updates(workspace_id, created_at DESC);
-         CREATE INDEX IF NOT EXISTS milestones_project ON milestones(project_id);
-         CREATE INDEX IF NOT EXISTS webhook_deliveries_org_pending ON webhook_deliveries(org_id, status, created_at);
-         CREATE INDEX IF NOT EXISTS fed_nonces_at ON fed_nonces(at);
-         CREATE INDEX IF NOT EXISTS oidc_states_expires ON oidc_states(expires_at);
-         CREATE INDEX IF NOT EXISTS portfolios_org ON portfolios(org_id);
-         CREATE INDEX IF NOT EXISTS portfolio_viewers_user ON portfolio_viewers(user_id);
-         CREATE INDEX IF NOT EXISTS portfolio_dependencies_portfolio ON portfolio_dependencies(portfolio_id);
-         CREATE INDEX IF NOT EXISTS org_gateway_requests_waiting ON org_gateway_requests(org_id, at) WHERE state = 'waiting';
-         CREATE INDEX IF NOT EXISTS org_gateway_requests_idempotency ON org_gateway_requests(org_id, user_id, client_request_id, at)
-             WHERE client_request_id IS NOT NULL AND state IN ('waiting', 'allowed');
-         CREATE INDEX IF NOT EXISTS compute_jobs_runner ON compute_jobs(runner_id);
-         CREATE INDEX IF NOT EXISTS snapshots_org_project ON snapshots(org_id, project_id);",
-    )
-    .map_err(db_err)
-}
-
 fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
     let c = Connection::open_with_flags(
         path,
@@ -1193,6 +2040,9 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
         .map_err(db_err)?;
     c.pragma_update(None, "synchronous", "NORMAL")
         .map_err(db_err)?;
+    // Deleted rows (revoked tokens, removed messages, offboarded people's data) are overwritten with zeros instead of
+    // lingering in free pages. Every connection that can write sets it, before migrations run.
+    c.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
     let _ = c.pragma_update(None, "cache_size", -64_000i64);
     let _ = c.pragma_update(None, "temp_store", "MEMORY");
     let _ = c.pragma_update(None, "mmap_size", 268_435_456i64);
@@ -1273,10 +2123,9 @@ fn migrate_list(c: &Connection, list: &[Migration], until: Option<&str>) -> Mini
 impl Backend for SqliteBackend {
     fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()> {
         if write {
-            let mut conn = self
-                .writer
-                .lock()
-                .map_err(|_| MiniError::internal("writer poisoned"))?;
+            // A closure that panicked while holding this lock unwound through its transaction, which
+            // rolled back as it dropped: the connection is clean, so the poison flag carries no meaning.
+            let mut conn = self.writer.lock().unwrap_or_else(|e| e.into_inner());
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(db_err)?;
@@ -1289,22 +2138,37 @@ impl Backend for SqliteBackend {
             f(&mut stx)?;
             return tx.commit().map_err(db_err);
         }
-        let mut conn = self.checkout_reader()?;
-        let result = (|| {
-            let tx = conn
-                .transaction_with_behavior(TransactionBehavior::Deferred)
-                .map_err(db_err)?;
-            let mut stx = SqliteTx {
-                tx: &tx,
-                audit_log: Vec::new(),
-                auth_dirty: std::cell::Cell::new(false),
-                perm_dirty: std::cell::Cell::new(false),
-            };
-            f(&mut stx)?;
-            tx.commit().map_err(db_err)
-        })();
-        self.checkin_reader(conn);
-        result
+        let mut lease = ReaderLease { pool: self, conn: Some(self.checkout_reader()?) };
+        let Some(conn) = lease.conn.as_mut() else {
+            return Err(MiniError::internal("reader lease is empty"));
+        };
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(db_err)?;
+        let mut stx = SqliteTx {
+            tx: &tx,
+            audit_log: Vec::new(),
+            auth_dirty: std::cell::Cell::new(false),
+            perm_dirty: std::cell::Cell::new(false),
+        };
+        f(&mut stx)?;
+        tx.commit().map_err(db_err)
+    }
+}
+
+/// A reader connection out of the pool, handed back when this drops: on the way out of a read that
+/// returned, that failed, or that panicked. A connection lost to a panic would never come back, and once
+/// the last one is gone every read waits for a connection that no one holds.
+struct ReaderLease<'a> {
+    pool: &'a SqliteBackend,
+    conn: Option<Connection>,
+}
+
+impl Drop for ReaderLease<'_> {
+    fn drop(&mut self) {
+        if let Some(c) = self.conn.take() {
+            self.pool.checkin_reader(c);
+        }
     }
 }
 
@@ -1333,6 +2197,28 @@ fn parse_col<T>(r: &Row, idx: usize, f: fn(&str) -> MiniResult<T>) -> rusqlite::
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
     })
 }
+const GOAL_HOLD_COLS: &str = "id,work_order_id,share_id,actor_id,binding,created_at,released_at";
+fn goal_hold_row(r: &Row) -> rusqlite::Result<crate::service::portfolio::goal_change::team_review::holds::Hold> {
+    Ok(crate::service::portfolio::goal_change::team_review::holds::Hold {
+        id:r.get(0)?, order:r.get(1)?, share:r.get(2)?, actor:r.get(3)?, binding:r.get(4)?, created_at:r.get(5)?, released_at:r.get(6)?,
+    })
+}
+
+const GOAL_TEAM_REVIEW_COLS: &str = "id,portfolio_id,requester_workspace_id,proposal_revision,recipient_workspace_id,review_binding,projection_json,shared_at";
+fn goal_review_share_row(r: &Row) -> rusqlite::Result<crate::service::portfolio::goal_change::team_review::Share> {
+    Ok(crate::service::portfolio::goal_change::team_review::Share {
+        id:r.get(0)?, portfolio:r.get(1)?, requester:r.get(2)?, revision:r.get(3)?, recipient:r.get(4)?,
+        binding:r.get(5)?, projection:json_col(r,6)?, shared_at:r.get(7)?,
+    })
+}
+
+fn goal_proposal_row(r: &Row) -> rusqlite::Result<crate::service::portfolio::goal_change::Proposal> {
+    Ok(crate::service::portfolio::goal_change::Proposal {
+        author_id: r.get(0)?, request_id: r.get(1)?, revision: r.get(2)?, fingerprint: r.get(3)?,
+        body: json_col(r, 4)?, created_at: r.get(5)?,
+    })
+}
+
 fn json_col(r: &Row, idx: usize) -> rusqlite::Result<Value> {
     let s: String = r.get(idx)?;
     serde_json::from_str(&s).map_err(|e| {
@@ -1578,7 +2464,7 @@ fn policy_row(r: &Row) -> rusqlite::Result<Policy> {
 }
 const AREQ_COLS: &str =
     "id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, \
-    decided_at, note, created_at, expires_at";
+    decided_at, note, created_at, expires_at, allowed_for";
 fn areq_row(r: &Row) -> rusqlite::Result<AgentRequest> {
     Ok(AgentRequest {
         id: r.get(0)?,
@@ -1594,6 +2480,7 @@ fn areq_row(r: &Row) -> rusqlite::Result<AgentRequest> {
         note: r.get(10)?,
         created_at: r.get(11)?,
         expires_at: r.get(12)?,
+        allowed_for: r.get(13)?,
     })
 }
 const AUDIT_COLS: &str =
@@ -1743,6 +2630,23 @@ fn fed_share_row(r: &Row) -> rusqlite::Result<crate::federation::share::ShareRow
     })
 }
 const SNAP_COLS: &str = "id, org_id, token_hash, title, kind, content, visibility, workspace_id, project_id, created_by, created_at, expires_at, revoked_at, revoked_by, pinned_at, pinned_by";
+const PACKET_COLS: &str = "revision,author_id,snapshot_id,published_at,content_hash";
+fn packet_revision_row(r: &Row) -> rusqlite::Result<PacketRevision> {
+    Ok(PacketRevision { revision: r.get(0)?, author_id: r.get(1)?, snapshot_id: r.get(2)?,
+        published_at: r.get(3)?, content_hash: r.get(4)? })
+}
+
+const PLAYBOOK_COLS: &str = "project_id,publisher_id,playbook_id,revision,method_hash,title,method_json,published_at,retired_at";
+fn playbook_row(r: &Row) -> rusqlite::Result<PlaybookRow> {
+    Ok(PlaybookRow {
+        project_id: r.get(0)?, publisher_id: r.get(1)?, playbook_id: r.get(2)?,
+        revision: r.get(3)?, method_hash: r.get(4)?, title: r.get(5)?,
+        method: r.get::<_, String>(6)?.parse().map_err(|e: serde_json::Error|
+            rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e)))?,
+        published_at: r.get(7)?, retired_at: r.get(8)?,
+    })
+}
+
 fn snap_row(r: &Row) -> rusqlite::Result<SnapshotRow> {
     Ok(SnapshotRow {
         id: r.get(0)?,
@@ -1792,6 +2696,29 @@ fn work_order_row(r: &Row) -> rusqlite::Result<WorkOrderRow> {
         updated_at: r.get(17)?,
     })
 }
+type ServiceTransfer = crate::service::agent_services::stewardship::Transfer;
+const TRANSFER_COLS: &str = "id,service_id,workspace_id,proposer_id,nominee_id,listing_revision,state,accepted_revision";
+fn service_transfer(row: &Row<'_>) -> rusqlite::Result<ServiceTransfer> {
+    Ok(ServiceTransfer { id:row.get(0)?, service:row.get(1)?, workspace:row.get(2)?, proposer:row.get(3)?,
+        nominee:row.get(4)?, revision:row.get(5)?, state:row.get(6)?, accepted_revision:row.get(7)? })
+}
+
+type ServiceRevision = crate::service::agent_services::ServiceRevision;
+const SERVICE_COLS: &str = "id,revision,org_id,workspace_id,owner_id,spec_json,retired,created_at";
+fn service_revision(row: &Row<'_>) -> rusqlite::Result<ServiceRevision> {
+    let raw: String = row.get(5)?;
+    let spec = serde_json::from_str(&raw).map_err(|e| rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e)))?;
+    Ok(ServiceRevision { id: row.get(0)?, revision: row.get(1)?, org_id: row.get(2)?, workspace_id: row.get(3)?,
+        owner_id: row.get(4)?, spec, retired: row.get(6)?, created_at: row.get(7)? })
+}
+
+const PREPARATION_COLS: &str = "id,handoff_id,request_id,instruction,prepared_at,canceled_at,dispatch_id,started_at,finished_at,output";
+fn handoff_preparation_row(r: &Row) -> rusqlite::Result<HandoffPreparation> {
+    Ok(HandoffPreparation { id: r.get(0)?, handoff_id: r.get(1)?, request_id: r.get(2)?,
+        instruction: r.get(3)?, prepared_at: r.get(4)?, canceled_at: r.get(5)?,
+        dispatch_id: r.get(6)?, started_at: r.get(7)?, finished_at: r.get(8)?, output: r.get(9)? })
+}
+
 const HANDOFF_COLS: &str = "id, org_id, project_id, run_id, from_user_id, to_user_id, status, version, title, summary, completed_steps, evidence, decision, next_steps, choice, continue_step, reason, created_at, expires_at, decided_at, decided_by";
 fn handoff_row(r: &Row) -> rusqlite::Result<HandoffRow> {
     Ok(HandoffRow {
@@ -2112,14 +3039,32 @@ fn member_table(s: MemberScope) -> (&'static str, &'static str) {
     }
 }
 
+#[cfg(debug_assertions)]
+thread_local!(static STATEMENTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
+/// How many statements store transactions have run on this thread, in debug builds (0 in release): what a test counts
+/// to pin the reads one request makes. A transaction runs on one thread, so a delta taken inside it is exact.
+pub fn statements_run() -> u64 {
+    #[cfg(debug_assertions)]
+    return STATEMENTS.with(std::cell::Cell::get);
+    #[cfg(not(debug_assertions))]
+    0
+}
+
 impl SqliteTx<'_> {
+    /// Every cached statement a transaction runs is prepared here (and counted, see [`statements_run`]).
+    fn prepare(&self, sql: &str) -> MiniResult<rusqlite::CachedStatement<'_>> {
+        #[cfg(debug_assertions)]
+        STATEMENTS.with(|n| n.set(n.get() + 1));
+        self.tx.prepare_cached(sql).map_err(db_err)
+    }
     pub(crate) fn one<T>(
         &self,
         sql: &str,
         p: impl rusqlite::Params,
         f: impl FnOnce(&Row) -> rusqlite::Result<T>,
     ) -> MiniResult<Option<T>> {
-        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
+        let mut st = self.prepare(sql)?;
         st.query_row(p, f).optional().map_err(db_err)
     }
     pub(crate) fn many<T>(
@@ -2128,40 +3073,167 @@ impl SqliteTx<'_> {
         p: impl rusqlite::Params,
         f: impl FnMut(&Row) -> rusqlite::Result<T>,
     ) -> MiniResult<Vec<T>> {
-        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
+        let mut st = self.prepare(sql)?;
         let rows = st.query_map(p, f).map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
     }
     pub(crate) fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
-        let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
-        let n = st.execute(p).map(|n| n as u64).map_err(db_err)?;
+        let mut st = self.prepare(sql)?;
+        st.execute(p).map(|n| n as u64).map_err(db_err)
+    }
+    /// [`Self::exec`] for a write that changes what the auth or visibility caches answer. The `Tx` methods that change
+    /// memberships, scopes, policies, orgs, workspaces, projects or conversations call it with `auth: false` (the
+    /// visibility cache is flushed); those that revoke or delete tokens, change a device or the operator flag with
+    /// `auth: true` (both caches). Message heads, read receipts, sliding touches and new tokens/devices/users change
+    /// neither and use plain `exec`. `tests::every_cache_relevant_write_invalidates` lists each method.
+    fn exec_dirty(&self, auth: bool, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
+        let n = self.exec(sql, p)?;
         if n > 0 {
-            // Sliding timestamp touches never alter auth or authorization validity.
-            if !sql.starts_with("UPDATE tokens SET last_used_at")
-                && !sql.starts_with("UPDATE devices SET last_seen_at")
-            {
-                if sql.contains("tokens") || sql.contains("devices") || sql.contains("users") {
-                    self.auth_dirty.set(true);
-                    self.perm_dirty.set(true);
-                } else if sql.contains("org_members")
-                    || sql.contains("workspace_members")
-                    || sql.contains("project_members")
-                    || sql.contains("conversation_members")
-                    || sql.contains("policies")
-                    || sql.contains("orgs")
-                    || sql.contains("workspaces")
-                    || sql.contains("projects")
-                    || sql.contains("conversations")
-                {
-                    self.perm_dirty.set(true);
-                }
+            self.perm_dirty.set(true);
+            if auth {
+                self.auth_dirty.set(true);
             }
         }
         Ok(n)
     }
     fn count(&self, sql: &str) -> MiniResult<i64> {
-        self.tx.query_row(sql, [], |r| r.get(0)).map_err(db_err)
+        let mut st = self.prepare(sql)?;
+        st.query_row([], |r| r.get(0)).map_err(db_err)
     }
+}
+
+/// The edges of a list of tasks (a JSON array of ids), by task and, within one task, as [`Tx::task_dependencies`] has them.
+const TASK_DEPENDENCIES_FOR: &str = "SELECT task_id, depends_on_task_id FROM task_dependencies \
+     WHERE task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, depends_on_task_id";
+const COMMENT_COUNTS_BY_BOARD: &str = "SELECT t.id, COUNT(*) FROM tasks t JOIN task_comments c ON c.task_id = t.id \
+     WHERE t.board_id = ?1 AND (?2 IS NULL OR t.org_id = ?2) GROUP BY t.id";
+const COMMENT_COUNTS_BY_ORG: &str =
+    "SELECT t.id, COUNT(*) FROM tasks t JOIN task_comments c ON c.task_id = t.id WHERE t.org_id = ?1 GROUP BY t.id";
+const COMMENT_COUNTS_FOR: &str =
+    "SELECT c.task_id, COUNT(*) FROM json_each(?1) j JOIN task_comments c ON c.task_id = j.value GROUP BY c.task_id";
+
+/// The statement and arguments of [`Tx::tasks_for_org_query`]: only the conditions `q` sets, so each shape gets a plan
+/// of its own (`tasks_org_assignee_created` for one assignee, `tasks_org_created` for the newest-first walk).
+fn org_task_sql(org_id: &str, q: &OrgTaskQuery) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value as V;
+    let mut sql = format!("SELECT {TASK_COLS} FROM tasks WHERE org_id = ?1");
+    let mut args = vec![V::Text(org_id.to_string())];
+    let mut arg = |sql: &mut String, clause: &str, v: V| {
+        args.push(v);
+        sql.push_str(&clause.replace('?', &format!("?{}", args.len())));
+    };
+    if let Some(a) = &q.assignee {
+        arg(&mut sql, " AND assignee = ?", V::Text(a.clone()));
+    }
+    if let Some(a) = &q.assignee_like {
+        arg(&mut sql, " AND assignee LIKE ?", V::Text(a.clone()));
+    }
+    if q.unassigned {
+        sql.push_str(" AND assignee IS NULL AND assignee_label IS NULL");
+    }
+    if q.bots {
+        sql.push_str(" AND (assignee LIKE 'bot:%' OR (assignee IS NULL AND assignee_label IS NOT NULL))");
+    }
+    if let Some(l) = &q.assignee_label {
+        arg(&mut sql, " AND assignee IS NULL AND assignee_label = ?", V::Text(l.clone()));
+    }
+    if let Some(c) = &q.column {
+        arg(&mut sql, " AND column_id = ?", V::Text(c.clone()));
+    }
+    match &q.milestone {
+        Some(Some(m)) => arg(&mut sql, " AND milestone_id = ?", V::Text(m.clone())),
+        Some(None) => sql.push_str(" AND milestone_id IS NULL"),
+        None => {}
+    }
+    if let Some((at, id)) = &q.after {
+        args.push(V::Integer(*at));
+        args.push(V::Text(id.clone()));
+        let n = args.len();
+        // `created_at <= ?` alone bounds the index range; the rest drops the rows of the last page's instant.
+        sql.push_str(&format!(" AND created_at <= ?{0} AND (created_at < ?{0} OR id > ?{n})", n - 1));
+    }
+    sql.push_str(" ORDER BY created_at DESC, id");
+    if let Some(l) = q.limit {
+        args.push(V::Integer(l as i64));
+        sql.push_str(&format!(" LIMIT ?{}", args.len()));
+    }
+    (sql, args)
+}
+
+/// The audit view's statement: only the filters given, so the planner sees `org_id = ? AND at >= ?` (the
+/// `audit_org_at` range, newest first) or `actor_user_id = ?` instead of a scan that has to allow for every filter.
+/// One cached statement per combination of filters (at most 32).
+fn audit_sql(q: &AuditQuery) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value as V;
+    let mut sql = format!("SELECT {AUDIT_COLS} FROM audit WHERE 1");
+    let mut args: Vec<V> = Vec::new();
+    let mut add = |sql: &mut String, clause: &str, v: V| {
+        args.push(v);
+        sql.push_str(&clause.replace("?N", &format!("?{}", args.len())));
+    };
+    if let Some(o) = &q.org_id {
+        add(&mut sql, " AND org_id = ?N", V::Text(o.clone()));
+    }
+    if let Some(a) = &q.actor {
+        add(&mut sql, " AND actor_user_id = ?N", V::Text(a.clone()));
+    }
+    if let Some(a) = &q.action {
+        add(&mut sql, " AND (action = ?N OR action LIKE ?N || '.%')", V::Text(a.clone()));
+    }
+    if let Some(t) = q.since {
+        add(&mut sql, " AND at >= ?N", V::Integer(t));
+    }
+    if let Some(t) = &q.target {
+        add(&mut sql, " AND (target_kind = ?N OR target_id LIKE '%' || ?N || '%')", V::Text(t.clone()));
+    }
+    add(&mut sql, " ORDER BY at DESC, id DESC LIMIT ?N", V::Integer(q.limit));
+    (sql, args)
+}
+
+const FIXTURE_DISPATCH_COLS: &str = "work_order_id, job_id, actor_id, request_id, fingerprint, binding, draft, queued_at";
+fn fixture_dispatch_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::service::p107_fixture_dispatch::Dispatch> {
+    Ok(crate::service::p107_fixture_dispatch::Dispatch {
+        order: r.get(0)?, job: r.get(1)?, actor: r.get(2)?, request: r.get(3)?,
+        fingerprint: r.get(4)?, binding: r.get(5)?, draft: r.get(6)?, queued_at: r.get(7)?,
+    })
+}
+
+const FIXTURE_REVIEW_COLS: &str = "job_id,revision,actor_id,request_id,binding,contract_binding,recorded_at,replacement_goal_review_id";
+fn fixture_review_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::service::p107_fixture_dispatch::ReviewRevision> {
+    Ok(crate::service::p107_fixture_dispatch::ReviewRevision {
+        job:r.get(0)?, revision:r.get(1)?, actor:r.get(2)?, request:r.get(3)?, binding:r.get(4)?, contract_binding:r.get(5)?, recorded_at:r.get(6)?, replacement_goal_review_id:r.get(7)?,
+    })
+}
+
+type AssignmentOffer = crate::service::work_orders::assignment::Offer;
+const ASSIGNMENT_OFFER_SELECT: &str = "SELECT id,order_id,lead_id,nominee_id,request_id,review_binding,created_at,expires_at,state FROM work_order_assignment_offers";
+
+fn assignment_offer_row(r: &Row<'_>) -> rusqlite::Result<AssignmentOffer> {
+    Ok(AssignmentOffer {
+        id:r.get(0)?, order:r.get(1)?, lead:r.get(2)?, nominee:r.get(3)?, request:r.get(4)?,
+        review_binding:r.get(5)?, created_at:r.get(6)?, expires_at:r.get(7)?, state:r.get(8)?,
+    })
+}
+
+use crate::service::research_packets::corrections::PacketCorrection;
+
+#[cfg(feature = "agent-progress-checkpoints")]
+use crate::service::agent_progress::Checkpoint as AgentProgress;
+#[cfg(feature = "agent-progress-checkpoints")]
+const AGENT_PROGRESS_COLS: &str = "id,project_id,from_user_id,to_user_id,request_key,status,observed_at,shared_at,revoked_at";
+
+#[cfg(feature = "agent-progress-checkpoints")]
+fn agent_progress_row(r: &Row<'_>) -> rusqlite::Result<AgentProgress> {
+    Ok(AgentProgress { id:r.get(0)?, project_id:r.get(1)?, from_user_id:r.get(2)?, to_user_id:r.get(3)?,
+        request_key:r.get(4)?, status:r.get(5)?, observed_at:r.get(6)?, shared_at:r.get(7)?, revoked_at:r.get(8)? })
+}
+
+fn packet_correction_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PacketCorrection> {
+    Ok(PacketCorrection {
+        project_id:r.get(0)?, packet_id:r.get(1)?, revision:r.get(2)?, snapshot_id:r.get(3)?,
+        id:r.get(4)?, author_id:r.get(5)?, requester_id:r.get(6)?, request_key:r.get(7)?,
+        note:r.get(8)?, created_at:r.get(9)?,
+    })
 }
 
 impl Tx for SqliteTx<'_> {
@@ -2214,10 +3286,32 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            true,
             "UPDATE users SET is_operator = ?2 WHERE id = ?1",
             params![user_id, value as i64],
         )?;
+        if !value {
+            self.reconcile_review_coverage_access(CoverageScope::All, user_id)?;
+        }
+        Ok(())
+    }
+
+    fn recovery_put(&mut self, user_id: &str, hash: &str, expires_at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO recovery_codes(user_id,code_hash,expires_at) VALUES(?1,?2,?3)
+            ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at",
+            params![user_id,hash,expires_at])?;
+        Ok(())
+    }
+    fn recovery_get(&mut self, user_id: &str) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT code_hash,expires_at FROM recovery_codes WHERE user_id=?1", [user_id], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+    fn recovery_delete(&mut self, user_id: &str) -> MiniResult<()> {
+        self.exec("DELETE FROM recovery_codes WHERE user_id=?1",[user_id])?;
+        Ok(())
+    }
+    fn set_password_hash(&mut self, user_id: &str, hash: &str) -> MiniResult<()> {
+        self.exec_dirty(true, "UPDATE users SET password_hash=?2 WHERE id=?1",params![user_id,hash])?;
         Ok(())
     }
 
@@ -2251,17 +3345,24 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn delete_token(&mut self, id: &str) -> MiniResult<()> {
-        self.exec("DELETE FROM tokens WHERE id = ?1", [id])?;
+        self.exec_dirty(true, "DELETE FROM tokens WHERE id = ?1", [id])?;
         Ok(())
     }
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64> {
-        self.exec("DELETE FROM tokens WHERE user_id = ?1", [user_id])
+        self.exec_dirty(true, "DELETE FROM tokens WHERE user_id = ?1", [user_id])
     }
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64> {
-        self.exec("DELETE FROM tokens WHERE device_id = ?1", [device_id])
+        self.exec_dirty(true, "DELETE FROM tokens WHERE device_id = ?1", [device_id])
     }
-    fn delete_expired_tokens(&mut self, now: i64) -> MiniResult<u64> {
-        self.exec("DELETE FROM tokens WHERE expires_at <= ?1", [now])
+    fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64> {
+        self.exec_dirty(
+            true,
+            "DELETE FROM tokens WHERE id IN (SELECT id FROM tokens WHERE expires_at <= ?1 LIMIT ?2)",
+            params![now, limit as i64],
+        )
+    }
+    fn any_token_expired(&mut self, now: i64) -> MiniResult<bool> {
+        self.one("SELECT 1 FROM tokens WHERE expires_at <= ?1 LIMIT 1", [now], |_| Ok(())).map(|r| r.is_some())
     }
 
     fn insert_device(&mut self, d: &Device) -> MiniResult<()> {
@@ -2280,7 +3381,8 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn update_device(&mut self, d: &Device) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            true,
             "UPDATE devices SET name = ?2, os = ?3, mini_version = ?4, status = ?5, last_seen_at = ?6 WHERE id = ?1",
             params![d.id, d.name, d.os, d.mini_version, d.status.as_str(), d.last_seen_at],
         )?;
@@ -2307,7 +3409,8 @@ impl Tx for SqliteTx<'_> {
     }
 
     fn insert_org(&mut self, o: &Org) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "INSERT INTO orgs(id, slug, name, logo_svg, color, created_at, created_by, shared_bots) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![o.id, o.slug, o.name, o.logo_svg, o.color, o.created_at, o.created_by, o.shared_bots],
         )?;
@@ -2328,7 +3431,8 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn update_org(&mut self, o: &Org) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "UPDATE orgs SET slug = ?2, name = ?3, logo_svg = ?4, color = ?5, shared_bots = ?6 WHERE id = ?1",
             params![o.id, o.slug, o.name, o.logo_svg, o.color, o.shared_bots],
         )?;
@@ -2358,6 +3462,35 @@ impl Tx for SqliteTx<'_> {
         let row: Option<String> = self.one("SELECT body FROM rollouts WHERE id = ?1", [id], |r| r.get(0))?;
         row.as_deref().map(rollout_from).transpose()
     }
+    fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>> {
+        self.one("SELECT actor_id,expected_review,offered_version,promoted_at FROM rollout_reviewed_promotion_receipts WHERE rollout_id=?1",
+            params![id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))
+    }
+
+    fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO rollout_reviewed_promotion_receipts(rollout_id,actor_id,expected_review,offered_version,promoted_at) VALUES (?1,?2,?3,?4,?5)",
+            params![id,actor,review,version,at])?;
+        Ok(())
+    }
+
+    fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>> {
+        self.one("SELECT expected_review,offered_version,recorded,decided_at FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND attempt_id=?3",
+            params![rollout,actor,attempt], |row| Ok(RolloutPromotionOutcome {
+                review: row.get(0)?, version: row.get(1)?, recorded: row.get(2)?, decided_at: row.get(3)?,
+            }))
+    }
+
+    fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()> {
+        self.exec("INSERT INTO rollout_promotion_attempt_outcomes(rollout_id,actor_id,attempt_id,expected_review,offered_version,recorded,decided_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![rollout,actor,attempt,outcome.review,outcome.version,outcome.recorded,outcome.decided_at])?;
+        Ok(())
+    }
+
+    fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64> {
+        Ok(self.one("SELECT COUNT(*) FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND recorded=0",
+            params![rollout,actor], |r| r.get(0))?.unwrap_or(0))
+    }
+
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
         let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
         self.exec(
@@ -2386,13 +3519,19 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()> {
-        self.exec(
+        let changed = self.org_member(&m.org_id, &m.user_id)?
+            .is_some_and(|old| old.role != m.role || old.status != m.status);
+        self.exec_dirty(
+            false,
             "INSERT INTO org_members(org_id, user_id, role, status, joined_at, offboard_at, transfer_to, title, manager_user_id) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role, \
              status = excluded.status, joined_at = excluded.joined_at, offboard_at = excluded.offboard_at, \
              transfer_to = excluded.transfer_to, title = excluded.title, manager_user_id = excluded.manager_user_id",
             params![m.org_id, m.user_id, m.role.as_str(), m.status.as_str(), m.joined_at, m.offboard_at, m.transfer_to, m.title, m.manager_user_id],
         )?;
+        if changed {
+            self.reconcile_review_coverage_access(CoverageScope::Org(&m.org_id), &m.user_id)?;
+        }
         Ok(())
     }
     fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>> {
@@ -2425,6 +3564,22 @@ impl Tx for SqliteTx<'_> {
             },
         )
     }
+    fn org_members_after(&mut self, org_id: &str, after: &str, limit: usize) -> MiniResult<Vec<(OrgMember, User)>> {
+        self.many(
+            &format!(
+                "SELECT {MEMBER_COLS}, u.id, u.email, u.name, u.is_operator, u.created_at FROM org_members m \
+                 JOIN users u ON u.id = m.user_id WHERE m.org_id = ?1 AND m.user_id > ?2 ORDER BY m.user_id LIMIT ?3"
+            ),
+            params![org_id, after, limit as i64],
+            |r| Ok((member_row_at(r, 0)?, User {
+                id: r.get(MEMBER_COL_COUNT)?,
+                email: r.get(MEMBER_COL_COUNT + 1)?,
+                name: r.get(MEMBER_COL_COUNT + 2)?,
+                is_operator: r.get::<_, i64>(MEMBER_COL_COUNT + 3)? != 0,
+                created_at: r.get(MEMBER_COL_COUNT + 4)?,
+            })),
+        )
+    }
     fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>> {
         self.many(
             &format!(
@@ -2436,7 +3591,8 @@ impl Tx for SqliteTx<'_> {
     }
 
     fn insert_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "INSERT INTO workspaces(id, org_id, slug, name, created_at, created_by, description, lead_user_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![w.id, w.org_id, w.slug, w.name, w.created_at, w.created_by, w.description, w.lead_user_id],
         )?;
@@ -2457,23 +3613,26 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn update_workspace(&mut self, w: &Workspace) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "UPDATE workspaces SET slug = ?2, name = ?3, description = ?4, lead_user_id = ?5 WHERE id = ?1",
             params![w.id, w.slug, w.name, w.description, w.lead_user_id],
         )?;
         Ok(())
     }
     fn delete_workspace(&mut self, id: &str) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "DELETE FROM access_notices WHERE (scope_kind = 'workspace' AND scope_id = ?1) \
              OR (scope_kind = 'project' AND scope_id IN (SELECT id FROM projects WHERE workspace_id = ?1))",
             [id],
         )?;
-        self.exec("DELETE FROM workspaces WHERE id = ?1", [id])?;
+        self.exec_dirty(false, "DELETE FROM workspaces WHERE id = ?1", [id])?;
         Ok(())
     }
     fn insert_project(&mut self, p: &Project) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "INSERT INTO projects(id, workspace_id, slug, name, description, status, target_date, lead_user_id, health, created_at, created_by) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![p.id, p.workspace_id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str), p.created_at, p.created_by],
         )?;
@@ -2527,12 +3686,12 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn update_project(&mut self, p: &Project) -> MiniResult<()> {
-        self.exec("UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
+        self.exec_dirty(false, "UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
         Ok(())
     }
     fn delete_project(&mut self, id: &str) -> MiniResult<()> {
-        self.exec("DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
-        self.exec("DELETE FROM projects WHERE id = ?1", [id])?;
+        self.exec_dirty(false, "DELETE FROM access_notices WHERE scope_kind = 'project' AND scope_id = ?1", [id])?;
+        self.exec_dirty(false, "DELETE FROM projects WHERE id = ?1", [id])?;
         Ok(())
     }
     fn milestones_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<Milestone>> {
@@ -2587,6 +3746,13 @@ impl Tx for SqliteTx<'_> {
     }
     fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT task_id, depends_on_task_id FROM task_dependencies WHERE task_id = ?1 ORDER BY depends_on_task_id", [task_id], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+    fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>> {
+        if task_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = serde_json::to_string(task_ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(TASK_DEPENDENCIES_FOR, [ids], |r| Ok((r.get(0)?, r.get(1)?)))
     }
     fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>> {
         self.many("SELECT d.task_id, d.depends_on_task_id FROM task_dependencies d JOIN tasks a ON a.id = d.task_id JOIN tasks b ON b.id = d.depends_on_task_id WHERE a.org_id = ?1 AND b.org_id = ?1 ORDER BY d.task_id, d.depends_on_task_id", [org_id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -2773,6 +3939,15 @@ impl Tx for SqliteTx<'_> {
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
     }
+    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
+        self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
+            params![org, project, author, operation], |r| r.get(0))
+    }
+    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO project_checkin_operations(org_id, project_id, author_id, operation_id, update_id) VALUES (?1,?2,?3,?4,?5)",
+            params![update.org_id, update.project_id, update.author_id, operation, update.id])?;
+        Ok(())
+    }
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM project_updates WHERE id = ?1", [id])?;
         Ok(())
@@ -2873,36 +4048,43 @@ impl Tx for SqliteTx<'_> {
         role: &str,
     ) -> MiniResult<()> {
         let (table, col) = member_table(scope);
-        self.exec(
+        self.exec_dirty(
+            false,
             &format!(
                 "INSERT INTO {table}({col}, user_id, role) VALUES (?1,?2,?3) \
                  ON CONFLICT({col}, user_id) DO UPDATE SET role = excluded.role"
             ),
             [id, user_id, role],
         )?;
-        Ok(())
+        self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)
     }
     fn clear_scope_members(&mut self, scope: MemberScope, id: &str) -> MiniResult<()> {
         let (table, col) = member_table(scope);
-        self.exec(&format!("DELETE FROM {table} WHERE {col} = ?1"), [id])?;
+        self.exec_dirty(false, &format!("DELETE FROM {table} WHERE {col} = ?1"), [id])?;
         Ok(())
     }
     fn remove_scope_member(&mut self, scope: MemberScope, id: &str, user_id: &str) -> MiniResult<u64> {
         let (table,col)=member_table(scope);
-        self.exec(&format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])
+        let changed = self.exec_dirty(false, &format!("DELETE FROM {table} WHERE {col}=?1 AND user_id=?2"),params![id,user_id])?;
+        if changed != 0 {
+            self.reconcile_review_coverage_access(CoverageScope::member(scope, id), user_id)?;
+        }
+        Ok(changed)
     }
     fn remove_user_from_org_scopes(&mut self, org_id: &str, user_id: &str) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "DELETE FROM project_members WHERE user_id = ?2 AND project_id IN \
              (SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE w.org_id = ?1)",
             [org_id, user_id],
         )?;
-        self.exec(
+        self.exec_dirty(
+            false,
             "DELETE FROM workspace_members WHERE user_id = ?2 AND workspace_id IN \
              (SELECT id FROM workspaces WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
-        Ok(())
+        self.reconcile_review_coverage_access(CoverageScope::Org(org_id), user_id)
     }
 
     fn insert_invite(&mut self, i: &Invite, token_hash: &str) -> MiniResult<()> {
@@ -3034,13 +4216,11 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn version_count(&mut self) -> MiniResult<(i64, i64)> {
-        self.tx
-            .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM package_versions",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .map_err(db_err)
+        let mut st = self
+            .tx
+            .prepare_cached("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM package_versions")
+            .map_err(db_err)?;
+        st.query_row([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)
     }
     fn insert_listing(&mut self, l: &Listing) -> MiniResult<()> {
         self.exec(
@@ -3139,6 +4319,27 @@ impl Tx for SqliteTx<'_> {
         )
     }
 
+    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
+        self.one(
+            "SELECT template_id, created_at, closed FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
+            params![org, actor, operation],
+            |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)?, closed: r.get(2)? }),
+        )
+    }
+    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, template_id, created_at) VALUES (?1,?2,?3,?4,?5)",
+            params![t.org_id, t.updated_by, operation, t.id, t.updated_at],
+        )?;
+        Ok(())
+    }
+    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, created_at, closed) VALUES (?1,?2,?3,?4,1)",
+            params![org, actor, operation, at],
+        )?;
+        Ok(())
+    }
     fn insert_template(&mut self, t: &Template) -> MiniResult<()> {
         self.exec(
             "INSERT INTO templates(id, org_id, scope_kind, scope_id, name, items_json, updated_by, updated_at) \
@@ -3206,7 +4407,8 @@ impl Tx for SqliteTx<'_> {
         )
     }
     fn insert_policy(&mut self, p: &Policy) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "INSERT INTO policies(id, org_id, area, version, json, published_by, published_at, is_draft) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![p.id, p.org_id, p.area.as_str(), p.version, js(&p.json), p.published_by, p.published_at, p.is_draft as i64],
@@ -3214,7 +4416,8 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn update_policy(&mut self, p: &Policy) -> MiniResult<()> {
-        self.exec(
+        self.exec_dirty(
+            false,
             "UPDATE policies SET version = ?2, json = ?3, published_by = ?4, published_at = ?5, is_draft = ?6 WHERE id = ?1",
             params![p.id, p.version, js(&p.json), p.published_by, p.published_at, p.is_draft as i64],
         )?;
@@ -3258,7 +4461,7 @@ impl Tx for SqliteTx<'_> {
     fn insert_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
             "INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, \
-             decided_by, decided_at, note, created_at, expires_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+             decided_by, decided_at, note, created_at, expires_at, allowed_for) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 r.id,
                 r.org_id,
@@ -3272,7 +4475,8 @@ impl Tx for SqliteTx<'_> {
                 r.decided_at,
                 r.note,
                 r.created_at,
-                r.expires_at
+                r.expires_at,
+                r.allowed_for
             ],
         )?;
         Ok(())
@@ -3286,8 +4490,8 @@ impl Tx for SqliteTx<'_> {
     }
     fn update_agent_request(&mut self, r: &AgentRequest) -> MiniResult<()> {
         self.exec(
-            "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5 WHERE id = ?1",
-            params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note],
+            "UPDATE agent_requests SET status = ?2, decided_by = ?3, decided_at = ?4, note = ?5, allowed_for = ?6 WHERE id = ?1",
+            params![r.id, r.status.as_str(), r.decided_by, r.decided_at, r.note, r.allowed_for],
         )?;
         Ok(())
     }
@@ -3312,7 +4516,8 @@ impl Tx for SqliteTx<'_> {
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![a.id, a.org_id, a.actor_user_id, a.actor_kind, a.action, a.target_kind, a.target_id, js(&a.detail), a.at],
         )?;
-        if let Some(org_id) = a.org_id.as_deref().filter(|_| a.action != "webhook.test") {
+        // Review receipts are for the audit readers, not org webhook consumers. The ordinary task.move still queues.
+        if let Some(org_id) = a.org_id.as_deref().filter(|_| !matches!(a.action.as_str(), "webhook.test" | "task.review.complete")) {
             let event_name = webhook_event_name(&a.action);
             let webhooks = self.many(
                 "SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at \
@@ -3357,15 +4562,20 @@ impl Tx for SqliteTx<'_> {
         (self.auth_dirty.get(), self.perm_dirty.get())
     }
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
-        self.many(
-            &format!(
-                "SELECT {AUDIT_COLS} FROM audit WHERE (?1 IS NULL OR org_id = ?1) AND (?2 IS NULL OR actor_user_id = ?2) \
-                 AND (?3 IS NULL OR action = ?3 OR action LIKE ?3 || '.%') AND (?4 IS NULL OR at >= ?4) \
-                 AND (?5 IS NULL OR target_kind = ?5 OR target_id LIKE '%' || ?5 || '%') \
-                 ORDER BY at DESC, id DESC LIMIT ?6"
-            ),
-            params![q.org_id, q.actor, q.action, q.since, q.target, q.limit],
-            audit_row,
+        let (sql, args) = audit_sql(q);
+        let mut st = self.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args), audit_row).map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
+
+    fn reviewed_completion_at(&mut self, org: &str, actor: &str, task: &str, task_rev: &str, workflow_rev: &str) -> MiniResult<Option<i64>> {
+        self.one(
+            "SELECT at FROM audit WHERE org_id = ?1 AND actor_user_id = ?2 AND target_id = ?3 \
+             AND target_kind = 'task' AND action = 'task.review.complete' \
+             AND json_extract(detail_json, '$.taskRevision') = ?4 AND json_extract(detail_json, '$.workflowRevision') = ?5 \
+             ORDER BY at DESC LIMIT 1",
+            params![org, actor, task, task_rev, workflow_rev],
+            |row| row.get(0),
         )
     }
 
@@ -3401,12 +4611,42 @@ impl Tx for SqliteTx<'_> {
             task_row,
         )
     }
+    fn tasks_for_org_query(&mut self, org_id: &str, q: &OrgTaskQuery) -> MiniResult<Vec<TaskRow>> {
+        let (sql, args) = org_task_sql(org_id, q);
+        let mut st = self.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args), task_row).map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
+    fn workshop_publication(&mut self, board: &str, author: &str, key: &str) -> MiniResult<Option<(String, String)>> {
+        self.one(
+            "SELECT digest, receipt_json FROM workshop_publications WHERE board_id=?1 AND author_id=?2 AND workshop_key=?3",
+            params![board, author, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    fn insert_workshop_publication(&mut self, board: &str, author: &str, key: &str, digest: &str, receipt: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO workshop_publications (board_id,author_id,workshop_key,digest,receipt_json) VALUES (?1,?2,?3,?4,?5)",
+            params![board, author, key, digest, receipt],
+        )?;
+        Ok(())
+    }
+
     fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>> {
         self.one(
             &format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"),
             [id],
             task_row,
         )
+    }
+    fn tasks_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<TaskRow>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        // Not a join: `json_each` has an `id` column of its own and `TASK_COLS` is unqualified.
+        self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE id IN (SELECT value FROM json_each(?1))"), [list], task_row)
     }
     fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>> {
         self.many(&format!("SELECT {TASK_COLS} FROM tasks WHERE workspace_id = ?1 ORDER BY created_at DESC, id"), [workspace_id], task_row)
@@ -3590,6 +4830,15 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
+    fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>> {
+        self.many(
+            "SELECT 'blocks' AS side, task_id AS related FROM task_dependencies WHERE depends_on_task_id=?1
+             UNION ALL SELECT 'needs', depends_on_task_id FROM task_dependencies WHERE task_id=?1
+             UNION ALL SELECT 'parent-of', id FROM tasks WHERE parent_task_id=?1
+             ORDER BY 1, 2",
+            [id], |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
     fn delete_task(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM tasks WHERE id = ?1", [id])?;
         Ok(())
@@ -3615,10 +4864,20 @@ impl Tx for SqliteTx<'_> {
             NotificationAbout::TaskAssigned { task, assignee } => ("task_assigned", Some(task), None, None, None, Some(assignee.to_string()), None),
             NotificationAbout::TaskWork { task, assignee, state } => ("task_work", Some(task), None, None, None, Some(assignee.to_string()), Some(state.as_str())),
             NotificationAbout::ReviewRequested { task } => ("review_requested", Some(task), None, None, None, None, None),
+            NotificationAbout::AssignedPlanChanges { task, result } => ("assigned_plan_changes", Some(task), None, None, None, None, Some(result)),
+            NotificationAbout::AssignedPlanRevisionReady { task, original } => ("assigned_plan_revision_ready", Some(task), None, None, None, None, Some(original)),
+            NotificationAbout::AssignedPlanRevisionDecided { task, original } => ("assigned_plan_revision_decided", Some(task), None, None, None, None, Some(original)),
+            NotificationAbout::AssignedPlanSuccessorReady { task, binding } => ("assigned_plan_successor_ready", Some(task), None, None, None, None, Some(binding)),
+            NotificationAbout::AssignedPlanSuccessorDecided { task, binding } => ("assigned_plan_successor_decided", Some(task), None, None, None, None, Some(binding)),
         };
         // A mention is kept once; an assignment, a work change or a new review request refreshes the one row of its task
         // (unread again, newest first).
-        let on_conflict = if kind != "mention" {
+        let on_conflict = if matches!(kind,"assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
+            // Keep read state on a duplicate. Give a new exact action another id so a late read cannot mark it.
+            format!("ON CONFLICT(kind,task_id,recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET
+                id=excluded.id,state=excluded.state,sender_id=excluded.sender_id,body=excluded.body,
+                created_at=excluded.created_at,read_at=NULL WHERE org_notifications.state <> excluded.state")
+        } else if kind != "mention" {
             format!(
                 "ON CONFLICT(kind, task_id, recipient_id) WHERE {ONE_PER_TASK} DO UPDATE SET address = excluded.address, state = excluded.state, \
                  sender_id = excluded.sender_id, body = excluded.body, created_at = excluded.created_at, read_at = NULL"
@@ -3652,7 +4911,11 @@ impl Tx for SqliteTx<'_> {
                             v["state"] = r.get::<_, Option<String>>(18)?.into();
                         }
                         v["kind"] = kind.into();
-                    } else if kind == "review_requested" {
+                    } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
+                        if kind != "review_requested" {
+                            // Internal input for the current-receipt visibility check; not in the API response.
+                            v["planResultId"] = r.get::<_, Option<String>>(18)?.into();
+                        }
                         v["kind"] = kind.into();
                     } else {
                         v["kind"] = "task".into();
@@ -3683,6 +4946,11 @@ impl Tx for SqliteTx<'_> {
     fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;Ok(())
     }
+    fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
+        self.one("SELECT task_id,state FROM org_notifications
+                  WHERE org_id=?1 AND recipient_id=?2 AND id=?3 AND kind=?4",
+            params![org,recipient,id,kind], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
             "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 ORDER BY created_at, id",
@@ -3702,10 +4970,23 @@ impl Tx for SqliteTx<'_> {
         board_id: Option<&str>,
         org_id: Option<&str>,
     ) -> MiniResult<Vec<(String, i64)>> {
+        // One statement per shape, so each walks its index (`tasks_board` / `tasks_org_created`, then
+        // `task_comments_task`) instead of a plan that has to serve every combination.
+        let count = |r: &Row| Ok((r.get(0)?, r.get(1)?));
+        match (board_id, org_id) {
+            (Some(b), _) => self.many(COMMENT_COUNTS_BY_BOARD, params![b, org_id], count),
+            (None, Some(o)) => self.many(COMMENT_COUNTS_BY_ORG, [o], count),
+            (None, None) => self.many("SELECT task_id, COUNT(*) FROM task_comments GROUP BY task_id", [], count),
+        }
+    }
+    fn task_comment_counts_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, i64)>> {
+        if task_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = serde_json::to_string(task_ids).map_err(|e| MiniError::internal(e.to_string()))?;
         self.many(
-            "SELECT c.task_id, COUNT(*) FROM task_comments c JOIN tasks t ON t.id = c.task_id \
-             WHERE (?1 IS NULL OR t.board_id = ?1) AND (?2 IS NULL OR t.org_id = ?2) GROUP BY c.task_id",
-            params![board_id, org_id],
+            COMMENT_COUNTS_FOR,
+            [ids],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
@@ -3892,23 +5173,234 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n > 0)
     }
-    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<(String, String, i64)>> {
+    fn gateway_note_usage_reference(&mut self, id: &str, provider_reference: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO org_gateway_usage_review_refs(request_id, provider_reference) VALUES (?1, ?2)",
+            params![id, provider_reference],
+        )?;
+        Ok(())
+    }
+    fn gateway_estimate_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateReview>> {
+        self.one(
+            "SELECT r.workspace_id, r.model, r.provider_kind, r.updated_at, r.input_tokens, r.output_tokens, r.cost_micros,
+                    e.provider_reference, r.user_id FROM org_gateway_requests r
+             LEFT JOIN org_gateway_usage_review_refs e ON e.request_id = r.id
+             WHERE r.org_id = ?1 AND r.id = ?2 AND r.state = 'allowed' AND r.reason = 'usage_estimated'",
+            params![org, id],
+            |r| Ok(GatewayEstimateReview {
+                workspace_id:r.get(0)?, model:r.get(1)?, provider_kind:r.get(2)?, settled_at:r.get(3)?,
+                usage:UsageTotals { input_tokens:r.get(4)?, output_tokens:r.get(5)?, cost_micros:r.get(6)?, requests:1 },
+                provider_reference:r.get(7)?, user_id:r.get(8)?,
+            }),
+        )
+    }
+    fn gateway_estimate_correction(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateCorrection>> {
+        self.one(
+            "SELECT receipt_json FROM org_gateway_estimate_corrections WHERE org_id = ?1 AND request_id = ?2",
+            params![org, id], |r| serde_json::from_str(&r.get::<_, String>(0)?)
+                .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))),
+        )
+    }
+    fn gateway_correct_estimate(&mut self, org: &str, c: &GatewayEstimateCorrection) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE org_gateway_requests SET reason = 'usage_attested_correction',
+                input_tokens = ?10, output_tokens = ?11, cost_micros = ?12
+             WHERE org_id = ?1 AND id = ?2 AND state = 'allowed' AND reason = 'usage_estimated'
+               AND updated_at = ?3 AND workspace_id = ?4 AND user_id = ?5 AND provider_kind = ?6
+               AND input_tokens = ?7 AND output_tokens = ?8 AND cost_micros = ?9
+               AND EXISTS(SELECT 1 FROM org_gateway_usage_review_refs WHERE request_id = ?2 AND provider_reference = ?13)",
+            params![org, c.request_id, c.settled_at, c.workspace_id, c.requester_id, c.provider_kind,
+                c.before.input_tokens, c.before.output_tokens, c.before.cost_micros,
+                c.after.input_tokens, c.after.output_tokens, c.after.cost_micros, c.provider_reference],
+        )?;
+        if changed != 1 { return Ok(false); }
+        let inserted = self.exec(
+            "INSERT INTO org_gateway_estimate_corrections(request_id, org_id, provider_kind, provider_reference, receipt_json)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (
+                SELECT 1 FROM org_gateway_usage_hold_charges WHERE org_id = ?2 AND provider_kind = ?3 AND provider_reference = ?4)
+             ON CONFLICT(org_id, provider_kind, provider_reference) DO NOTHING",
+            params![c.request_id, org, c.provider_kind, c.provider_reference, js(c)],
+        )?;
+        if inserted != 1 {
+            return Err(MiniError::new(ErrorCode::Conflict, "This provider reference already has recorded Gateway usage."));
+        }
+        let updated = self.exec(
+            "UPDATE org_gateway_usage SET input_tokens = input_tokens - ?6 + ?9,
+                 output_tokens = output_tokens - ?7 + ?10, cost_micros = cost_micros - ?8 + ?11
+             WHERE org_id = ?1 AND workspace_id = ?2 AND user_id = ?3 AND month_ym = ?4 AND day_ymd = ?5
+               AND requests_count >= 1 AND input_tokens >= ?6 AND output_tokens >= ?7 AND cost_micros >= ?8
+               AND input_tokens - ?6 <= 9223372036854775807 - ?9
+               AND output_tokens - ?7 <= 9223372036854775807 - ?10
+               AND cost_micros - ?8 <= 9223372036854775807 - ?11",
+            params![org, c.workspace_id, c.requester_id, c.billing_month, c.billing_day,
+                c.before.input_tokens, c.before.output_tokens, c.before.cost_micros,
+                c.after.input_tokens,c.after.output_tokens,c.after.cost_micros],
+        )?;
+        if updated != 1 {
+            return Err(MiniError::new(ErrorCode::Conflict, "The original Gateway ledger totals no longer match this correction."));
+        }
+        Ok(true)
+    }
+    fn gateway_note_usage_unconfirmed(&mut self, id: &str, at: i64, provider_reference: Option<&str>) -> MiniResult<()> {
+        let changed = self.exec(
+            "UPDATE org_gateway_requests SET reason = 'usage_unconfirmed', updated_at = ?2
+             WHERE id = ?1 AND state = 'waiting' AND reason IS NULL",
+            params![id, at],
+        )?;
+        if let Some(reference) = provider_reference.filter(|_| changed == 1) {
+            self.gateway_note_usage_reference(id, reference)?;
+        }
+        Ok(())
+    }
+    fn gateway_usage_hold_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldReview>> {
+        self.one(
+            "SELECT r.workspace_id, r.model, r.provider_kind, r.cost_micros, r.updated_at, evidence.provider_reference, r.user_id
+             FROM org_gateway_requests r LEFT JOIN org_gateway_usage_review_refs evidence ON evidence.request_id = r.id
+             WHERE r.org_id = ?1 AND r.id = ?2 AND r.state = 'waiting' AND r.reason = 'usage_unconfirmed'",
+            params![org, id],
+            |r| Ok(GatewayUsageHoldReview {
+                workspace_id: r.get(0)?, model: r.get(1)?, provider_kind: r.get(2)?,
+                held_micros: r.get(3)?, updated_at: r.get(4)?, provider_reference: r.get(5)?, user_id: r.get(6)?,
+            }),
+        )
+    }
+    fn gateway_usage_review_closure(&mut self, org: &str, id: &str, revision: i64) -> MiniResult<Option<GatewayUsageReviewClosure>> {
+        self.one(
+            "SELECT d.request_id, d.reviewed_updated_at, d.next_reviewed_updated_at, d.held_micros, d.provider_reference,
+                    d.closed_by, d.closed_at
+             FROM org_gateway_usage_review_closures d JOIN org_gateway_requests r ON r.id = d.request_id
+             WHERE r.org_id = ?1 AND d.request_id = ?2 AND d.reviewed_updated_at = ?3",
+            params![org, id, revision],
+            |r| Ok(GatewayUsageReviewClosure {
+                request_id:r.get(0)?, reviewed_updated_at:r.get(1)?, next_reviewed_updated_at:r.get(2)?,
+                held_micros:r.get(3)?, provider_reference:r.get(4)?, closed_by:r.get(5)?, closed_at:r.get(6)?,
+            }),
+        )
+    }
+    fn gateway_close_usage_review(&mut self, org: &str, closure: &GatewayUsageReviewClosure) -> MiniResult<bool> {
+        // The existing CAS token must advance even for clients that don't know about closure receipts.
+        // A waiting hold is counted by its admission time and reason, not by this review timestamp.
+        let changed = self.exec(
+            "UPDATE org_gateway_requests SET updated_at = ?4
+             WHERE org_id = ?1 AND id = ?2 AND state = 'waiting' AND reason = 'usage_unconfirmed'
+               AND updated_at = ?3 AND cost_micros = ?5
+               AND EXISTS(SELECT 1 FROM org_gateway_usage_review_refs WHERE request_id = ?2 AND provider_reference = ?6)",
+            params![org, closure.request_id, closure.reviewed_updated_at, closure.next_reviewed_updated_at,
+                closure.held_micros, closure.provider_reference],
+        )?;
+        if changed != 1 { return Ok(false); }
+        self.exec(
+            "INSERT INTO org_gateway_usage_review_closures(request_id, reviewed_updated_at, next_reviewed_updated_at,
+                 held_micros, provider_reference, closed_by, closed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![closure.request_id, closure.reviewed_updated_at, closure.next_reviewed_updated_at,
+                closure.held_micros, closure.provider_reference, closure.closed_by, closure.closed_at],
+        )?;
+        Ok(true)
+    }
+
+    fn gateway_usage_hold_release_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldRelease>> {
+        self.one(
+            "SELECT d.request_id, d.reviewed_updated_at, d.released_micros, d.provider_reference,
+                    d.evidence_reference, d.released_by, d.released_at
+             FROM org_gateway_usage_hold_releases d JOIN org_gateway_requests r ON r.id = d.request_id
+             WHERE r.org_id = ?1 AND r.id = ?2",
+            params![org, id],
+            |r| Ok(GatewayUsageHoldRelease {
+                request_id:r.get(0)?, reviewed_updated_at:r.get(1)?, released_micros:r.get(2)?,
+                provider_reference:r.get(3)?, evidence_reference:r.get(4)?, released_by:r.get(5)?, released_at:r.get(6)?,
+            }),
+        )
+    }
+    fn gateway_release_usage_hold(&mut self, org: &str, release: &GatewayUsageHoldRelease) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE org_gateway_requests SET state = 'failed', reason = 'usage_hold_released', cost_micros = 0, updated_at = ?6
+             WHERE org_id = ?1 AND id = ?2 AND state = 'waiting' AND reason = 'usage_unconfirmed'
+               AND updated_at = ?3 AND cost_micros = ?4
+               AND EXISTS(SELECT 1 FROM org_gateway_usage_review_refs WHERE request_id = ?2 AND provider_reference = ?5)",
+            params![org, release.request_id, release.reviewed_updated_at, release.released_micros, release.provider_reference, release.released_at],
+        )?;
+        if changed != 1 { return Ok(false); }
+        self.exec(
+            "INSERT INTO org_gateway_usage_hold_releases(request_id, reviewed_updated_at, released_micros,
+                provider_reference, evidence_reference, released_by, released_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![release.request_id, release.reviewed_updated_at, release.released_micros, release.provider_reference,
+                release.evidence_reference, release.released_by, release.released_at],
+        )?;
+        Ok(true)
+    }
+    fn gateway_usage_hold_charge_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldCharge>> {
+        self.one(
+            "SELECT request_id, reviewed_updated_at, held_micros, provider_reference, provider_kind,
+                    evidence_reference, recorded_by, recorded_at, input_tokens, output_tokens, cost_micros
+             FROM org_gateway_usage_hold_charges WHERE org_id = ?1 AND request_id = ?2",
+            params![org, id],
+            |r| Ok(GatewayUsageHoldCharge {
+                request_id:r.get(0)?, reviewed_updated_at:r.get(1)?, held_micros:r.get(2)?, provider_reference:r.get(3)?,
+                provider_kind:r.get(4)?, evidence_reference:r.get(5)?, recorded_by:r.get(6)?, recorded_at:r.get(7)?,
+                usage:UsageTotals { input_tokens:r.get(8)?, output_tokens:r.get(9)?, cost_micros:r.get(10)?, requests:1 },
+            }),
+        )
+    }
+    fn gateway_book_usage_hold(&mut self, org: &str, charge: &GatewayUsageHoldCharge) -> MiniResult<bool> {
+        let changed = self.exec(
+            "UPDATE org_gateway_requests SET state = 'allowed', reason = 'usage_attested_charge',
+                cost_micros = ?6, input_tokens = ?7, output_tokens = ?8, updated_at = ?9
+             WHERE org_id = ?1 AND id = ?2 AND state = 'waiting' AND reason = 'usage_unconfirmed'
+               AND updated_at = ?3 AND cost_micros = ?4
+               AND EXISTS(SELECT 1 FROM org_gateway_usage_review_refs WHERE request_id = ?2 AND provider_reference = ?5)",
+            params![org, charge.request_id, charge.reviewed_updated_at, charge.held_micros, charge.provider_reference,
+                charge.usage.cost_micros, charge.usage.input_tokens, charge.usage.output_tokens, charge.recorded_at],
+        )?;
+        if changed != 1 { return Ok(false); }
+        let inserted = self.exec(
+            "INSERT INTO org_gateway_usage_hold_charges(request_id, org_id, reviewed_updated_at, held_micros, provider_kind,
+                provider_reference, evidence_reference, recorded_by, recorded_at, input_tokens, output_tokens, cost_micros)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE NOT EXISTS (
+                SELECT 1 FROM org_gateway_estimate_corrections WHERE org_id = ?2 AND provider_kind = ?5 AND provider_reference = ?6)
+             ON CONFLICT(org_id, provider_kind, provider_reference) DO NOTHING",
+            params![charge.request_id, org, charge.reviewed_updated_at, charge.held_micros, charge.provider_kind,
+                charge.provider_reference, charge.evidence_reference, charge.recorded_by, charge.recorded_at,
+                charge.usage.input_tokens, charge.usage.output_tokens, charge.usage.cost_micros],
+        )?;
+        // The update must roll back as well if this provider request already has a booking.
+        if inserted != 1 {
+            return Err(MiniError::new(ErrorCode::Conflict, "This provider reference already has recorded Gateway usage."));
+        }
+        Ok(true)
+    }
+    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<super::GatewayIdempotencyCandidate>> {
         self.many(
-            "SELECT id, state, at FROM org_gateway_requests \
-             WHERE org_id = ?1 AND user_id = ?2 AND client_request_id = ?3 AND state IN ('waiting', 'allowed') \
+            "SELECT id, state, at, reason FROM org_gateway_requests \
+             WHERE org_id = ?1 AND user_id = ?2 AND client_request_id = ?3 AND (state IN ('waiting', 'allowed') OR reason = 'usage_hold_released') \
              ORDER BY at DESC, rowid DESC",
             params![org_id, user_id, key],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
     }
     fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
         let v: Option<i64> = self.one(
-            "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND at >= ?2 \
+            "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND (at >= ?2 OR reason = 'usage_unconfirmed') \
              AND (?3 IS NULL OR workspace_id = ?3) AND (?4 IS NULL OR user_id = ?4)",
             params![org_id, since, workspace_id, user_id],
             |r| r.get(0),
         )?;
         Ok(v.unwrap_or(0))
+    }
+    fn gateway_inflight_by_workspace(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(String, i64, i64)>> {
+        self.many(
+            "SELECT workspace_id, COALESCE(SUM(cost_micros), 0),
+                 COALESCE(SUM(cost_micros) FILTER (WHERE reason = 'usage_unconfirmed'), 0)
+             FROM org_gateway_requests \
+             WHERE org_id = ?1 AND state = 'waiting' AND (at >= ?2 OR reason = 'usage_unconfirmed') GROUP BY workspace_id",
+            params![org_id, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+    fn gateway_booked_estimates_by_workspace(&mut self, org_id: &str, from: i64, through: i64) -> MiniResult<Vec<(String, i64)>> {
+        self.many(
+            "SELECT workspace_id, COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests \
+             WHERE org_id = ?1 AND state = 'allowed' AND reason = 'usage_estimated' AND updated_at BETWEEN ?2 AND ?3 GROUP BY workspace_id",
+            params![org_id, from, through], |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
     fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
         let limit = if f.limit > 0 { f.limit.min(1000) } else { 200 };
@@ -3946,15 +5438,17 @@ impl Tx for SqliteTx<'_> {
                 COALESCE(SUM(output_tokens) FILTER (WHERE state = 'allowed'), 0),
                 COALESCE(SUM(cost_micros) FILTER (WHERE state = 'allowed'), 0),
                 COUNT(*) FILTER (WHERE state = 'allowed'), COUNT(*) FILTER (WHERE state = 'waiting'),
-                COUNT(*) FILTER (WHERE state = 'declined'), COUNT(*) FILTER (WHERE state NOT IN ('allowed', 'waiting', 'declined')),
-                COUNT(*) FILTER (WHERE state = 'allowed' AND reason = 'usage_estimated')
+                COUNT(*) FILTER (WHERE state = 'declined'),
+                COUNT(*) FILTER (WHERE state = 'failed' AND COALESCE(reason, '') <> 'usage_hold_released'),
+                COUNT(*) FILTER (WHERE state = 'allowed' AND reason = 'usage_estimated'),
+                COUNT(*) FILTER (WHERE reason = 'usage_hold_released')
              FROM org_gateway_requests WHERE org_id = ?1 AND run_id = ?2 AND at >= 0 AND (?3 IS NULL OR user_id = ?3)
              GROUP BY user_id ORDER BY user_id",
             params![org_id, run_id, user_id],
             |r| Ok(GatewayRunMemberTotals {
                 user_id: r.get(0)?,
                 usage: UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? },
-                waiting: r.get(5)?, declined: r.get(6)?, failed: r.get(7)?, estimated: r.get(8)?,
+                waiting: r.get(5)?, declined: r.get(6)?, failed: r.get(7)?, estimated: r.get(8)?, released: r.get(9)?,
             }),
         )
     }
@@ -4004,7 +5498,241 @@ impl Tx for SqliteTx<'_> {
         self.many("SELECT org_id, config_json, updated_by, updated_at FROM org_access WHERE join_mode = 'domain_auto_join'", [], access_row)
     }
 
+    fn insert_playbook_revision(&mut self, r: &PlaybookRow) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO project_playbook_revisions ({PLAYBOOK_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
+            params![r.project_id, r.publisher_id, r.playbook_id, r.revision, r.method_hash, r.title, r.method.to_string(), r.published_at, r.retired_at])?;
+        Ok(())
+    }
+    fn playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64) -> MiniResult<Option<PlaybookRow>> {
+        self.one(&format!("SELECT {PLAYBOOK_COLS} FROM project_playbook_revisions WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4"),
+            params![project, publisher, id, revision], playbook_row)
+    }
+    fn live_playbook_revisions(&mut self, project: &str, title: &str, limit: usize, after: Option<(i64, &str, &str, i64)>) -> MiniResult<Vec<PlaybookRow>> {
+        // Discovery is metadata-only: do not load method bodies just to build the list.
+        self.many("SELECT project_id,publisher_id,playbook_id,revision,method_hash,title,'null',published_at,retired_at FROM project_playbook_revisions WHERE project_id=?1 AND retired_at IS NULL AND (?2='' OR instr(lower(title), lower(?2)) > 0)
+            AND (?4 IS NULL OR published_at < ?4 OR (published_at = ?4 AND (publisher_id,playbook_id,revision) > (?5,?6,?7)))
+            ORDER BY published_at DESC,publisher_id,playbook_id,revision LIMIT ?3",
+            params![project, title, limit as i64, after.map(|r|r.0), after.map(|r|r.1), after.map(|r|r.2), after.map(|r|r.3)], playbook_row)
+    }
+    fn retired_playbook_revisions(&mut self, project: &str, publisher: &str, title: &str, limit: usize,
+        after: Option<(i64, &str, i64)>) -> MiniResult<Vec<PlaybookRow>> {
+        self.many("SELECT project_id,publisher_id,playbook_id,revision,method_hash,title,'null',published_at,retired_at
+            FROM project_playbook_revisions WHERE project_id=?1 AND publisher_id=?2 AND retired_at IS NOT NULL
+            AND (?3='' OR instr(lower(title), lower(?3)) > 0)
+            AND (?5 IS NULL OR published_at < ?5 OR (published_at = ?5 AND (playbook_id,revision) > (?6,?7)))
+            ORDER BY published_at DESC,playbook_id,revision LIMIT ?4",
+            params![project, publisher, title, limit as i64, after.map(|r|r.0), after.map(|r|r.1), after.map(|r|r.2)], playbook_row)
+    }
+    fn playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<Option<PlaybookSuccessor>> {
+        self.one("SELECT next_publisher_id,next_playbook_id,next_revision,next_hash,comparison_json FROM playbook_successors
+                  WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4",
+            params![r.project_id, r.publisher_id, r.playbook_id, r.revision],
+            |row| Ok(PlaybookSuccessor {
+                reference: PlaybookRef { publisher_id: row.get(0)?, playbook_id: row.get(1)?,
+                    revision: row.get(2)?, method_hash: row.get(3)? },
+                comparison: row.get::<_, Option<String>>(4)?.and_then(|v| serde_json::from_str(&v).ok()),
+            }))
+    }
+    fn delete_playbook_successor(&mut self, r: &PlaybookRow) -> MiniResult<()> {
+        self.exec("DELETE FROM playbook_successors WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4",
+            params![r.project_id, r.publisher_id, r.playbook_id, r.revision])?;
+        Ok(())
+    }
+    fn insert_playbook_successor(&mut self, r: &PlaybookRow, n: &PlaybookRef, comparison: &Value) -> MiniResult<()> {
+        self.exec("INSERT INTO playbook_successors (project_id,publisher_id,playbook_id,revision,next_publisher_id,
+                  next_playbook_id,next_revision,next_hash,comparison_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![r.project_id, r.publisher_id, r.playbook_id, r.revision,
+                n.publisher_id, n.playbook_id, n.revision, n.method_hash, comparison.to_string()])?;
+        Ok(())
+    }
+    fn retire_playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64, at: i64) -> MiniResult<()> {
+        self.exec("UPDATE project_playbook_revisions SET retired_at=?5,method_json='null' WHERE project_id=?1 AND publisher_id=?2 AND playbook_id=?3 AND revision=?4 AND retired_at IS NULL",
+            params![project,publisher,id,revision,at])?;
+        Ok(())
+    }
+
+    fn insert_packet_revision(&mut self, project: &str, packet: &str, submission: &str, r: &PacketRevision) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO research_packet_revisions (project_id,packet_id,submission_id,{PACKET_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
+            params![project, packet, submission, r.revision, r.author_id, r.snapshot_id, r.published_at, r.content_hash])?;
+        Ok(())
+    }
+
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn insert_agent_progress(&mut self, c: &AgentProgress) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO agent_progress_checkpoints ({AGENT_PROGRESS_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
+            params![c.id,c.project_id,c.from_user_id,c.to_user_id,c.request_key,c.status,c.observed_at,c.shared_at,c.revoked_at])?;
+        Ok(())
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_by_id(&mut self, project: &str, id: &str) -> MiniResult<Option<AgentProgress>> {
+        self.one(&format!("SELECT {AGENT_PROGRESS_COLS} FROM agent_progress_checkpoints WHERE project_id=?1 AND id=?2"),
+            params![project,id], agent_progress_row)
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_receipt(&mut self, project: &str, author: &str, key: &str) -> MiniResult<Option<AgentProgress>> {
+        self.one(&format!("SELECT {AGENT_PROGRESS_COLS} FROM agent_progress_checkpoints WHERE project_id=?1 AND from_user_id=?2 AND request_key=?3"),
+            params![project,author,key], agent_progress_row)
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_limit_at(&mut self, project: &str, author: &str, cutoff: i64, cap: usize) -> MiniResult<Option<i64>> {
+        // Include revoked rows: revoke followed by share must not defeat the write bound.
+        self.one("SELECT shared_at FROM agent_progress_checkpoints WHERE project_id=?1 AND from_user_id=?2 AND shared_at>?3 ORDER BY shared_at DESC LIMIT 1 OFFSET ?4",
+            params![project,author,cutoff,cap.saturating_sub(1) as i64], |row| row.get(0))
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn any_agent_progress_expired(&mut self, cutoff: i64) -> MiniResult<bool> {
+        Ok(self.one("SELECT 1 FROM agent_progress_checkpoints WHERE shared_at<=?1 LIMIT 1", params![cutoff], |_| Ok(()))?.is_some())
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn delete_expired_agent_progress(&mut self, cutoff: i64, limit: usize) -> MiniResult<u64> {
+        self.exec("DELETE FROM agent_progress_checkpoints WHERE id IN (SELECT id FROM agent_progress_checkpoints WHERE shared_at<=?1 ORDER BY shared_at,id LIMIT ?2)",
+            params![cutoff,limit as i64])
+    }
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn revoke_agent_progress(&mut self, project: &str, id: &str, at: i64) -> MiniResult<()> {
+        self.exec("UPDATE agent_progress_checkpoints SET revoked_at=?3 WHERE project_id=?1 AND id=?2 AND revoked_at IS NULL",
+            params![project,id,at])?;
+        Ok(())
+    }
+
+    fn insert_packet_correction(&mut self, row: &PacketCorrection) -> MiniResult<()> {
+        self.exec("INSERT INTO research_packet_corrections(project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![row.project_id,row.packet_id,row.revision,row.snapshot_id,row.id,row.author_id,row.requester_id,row.request_key,row.note,row.created_at])?;
+        Ok(())
+    }
+    fn packet_correction_by_request(&mut self, project: &str, packet: &str, requester: &str, request: &str) -> MiniResult<Option<PacketCorrection>> {
+        self.one("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND requester_id=?3 AND request_key=?4",
+            params![project,packet,requester,request], packet_correction_row)
+    }
+    fn packet_correction_by_id(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketCorrection>> {
+        self.one("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND id=?3",
+            params![project,packet,id], packet_correction_row)
+    }
+    fn packet_correction_response(&mut self, id: &str) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT action,recorded_at FROM research_packet_correction_responses WHERE correction_id=?1",
+            params![id], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+    fn insert_packet_correction_response(&mut self, id: &str, action: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO research_packet_correction_responses(correction_id,action,recorded_at) VALUES (?1,?2,?3)",
+            params![id,action,at])?;
+        Ok(())
+    }
+    fn packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str) -> MiniResult<Option<(i64, String, i64)>> {
+        self.one("SELECT target_revision,target_snapshot_id,closed_at FROM research_packet_correction_follow_up_closures WHERE correction_id=?1 AND attempt_id=?2",
+            params![id,attempt], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)))
+    }
+
+    fn packet_correction_follow_up_closure_count(&mut self, id: &str) -> MiniResult<i64> {
+        self.one("SELECT COUNT(*) FROM research_packet_correction_follow_up_closures WHERE correction_id=?1",
+            params![id], |row| row.get(0)).map(|count| count.unwrap_or(0))
+    }
+
+    fn insert_packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO research_packet_correction_follow_up_closures(correction_id,attempt_id,target_revision,target_snapshot_id,closed_at) VALUES (?1,?2,?3,?4,?5)",
+            params![id,attempt,revision,snapshot,at])?;
+        Ok(())
+    }
+
+    fn packet_correction_follow_up(&mut self, id: &str) -> MiniResult<Option<(i64, String, i64)>> {
+        self.one("SELECT target_revision,target_snapshot_id,recorded_at FROM research_packet_correction_follow_ups WHERE correction_id=?1",
+            params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    }
+
+    fn insert_packet_correction_follow_up(&mut self, id: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO research_packet_correction_follow_ups(correction_id,target_revision,target_snapshot_id,recorded_at) VALUES (?1,?2,?3,?4)",
+            params![id,revision,snapshot,at])?;
+        Ok(())
+    }
+
+    fn packet_corrections(&mut self, project: &str, packet: &str, revision: i64, actor: &str) -> MiniResult<Vec<PacketCorrection>> {
+        self.many("SELECT project_id,packet_id,revision,snapshot_id,id,author_id,requester_id,request_key,note,created_at FROM research_packet_corrections WHERE project_id=?1 AND packet_id=?2 AND revision=?3 AND (author_id=?4 OR requester_id=?4) ORDER BY created_at DESC,id DESC LIMIT 51",
+            params![project,packet,revision,actor], packet_correction_row)
+    }
+    fn packet_revisions(&mut self, project: &str, packet: &str, before: i64, limit: usize) -> MiniResult<Vec<PacketRevision>> {
+        self.many(&format!("SELECT {PACKET_COLS} FROM research_packet_revisions WHERE project_id=?1 AND packet_id=?2 AND revision<?3 ORDER BY revision DESC LIMIT ?4"),
+            params![project, packet, before, limit as i64], packet_revision_row)
+    }
+
+    fn packet_lineage(&mut self, project: &str, snapshot: &str) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT packet_id,revision FROM research_packet_revisions WHERE snapshot_id=?1 AND project_id=?2",
+            params![snapshot, project], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    fn live_packet_lineages(&mut self, project: &str, now: i64) -> MiniResult<Vec<(String, String)>> {
+        self.many("SELECT r.snapshot_id,r.packet_id FROM research_packet_revisions r
+            JOIN snapshots s ON s.id=r.snapshot_id WHERE r.project_id=?1 AND s.project_id=?1
+            AND s.revoked_at IS NULL AND s.expires_at>?2",
+            params![project, now], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    fn packet_snapshot_live(&mut self, project: &str, snapshot: &str, now: i64) -> MiniResult<bool> {
+        let exists: Option<i64> = self.one(
+            "SELECT 1 FROM snapshots WHERE id=?1 AND project_id=?2 AND visibility='org' AND revoked_at IS NULL AND expires_at>?3",
+            params![snapshot, project, now], |r| r.get(0),
+        )?;
+        Ok(exists.is_some())
+    }
+
+    fn packet_reservation(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketReservation>> {
+        self.one("SELECT author_id,base_revision,expires_at,closed_at FROM research_packet_reservations WHERE id=?1 AND project_id=?2 AND packet_id=?3",
+            params![id, project, packet], |r| Ok(PacketReservation { author_id:r.get(0)?, base_revision:r.get(1)?, expires_at:r.get(2)?, closed_at:r.get(3)? }))
+    }
+
+    fn packet_prepare_receipt(&mut self, actor: &str, key: &str) -> MiniResult<Option<PreparedPacket>> {
+        self.one("SELECT id,project_id,packet_id,base_revision,expires_at,closed_at FROM research_packet_reservations WHERE author_id=?1 AND prepare_key=?2",
+            params![actor, key], |r| Ok(PreparedPacket { id:r.get(0)?, project_id:r.get(1)?, packet_id:r.get(2)?,
+                base_revision:r.get(3)?, expires_at:r.get(4)?, closed_at:r.get(5)? }))
+    }
+
+    fn reserve_packet_submission(&mut self, project: &str, packet: &str, id: &str, key: Option<&str>, row: &PacketReservation, now: i64) -> MiniResult<bool> {
+        // Keep expired receipts bounded; a missing managed ID never becomes usable again.
+        self.exec("DELETE FROM research_packet_reservations WHERE expires_at<=?1 AND (closed_at IS NULL OR closed_at<=?1)",
+            [now - 7 * 24 * 60 * 60 * 1_000])?;
+        let count: Option<i64> = self.one("SELECT COUNT(*) FROM research_packet_reservations p WHERE p.author_id=?1 AND
+            NOT EXISTS (SELECT 1 FROM research_packet_revisions r WHERE r.project_id=p.project_id AND r.packet_id=p.packet_id AND r.submission_id=p.id)",
+            [&row.author_id], |r| r.get(0))?;
+        if count.unwrap_or(0) >= 32 { return Ok(false); }
+        self.exec("INSERT INTO research_packet_reservations(id,project_id,packet_id,author_id,base_revision,expires_at,prepare_key) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![id, project, packet, row.author_id, row.base_revision, row.expires_at, key])?;
+        Ok(true)
+    }
+
+    fn close_packet_reservation(&mut self, id: &str, now: i64) -> MiniResult<()> {
+        self.exec("UPDATE research_packet_reservations SET closed_at=?2 WHERE id=?1 AND closed_at IS NULL", params![id, now])?;
+        Ok(())
+    }
+
+    fn delete_packet_reservation(&mut self, id: &str) -> MiniResult<()> {
+        // Keyed rows remain during the receipt window. Replaying a prepare must not allocate again.
+        self.exec("DELETE FROM research_packet_reservations WHERE id=?1 AND prepare_key IS NULL", [id])?;
+        Ok(())
+    }
+
+    fn packet_submission(&mut self, project: &str, packet: &str, submission: &str) -> MiniResult<Option<PacketRevision>> {
+        self.one(&format!("SELECT {PACKET_COLS} FROM research_packet_revisions WHERE project_id=?1 AND packet_id=?2 AND submission_id=?3"),
+            params![project, packet, submission], packet_revision_row)
+    }
+
+    fn snapshot_payload_bytes(&mut self, org_id: &str) -> MiniResult<u64> {
+        let bytes: Option<i64> = self.one(
+            "SELECT COALESCE(SUM(length(CAST(content AS BLOB))), 0) FROM snapshots WHERE org_id = ?1",
+            [org_id], |r| r.get(0),
+        )?;
+        Ok(bytes.unwrap_or(0).max(0) as u64)
+    }
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()> {
+        // Every publishing route writes here in the same immediate transaction as its other records.
+        let limit = self.policy_published(&s.org_id, PolicyArea::Data)?
+            .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
+            .filter(|n| *n > 0);
+        if let Some(limit) = limit {
+            let used = self.snapshot_payload_bytes(&s.org_id)?;
+            if used.saturating_add(s.content.len() as u64) > limit {
+                return Err(MiniError::new(ErrorCode::Conflict,
+                    "This organization has reached its shared snapshot storage limit. Ask an administrator to review the limit.")
+                    .with_detail(serde_json::json!({"code":"snapshot_storage_limit"})));
+            }
+        }
         self.exec(
             &format!("INSERT INTO snapshots({SNAP_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
             params![
@@ -4021,6 +5749,13 @@ impl Tx for SqliteTx<'_> {
             snap_row,
         )
     }
+    fn snapshot_lifecycle_dates(&mut self, id: &str) -> MiniResult<Option<(i64, Option<i64>)>> {
+        self.one(
+            "SELECT expires_at,revoked_at FROM snapshots WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
     fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>> {
         self.one(
             &format!("SELECT {SNAP_COLS} FROM snapshots WHERE token_hash = ?1"),
@@ -4030,6 +5765,17 @@ impl Tx for SqliteTx<'_> {
     }
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
         self.many(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC"), [org_id], snap_row)
+    }
+    fn task_edit_proposals(&mut self, org: &str, project: &str, task: &str, base: &str, now: i64) -> MiniResult<Vec<SnapshotRow>> {
+        self.many(
+            &format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id=?1 AND project_id=?2
+                AND visibility='org' AND kind=?6 AND revoked_at IS NULL AND expires_at>?5
+                AND CASE WHEN json_valid(content) THEN json_extract(content, '$.taskId')=?3
+                    AND json_extract(content, '$.baseRevision')=?4 ELSE 0 END
+                ORDER BY created_at DESC, id DESC LIMIT 50"),
+            params![org, project, task, base, now, crate::service::snapshots::TASK_PROPOSAL_KIND],
+            snap_row,
+        )
     }
     fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>> {
         self.many(
@@ -4050,6 +5796,61 @@ impl Tx for SqliteTx<'_> {
     }
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64> {
         self.exec("DELETE FROM snapshots WHERE expires_at < ?1", [before])
+    }
+    fn snapshots_expired_before(&mut self, before: i64) -> MiniResult<bool> {
+        Ok(self.one("SELECT 1 FROM snapshots WHERE expires_at < ?1 LIMIT 1", [before], |_| Ok(()))?.is_some())
+    }
+
+    fn insert_handoff_preparation(&mut self, p: &HandoffPreparation) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO handoff_preparations ({PREPARATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)"),
+            params![p.id, p.handoff_id, p.request_id, p.instruction, p.prepared_at, p.canceled_at, p.dispatch_id, p.started_at, p.finished_at, p.output])?;
+        Ok(())
+    }
+
+    fn handoff_preparation(&mut self, handoff: &str) -> MiniResult<Option<HandoffPreparation>> {
+        self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE handoff_id=?1 AND canceled_at IS NULL"),
+            [handoff], handoff_preparation_row)
+    }
+
+    fn handoff_preparation_by_request(&mut self, handoff: &str, request: &str) -> MiniResult<Option<HandoffPreparation>> {
+        self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE handoff_id=?1 AND request_id=?2"),
+            params![handoff, request], handoff_preparation_row)
+    }
+
+    fn closed_handoff_attempt(&mut self, handoff: &str, id: Option<&str>) -> MiniResult<Option<HandoffPreparation>> {
+        let closed = "handoff_id=?1 AND canceled_at IS NOT NULL AND dispatch_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NULL";
+        match id {
+            Some(id) => self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE {closed} AND id=?2"),
+                params![handoff, id], handoff_preparation_row),
+            // One live preparation is allowed at a time, so row insertion orders successive closures even if the clock changes.
+            None => self.one(&format!("SELECT {PREPARATION_COLS} FROM handoff_preparations WHERE {closed} ORDER BY rowid DESC LIMIT 1"),
+                [handoff], handoff_preparation_row),
+        }
+    }
+
+    fn close_handoff_attempt(&mut self, handoff: &str, id: &str, at: i64) -> MiniResult<bool> {
+        // Release the live slot but retain dispatch and request identity. The same canceled_at fence excludes late results.
+        Ok(self.exec("UPDATE handoff_preparations SET canceled_at=?3, instruction='' WHERE handoff_id=?1 AND id=?2
+            AND canceled_at IS NULL AND dispatch_id IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NULL",
+            params![handoff, id, at])? == 1)
+    }
+
+    fn cancel_handoff_preparation(&mut self, handoff: &str, id: &str, now: i64) -> MiniResult<bool> {
+        // Keep the request identity as a tombstone, but no longer retain the canceled instruction.
+        Ok(self.exec("UPDATE handoff_preparations SET canceled_at=?3, instruction='' WHERE handoff_id=?1 AND id=?2 AND canceled_at IS NULL AND dispatch_id IS NULL",
+            params![handoff, id, now])? == 1)
+    }
+
+    fn start_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, at: i64) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE handoff_preparations SET dispatch_id=?3, started_at=?4
+            WHERE handoff_id=?1 AND id=?2 AND canceled_at IS NULL AND dispatch_id IS NULL",
+            params![handoff, id, dispatch, at])? == 1)
+    }
+
+    fn finish_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, output: &str, at: i64) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE handoff_preparations SET output=?4, finished_at=?5
+            WHERE handoff_id=?1 AND id=?2 AND dispatch_id=?3 AND canceled_at IS NULL AND finished_at IS NULL",
+            params![handoff, id, dispatch, output, at])? == 1)
     }
 
     fn insert_handoff(&mut self, h: &HandoffRow) -> MiniResult<()> {
@@ -4114,6 +5915,841 @@ impl Tx for SqliteTx<'_> {
         Ok(expired)
     }
 
+    fn latest_service_transfer(&mut self, service: &str) -> MiniResult<Option<ServiceTransfer>> {
+        self.one(&format!("SELECT {TRANSFER_COLS} FROM agent_service_transfers WHERE service_id=?1 ORDER BY created_at DESC,rowid DESC LIMIT 1"),
+            [service], service_transfer)
+    }
+    fn service_transfer(&mut self, id: &str) -> MiniResult<Option<ServiceTransfer>> {
+        self.one(&format!("SELECT {TRANSFER_COLS} FROM agent_service_transfers WHERE id=?1"), [id], service_transfer)
+    }
+    fn insert_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO agent_service_transfers({TRANSFER_COLS},created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)"),
+            params![row.id,row.service,row.workspace,row.proposer,row.nominee,row.revision,row.state,row.accepted_revision,mini_contract::now_ms()])?;
+        Ok(())
+    }
+    fn settle_service_transfer(&mut self, row: &ServiceTransfer) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE agent_service_transfers SET state=?2, accepted_revision=?3 WHERE id=?1 AND state='offered'",
+            params![row.id,row.state,row.accepted_revision])? == 1)
+    }
+    fn insert_service_revision(&mut self, r: &ServiceRevision) -> MiniResult<()> {
+        let spec = serde_json::to_string(&r.spec).map_err(|_| MiniError::internal("Could not encode service listing."))?;
+        self.exec(&format!("INSERT INTO agent_service_revisions({SERVICE_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)"),
+            params![r.id,r.revision,r.org_id,r.workspace_id,r.owner_id,spec,r.retired,r.created_at])?;
+        Ok(())
+    }
+    fn link_work_order_service(&mut self, order: &str, id: &str, revision: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO work_order_services(work_order_id,service_id,service_revision) VALUES (?1,?2,?3)",
+            params![order, id, revision])?;
+        Ok(())
+    }
+    fn work_order_service(&mut self, order: &str) -> MiniResult<Option<ServiceRevision>> {
+        self.one(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions
+            WHERE (id,revision)=(SELECT service_id,service_revision FROM work_order_services WHERE work_order_id=?1)"),
+            [order], service_revision)
+    }
+    fn latest_service(&mut self, id: &str) -> MiniResult<Option<ServiceRevision>> {
+        self.one(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions WHERE id=?1 ORDER BY revision DESC LIMIT 1"), [id], service_revision)
+    }
+    fn fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str)
+        -> MiniResult<Option<crate::service::playbooks::fixture_rehearsal::Receipt>> {
+        self.one("SELECT workspace_id,request_fingerprint,result_json FROM p66_fixture_rehearsal_receipts
+            WHERE project_id=?1 AND actor_user_id=?2 AND request_id=?3",
+            params![project, actor, request], |r| Ok(crate::service::playbooks::fixture_rehearsal::Receipt {
+                workspace_id: r.get(0)?, fingerprint: r.get(1)?, result: json_col(r, 2)?,
+            }))
+    }
+
+    fn insert_fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str,
+        receipt: &crate::service::playbooks::fixture_rehearsal::Receipt) -> MiniResult<()> {
+        self.exec("INSERT INTO p66_fixture_rehearsal_receipts(project_id,actor_user_id,request_id,workspace_id,request_fingerprint,result_json)
+            VALUES(?1,?2,?3,?4,?5,?6)", params![project, actor, request, receipt.workspace_id, receipt.fingerprint, receipt.result.to_string()])?;
+        Ok(())
+    }
+
+    fn goal_proposal_order_options(&mut self, org: &str, workspace: &str, destinations: &[String], after: &str, limit: usize)
+        -> MiniResult<Vec<crate::service::portfolio::goal_change::OrderOption>> {
+        self.many("SELECT o.id,o.to_workspace_id,w.name,substr(o.objective,1,100),o.status
+            FROM work_orders o JOIN workspaces w ON w.id=o.to_workspace_id
+            WHERE o.from_workspace_id=?1 AND o.org_id=?2 AND w.org_id=?2 AND o.id>?3
+                AND o.to_workspace_id IN (SELECT value FROM json_each(?4))
+            ORDER BY o.id LIMIT ?5",
+            params![workspace, org, after, js(&destinations), limit as i64], |r| {
+                Ok(crate::service::portfolio::goal_change::OrderOption {
+                    id:r.get(0)?, to:r.get(1)?, recipient_name:r.get(2)?, objective_excerpt:r.get(3)?, status:r.get(4)?,
+                })
+            })
+    }
+
+    fn partner_order_draft(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::Draft>> {
+        use crate::federation::partner_orders::{Draft, ProposalIn};
+        self.one("SELECT org_id, author_id, request_id, review_digest, recipient, objective, acceptance_condition, saved_at, discarded_at
+                  FROM p69_partner_order_drafts WHERE org_id=?1 AND author_id=?2 AND request_id=?3",
+            params![org,author,request], |r| Ok(Draft {
+                org:r.get(0)?, author:r.get(1)?, request:r.get(2)?, digest:r.get(3)?,
+                proposal:ProposalIn { recipient:r.get(4)?, objective:r.get(5)?, acceptance_condition:r.get(6)? },
+                saved_at:r.get(7)?, discarded_at:r.get(8)?,
+            }))
+    }
+
+    fn insert_partner_order_draft(&mut self, row: &crate::federation::partner_orders::Draft) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_order_drafts
+                (org_id,author_id,request_id,review_digest,recipient,objective,acceptance_condition,saved_at)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![row.org,row.author,row.request,row.digest,row.proposal.recipient,row.proposal.objective,row.proposal.acceptance_condition,row.saved_at])?;
+        Ok(())
+    }
+
+    fn discard_partner_order_draft(&mut self, org: &str, author: &str, request: &str, now: i64) -> MiniResult<()> {
+        // Keep only the scoped request identity and timestamps so a delayed save cannot restore the draft.
+        self.exec("UPDATE p69_partner_order_drafts
+            SET discarded_at=?4, review_digest='', recipient='', objective='', acceptance_condition=''
+            WHERE org_id=?1 AND author_id=?2 AND request_id=?3 AND discarded_at IS NULL",
+            params![org,author,request,now])?;
+        Ok(())
+    }
+
+    fn partner_order_draft_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+        -> MiniResult<Vec<crate::federation::partner_orders::DraftSummary>> {
+        use crate::federation::partner_orders::DraftSummary;
+        self.many("SELECT d.request_id, d.recipient, d.saved_at FROM p69_partner_order_drafts d
+            WHERE d.org_id=?1 AND d.author_id=?2 AND d.discarded_at IS NULL AND (d.saved_at,d.request_id)<(?3,?4)
+              AND NOT EXISTS (SELECT 1 FROM p69_partner_proposals p WHERE p.org_id=d.org_id AND p.author_id=d.author_id AND p.request_id=d.request_id)
+            ORDER BY d.saved_at DESC, d.request_id DESC LIMIT ?5",
+            params![org,author,before_at,before_request,limit as i64], |r|
+                Ok(DraftSummary { request_id:r.get(0)?, recipient:r.get(1)?, saved_at:r.get(2)? }))
+    }
+
+    fn partner_order_proposal(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
+        use crate::federation::partner_orders::ProposalReceipt;
+        self.one("SELECT org_id, author_id, request_id, send_digest, message_id, created_at, final_delivery
+            FROM p69_partner_proposals WHERE org_id=?1 AND author_id=?2 AND request_id=?3",
+            params![org,author,request], |r| Ok(ProposalReceipt {
+              org:r.get(0)?, author:r.get(1)?, request:r.get(2)?, binding:r.get(3)?, message:r.get(4)?, created_at:r.get(5)?, final_delivery:r.get(6)?,
+            }))
+    }
+
+    fn partner_order_proposal_by_message(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>> {
+        use crate::federation::partner_orders::ProposalReceipt;
+        self.one("SELECT org_id, author_id, request_id, send_digest, message_id, created_at, final_delivery
+            FROM p69_partner_proposals WHERE message_id=?1", [message], |r| Ok(ProposalReceipt {
+                org:r.get(0)?, author:r.get(1)?, request:r.get(2)?, binding:r.get(3)?, message:r.get(4)?, created_at:r.get(5)?, final_delivery:r.get(6)?,
+            }))
+    }
+
+    fn insert_partner_order_proposal(&mut self, r: &crate::federation::partner_orders::ProposalReceipt) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_proposals (org_id,author_id,request_id,send_digest,message_id,created_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![r.org,r.author,r.request,r.binding,r.message,r.created_at])?;
+        Ok(())
+    }
+
+    fn record_partner_proposal_delivery(&mut self, message: &str, result: &str) -> MiniResult<()> {
+        self.exec("UPDATE p69_partner_proposals SET final_delivery=?2 WHERE message_id=?1 AND final_delivery IS NULL", params![message,result])?;
+        Ok(())
+    }
+
+    fn partner_proposal_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT review_digest, accepted_at FROM p69_partner_proposal_acceptance WHERE message_id=?1",
+            [message], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+
+    fn insert_partner_proposal_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_proposal_acceptance(message_id, review_digest, accepted_at) VALUES(?1,?2,?3)",
+            params![message,digest,at])?;
+        Ok(())
+    }
+
+    fn partner_proposal_counter(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterRecord>> {
+        use crate::federation::partner_orders::CounterRecord;
+        self.one("SELECT base_digest, counter_digest, objective, acceptance_condition, proposed_at
+            FROM p69_partner_proposal_counters WHERE message_id=?1", [message], |r| Ok(CounterRecord {
+                base_digest:r.get(0)?, digest:r.get(1)?, objective:r.get(2)?, acceptance_condition:r.get(3)?, proposed_at:r.get(4)?,
+            }))
+    }
+
+    fn insert_partner_proposal_counter(&mut self, message: &str, row: &crate::federation::partner_orders::CounterRecord) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_proposal_counters
+            (message_id,base_digest,counter_digest,objective,acceptance_condition,proposed_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![message,row.base_digest,row.digest,row.objective,row.acceptance_condition,row.proposed_at])?;
+        Ok(())
+    }
+
+    fn partner_result_replacement(&mut self, message: &str, previous: &str)
+        -> MiniResult<Option<crate::federation::partner_orders::result::Replacement>> {
+        use crate::federation::partner_orders::result::Replacement;
+        self.one("SELECT r.share_id,r.result_digest,r.review_digest,r.saved_at,p.published_at
+            FROM p126_private_partner_result_replacements r LEFT JOIN p126_published_partner_result_replacements p
+            USING(message_id, previous_result_digest) WHERE r.message_id=?1 AND r.previous_result_digest=?2",
+            [message, previous], |r| Ok(Replacement {
+                share_id:r.get(0)?, result_digest:r.get(1)?, review_digest:r.get(2)?, saved_at:r.get(3)?, published_at:r.get(4)?,
+            }))
+    }
+
+    fn insert_partner_result_replacement(&mut self, message: &str, previous: &str, row: &crate::federation::partner_orders::result::Replacement)
+        -> MiniResult<()> {
+        self.exec("INSERT INTO p126_private_partner_result_replacements
+            (message_id,previous_result_digest,share_id,result_digest,review_digest,saved_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![message,previous,row.share_id,row.result_digest,row.review_digest,row.saved_at])?;
+        Ok(())
+    }
+
+    fn partner_result_revision_approval(&mut self, message: &str, previous: &str) -> MiniResult<Option<(String, String, i64)>> {
+        self.one("SELECT result_digest,recipient,accepted_at FROM p126_partner_result_revision_approvals
+            WHERE message_id=?1 AND previous_result_digest=?2 AND version=2",
+            params![message,previous], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    }
+
+    fn insert_partner_result_revision_approval(&mut self, message: &str, previous: &str, digest: &str, recipient: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO p126_partner_result_revision_approvals(message_id,previous_result_digest,version,result_digest,recipient,accepted_at)
+            VALUES(?1,?2,2,?3,?4,?5)", params![message,previous,digest,recipient,at])?;
+        Ok(())
+    }
+
+    fn publish_partner_result_replacement(&mut self, message: &str, previous: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO p126_published_partner_result_replacements(message_id,previous_result_digest,published_at)
+            VALUES(?1,?2,?3)", params![message,previous,at])?;
+        Ok(())
+    }
+
+    fn partner_result_change_request(&mut self, message: &str) -> MiniResult<Option<(String, String, i64)>> {
+        self.one("SELECT result_digest,note,requested_at FROM p125_partner_result_change_requests WHERE message_id=?1",
+            [message], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    }
+
+    fn insert_partner_result_change_request(&mut self, message: &str, digest: &str, note: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO p125_partner_result_change_requests(message_id,result_digest,note,requested_at) VALUES(?1,?2,?3,?4)",
+            params![message,digest,note,at])?;
+        Ok(())
+    }
+
+    fn partner_result_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>> {
+        self.one("SELECT result_digest,accepted_at FROM p69_partner_result_acceptance WHERE message_id=?1",
+            [message], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+
+    fn insert_partner_result_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_result_acceptance(message_id,result_digest,accepted_at) VALUES(?1,?2,?3)",
+            params![message,digest,at])?;
+        Ok(())
+    }
+
+    fn partner_proposal_result(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::result::Attachment>> {
+        use crate::federation::partner_orders::result::{AgreementKey, Attachment};
+        self.one("SELECT agreement_revision,agreement_digest,share_id,result_digest,attached_at FROM p69_partner_proposal_results WHERE message_id=?1",
+            [message], |r| Ok(Attachment {
+                agreement: AgreementKey { revision:r.get(0)?, digest:r.get(1)? },
+                share_id:r.get(2)?, result_digest:r.get(3)?, attached_at:r.get(4)?,
+            }))
+    }
+
+    fn insert_partner_proposal_result(&mut self, message: &str, row: &crate::federation::partner_orders::result::Attachment) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_proposal_results(message_id,agreement_revision,agreement_digest,share_id,result_digest,attached_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![message,row.agreement.revision,row.agreement.digest,row.share_id,row.result_digest,row.attached_at])?;
+        Ok(())
+    }
+
+    fn partner_proposal_withdrawal(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::Withdrawal>> {
+        use crate::federation::partner_orders::Withdrawal;
+        self.one("SELECT revision,digest,withdrawn_at FROM p69_partner_proposal_withdrawals WHERE message_id=?1",
+            [message], |r| Ok(Withdrawal { revision:r.get(0)?, digest:r.get(1)?, withdrawn_at:r.get(2)? }))
+    }
+
+    fn insert_partner_proposal_withdrawal(&mut self, message: &str, row: &crate::federation::partner_orders::Withdrawal) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_proposal_withdrawals(message_id,revision,digest,withdrawn_at) VALUES(?1,?2,?3,?4)",
+            params![message,row.revision,row.digest,row.withdrawn_at])?;
+        Ok(())
+    }
+
+    fn partner_counter_decision(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterDecision>> {
+        use crate::federation::partner_orders::CounterDecision;
+        self.one("SELECT counter_digest, choice, decided_at FROM p69_partner_counter_decisions WHERE message_id=?1",
+            [message], |r| Ok(CounterDecision { digest:r.get(0)?, choice:r.get(1)?, decided_at:r.get(2)? }))
+    }
+
+    fn insert_partner_counter_decision(&mut self, message: &str, row: &crate::federation::partner_orders::CounterDecision) -> MiniResult<()> {
+        self.exec("INSERT INTO p69_partner_counter_decisions(message_id,counter_digest,choice,decided_at) VALUES(?1,?2,?3,?4)",
+            params![message,row.digest,row.choice,row.decided_at])?;
+        Ok(())
+    }
+
+    fn partner_order_proposal_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+        -> MiniResult<Vec<crate::federation::partner_orders::ProposalListRow>> {
+        use crate::federation::partner_orders::{ProposalListRow, ProposalReceipt};
+        self.many("SELECT p.org_id, p.author_id, p.request_id, p.send_digest, p.message_id, p.created_at, p.final_delivery, d.recipient
+            FROM p69_partner_proposals p
+            JOIN p69_partner_order_drafts d ON (d.org_id,d.author_id,d.request_id)=(p.org_id,p.author_id,p.request_id)
+            WHERE p.org_id=?1 AND p.author_id=?2 AND (p.created_at,p.request_id)<(?3,?4)
+            ORDER BY p.created_at DESC, p.request_id DESC LIMIT ?5",
+            params![org,author,before_at,before_request,limit as i64], |r| Ok(ProposalListRow {
+                receipt: ProposalReceipt { org:r.get(0)?, author:r.get(1)?, request:r.get(2)?, binding:r.get(3)?, message:r.get(4)?, created_at:r.get(5)?, final_delivery:r.get(6)? },
+                recipient:r.get(7)?,
+            }))
+    }
+
+    fn task_merge_receipt(&mut self, task: &str, actor: &str, request: &str) -> MiniResult<Option<crate::tasks::TaskMergeReceipt>> {
+        self.one("SELECT task_id,actor_id,request_id,merge_revision,fingerprint,applied,recorded_at
+                FROM p109_task_merge_receipts WHERE task_id=?1 AND actor_id=?2 AND request_id=?3",
+            params![task,actor,request], |r| Ok(crate::tasks::TaskMergeReceipt {
+                task_id:r.get(0)?, actor_id:r.get(1)?, request_id:r.get(2)?, merge_revision:r.get(3)?,
+                fingerprint:r.get(4)?, applied:r.get(5)?, recorded_at:r.get(6)?,
+            }))
+    }
+
+    fn insert_task_merge_receipt(&mut self, r: &crate::tasks::TaskMergeReceipt) -> MiniResult<()> {
+        self.exec("INSERT INTO p109_task_merge_receipts(task_id,actor_id,request_id,merge_revision,fingerprint,applied,recorded_at)
+                   VALUES(?1,?2,?3,?4,?5,?6,?7)",params![r.task_id,r.actor_id,r.request_id,r.merge_revision,r.fingerprint,r.applied,r.recorded_at])?;
+        Ok(())
+    }
+
+    fn assigned_agent_admission(&mut self, task: &str, assignee: &str, operation: &str) -> MiniResult<Option<crate::tasks::AssignedAgentAdmission>> {
+        self.one("SELECT id, task_id, assignee_id, reviewed_revision, operation_id, intent_digest, recorded_at
+            FROM p110_assigned_agent_admissions WHERE task_id=?1 AND assignee_id=?2 AND operation_id=?3",
+            params![task, assignee, operation], |r| Ok(crate::tasks::AssignedAgentAdmission {
+                id:r.get(0)?, task_id:r.get(1)?, assignee_id:r.get(2)?, reviewed_revision:r.get(3)?, operation_id:r.get(4)?, intent_digest:r.get(5)?, recorded_at:r.get(6)?,
+            }))
+    }
+
+    fn assigned_agent_review_admitted(&mut self, task: &str, revision: &str) -> MiniResult<bool> {
+        Ok(self.one("SELECT 1 FROM p110_assigned_agent_admissions WHERE task_id=?1 AND reviewed_revision=?2",
+            params![task, revision], |r| r.get::<_, i64>(0))?.is_some())
+    }
+
+    fn insert_assigned_agent_admission(&mut self, a: &crate::tasks::AssignedAgentAdmission) -> MiniResult<()> {
+        self.exec("INSERT INTO p110_assigned_agent_admissions(id, task_id, assignee_id, reviewed_revision, operation_id, intent_digest, recorded_at)
+            VALUES(?1,?2,?3,?4,?5,?6,?7)", params![a.id,a.task_id,a.assignee_id,a.reviewed_revision,a.operation_id,a.intent_digest,a.recorded_at])?;
+        Ok(())
+    }
+
+    fn assigned_agent_result(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentResult>> {
+        self.one("SELECT id, admission_id, output, digest, saved_at FROM p110_assigned_agent_plan_results WHERE admission_id=?1",
+            [admission], |r| Ok(crate::tasks::AssignedAgentResult {
+                id:r.get(0)?, admission_id:r.get(1)?, output:r.get(2)?, digest:r.get(3)?, saved_at:r.get(4)?,
+            }))
+    }
+
+    fn insert_assigned_agent_result(&mut self, r: &crate::tasks::AssignedAgentResult) -> MiniResult<()> {
+        self.exec("INSERT INTO p110_assigned_agent_plan_results(id,admission_id,output,digest,saved_at) VALUES(?1,?2,?3,?4,?5)",
+            params![r.id,r.admission_id,r.output,r.digest,r.saved_at])?;
+        Ok(())
+    }
+
+    fn assigned_agent_review_receipt(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentReviewReceipt>> {
+        self.one("SELECT admission_id,result_id,reviewer_id,workflow_revision,review_column,preview_digest,recorded_at,request_digest,reviewed_task_revision
+            FROM p110_assigned_agent_review_receipts WHERE admission_id=?1", [admission],
+            |r| Ok(crate::tasks::AssignedAgentReviewReceipt {
+                admission_id:r.get(0)?, result_id:r.get(1)?, reviewer_id:r.get(2)?, workflow_revision:r.get(3)?,
+                review_column:r.get(4)?, preview_digest:r.get(5)?, recorded_at:r.get(6)?, request_digest:r.get(7)?,
+                reviewed_task_revision:r.get(8)?,
+            }))
+    }
+
+    fn insert_assigned_agent_review_receipt(&mut self, r: &crate::tasks::AssignedAgentReviewReceipt) -> MiniResult<()> {
+        self.exec("INSERT INTO p110_assigned_agent_review_receipts
+            (admission_id,result_id,reviewer_id,workflow_revision,review_column,preview_digest,recorded_at,request_digest,reviewed_task_revision)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![r.admission_id,r.result_id,r.reviewer_id,r.workflow_revision,r.review_column,r.preview_digest,r.recorded_at,r.request_digest,r.reviewed_task_revision])?;
+        Ok(())
+    }
+
+    fn assigned_agent_plan_for_review(&mut self, task: &str, reviewer: &str, workflow: &str, revision: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentResult>> {
+        self.one("SELECT p.id,p.admission_id,p.output,p.digest,p.saved_at FROM p110_assigned_agent_admissions a
+            JOIN p110_assigned_agent_review_receipts r ON r.admission_id=a.id
+            JOIN p110_assigned_agent_plan_results p ON p.admission_id=a.id AND p.id=r.result_id
+            WHERE a.task_id=?1 AND r.reviewer_id=?2 AND r.workflow_revision=?3 AND r.reviewed_task_revision=?4
+            ORDER BY r.recorded_at DESC,r.admission_id LIMIT 1", params![task,reviewer,workflow,revision],
+            |r| Ok(crate::tasks::AssignedAgentResult {
+                id:r.get(0)?, admission_id:r.get(1)?, output:r.get(2)?, digest:r.get(3)?, saved_at:r.get(4)?,
+            }))
+    }
+
+    fn assigned_agent_plan_signoff(&mut self, task: &str, result: &str, reviewer: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentPlanSignoff>> {
+        self.one("SELECT a.task_id,r.result_id,r.reviewer_id,p.digest,r.workflow_revision,r.reviewed_task_revision,s.recorded_at
+            FROM p110_assigned_agent_plan_signoffs s
+            JOIN p110_assigned_agent_review_receipts r ON r.result_id=s.result_id
+            JOIN p110_assigned_agent_admissions a ON a.id=r.admission_id
+            JOIN p110_assigned_agent_plan_results p ON p.id=r.result_id AND p.admission_id=a.id
+            WHERE a.task_id=?1 AND r.result_id=?2 AND r.reviewer_id=?3", params![task,result,reviewer],
+            |r| Ok(crate::tasks::AssignedAgentPlanSignoff {
+                task_id:r.get(0)?, result_id:r.get(1)?, reviewer_id:r.get(2)?, plan_digest:r.get(3)?,
+                workflow_revision:r.get(4)?, reviewed_revision:r.get(5)?, recorded_at:r.get(6)?,
+            }))
+    }
+
+    fn insert_assigned_agent_plan_signoff(&mut self, result: &str, recorded_at: i64) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p110_assigned_agent_plan_signoffs(result_id,recorded_at)
+             SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM p133_assigned_agent_plan_changes WHERE result_id=?1)",
+            params![result,recorded_at],
+        )? == 1)
+    }
+
+    fn assigned_agent_plan_changes(&mut self, task: &str, result: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentPlanChanges>> {
+        self.one("SELECT a.task_id,r.result_id,r.reviewer_id,p.digest,r.workflow_revision,r.reviewed_task_revision,
+                    c.recorded_at,c.feedback
+            FROM p133_assigned_agent_plan_changes c
+            JOIN p110_assigned_agent_review_receipts r ON r.result_id=c.result_id
+            JOIN p110_assigned_agent_admissions a ON a.id=r.admission_id
+            JOIN p110_assigned_agent_plan_results p ON p.id=r.result_id AND p.admission_id=a.id
+            WHERE a.task_id=?1 AND r.result_id=?2 AND (r.reviewer_id=?3 OR a.assignee_id=?3)", params![task,result,actor],
+            |r| Ok(crate::tasks::AssignedAgentPlanChanges {
+                task_id:r.get(0)?, result_id:r.get(1)?, reviewer_id:r.get(2)?, plan_digest:r.get(3)?,
+                workflow_revision:r.get(4)?, reviewed_revision:r.get(5)?, recorded_at:r.get(6)?, feedback:r.get(7)?,
+            }))
+    }
+
+    fn assigned_agent_revision_decision(&mut self, task: &str, original: &str, draft: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
+        self.one(
+            "SELECT a.task_id,d.original_result_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,p.reviewed_revision,
+                    v.decision,v.feedback,v.recorded_at
+             FROM p133_assigned_agent_revision_decisions v
+             JOIN p133_assigned_agent_revision_publications p ON p.draft_id=v.draft_id
+             JOIN p133_assigned_agent_revision_drafts d ON d.id=p.draft_id
+             JOIN p110_assigned_agent_admissions a ON a.id=d.admission_id
+             WHERE a.task_id=?1 AND d.original_result_id=?2 AND d.id=?3
+               AND (p.reviewer_id=?4 OR a.assignee_id=?4)",
+            params![task,original,draft,actor],
+            |r| Ok(crate::tasks::AssignedAgentRevisionDecision {
+                task_id:r.get(0)?, original_result_id:r.get(1)?, draft_id:r.get(2)?, plan_digest:r.get(3)?,
+                reviewer_id:r.get(4)?, workflow_revision:r.get(5)?, reviewed_revision:r.get(6)?,
+                decision:r.get(7)?, feedback:r.get(8)?, recorded_at:r.get(9)?,
+            }),
+        )
+    }
+
+    fn insert_assigned_agent_revision_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision)
+        -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p133_assigned_agent_revision_decisions(draft_id,decision,feedback,recorded_at)
+             VALUES (?1,?2,?3,?4) ON CONFLICT(draft_id) DO NOTHING",
+            params![r.draft_id,r.decision,r.feedback,r.recorded_at],
+        )? == 1)
+    }
+
+    fn assigned_agent_revision_publication(&mut self, draft: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionPublication>> {
+        self.one(
+            "SELECT a.task_id,d.id,d.original_result_id,d.digest,p.reviewer_id,p.workflow_revision,
+                    p.reviewed_revision,p.published_at,p.request_digest
+             FROM p133_assigned_agent_revision_publications p
+             JOIN p133_assigned_agent_revision_drafts d ON d.id=p.draft_id
+             JOIN p110_assigned_agent_admissions a ON a.id=d.admission_id
+             WHERE p.draft_id=?1",
+            [draft],
+            |r| Ok(crate::tasks::AssignedAgentRevisionPublication {
+                task_id:r.get(0)?, draft_id:r.get(1)?, original_result_id:r.get(2)?, digest:r.get(3)?,
+                reviewer_id:r.get(4)?, workflow_revision:r.get(5)?, reviewed_revision:r.get(6)?,
+                published_at:r.get(7)?, request_digest:r.get(8)?,
+            }),
+        )
+    }
+
+    fn insert_assigned_agent_revision_publication(&mut self, r: &crate::tasks::AssignedAgentRevisionPublication)
+        -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p133_assigned_agent_revision_publications(draft_id,reviewer_id,workflow_revision,
+                reviewed_revision,published_at,request_digest) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(draft_id) DO NOTHING",
+            params![r.draft_id,r.reviewer_id,r.workflow_revision,r.reviewed_revision,r.published_at,r.request_digest],
+        )? == 1)
+    }
+
+    fn assigned_agent_revision_draft(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDraft>> {
+        self.one(
+            "SELECT id,admission_id,original_result_id,output,digest,preview_digest,saved_at
+             FROM p133_assigned_agent_revision_drafts WHERE admission_id=?1",
+            [admission],
+            |r| Ok(crate::tasks::AssignedAgentRevisionDraft {
+                id:r.get(0)?, admission_id:r.get(1)?, original_result_id:r.get(2)?, output:r.get(3)?,
+                digest:r.get(4)?, preview_digest:r.get(5)?, saved_at:r.get(6)?,
+            }),
+        )
+    }
+
+    fn insert_assigned_agent_revision_draft(&mut self, draft: &crate::tasks::AssignedAgentRevisionDraft) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p133_assigned_agent_revision_drafts(id,admission_id,original_result_id,output,digest,preview_digest,saved_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(admission_id) DO NOTHING",
+            params![draft.id,draft.admission_id,draft.original_result_id,draft.output,draft.digest,draft.preview_digest,draft.saved_at],
+        )? == 1)
+    }
+
+    fn assigned_plan_successor_draft(&mut self, admission: &str, parent: &str)
+        -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorDraft>> {
+        self.one(
+            "SELECT id,admission_id,original_result_id,parent_id,output,digest,preview_digest,request_digest,saved_at
+             FROM p137_assigned_plan_successor_drafts WHERE admission_id=?1 AND parent_id=?2",
+            params![admission,parent],
+            |r| Ok(crate::tasks::AssignedPlanSuccessorDraft {
+                id:r.get(0)?,admission_id:r.get(1)?,original_result_id:r.get(2)?,parent_id:r.get(3)?,
+                output:r.get(4)?,digest:r.get(5)?,preview_digest:r.get(6)?,request_digest:r.get(7)?,saved_at:r.get(8)?,
+            }),
+        )
+    }
+
+    fn insert_assigned_plan_successor_draft(&mut self, d: &crate::tasks::AssignedPlanSuccessorDraft) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p137_assigned_plan_successor_drafts(id,admission_id,original_result_id,parent_id,output,digest,preview_digest,request_digest,saved_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(admission_id,parent_id) DO NOTHING",
+            params![d.id,d.admission_id,d.original_result_id,d.parent_id,d.output,d.digest,d.preview_digest,d.request_digest,d.saved_at],
+        )? == 1)
+    }
+
+    fn assigned_plan_successor_publication(&mut self, draft: &str) -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorPublication>> {
+        self.one(
+            "SELECT a.task_id,d.original_result_id,d.parent_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,
+                    p.reviewed_revision,p.published_at,p.request_digest
+             FROM p137_assigned_plan_successor_publications p
+             JOIN p137_assigned_plan_successor_drafts d ON d.id=p.draft_id
+             JOIN p110_assigned_agent_admissions a ON a.id=d.admission_id
+             WHERE p.draft_id=?1",
+            [draft],
+            |r| Ok(crate::tasks::AssignedPlanSuccessorPublication {
+                task_id:r.get(0)?,original_result_id:r.get(1)?,parent_id:r.get(2)?,draft_id:r.get(3)?,digest:r.get(4)?,
+                reviewer_id:r.get(5)?,workflow_revision:r.get(6)?,reviewed_revision:r.get(7)?,published_at:r.get(8)?,request_digest:r.get(9)?,
+            }),
+        )
+    }
+
+    fn has_assigned_plan_published_child(&mut self, parent: &str) -> MiniResult<bool> {
+        Ok(self.one(
+            "SELECT 1 FROM p137_assigned_plan_successor_drafts d
+             JOIN p137_assigned_plan_successor_publications p ON p.draft_id=d.id WHERE d.parent_id=?1 LIMIT 1",
+            [parent], |r| r.get::<_,i32>(0),
+        )?.is_some())
+    }
+
+    fn insert_assigned_plan_successor_publication(&mut self, p: &crate::tasks::AssignedPlanSuccessorPublication) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p137_assigned_plan_successor_publications(draft_id,reviewer_id,workflow_revision,reviewed_revision,published_at,request_digest)
+             VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(draft_id) DO NOTHING",
+            params![p.draft_id,p.reviewer_id,p.workflow_revision,p.reviewed_revision,p.published_at,p.request_digest],
+        )? == 1)
+    }
+
+    fn assigned_plan_successor_decision(&mut self, task: &str, original: &str, parent: &str, child: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>> {
+        self.one(
+            "SELECT a.task_id,d.original_result_id,d.id,d.digest,p.reviewer_id,p.workflow_revision,p.reviewed_revision,
+                    v.decision,v.feedback,v.recorded_at
+             FROM p137_assigned_plan_successor_decisions v
+             JOIN p137_assigned_plan_successor_publications p ON p.draft_id=v.draft_id
+             JOIN p137_assigned_plan_successor_drafts d ON d.id=p.draft_id
+             JOIN p110_assigned_agent_admissions a ON a.id=d.admission_id
+             WHERE a.task_id=?1 AND d.original_result_id=?2 AND d.parent_id=?3 AND d.id=?4
+               AND (p.reviewer_id=?5 OR a.assignee_id=?5)",
+            params![task,original,parent,child,actor],
+            |r| Ok(crate::tasks::AssignedAgentRevisionDecision {
+                task_id:r.get(0)?,original_result_id:r.get(1)?,draft_id:r.get(2)?,plan_digest:r.get(3)?,
+                reviewer_id:r.get(4)?,workflow_revision:r.get(5)?,reviewed_revision:r.get(6)?,
+                decision:r.get(7)?,feedback:r.get(8)?,recorded_at:r.get(9)?,
+            }),
+        )
+    }
+
+    fn insert_assigned_plan_successor_decision(&mut self, r: &crate::tasks::AssignedAgentRevisionDecision) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p137_assigned_plan_successor_decisions(draft_id,decision,feedback,recorded_at)
+             VALUES (?1,?2,?3,?4) ON CONFLICT(draft_id) DO NOTHING",
+            params![r.draft_id,r.decision,r.feedback,r.recorded_at],
+        )? == 1)
+    }
+
+    fn insert_assigned_agent_plan_changes(&mut self, result: &str, feedback: &str, at: i64) -> MiniResult<bool> {
+        Ok(self.exec(
+            "INSERT INTO p133_assigned_agent_plan_changes(result_id,feedback,recorded_at)
+             SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM p110_assigned_agent_plan_signoffs WHERE result_id=?1)",
+            params![result,feedback,at],
+        )? == 1)
+    }
+
+    fn fixture_result_publication(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::result::Publication>> {
+        self.one("SELECT job_id,actor_id,request_id,review_binding,approval_revision,sum,observed_at,published_at FROM p107_fixture_result_publications WHERE job_id=?1",
+            [job], |r| Ok(crate::service::p107_fixture_dispatch::result::Publication {
+                job:r.get(0)?, actor:r.get(1)?, request:r.get(2)?, binding:r.get(3)?, approval_revision:r.get(4)?,
+                sum:r.get(5)?, observed_at:r.get(6)?, published_at:r.get(7)?,
+            }))
+    }
+
+    fn insert_fixture_result_publication(&mut self, p: &crate::service::p107_fixture_dispatch::result::Publication) -> MiniResult<()> {
+        self.exec("INSERT INTO p107_fixture_result_publications(job_id,actor_id,request_id,review_binding,approval_revision,sum,observed_at,published_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![p.job,p.actor,p.request,p.binding,p.approval_revision,p.sum,p.observed_at,p.published_at])?;
+        Ok(())
+    }
+
+    fn latest_fixture_review(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
+        self.one(&format!("SELECT {FIXTURE_REVIEW_COLS} FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 ORDER BY revision DESC LIMIT 1"),
+            [job], fixture_review_row)
+    }
+
+    fn latest_fixture_replacement_goal(&mut self, job: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT replacement_goal_review_id FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 AND replacement_goal_review_id IS NOT NULL ORDER BY revision DESC LIMIT 1",
+            [job], |r| r.get(0))
+    }
+
+    fn fixture_review_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>> {
+        self.one(&format!("SELECT {FIXTURE_REVIEW_COLS} FROM p107_fixture_dispatch_review_revisions WHERE job_id=?1 AND actor_id=?2 AND request_id=?3"),
+            params![job,actor,request], fixture_review_row)
+    }
+
+    fn insert_fixture_review(&mut self, r: &crate::service::p107_fixture_dispatch::ReviewRevision) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO p107_fixture_dispatch_review_revisions({FIXTURE_REVIEW_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
+            params![r.job,r.revision,r.actor,r.request,r.binding,r.contract_binding,r.recorded_at,r.replacement_goal_review_id])?;
+        Ok(())
+    }
+
+    fn fixture_control_version(&mut self, job: &str) -> MiniResult<i64> {
+        Ok(self.one("SELECT version FROM p107_fixture_dispatch_controls WHERE job_id=?1 ORDER BY version DESC LIMIT 1", [job], |r| r.get(0))?.unwrap_or(0))
+    }
+
+    fn fixture_control_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Control>> {
+        self.one("SELECT job_id,version,actor_id,request_id,action,binding,recorded_at FROM p107_fixture_dispatch_controls WHERE job_id=?1 AND actor_id=?2 AND request_id=?3",
+            params![job,actor,request], |r| Ok(crate::service::p107_fixture_dispatch::Control {
+                job:r.get(0)?, version:r.get(1)?, actor:r.get(2)?, request:r.get(3)?, action:r.get(4)?, binding:r.get(5)?, at:r.get(6)?,
+            }))
+    }
+
+    fn insert_fixture_control(&mut self, c: &crate::service::p107_fixture_dispatch::Control) -> MiniResult<()> {
+        self.exec("INSERT INTO p107_fixture_dispatch_controls(job_id,version,actor_id,request_id,action,binding,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![c.job,c.version,c.actor,c.request,c.action,c.binding,c.at])?;
+        Ok(())
+    }
+
+    fn fixture_pool_policy_version(&mut self, pool: &str, team: &str) -> MiniResult<(i64, i64)> {
+        let find = |this: &mut Self, scope| this.one(
+            "SELECT version FROM p107_pool_policy_versions WHERE pool_id=?1 AND team_scope=?2",
+            params![pool,scope], |r| r.get(0));
+        Ok((find(self, "")?.unwrap_or(0), find(self, team)?.unwrap_or(0)))
+    }
+
+    fn fixture_dispatch_for_order(&mut self, order: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
+        self.one(&format!("SELECT {FIXTURE_DISPATCH_COLS} FROM p107_fixture_dispatches WHERE work_order_id=?1"), [order], fixture_dispatch_row)
+    }
+
+    fn fixture_dispatch_for_job(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>> {
+        self.one(&format!("SELECT {FIXTURE_DISPATCH_COLS} FROM p107_fixture_dispatches WHERE job_id=?1"), [job], fixture_dispatch_row)
+    }
+
+    fn insert_fixture_dispatch(&mut self, d: &crate::service::p107_fixture_dispatch::Dispatch) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO p107_fixture_dispatches({FIXTURE_DISPATCH_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
+            params![d.order,d.job,d.actor,d.request,d.fingerprint,d.binding,d.draft,d.queued_at])?;
+        Ok(())
+    }
+
+    fn goal_hold_by_binding(&mut self, binding: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+        self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE binding=?1"), [binding], goal_hold_row)
+    }
+
+    fn last_released_goal_hold(&mut self, order: &str) -> MiniResult<Option<String>> {
+        self.one("SELECT id FROM p67_goal_acceptance_holds WHERE work_order_id=?1 AND released_at IS NOT NULL
+            ORDER BY released_at DESC, rowid DESC LIMIT 1", [order], |r| r.get(0))
+    }
+
+    fn active_goal_hold(&mut self, order: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+        self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE work_order_id=?1 AND released_at IS NULL"), [order], goal_hold_row)
+    }
+
+    fn goal_hold(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>> {
+        self.one(&format!("SELECT {GOAL_HOLD_COLS} FROM p67_goal_acceptance_holds WHERE id=?1"), [id], goal_hold_row)
+    }
+
+    fn insert_goal_hold(&mut self, h: &crate::service::portfolio::goal_change::team_review::holds::Hold) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO p67_goal_acceptance_holds({GOAL_HOLD_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7)"),
+            params![h.id,h.order,h.share,h.actor,h.binding,h.created_at,h.released_at])?;
+        Ok(())
+    }
+
+    fn release_goal_hold(&mut self, id: &str, now: i64) -> MiniResult<()> {
+        self.exec("UPDATE p67_goal_acceptance_holds SET released_at=?2 WHERE id=?1 AND released_at IS NULL", params![id,now])?;
+        Ok(())
+    }
+
+    fn goal_team_decision(&mut self, share: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Decision>> {
+        self.one("SELECT actor_id,binding,choice,reason,decided_at FROM p67_goal_team_decisions WHERE share_id=?1",
+            [share], |r| Ok(crate::service::portfolio::goal_change::team_review::Decision {
+                actor:r.get(0)?, binding:r.get(1)?, choice:r.get(2)?, reason:r.get(3)?, decided_at:r.get(4)?,
+            }))
+    }
+
+    fn insert_goal_team_decision(&mut self, share: &str, d: &crate::service::portfolio::goal_change::team_review::Decision) -> MiniResult<()> {
+        self.exec("INSERT INTO p67_goal_team_decisions(share_id,actor_id,binding,choice,reason,decided_at) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![share,d.actor,d.binding,d.choice,d.reason,d.decided_at])?;
+        Ok(())
+    }
+
+    fn goal_reviews_for_team(&mut self, recipient: &str, org: &str, after: &str, limit: usize)
+        -> MiniResult<Vec<crate::service::portfolio::goal_change::team_review::Share>> {
+        self.many(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews
+            WHERE recipient_workspace_id=?1 AND id>?2
+              AND portfolio_id IN (SELECT id FROM portfolios WHERE org_id=?3) ORDER BY id LIMIT ?4"),
+            params![recipient, after, org, limit as i64], goal_review_share_row)
+    }
+
+    fn goal_review_share(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>> {
+        self.one(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews WHERE id=?1"), [id], goal_review_share_row)
+    }
+
+    fn goal_review_share_for_team(&mut self, portfolio: &str, requestor: &str, revision: i64, recipient: &str)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>> {
+        self.one(&format!("SELECT {GOAL_TEAM_REVIEW_COLS} FROM p67_goal_team_reviews
+            WHERE portfolio_id=?1 AND requester_workspace_id=?2 AND proposal_revision=?3 AND recipient_workspace_id=?4"),
+            params![portfolio, requestor, revision, recipient], goal_review_share_row)
+    }
+
+    fn insert_goal_review_share(&mut self, s: &crate::service::portfolio::goal_change::team_review::Share) -> MiniResult<()> {
+        self.exec(&format!("INSERT INTO p67_goal_team_reviews({GOAL_TEAM_REVIEW_COLS}) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)"),
+            params![s.id,s.portfolio,s.requester,s.revision,s.recipient,s.binding,s.projection.to_string(),s.shared_at])?;
+        Ok(())
+    }
+
+    fn latest_goal_proposal_revision(&mut self, portfolio: &str, workspace: &str) -> MiniResult<i64> {
+        Ok(self.one("SELECT revision FROM p67_goal_proposals WHERE portfolio_id=?1 AND requesting_workspace_id=?2 ORDER BY revision DESC LIMIT 1",
+            params![portfolio, workspace], |r| r.get(0))?.unwrap_or(0))
+    }
+
+    fn goal_proposal(&mut self, portfolio: &str, workspace: &str, revision: i64)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>> {
+        self.one("SELECT author_id,request_id,revision,fingerprint,proposal_json,created_at FROM p67_goal_proposals
+            WHERE portfolio_id=?1 AND requesting_workspace_id=?2 AND revision=?3",
+            params![portfolio, workspace, revision], goal_proposal_row)
+    }
+
+    fn goal_proposal_by_request(&mut self, portfolio: &str, workspace: &str, author: &str, request: &str)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>> {
+        self.one("SELECT author_id,request_id,revision,fingerprint,proposal_json,created_at FROM p67_goal_proposals
+            WHERE portfolio_id=?1 AND requesting_workspace_id=?2 AND author_id=?3 AND request_id=?4",
+            params![portfolio, workspace, author, request], goal_proposal_row)
+    }
+
+    fn insert_goal_proposal(&mut self, portfolio: &str, workspace: &str, proposal: &crate::service::portfolio::goal_change::Proposal)
+        -> MiniResult<()> {
+        self.exec("INSERT INTO p67_goal_proposals(portfolio_id,requesting_workspace_id,revision,author_id,request_id,fingerprint,proposal_json,created_at)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![portfolio, workspace, proposal.revision, proposal.author_id, proposal.request_id, proposal.fingerprint,
+                proposal.body.to_string(), proposal.created_at])?;
+        Ok(())
+    }
+
+    fn offered_shared_action_fixtures(&mut self, org: &str, viewer: &str, after_owner: &str, after_revision: i64, limit: usize)
+        -> MiniResult<Vec<(String, String, i64)>> {
+        self.many(
+            "SELECT p.owner_workspace_id, w.name, p.revision
+             FROM p66_shared_action_fixture_publications p JOIN workspaces w ON w.id=p.owner_workspace_id
+             WHERE p.audience_workspace_id=?1 AND w.org_id=?2 AND p.retired=0
+               AND (p.owner_workspace_id, p.revision) > (?3, ?4)
+             ORDER BY p.owner_workspace_id, p.revision LIMIT ?5",
+            params![viewer, org, after_owner, after_revision, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    fn shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<Option<crate::service::shared_action_fixture::Publication>> {
+        let row: Option<(String, String, bool)> = self.tx.query_row(
+            "SELECT audience_workspace_id, contract_json, retired FROM p66_shared_action_fixture_publications WHERE owner_workspace_id=?1 AND revision=?2",
+            params![owner, revision], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional().map_err(db_err)?;
+        row.map(|(audience_workspace_id, contract, retired)| {
+            let contract = serde_json::from_str(&contract).map_err(|_| MiniError::internal("Stored fixture contract is invalid."))?;
+            Ok(crate::service::shared_action_fixture::Publication { audience_workspace_id, contract, retired })
+        }).transpose()
+    }
+
+    fn insert_shared_action_fixture(&mut self, owner: &str, revision: i64, audience: &str, contract: &Value) -> MiniResult<()> {
+        self.tx.execute(
+            "INSERT INTO p66_shared_action_fixture_publications(owner_workspace_id, revision, audience_workspace_id, contract_json) VALUES(?1,?2,?3,?4)",
+            params![owner, revision, audience, contract.to_string()],
+        ).map_err(db_err)?;
+        Ok(())
+    }
+
+    fn retire_shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<()> {
+        self.tx.execute(
+            "UPDATE p66_shared_action_fixture_publications SET retired=1 WHERE owner_workspace_id=?1 AND revision=?2",
+            params![owner, revision],
+        ).map_err(db_err)?;
+        Ok(())
+    }
+
+    fn service_directory(&mut self, org: &str, ws: &str, lead: bool) -> MiniResult<Vec<ServiceRevision>> {
+        self.many(&format!("SELECT {SERVICE_COLS} FROM agent_service_revisions s WHERE org_id=?1
+          AND NOT EXISTS (SELECT 1 FROM agent_service_revisions n WHERE n.id=s.id AND n.revision>s.revision)
+          AND ((?3 AND workspace_id=?2) OR (NOT retired AND EXISTS(
+            SELECT 1 FROM json_each(s.spec_json, '$.requesterWorkspaceIds') WHERE value=?2)))
+          ORDER BY created_at DESC,id DESC LIMIT 100"), params![org,ws,lead], service_revision)
+    }
+    fn insert_service_rehearsal(&mut self, row: &p106_service_rehearsals::Publication) -> MiniResult<()> {
+        p106_service_rehearsals::insert(self, row)
+    }
+    fn service_rehearsal(&mut self, id: &str) -> MiniResult<Option<p106_service_rehearsals::Publication>> {
+        p106_service_rehearsals::get(self, id)
+    }
+    fn service_rehearsal_by_request(&mut self, service: &str, author: &str, request: &str)
+        -> MiniResult<Option<p106_service_rehearsals::Publication>> {
+        p106_service_rehearsals::by_request(self, service, author, request)
+    }
+    fn service_pilot_plan(&mut self, publication: &str) -> MiniResult<Option<(String, String, i64)>> {
+        self.one("SELECT digest, snapshot_json, shared_at FROM service_pilot_plans WHERE publication_id=?1",
+            params![publication], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    }
+    fn insert_service_pilot_plan(&mut self, publication: &str, digest: &str, snapshot: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO service_pilot_plans(publication_id,digest,snapshot_json,shared_at) VALUES (?1,?2,?3,?4)",
+            params![publication, digest, snapshot, at])?;
+        Ok(())
+    }
+    fn service_pilot_plan_decisions(&mut self, publication: &str) -> MiniResult<Vec<(String, String, i64)>> {
+        self.many("SELECT role, choice, recorded_at FROM service_pilot_plan_decisions WHERE publication_id=?1 ORDER BY role",
+            params![publication], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+    }
+    fn insert_service_pilot_plan_decision(&mut self, publication: &str, role: &str, choice: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO service_pilot_plan_decisions(publication_id,role,choice,recorded_at) VALUES (?1,?2,?3,?4)",
+            params![publication, role, choice, at])?;
+        Ok(())
+    }
+    fn service_rehearsal_decision(&mut self, id: &str) -> MiniResult<Option<(String, i64, Option<String>)>> {
+        p106_service_rehearsals::decision(self, id)
+    }
+    fn insert_service_rehearsal_decision(&mut self, id: &str, action: &str, at: i64, feedback: Option<&str>) -> MiniResult<()> {
+        p106_service_rehearsals::insert_decision(self, id, action, at, feedback)
+    }
+    fn service_rehearsal_summaries(
+        &mut self, direction: p106_service_rehearsals::ReviewDirection, ws: &str, actor: &str,
+        before_at: i64, before_id: &str, limit: i64,
+    ) -> MiniResult<Vec<p106_service_rehearsals::ReviewSummary>> {
+        p106_service_rehearsals::summaries(self, direction, ws, actor, before_at, before_id, limit)
+    }
+    fn insert_assignment_offer(&mut self, row: &AssignmentOffer) -> MiniResult<()> {
+        self.exec("INSERT INTO work_order_assignment_offers(id,order_id,lead_id,nominee_id,request_id,review_binding,created_at,expires_at,state)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![row.id,row.order,row.lead,row.nominee,row.request,row.review_binding,row.created_at,row.expires_at,row.state])?;
+        Ok(())
+    }
+    fn assignment_offer(&mut self, order: &str, offer: &str) -> MiniResult<Option<AssignmentOffer>> {
+        self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND id=?2"), params![order,offer], assignment_offer_row)
+    }
+    fn assignment_offer_receipt(&mut self, order: &str, lead: &str, request: &str) -> MiniResult<Option<AssignmentOffer>> {
+        self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND lead_id=?2 AND request_id=?3"),
+            params![order,lead,request], assignment_offer_row)
+    }
+    fn recent_assignment_offer(&mut self, order: &str, actor: &str, incoming: bool) -> MiniResult<Option<AssignmentOffer>> {
+        let column = if incoming { "nominee_id" } else { "lead_id" };
+        self.one(&format!("{ASSIGNMENT_OFFER_SELECT} WHERE order_id=?1 AND {column}=?2 ORDER BY created_at DESC, id DESC LIMIT 1"),
+            params![order,actor], assignment_offer_row)
+    }
+    fn has_open_assignment_offer(&mut self, order: &str, now: i64) -> MiniResult<bool> {
+        Ok(self.one("SELECT 1 FROM work_order_assignment_offers WHERE order_id=?1 AND state='offered' AND expires_at>?2 LIMIT 1",
+            params![order,now], |_| Ok(()))?.is_some())
+    }
+    fn accept_assignment_offer(&mut self, order: &str, offer: &str, nominee: &str, now: i64) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE work_order_assignment_offers SET state='accepted'
+            WHERE order_id=?1 AND id=?2 AND nominee_id=?3 AND state='offered' AND expires_at>?4",
+            params![order,offer,nominee,now])? > 0)
+    }
+    fn dismiss_assignment_offer(&mut self, order: &str, offer: &str, state: &str, now: i64) -> MiniResult<bool> {
+        Ok(self.exec("UPDATE work_order_assignment_offers SET state=?3 WHERE order_id=?1 AND id=?2
+            AND state='offered' AND expires_at>?4 AND ?3 IN ('declined','withdrawn')",
+            params![order,offer,state,now])? > 0)
+    }
     fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO work_orders({WORK_ORDER_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)"),
@@ -4452,37 +7088,6 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()> {
-        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [row.expires_at - 10 * 60_000])?;
-        self.exec(
-            "INSERT INTO oidc_states(state, org_id, code_verifier, nonce, redirect_uri, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![row.state, row.org_id, row.code_verifier, row.nonce, row.redirect_uri, row.expires_at],
-        )?;
-        Ok(())
-    }
-
-    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>> {
-        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [now])?;
-        let found = self.one(
-            "SELECT state, org_id, code_verifier, nonce, redirect_uri, expires_at FROM oidc_states WHERE state = ?1",
-            [state],
-            |r| {
-                Ok(OidcStateRow {
-                    state: r.get(0)?,
-                    org_id: r.get(1)?,
-                    code_verifier: r.get(2)?,
-                    nonce: r.get(3)?,
-                    redirect_uri: r.get(4)?,
-                    expires_at: r.get(5)?,
-                })
-            },
-        )?;
-        if found.is_some() {
-            self.exec("DELETE FROM oidc_states WHERE state = ?1", [state])?;
-        }
-        Ok(found)
-    }
-
     fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>> {
         self.one(
             "SELECT org_id, provider_issuer, subject, user_id, email, created_at FROM user_identities WHERE org_id = ?1 AND subject = ?2",
@@ -4509,6 +7114,48 @@ impl Tx for SqliteTx<'_> {
                user_id = excluded.user_id,
                email = excluded.email",
             params![row.org_id, row.provider_issuer, row.subject, row.user_id, row.email, row.created_at],
+        )?;
+        Ok(())
+    }
+
+    fn walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>> {
+        self.one(
+            &format!("SELECT started, portal_epoch, revision, step, expires_at FROM walkthrough_share_receipts WHERE {COLLAB_ROOM_WHERE} AND actor_id = ?6 AND operation_id = ?7"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation],
+            |r| Ok(WalkthroughShareReceipt { started: r.get(0)?, epoch: r.get(1)?, revision: r.get(2)?, step: r.get(3)?, expires_at: r.get(4)? }),
+        )
+    }
+
+    fn insert_walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str, r: &WalkthroughShareReceipt, now: i64) -> MiniResult<()> {
+        self.exec("DELETE FROM walkthrough_share_receipts WHERE expires_at <= ?1", params![now])?;
+        self.exec(
+            "INSERT INTO walkthrough_share_receipts(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id, started, portal_epoch, revision, step, expires_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation, r.started, r.epoch, r.revision, r.step, r.expires_at],
+        )?;
+        Ok(())
+    }
+
+    fn canvas_workshop_live_entries(&mut self, k: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>> {
+        self.many(
+            &format!("SELECT {COLLAB_ENTRY_COLS} FROM collab_entries WHERE {COLLAB_ROOM_WHERE} AND ns = 'e' AND tomb = 0 ORDER BY seq LIMIT 2001"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+            collab_entry_row,
+        )
+    }
+
+    fn canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str) -> MiniResult<Option<(String, String)>> {
+        self.one(
+            &format!("SELECT seal, counted_json FROM canvas_workshop_close_receipts WHERE {COLLAB_ROOM_WHERE} AND workshop_id = ?6"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, workshop],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    fn insert_canvas_close_receipt(&mut self, k: &CollabRoomKey, workshop: &str, seal: &str, counted: &str) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO canvas_workshop_close_receipts(org_id, scope_kind, scope_id, app_id, room, workshop_id, seal, counted_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, workshop, seal, counted],
         )?;
         Ok(())
     }
@@ -4587,7 +7234,8 @@ impl Tx for SqliteTx<'_> {
 
     fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {
         let (kind, id, ws) = scope_cols(&c.org_id, &c.scope);
-        self.exec(
+        self.exec_dirty(
+            false,
             &format!("INSERT INTO conversations({CONVERSATION_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"),
             params![c.id, c.org_id, c.kind.as_str(), c.title, kind, id, ws, c.dm_key, c.client_id, c.created_by, c.created_at, c.head, c.last_at, c.open as i64],
         )?;
@@ -4597,13 +7245,14 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
     fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool> {
-        Ok(self.exec(
+        Ok(self.exec_dirty(
+            false,
             "INSERT OR IGNORE INTO conversation_members(conversation_id, address, owner_id, read_seq, joined_at, from_seq) VALUES (?1,?2,?3,?5,?4,?5)",
             params![id, address.to_string(), address.owner().as_ref(), at, from_seq],
         )? > 0)
     }
     fn conversation_remove_member(&mut self, id: &str, address: &Address) -> MiniResult<bool> {
-        Ok(self.exec("DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2", params![id, address.to_string()])? > 0)
+        Ok(self.exec_dirty(false, "DELETE FROM conversation_members WHERE conversation_id = ?1 AND address = ?2", params![id, address.to_string()])? > 0)
     }
     fn conversation_open_channel(&mut self, org: &str, scope: &ConversationScope, title: &str) -> MiniResult<Option<ConversationRow>> {
         let (kind, id, _) = scope_cols(org, scope);
@@ -4636,6 +7285,18 @@ impl Tx for SqliteTx<'_> {
             |r| Ok(ConversationMember { address: parse_col(r, 0, address_of)?, read_seq: r.get(1)?, from_seq: r.get(2)? }),
         )
     }
+    fn conversation_members_of(&mut self, ids: &[&str]) -> MiniResult<Vec<(String, ConversationMember)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = serde_json::to_string(ids).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            "SELECT m.conversation_id, m.address, m.read_seq, m.from_seq FROM json_each(?1) j \
+             JOIN conversation_members m ON m.conversation_id = j.value ORDER BY m.conversation_id, m.joined_at, m.address",
+            [ids],
+            |r| Ok((r.get(0)?, ConversationMember { address: parse_col(r, 1, address_of)?, read_seq: r.get(2)?, from_seq: r.get(3)? })),
+        )
+    }
     fn conversations_for_owner(&mut self, org: &str, owner: &str, kind: Option<ConversationKind>) -> MiniResult<Vec<ConversationRow>> {
         let cols = CONVERSATION_COLS.split(", ").map(|c| format!("c.{c}")).collect::<Vec<_>>().join(", ");
         self.many(
@@ -4657,7 +7318,7 @@ impl Tx for SqliteTx<'_> {
     }
     fn conversations_delete_scope(&mut self, scope: &ConversationScope) -> MiniResult<()> {
         let (kind, id, _) = scope_cols("", scope);
-        self.exec("DELETE FROM conversations WHERE scope_kind = ?1 AND scope_id = ?2", params![kind, id])?;
+        self.exec_dirty(false, "DELETE FROM conversations WHERE scope_kind = ?1 AND scope_id = ?2", params![kind, id])?;
         Ok(())
     }
     fn message_insert(&mut self, m: &MessageRow) -> MiniResult<()> {
@@ -4696,14 +7357,18 @@ impl Tx for SqliteTx<'_> {
     }
     fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         let cols = MESSAGE_COLS.split(", ").map(|c| format!("m.{c}")).collect::<Vec<_>>().join(", ");
+        // From `to`'s own memberships (`conversation_members_owner`; `owner_id` is always `address.owner()`), not
+        // every message of the org. Addresses are stored as `Address` prints them, so bots are exactly the range
+        // `bot:` ≤ a < `bot;` — which, unlike `LIKE` (case-insensitive), an index can serve.
         self.one(
             &format!(
-                "SELECT {cols} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
-                 WHERE c.org_id = ?1 AND m.from_address LIKE 'bot:%' AND m.from_address <> ?2 AND m.at >= ?3 \
-                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?2) \
+                "SELECT {cols} FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id \
+                 JOIN messages m ON m.conversation_id = cm.conversation_id \
+                 WHERE cm.owner_id = ?4 AND cm.address = ?2 AND c.org_id = ?1 \
+                 AND m.from_address >= 'bot:' AND m.from_address < 'bot;' AND m.from_address <> ?2 AND m.at >= ?3 \
                  ORDER BY m.at DESC, m.rowid DESC LIMIT 1"
             ),
-            params![org, to.to_string(), since],
+            params![org, to.to_string(), since, to.owner().as_ref()],
             message_row,
         )
     }
@@ -4910,6 +7575,15 @@ impl Tx for SqliteTx<'_> {
         self.exec("DELETE FROM fed_outbox WHERE state <> 'pending' AND next_at < ?1", params![done_before])?;
         Ok(())
     }
+    fn fed_sweep_due(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<bool> {
+        let due = self.one(
+            "SELECT EXISTS(SELECT 1 FROM fed_nonces WHERE at < ?1) \
+             OR EXISTS(SELECT 1 FROM fed_outbox WHERE state <> 'pending' AND next_at < ?2)",
+            params![nonces_before, done_before],
+            |r| r.get::<_, bool>(0),
+        )?;
+        Ok(due.unwrap_or(false))
+    }
 
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64> {
         self.count(match table {
@@ -5051,6 +7725,19 @@ mod tests {
         assert_eq!(names(&c).len(), MIGRATIONS.len());
     }
 
+    #[test]
+    fn a_partial_handoff_dispatch_schema_is_completed_without_dropping_its_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_before(&c, "p43_handoff_dispatch");
+        c.execute_batch("ALTER TABLE handoff_preparations ADD COLUMN dispatch_id TEXT;").unwrap();
+        migrate(&c).unwrap();
+        let cols = columns_of(&c, "handoff_preparations").unwrap();
+        for name in ["dispatch_id", "started_at", "finished_at", "output"] {
+            assert_eq!(cols.iter().filter(|c| *c == name).count(), 1, "{name}");
+        }
+        assert!(names(&c).iter().any(|n| n == "p43_handoff_dispatch"));
+    }
+
     /// A board written before task assignees were addresses: a person becomes `user:<id>`, a free-text agent keeps its name
     /// as the label, and the task's comments, dependencies and notifications stay.
     #[test]
@@ -5151,6 +7838,20 @@ mod tests {
              INSERT INTO fed_outbox(id,org_id,conversation_id,message_id,dest,payload,created_at,next_at,sender_id) VALUES('ob','o','cv','msg','other.test','{}',1,1,'u');",
         )
         .unwrap();
+        c.execute_batch(
+            "INSERT INTO p66_shared_action_fixture_publications
+                (owner_workspace_id, revision, audience_workspace_id, contract_json, retired)
+                VALUES ('w', 2, 'w', '{}', 1);
+             INSERT INTO work_orders
+                (id, org_id, from_workspace_id, to_workspace_id, requested_by, dedupe_key, objective, acceptance, status, created_at, updated_at)
+                VALUES ('test_order', 'o', 'w', 'w', 'u', 'test_replay', 'Review', 'Two notes', 'accepted', 1, 1);
+             INSERT INTO p67_goal_acceptance_holds
+                (id, work_order_id, share_id, actor_id, binding, created_at, released_at)
+                VALUES ('test_hold', 'test_order', 'test_share', 'u', 'test_binding', 1, NULL);
+             INSERT INTO p69_partner_order_drafts
+                (org_id, author_id, request_id, review_digest, recipient, objective, acceptance_condition, saved_at)
+                VALUES ('o', 'u', 'test_draft', 'test_digest', 'user:a@other.test', 'Review', 'Two edits', 1);",
+        ).unwrap();
         let again: Vec<&str> = MIGRATIONS[NUMBERED..].iter().map(|m| m.name).collect();
         for name in &again {
             c.execute("DELETE FROM schema_migrations WHERE name = ?1", [name]).unwrap();
@@ -5171,6 +7872,14 @@ mod tests {
         };
         assert_eq!(kinds, [("task_work".into(), Some("bot:v/b".into()), Some("done".into())), ("task_assigned".into(), Some("bot:v/b".into()), None)]);
         let text = |sql: &str| -> String { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        // Replaying schema steps must preserve records and still allow at most one active hold per work order.
+        assert_eq!(text("SELECT revision || '/' || retired || '/' || contract_json FROM p66_shared_action_fixture_publications WHERE owner_workspace_id = 'w'"), "2/1/{}");
+        assert_eq!(text("SELECT binding || '/' || (released_at IS NULL) FROM p67_goal_acceptance_holds WHERE id = 'test_hold'"), "test_binding/1");
+        assert_eq!(text("SELECT review_digest || '/' || objective || '/' || acceptance_condition FROM p69_partner_order_drafts WHERE request_id = 'test_draft'"), "test_digest/Review/Two edits");
+        let duplicate = c.execute("INSERT INTO p67_goal_acceptance_holds
+            (id, work_order_id, share_id, actor_id, binding, created_at)
+            VALUES ('new_hold', 'test_order', 'test_share', 'u', 'new_binding', 2)", []).unwrap_err();
+        assert_eq!(duplicate.sqlite_error_code(), Some(rusqlite::ErrorCode::ConstraintViolation));
         // company structure and federation keep what they wrote, and a policy that names an org by id is left alone
         assert_eq!(text("SELECT title || '/' || manager_user_id FROM org_members WHERE user_id = 'v'"), "Engineer/u");
         assert_eq!(text("SELECT description || '/' || lead_user_id FROM workspaces WHERE id = 'w'"), "The team/v");
@@ -5279,6 +7988,57 @@ mod tests {
         assert_eq!(has(&skipped), (0, 0));
         migrate(&skipped).unwrap();
         assert_eq!(has(&skipped), (5, 1));
+    }
+
+    /// What an admin's yes covers (`once` or `task`, plan row 12) is a column added by a hook: a request decided before it
+    /// reads as no answer (the Mac takes it as once), the column is added once however often the migration runs, and it
+    /// holds nothing but `once` or `task`. Nothing here can make a lasting rule.
+    #[test]
+    fn agent_requests_gain_what_an_allow_covers_and_older_rows_keep_none() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_before(&c, "agent_request_allowed_for");
+        assert!(!columns_of(&c, "agent_requests").unwrap().iter().any(|n| n == "allowed_for"));
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
+             VALUES('areq_old','o','u','Push to main','{}','high','allowed','admin','u',2,NULL,1,9);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        agent_request_allowed_for_column(&c).unwrap();
+        assert_eq!(columns_of(&c, "agent_requests").unwrap().iter().filter(|n| *n == "allowed_for").count(), 1);
+        let old: Option<String> = c.query_row("SELECT allowed_for FROM agent_requests WHERE id = 'areq_old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(old, None);
+        c.execute_batch("UPDATE agent_requests SET allowed_for = 'task' WHERE id = 'areq_old';").unwrap();
+        assert!(c.execute_batch("UPDATE agent_requests SET allowed_for = 'always' WHERE id = 'areq_old';").is_err(), "an admin never makes a lasting yes");
+    }
+
+    /// A database from before the read mark gains the column in place. An inbox it already held starts at its
+    /// `last_seq` (its host may have read all of it), and running the hook again never moves a mark that is kept.
+    #[test]
+    fn webhook_inboxes_gain_a_read_mark_and_older_inboxes_start_at_their_last_delivery() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_before(&c, "webhook_inbox_read_seq");
+        assert!(!columns_of(&c, "webhook_inboxes").unwrap().iter().any(|n| n == "read_seq"));
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at)
+             VALUES('whi_old','u','k','v','',1,5,3,2);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(columns_of(&c, "webhook_inboxes").unwrap().iter().filter(|n| *n == "read_seq").count(), 1);
+        let mark = |id: &str| c.query_row("SELECT read_seq FROM webhook_inboxes WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(mark("whi_old"), 5);
+        // An inbox made afterwards starts at nothing read, and a delivery raises `last_seq` alone.
+        c.execute_batch(
+            "INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at) VALUES('whi_new','u','k2','v','',1);
+             UPDATE webhook_inboxes SET last_seq = last_seq + 1;",
+        )
+        .unwrap();
+        webhook_inbox_read_seq_column(&c).unwrap();
+        assert_eq!((mark("whi_old"), mark("whi_new")), (5, 0));
     }
 
     /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.
@@ -5586,5 +8346,527 @@ mod tests {
             .query_row("SELECT (SELECT COUNT(*) FROM decision_versions) + (SELECT COUNT(*) FROM decision_refs)", [], |r| r.get(0))
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    fn index_names(c: &Connection) -> Vec<String> {
+        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name").unwrap();
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    fn plan(c: &Connection, sql: &str) -> String {
+        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = st.query_map([], |r| r.get::<_, String>(3)).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<_>>().join(" | ")
+    }
+
+    /// The index migration adds every index it names to a database from before it, also to one that already
+    /// carries some of them (those used to be created on every open), and the filters it is for use them.
+    #[test]
+    fn missing_indexes_are_added_once_and_used() {
+        const ADDED: &[&str] = &[
+            "deliverables_org",
+            "portfolios_org",
+            "portfolio_projects_project",
+            "portfolio_viewers_user",
+            "portfolio_shares_project",
+            "portfolio_dependencies_portfolio",
+            "portfolio_dependencies_dependent",
+            "task_comment_threads_parent",
+            "p59_work_orders_decider",
+            "templates_scope",
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let c = Connection::open(dir.path().join("before.db")).unwrap();
+        migrate_before(&c, "missing_indexes");
+        let before = index_names(&c);
+        for name in ADDED {
+            assert!(!before.iter().any(|n| n == name), "{name} exists before the migration");
+        }
+        // What the old open-time step left behind on a running portal.
+        c.execute_batch("CREATE INDEX IF NOT EXISTS portfolios_org ON portfolios(org_id); CREATE INDEX IF NOT EXISTS tasks_workspace ON tasks(workspace_id);")
+            .unwrap();
+        migrate(&c).unwrap();
+        let after = index_names(&c);
+        for name in ADDED {
+            assert!(after.iter().any(|n| n == name), "{name} is missing after the migration");
+        }
+        assert_eq!(names(&c).len(), MIGRATIONS.len());
+        migrate(&c).unwrap();
+        assert_eq!(index_names(&c), after);
+
+        for (sql, index) in [
+            ("SELECT 1 FROM deliverables WHERE org_id = 'o'", "deliverables_org"),
+            ("SELECT 1 FROM portfolios WHERE org_id = 'o'", "portfolios_org"),
+            ("SELECT 1 FROM portfolio_projects WHERE project_id = 'p'", "portfolio_projects_project"),
+            ("SELECT 1 FROM portfolio_viewers WHERE user_id = 'u'", "portfolio_viewers_user"),
+            ("SELECT 1 FROM portfolio_shares WHERE project_id = 'p'", "portfolio_shares_project"),
+            ("SELECT 1 FROM portfolio_dependencies WHERE portfolio_id = 'f'", "portfolio_dependencies_portfolio"),
+            ("SELECT 1 FROM portfolio_dependencies WHERE dependent_project_id = 'p'", "portfolio_dependencies_dependent"),
+        ] {
+            let plan = plan(&c, sql);
+            assert!(plan.contains(index), "{sql}: {plan}");
+        }
+    }
+
+    /// A closure that panics inside a transaction costs that one call: the reader it held goes back to the
+    /// pool and the writer is usable again, so the next read and write are answered.
+    #[test]
+    fn a_panic_in_a_transaction_leaves_the_pool_usable() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = SqliteBackend::open(&dir.path().join("p.db"), 1).unwrap();
+        for write in [false, true] {
+            let blown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                backend.run(write, &mut |_tx| -> MiniResult<()> { unreachable!("the closure under test gives up") })
+            }));
+            assert!(blown.is_err());
+            let mut users = -1;
+            backend
+                .run(write, &mut |tx| {
+                    users = tx.table_count(CountTable::Users)?;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(users, 0);
+        }
+    }
+
+    /// The same through the store's worker threads: the call that panicked is an error, and the worker
+    /// that ran it is still there for the next one.
+    #[test]
+    fn a_panic_in_a_job_does_not_take_its_worker_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::new(std::sync::Arc::new(SqliteBackend::open(&dir.path().join("w.db"), 1).unwrap()));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            // More panics than there are workers of either kind, so a lost thread would show.
+            for _ in 0..12 {
+                let blown = store.write(|_tx| -> MiniResult<()> { unreachable!("the job under test gives up") }).await;
+                assert!(blown.is_err());
+                let blown = store.read(|_tx| -> MiniResult<()> { unreachable!("the job under test gives up") }).await;
+                assert!(blown.is_err());
+            }
+            assert_eq!(store.write(|tx| tx.table_count(CountTable::Users)).await.unwrap(), 0);
+            assert_eq!(store.read(|tx| tx.table_count(CountTable::Users)).await.unwrap(), 0);
+        });
+    }
+
+    /// The federation sweep's read says "nothing to delete" on an idle portal and "yes" once a row is old enough.
+    #[test]
+    fn fed_sweep_due_matches_what_fed_sweep_would_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = SqliteBackend::open(&dir.path().join("f.db"), 1).unwrap();
+        let mut seen = Vec::new();
+        backend
+            .run(true, &mut |tx| {
+                seen.push(tx.fed_sweep_due(100, 100)?);
+                tx.fed_nonce_seen("peer.example", "n1", 50)?;
+                seen.push(tx.fed_sweep_due(50, 50)?);
+                seen.push(tx.fed_sweep_due(100, 100)?);
+                tx.fed_sweep(100, 100)?;
+                seen.push(tx.fed_sweep_due(100, 100)?);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(seen, [false, false, true, false]);
+    }
+
+    fn query_plan(c: &Connection, sql: &str, args: &[rusqlite::types::Value]) -> String {
+        let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3)).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<_>>().join(" | ")
+    }
+
+    /// "My tasks" and the comment counts walk indexes, whatever the filters.
+    #[test]
+    fn task_listing_queries_use_indexes() {
+        use rusqlite::types::Value as V;
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch("ANALYZE").unwrap();
+        let q = |f: fn(&mut OrgTaskQuery)| {
+            let mut q = OrgTaskQuery::default();
+            f(&mut q);
+            let (sql, args) = org_task_sql("o", &q);
+            query_plan(&c, &sql, &args)
+        };
+        let all = q(|_| {});
+        assert!(all.contains("tasks_org_created") && !all.contains("TEMP B-TREE"), "{all}");
+        let page = q(|q| {
+            q.after = Some((5, "t".into()));
+            q.limit = Some(51);
+        });
+        assert!(page.contains("tasks_org_created (org_id=? AND created_at<?)") && !page.contains("TEMP B-TREE"), "{page}");
+        let mine = q(|q| q.assignee = Some("user:u".into()));
+        assert!(mine.contains("tasks_org_assignee_created (org_id=? AND assignee=?)") && !mine.contains("TEMP B-TREE"), "{mine}");
+        let my_page = q(|q| {
+            q.assignee = Some("user:u".into());
+            q.after = Some((5, "t".into()));
+            q.limit = Some(51);
+        });
+        assert!(my_page.contains("tasks_org_assignee_created (org_id=? AND assignee=? AND created_at<?)"), "{my_page}");
+        let filtered = q(|q| {
+            q.bots = true;
+            q.column = Some("doing".into());
+            q.milestone = Some(None);
+        });
+        assert!(filtered.contains("USING INDEX") && !filtered.contains("SCAN tasks |") && !filtered.ends_with("SCAN tasks"), "{filtered}");
+        let by_board = query_plan(&c, COMMENT_COUNTS_BY_BOARD, &[V::Text("b".into()), V::Null]);
+        assert!(by_board.contains("tasks_board (board_id=?)") && by_board.contains("task_comments_task (task_id=?)"), "{by_board}");
+        let by_org = query_plan(&c, COMMENT_COUNTS_BY_ORG, &[V::Text("o".into())]);
+        assert!(by_org.contains("(org_id=?)") && by_org.contains("task_comments_task (task_id=?)"), "{by_org}");
+        let some = query_plan(&c, COMMENT_COUNTS_FOR, &[V::Text("[\"a\"]".into())]);
+        assert!(some.contains("task_comments_task (task_id=?)"), "{some}");
+    }
+
+    /// The latest bot message to an address: the same answer as the old whole-org query, read from the address's own
+    /// memberships.
+    #[test]
+    fn latest_bot_message_to_reads_from_memberships() {
+        use rusqlite::types::Value as V;
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',0,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u'),('p','beta','Beta',1,'u');
+             INSERT INTO conversations(id,org_id,kind,scope_kind,scope_id,created_by,created_at,last_at,head) VALUES
+               ('c1','o','mail','org','o','u',1,1,9),('c2','o','mail','org','o','u',1,1,9),('c3','o','mail','org','o','u',1,1,9),('c4','p','mail','org','p','u',1,1,9);
+             INSERT INTO conversation_members(conversation_id,address,owner_id,joined_at,from_seq) VALUES
+               ('c1','bot:u/a','u',1,0),('c2','bot:u/a','u',1,0),('c4','bot:u/a','u',1,0),('c3','user:v','v',1,0),('c1','user:v','v',1,0);
+             INSERT INTO messages(id,conversation_id,seq,from_address,sender_id,body,at) VALUES
+               ('m1','c1',1,'bot:v/x','v','.',10),('m2','c2',1,'bot:u/a','u','.',50),('m3','c2',2,'user:v','v','.',60),
+               ('m4','c3',1,'bot:v/y','v','.',70),('m5','c4',1,'bot:v/z','v','.',80),('m6','c2',3,'bot:v/x','v','.',40),
+               ('m7','c1',2,'system:x','u','.',90);",
+        )
+        .unwrap();
+        let mut conn = c;
+        let tx = conn.transaction().unwrap();
+        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
+        let mut answers = Vec::new();
+        for (org, to) in [("o", "bot:u/a"), ("o", "user:v"), ("p", "bot:u/a"), ("o", "bot:v/x")] {
+            for since in [0, 20, 45, 75, 100] {
+                let got = stx.message_latest_bot_to(org, &Address::parse(to).unwrap(), since).unwrap().map(|m| m.id);
+                answers.push((org, to, since, got));
+            }
+        }
+        // The conversation list's one read of members gives each conversation's members as reading them one by one.
+        let batch = stx.conversation_members_of(&["c1", "c2", "c4", "missing"]).unwrap();
+        for id in ["c1", "c2", "c4", "missing"] {
+            let one: Vec<String> = stx.conversation_members(id).unwrap().iter().map(|m| format!("{}/{}/{}", m.address, m.read_seq, m.from_seq)).collect();
+            let of: Vec<String> = batch.iter().filter(|(c, _)| c == id).map(|(_, m)| format!("{}/{}/{}", m.address, m.read_seq, m.from_seq)).collect();
+            assert_eq!(of, one, "{id}");
+        }
+        assert_eq!(batch.len(), 4);
+        drop(stx);
+        drop(tx);
+        let c = conn;
+        let old = |org: &str, to: &str, since: i64| -> Option<String> {
+            c.query_row(
+                "SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE c.org_id = ?1 AND m.from_address LIKE 'bot:%' AND m.from_address <> ?2 AND m.at >= ?3 \
+                 AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = m.conversation_id AND cm.address = ?2) \
+                 ORDER BY m.at DESC, m.rowid DESC LIMIT 1",
+                params![org, to, since],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+        };
+        let mut found = 0;
+        for (org, to, since, got) in answers {
+            assert_eq!(got, old(org, to, since), "{org} {to} since {since}");
+            found += usize::from(got.is_some());
+        }
+        assert!(found >= 6, "the fixture has answers to compare ({found})");
+        let plan = query_plan(
+            &c,
+            "SELECT m.id FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id \
+             JOIN messages m ON m.conversation_id = cm.conversation_id \
+             WHERE cm.owner_id = ?4 AND cm.address = ?2 AND c.org_id = ?1 \
+             AND m.from_address >= 'bot:' AND m.from_address < 'bot;' AND m.from_address <> ?2 AND m.at >= ?3",
+            &[V::Text("o".into()), V::Text("bot:u/a".into()), V::Integer(0), V::Text("u".into())],
+        );
+        assert!(plan.contains("conversation_members_owner (owner_id=?") && !plan.contains("SCAN"), "{plan}");
+    }
+
+    /// The audit view answers as the catch-all statement did, and uses `audit_org_at` for an org's newest rows.
+    #[test]
+    fn audit_view_builds_only_the_filters_given() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u'),('p','beta','Beta',1,'u');",
+        )
+        .unwrap();
+        let cols: Vec<(String, i64)> = {
+            let mut st = c.prepare("SELECT name, \"notnull\" FROM pragma_table_info('audit')").unwrap();
+            st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).unwrap().map(Result::unwrap).collect()
+        };
+        let names: Vec<&str> = cols.iter().map(|(n, _)| n.as_str()).collect();
+        for i in 0..60i64 {
+            let vals: Vec<String> = cols
+                .iter()
+                .map(|(col, not_null)| match col.as_str() {
+                    "id" => format!("'a{i:02}'"),
+                    "org_id" => (if i % 3 == 0 { "'p'" } else { "'o'" }).to_string(),
+                    "actor_user_id" => (if i % 4 == 0 { "NULL" } else { "'u'" }).to_string(),
+                    "action" => format!("'{}'", ["task.create", "task.comment", "member.add", "taskx"][i as usize % 4]),
+                    "at" => format!("{}", i / 2),
+                    "target_kind" => format!("'{}'", ["task", "member"][i as usize % 2]),
+                    "target_id" => format!("'tgt{}'", i % 7),
+                    "detail_json" => "'{}'".into(),
+                    _ if *not_null == 1 => "'x'".into(),
+                    _ => "NULL".into(),
+                })
+                .collect();
+            c.execute(&format!("INSERT INTO audit({}) VALUES({})", names.join(","), vals.join(",")), []).unwrap();
+        }
+        let old = |q: &AuditQuery| -> Vec<String> {
+            let mut st = c
+                .prepare(
+                    "SELECT id FROM audit WHERE (?1 IS NULL OR org_id = ?1) AND (?2 IS NULL OR actor_user_id = ?2) \
+                     AND (?3 IS NULL OR action = ?3 OR action LIKE ?3 || '.%') AND (?4 IS NULL OR at >= ?4) \
+                     AND (?5 IS NULL OR target_kind = ?5 OR target_id LIKE '%' || ?5 || '%') \
+                     ORDER BY at DESC, id DESC LIMIT ?6",
+                )
+                .unwrap();
+            st.query_map(params![q.org_id, q.actor, q.action, q.since, q.target, q.limit], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let new = |q: &AuditQuery| -> Vec<String> {
+            let (sql, args) = audit_sql(q);
+            let mut st = c.prepare(&sql).unwrap();
+            st.query_map(rusqlite::params_from_iter(args), |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        let s = |v: &str| Some(v.to_string());
+        let mut checked = 0;
+        for org in [None, s("o"), s("p")] {
+            for actor in [None, s("u")] {
+                for action in [None, s("task"), s("member.add")] {
+                    for since in [None, Some(10)] {
+                        for target in [None, s("task"), s("tgt3")] {
+                            let q = AuditQuery { org_id: org.clone(), actor: actor.clone(), action: action.clone(), target, since, limit: 7 };
+                            assert_eq!(new(&q), old(&q), "{q:?}");
+                            checked += usize::from(!old(&q).is_empty());
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 50, "{checked}");
+        let q = AuditQuery { org_id: s("o"), actor: None, action: None, target: None, since: Some(10), limit: 50 };
+        let (sql, args) = audit_sql(&q);
+        let plan = query_plan(&c, &sql, &args);
+        assert!(plan.contains("audit_org_at (org_id=? AND at>?)"), "{plan}");
+    }
+
+    /// A reviewer's newest completion of a task walks the completion-only index, newest first, with no sort.
+    #[test]
+    fn reviewed_completion_uses_partial_index() {
+        use rusqlite::types::Value as V;
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c).unwrap();
+        let tx = c.unchecked_transaction().unwrap();
+        // Enough other audit rows that a scan of the org's or the actor's rows would be the expensive plan.
+        for i in 0..400i64 {
+            let action = if i % 40 == 0 { "task.review.complete" } else { "task.update" };
+            tx.execute(
+                "INSERT INTO audit (id, org_id, actor_user_id, actor_kind, action, target_kind, target_id, detail_json, at) \
+                 VALUES (?1, 'o', 'u', 'user', ?2, 'task', ?3, ?4, ?5)",
+                params![format!("a{i}"), action, format!("t{}", i % 20), r#"{"taskRevision":"r1","workflowRevision":"w1"}"#, i],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        c.execute_batch("ANALYZE").unwrap();
+        let src = include_str!("sqlite.rs");
+        let start = src.find("fn reviewed_completion_at(").unwrap();
+        let body = &src[start..];
+        let sql: String = body[body.find('"').unwrap() + 1..body.find("\",\n").unwrap()]
+            .split("\\\n")
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(sql.starts_with("SELECT at FROM audit") && sql.ends_with("LIMIT 1"), "{sql}");
+        let args = ["o", "u", "t0", "r1", "w1"].map(|a| V::Text(a.into()));
+        let plan = query_plan(&c, &sql, &args);
+        assert!(plan.contains("USING INDEX audit_review_completion (org_id=? AND target_id=? AND actor_user_id=?)"), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        let at: Option<i64> = c.query_row(&sql, rusqlite::params_from_iter(args.iter()), |r| r.get(0)).optional().unwrap();
+        // Completions are rows 0, 40, ..., 360, all on t0: the newest wins.
+        assert_eq!(at, Some(360));
+        // Idempotent: the step applied again changes nothing.
+        let step = MIGRATIONS.iter().find(|m| m.name == "p94_audit_review_completion").unwrap();
+        c.execute_batch(step.sql).unwrap();
+    }
+
+    /// Deleted rows are zeroed on disk: the writer (the only connection that writes) has `secure_delete` on.
+    #[test]
+    fn writer_connection_has_secure_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = SqliteBackend::open(&dir.path().join("portal.db"), 1).unwrap();
+        let on: i64 = b.writer.lock().unwrap().pragma_query_value(None, "secure_delete", |r| r.get(0)).unwrap();
+        assert_eq!(on, 1);
+    }
+
+    /// Every write that changes authentication or visibility marks the transaction dirty (so the caches are flushed on
+    /// commit), and the frequent writes that change neither (message heads, read receipts, touches, new tokens) do not.
+    #[test]
+    fn every_cache_relevant_write_invalidates() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&c).unwrap();
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',0,1),('v','v@b.c','V','x',0,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO org_members(org_id,user_id,role,status,joined_at) VALUES('o','u','owner','active',1),('o','v','member','active',1);
+             INSERT INTO workspaces(id,org_id,slug,name,created_at,created_by) VALUES('w','o','eng','Eng',1,'u');
+             INSERT INTO projects(id,workspace_id,slug,name,created_at,created_by) VALUES('p','w','app','App',1,'u');
+             INSERT INTO workspace_members(workspace_id,user_id,role) VALUES('w','v','member');
+             INSERT INTO project_members(project_id,user_id,role) VALUES('p','v','member');
+             INSERT INTO policies(id,org_id,area,version,json,published_by,published_at,is_draft) VALUES('pol','o','publishing',1,'{}','u',1,0);
+             INSERT INTO devices(id,user_id,name,os,mini_version,status,created_at,last_seen_at) VALUES('d','u','Mac','macos','1','approved',1,1);
+             INSERT INTO tokens(id,user_id,token_hash,device_id,kind,created_at,expires_at,last_used_at)
+               VALUES('t','u','h','d','session',1,2,1),('t2','u','h2',NULL,'session',1,9999999999999,1);
+             INSERT INTO conversations(id,org_id,kind,scope_kind,scope_id,created_by,created_at,last_at,head) VALUES('c','o','mail','org','o','u',1,1,1),('cw','o','mail','workspace','w','u',1,1,0);
+             INSERT INTO conversation_members(conversation_id,address,owner_id,joined_at,from_seq) VALUES('c','user:u','u',1,0);
+             INSERT INTO messages(id,conversation_id,seq,from_address,sender_id,body,at) VALUES('m','c',1,'user:u','u','hi',1);",
+        )
+        .unwrap();
+        type Write = Box<dyn Fn(&mut SqliteTx)>;
+        let w = |f: fn(&mut SqliteTx)| -> Write { Box::new(f) };
+        // (method, expected (auth_dirty, perm_dirty), the call)
+        let cases: Vec<(&str, (bool, bool), Write)> = vec![
+            ("set_operator", (true, true), w(|t| t.set_operator("v", true).unwrap())),
+            ("set_password_hash", (true, true), w(|t| t.set_password_hash("v", "changed").unwrap())),
+            ("delete_token", (true, true), w(|t| t.delete_token("t").unwrap())),
+            ("delete_user_tokens", (true, true), w(|t| assert_eq!(t.delete_user_tokens("u").unwrap(), 2))),
+            ("delete_device_tokens", (true, true), w(|t| assert_eq!(t.delete_device_tokens("d").unwrap(), 1))),
+            ("delete_expired_tokens", (true, true), w(|t| assert_eq!(t.delete_expired_tokens(5, 10).unwrap(), 1))),
+            ("update_device", (true, true), w(|t| {
+                let mut d = t.device_by_id("d").unwrap().unwrap();
+                d.status = DeviceStatus::Revoked;
+                t.update_device(&d).unwrap()
+            })),
+            ("insert_org", (false, true), w(|t| {
+                let mut o = t.org_by_id("o").unwrap().unwrap();
+                (o.id, o.slug) = ("o2".into(), "beta".into());
+                t.insert_org(&o).unwrap()
+            })),
+            ("update_org", (false, true), w(|t| {
+                let mut o = t.org_by_id("o").unwrap().unwrap();
+                o.shared_bots = Some(true);
+                t.update_org(&o).unwrap()
+            })),
+            ("upsert_org_member", (false, true), w(|t| {
+                let mut m = t.org_member("o", "v").unwrap().unwrap();
+                m.status = MemberStatus::Offboarding;
+                t.upsert_org_member(&m).unwrap()
+            })),
+            ("insert_workspace", (false, true), w(|t| {
+                let mut x = t.workspace_by_id("w").unwrap().unwrap();
+                (x.id, x.slug) = ("w2".into(), "ops".into());
+                t.insert_workspace(&x).unwrap()
+            })),
+            ("update_workspace", (false, true), w(|t| {
+                let x = t.workspace_by_id("w").unwrap().unwrap();
+                t.update_workspace(&x).unwrap()
+            })),
+            ("delete_workspace", (false, true), w(|t| t.delete_workspace("w").unwrap())),
+            ("insert_project", (false, true), w(|t| {
+                let mut x = t.project_by_id("p").unwrap().unwrap();
+                (x.id, x.slug) = ("p2".into(), "web".into());
+                t.insert_project(&x).unwrap()
+            })),
+            ("update_project", (false, true), w(|t| {
+                let x = t.project_by_id("p").unwrap().unwrap();
+                t.update_project(&x).unwrap()
+            })),
+            ("delete_project", (false, true), w(|t| t.delete_project("p").unwrap())),
+            ("set_scope_member", (false, true), w(|t| t.set_scope_member(MemberScope::Workspace, "w", "u", "admin").unwrap())),
+            ("clear_scope_members", (false, true), w(|t| t.clear_scope_members(MemberScope::Project, "p").unwrap())),
+            ("remove_scope_member", (false, true), w(|t| assert_eq!(t.remove_scope_member(MemberScope::Workspace, "w", "v").unwrap(), 1))),
+            ("remove_user_from_org_scopes", (false, true), w(|t| t.remove_user_from_org_scopes("o", "v").unwrap())),
+            ("insert_policy", (false, true), w(|t| {
+                let mut x = t.policy_published("o", PolicyArea::Publishing).unwrap().unwrap();
+                (x.id, x.version) = ("pol2".into(), 2);
+                t.insert_policy(&x).unwrap()
+            })),
+            ("update_policy", (false, true), w(|t| {
+                let mut x = t.policy_published("o", PolicyArea::Publishing).unwrap().unwrap();
+                x.version = 3;
+                t.update_policy(&x).unwrap()
+            })),
+            ("conversation_insert", (false, true), w(|t| {
+                let mut x = t.conversation_by_id("c").unwrap().unwrap();
+                x.id = "c2".into();
+                t.conversation_insert(&x, &[]).unwrap()
+            })),
+            ("conversation_add_member", (false, true), w(|t| assert!(t.conversation_add_member("c", &Address::user("v").unwrap(), 2, 1).unwrap()))),
+            ("conversation_remove_member", (false, true), w(|t| assert!(t.conversation_remove_member("c", &Address::user("u").unwrap()).unwrap()))),
+            ("conversations_delete_scope", (false, true), w(|t| t.conversations_delete_scope(&ConversationScope::Workspace("w".into())).unwrap())),
+            // Writes that change neither cache.
+            ("insert_user", (false, false), w(|t| {
+                let mut x = t.user_by_id("u").unwrap().unwrap();
+                (x.id, x.email) = ("n".into(), "n@b.c".into());
+                t.insert_user(&x, "x").unwrap()
+            })),
+            ("insert_token", (false, false), w(|t| {
+                let mut x = t.token_by_hash("h2").unwrap().unwrap();
+                x.id = "t3".into();
+                t.insert_token(&x, "h3").unwrap()
+            })),
+            ("insert_device", (false, false), w(|t| {
+                let mut x = t.device_by_id("d").unwrap().unwrap();
+                x.id = "d2".into();
+                t.insert_device(&x).unwrap()
+            })),
+            ("touch_token", (false, false), w(|t| t.touch_token("t2", 5, 9_999_999_999_999).unwrap())),
+            ("touch_device", (false, false), w(|t| t.touch_device("d", 5).unwrap())),
+            ("conversation_mark_read", (false, false), w(|t| t.conversation_mark_read("c", &Address::user("u").unwrap(), 1).unwrap())),
+            ("message_insert", (false, false), w(|t| {
+                let mut x = t.message_by_id("m").unwrap().unwrap();
+                (x.id, x.seq) = ("m2".into(), 2);
+                t.message_insert(&x).unwrap()
+            })),
+            // An add that changes nothing (already a member) flushes nothing.
+            ("conversation_add_member", (false, false), w(|t| assert!(!t.conversation_add_member("c", &Address::user("u").unwrap(), 2, 0).unwrap()))),
+        ];
+        let mut conn = c;
+        for (name, want, f) in &cases {
+            let tx = conn.transaction().unwrap();
+            let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
+            f(&mut stx);
+            assert_eq!(stx.dirty_flags(), *want, "{name}");
+            drop(stx);
+            tx.rollback().unwrap();
+        }
+        // Every `Tx` method that writes a table the caches read from is covered above, so a new one cannot slip by.
+        let src = include_str!("sqlite.rs");
+        let body = &src[src.find("impl Tx for SqliteTx").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let tables = [
+            "tokens", "devices", "users", "orgs", "org_members", "workspaces", "workspace_members", "projects", "project_members",
+            "{table}", "policies", "conversations", "conversation_members",
+        ];
+        let mut writers = Vec::new();
+        for method in body.split("\n    fn ").skip(1) {
+            let name = &method[..method.find(['(', '<']).unwrap()];
+            let flat = method.split_whitespace().collect::<Vec<_>>().join(" ");
+            let writes = ["INSERT INTO ", "INSERT OR IGNORE INTO ", "INSERT OR REPLACE INTO ", "UPDATE ", "DELETE FROM "].iter().any(|verb| {
+                flat.match_indices(verb).any(|(i, _)| {
+                    let rest = &flat[i + verb.len()..];
+                    let table = rest.split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '{' || ch == '}')).next().unwrap_or("");
+                    tables.contains(&table)
+                })
+            });
+            if writes {
+                writers.push(name.to_string());
+            }
+        }
+        for name in &writers {
+            assert!(cases.iter().any(|(n, _, _)| n == name), "{name} writes a cache-relevant table but is not covered here");
+        }
+        assert!(writers.len() >= 30, "found only {writers:?}");
     }
 }

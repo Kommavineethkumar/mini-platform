@@ -75,7 +75,9 @@ export class GridCtl {
     for (const id of [...this.rects.keys()]) if (!items.some((i) => i.id === id)) this.rects.delete(id);
     this.layout();
     const fid = this.store.focusId;
-    if (fid) { this.els.get(fid)?.focus({ preventScroll: true }); this.store.focusId = null; }
+    // Outside edit mode a tile has no tabindex (a click on its blank space must not focus it and then ring the whole
+    // tile at the next key press), so make it focusable just for this programmatic move.
+    if (fid) { const el = this.els.get(fid); if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; el?.focus({ preventScroll: true }); this.store.focusId = null; }
   }
 
   private sizeOf(i: Instance): Size { return this.sizes.get(i.id) ?? i.size; }

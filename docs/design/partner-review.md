@@ -43,7 +43,10 @@ open** with no extra protocol: there is no cache to invalidate. The origin holds
 ## The gate
 
 The pilot is off by default for each org (`fed_share_pilot`). Only an owner or admin can turn it on with
-`PUT /orgs/{org}/partner-shares/pilot`. Turning it off stops every open at once and leaves the records in place.
+`PUT /orgs/{org}/partner-shares/pilot`. Turning it off stops every future open and leaves the records in place.
+Turning it back on lets existing eligible shares open again. It does not undo individual revocations or bypass the
+snapshot expiry and federation policy checks. The Portal asks the owner or admin to confirm either change.
+
 Every share also needs:
 
 - federation enabled on both Portals,
@@ -84,6 +87,7 @@ This text is shown in the preview, in the sharing record, in the revoke answer a
 | Wrong recipient (a colleague on the same Portal, a person on a third Portal, a made-up id) | `404 share_unavailable`. The answer does not say whether the share exists. |
 | Unsigned or wrongly signed `POST /fed/v1/share` | `401`, refused by the same checks the inbox uses. |
 | Recipient's Portal has no federation | `400 federation_disabled`. It does not try to fetch. |
+| Pilot off, then on, with one live and one revoked share | Both opens are refused while off. Only the eligible live share reopens after re-enabling. |
 | Revocation before the next open | `403 share_revoked`. The open is refused and audited. |
 
 ## Audit

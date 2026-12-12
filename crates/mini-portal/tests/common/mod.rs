@@ -15,12 +15,25 @@ pub struct TestPortal {
     pub setup_code: Option<String>,
 }
 
-pub fn start_at(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>) -> TestPortal {
+pub fn start_at(
+    path: &std::path::Path,
+    seed_demo: bool,
+    seed_packages: Vec<Vec<u8>>,
+) -> TestPortal {
     start_closed(path, seed_demo, seed_packages, None)
 }
 
-pub fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<Vec<u8>>, closed: Option<bool>) -> TestPortal {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+pub fn start_closed(
+    path: &std::path::Path,
+    seed_demo: bool,
+    seed_packages: Vec<Vec<u8>>,
+    closed: Option<bool>,
+) -> TestPortal {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
     let portal = rt
         .block_on(serve(PortalConfig {
             data_dir: path.to_path_buf(),
@@ -35,17 +48,39 @@ pub fn start_closed(path: &std::path::Path, seed_demo: bool, seed_packages: Vec<
         }))
         .expect("portal starts");
     let base = portal.api_url();
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into();
     // The code the server printed is not recoverable (only its hash is kept), so make a known one the way an operator would.
-    let setup_code = rt.block_on(portal.state().store.write(|tx| mini_portal::setup_code::issue(tx))).ok();
-    TestPortal { rt, portal: Some(portal), base, agent, _dir: None, setup_code }
+    let setup_code = rt
+        .block_on(
+            portal
+                .state()
+                .store
+                .write(|tx| mini_portal::setup_code::issue(tx)),
+        )
+        .ok();
+    TestPortal {
+        rt,
+        portal: Some(portal),
+        base,
+        agent,
+        _dir: None,
+        setup_code,
+    }
 }
 
 /// A fresh portal with federation on (`--federation`, and `--federation-insecure-local` when `insecure`), optionally
 /// with a public URL.
 pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal {
     let dir = tempfile::tempdir().unwrap();
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
     let portal = rt
         .block_on(serve(PortalConfig {
             data_dir: dir.path().to_path_buf(),
@@ -61,9 +96,27 @@ pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal
         .expect("portal starts");
     // Where it listens, whatever public URL it was given.
     let base = format!("http://{}/portal/v1", portal.addr());
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
-    let setup_code = rt.block_on(portal.state().store.write(|tx| mini_portal::setup_code::issue(tx))).ok();
-    let p = TestPortal { rt, portal: Some(portal), base, agent, _dir: Some(dir), setup_code };
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into();
+    let setup_code = rt
+        .block_on(
+            portal
+                .state()
+                .store
+                .write(|tx| mini_portal::setup_code::issue(tx)),
+        )
+        .ok();
+    let p = TestPortal {
+        rt,
+        portal: Some(portal),
+        base,
+        agent,
+        _dir: Some(dir),
+        setup_code,
+    };
     // The operator acts as an owner of every org; the people a test makes after this see only their own.
     p.register("operator@portal.test", "Operator", None);
     p
@@ -92,7 +145,11 @@ impl TestPortal {
         let auth = token.map(|t| format!("Bearer {t}"));
         let send = || match method {
             "GET" | "DELETE" => {
-                let mut r = if method == "GET" { self.agent.get(&url) } else { self.agent.delete(&url) };
+                let mut r = if method == "GET" {
+                    self.agent.get(&url)
+                } else {
+                    self.agent.delete(&url)
+                };
                 if let Some(a) = &auth {
                     r = r.header("Authorization", a);
                 }
@@ -120,7 +177,14 @@ impl TestPortal {
         let res = res.expect("request");
         let status = res.status().as_u16();
         let bytes = res.into_body().read_to_vec().unwrap();
-        (status, if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap_or(Value::Null) })
+        (
+            status,
+            if bytes.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+            },
+        )
     }
     pub fn get(&self, path: &str, t: &str) -> Resp {
         self.call("GET", path, Some(t), None)
@@ -142,12 +206,20 @@ impl TestPortal {
         let boundary = "----miniportaltestboundary";
         let mut body = Vec::new();
         for (k, v) in fields {
-            write!(body, "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").unwrap();
+            write!(
+                body,
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+            )
+            .unwrap();
         }
         write!(body, "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"app.minipkg\"\r\nContent-Type: application/zip\r\n\r\n").unwrap();
         body.extend_from_slice(pkg);
         write!(body, "\r\n--{boundary}--\r\n").unwrap();
-        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .proxy(None)
+            .build()
+            .into();
         let res = agent
             .post(&format!("{}/packages", self.base))
             .header("Authorization", &format!("Bearer {token}"))
@@ -155,7 +227,8 @@ impl TestPortal {
             .send(&body[..])
             .expect("upload");
         let status = res.status().as_u16();
-        let v: Value = serde_json::from_slice(&res.into_body().read_to_vec().unwrap()).unwrap_or(Value::Null);
+        let v: Value =
+            serde_json::from_slice(&res.into_body().read_to_vec().unwrap()).unwrap_or(Value::Null);
         (status, v)
     }
 
@@ -173,9 +246,24 @@ impl TestPortal {
         (v["token"].as_str().unwrap().to_string(), v)
     }
     /// Invites `email` with `role` and workspaces, registers them; returns (token, userId).
-    pub fn join(&self, admin: &str, org: &str, email: &str, role: &str, ws: &[&str]) -> (String, String) {
-        let inv = self.ok(self.post(&format!("/orgs/{org}/invites"), admin, json!({"email": email, "role": role, "workspaceIds": ws})));
-        let (t, v) = self.register(email, email.split('@').next().unwrap(), inv["token"].as_str());
+    pub fn join(
+        &self,
+        admin: &str,
+        org: &str,
+        email: &str,
+        role: &str,
+        ws: &[&str],
+    ) -> (String, String) {
+        let inv = self.ok(self.post(
+            &format!("/orgs/{org}/invites"),
+            admin,
+            json!({"email": email, "role": role, "workspaceIds": ws}),
+        ));
+        let (t, v) = self.register(
+            email,
+            email.split('@').next().unwrap(),
+            inv["token"].as_str(),
+        );
         (t, v["user"]["id"].as_str().unwrap().to_string())
     }
 }
@@ -191,40 +279,91 @@ pub struct World {
 pub fn world(p: &TestPortal) -> World {
     let (op, _) = p.register("admin@acme.test", "Admin", None);
     let id = |v: Value, k: &str| v[k]["id"].as_str().unwrap().to_string();
-    let org = id(p.ok(p.post("/orgs", &op, json!({"name": "Acme", "slug": "acme"}))), "org");
-    let eng = id(p.ok(p.post(&format!("/orgs/{org}/workspaces"), &op, json!({"name": "Engineering"}))), "workspace");
-    let support = id(p.ok(p.post(&format!("/orgs/{org}/workspaces"), &op, json!({"name": "Support"}))), "workspace");
-    let project = id(p.ok(p.post(&format!("/workspaces/{eng}/projects"), &op, json!({"name": "Mini 1.4"}))), "project");
-    World { op, org, eng, support, project }
+    let org = id(
+        p.ok(p.post("/orgs", &op, json!({"name": "Acme", "slug": "acme"}))),
+        "org",
+    );
+    let eng = id(
+        p.ok(p.post(
+            &format!("/orgs/{org}/workspaces"),
+            &op,
+            json!({"name": "Engineering"}),
+        )),
+        "workspace",
+    );
+    let support = id(
+        p.ok(p.post(
+            &format!("/orgs/{org}/workspaces"),
+            &op,
+            json!({"name": "Support"}),
+        )),
+        "workspace",
+    );
+    let project = id(
+        p.ok(p.post(
+            &format!("/workspaces/{eng}/projects"),
+            &op,
+            json!({"name": "Mini 1.4"}),
+        )),
+        "project",
+    );
+    World {
+        op,
+        org,
+        eng,
+        support,
+        project,
+    }
 }
 
 pub struct Crew {
     pub w: World,
-    pub priya: String,     // workspace admin of Engineering (org member)
-    pub rahul: String,     // member of Engineering
+    pub priya: String, // workspace admin of Engineering (org member)
+    pub rahul: String, // member of Engineering
     pub rahul_id: String,
-    pub lena: String,      // guest in Engineering
-    pub outsider: String,  // org member, not in Engineering
+    pub lena: String,     // guest in Engineering
+    pub outsider: String, // org member, not in Engineering
 }
 
 pub fn crew(p: &TestPortal) -> Crew {
     let w = world(p);
     let (priya, priya_id) = p.join(&w.op, &w.org, "priya@acme.test", "member", &[&w.eng]);
-    p.ok(p.put(&format!("/workspaces/{}/members", w.eng), &w.op, json!({"members": [{"userId": priya_id, "role": "admin"}]})));
+    p.ok(p.put(
+        &format!("/workspaces/{}/members", w.eng),
+        &w.op,
+        json!({"members": [{"userId": priya_id, "role": "admin"}]}),
+    ));
     let (rahul, rahul_id) = p.join(&w.op, &w.org, "rahul@acme.test", "member", &[&w.eng]);
     let (lena, _) = p.join(&w.op, &w.org, "lena@acme.test", "guest", &[&w.eng]);
     let (outsider, _) = p.join(&w.op, &w.org, "olga@acme.test", "member", &[&w.support]);
-    Crew { w, priya, rahul, rahul_id, lena, outsider }
+    Crew {
+        w,
+        priya,
+        rahul,
+        rahul_id,
+        lena,
+        outsider,
+    }
 }
 
 pub fn ids(v: &Value, key: &str) -> Vec<String> {
-    v[key].as_array().unwrap().iter().map(|t| t["title"].as_str().unwrap_or("").to_string()).collect()
+    v[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["title"].as_str().unwrap_or("").to_string())
+        .collect()
 }
 
 pub fn column_titles(board: &Value, column: &str) -> Vec<String> {
-    board["tasks"].as_array().unwrap().iter().filter(|t| t["column"] == column).map(|t| t["title"].as_str().unwrap().to_string()).collect()
+    board["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["column"] == column)
+        .map(|t| t["title"].as_str().unwrap().to_string())
+        .collect()
 }
-
 
 /// A package that declares organization settings.
 pub fn settings_package(id: &str, settings: Value) -> Vec<u8> {
@@ -234,7 +373,11 @@ pub fn settings_package(id: &str, settings: Value) -> Vec<u8> {
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
         "orgSettings": settings,
     });
-    mini_portal::scan::build_package(&[("manifest.json", &serde_json::to_vec(&manifest).unwrap()), ("ui/index.html", b"<html></html>")]).unwrap()
+    mini_portal::scan::build_package(&[
+        ("manifest.json", &serde_json::to_vec(&manifest).unwrap()),
+        ("ui/index.html", b"<html></html>"),
+    ])
+    .unwrap()
 }
 
 pub fn audience_package(id: &str, audience: &str) -> Vec<u8> {
@@ -243,8 +386,13 @@ pub fn audience_package(id: &str, audience: &str) -> Vec<u8> {
         "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "ui/index.html"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
         "capabilities": [], "audience": audience,
-    })).unwrap();
-    mini_portal::scan::build_package(&[("manifest.json", &manifest), ("ui/index.html", b"<html></html>")]).unwrap()
+    }))
+    .unwrap();
+    mini_portal::scan::build_package(&[
+        ("manifest.json", &manifest),
+        ("ui/index.html", b"<html></html>"),
+    ])
+    .unwrap()
 }
 
 // ---------------------------------------------------------------- server-sent events
@@ -324,7 +472,9 @@ impl SseClient {
     pub fn ended(&self, within: Duration) -> bool {
         let end = Instant::now() + within;
         loop {
-            let Some(left) = end.checked_duration_since(Instant::now()) else { return false };
+            let Some(left) = end.checked_duration_since(Instant::now()) else {
+                return false;
+            };
             match self.rx.recv_timeout(left) {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return true,
                 Err(mpsc::RecvTimeoutError::Timeout) => return false,
@@ -339,13 +489,22 @@ pub const WAIT: Duration = Duration::from_secs(5);
 impl TestPortal {
     /// Opens `GET path` as an event stream. Returns once the response head has arrived.
     pub fn sse(&self, path: &str, token: &str, last_event_id: Option<&str>) -> SseClient {
-        let mut req = self.agent.get(&format!("{}{}", self.base, path)).header("Accept", "text/event-stream").header("Authorization", &format!("Bearer {token}"));
+        let mut req = self
+            .agent
+            .get(&format!("{}{}", self.base, path))
+            .header("Accept", "text/event-stream")
+            .header("Authorization", &format!("Bearer {token}"));
         if let Some(id) = last_event_id {
             req = req.header("Last-Event-ID", id);
         }
         let res = req.call().expect("sse request");
         let status = res.status().as_u16();
-        let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let content_type = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
         let (tx, rx) = mpsc::channel();
         if status == 200 {
             std::thread::spawn(move || {
@@ -355,14 +514,24 @@ impl TestPortal {
                     let Ok(line) = line else { break };
                     if line.is_empty() {
                         if !event.is_empty() || !data.is_empty() {
-                            let f = SseFrame { id: id.take(), event: std::mem::take(&mut event), data: data.join("\n"), comment: None };
+                            let f = SseFrame {
+                                id: id.take(),
+                                event: std::mem::take(&mut event),
+                                data: data.join("\n"),
+                                comment: None,
+                            };
                             data.clear();
                             if tx.send(f).is_err() {
                                 return;
                             }
                         }
                     } else if let Some(c) = line.strip_prefix(':') {
-                        let f = SseFrame { id: None, event: String::new(), data: String::new(), comment: Some(c.trim().to_string()) };
+                        let f = SseFrame {
+                            id: None,
+                            event: String::new(),
+                            data: String::new(),
+                            comment: Some(c.trim().to_string()),
+                        };
                         if tx.send(f).is_err() {
                             return;
                         }
@@ -376,11 +545,20 @@ impl TestPortal {
                 }
             });
         }
-        SseClient { status, content_type, rx }
+        SseClient {
+            status,
+            content_type,
+            rx,
+        }
     }
 
     /// GET with the response headers.
-    pub fn get_with_headers(&self, path: &str, token: Option<&str>, headers: &[(&str, &str)]) -> (u16, Vec<(String, String)>, Value) {
+    pub fn get_with_headers(
+        &self,
+        path: &str,
+        token: Option<&str>,
+        headers: &[(&str, &str)],
+    ) -> (u16, Vec<(String, String)>, Value) {
         let mut req = self.agent.get(&format!("{}{}", self.base, path));
         if let Some(t) = token {
             req = req.header("Authorization", &format!("Bearer {t}"));
@@ -390,21 +568,88 @@ impl TestPortal {
         }
         let res = req.call().expect("request");
         let status = res.status().as_u16();
-        let hs = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+        let hs = res
+            .headers()
+            .iter()
+            .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
+            .collect();
         let bytes = res.into_body().read_to_vec().unwrap();
-        (status, hs, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            hs,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     /// POST JSON with the response headers.
-    pub fn post_with_headers(&self, path: &str, token: Option<&str>, body: Value) -> (u16, Vec<(String, String)>, Value) {
+    pub fn post_with_headers(
+        &self,
+        path: &str,
+        token: Option<&str>,
+        body: Value,
+    ) -> (u16, Vec<(String, String)>, Value) {
         let mut req = self.agent.post(&format!("{}{}", self.base, path));
         if let Some(t) = token {
             req = req.header("Authorization", &format!("Bearer {t}"));
         }
         let res = req.send_json(body).expect("request");
         let status = res.status().as_u16();
-        let hs = res.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+        let hs = res
+            .headers()
+            .iter()
+            .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
+            .collect();
         let bytes = res.into_body().read_to_vec().unwrap();
-        (status, hs, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            hs,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
+}
+
+// Run against a pinned executable built from earlier Portal source.
+// Start it first: loading a DB already migrated by newer code would be a downgrade, not a rolling upgrade.
+pub struct EarlierPortal(std::process::Child);
+
+impl Drop for EarlierPortal {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+pub fn start_earlier_portal(binary: &std::path::Path) -> (TestPortal, EarlierPortal, std::net::SocketAddr) {
+    let dir = tempfile::tempdir().unwrap();
+    let listen = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let output = dir.path().join("startup.txt");
+    let child = EarlierPortal(std::process::Command::new(binary).arg(dir.path()).arg(listen.to_string())
+        .stdin(std::process::Stdio::null()).stdout(std::fs::File::create(&output).unwrap())
+        .stderr(std::process::Stdio::null()).spawn().expect("start pinned earlier Portal fixture"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let setup_code = loop {
+        let banner = std::fs::read_to_string(&output).unwrap_or_default();
+        if banner.contains("partner-compat-ready") {
+            break banner.lines().find_map(|line| line.trim().strip_prefix("Setup code: ")).map(str::to_owned)
+                .expect("earlier fixture issued a one-use setup code");
+        }
+        assert!(std::time::Instant::now() < deadline, "earlier fixture did not become ready");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    std::fs::remove_file(output).unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let agent = ureq::Agent::config_builder().http_status_as_error(false).proxy(None)
+        .timeout_global(Some(std::time::Duration::from_secs(6))).build().into();
+    let p = TestPortal { rt, portal: None, base: format!("http://{listen}/portal/v1"), agent, _dir: Some(dir), setup_code: Some(setup_code) };
+    (p, child, listen)
+}
+
+pub fn bring_earlier_portal_current(p: &mut TestPortal, child: EarlierPortal, listen: std::net::SocketAddr) {
+    drop(child);
+    let reopened = p.rt.block_on(mini_portal::serve(mini_portal::PortalConfig {
+        data_dir: p._dir.as_ref().unwrap().path().to_path_buf(),
+        listen, public_url: Some(format!("http://{listen}")), seed_demo: false, closed: Some(false),
+        seed_packages: vec![], federation: Some(true), federation_insecure_local: Some(true), shared_bots: None,
+    })).expect("upgrade earlier disposable Portal on the same identity");
+    p.portal = Some(reopened);
 }

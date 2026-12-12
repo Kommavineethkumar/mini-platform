@@ -7,6 +7,7 @@ pub mod inbox;
 pub mod keys;
 pub mod net;
 pub mod outbox;
+pub mod partner_orders;
 pub mod policy;
 pub mod routes;
 pub mod share;
@@ -108,6 +109,7 @@ impl Identity {
 struct PeerKeys {
     inbox: String,
     keys: Vec<PublicKey>,
+    partner_result_status_version: Option<u64>,
 }
 
 struct Cached {
@@ -257,6 +259,7 @@ impl Federation {
         Some(json!({
             "host": id.host.as_str(), "inbox": format!("{}{INBOX}", id.base),
             "keys": keys.published.iter().map(PublicKey::to_json).collect::<Vec<_>>(),
+            "partnerResultStatusVersion": 2,
         }))
     }
 
@@ -364,6 +367,11 @@ impl Federation {
         format!("{}://{host}", if self.config().insecure_local { "http" } else { "https" })
     }
 
+    /// Check version-aware metadata support without falling back to stale compatibility information.
+    pub(super) fn supports_partner_result_versions(&self, host: &Host) -> bool {
+        self.fetch_peer(host).is_ok_and(|p| p.partner_result_status_version == Some(2))
+    }
+
     fn fetch_peer(&self, host: &Host) -> Result<PeerKeys, String> {
         use base64::Engine;
         let base = self.base_of(host);
@@ -392,7 +400,7 @@ impl Federation {
         if keys.is_empty() {
             return Err(format!("{WELL_KNOWN} lists no ed25519 key"));
         }
-        Ok(PeerKeys { inbox: inbox.to_string(), keys })
+        Ok(PeerKeys { inbox: inbox.to_string(), keys, partner_result_status_version: v["partnerResultStatusVersion"].as_u64() })
     }
 
     /// Forgets what is known about peers (tests).
@@ -652,7 +660,7 @@ mod tests {
 
     #[test]
     fn the_cache_answers_without_a_fetch_until_it_must_ask_again() {
-        let keys = PeerKeys { inbox: "https://a.test/fed/v1/inbox".into(), keys: vec![PublicKey { id: "k1".into(), key: ed25519_dalek::SigningKey::from_bytes(&[1; 32]).verifying_key(), not_after: None }] };
+        let keys = PeerKeys { inbox: "https://a.test/fed/v1/inbox".into(), partner_result_status_version: None, keys: vec![PublicKey { id: "k1".into(), key: ed25519_dalek::SigningKey::from_bytes(&[1; 32]).verifying_key(), not_after: None }] };
         let ok = Cached { at: Instant::now(), tried: Instant::now(), got: Ok(keys) };
         let s = |c: &Cache| match c {
             Cache::Keys(..) => "keys",

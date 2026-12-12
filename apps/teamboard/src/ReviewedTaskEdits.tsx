@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
+import { explain, type Task } from "./core";
+import type { BoardApi, TaskReview } from "./portal";
+
+const fields = ["title", "notes"] as const;
+type Field = typeof fields[number];
+type TextFields = Pick<Task, Field>;
+type Draft = Partial<TextFields>;
+type Decisions = Partial<Record<Field, "latest" | "mine">>;
+
+export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
+  api: BoardApi; base: Task; draft: Draft; onClose: () => void; onSaved: (task: Task) => void;
+}) {
+  const active = useRef(false);
+  const busy = useRef(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [latest, setLatest] = useState<TaskReview & { reviewedRevision: string }>();
+  const activeReview = useRef<typeof latest>();
+  const [decisions, paintDecisions] = useState<Decisions>({});
+  const currentDecisions = useRef(decisions);
+  const applying = useRef(false);
+  const choose = (field: Field, value: NonNullable<Decisions[Field]>) => {
+    if (!active.current || !latest || activeReview.current !== latest) return;
+    currentDecisions.current = { ...currentDecisions.current, [field]: value };
+    paintDecisions(currentDecisions.current);
+  };
+  const resetDecisions = () => { currentDecisions.current = {}; paintDecisions({}); };
+  const [error, setError] = useState<string>();
+
+  const load = async () => {
+    if (!active.current || busy.current) return;
+    busy.current = true;
+    activeReview.current = undefined;
+    setLoading(true); setError(undefined); setLatest(undefined); resetDecisions();
+    try {
+      const result = await api.readTaskReview?.(base.id);
+      if (!active.current) return;
+      if (!result || typeof result.reviewedRevision !== "string" || !/^[a-f0-9]{64}$/.test(result.reviewedRevision)) {
+        setError("This Portal does not support reviewed task edits. Nothing was saved.");
+        return;
+      }
+      if (result.task?.id !== base.id) { setError("Portal did not return the task you were reviewing. Nothing was saved."); return; }
+      const review = { task: result.task, reviewedRevision: result.reviewedRevision };
+      activeReview.current = review;
+      setLatest(review);
+    } catch (e) {
+      if (active.current) setError(explain(e));
+    } finally {
+      busy.current = false;
+      if (active.current) setLoading(false);
+    }
+  };
+  useEffect(() => {
+    active.current = true;
+    void load();
+    return () => { active.current = false; };
+  }, []);
+
+  const rows = latest ? fields.map(field => {
+    const current = latest.task[field] ?? "";
+    const original = base[field] ?? "";
+    const proposed = draft[field];
+    const conflict = proposed !== undefined && current !== original && current !== proposed;
+    return { field, original, current, proposed, conflict, pick: decisions[field] };
+  }) : [];
+  const resolve = (choices: Decisions) => {
+    const patch: Draft = {};
+    let unresolved = false;
+    for (const r of rows) {
+      const pick = choices[r.field];
+      if (r.conflict && !pick) unresolved = true;
+      if (r.proposed !== undefined && r.proposed !== r.current && (!r.conflict || pick === "mine")) patch[r.field] = r.proposed;
+    }
+    return { patch, unresolved };
+  };
+  const displayed = resolve(decisions);
+  const canApply = !!latest && !displayed.unresolved && Object.keys(displayed.patch).length > 0;
+  const apply = async () => {
+    if (!active.current || busy.current || !latest || activeReview.current !== latest) return;
+    const { patch, unresolved } = resolve(currentDecisions.current);
+    if (unresolved || !Object.keys(patch).length) return;
+    activeReview.current = undefined;
+    busy.current = true; applying.current = true;
+    setSaving(true); setError(undefined);
+    try {
+      const task = await api.updateTask(base.id, { ...patch, reviewedRevision: latest.reviewedRevision });
+      if (active.current) onSaved(task);
+    } catch (e) {
+      if (!active.current) return;
+      const err = e as { code?: string; detail?: { reason?: string } } | undefined;
+      setLatest(undefined); resetDecisions();
+      setError(err?.detail?.reason === "reviewed_task_changed" || err?.code === "conflict"
+        ? "The task changed after this review. Nothing was saved. Load the latest task to review again."
+        : `${explain(e)} Load the latest task before trying again.`);
+    } finally {
+      busy.current = false;
+      applying.current = false;
+      if (active.current) setSaving(false);
+    }
+  };
+  const close = () => { if (!applying.current && active.current) { active.current = false; onClose(); } };
+  return <Dialog title="Review task edits" width={580} onClose={close}
+    sub="Compare your draft with what teammates saved. Nothing changes until you apply it."
+    footer={<>
+      <Button onClick={close} disabled={saving}>Back to editing</Button>
+      {!latest && !loading && <Button onClick={() => void load()} disabled={saving}>Load latest task</Button>}
+      <Button kind="primary" disabled={!canApply || loading || saving} onClick={() => void apply()}>{saving ? "Applying…" : "Apply reviewed edits"}</Button>
+    </>}>
+    {loading && <p role="status">Loading the latest task…</p>}
+    {error && <p role="alert">{error}</p>}
+    {rows.map(r => {
+      const label = r.field === "title" ? "Title" : "Notes";
+      return <fieldset key={r.field} style={{ minWidth: 0, margin: "0 0 var(--sp-3)", borderColor: "var(--hair)" }}>
+        <legend>{label}</legend>
+        <Text label="Latest saved" value={r.current} />
+        {r.proposed !== undefined && r.proposed !== r.current && <Text label="Your draft" value={r.proposed} />}
+        {r.conflict ? <>
+          <Text label="When you opened the task" value={r.original} />
+          <p>Both versions changed. Choose which to keep.</p>
+          <label><input type="radio" name={`review-${base.id}-${r.field}`} checked={r.pick === "latest"} disabled={saving}
+            onChange={() => choose(r.field, "latest")} /> Keep latest {label.toLowerCase()}</label>
+          {" "}
+          <label><input type="radio" name={`review-${base.id}-${r.field}`} checked={r.pick === "mine"} disabled={saving}
+            onChange={() => choose(r.field, "mine")} /> Use my {label.toLowerCase()}</label>
+        </> : r.proposed === undefined && r.current !== r.original ? <p>Teammate edit stays.</p> : null}
+      </fieldset>;
+    })}
+    {latest && !displayed.unresolved && !canApply && <p role="status">There are no remaining edits to apply.</p>}
+  </Dialog>;
+}
+
+function Text({ label, value }: { label: string; value: string }) {
+  return <div style={{ marginBottom: "var(--sp-2)" }}>
+    <strong>{label}</strong>
+    <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{value || <span class="muted">Empty</span>}</div>
+  </div>;
+}

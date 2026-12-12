@@ -3,10 +3,10 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{apps, assets, caps, dispatch, env, policy, portal, updates, ws};
+use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -54,6 +54,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Value {
 pub fn router(state: S, mcp_stub: bool) -> Router {
     let api = Router::new()
         .route("/status", get(status))
+        .route("/bootstrap", get(bootstrap))
         .route("/contexts", get(contexts))
         .route("/contexts/active", put(set_active))
         .route("/local/workspaces", post(create_workspace))
@@ -64,17 +65,20 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts/{id}/refresh", post(refresh_account))
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
-        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action))
+        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action))
         .route("/messages/conversations", get(messages_conversations).post(messages_conversations))
         .route("/messages/conversations/{id}", get(messages_conversation))
         .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
+        .route("/messages/conversations/{id}/messages/receipts/{client_id}", get(messages_receipt))
         .route("/messages/conversations/{id}/read", post(messages_read))
         .route("/messages/conversations/{id}/members", post(messages_members))
         .route("/messages/mailbox", get(messages_mailbox))
+        .route("/messages/me", get(messages_me))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
         .route("/apps/{id}", get(get_app).delete(uninstall))
+        .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
         .route("/apps/{id}/enable", post(enable_app))
         .route("/apps/{id}/disable", post(disable_app))
         .route("/apps/{id}/stop", post(stop_app))
@@ -85,10 +89,13 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/catalog", get(catalog))
         .route("/catalog/{id}/listing/{*file}", get(listing_file))
         .route("/updates", get(updates_list))
+        .route("/app-update", get(app_update_status))
+        .route("/app-update/check", post(app_update_check))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/packages/publish", post(publish))
+        .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
@@ -100,6 +107,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/policy", get(get_policy))
         .route("/policy/refresh", post(refresh_policy))
         .route("/mcp/servers", get(mcp_list))
+        .route("/mcp/agent-ids", get(wag_get).put(wag_put))
+        .route("/mcp/agent-ids/rotate", post(wag_rotate))
+        .route("/mcp/agent-ids/next", post(wag_next))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
@@ -117,10 +127,28 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/grants/{id}", delete(delete_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
+        .route("/trust", get(list_trust))
+        .route("/trust/lines", post(create_trust_line))
+        .route("/trust/lines/preview", post(preview_trust_line))
+        .route("/trust/{id}/revoke", post(revoke_trust))
+        .route("/trust/{id}/restore", post(restore_trust))
+        .route("/trust/{id}/leash/accept", post(accept_leash))
+        .route("/trust/{id}/leash/decline", post(decline_leash))
+        .route("/trust/{id}/leash/forgive", post(forgive_leash))
+        .route("/trust/{id}/renew", post(renew_trust))
+        .route("/trust/{id}/renew/preview", post(preview_renew_trust))
+        .route("/trust/keep", post(keep_trust))
+        .route("/trust/export", get(export_trust))
+        .route("/trust/stain-stats", get(stain_stats))
+        .route("/trust/stain-origins", get(stain_origins_list))
+        .route("/trust/stain-origins/forget", post(stain_origins_forget))
+        .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
         .route("/requests/{id}/decide", post(decide_request))
+        .route("/requests/{id}/stain-swap", post(stain_swap_request))
+        .route("/requests/{id}/stain-unswap", post(stain_unswap_request))
         .route("/activity", get(activity))
         .route("/activity/stats", get(activity_stats))
         // `model/transcribe` takes up to 25 MB of audio (about 34 MB as base64 in JSON): the default 2 MB limit
@@ -165,6 +193,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         root = root.route("/mcp", any(mcp_missing));
     }
     root.route("/shared/v1/fonts/{name}", get(assets::shared_font))
+        .route(assets::SHARED_KIT_CSS, get(assets::shared_kit_stylesheet))
         .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
         .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
@@ -204,13 +233,17 @@ fn ctx_from_query(state: &S, q: &HashMap<String, String>) -> Result<Context, Api
 // ---------------------------------------------------------------- status and context
 
 async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    ok(off_worker(move || status_json(&s, &c)).await?)
+}
+
+/// The `GET /api/v1/status` document (also the `status` part of `GET /api/v1/bootstrap`).
+fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
     let portals: Vec<Value> = s
-        .store
-        .account_list()?
+        .cached_accounts()?
         .iter()
         .map(|a| json!({ "id": a.id, "url": a.portal_url, "status": a.status }))
         .collect();
-    ok(json!({
+    Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api": mini_contract::HOST_API_VERSION,
         "shellBuild": crate::assets::shell_build_id(),
@@ -221,7 +254,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
         "dev": s.dev,
         "worker": s.worker.is_some(),
         "capabilities": s.caps.keys().collect::<Vec<_>>(),
-        "capabilityAvailability": capability_availability(&s),
+        "capabilityAvailability": capability_availability(s),
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
         "relaySession": c.relay_session,
@@ -231,7 +264,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 fn capability_availability(s: &S) -> Value {
     let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
-    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    ids.extend(["host.webview", "host.pty", "host.process", "host.desktop", "engine.chromium"].into_iter().map(str::to_string));
     let mobile = s.role == "mobile";
     let mut availability = serde_json::Map::new();
     for id in ids {
@@ -254,36 +287,71 @@ fn capability_availability(s: &S) -> Value {
 
 fn contexts_json(s: &S) -> Result<Value, ApiError> {
     let active = s.current_context()?;
-    let local: Vec<Value> = s.store.workspace_list()?.iter().map(to_value).collect();
-    let accounts: Vec<Value> = s.store.account_list()?.iter().map(portal::account_tree).collect();
+    let local: Vec<Value> = s.cached_workspaces()?.iter().map(to_value).collect();
+    let accounts: Vec<Value> = s.cached_accounts()?.iter().map(portal::account_tree).collect();
     Ok(json!({ "local": local, "accounts": accounts, "active": active }))
 }
 
 async fn contexts(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(contexts_json(&s)?)
+    ok(off_worker(move || contexts_json(&s)).await?)
+}
+
+/// `GET /api/v1/bootstrap`: everything the shell needs for its first paint in one round trip and one blocking task. Each
+/// part has exactly the shape of its own endpoint (`status`, `settings`, `contexts`, `apps`, `layout`,
+/// `requests?status=pending`, `sessions`, `sidebar`), for the active context. `?apps=slim` sends `apps` as
+/// `GET /apps?view=slim` does.
+async fn bootstrap(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let view = manifest_view(q.get("apps"));
+    let v = tokio::task::spawn_blocking(move || bootstrap_json(&s, &c, view))
+        .await
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
+    ok(v)
+}
+
+/// `slim` asks for slim manifests in app rows; anything else (or nothing) keeps the full ones.
+fn manifest_view(v: Option<&String>) -> apps::ManifestView {
+    if v.is_some_and(|v| v == "slim") {
+        apps::ManifestView::Slim
+    } else {
+        apps::ManifestView::Full
+    }
+}
+
+/// The app rows for `ctx`: the full list goes through `env` as before; slim rows are the same rows with slim manifests.
+fn app_rows(s: &S, ctx: &Context, view: apps::ManifestView) -> Result<Value, ApiError> {
+    Ok(match view {
+        apps::ManifestView::Full => env::list_apps_json(s, ctx)?,
+        apps::ManifestView::Slim => Value::Array(apps::list_json_view(s, ctx, view)?),
+    })
+}
+
+fn bootstrap_json(s: &S, c: &Caller, view: apps::ManifestView) -> Result<Value, ApiError> {
+    let ctx = s.current_context()?;
+    Ok(json!({
+        "status": status_json(s, c)?,
+        "settings": core_settings_json(s)?,
+        "contexts": contexts_json(s)?,
+        "apps": app_rows(s, &ctx, view)?,
+        "layout": layout_json(s, &ctx.workspace)?,
+        "requests": requests_json(s, Some(RequestStatus::Pending), 200)?,
+        "sessions": apps::list_sessions(s, &ctx)?,
+        "sidebar": crate::sidebar::for_context(s, &ctx)?,
+    }))
 }
 
 async fn set_active(State(s): State<S>, c: Caller, JsonBody(ctx): JsonBody<Context>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    match &ctx.account {
-        None => {
-            if s.store.workspace_get(&ctx.workspace)?.is_none() {
-                return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
-            }
-            if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
-            }
-        }
-        Some(acct) => {
-            let a = portal::account(&s, acct)?;
-            if !portal::context_known(&a, &ctx) {
-                return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
-            }
-        }
-    }
-    s.store.active_set(&ctx)?;
-    s.emit(Event::new("context.changed", json!({ "context": ctx })));
+    // The checks and the write are synchronous SQLite (the write waits on the writer lock), so they run off the worker.
+    let ctx = {
+        let s = s.clone();
+        off_worker(move || {
+            set_active_blocking(&s, &ctx)?;
+            Ok(ctx)
+        })
+        .await?
+    };
     if ctx.account.is_some() {
         let s2 = s.clone();
         let c2 = ctx.clone();
@@ -294,6 +362,29 @@ async fn set_active(State(s): State<S>, c: Caller, JsonBody(ctx): JsonBody<Conte
         });
     }
     ok(json!({ "active": ctx }))
+}
+
+/// Validate `ctx`, persist it as the active context and announce it (`context.changed`). Blocking: run off the worker.
+fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
+    match &ctx.account {
+        None => {
+            if s.store.workspace_get(&ctx.workspace)?.is_none() {
+                return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
+            }
+            if ctx.org.is_some() || ctx.project.is_some() {
+                return Err(err(ErrorCode::InvalidInput, "Local workspaces have no organization or projects."));
+            }
+        }
+        Some(acct) => {
+            let a = portal::account(s, acct)?;
+            if !portal::context_known(&a, ctx) {
+                return Err(err(ErrorCode::NotFound, "That workspace is not in this account."));
+            }
+        }
+    }
+    s.store.active_set(ctx)?;
+    s.emit(Event::new("context.changed", json!({ "context": ctx })));
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -478,7 +569,7 @@ async fn collab_room(
     collab_forward(&s, &c, method, (kind, scope, room, None), q, req).await
 }
 
-/// `POST /api/v1/collab/{scopeKind}/{scopeId}/{room}/ops|presence`
+/// Room ops/presence and narrowly scoped first-party Browser and Canvas actions.
 async fn collab_action(
     State(s): State<S>,
     c: Caller,
@@ -487,8 +578,30 @@ async fn collab_action(
     Query(q): Q,
     req: Request,
 ) -> ApiResult<Response> {
-    if !matches!(action.as_str(), "ops" | "presence") {
+    let browser_project_walkthrough = c.kind == TokenKind::App
+        && c.app_id.as_deref() == Some("dev.mini.browser")
+        && kind == "project"
+        && room.starts_with("walkthrough-");
+    let walkthrough_receipt = browser_project_walkthrough
+        && method == Method::GET && action == "walkthrough-share-receipt";
+    let browser_walkthrough = browser_project_walkthrough
+        && method == Method::POST && matches!(action.as_str(), "walkthrough-end" | "walkthrough-share"
+            | "walkthrough-remove-guest" | "walkthrough-invite-candidates" | "walkthrough-invite" | "walkthrough-presence");
+    let canvas = c.kind == TokenKind::App
+        && c.app_id.as_deref() == Some("dev.mini.canvas")
+        && matches!(kind.as_str(), "workspace" | "project")
+        && room == "canvas-workshop";
+    let canvas_action = canvas && ((method == Method::POST && action == "workshop-close")
+        || (method == Method::GET && action == "workshop-ballot-receipt"));
+    let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
+    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
+    }
+    if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
+    }
+    if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
     }
     collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
 }
@@ -509,6 +622,27 @@ async fn collab_forward(
     let enc = portal::enc;
     let mut path = format!("orgs/{}/collab/{}/{}/{}/{}", enc(&org), enc(&kind), enc(&raw), enc(&app_id), enc(&room));
     match &action {
+        Some(a) if a == "workshop-ballot-receipt" => {
+            let workshop = text("workshop").filter(|s| s.len() == 12 &&
+                s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
+            let seal = text("seal").filter(|s| s.len() <= 96 &&
+                s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)));
+            let (Some(workshop), Some(seal)) = (workshop, seal) else {
+                return Err(err(ErrorCode::InvalidInput, "A workshop and its close seal are required."));
+            };
+            path.push_str(&format!("/{a}/{}?seal={}", enc(workshop), enc(seal)));
+        }
+        Some(a) if a == "walkthrough-share-receipt" => {
+            // Forward one exact query mode, never a room write or arbitrary user-supplied query fields.
+            match (q.get("operationId"), q.get("probe").map(String::as_str)) {
+                (Some(operation), None) if (16..=80).contains(&operation.len())
+                    && operation.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) => {
+                    path.push_str(&format!("/{a}?operationId={}", enc(operation)));
+                }
+                (None, Some("1")) => path.push_str(&format!("/{a}?probe=1")),
+                _ => return Err(err(ErrorCode::InvalidInput, "Use a walkthrough share operation id or a capability probe, not both.")),
+            }
+        }
         Some(a) => path.push_str(&format!("/{a}")),
         None => {
             if let Some(since) = text("since").and_then(|v| v.parse::<u64>().ok()).filter(|_| method == Method::GET) {
@@ -519,12 +653,19 @@ async fn collab_forward(
     let body = axum::body::to_bytes(req.into_body(), COLLAB_BODY_LIMIT)
         .await
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+    if action.as_deref() == Some("walkthrough-share-receipt") && !body.is_empty() {
+        return Err(err(ErrorCode::InvalidInput, "Walkthrough receipt checks do not take a request body."));
+    }
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
     let mut r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     if method == Method::GET && action.is_none() && r.status == 200 {
         add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
     }
-    Ok(passthrough(r))
+    let mut response = passthrough(r);
+    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt")) {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    }
+    Ok(response)
 }
 
 /// A room read carries `restoreEpoch`: the portal epoch this host last saw for the org. A room remembers the one it last
@@ -575,6 +716,10 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.as_deref() == Some(account) && ctx.org.as_deref() == Some(org) {
         return Ok(());
     }
+    // A personal workspace has no account of its own: its messages are on the host's personal portal.
+    if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(());
+    }
     Err(forbidden("This app may use team messages only in the organization it is open in."))
 }
 
@@ -618,6 +763,17 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
     Ok(passthrough(r))
 }
 
+/// `GET /api/v1/messages/me?account=&org=`: the account and organization a messages call from here goes to, and who the
+/// person is there. A personal workspace has no team scope to read this from, so its bots learn their owner here.
+async fn messages_me(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    messages_caller(&s, &c)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(&s, text("account"), text("org"))?;
+    messages_scope(&s, &c, &acct.id, &org)?;
+    let personal = acct.id == mini_store::PERSONAL_ACCOUNT_ID;
+    Ok(Json(json!({ "account": acct.id, "org": org, "personal": personal, "self": { "id": acct.user["id"], "name": acct.user["name"] } })))
+}
+
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
 async fn messages_conversations(State(s): State<S>, c: Caller, method: Method, Query(q): Q, req: Request) -> ApiResult<Response> {
     messages_forward(&s, &c, method, None, "conversations", &["kind"], q, req).await
@@ -631,6 +787,20 @@ async fn messages_conversation(State(s): State<S>, c: Caller, method: Method, Pa
 /// `GET|POST /api/v1/messages/conversations/{id}/messages?since=&limit=`
 async fn messages_history(State(s): State<S>, c: Caller, method: Method, Path(id): Path<String>, Query(q): Q, req: Request) -> ApiResult<Response> {
     messages_forward(&s, &c, method, Some(&id), "/messages", &["since", "limit"], q, req).await
+}
+
+/// `GET /api/v1/messages/conversations/{id}/messages/receipts/{client_id}`
+async fn messages_receipt(
+    State(s): State<S>, c: Caller, Path((id, client_id)): Path<(String, String)>, Query(q): Q, req: Request,
+) -> ApiResult<Response> {
+    if !(1..=128).contains(&client_id.len())
+        || !client_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+        return Err(err(ErrorCode::InvalidInput, "Provide the original send's client ID."));
+    }
+    let mut response = messages_forward(&s, &c, Method::GET, Some(&id),
+        &format!("/messages/receipts/{client_id}"), &[], q, req).await?;
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 /// `POST /api/v1/messages/conversations/{id}/read`
@@ -677,9 +847,13 @@ fn overview_reader(s: &S, c: &Caller) -> Result<bool, ApiError> {
 }
 
 async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let slim = overview_reader(&s, &c)?;
-    let ctx = ctx_from_query(&s, &q)?;
-    let all = env::list_apps_json(&s, &ctx)?;
+    let view = manifest_view(q.get("view"));
+    let (slim, all) = off_worker(move || {
+        let slim = overview_reader(&s, &c)?;
+        let ctx = ctx_from_query(&s, &q)?;
+        Ok((slim, app_rows(&s, &ctx, view)?))
+    })
+    .await?;
     if !slim {
         return ok(all);
     }
@@ -694,21 +868,29 @@ async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json
 
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    let app = apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
+    ok(off_worker(move || app_detail_json(&s, id)).await?)
+}
+
+/// The `GET /api/v1/apps/{id}` document. Blocking (SQLite and the app's files): run off the worker.
+fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
+    let app = apps::find_app(s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let installs: Vec<Value> = s.store.apps_by_id(&id)?.iter().map(|a| json!({ "scope": a.scope, "version": a.version, "enabled": a.enabled, "required": a.required })).collect();
     let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
     let mut v = apps::app_json(&app);
     v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
-    v["settings"] = apps::app_settings(&s, &app)?;
+    v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
+    if let Some(review) = apps::uninstall_review(s, &app)? {
+        v["uninstallReview"] = review;
+    }
     // kind, listing (screenshots), update policy and history, any update error (AK5, AK6).
-    if let (Some(extra), Some(o)) = (updates::app_extras(&s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
+    if let (Some(extra), Some(o)) = (updates::app_extras(s, &s.current_context()?, &app).as_object(), v.as_object_mut()) {
         for (k, x) in extra {
             o.entry(k.clone()).or_insert_with(|| x.clone());
         }
     }
-    ok(v)
+    Ok(v)
 }
 
 /// The organisation's settings for one app, as the portal serves them for the active context (`orgSettings` in the
@@ -763,11 +945,13 @@ async fn install(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<InstallBod
             if !p.is_absolute() {
                 return Err(err(ErrorCode::InvalidInput, "source.path must be absolute"));
             }
-            let meta = std::fs::metadata(p).map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+            // Up to 50 MB of disk I/O: tokio::fs runs it on the blocking pool, not on this worker.
+            let meta = tokio::fs::metadata(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
             if meta.len() as usize > apps::MAX_PACKAGE_BYTES {
                 return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
             }
-            (std::fs::read(p).map_err(|e| err(ErrorCode::InvalidInput, format!("Cannot read package: {e}")))?, "file".to_string(), None)
+            let bytes = tokio::fs::read(p).await.map_err(|e| err(ErrorCode::InvalidInput, format!("Cannot read package: {e}")))?;
+            (bytes, "file".to_string(), None)
         }
         Some("bytes") => {
             use base64::Engine;
@@ -832,8 +1016,10 @@ struct ConfirmBody {
 async fn install_confirm(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<ConfirmBody>) -> ApiResult<Json<Value>> {
     // S, and C (the person at the terminal running `mini app install`).
     c.need_sc()?;
-    let s2 = s.clone();
-    let app = tokio::task::spawn_blocking(move || apps::confirm_install(&s2, &b.review_id, &b.grants))
+    // Consume the review once, then check the recorded Portal release before authorizing local activation.
+    let review = apps::take_install_review(&s, &b.review_id)?;
+    updates::recheck_portal_review(&s, &review).await?;
+    let app = tokio::task::spawn_blocking(move || apps::confirm_review(&s, review, &b.grants))
         .await
         .map_err(|e| err(ErrorCode::Internal, e.to_string()))??;
     ok(json!({ "status": "installed", "app": apps::app_json(&app) }))
@@ -855,6 +1041,24 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
     let still_running = blocking(move || apps::uninstall(&s2, &id2, &scope2, purge)).await?;
     ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
+}
+
+#[derive(Deserialize)]
+struct ReviewedUninstall {
+    scope: String,
+    review: String,
+    purge: bool,
+}
+
+async fn uninstall_reviewed(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<ReviewedUninstall>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let scope = apps::parse_scope_param(&s, Some(&b.scope))?;
+    if apps::scope_label(&scope) != b.scope {
+        return Err(err(ErrorCode::InvalidInput, "Name the exact install scope."));
+    }
+    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
+    let still_running = blocking(move || apps::uninstall_reviewed(&s2, &id2, &scope2, b.purge, &b.review)).await?;
+    ok(json!({ "removed": id, "scope": scope, "purged": b.purge, "stillRunning": still_running }))
 }
 
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -901,26 +1105,45 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
 async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::http::HeaderMap) -> Response {
-    let svg = (|| {
-        let app = apps::find_app(&s, &id).ok()??;
-        if apps::is_first_party(&app) {
-            if let Some(bundled) = apps::local_icon(&app.id) {
-                return Some(bundled);
+    let rev = s.store.app_revision();
+    let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&id).cloned());
+    let (svg, etag) = match cached {
+        Some(pair) => pair,
+        None => {
+            let is_dev = apps::find_app(&s, &id).ok().flatten().is_some_and(|a| a.source == "dev");
+            let raw = (|| {
+                let app = apps::find_app(&s, &id).ok()??;
+                if apps::is_first_party(&app) {
+                    if let Some(bundled) = apps::local_icon(&app.id) {
+                        return Some(bundled);
+                    }
+                }
+                let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
+                if name.contains("..") || name.starts_with('/') {
+                    return None;
+                }
+                std::fs::read_to_string(app.dir.join(name)).ok()
+            })()
+            .or_else(|| apps::local_icon(&id))
+            .unwrap_or_else(|| DEFAULT_ICON.to_string());
+            let tag = format!("\"{}\"", &crate::state::sha256_hex(raw.as_bytes())[..16]);
+            let pair = (std::sync::Arc::new(raw), std::sync::Arc::new(tag));
+            if !is_dev {
+                if let Ok(mut g) = s.caches.icons.write() {
+                    if g.0 != rev || g.1.len() > 256 {
+                        g.0 = rev;
+                        g.1.clear();
+                    }
+                    g.1.insert(id, pair.clone());
+                }
             }
+            pair
         }
-        let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
-        if name.contains("..") || name.starts_with('/') {
-            return None;
-        }
-        std::fs::read_to_string(app.dir.join(name)).ok()
-    })()
-    .or_else(|| apps::local_icon(&id))
-    .unwrap_or_else(|| DEFAULT_ICON.to_string());
-    let etag = format!("\"{}\"", &crate::state::sha256_hex(svg.as_bytes())[..16]);
+    };
     if headers
         .get(axum::http::header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag.as_str() || t.trim() == "*"))
     {
         return (
             axum::http::StatusCode::NOT_MODIFIED,
@@ -938,47 +1161,60 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::htt
             ("etag", etag.as_str()),
             ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'"),
         ],
-        svg,
+        svg.as_str().to_owned(),
     )
         .into_response()
 }
 
 async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    // The view instance is an authenticated claim (`Caller::instance`): `host.webview` binds pages to it and checks
-    // every view-scoped op against it, so it is refused when malformed rather than truncated into another identity.
-    let instance = match b.get("instance") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(v)) if crate::auth::valid_instance(v) => Some(v.clone()),
-        Some(_) => return Err(err(ErrorCode::InvalidInput, "instance must be 1 to 128 printable characters.")),
-    };
-    let (app, authority) = if instance.is_some() {
-        let requested = match b.get("context").filter(|v| !v.is_null()) {
-            Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(ErrorCode::InvalidInput, "Invalid view context."))?,
-            None => s.current_context()?,
+    // Lookups, the migration check, the parent-token read and the token insert are all SQLite work, so the
+    // whole mint runs on the blocking pool (W10 #4). Validation order and every refusal are unchanged.
+    ok(off_worker(move || {
+        // The view instance is an authenticated claim (`Caller::instance`): `host.webview` binds pages to it and checks
+        // every view-scoped op against it, so it is refused when malformed rather than truncated into another identity.
+        let instance = match b.get("instance") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(v)) if crate::auth::valid_instance(v) => Some(v.clone()),
+            Some(_) => return Err(err(ErrorCode::InvalidInput, "instance must be 1 to 128 printable characters.")),
         };
-        let context = dispatch::known_context(&s, &requested)?.ok_or_else(|| forbidden("This view's workspace or project is no longer available."))?;
-        let app = apps::visible_app(&s, &context, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed in this context."))?;
-        if let Some(expected) = b.get("install") {
-            if expected["scope"] != json!(app.scope) || expected["sha256"] != json!(app.sha256) || expected["installedAt"] != json!(app.installed_at) {
-                return Err(err(ErrorCode::Conflict, "This view's installation changed. Reopen the view to continue."));
+        let (app, authority) = if instance.is_some() {
+            let requested = match b.get("context").filter(|v| !v.is_null()) {
+                Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(ErrorCode::InvalidInput, "Invalid view context."))?,
+                None => s.current_context()?,
+            };
+            let context = dispatch::known_context(&s, &requested)?.ok_or_else(|| forbidden("This view's workspace or project is no longer available."))?;
+            let app = apps::visible_app(&s, &context, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed in this context."))?;
+            if let Some(expected) = b.get("install") {
+                if expected["scope"] != json!(app.scope) || expected["sha256"] != json!(app.sha256) || expected["installedAt"] != json!(app.installed_at) {
+                    return Err(err(ErrorCode::Conflict, "This view's installation changed. Reopen the view to continue."));
+                }
             }
+            let authority = caps::ViewAuthority { context, scope: app.scope.clone(), sha256: app.sha256.clone(), installed_at: app.installed_at };
+            (app, Some(authority))
+        } else {
+            (apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?, None)
+        };
+        apps::check_host_range(&app.manifest, env!("CARGO_PKG_VERSION"))?;
+        if !app.enabled {
+            return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
         }
-        let authority = caps::ViewAuthority { context, scope: app.scope.clone(), sha256: app.sha256.clone(), installed_at: app.installed_at };
-        (app, Some(authority))
-    } else {
-        (apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?, None)
-    };
-    if !app.enabled {
-        return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
-    }
-    // A copy that reads an older shape of data than another scope's newer copy moved it to does not open (Task 13, ruling 29).
-    apps::migrate::check_open(&s, &app)?;
-    let surface = crate::surfaces::token_claim(&s, &app, &b)?;
-    let parent = crate::auth::live_token(&s, &c.token_hash)?;
-    let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
-    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
-    ok(json!({ "token": token, "expiresAt": expires_at, "context": authority.map(|binding| binding.context) }))
+        // A copy that reads an older shape of data than another scope's newer copy moved it to does not open (Task 13, ruling 29).
+        apps::migrate::check_open(&s, &app)?;
+        let surface = crate::surfaces::token_claim(&s, &app, &b)?;
+        let parent = crate::auth::live_token(&s, &c.token_hash)?;
+        let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
+        let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
+        // A local shell gets its frame's grant path now, so the frame opens without the public name's 307 hop. A relayed
+        // or linked shell (Relay gateway, environment endpoint) does not: those serve app files under their own grants.
+        let entry_url = if c.relay_session.is_none() { assets::granted_entry_path(&s, &app) } else { None };
+        let mut out = json!({ "token": token, "expiresAt": expires_at, "context": authority.map(|binding| binding.context) });
+        if let Some(entry_url) = entry_url {
+            out["entryUrl"] = json!(entry_url);
+        }
+        Ok(out)
+    })
+    .await?)
 }
 
 async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -987,7 +1223,13 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
     let text = q.get("q").map(|t| t.to_lowercase()).filter(|t| !t.is_empty());
     // Local entries first, then the portals'; `kind`, `extends`, screenshots, `whatsNew`, `permissionsAdded` and the update
     // policy are added by updates.rs (AK5, AK6).
-    let mut out = updates::prepared_entries(&s, &ctx, q.get("q").map(String::as_str)).await?;
+    let search = q.get("q").map(String::as_str);
+    let (mut out, unchecked) = if q.get("includeStatus").is_some_and(|v| v == "1") {
+        let (entries, unchecked) = updates::prepared_entries_with_status(&s, &ctx, search).await?;
+        (entries, Some(unchecked))
+    } else {
+        (updates::prepared_entries(&s, &ctx, search).await?, None)
+    };
     if let Some(t) = text {
         out.retain(|v| {
             ["packageId", "name", "description", "category", "summary"]
@@ -995,7 +1237,10 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
-    ok(Value::Array(out))
+    ok(match unchecked {
+        Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
+        None => Value::Array(out),
+    })
 }
 
 /// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the
@@ -1027,6 +1272,18 @@ async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String
     }
 }
 
+/// `GET /api/v1/app-update`: Mini's own version, the newer one if the last check found it, and when it looked.
+async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(app_update::status(&s))).await?)
+}
+
+/// `POST /api/v1/app-update/check`: look now (the person asked, so the off switch does not apply). Offline is a normal answer.
+async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(app_update::check(&s, true).await?)
+}
+
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)
 /// and the new versions still on probation.
 async fn updates_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -1036,10 +1293,13 @@ async fn updates_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateBody {
     scope: Option<ScopeBody>,
     /// Update to this version (the host offers the newest; a pinned app is limited to its pin).
     version: Option<String>,
+    expected_source: Option<String>,
+    expected_sha256: Option<String>,
 }
 
 /// `POST /api/v1/apps/{id}/update`: the person clicked the update icon. No new permissions: installs now. New permissions: a
@@ -1051,7 +1311,8 @@ async fn update_app(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonB
         Some(sc) => Some(scope_of(&s, Some(sc))?),
         None => None,
     };
-    let (outcome, _) = updates::update_now(&s, &ctx, &id, scope, b.version.as_deref()).await?;
+    let (outcome, _) = updates::update_now(&s, &ctx, &id, scope, b.version.as_deref(),
+        b.expected_source.as_deref(), b.expected_sha256.as_deref()).await?;
     ok(match outcome {
         updates::UpdateOutcome::Updated(app) => json!({ "status": "updated", "app": apps::app_json(&app) }),
         updates::UpdateOutcome::Review(review) => json!({ "status": "review", "review": review }),
@@ -1102,6 +1363,27 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
 }
 
+/// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.
+/// Reads nothing but the package (same absolute-path and 50 MB rules as publish); nothing is installed or kept.
+async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let p = b["path"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "path is required"))?;
+    if !std::path::Path::new(p).is_absolute() {
+        return Err(err(ErrorCode::InvalidInput, "path must be absolute"));
+    }
+    let meta = tokio::fs::metadata(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+    if meta.len() as usize > apps::MAX_PACKAGE_BYTES {
+        return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
+    }
+    let bytes = tokio::fs::read(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+    let pkg = apps::parse_package(bytes)?;
+    let m = &pkg.manifest;
+    Ok(Json(json!({
+        "appId": m.id, "name": m.name, "version": m.version, "publisher": m.publisher.name, "sha256": pkg.sha256,
+        "capabilities": apps::capability_lines(m, "file"),
+    })))
+}
+
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     // S and C (the person), or an app that holds `portal.api` (the Portal app's Publish form, CR A1).
     let by_app = !c.is_user();
@@ -1123,7 +1405,13 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
         if by_app && !path.extension().map(|e| e.eq_ignore_ascii_case("minipkg")).unwrap_or(false) {
             return Err(err(ErrorCode::InvalidInput, "path must be a .minipkg file."));
         }
-        std::fs::read(p).map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?
+        // The 50 MB cap `apps::parse_package` applies, checked before the read so an oversized file is never loaded;
+        // the read itself runs on the blocking pool (tokio::fs), not on this worker.
+        let meta = tokio::fs::metadata(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+        if meta.len() as usize > apps::MAX_PACKAGE_BYTES {
+            return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
+        }
+        tokio::fs::read(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?
     } else if let Some(b64) = b["pkg"].as_str().or(b["base64"].as_str()) {
         base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| err(ErrorCode::InvalidInput, "pkg is not valid base64"))?
     } else {
@@ -1172,22 +1460,34 @@ async fn dev_shell_token(State(s): State<S>, _l: SameOrigin) -> ApiResult<Json<V
 
 async fn get_layout(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let ws = match q.get("workspace") {
-        Some(w) if !w.is_empty() => w.clone(),
-        _ => s.current_context()?.workspace,
-    };
-    ok(s.store.layout_get(&ws)?.unwrap_or_else(|| json!({ "panes": [], "mode": "1" })))
+    ok(off_worker(move || {
+        let ws = match q.get("workspace") {
+            Some(w) if !w.is_empty() => w.clone(),
+            _ => s.current_context()?.workspace,
+        };
+        layout_json(&s, &ws)
+    })
+    .await?)
+}
+
+/// The `GET /api/v1/layout` document of one workspace.
+fn layout_json(s: &S, ws: &str) -> Result<Value, ApiError> {
+    Ok(s.store.layout_get(ws)?.unwrap_or_else(|| json!({ "panes": [], "mode": "1" })))
 }
 
 async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let ws = match q.get("workspace") {
-        Some(w) if !w.is_empty() => w.clone(),
-        _ => s.current_context()?.workspace,
-    };
-    validate_layout(&b)?;
-    s.store.layout_set(&ws, &b)?;
-    ok(b)
+    // Context resolution and the write are SQLite work: off the async worker, same order and refusals (W10 #4).
+    ok(off_worker(move || {
+        let ws = match q.get("workspace") {
+            Some(w) if !w.is_empty() => w.clone(),
+            _ => s.current_context()?.workspace,
+        };
+        validate_layout(&b)?;
+        s.store.layout_set(&ws, &b)?;
+        Ok(b)
+    })
+    .await?)
 }
 
 fn validate_layout(b: &Value) -> Result<(), ApiError> {
@@ -1219,12 +1519,15 @@ fn layout_revision(layout: Option<&Value>) -> String {
 
 async fn get_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let target = layout_destination(&s, &q)?;
-    let layout = s.store.layout_get(&target.workspace)?;
-    if let Some(layout) = &layout {
-        validate_layout(layout)?;
-    }
-    ok(json!({ "revision": layout_revision(layout.as_ref()), "layout": layout }))
+    ok(off_worker(move || {
+        let target = layout_destination(&s, &q)?;
+        let layout = s.store.layout_get(&target.workspace)?;
+        if let Some(layout) = &layout {
+            validate_layout(layout)?;
+        }
+        Ok(json!({ "revision": layout_revision(layout.as_ref()), "layout": layout }))
+    })
+    .await?)
 }
 
 #[derive(Deserialize)]
@@ -1235,13 +1538,16 @@ struct LayoutUpdate {
 
 async fn put_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): JsonBody<LayoutUpdate>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let target = layout_destination(&s, &q)?;
-    validate_layout(&b.layout)?;
-    let current = s.store.layout_get(&target.workspace)?;
-    if b.revision != layout_revision(current.as_ref()) || !s.store.layout_compare_exchange(&target.workspace, current.as_ref(), &b.layout)? {
-        return Err(err(ErrorCode::Conflict, "The destination layout changed. Try the move again."));
-    }
-    ok(json!({ "revision": layout_revision(Some(&b.layout)) }))
+    ok(off_worker(move || {
+        let target = layout_destination(&s, &q)?;
+        validate_layout(&b.layout)?;
+        let current = s.store.layout_get(&target.workspace)?;
+        if b.revision != layout_revision(current.as_ref()) || !s.store.layout_compare_exchange(&target.workspace, current.as_ref(), &b.layout)? {
+            return Err(err(ErrorCode::Conflict, "The destination layout changed. Try the move again."));
+        }
+        Ok(json!({ "revision": layout_revision(Some(&b.layout)) }))
+    })
+    .await?)
 }
 
 /// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
@@ -1313,6 +1619,33 @@ async fn mcp_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(s.mcp.servers_json(&s))
 }
 
+/// Agent IDs (Labs): the issuer, the documents to publish and the recent grants.
+async fn wag_get(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::status_json(&s)?)
+}
+
+async fn wag_put(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    crate::wag::set_issuer(&s, b.get("issuer").and_then(Value::as_str))?;
+    ok(crate::wag::status_json(&s)?)
+}
+
+/// Rotate the issuer key: a new key signs, the old public key stays published for the grace period. With
+/// `{"leaked": true}` the old key stops being published at once.
+async fn wag_rotate(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let leaked = b.get("leaked").and_then(Value::as_bool) == Some(true);
+    let how = if leaked { crate::wag::Rotation::Leaked } else { crate::wag::Rotation::Planned };
+    ok(crate::wag::rotate_for(&s, &c.actor, how)?)
+}
+
+/// Make the next issuer key ahead of a rotation: published at once, signs after the next planned rotation.
+async fn wag_next(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::prepare_next_for(&s, &c.actor)?)
+}
+
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     ok(s.mcp.put_server(&s, &name, &b)?)
@@ -1345,16 +1678,24 @@ async fn mcp_disable(State(s): State<S>, c: Caller, Path(name): Path<String>) ->
 
 /// Skills visible in a context (CONTRACT § 3.9), without bodies. S, or an app with `actions.invoke` (the Agent).
 async fn list_skills(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    skills_access(&s, &c)?;
-    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
-    ok(crate::skills::list_json(&s, &ctx)?)
+    // The access check, context resolution and the profile-wide SKILL.md scan are SQLite plus disk reads, so
+    // they run on the blocking pool (W10 #5). Same order, same refusals.
+    ok(off_worker(move || {
+        skills_access(&s, &c)?;
+        let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+        Ok(crate::skills::list_json(&s, &ctx)?)
+    })
+    .await?)
 }
 
 /// One skill's text: `?id=profile:name` (or a bare name). Same access as the list.
 async fn read_skill(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    skills_access(&s, &c)?;
-    let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
-    ok(crate::skills::read_json(&s, &ctx, q.get("id").map(String::as_str).unwrap_or(""))?)
+    ok(off_worker(move || {
+        skills_access(&s, &c)?;
+        let ctx = dispatch::effective_context(&s, &c.actor, Some(&ctx_from_query(&s, &q)?))?;
+        Ok(crate::skills::read_json(&s, &ctx, q.get("id").map(String::as_str).unwrap_or(""))?)
+    })
+    .await?)
 }
 
 fn skills_access(s: &S, c: &Caller) -> Result<(), ApiError> {
@@ -1475,7 +1816,9 @@ async fn ui_result(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) 
 
 async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(to_value(&s.store.grant_list(q.get("app").map(String::as_str))?))
+    let app = q.get("app").cloned();
+    // Every grant (or one app's) from SQLite, serialised: off the worker.
+    ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
 }
 
 async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -1515,11 +1858,22 @@ fn check_rule_fields(actor_kind: &str, pattern: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// `rules.changed` and, alongside it, `trust.changed` (every rule is a Trust line).
+fn rules_changed(s: &S, id: &str) {
+    s.emit(Event::new("rules.changed", json!({ "rule": id })));
+    s.emit(Event::new("trust.changed", json!({ "line": format!("rule:{id}") })));
+}
+
 async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
     let pattern = b["actionPattern"].as_str().unwrap_or_default().to_string();
     check_rule_fields(&actor_kind, &pattern)?;
+    let now = now_ms();
+    let expires_at = match &b["expiresAt"] {
+        Value::Null => None,
+        v => Some(v.as_i64().filter(|at| *at > now).ok_or_else(|| err(ErrorCode::InvalidInput, "expiresAt must be a time in the future (ms)"))?),
+    };
     let rule = Rule {
         id: new_id("rule"),
         actor_kind,
@@ -1528,11 +1882,16 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         decision: parse_rule_decision(&b["decision"])?,
         scope: serde_json::from_value(b["scope"].clone()).ok(),
         source: "local".into(),
-        created_at: now_ms(),
+        created_at: now,
+        expires_at,
+        created_from: Some(mini_contract::RuleOrigin { request_id: None, via: Some("settings".into()) }),
+        kind: None,
+        risk: None,
+        constraints: None,
     };
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
-    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    rules_changed(&s, &rule.id);
     ok(to_value(&rule))
 }
 
@@ -1559,7 +1918,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     }
     check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
     s.store.rule_update(&rule)?;
-    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    rules_changed(&s, &rule.id);
     ok(to_value(&rule))
 }
 
@@ -1570,8 +1929,164 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
         return Err(forbidden("This rule comes from your organization and cannot be removed here."));
     }
     s.store.rule_delete(&id)?;
-    s.emit(Event::new("rules.changed", json!({ "rule": id })));
+    rules_changed(&s, &id);
     ok(json!({}))
+}
+
+// ---------------------------------------------------------------- trust (TRUST-HOST.md)
+
+async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let include = crate::trust::Include::parse(q.get("include").map(String::as_str));
+    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines_with(&s, include)?) }))).await?)
+}
+
+/// `GET /api/v1/trust/export` (spec 6.10): every line as `mini-trust.v1` JSON, request ids left out.
+async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
+}
+
+/// `GET /api/v1/trust/stain-stats` (Labs "Stain"): the last 30 days of stained cards on this device, counts and vouch
+/// speeds only: `{ days, stained, allowed, denied, vouched, vouchShare, medianVouchMs, theatre }`. Shell only.
+async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
+}
+
+/// `GET /api/v1/trust/stain-origins` (Labs "Stain", Settings › Labs › Stain): what the host's origin index keeps, one
+/// entry for each token and site and for each site's overflow, a card or routing number masked (stain_origins.rs
+/// `Index::kept`): `{ entries: [{id, kind, display, site, seenAt, overflowed}], more }`. Shell only, never an app, an
+/// agent run, a guest or the command line; `not_found` with the lab off.
+async fn stain_origins_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (entries, more) = crate::stain_origins::list(&s)?;
+        Ok(json!({ "entries": entries, "more": more }))
+    })
+    .await?)
+}
+
+/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}` (Labs "Stain"): the person forgets one entry the list gave,
+/// in every run that kept it, or everything, and the host's database is written to match → `{forgotten}`. Logs
+/// `trust.stain_forgotten` with counts only. Shell only, as the list; `not_found` with the lab off or for an id that names
+/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of the two.
+async fn stain_origins_forget(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}.").with_detail(json!({ "reason": "bad_request" })));
+    let o = b.as_object().ok_or_else(bad)?;
+    let id = match (o.get("id"), o.get("all")) {
+        (Some(Value::String(id)), None) if !id.is_empty() && id.len() <= 64 => Some(id.clone()),
+        (None, Some(Value::Bool(true))) => None,
+        _ => return Err(bad()),
+    };
+    if o.len() != 1 {
+        return Err(bad());
+    }
+    ok(off_worker(move || {
+        let all = id.is_none();
+        let n = crate::stain_origins::forget_kept(&s, id.as_deref())?;
+        let summary = if all { "Forgot everything Stain kept from web pages" } else { "Forgot one thing Stain kept from a web page" };
+        s.log(&Actor::User, None, "trust.stain_forgotten", None, summary, "ok", json!({ "all": all, "count": n }), None, None);
+        Ok(json!({ "forgotten": n }))
+    })
+    .await?)
+}
+
+/// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
+/// refused, as for the leash answers.
+fn need_ledger(c: &Caller) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Do this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    Ok(())
+}
+
+fn renew_body(b: Value) -> Result<crate::trust::RenewBody, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A renewal takes expiresInMs and confirm: {e}")).with_detail(json!({ "reason": "bad_renew" })))
+}
+
+/// `POST /api/v1/trust/{lineId}/renew` `{ expiresInMs?, confirm? }`: the same line with a new end. Returns `{ line }`.
+async fn renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::renew(&s, &id, &renew_body(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/renew/preview` `{ expiresInMs? }`: `{ sentence, needsConfirm, expiresAt, risk, kind }`.
+async fn preview_renew_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::preview_renew(&s, &id, &renew_body(b)?)?)).await?)
+}
+
+/// `POST /api/v1/trust/keep` `{ ids, days? }`: give yeses with no end an end in place. Returns `{ kept, skipped }`.
+async fn keep_trust(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::trust::KeepBody>) -> ApiResult<Json<Value>> {
+    need_ledger(&c)?;
+    ok(off_worker(move || Ok(crate::trust::keep(&s, &b)?)).await?)
+}
+
+fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A line needs who, action, where, kind and risk: {e}")).with_detail(json!({ "reason": "bad_line" })))
+}
+
+/// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
+async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
+async fn preview_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::preview_line(&s, &new_line(b)?)?)).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/revoke`, with an optional body `{ when: "after_turn" | "now" }` for a harness line.
+async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::trust::RevokeBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let when = b.end()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke_when(&s, &id, when)?) }))).await?)
+}
+
+async fn restore_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::restore(&s, &id)?) }))).await?)
+}
+
+/// Earned leash (TRUST-HOST.md Part 4): only the person, in Mini's main window or Settings. A remote (phone) session is
+/// refused, and so is a `via` naming the island, the menu bar, the phone, a Portal or the Dashboard.
+fn need_leash_surface(c: &Caller, via: Option<&str>) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Answer this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    crate::leash::check_surface(via)?;
+    Ok(())
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/accept` `{ to?, via? }`: widen the line as its proposal says. Returns `{ line }`.
+async fn accept_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::accept(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/decline` `{ via? }` ("Not now"). Returns `{ line }`.
+async fn decline_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::decline(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/forgive` `{ at?, via? }`: forgive a rewind (it counts as clean; nothing widens).
+async fn forgive_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::ForgiveBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::forgive(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/leash/rewound` `{ task, actions? }`: the shell reports a Replay rewind of a run's steps. Returns
+/// `{ shortened, touched }`. Apps report their own runs' rewinds with the capability op `actions.invoke/rewound`.
+async fn leash_rewound(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::leash::RewoundBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(to_value(&crate::leash::rewound(&s, &b, None)?))).await?)
 }
 
 // ---------------------------------------------------------------- requests
@@ -1591,12 +2106,17 @@ fn may_see_request(c: &Caller, r: &mini_contract::ApprovalRequest) -> bool {
 }
 
 async fn list_requests(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    ok(off_worker(move || list_requests_json(&s, &c, &q)).await?)
+}
+
+/// `GET /api/v1/requests`. Blocking (expiry is a SQLite write): run off the worker.
+fn list_requests_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value, ApiError> {
     // Apps holding `activity.read` (the Dashboard's "Needs you") may see what is waiting, as summaries
     // only: no inputs or details, and deciding stays with the person (shell).
     if !c.is_user() {
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Listing requests needs activity.read."))?;
-        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
-        dispatch::grant_constraints(&s, &app, "activity.read")?;
+        let app = apps::find_app(s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(s, &app, "activity.read")?;
         s.store.requests_expire(now_ms())?;
         let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(50).min(200);
         let pending = s.store.request_list(Some(RequestStatus::Pending), limit)?;
@@ -1613,10 +2133,9 @@ async fn list_requests(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<
                 })
             })
             .collect();
-        return ok(Value::Array(rows));
+        return Ok(Value::Array(rows));
     }
     c.need_sc()?;
-    s.store.requests_expire(now_ms())?;
     let status = match q.get("status").map(String::as_str) {
         None | Some("") | Some("all") => None,
         Some(v) => Some(
@@ -1624,7 +2143,13 @@ async fn list_requests(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<
         ),
     };
     let limit = q.get("limit").and_then(|l| l.parse().ok()).unwrap_or(200);
-    ok(to_value(&s.store.request_list(status, limit)?))
+    requests_json(s, status, limit)
+}
+
+/// The shell's `GET /api/v1/requests` document: lapsed requests are expired first so none shows as waiting.
+fn requests_json(s: &S, status: Option<RequestStatus>, limit: usize) -> Result<Value, ApiError> {
+    s.store.requests_expire(now_ms())?;
+    Ok(to_value(&s.store.request_list(status, limit)?))
 }
 
 async fn get_request(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -1652,19 +2177,44 @@ struct DecideBody {
     answer: Option<Value>,
     /// Where the person decided, when not in the main window: `menubar` or `island`.
     via: Option<String>,
+    /// How many Stain swaps the surface showed on this request (`detail.stainSwaps`); an allow of a swapped request needs it.
+    #[serde(rename = "seenSwaps")]
+    seen_swaps: Option<u64>,
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    // The person decides: the shell, or the command line with no agent named. An agent identity is refused before the
+    // request is read, so it learns nothing about a request it may not see.
+    let via = c.need_decider(b.via.as_deref())?;
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref())?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
+}
+
+/// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
+/// person puts one of their own signed-in addresses in place of an address the host marked on a waiting stained request
+/// (`trust::person_swap`). The shell's alone, as deciding is: never an app, an agent run or a guest.
+async fn stain_swap_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_swap(&s, &id, &b)?)).await?)
+}
+
+/// `POST /api/v1/requests/{id}/stain-unswap {}` (Labs Stain, "Undo swap" on Mini's own card): every swap on the waiting
+/// request is undone in one step (`trust::person_unswap`). The shell's alone.
+async fn stain_unswap_request(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::person_unswap(&s, &id)?)).await?)
 }
 
 // ---------------------------------------------------------------- activity
 
 async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    ok(off_worker(move || activity_json(&s, &c, &q)).await?)
+}
+
+/// `GET /api/v1/activity`. Blocking (SQLite, possibly a full-text search): run off the worker.
+fn activity_json(s: &S, c: &Caller, q: &HashMap<String, String>) -> Result<Value, ApiError> {
     if let Actor::External { .. } = &c.actor {
         // External agents read their own rows only (CR R4): the actor filter is forced, whatever the query says.
         let limit: usize = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100).clamp(1, 1000);
@@ -1675,12 +2225,12 @@ async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<
             before: q.get("before").and_then(|v| v.parse().ok()),
             ..Default::default()
         };
-        return ok(to_value(&env::own_activity(&s, &c.actor, base, limit)?));
+        return Ok(to_value(&env::own_activity(s, &c.actor, base, limit)?));
     }
     if !c.is_user() {
         let app_id = c.app_id.clone().ok_or_else(|| forbidden("Reading activity needs activity.read."))?;
-        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
-        dispatch::grant_constraints(&s, &app, "activity.read")?;
+        let app = apps::find_app(s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(s, &app, "activity.read")?;
     }
     let query = mini_store::ActivityQuery {
         actor_kind: q.get("actor").cloned().filter(|v| !v.is_empty()),
@@ -1690,7 +2240,7 @@ async fn activity(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<
         before: q.get("before").and_then(|v| v.parse().ok()),
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(100),
     };
-    ok(to_value(&s.store.activity_query(&query)?))
+    Ok(to_value(&s.store.activity_query(&query)?))
 }
 
 /// Days since 1970-01-01 → (y, m, d) (Howard Hinnant's civil_from_days).
@@ -1710,19 +2260,32 @@ fn civil(days: i64) -> (i64, u32, u32) {
 async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let weeks: i64 = q.get("weeks").and_then(|w| w.parse().ok()).unwrap_or(20).clamp(1, 104);
+    // Two SQLite aggregates over the activity table and a fold of up to 728 days: off the worker.
+    ok(off_worker(move || activity_stats_blocking(&s, weeks, now_ms())).await?)
+}
+
+/// `GET /activity/stats`: the last `weeks` weeks up to the day of `now` (ms), per day and in total. Blocking: run off the worker.
+fn activity_stats_blocking(s: &S, weeks: i64, now: i64) -> Result<Value, ApiError> {
     let day_ms = 86_400_000i64;
-    let today = now_ms().div_euclid(day_ms);
+    let today = now.div_euclid(day_ms);
     let first = today - weeks * 7 + 1;
     let rows = s.store.activity_day_counts(first * day_ms)?;
-    let mut days: Vec<Value> = Vec::new();
+    // Each day's rows in row order, in one pass (each day used to filter every row).
+    let mut by_day: Vec<Vec<(&String, i64)>> = vec![Vec::new(); (today - first + 1) as usize];
+    for (day, kind, n) in &rows {
+        let d = day / day_ms;
+        if (first..=today).contains(&d) {
+            by_day[(d - first) as usize].push((kind, *n));
+        }
+    }
+    let mut days: Vec<Value> = Vec::with_capacity(by_day.len());
     let mut totals: serde_json::Map<String, Value> = serde_json::Map::new();
     let mut all = 0i64;
-    for d in first..=today {
+    for (d, rows) in (first..=today).zip(&by_day) {
         let (y, m, dd) = civil(d);
         let mut by = serde_json::Map::new();
         let mut count = 0;
-        for (day, kind, n) in rows.iter().filter(|r| r.0 / day_ms == d) {
-            let _ = day;
+        for &(kind, n) in rows {
             by.insert(kind.clone(), json!(n));
             count += n;
             let t = totals.get(kind).and_then(|v| v.as_i64()).unwrap_or(0);
@@ -1732,7 +2295,7 @@ async fn activity_stats(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult
         days.push(json!({ "day": d * day_ms, "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
     }
     let (actions, allowed, denied, runs) = s.store.activity_totals(first * day_ms)?;
-    ok(json!({
+    Ok(json!({
         "weeks": weeks,
         "days": days,
         "totals": { "actions": actions, "allowed": allowed, "denied": denied, "runs": runs, "all": all },
@@ -1821,7 +2384,26 @@ fn view_authority(c: &Caller) -> Result<Option<&caps::ViewAuthority>, ApiError> 
     c.view_authority.as_ref().map(Some).ok_or_else(|| forbidden("This view's token has no installation binding. Reopen the view to continue."))
 }
 
-async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, headers: HeaderMap, JsonBody(mut args): JsonBody<Value>) -> ApiResult<Response> {
+/// The host's stop flag (`serve()` layers it on the router), so a response that would stream until its client leaves
+/// ends with the host instead of holding the shutdown drain.
+#[derive(Clone)]
+pub(crate) struct StopSignal(pub(crate) tokio::sync::watch::Receiver<bool>);
+
+impl StopSignal {
+    /// Resolves once the host stops (or is gone).
+    async fn stopped(mut self) {
+        let _ = self.0.wait_for(|stop| *stop).await;
+    }
+}
+
+async fn cap_call(
+    State(s): State<S>,
+    c: Caller,
+    Path((capability, op)): Path<(String, String)>,
+    stop: Option<axum::Extension<StopSignal>>,
+    headers: HeaderMap,
+    JsonBody(mut args): JsonBody<Value>,
+) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
     if capability == "host.webview" {
         bind_webview_view(&c, &headers, &op, &app_id, &mut args)?;
@@ -1836,7 +2418,15 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
     Ok(match out {
         CapOutput::Json(v) => Json(v).into_response(),
         CapOutput::Stream(stream) => {
-            let body = stream.map(|v| Ok::<_, std::convert::Infallible>(Bytes::from(format!("data: {}\n\n", v))));
+            let stopped = async move {
+                match stop {
+                    Some(axum::Extension(stop)) => stop.stopped().await,
+                    None => std::future::pending().await,
+                }
+            };
+            let body = stream.take_until(stopped).map(|v| {
+                Ok::<_, std::convert::Infallible>(Bytes::from(format!("data: {}\n\n", v)))
+            });
             Response::builder()
                 .header("content-type", "text/event-stream")
                 .header("cache-control", "no-cache")
@@ -1851,31 +2441,41 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
 
 async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
+    ok(off_worker(move || core_settings_json(&s)).await?)
+}
+
+/// Settings the general settings API neither lists nor writes: each has its own API. `relay.`: the relay's pairing and
+/// devices. `channels.`: who is connected to a chat channel, their chat ids, and the bot token's keystore reference.
+const PRIVATE_SETTING_PREFIXES: [&str; 2] = ["relay.", "channels."];
+
+/// The `GET /api/v1/settings` document: stored core settings with defaults and organisation locks applied.
+fn core_settings_json(s: &S) -> Result<Value, ApiError> {
     let mut all = (*s.cached_settings()?).clone();
-    all.retain(|key, _| !key.starts_with("relay."));
+    all.retain(|key, _| !PRIVATE_SETTING_PREFIXES.iter().any(|prefix| key.starts_with(prefix)));
     all.entry("agent.mode").or_insert(json!("ask"));
+    all.entry(crate::REOPEN_SETTING).or_insert(json!(true));
     all.entry("theme").or_insert(json!("system"));
     // Where Mini opens (D4): the person's choice, a fresh profile lands on the Dashboard when it is installed
     // (CR DB4), and an organization can enforce `dashboard.startPage` inside its workspaces.
-    let (start, start_locked) = start_page(&s, all.get("general.startPage").and_then(|v| v.as_str()));
+    let (start, start_locked) = start_page(s, all.get("general.startPage").and_then(|v| v.as_str()));
     all.insert("general.startPage".into(), json!(start));
     all.insert("general.startPageLocked".into(), json!(start_locked));
     all.entry("onboarding").or_insert(json!({ "done": false }));
     all.entry(crate::engines::SETTING).or_insert(json!(crate::engines::SYSTEM));
     // Developer mode (D21): what the person chose, forced off while the organisation locks it (`devices.allowDeveloperMode`).
-    let locked = !crate::engines::devmode::allowed(&s);
-    all.insert(crate::engines::devmode::SETTING.into(), json!(crate::engines::devmode::setting_on(&s) && !locked));
+    let locked = !crate::engines::devmode::allowed(s);
+    all.insert(crate::engines::devmode::SETTING.into(), json!(crate::engines::devmode::setting_on(s) && !locked));
     all.insert("developer.modeLocked".into(), json!(locked));
     // Background Mini (AK20): what the person chose, forced off while the organization locks it (`background.allow`). The
     // desktop's facts (tray, login item status) are in `GET /api/v1/background`.
-    let bg = crate::background::prefs(&s);
+    let bg = crate::background::prefs(s);
     all.insert(crate::background::KEEP_SETTING.into(), json!(bg.keep_running));
     all.insert(crate::background::LOGIN_SETTING.into(), json!(bg.start_at_login));
     all.insert("background.locked".into(), json!(!bg.allowed));
     all.insert(crate::background::ISLAND_SETTING.into(), json!(bg.island));
     // Mini's own widget suggestions from local usage counters (AK10): on unless the person switched them off.
-    all.insert(crate::usage::SETTING.into(), json!(crate::usage::enabled(&s)));
-    ok(Value::Object(all))
+    all.insert(crate::usage::SETTING.into(), json!(crate::usage::enabled(s)));
+    Ok(Value::Object(all))
 }
 
 const DASHBOARD_APP: &str = "dev.mini.dashboard";
@@ -1905,9 +2505,19 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     if obj.keys().any(|key| key.starts_with("relay.")) {
         return Err(err(ErrorCode::Forbidden, "Use the local Mini Relay management API for relay settings."));
     }
+    // A channel's state names who is connected: written here it would be a pairing nobody approved.
+    if obj.keys().any(|key| key.starts_with("channels.")) {
+        return Err(err(ErrorCode::Forbidden, "Use the Channels page in Settings for chat channel settings."));
+    }
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+        }
+        if k == crate::biometric::SETTING {
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
+        }
+        if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
+            return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
         }
         if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
             return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));
@@ -2000,6 +2610,39 @@ fn provider_public(p: &Value) -> Value {
     v
 }
 
+/// Checks a provider's declared speech models (`{transcribe?, speak?, voice?}`) and drops blank
+/// fields. Null when nothing is declared. Only OpenAI-style providers have speech endpoints.
+fn provider_speech(kind: &str, v: &Value) -> Result<Value, ApiError> {
+    if v.is_null() {
+        return Ok(Value::Null);
+    }
+    let o = v.as_object().ok_or_else(|| err(ErrorCode::InvalidInput, "speech must be an object"))?;
+    let mut out = serde_json::Map::new();
+    for (k, val) in o {
+        if !matches!(k.as_str(), "transcribe" | "speak" | "voice") {
+            return Err(err(ErrorCode::InvalidInput, "speech takes transcribe, speak and voice"));
+        }
+        let name = match val {
+            Value::Null => continue,
+            Value::String(x) => x.trim(),
+            _ => return Err(err(ErrorCode::InvalidInput, "speech model names must be text")),
+        };
+        if name.len() > 100 || name.chars().any(char::is_control) {
+            return Err(err(ErrorCode::InvalidInput, "speech model names are at most 100 characters"));
+        }
+        if !name.is_empty() {
+            out.insert(k.clone(), json!(name));
+        }
+    }
+    if out.is_empty() {
+        return Ok(Value::Null);
+    }
+    if !matches!(kind, "openai" | "openai_compatible") {
+        return Err(err(ErrorCode::InvalidInput, "only openai and openai_compatible providers have speech models"));
+    }
+    Ok(Value::Object(out))
+}
+
 async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     // Agent detection stats files and may ask the keychain, so it runs off the async workers,
@@ -2083,8 +2726,17 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
     if id.is_empty() || id.len() > 64 {
         return Err(err(ErrorCode::InvalidInput, "id is not valid"));
     }
+    // The speech models installed on this computer answer to this id (mini-caps speech.rs).
+    if id == mini_caps::speech::LOCAL_PROVIDER {
+        return Err(err(ErrorCode::InvalidInput, "this id is used for speech on this device; pick another"));
+    }
     let mut list = providers(&s)?;
     let existing = list.iter().position(|p| p["id"] == id);
+    // The speech models a provider declares: sent means replace (null clears), left out means keep.
+    let speech = match b.get("speech") {
+        None => existing.and_then(|i| list[i].get("speech").cloned()).unwrap_or(Value::Null),
+        Some(v) => provider_speech(kind, v)?,
+    };
     let mut key_item = existing.and_then(|i| list[i].get("apiKeyItem").cloned()).unwrap_or(Value::Null);
     if let Some(key) = b["apiKey"].as_str().filter(|k| !k.is_empty()) {
         let vault = s.vault()?.clone();
@@ -2095,13 +2747,14 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
         let item = vault.create(crate::backends::api_key_item(&title, kind, key))?;
         key_item = item["id"].clone();
     }
-    let default = b["default"].as_bool().unwrap_or(list.is_empty());
+    // The first provider added becomes the default, unless it has no chat models (a speech-only server).
+    let default = b["default"].as_bool().unwrap_or(list.is_empty() && !models.is_empty());
     if default {
         for p in list.iter_mut() {
             p["default"] = json!(false);
         }
     }
-    let entry = json!({
+    let mut entry = json!({
         "id": id,
         "kind": kind,
         "baseUrl": b["baseUrl"],
@@ -2110,6 +2763,9 @@ async fn upsert_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Va
         "default": default,
         "name": b["name"].as_str().unwrap_or(kind),
     });
+    if !speech.is_null() {
+        entry["speech"] = speech;
+    }
     match existing {
         Some(i) => list[i] = entry.clone(),
         None => list.push(entry.clone()),
@@ -2186,13 +2842,14 @@ async fn set_acp_turns(
 
 async fn list_acp_registrations(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let mut rows = Vec::new();
-    for id in s.store.kv_list(ACP_NS, "acp_")? {
-        if let Some(row) = s.store.kv_get(ACP_NS, &id)? {
-            rows.push(acp_public(&id, &row));
-        }
-    }
-    ok(json!(rows))
+    ok(blocking(move || acp_registrations_json(&s)).await?)
+}
+
+/// Every agent registration in key order, as [`acp_public`] shows it. One range query over `core:acp` (it was one
+/// `kv_list` plus one `kv_get` per registration); `kv_get_prefix` unseals each row exactly as `kv_get` does.
+fn acp_registrations_json(s: &S) -> mini_contract::MiniResult<Value> {
+    let rows: Vec<Value> = s.store.kv_get_prefix(ACP_NS, "acp_")?.iter().map(|(id, row)| acp_public(id, row)).collect();
+    Ok(Value::Array(rows))
 }
 
 async fn register_acp(
@@ -2263,9 +2920,11 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
     ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
 }
 
-async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `?quiet=1` is the shell refreshing quota on its own: a failure is answered but not recorded.
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+    let quiet = q.get("quiet").is_some_and(|v| v == "1");
+    ok(crate::agent_autoreg::check_and_record(&s, &id, quiet).await?)
 }
 
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
@@ -2289,7 +2948,7 @@ async fn restore_detected(State(s): State<S>, c: Caller, Path(id): Path<String>)
 
 async fn get_routing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(s.store.kv_get(MODEL_NS, "routing")?.unwrap_or_else(|| json!({})))
+    ok(blocking(move || Ok(s.store.kv_get(MODEL_NS, "routing")?.unwrap_or_else(|| json!({})))).await?)
 }
 
 async fn put_routing(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -2305,6 +2964,12 @@ async fn put_routing(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> mini_contract::MiniResult<T> + Send + 'static) -> ApiResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?.map_err(ApiError)
+}
+
+/// [`blocking`] for a handler body that builds its own [`ApiError`]s: SQLite reads and writes (and disk reads) run on
+/// the blocking pool, so a slow query or a busy writer never stalls a tokio worker that is serving other requests.
+async fn off_worker<T: Send + 'static>(f: impl FnOnce() -> Result<T, ApiError> + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| err(ErrorCode::Internal, e.to_string()))?
 }
 
 /// Shell body `{kind, title, site?, username?, provider?, secret}` → mini-caps item JSON
@@ -2422,6 +3087,9 @@ async fn vault_get(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let v = s.vault()?.clone();
     if matches!(q.get("reveal").map(String::as_str), Some("1" | "true")) {
         let id2 = id.clone();
+        // Touch ID, when the person turned it on and this computer can ask, is an extra step before the secret leaves the vault.
+        let st = s.clone();
+        blocking(move || crate::biometric::confirm(&st.store, "reveal a saved secret")).await?;
         let item = vault_reveal_out(blocking(move || v.reveal(&id2)).await?);
         s.log(&Actor::User, None, "vault.revealed", None, format!("Revealed {}", item["title"].as_str().unwrap_or("an item")), "ok", json!({ "item": id }), None, None);
         return ok(item);
@@ -2547,19 +3215,55 @@ async fn agent_connect_poll(State(s): State<S>, _l: SameOrigin, Path(request_id)
     }
 }
 
+/// Disconnect (TRUST-HOST.md Part 5): the agent's tokens stop working, and its pane scopes in the ledger are struck with it.
 async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
-    s.store.tokens_delete_for_agent(&id)?;
-    s.store.agent_set_status(&id, "revoked")?;
-    s.token_changed.notify_waiters();
-    s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
+    crate::guest::disconnect(&s, &id)?;
     ok(json!({}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `GET /models/acp` reads the namespace in one query and answers exactly what the `kv_list` + per-key `kv_get`
+    /// loop answered: same rows, same (key) order, nothing outside the `acp_` prefix, for 0, 1 and many rows.
+    #[test]
+    fn acp_registrations_match_the_per_key_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        let per_key = |s: &S| -> Value {
+            let mut rows = Vec::new();
+            for id in s.store.kv_list(ACP_NS, "acp_").unwrap() {
+                if let Some(row) = s.store.kv_get(ACP_NS, &id).unwrap() {
+                    rows.push(acp_public(&id, &row));
+                }
+            }
+            json!(rows)
+        };
+        // neighbours of the prefix never show up
+        for key in ["acp", "acp`x", "acq_1", "zz"] {
+            s.store.kv_set(ACP_NS, key, &json!({ "name": key })).unwrap();
+        }
+        assert_eq!(acp_registrations_json(&s).unwrap(), json!([]));
+        assert_eq!(acp_registrations_json(&s).unwrap(), per_key(&s));
+        let rows = [
+            ("acp_m", json!({ "name": "M", "allowTurns": true, "status": { "ok": true }, "history": [{ "t": 1 }] })),
+            ("acp_b", json!({ "name": "B", "command": "/bin/sh", "args": [], "checkError": "boom", "detectedId": "claude" })),
+            ("acp_Z", json!({ "name": "Z" })),
+            ("acp_a1", json!({ "name": "A1", "allowTurns": false })),
+            ("acp_a", json!({ "name": "A" })),
+        ];
+        for (n, (key, row)) in rows.iter().enumerate() {
+            s.store.kv_set(ACP_NS, key, row).unwrap();
+            let got = acp_registrations_json(&s).unwrap();
+            assert_eq!(got, per_key(&s), "after {} rows", n + 1);
+            assert_eq!(got.as_array().unwrap().len(), n + 1);
+        }
+        let all = acp_registrations_json(&s).unwrap();
+        let ids: Vec<&str> = all.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["acp_Z", "acp_a", "acp_a1", "acp_b", "acp_m"]);
+    }
 
     #[test]
     fn civil_dates() {
@@ -2589,6 +3293,9 @@ mod tests {
                 let path = uri.path_and_query().map(|p| p.to_string()).unwrap_or_default();
                 if !path.contains("/collab/") {
                     return StatusCode::NOT_FOUND.into_response();
+                }
+                if path.ends_with("walkthrough-share-receipt?operationId=unsupported_portal") {
+                    return (StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "No such endpoint."}}))).into_response();
                 }
                 if path.contains("/readonly/") {
                     return (StatusCode::FORBIDDEN, Json(json!({"error": {"code": "forbidden", "message": "You have read-only access to this room."}}))).into_response();
@@ -2651,6 +3358,115 @@ mod tests {
         let (status, v) = call("POST", "/collab/workspace/ws_1/readonly/ops".into(), app.clone(), Some(ops.clone())).await;
         assert_eq!((status, v["error"]["code"].as_str()), (403, Some("forbidden")));
 
+        let (canvas, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.canvas"), None, json!({}), None).unwrap();
+        let (canvas_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.canvas"), None, json!({}), None).unwrap();
+        let canvas_path = "/collab/workspace/ws_1/canvas-workshop";
+        let identity = format!("account={account}&org=org_1");
+        let ballot = format!("{canvas_path}/workshop-ballot-receipt?{identity}&workshop=abcdefghijkl&seal=voteclose_demo");
+        let (status, v) = call("GET", ballot.clone(), canvas.clone(), None).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.mini.canvas/canvas-workshop/workshop-ballot-receipt/abcdefghijkl?seal=voteclose_demo");
+        assert_eq!(v["auth"], "Bearer ptok");
+        for wrong in [canvas_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("GET", format!("{ballot}&app_id=dev.mini.canvas"), wrong, None).await.0, 404);
+        }
+        assert_eq!(call("POST", ballot.clone(), canvas.clone(), Some(json!({}))).await.0, 404);
+        assert_eq!(call("GET", ballot.replace("canvas-workshop", "other-room"), canvas.clone(), None).await.0, 404);
+        assert_eq!(call("GET", ballot.replace("voteclose_demo", "bad%2Fseal"), canvas.clone(), None).await.0, 400);
+        assert_eq!(call("GET", format!("{canvas_path}/workshop-ballot-receipt?workshop=abcdefghijkl&seal=voteclose_demo"), canvas.clone(), None).await.0, 400);
+        let close = format!("{canvas_path}/workshop-close?{identity}");
+        let fence = json!({"workshopId":"abcdefghijkl","expectedEpoch":5,"expectedHead":4,"expectedWorkshopSeq":1});
+        let (status, v) = call("POST", close.clone(), canvas.clone(), Some(fence.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.mini.canvas/canvas-workshop/workshop-close");
+        assert_eq!(v["body"], fence);
+        assert_eq!(call("GET", close, canvas, None).await.0, 404);
+
+        let (browser, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.browser"), None, json!({}), None).unwrap();
+        let action = "/collab/project/prj_1/walkthrough-review/walkthrough-end";
+        let end = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"session":"s_resume"});
+        let (status, v) = call("POST", format!("{action}?app_id=dev.other.app"), browser.clone(), Some(end.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-end");
+        assert_eq!(v["body"], end);
+        assert_eq!(call("POST", action.into(), app.clone(), Some(end.clone())).await.0, 404);
+        assert_eq!(call("POST", format!("{action}?app_id=dev.mini.browser"), shell.clone(), Some(end.clone())).await.0, 404);
+        assert_eq!(call("POST", "/collab/workspace/ws_1/walkthrough-review/walkthrough-end".into(), browser.clone(), Some(end)).await.0, 404);
+        let share = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"url":"https://example.test/review","title":"Review"});
+        let (status, v) = call("POST", "/collab/project/prj_1/walkthrough-review/walkthrough-share".into(), browser.clone(), Some(share.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share");
+        assert_eq!(v["body"], share);
+        assert_eq!(call("POST", "/collab/project/prj_1/walkthrough-review/walkthrough-share?app_id=dev.mini.browser".into(), app.clone(), Some(share)).await.0, 404);
+
+        let receipt_path = "/collab/project/prj_1/walkthrough-review/walkthrough-share-receipt";
+        let receipt = format!("{receipt_path}?{identity}&operationId=p184_first_exact_step&since=123&title=private");
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let lookup = client.get(format!("{base}{receipt}")).bearer_auth(&browser).send().await.unwrap();
+        assert_eq!(lookup.status().as_u16(), 200);
+        assert_eq!(lookup.headers()["cache-control"], "private, no-store");
+        let forwarded: Value = lookup.json().await.unwrap();
+        assert_eq!(forwarded, json!({"method":"GET",
+            "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?operationId=p184_first_exact_step",
+            "auth":"Bearer ptok","body":null}));
+        let probe = format!("{receipt_path}?{identity}&probe=1&title=private");
+        let (status, forwarded) = call("GET", probe.clone(), browser.clone(), None).await;
+        assert_eq!(status, 200);
+        assert_eq!(forwarded, json!({"method":"GET",
+            "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?probe=1",
+            "auth":"Bearer ptok","body":null}));
+        assert_eq!(call("GET", format!("{probe}&operationId=p184_first_exact_step"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", probe.replace("probe=1", "probe=0"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", format!("{probe}&app_id=dev.mini.browser"), app.clone(), None).await.0, 404);
+        let (browser_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.browser"), None, json!({}), None).unwrap();
+        for wrong in [browser_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("GET", format!("{receipt}&app_id=dev.mini.browser"), wrong, None).await.0, 404);
+        }
+        for wrong_path in [
+            receipt.replace("project/prj_1", "workspace/ws_1"),
+            receipt.replace("walkthrough-review", "other-room"),
+            receipt.replace("org_1", "org_2"),
+            receipt.replace(&account, "missing_account"),
+        ] {
+            assert_eq!(call("GET", wrong_path, browser.clone(), None).await.0, 404);
+        }
+        assert_eq!(call("GET", format!("{receipt_path}?operationId=p184_first_exact_step"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", receipt.replace("p184_first_exact_step", "bad%2Foperation"), browser.clone(), None).await.0, 400);
+        let body_read = client.get(format!("{base}{receipt}")).bearer_auth(&browser)
+            .json(&json!({"title":"private"})).send().await.unwrap();
+        assert_eq!(body_read.status().as_u16(), 400);
+        assert_eq!(call("POST", receipt.clone(), browser.clone(), Some(json!({}))).await.0, 404);
+        assert_eq!(call("GET", receipt.replace("p184_first_exact_step", "unsupported_portal"), browser.clone(), None).await.0, 404);
+
+        let remove = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"guestId":"u2"});
+        let guest_action = "/collab/project/prj_1/walkthrough-review/walkthrough-remove-guest";
+        let (status, v) = call("POST", guest_action.into(), browser.clone(), Some(remove.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-remove-guest");
+        assert_eq!(v["body"], remove);
+        assert_eq!(call("POST", format!("{guest_action}?app_id=dev.mini.browser"), app.clone(), Some(remove)).await.0, 404);
+
+        let presence_action = "/collab/project/prj_1/walkthrough-review/walkthrough-presence";
+        let beat = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"session":"s_resume"});
+        let (status, v) = call("POST", presence_action.into(), browser.clone(), Some(beat.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-presence");
+        assert_eq!(v["body"], beat);
+        assert_eq!(call("POST", presence_action.into(), app.clone(), Some(beat.clone())).await.0, 404);
+        assert_eq!(call("POST", format!("{presence_action}?app_id=dev.mini.browser"), shell.clone(), Some(beat)).await.0, 404);
+
+        for (action, body) in [
+            ("walkthrough-invite-candidates", json!({"expectedEpoch":5,"expectedHead":4,"started":12,"query":"Sam"})),
+            ("walkthrough-invite", json!({"expectedEpoch":5,"expectedHead":4,"started":12,"guestId":"u2"})),
+        ] {
+            let path = format!("/collab/project/prj_1/walkthrough-review/{action}");
+            let (status, v) = call("POST", path.clone(), browser.clone(), Some(body.clone())).await;
+            assert_eq!(status, 200, "{v}");
+            assert_eq!(v["path"], format!("/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/{action}"));
+            assert_eq!(v["body"], body);
+            assert_eq!(call("POST", format!("{path}?app_id=dev.mini.browser"), app.clone(), Some(body)).await.0, 404);
+        }
+
         // the shell names the app
         let (_, v) = call("GET", "/collab/workspace/ws_1/main?app_id=dev.other.app".into(), shell.clone(), None).await;
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.other.app/main");
@@ -2693,6 +3509,131 @@ mod tests {
         // an app gets neither
         assert_eq!(call("GET", "/accounts", app.clone(), None).await.0, 403);
         assert_eq!(call("DELETE", "/accounts/acct_nope", app, None).await.0, 403);
+        host.shutdown.shutdown();
+    }
+
+    const DAY: i64 = 86_400_000;
+
+    /// `GET /activity/stats` as it was before it moved off the worker: every day filtered every row.
+    fn activity_stats_per_day_filter(s: &S, weeks: i64, now: i64) -> Value {
+        let today = now.div_euclid(DAY);
+        let first = today - weeks * 7 + 1;
+        let rows = s.store.activity_day_counts(first * DAY).unwrap();
+        let mut days: Vec<Value> = Vec::new();
+        let mut totals: serde_json::Map<String, Value> = serde_json::Map::new();
+        let mut all = 0i64;
+        for d in first..=today {
+            let (y, m, dd) = civil(d);
+            let mut by = serde_json::Map::new();
+            let mut count = 0;
+            for (_, kind, n) in rows.iter().filter(|r| r.0 / DAY == d) {
+                by.insert(kind.clone(), json!(n));
+                count += n;
+                let t = totals.get(kind).and_then(|v| v.as_i64()).unwrap_or(0);
+                totals.insert(kind.clone(), json!(t + n));
+            }
+            all += count;
+            days.push(json!({ "day": d * DAY, "date": format!("{y:04}-{m:02}-{dd:02}"), "count": count, "byActor": by }));
+        }
+        let (actions, allowed, denied, runs) = s.store.activity_totals(first * DAY).unwrap();
+        json!({
+            "weeks": weeks,
+            "days": days,
+            "totals": { "actions": actions, "allowed": allowed, "denied": denied, "runs": runs, "all": all },
+            "byActor": totals,
+        })
+    }
+
+    /// Activity rows `days_back` days before `now` (negative: after it), by three kinds of actor.
+    fn seed_activity(s: &S, now: i64, days_back: &[i64]) {
+        let actors = [Actor::User, Actor::System, Actor::App { app_id: "dev.acme.board".into() }];
+        for (k, back) in days_back.iter().enumerate() {
+            s.store
+                .activity_insert(&mini_contract::ActivityEvent {
+                    id: new_id("act"),
+                    at: now - back * DAY - k as i64 * 1000,
+                    actor: actors[k % 3].clone(),
+                    app_id: None,
+                    kind: if k % 2 == 0 { "action.invoke".into() } else { "decision".into() },
+                    action: None,
+                    summary: format!("row {k}"),
+                    result: if k % 4 == 0 { "denied".into() } else { "ok".into() },
+                    detail: json!({}),
+                    task: if k % 5 == 0 { Some(format!("t{k}")) } else { None },
+                    context: None,
+                })
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn activity_stats_answer_what_the_per_day_filter_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        let now = 20_000 * DAY + 12 * 3_600_000;
+        for weeks in [1, 2, 20, 104] {
+            assert_eq!(activity_stats_blocking(&s, weeks, now).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "empty, {weeks} weeks");
+        }
+        // today (several), the days of the first week and the one before it, long ago, and tomorrow (clock skew)
+        seed_activity(&s, now, &[0, 0, 0, 1, 2, 3, 6, 6, 7, 13, 140, 727, 728, 800, -1]);
+        for weeks in [1, 2, 20, 104] {
+            assert_eq!(activity_stats_blocking(&s, weeks, now).unwrap(), activity_stats_per_day_filter(&s, weeks, now), "{weeks} weeks");
+        }
+        let v = activity_stats_blocking(&s, 1, now).unwrap();
+        assert_eq!((v["days"].as_array().unwrap().len(), v["totals"]["all"].as_i64()), (7, Some(8)), "{v}");
+        assert_eq!(v["days"][6]["count"], 3, "{v}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn grants_and_activity_stats_are_served_from_the_blocking_pool_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let base = format!("{}/api/v1", host.url());
+        let get = |path: &str, token: &str| {
+            let (url, token) = (format!("{base}{path}"), token.to_string());
+            async move {
+                let r = portal::request("GET", url, Some(token), None).await.unwrap();
+                (r.status, serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null))
+            }
+        };
+        let s = host.state.clone();
+        for (id, app) in [("g_1", "dev.acme.board"), ("g_2", "dev.acme.board"), ("g_3", "dev.acme.notes")] {
+            s.store
+                .grant_insert(&mini_contract::Grant {
+                    id: id.into(),
+                    app_id: app.into(),
+                    capability: "storage.kv".into(),
+                    constraints: json!({}),
+                    scope: Scope { kind: ScopeKind::User, id: None },
+                    decision: RuleDecision::Allow,
+                    granted_by: "user".into(),
+                    created_at: now_ms(),
+                    expires_at: None,
+                })
+                .unwrap();
+        }
+        seed_activity(&s, now_ms(), &[0, 0, 1, 9]);
+        let shell = host.shell_token.clone();
+
+        let (status, all) = get("/grants", &shell).await;
+        assert_eq!(status, 200, "{all}");
+        assert_eq!(all, to_value(&s.store.grant_list(None).unwrap()));
+        let (_, board) = get("/grants?app=dev.acme.board", &shell).await;
+        assert_eq!(board, to_value(&s.store.grant_list(Some("dev.acme.board")).unwrap()));
+        assert_eq!(board.as_array().map(Vec::len), Some(2), "{board}");
+
+        let before = activity_stats_per_day_filter(&s, 2, now_ms());
+        let (status, stats) = get("/activity/stats?weeks=2", &shell).await;
+        let after = activity_stats_per_day_filter(&s, 2, now_ms());
+        assert_eq!(status, 200, "{stats}");
+        assert!(stats == before || stats == after, "{stats}");
+        assert_eq!(get("/activity/stats?weeks=999", &shell).await.1["days"].as_array().map(Vec::len), Some(104 * 7));
+
+        // still the shell's only: refused before any work is queued
+        let (app, _) = s.mint_token(TokenKind::App, Some("dev.acme.board"), None, json!({}), None).unwrap();
+        assert_eq!(get("/grants", &app).await.0, 403);
+        assert_eq!(get("/activity/stats", &app).await.0, 403);
+        assert_eq!(get("/grants", "nope").await.0, 401);
         host.shutdown.shutdown();
     }
 }

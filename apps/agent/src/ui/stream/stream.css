@@ -1,0 +1,174 @@
+/* Labs · Stream (Stream.tsx). Colours, type, radii and spacing come from the kit tokens, so light and dark follow the theme. */
+.st-root { flex: 1; min-height: 0; display: flex; height: 100%; background: var(--ground); }
+.st-off { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); color: var(--muted); text-align: center; }
+.st-off p { margin: 0; }
+
+/* The rail: Lists, then Companions. */
+.st-rail { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-35) var(--sp-15); border-right: 1px solid var(--hair); background: var(--side); overflow: auto; }
+.st-rail-head { margin: 0 var(--sp-2) var(--sp-1); }
+.st-lists { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.st-list { width: 100%; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.st-list:hover { background: var(--c-row-hov-c, var(--hover)); }
+.st-list[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+.st-list-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-list-count { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.st-rail-hint { margin: var(--sp-2) var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* The stream. */
+.st-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.st-scroll { flex: 1; min-height: 0; overflow: auto; }
+.st-days { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-5); }
+.st-note { max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); color: var(--muted); }
+.st-days .st-note { padding: 0; }
+.st-day { display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-day-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+
+/* Entries hang off one dotted line: a dot per entry, the line running between them. */
+.st-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; position: relative; }
+.st-entry { position: relative; display: flex; gap: var(--sp-3); padding: var(--sp-15) 0 var(--sp-25); }
+.st-entry::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 1px dotted var(--hair3); }
+.st-entry:first-child::before { top: var(--sp-35); }
+.st-entry:last-child::before { bottom: auto; height: var(--sp-35); }
+.st-entry:only-child::before { display: none; }
+.st-dot { position: relative; flex: none; width: 9px; height: 9px; margin-top: var(--sp-15); border-radius: var(--r-round); background: var(--raised); box-shadow: 0 0 0 1px var(--hair3); }
+.st-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.st-entry-row { display: flex; align-items: baseline; gap: var(--sp-3); }
+.st-text { flex: 1; min-width: 0; font-size: var(--fs-title); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.st-time { flex: none; color: var(--faint); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.st-from { color: var(--muted); font-size: var(--fs-sm); }
+.st-replies { display: flex; flex-direction: column; gap: var(--sp-15); }
+
+/* Link cards: the site and, when known, the title. Nothing is fetched. */
+.st-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.st-card { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur-fast) var(--ease); }
+.st-card:hover { box-shadow: var(--c-card-sh, var(--hover-shadow)); }
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  /* Under a look the card edge is one shadow at rest and on hover, so the hover would not show; it tints the card instead. */
+  :where(:root[data-look]:not([data-contrast="more"])) .st-card:hover { background: color-mix(in srgb, var(--ink) 4%, var(--raised)); }
+}
+.st-card > svg { flex: none; color: var(--muted); }
+.st-card-text { min-width: 0; display: flex; flex-direction: column; }
+.st-card-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-card-host { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A note of highlights from the Browser: the page on top (a link that opens only when pressed), each passage in its colour,
+   the colour also said in words for a screen reader, and the thought under it. The colours are the kit's own tones. */
+.st-hl-note { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--ink); }
+.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.st-hl-page { display: flex; flex-direction: column; gap: var(--sp-15); }
+.st-hl-source { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.st-hl-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold); }
+.st-hl-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-hl-link:hover .st-hl-title { text-decoration: underline; }
+.st-hl-link > svg { flex: none; color: var(--muted); }
+.st-hl-host { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+.st-hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-hl { margin: 0; padding: var(--sp-1) var(--sp-25); border-left: 3px solid var(--hair3); border-radius: var(--r-sm); background: var(--hover); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-hl p { margin: 0; }
+.st-hl p + p { margin-top: var(--sp-15); }
+.st-hl[data-color="yellow"] { border-left-color: var(--warn); background: var(--warn-wash); }
+.st-hl[data-color="blue"] { border-left-color: var(--progress); background: var(--progress-wash); }
+.st-hl[data-color="pink"] { border-left-color: var(--mark); background: var(--mark-wash); }
+.st-hl[data-color="green"] { border-left-color: var(--ok); background: var(--ok-wash); }
+.st-hl-thought { margin: var(--sp-1) 0 0 var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-hl-more { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* In a Room: This room or All rooms, above the lists. */
+.st-rooms { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0 var(--sp-2) var(--sp-25); padding: 0; border: 0; }
+.st-room-chip { border: 0; font: inherit; font-size: var(--fs-sm); color: var(--ink2); cursor: default; }
+.st-room-chip[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+
+/* The box at the bottom. */
+.st-composer { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; max-width: 720px; margin: 0 auto; padding: var(--sp-25) var(--sp-6) var(--sp-35); box-sizing: border-box; }
+.st-input { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); }
+.st-composer-row { display: flex; align-items: center; gap: var(--sp-2); }
+.st-hint { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* A narrow pane: the lists run along the top instead of down the side. */
+@media (max-width: 560px) {
+  .st-root { flex-direction: column; }
+  .st-rail { width: auto; flex-direction: row; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-right: 0; border-bottom: 1px solid var(--hair); overflow-x: auto; overflow-y: hidden; }
+  .st-rail-head, .st-rail-hint { display: none; }
+  .st-lists { flex-direction: row; }
+  .st-list { width: auto; white-space: nowrap; }
+  .st-list-name { overflow: visible; }
+  .st-days, .st-note, .st-composer { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+}
+
+/* Companions in the rail: face, name, what it is doing now, Manage; then Add a companion. */
+.st-companions { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-4); }
+.st-comp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.st-comp { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
+.st-comp > .btn { flex: none; }
+.st-comp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.st-comp-name { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-comp-state { color: var(--muted); font-size: var(--fs-meta); }
+.st-comp-state[data-state="Reading"], .st-comp-state[data-state="Thinking"], .st-comp-state[data-state="Writing"] { color: var(--agent-ink); }
+.st-comp-add { align-self: flex-start; margin-left: var(--sp-1); }
+.st-comp-form { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.st-comp-form .lbl { margin: var(--sp-1) 0 0; }
+.st-comp-form .st-rail-hint { margin: var(--sp-1) 0 0; }
+.st-comp-form-row { display: flex; gap: var(--sp-15); margin-top: var(--sp-1); }
+
+/* A companion's reply, hanging under its entry. */
+.st-reply-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.st-reply { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.st-reply > :first-child { flex: none; margin-top: var(--sp-05); }
+.st-reply-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-reply-head { display: flex; align-items: baseline; gap: var(--sp-2); }
+.st-reply-who { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-reply-summary { margin: 0; color: var(--ink); font-weight: var(--fw-semibold); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-reply-text { color: var(--ink2); line-height: var(--lh); overflow-wrap: anywhere; }
+.st-reply-text[data-folded="true"] { max-height: calc(var(--lh) * 4em); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black 60%, transparent); mask-image: linear-gradient(to bottom, black 60%, transparent); /* style-ok: a mask, not a colour */ }
+.st-reply-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.st-reply-more:hover { text-decoration: underline; }
+.st-reply-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+
+@media (max-width: 560px) {
+  .st-companions { flex-direction: row; align-items: center; margin-top: 0; }
+  .st-comp-list { flex-direction: row; }
+  .st-comp-state, .st-comp > .btn { display: none; }
+}
+
+/* An entry jumped to (an echo, Go to entry): marked for a moment, fading out. */
+.st-entry:focus { outline: none; }
+.st-entry:focus-visible > .st-entry-main { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.st-entry[data-flash="true"]::after { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-2)); border-radius: var(--r-md); background: var(--agent-wash); pointer-events: none; animation: st-flash var(--dur-loop) var(--ease) forwards; }
+@keyframes st-flash { 0%, 40% { opacity: 1 } 100% { opacity: 0 } }
+
+/* Come back to it: the clock beside an entry's time, the line while it waits, a companion's suggestion, and Back for you. */
+.st-entry-tools { flex: none; display: flex; align-items: center; margin: calc(-1 * var(--sp-1)) 0; }
+.st-later-btn .ib { color: var(--faint); }
+.st-later-btn[data-on="true"] .ib { color: var(--agent-ink); }
+.st-entry:hover .st-later-btn:not([data-on="true"]) .ib, .st-later-btn:not([data-on="true"]) .ib:focus-visible, .st-later-btn:not([data-on="true"]) .ib[aria-expanded="true"] { color: var(--muted); }
+.st-later-line, .st-suggest, .st-backlink { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.st-suggest { color: var(--ink2); }
+.st-link-btn { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
+.st-link-btn:hover { text-decoration: underline; }
+.st-link-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.st-back { max-width: 720px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); box-sizing: border-box; }
+.st-back-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-back-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-left: 2px solid var(--agent-line); }
+.st-back-text { margin: 0; color: var(--ink); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-back-meta { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.st-back-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+
+/* Echoes: under a reply, the earlier entries it points back at, in your own words; under those, where they came up again. */
+.st-echoes, .st-backlinks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-echo { width: 100%; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.st-echo:hover { background: var(--c-row-hov-c, var(--fill2)); box-shadow: var(--c-btn-hov-sh, none); }
+.st-echo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.st-echo > svg, .st-backlink > svg { flex: none; color: var(--muted); }
+.st-echo-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-echo-when { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+
+@media (max-width: 560px) {
+  .st-back { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .st-echo-when { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-list, .st-card, .st-echo { transition: none; }
+  .st-entry[data-flash="true"]::after { animation-duration: var(--dur-loop-fast); }
+}
+:root[data-motion="reduced"] .st-list, :root[data-motion="reduced"] .st-card, :root[data-motion="reduced"] .st-echo { transition: none; }

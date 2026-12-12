@@ -1,0 +1,115 @@
+// Look again (Labs): "Forget what Mini saw" on the History page. Hidden with the switch off; on, it says how many pages are kept
+// and forgets them all after a confirmation that it can't be undone.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, type Settings, type TabsState } from "../core/types";
+import type { SnapshotKv } from "../core/lookAgain";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
+const ready = signal(true);
+vi.mock("../state", () => ({ settings, tabs, ready }));
+vi.mock("../mini", () => ({ mini: { kv: {} } }));
+
+const { LookAgainForget } = await import("./LookAgainForget");
+const L = await import("../lookAgain");
+
+function memKv() {
+  const m = new Map<string, unknown>();
+  const kv: SnapshotKv & { m: Map<string, unknown> } = {
+    m,
+    async get<T>(k: string) { return m.get(k) as T | undefined; },
+    async set(k, v) { m.set(k, v); },
+    async delete(k) { m.delete(k); },
+    async list(prefix = "") { return [...m.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+  return kv;
+}
+
+let root: HTMLElement;
+let kv: ReturnType<typeof memKv>;
+const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const show = async () => { await act(async () => { render(h(LookAgainForget, {}), root); }); await settle(); };
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+const press = async (name: string) => { await act(async () => { button(name)!.click(); }); await settle(); };
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  kv = memKv();
+  L.resetSnapshotsForTests(kv);
+  settings.value = { ...DEFAULT_SETTINGS };
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+it("shows nothing with the switch off", async () => {
+  await show();
+  expect(root.innerHTML).toBe("");
+});
+
+describe("with the switch on", () => {
+  beforeEach(async () => {
+    settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+    await L.snapshots().record({ url: "https://a.example/1", text: "one" });
+    await L.snapshots().record({ url: "https://a.example/2", text: "two" });
+  });
+
+  it("says how many pages are kept and forgets them after a confirmation", async () => {
+    await show();
+    expect(root.textContent).toContain("keeps the text of 2 pages on this device for up to 30 days");
+    await press("Forget what Mini saw");
+    expect(root.textContent).toContain("can’t be undone");
+    expect(kv.m.size).toBeGreaterThan(0);
+    await press("Forget");
+    expect(kv.m.size).toBe(0);
+    expect(root.querySelector("[role=status]")?.textContent).toContain("forgot");
+    expect(root.textContent).toContain("0 pages");
+  });
+
+  it("lists the sites never kept, takes one off on request, and Forget leaves the list alone", async () => {
+    await kv.set("browser.lookAgainNever", { v: 1, hosts: ["fern.example", "bank-news.example"] });
+    await show();
+    const group = root.querySelector("[role=group]");
+    expect(group?.getAttribute("aria-label")).toBe("Sites Mini never keeps");
+    expect(group?.textContent).toContain("fern.example");
+    await press("Forget what Mini saw");
+    await press("Forget");
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["fern.example", "bank-news.example"] });
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from fern.example again']")!;
+    await act(async () => { remove.click(); });
+    await settle();
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["bank-news.example"] });
+    expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
+  });
+
+  it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
+    const forget = vi.spyOn(L.snapshots(), "forgetAll");
+    try {
+      await show();
+      await press("Forget what Mini saw");
+      const cancel = button("Cancel"), stale = button("Forget");
+      if (!cancel || !stale) throw new Error("Missing Forget review controls");
+      await act(() => { cancel.click(); stale.click(); });
+      await settle();
+      expect(forget).not.toHaveBeenCalled();
+      expect(await L.snapshots().count()).toBe(2);
+      await press("Forget what Mini saw");
+      const fresh = button("Forget");
+      if (!fresh) throw new Error("Missing fresh Forget review");
+      await act(() => { fresh.click(); fresh.click(); });
+      await settle();
+      expect(forget).toHaveBeenCalledTimes(1);
+      expect(await L.snapshots().count()).toBe(0);
+    } finally {
+      forget.mockRestore();
+    }
+  });
+
+  it("Cancel keeps everything", async () => {
+    await show();
+    await press("Forget what Mini saw");
+    await press("Cancel");
+    expect(await L.snapshots().count()).toBe(2);
+  });
+});

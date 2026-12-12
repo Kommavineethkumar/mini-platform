@@ -10,7 +10,8 @@
       "!**/vendor",
       "!packages",
       "!spikes",
-      "!ui/mock"
+      "!ui/mock",
+      "!docs/design"
     ]
   },
   "formatter": { "enabled": false },

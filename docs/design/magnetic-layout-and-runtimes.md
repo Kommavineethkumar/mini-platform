@@ -338,7 +338,7 @@ Three operations, all built from one primitive: *send transfers to a window, wai
 **Protocol (desktop):**
 
 ```
-source shell → desktop   { type:"runtime.send", to:"main"|"win_N", edge:"left"|"right"|"dock"|"auto",
+source shell → desktop   { type:"runtime.send", to:"main"|"win_N", edge:"left"|"right"|"dock"|"side"|"top"|"auto",
                            nonce, views:[ViewTransfer…], closeSource: bool }
 desktop → target shell   __MINI_SHELL__.runtimeAbsorb({ from, edge, nonce, views })
 target shell → desktop   { type:"runtime.absorbed", nonce, accepted:[index…], reason? }
@@ -369,12 +369,12 @@ export interface RuntimeBus {
 ```ts
 export interface AbsorbResult { layout: ShellLayout; accepted: number[]; ids: string[] }
 /** Add transferred views at an edge. Fills free columns up to `maxCols`, then the dock if empty; the rest is refused. Never closes an existing view. */
-export function absorb(l: ShellLayout, views: ViewTransfer[], edge: "left" | "right" | "dock" | "auto", maxCols: Mode): AbsorbResult
+export function absorb(l: ShellLayout, views: ViewTransfer[], edge: "left" | "right" | "dock" | "side" | "auto", maxCols: Mode): AbsorbResult
 /** Remove views by id without pushing them to recents (they moved, they were not closed). */
 export function release(l: ShellLayout, ids: string[]): ShellLayout
 ```
 
-Rules: a view already open in the target (same app, view and params) is accepted and focused, not duplicated. `edge: "left"` inserts columns before index 0, `"right"` appends, `"dock"` fills an empty dock only, `"auto"` is right then dock. `mode` grows to fit, capped by `maxCols` (`maxPanes.value`). Absorbed columns get `size: undefined` when the target had unset sizes, else the average weight, so nothing collapses.
+Rules: a view already open in the target (same app, view and params) is accepted and focused, not duplicated. `edge: "top"` never reaches `absorb`: the main window keeps that one app view in the strip under its top bar (`state/bandDock.ts`) and refuses when the strip is taken. `edge: "left"` inserts columns before index 0, `"right"` appends, `"dock"` fills an empty dock only, `"side"` fills an empty sidebar panel only, with one view that declares the `sidebar-panel` slot, and counts a copy already open in a column as a new request for the panel, `"auto"` is right then dock. `mode` grows to fit, capped by `maxCols` (`maxPanes.value`). Absorbed columns get `size: undefined` when the target had unset sizes, else the average weight, so nothing collapses. The strip starts 300 px tall; its lower edge drags (or takes the arrow keys, Home and End) between 120 and 720 px, double-click resets it, and the height is kept with the docked view on this device. A short window caps it so 280 px stay for the top bar and workspace.
 
 `store.ts`: `absorbViews(msg)`, `sendViews(ids, to, edge, { closeSource })`, `tearOff(ids)` (replaces the body of `popOut`; `popOut` stays as a thin wrapper).
 

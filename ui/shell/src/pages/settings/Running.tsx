@@ -2,12 +2,14 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Pill, textPx } from "@mini/kit";
+import { Banner, Button, EmptyPanel, ErrorNote, Pill, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
+import { visibleInterval } from "../../state/visibleInterval";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
+import { ErrorState } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, STATE_LABEL, stateKind, summaryLine, usageText } from "./runningModel";
 
@@ -16,10 +18,11 @@ export function Running(props: { toast: PageProps["toast"] }) {
   const act = useAction();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
+    // Not while the window is hidden; on show it asks at once if a period went by, so "next run" is honest again.
+    const stop = visibleInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
     const tap = (ev: { type: string }) => { if (ev.type === "settings.changed") void load.reload(); };
     eventTaps.add(tap as never);
-    return () => { clearInterval(t); eventTaps.delete(tap as never); };
+    return () => { stop(); eventTaps.delete(tap as never); };
   }, []);
   // running.changed, service.exited, schedule.fired and schedule.paused (and a resync after missed events) bump these.
   useWatch(() => [runningTick.value, scheduleTick.value], () => { void load.reload(); });
@@ -44,13 +47,15 @@ export function Running(props: { toast: PageProps["toast"] }) {
   return (
     <>
       <SectionHead title="Running" sub="Services and background tasks, and what they use." />
-      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>{banner}</div>}
-      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
+      {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}>{banner}</Banner>}
+      {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
       <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
-        {rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "4px 0 14px" }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</div>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "4px 0 14px" }}>
+        {/* STA-14: a failed read is never drawn as "Loading..." or as an empty list; the page reads again every few seconds too. */}
+        {!list && load.error && <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list what is running" safe="Nothing was paused, stopped or started. Mini was only reading the list." />}
+        {rows.length === 0 && !(!list && load.error) && <EmptyPanel size="compact" icon={null} title={list ? "Nothing here works in the background yet." : "Loading..."} body={list ? "An app that does shows up here after you install it." : undefined} />}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
         </div>
         <ErrorNote error={act.error} />
@@ -65,10 +70,10 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
   const note = offNote(r);
   const buttons = rowButtons(r, props.paused);
   return (
-    <div data-testid={`running-${r.appId}`} style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div data-testid={`running-${r.appId}`} style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <b style={{ fontWeight: 600 }}>{r.name}</b>
+          <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b>
           <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
         </div>
         <Pill kind={stateKind(r.state)}>{r.state === "paused" || r.state === "error" ? r.stateText : STATE_LABEL[r.state]}</Pill>
@@ -76,7 +81,7 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
       </div>
       {note && <div class="muted" style={{ fontSize: textPx(12.5) }}>{note}</div>}
       {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: textPx(12.5) }}>{r.pausedDetail} Press Resume to let it try again.</div>}
-      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", margin: 0, fontSize: textPx(12.5) }}>
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "var(--sp-1) var(--sp-35)", margin: 0, fontSize: textPx(12.5) }}>
         <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
         <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{r.state === "enabled" || r.state === "running" ? nextText(r.nextAt, now) : "Not scheduled"}</dd>
         <dt class="muted">Runs when</dt>

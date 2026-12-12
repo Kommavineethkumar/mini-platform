@@ -14,8 +14,15 @@ describe("portal requests", () => {
     const client = { request } as unknown as Client;
     await post(client, context, { done: "Shipped", next: "Review", blockers: "", health: "at_risk" });
     expect(request).toHaveBeenCalledWith("POST", "projects/p_1/updates", { health: "at_risk", body: "## Completed\nShipped\n\n## Up next\nReview\n\n## Blockers\nNone", syncProjectHealth: false });
-    await snapshot(client, context, "board", "Release · v1", { ready: true });
-    expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "board", title: "Release · v1", body: { ready: true }, share: { workspaceId: "ws_1", projectId: "p_1" } });
+    await snapshot(client, context, "report", "Release · v1", "Ready for release");
+    expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "report", title: "Release · v1", content: "Ready for release", visibility: "org", workspaceId: "ws_1", projectId: "p_1" });
+  });
+  it("refuses to share without the reviewed workspace and project identifiers", async () => {
+    const request = vi.fn();
+    const client = { request } as unknown as Client;
+    await expect(snapshot(client, { ...context, workspace: "acct/" }, "note", "Check-in", "Fixture")).rejects.toThrow("Choose a workspace or project");
+    await expect(snapshot(client, { ...context, project: "acct/" }, "note", "Check-in", "Fixture")).rejects.toThrow("Choose a workspace or project");
+    expect(request).not.toHaveBeenCalled();
   });
 });
 

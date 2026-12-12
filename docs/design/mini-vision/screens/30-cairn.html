@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 30 Leaving: Cairn</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Cairn (hub: mobile.html#cairn, settings.html#handoff) drawn with what Mini has: the island face and its activity card
+   (.island-card, .isl-need, .isl-kv from ui/shell/src/styles.css), kit chips, fields, a switch and the undo toast.
+   Editor and Terminal stand-ins follow apps/editor and apps/terminal quietly; no new visual language. */
+.st-head { display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--text-scale)); color: var(--muted); }
+.st-head b { color: var(--ink); font-weight: 600; }
+.st-lines { display: flex; flex-direction: column; gap: 6px; }
+.st-lines .inp { height: auto; min-height: 30px; padding: 6px 10px; line-height: 1.4; resize: none; font-family: var(--font); }
+.st-where { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
+.st-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.st-chips .lbl2 { font-size: var(--fs-sm); color: var(--muted); margin-right: 2px; }
+.st-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.st-foot { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.st-foot .grow { flex: 1; min-width: 0; }
+/* Editor stand-in (apps/editor look: mono text on --ground, a quiet tab strip). */
+.ed { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.ed .tabs { display: flex; gap: 2px; height: 34px; align-items: flex-end; padding: 0 8px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.ed .tab { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 7px 7px 0 0; font-size: 12.5px; color: var(--muted); }
+.ed .tab[aria-selected="true"] { background: var(--ground); color: var(--ink); box-shadow: 0 0 0 1px var(--hair); }
+.ed pre { flex: 1; margin: 0; padding: 14px 0; overflow: auto; font: 12.5px/1.65 var(--mono); color: var(--ink); counter-reset: ln; }
+.ed pre span.l { display: block; padding: 0 16px 0 0; }
+.ed pre span.l::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 44px; padding-right: 14px; text-align: right; color: var(--faint); }
+.ed pre span.hl { background: var(--sel); }
+.ed .c { color: var(--muted); } .ed .k { color: var(--accent); } .ed .s { color: var(--ok-ink); }
+.term { position: absolute; inset: 0; background: var(--ground); padding: 12px 16px; font: 12.5px/1.6 var(--mono); color: var(--ink); overflow: auto; white-space: pre-wrap; }
+.term .p { color: var(--accent); } .term .m { color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const code = [
+    `<span class="k">export function</span> retryUpload(file, tries = <span class="k">3</span>) {`,
+    `  <span class="c">// back off 1s, 2s, 4s before giving up</span>`,
+    `  <span class="k">for</span> (<span class="k">let</span> i = <span class="k">0</span>; i &lt; tries; i++) {`,
+    `    <span class="k">const</span> ok = <span class="k">await</span> send(file);`,
+    `    <span class="k">if</span> (ok) <span class="k">return</span> ok;`,
+    `    <span class="k">await</span> wait(<span class="k">1000</span> * <span class="k">2</span> ** i);`,
+    `  }`,
+    `  <span class="k">throw new</span> UploadError(<span class="s">"gave up after retries"</span>);`,
+    `}`,
+  ];
+  const editorHtml = `<div class="mk-app"><div class="ed"><div class="tabs" role="tablist" aria-label="Open files"><div class="tab" role="tab" aria-selected="true">upload.ts</div><div class="tab" role="tab" aria-selected="false">queue.ts</div></div><pre aria-label="upload.ts">${code.map((l, i) => `<span class="l${i === 5 ? " hl" : ""}">${l}</span>`).join("")}</pre></div></div>`;
+  const termHtml = `<div class="mk-app"><div class="term" role="log" aria-label="Terminal output"><span class="p">~/sync-app $</span> npm test -- upload
+<span class="m">  upload › retries three times</span>   ok
+<span class="m">  upload › gives up cleanly</span>       ok
+<span class="m">  upload › resumes a partial file</span> FAIL
+    expected offset 4096, got 0
+
+<span class="p">~/sync-app $</span> </div></div>`;
+
+  // The panes still open. "Browser · Upload resume spec" was just left: its stone is the one drafted first.
+  let panes = [
+    { key: "editor", app: "editor", title: "upload.ts", html: editorHtml, width: 1.3 },
+    { key: "terminal", app: "terminal", title: "sync-app", html: termHtml },
+  ];
+  const DRAFTS = {
+    browser: { app: "browser", pane: "Browser · Upload resume spec", where: "spec.example/uploads, section 4.2 Resuming", l1: "Reading the resume rules in the upload spec, section 4.2.", l2: "Next: check the offset rule against the failing test." },
+    terminal: { app: "terminal", pane: "Terminal · sync-app", where: "~/sync-app on this Mac, last command npm test", l1: "One upload test fails: resume starts at 0, not 4096.", l2: "Next: fix the offset in resume(), then rerun npm test." },
+    editor: { app: "editor", pane: "Editor · upload.ts", where: "upload.ts, line 6 (the back-off wait)", l1: "Editing retryUpload in upload.ts, line 6.", l2: "Next: make the back-off cap at 30 seconds." },
+  };
+  let kept = [];
+  let keepMine = false;
+  let f;
+  function build() {
+    f = Mini.frame({
+      sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "editor", "terminal", "files", "notes"],
+        sections: [
+          { title: "Open", rows: panes.map((p, i) => ({ app: p.app, title: p.title, sel: i === 0 })) },
+          { title: "Kept stones", count: kept.length, rows: kept.map((k) => ({ icon: "flag", title: k.l1, sub: "On Sam's phone" + (k.trigger ? " · " + k.trigger : "") })) },
+        ] },
+      title: "upload.ts",
+      panes: panes.map((p) => Object.assign({}, p)),
+      focus: 0,
+    });
+    // Leaving a pane: its row's close button, "." on a focused row, or ⌘W on the focused pane.
+    f.sidebar.querySelectorAll(".sb-item").forEach((row, i) => {
+      if (i >= panes.length) return;
+      const k = panes[i].key;
+      row.querySelector(".sb-x").addEventListener("click", () => leave(k));
+      row.querySelector(".sb-r").addEventListener("keydown", (e) => { if (e.key === ".") { e.preventDefault(); leave(k); } });
+    });
+  }
+  function leave(key) {
+    panes = panes.filter((p) => p.key !== key);
+    build();
+    draft(DRAFTS[key]);
+  }
+  function draft(d) {
+    if (keepMine) { // "Keep my stones" is on: the draft goes without the press, and can still be put back.
+      const stone = { l1: d.l1, trigger: "" }; kept = [stone].concat(kept); build();
+      Mini.toast({ text: "Stone kept", sub: "Keep my stones is on · " + d.pane, icon: "flag", ms: 10000, undo: () => { kept = kept.filter((k) => k !== stone); build(); } });
+      return;
+    }
+    Mini.island.set({ text: "Stone drafted", icon: "flag", kind: "plain" });
+    const face = f.island.querySelector(".island");
+    const openCard = () => card(d);
+    face.addEventListener("click", openCard);
+    openCard();
+  }
+  function card(d) {
+    let trigger = d.trigger || "";
+    const c = Mini.island.card(`
+  <div class="st-head">${Mini.appIcon(d.app, 14)}<span>You left <b>${esc(d.pane)}</b></span><span style="flex:1"></span><span>Draft · stays on this Mac</span></div>
+  <div class="st-lines">
+    <label for="st-l1" class="mk-sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Where you were</label>
+    <textarea id="st-l1" class="inp" rows="1">${esc(d.l1)}</textarea>
+    <label for="st-l2" class="mk-sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">What you were about to do</label>
+    <textarea id="st-l2" class="inp" rows="1">${esc(d.l2)}</textarea>
+    <div class="st-where">${I("pin", 12)}<span>${esc(d.where)}</span></div>
+  </div>
+  <div class="st-chips" role="radiogroup" aria-label="Bring it back">
+    <span class="lbl2">Bring it back</span>
+    ${[["", "Whenever I look"], ["When Noor replies", "When Noor replies"], ["At 9 tomorrow", "At 9 tomorrow"]].map(([v, l]) => `<button type="button" class="chip" role="radio" aria-checked="${v === trigger}" data-trig="${esc(v)}">${esc(l)}</button>`).join("")}
+  </div>
+  <div class="isl-need"><span style="color:var(--agent);display:flex">${I("info", 14)}</span><span class="s">Mini never sends a stone you did not keep.</span></div>
+  <div class="st-acts"><button type="button" class="btn primary sm" id="st-keep">Keep it</button><button type="button" class="btn sm" id="st-wrong">Not what I was doing</button><span style="flex:1"></span><button type="button" class="btn ghost sm" id="st-drop">Let it go</button></div>
+  <div class="st-foot"><span class="grow">Keep my stones: send each draft without the press. Off by default.</span><button type="button" role="switch" class="mini-switch" aria-checked="${keepMine}" aria-label="Keep my stones" id="st-auto"></button></div>`);
+    const el = c.el;
+    const setTrig = (v) => { trigger = v; el.querySelectorAll("[data-trig]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.trig === v))); };
+    el.querySelectorAll("[data-trig]").forEach((b) => b.addEventListener("click", () => setTrig(b.dataset.trig)));
+    el.querySelector(".st-chips").addEventListener("keydown", (e) => {
+      if (!/^Arrow(Left|Right)$/.test(e.key)) return;
+      const bs = [...el.querySelectorAll("[data-trig]")], i = bs.indexOf(document.activeElement); if (i < 0) return;
+      e.preventDefault(); const n = bs[(i + (e.key === "ArrowRight" ? 1 : -1) + bs.length) % bs.length]; n.focus(); setTrig(n.dataset.trig);
+    });
+    el.querySelector("#st-wrong").addEventListener("click", () => { const l1 = el.querySelector("#st-l1"); l1.value = ""; l1.placeholder = "Say where you were, in a sentence"; l1.focus(); });
+    el.querySelector("#st-drop").addEventListener("click", () => { c.close(); Mini.island.set(null); Mini.toast({ text: "Draft let go", sub: "Nothing left this Mac", icon: "check" }); });
+    el.querySelector("#st-auto").addEventListener("click", (e) => { keepMine = !keepMine; e.currentTarget.setAttribute("aria-checked", String(keepMine)); });
+    el.querySelector("#st-keep").addEventListener("click", () => {
+      const stone = { l1: el.querySelector("#st-l1").value.trim() || d.l1, trigger };
+      c.close(); Mini.island.set(null);
+      kept = [stone].concat(kept); build();
+      Mini.toast({ text: "Stone kept", sub: trigger ? `On Sam's phone · ${trigger}` : "On Sam's phone · fades after 24 hours", icon: "flag", ms: 10000,
+        undo: () => { kept = kept.filter((k) => k !== stone); build(); Mini.toast({ text: "Stone put back", sub: "Taken down from Sam's phone" }); } });
+    });
+    el.querySelector("#st-l2").focus();
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && (e.key === "w" || e.key === "W") && panes.length) {
+      e.preventDefault();
+      const fi = f.panes.findIndex((p) => p.getAttribute("data-focus") === "1");
+      leave(panes[Math.max(0, fi)].key);
+    }
+  });
+  build();
+  draft(DRAFTS.browser);
+})();
+</script>
+</body>
+</html>

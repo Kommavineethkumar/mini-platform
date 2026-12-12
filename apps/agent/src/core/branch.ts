@@ -6,7 +6,7 @@ import { PATH_WRITERS } from "./files";
 import { isUnsafeSnapshot } from "./snapshots";
 import type { AgentStore } from "./store";
 import { PRUNED_IMAGE } from "./vision";
-import type { ActionInfo, BranchInfo, ChatForkOutput, ContentBlock, ContextAttachment, Conversation, ConvItem, FileSnapshot, ModelMessage, RunCheckpoint } from "./types";
+import type { ActionInfo, BranchInfo, ChatForkOutput, ContentBlock, ContextAttachment, Conversation, ConvItem, FileSnapshot, InteractionMode, ModelMessage, RunCheckpoint } from "./types";
 
 export const MAIN_BRANCH_ID = "main";
 /** Most branches one chat keeps; the oldest inactive ones (never the main one) give way. */
@@ -151,6 +151,9 @@ function pruneBranches(conv: Conversation): void {
     if (oldest < 0) break;
     list.splice(oldest, 1);
   }
+  // Replay's undo record names the branches it switches between: once either is dropped, it can no longer be undone.
+  const u = conv.replayUndo;
+  if (u && !(list.some((b) => b.id === u.branchId) && list.some((b) => b.id === u.parentBranchId))) delete conv.replayUndo;
 }
 
 /**
@@ -270,6 +273,51 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
   };
   const saved = await store.saveConversation(conversation);
   return { ok: true, conversation: saved, forkOf };
+}
+
+/** What "Fork from here" at an item would copy into the new chat, for the confirm card; worked out without changing anything. */
+export type ForkPreview =
+  | {
+      ok: true;
+      /** Your messages, the agent's answers (runs) and notes the new chat starts with. */
+      messages: number;
+      answers: number;
+      notes: number;
+      /** Where the copy ends: at your message (it keeps that message's whole turn) or after an answer or note. */
+      at: "message" | "answer";
+      /** What else the new chat takes from this one. */
+      project?: string;
+      pinned: number;
+      mode?: InteractionMode;
+      worktree?: string;
+      memoryOff: boolean;
+      /** This chat has other branches, which stay here: only the open one is copied. */
+      onlyOpenBranch: boolean;
+    }
+  | { ok: false; reason: string };
+
+/** The same cut `forkConversation` makes at `itemId`, counted. Refused for an unknown item and inside summarised turns. */
+export function forkPreview(conv: Conversation, itemId: string): ForkPreview {
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  const item = conv.items[idx];
+  if (!item) return { ok: false, reason: "item_not_found" };
+  const end = cutEnd(conv, idx, true);
+  const cut = cutThread(conv, end);
+  if (!cut.ok) return cut;
+  const count = (k: ConvItem["kind"]) => cut.items.filter((it) => it.kind === k).length;
+  return {
+    ok: true,
+    messages: count("user"),
+    answers: count("run"),
+    notes: count("note"),
+    at: item.kind === "user" ? "message" : "answer",
+    ...(conv.project ? { project: conv.project } : {}),
+    pinned: conv.pinnedContext?.length ?? 0,
+    ...(conv.interactionMode && conv.interactionMode !== "act" ? { mode: conv.interactionMode } : {}),
+    ...(conv.worktree ? { worktree: conv.worktree.branch } : {}),
+    memoryOff: !!conv.memoryOff,
+    onlyOpenBranch: (conv.branches?.length ?? 0) > 1,
+  };
 }
 
 // ---------------------------------------------------------------- checkpoints

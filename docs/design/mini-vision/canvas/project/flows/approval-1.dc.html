@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Approval 1</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #d5dbe8; padding: 24px; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; color: #141418; overflow: hidden;">
+  <div style="width: 100%; height: 100%; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column; position: relative;">
+    <div style="height: 38px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+      <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+      <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c;">Mini · Pricing follow-up</span>
+      <span style="display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border-radius: 13px; background: #141418; color: #fff; font-size: 12px; font-weight: 600;"><i style="width: 8px; height: 8px; border-radius: 50%; background: #ffa766;"></i>Agent working, 4 of 5</span>
+    </div>
+    <div style="flex: 1; min-height: 0; display: flex;">
+      <!-- Mail pane -->
+      <section style="flex: 1; min-width: 0; background: #e6e7ec; padding: 12px;">
+        <div style="height: 100%; background: #ffffff; border-radius: 12px; box-shadow: 0 0 0 2px rgba(180,72,10,.5); overflow: hidden; display: flex; flex-direction: column; position: relative;">
+          <div style="height: 40px; padding: 0 16px; border-bottom: 1px solid rgba(0,0,0,.08); font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; color: #3a3b44;"><span>Mail · New message</span><span style="color: #8a3706;">Agent is in this pane</span></div>
+          <div style="padding: 20px 28px; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; line-height: 1.6; color: #3a3b44;">
+            <div style="display: flex; gap: 12px; border-bottom: 1px solid rgba(0,0,0,.08); padding-bottom: 8px;"><span style="color: #5d5f6c; width: 60px;">To</span>dana.reyes@acme.example</div>
+            <div style="display: flex; gap: 12px; border-bottom: 1px solid rgba(0,0,0,.08); padding-bottom: 8px;"><span style="color: #5d5f6c; width: 60px;">Subject</span>Audit export and pricing</div>
+            <div>Hi Dana,<br><br>Thanks for waiting. Here is the comparison you asked for. At $12 per seat, Atlas is mid-range among the three vendors, and audit export is included in the Team plan.<br><br>Happy to walk through it on Friday's call.<br><br>Vinny</div>
+          </div>
+          <div style="position: absolute; left: 28px; bottom: 22px; display: flex; align-items: center; gap: 10px;">
+            <span style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 28px; border-radius: 11px; background: #2f6fe4; color: #fff; font-size: 15px; font-weight: 600; box-shadow: 0 0 0 4px rgba(219,102,15,.35);">Send</span>
+            <span style="font-size: 13px; color: #5d5f6c;">Save draft</span>
+          </div>
+          <!-- visible hand -->
+          <svg width="260" height="120" viewBox="0 0 260 120" fill="none" aria-hidden="true" style="position: absolute; left: 70px; top: 330px;"><path d="M10 10 C 60 20, 40 100, 110 100" stroke="#b4480a" stroke-width="2" stroke-dasharray="3 6" stroke-linecap="round"/></svg>
+          <div style="position: absolute; left: 150px; top: 418px; display: flex; flex-direction: column; align-items: flex-start;">
+            <svg width="24" height="24" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l14 7-6 2-2 6z" fill="#b4480a" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <span style="margin: -4px 0 0 16px; background: #b4480a; color: #fff; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;">Agent</span>
+          </div>
+        </div>
+      </section>
+      <!-- Agent run -->
+      <aside aria-label="Agent run" style="width: 360px; flex: none; border-left: 1px solid rgba(0,0,0,.10); background: #f6f6f7; padding: 20px; display: flex; flex-direction: column; gap: 14px;">
+        <div><div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #8a3706; margin-bottom: 8px;">Agent run</div><div style="font-size: 17px; font-weight: 700; line-height: 1.3;">Reply to Dana with the pricing comparison</div></div>
+        <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 14px; color: #3a3b44;">
+          <li style="display: flex; gap: 10px; align-items: center;"><span style="width: 20px; height: 20px; border-radius: 50%; background: #146c37; display: grid; place-items: center;"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span>Read acme.com/pricing</li>
+          <li style="display: flex; gap: 10px; align-items: center;"><span style="width: 20px; height: 20px; border-radius: 50%; background: #146c37; display: grid; place-items: center;"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span>Compared 3 vendors</li>
+          <li style="display: flex; gap: 10px; align-items: center;"><span style="width: 20px; height: 20px; border-radius: 50%; background: #146c37; display: grid; place-items: center;"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span>Drafted the reply</li>
+          <li style="display: flex; gap: 10px; align-items: center;"><span style="width: 20px; height: 20px; border-radius: 50%; border: 3px solid rgba(180,72,10,.3); border-top-color: #b4480a; box-sizing: border-box;"></span><b>Reaching for Send</b></li>
+          <li style="display: flex; gap: 10px; align-items: center; color: #5d5f6c;"><span style="width: 20px; height: 20px; border-radius: 50%; border: 2px dashed rgba(0,0,0,.3); box-sizing: border-box;"></span>Add a note to Atlas board</li>
+        </ul>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; color: #3a3b44;">The orange cursor is the agent's hand. Grab it to pause or steer. It stops before it sends.</div>
+        <div style="display: flex; gap: 8px;"><span style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 11px; border: 1px solid #b4480a; background: #fff; color: #8a3706; font-size: 14px; font-weight: 600;">Grab the hand</span></div>
+        <div style="margin-top: auto;">
+          <a href="approval-2.dc.html" style="display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 11px; background: #2f6fe4; color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none;">Next: agent reaches Send</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

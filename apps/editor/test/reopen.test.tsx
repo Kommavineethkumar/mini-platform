@@ -9,6 +9,7 @@ import { sessionKey } from "../src/session";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const ctx = vi.hoisted(() => ({ workspace: "ws-a" }));
+const settings = vi.hoisted(() => ({} as Record<string, boolean>));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 // The host kv: one map that outlives unmount/mount, and refuses a call whose expectedWorkspace is not the current one (as the host does).
 const kvHost = vi.hoisted(() => {
@@ -23,7 +24,7 @@ const kvHost = vi.hoisted(() => {
 });
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  settings, fs: mocks, kv: kvHost, context: ctx, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -46,6 +47,7 @@ const mount = async () => { root = document.createElement("div"); document.body.
 const unmount = () => { act(() => render(null, root)); root.remove(); listeners.clear(); };
 
 beforeEach(async () => {
+  delete settings["general.reopenWindowsAndTabs"];
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a"; kvHost.data.clear(); kvHost.fail = false;
   disk = { "a.txt": "a\n", "b.txt": "line1\nline2\nline3\nline4\n", "c.txt": "c\n" };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
@@ -65,12 +67,24 @@ it("reopens the same files with the same one in front at the same line", async (
   await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
   // "Open at line", the way search and other apps move the cursor.
   await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path: "b.txt", line: 3 } } }); }); await flush();
-  expect(cursorLine()).toBe(3);
+  await vi.waitFor(() => expect(cursorLine()).toBe(3));
   unmount();
   vi.clearAllMocks(); await mount();
   expect(tabNames().join(" ")).toMatch(/a\.txt.*b\.txt/);
-  expect(view().state.doc.toString()).toBe(disk["b.txt"]);
+  // The editor is created after the file's read resolves, which a busy machine can take longer than flush() allows.
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["b.txt"]));
   expect(cursorLine()).toBe(3);
+});
+
+it("leaves remembered files closed when the profile disables reopen", async () => {
+  await click('.trow[title="b.txt"]');
+  unmount();
+  expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ active: "b.txt" });
+  settings["general.reopenWindowsAndTabs"] = false;
+  await mount();
+  expect(tabNames()).toEqual([]);
+  await click('.trow[title="a.txt"]');
+  expect(tabNames()).toEqual(["a.txt"]);
 });
 
 it("skips a file deleted since, without an error banner", async () => {

@@ -11,7 +11,7 @@ import { Chat } from "../src/ui/Chat";
 import { SHORTCUTS, paletteCommands, shortcutFor } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 import { exportFileName } from "../src/ui/export";
-import { DiffView, ExploreBatch, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
+import { DiffView, ExploreBatch, OutputNote, Queue, StepList, StepRow, TodoList, chatMarkdown, exploreCounts, groupSegments, groupSteps, openInEditor, runMarkdown, truncationLabel, unknownSlash } from "../src/ui/parts";
 import { turnBranches } from "../src/ui/run/branches";
 
 function stub() {
@@ -73,6 +73,14 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const need = <T,>(value: T | null | undefined, what: string): T => {
+  if (value == null) throw new Error(`missing ${what}`);
+  return value;
+};
 const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
 const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
@@ -185,23 +193,40 @@ describe("2 · Parallel sub-agents and the checklist", () => {
 });
 
 describe("3 · Full output viewer", () => {
-  it("loads the spilled output, searches all of it, and says honestly what was cut", async () => {
+  const VIEWER = "../src/ui/run/OutputViewer";
+  const viewer = () => byLabel("Full output of Run tests");
+  /** Waits for what arrives with fetched code: the viewer's module is loaded on the first press, not with the thread. */
+  async function until<T>(get: () => T | null | undefined): Promise<T> {
+    for (let i = 0; i < 300; i++) {
+      const v = get();
+      if (v) return v;
+      await settle(10);
+    }
+    throw new Error("it never arrived");
+  }
+  /** An expanded step whose output was kept out of band; returns its "View full output" button. */
+  async function spilled(text: string, chars = text.length) {
     const { c } = await setup();
-    const text = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? "the needle here" : `line ${i + 1}`)).join("\n");
-    await c.store.kv.set("out:r1:c1", { v: 1, action: "terminal.run.v1", text, chars: 400_000, truncated: true });
-    const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: 400_000 });
-    expect(truncationLabel(2000, 48213)).toBe("Showing first 2,000 of 48,213 chars");
-    expect(truncationLabel(10, 10)).toBe("");
+    await c.store.kv.set("out:r1:c1", { v: 1, action: "terminal.run.v1", text, chars, truncated: chars > text.length });
+    const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: chars });
     await act(() => render(<StepRow step={step} c={c} />, root));
     await click(root.querySelector("button.step"));
+    return root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  }
+  afterEach(() => { vi.doUnmock(VIEWER); });
+
+  it("loads the spilled output, searches all of it, and says honestly what was cut", async () => {
+    const text = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? "the needle here" : `line ${i + 1}`)).join("\n");
+    expect(truncationLabel(2000, 48213)).toBe("Showing first 2,000 of 48,213 chars");
+    expect(truncationLabel(10, 10)).toBe("");
+    const open = await spilled(text, 400_000);
     expect(root.querySelector(".out-trunc")!.textContent).toMatch(/^Showing first [\d,]+ of 400,000 chars$/);
-    await click(root.querySelector(".out-full"));
-    await settle(30);
-    const sheet = byLabel("Full output of Run tests")!;
-    expect(sheet).toBeTruthy();
+    await click(open);
+    const sheet = await until(viewer);
+    await until(() => sheet.querySelector(".out-text"));
     expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
-    expect(sheet.querySelector(".notice")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
+    expect(sheet.querySelector(".mini-banner[role='note']")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
     // The needle is beyond the first page: search still finds it.
     expect(sheet.querySelector(".out-text")!.textContent).not.toContain("needle");
     await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "NEEDLE");
@@ -216,6 +241,82 @@ describe("3 · Full output viewer", () => {
     await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "nothing-like-this");
     await settle(250);
     expect(sheet.querySelector(".out-search")!.textContent).toContain("No matches");
+  });
+
+  it("fetches the viewer on the press: the button says so and stays put, and takes focus back on Close and on Escape", async () => {
+    let arrive = () => {};
+    const fetched = new Promise<void>((r) => { arrive = r; });
+    vi.doMock(VIEWER, async () => { await fetched; return vi.importActual(VIEWER); });
+    const open = await spilled("all of it");
+    open.focus();
+    await click(open);
+    expect(open.textContent).toBe("Opening…");
+    expect(open.getAttribute("aria-busy")).toBe("true");
+    expect(open.disabled).toBe(false);
+    expect(viewer()).toBeNull();
+    await click(open); // a second press while it is on its way opens nothing more
+    arrive();
+    const sheet = await until(viewer);
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
+    expect(open.textContent).toBe("View full output");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
+    await click(btn("Close", sheet));
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(open);
+    await click(open);
+    const again = await until(viewer);
+    expect(again.contains(document.activeElement)).toBe(true);
+    await key(document, "Escape");
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it("does not auto-open another Agent step when the viewer module arrives late", async () => {
+    let arrive!: () => void;
+    const fetching = new Promise<void>(resolve => { arrive = resolve; });
+    vi.doMock(VIEWER, async () => { await fetching; return vi.importActual(VIEWER); });
+    const { c } = await setup();
+    const old = tool("one", "terminal.run.v1", { title: "Old step", outputRef: "out:r1:one" });
+    const next = tool("two", "terminal.run.v1", { title: "New step", outputRef: "out:r1:two" });
+    await c.store.kv.set("out:r1:two", "new output");
+    const show = (step: Step) => act(() => render(<OutputNote step={step} shown={0} c={c} />, root));
+    const open = () => root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+    try {
+      await show(old);
+      await click(open());
+      expect(open()?.textContent).toBe("Opening…");
+      await show(next);
+      await act(async () => { arrive(); await import("../src/ui/run/OutputViewer"); });
+      expect(byLabel("Full output of New step")).toBeNull();
+      expect(open()?.textContent).toBe("View full output");
+      await click(open());
+      const sheet = await until(() => byLabel("Full output of New step"));
+      expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("new output");
+    } finally { arrive(); }
+  });
+
+  it("says when the viewer could not be fetched, and the same button tries again", async () => {
+    vi.doMock(VIEWER, () => { throw new Error("offline"); });
+    const open = await spilled("all of it");
+    open.focus();
+    await click(open);
+    const alert = await until(() => root.querySelector('[role="alert"]'));
+    expect(alert.textContent).toBe("The full output could not be opened. Try again.");
+    expect(viewer()).toBeNull();
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
+    expect(open.textContent).toBe("View full output");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
+    expect(document.activeElement).toBe(open);
+    vi.doUnmock(VIEWER);
+    await click(open);
+    const sheet = await until(viewer);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
+    await click(btn("Close", sheet));
+    expect(document.activeElement).toBe(open);
   });
 });
 
@@ -290,7 +391,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
           steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed after the run." }] }
       : { restored: opts?.force ? 2 : 1, errors: [] }));
     await show(c);
-    await click(byLabel("Rewind the files this run changed: Before the edit", root));
+    await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
@@ -307,6 +408,35 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { force: true });
     expect(panel.textContent).toContain("Put back 2 files.");
+  });
+
+  it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const conflicts = [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }];
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation((async (_id: string, o?: { dryRun?: boolean }) => (o?.dryRun
+      ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", op: "restore" }], conflicts }
+      : { restored: 1, errors: [], conflicts })) as never);
+    await show(c);
+    const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
+    expect(row.querySelector(".ag-receipt")?.textContent).toBe("1 file +1 −1");
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await settle();
+    // Arming only checks: nothing is written, and the question names what edited-since files do to the count.
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { dryRun: true });
+    expect(row.textContent).toContain("Put back 1 of 1 file? 1 edited since is left alone.");
+    expect(document.activeElement?.textContent).toBe("Yes, undo");
+    await click(btn("Keep changes", row));
+    expect(restore).toHaveBeenCalledTimes(1);
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await settle();
+    await click(btn("Yes, undo", row));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1");
+    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
+    // Done: the receipt no longer offers a second Undo.
+    expect(byLabel("Undo this turn's changes to 1 file: Before the edit", row)).toBeFalsy();
   });
 
   it("rewindFiles through the controller: a file changed since the run is a conflict unless forced", async () => {
@@ -332,10 +462,12 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(dry.steps).toMatchObject([{ path: "src/a.ts", op: "skip" }]);
     expect(dry.restored).toBe(0);
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toBeUndefined();
     const forced = await c.restoreCheckpointFiles("cp_1", { force: true });
     expect(forced.errors).toEqual([]);
     expect(forced.restored).toBe(1);
     expect(calls).toContainEqual(["editor.write.v1", { path: "src/a.ts", content: "before" }]);
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
   });
 
@@ -465,4 +597,505 @@ describe("6 · Composer: unknown commands, the queue, and export", () => {
     c.cycleInteractionMode();
     expect(c.state.interactionMode).toBe("act");
   });
+});
+
+it.each(["first", "next"] as const)("retries the %s page of Agent output without losing confirmed text", async failedPage => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first page ".padEnd(20_000, "x") + "last page";
+  let offline = failedPage === "first";
+  const store = {
+    async get<T>() { if (offline) throw new Error("fixture storage unavailable"); return output as T; },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:step" title="Read fixture" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Read fixture");
+  const visibleText = () => sheet()?.querySelector(".out-text")?.textContent;
+  if (failedPage === "next") {
+    await vi.waitFor(() => expect(visibleText()).toBe(output.slice(0, 20_000)));
+    offline = true;
+    const next = [...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more"))!;
+    await click(next);
+  }
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
+  expect(sheet()?.textContent).not.toContain("This output is no longer kept.");
+  if (failedPage === "next") expect(visibleText()).toBe(output.slice(0, 20_000));
+  offline = false;
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
+  await vi.waitFor(() => expect(visibleText()).toBe(failedPage === "first" ? output.slice(0, 20_000) : output));
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("shares one in-flight page read between Load more and a concurrent search jump", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}needle\n`;
+  let holdNextRead = false;
+  let heldReads = 0;
+  let releasePage!: () => void;
+  const pageGate = new Promise<void>(resolve => { releasePage = resolve; });
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      reads++;
+      if (holdNextRead) {
+        holdNextRead = false;
+        heldReads++;
+        await pageGate;
+      }
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:step" title="Concurrent output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Concurrent output");
+  const visibleText = () => sheet()?.querySelector(".out-text")?.textContent;
+  await vi.waitFor(() => expect(visibleText()).toBe(output.slice(0, 20_000)));
+
+  holdNextRead = true;
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(heldReads).toBe(1));
+
+  await type(byLabel<HTMLInputElement>("Search the full output", sheet()!)!, "needle");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("needle"));
+  await click(sheet()?.querySelector(".out-match"));
+  await settle(30);
+  const readsWhilePageWasHeld = reads;
+  releasePage();
+  await vi.waitFor(() => expect(visibleText()).toBe(output));
+
+  expect(readsWhilePageWasHeld).toBe(3); // first page, held next page, and search; jump shares the held read
+  expect(sheet()?.querySelector(".out-count")?.textContent).toBe(`All ${output.length.toLocaleString("en-US")} chars`);
+  expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("needle");
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("distinguishes a failed output search from no matches and ignores an older query failure", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "needle in the old query\nnewer target result\n";
+  let rejectOldQuery!: (error: Error) => void;
+  const oldQueryRead = new Promise<never>((_, reject) => { rejectOldQuery = reject; });
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      reads++;
+      if (reads === 2) return oldQueryRead as T;
+      if (reads === 4 || reads === 5) throw new Error("fixture storage unavailable");
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search" title="Search output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Search output");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
+
+  await type(search(), "needle");
+  await vi.waitFor(() => expect(reads).toBe(2));
+  await type(search(), "target");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target"));
+  await act(async () => { rejectOldQuery(new Error("older query failed")); await Promise.resolve(); });
+  await settle(20);
+  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target");
+  expect(sheet()?.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toBeUndefined();
+
+  await type(search(), "missing");
+  await vi.waitFor(() => expect(reads).toBe(4));
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed. No results are available."));
+  expect(sheet()?.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toContain("Search failed.");
+  expect(sheet()?.textContent).not.toContain("No matches");
+
+  await type(search(), "target");
+  await vi.waitFor(() => expect(reads).toBe(5));
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed. No results are available."));
+  expect(sheet()?.querySelector(".out-match")).toBeNull();
+});
+
+it("shows retention rather than search failure when Agent output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const read = vi.fn().mockResolvedValueOnce("old held needle").mockResolvedValueOnce(undefined)
+    .mockResolvedValue("new exact needle");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Retention search" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Retention search"));
+  const input = () => must(byLabel<HTMLInputElement>("Search the full output", sheet()));
+  await show("out:fixture:expired");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("old held needle"));
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(input().disabled).toBe(true));
+  expect(sheet().textContent).toContain("This output is no longer kept.");
+  expect(sheet().textContent).not.toContain("Search failed");
+  expect(sheet().querySelector(".out-match")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await show("out:fixture:current");
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("new exact needle"));
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it("retries the same failed output search without retyping or running anything", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first line\nneedle in the saved result";
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      if (++reads === 2) throw new Error("fixture unavailable");
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry" title="Retry search" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retry search");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet() as ParentNode) as HTMLInputElement;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
+  await type(search(), "needle");
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed."));
+  const retry = byLabel<HTMLButtonElement>("Retry search", sheet()!);
+  expect(retry).toBeTruthy();
+  await act(() => { retry!.focus(); retry!.click(); retry!.click(); });
+  expect(document.activeElement).toBe(search());
+  expect(search().value).toBe("needle");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("needle in the saved result"));
+  expect(reads).toBe(3);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("keeps the latest search when an earlier output jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `new target\n${"x\n".repeat(10_000)}old target\n`;
+  let hold = false;
+  let held = false;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const store = {
+    async get<T>() {
+      if (hold) {
+        hold = false;
+        held = true;
+        await gate;
+      }
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:jump" title="Late jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Late jump");
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  try {
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(input(), "old target");
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("old target"));
+    hold = true;
+    await click(sheet()?.querySelector(".out-match"));
+    await vi.waitFor(() => expect(held).toBe(true));
+    await type(input(), "new target");
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target"));
+    await act(async () => { release(); await gate; });
+    await settle(50);
+    expect(input().value).toBe("new target");
+    expect(sheet()?.querySelector(".out-match")?.textContent).toContain("new target");
+    expect(sheet()?.querySelector(".out-focus")).toBeNull();
+    await click(sheet()?.querySelector(".out-match"));
+    await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("new target"));
+    expect(store.set).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
+it("does not start a retained Load more action after closing full output", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"first output ".padEnd(20_000, "a")}next page`;
+  const read = vi.fn(async () => output);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Manual output" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Manual output"));
+  const more = () => must([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await show("out:fixture:closed");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  const retained = more();
+  await act(() => { must(btn("Close", sheet())).click(); retained.click(); });
+  await settle(10);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await show("out:fixture:reopened");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  await click(more());
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("stops reading pages for a search jump when full output closes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async (): Promise<string> => { throw new Error("unexpected extra read"); })
+    .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Pending jump"), "the full output sheet");
+  try {
+    await show("out:fixture:old");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
+    await click(sheet().querySelector(".out-match"));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(btn("Close", sheet()));
+    release(output);
+    await settle(10);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(sheet().querySelector(".out-focus")).toBeNull();
+
+    read.mockResolvedValueOnce("new output");
+    await show("out:fixture:new");
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally { release(output); }
+});
+
+it("keeps the latest match selected when an older jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `target nearby\n${"x\n".repeat(10_000)}target far away\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Two matches"), "the full output sheet");
+  const matches = () => [...sheet().querySelectorAll(".out-match")];
+  const focus = () => sheet().querySelector(".out-focus")?.textContent;
+  try {
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
+    await vi.waitFor(() => expect(matches()).toHaveLength(2));
+    await click(matches()[1]);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(matches()[0]);
+    await vi.waitFor(() => expect(focus()).toBe("target nearby"));
+    release(output);
+    await settle(10);
+    expect(focus()).toBe("target nearby");
+    expect(read).toHaveBeenCalledTimes(3);
+  } finally { release(output); }
+});
+
+it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let failNext = false;
+  const read = vi.fn(async () => {
+    if (failNext) { failNext = false; throw new Error("fixture storage temporarily unavailable"); }
+    return output;
+  });
+  const store = {
+    get: <T,>() => read() as Promise<T>,
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry-jump" title="Retry jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retry jump");
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+  await type(input(), "target");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page"));
+  failNext = true;
+  await click(sheet()?.querySelector(".out-match"));
+  await vi.waitFor(() => expect(sheet()?.textContent ?? "").toContain("Could not load line 10,001"));
+  expect(input().value).toBe("target");
+  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page");
+  expect(sheet()?.querySelector(".out-focus")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(3);
+  await click(byLabel("Retry jump to line 10,001", sheet()!));
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("target on the next page"));
+  expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("cannot copy the old page after Agent discovers that its saved output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = `${"old first page ".padEnd(20_000, "a")}old tail`;
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  const read = vi.fn().mockResolvedValueOnce(fixture).mockResolvedValueOnce(undefined).mockResolvedValueOnce("new output");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Pruned output" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Pruned output"));
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet());
+  await show("out:fixture:pruned");
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  const retained = must(copy("Copy what is loaded"));
+  await click([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(sheet().textContent).toContain("This output is no longer kept."));
+  await click(retained);
+  await settle(10);
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+
+  await show("out:fixture:kept");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+  await click(copy("Copy output"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith("new output");
+});
+
+it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = "confirmed first page ".padEnd(20_000, "a") + "not yet loaded";
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  let refuseFirst!: (error: Error) => void;
+  const first = new Promise<string>((_, reject) => { refuseFirst = reject; });
+  const read = vi.fn().mockReturnValueOnce(first).mockResolvedValueOnce(fixture);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:copy" title="Copy output fixture" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Copy output fixture");
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet()!);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  await click(copy("Copy output"));
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+  await act(() => { refuseFirst(new Error("fixture store paused")); });
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Could not read the output."));
+  await click(copy("Copy output"));
+  expect(clipboard).not.toHaveBeenCalled();
+  await click([...sheet()!.querySelectorAll("button")].find(b => b.textContent?.includes("Retry output")));
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  await click(copy("Copy what is loaded"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith(fixture.slice(0, 20_000));
+  expect(copy("Copied")).toBeTruthy();
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("never mixes two Agent outputs when the selected step changes during a page read", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const oldText = `${"old output ".padEnd(20_000, "x")}old tail`;
+  let late!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { late = resolve; });
+  let readsOld = 0;
+  const read = vi.fn((key: string) => key === "out:fixture:old" ? (++readsOld > 1 ? pending : Promise.resolve(oldText)) : Promise.resolve("new output"));
+  const store = { get: <T,>(key: string) => read(key) as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (ref: string, title: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title={title} onClose={() => {}} />, root));
+  const visible = (title: string) => byLabel(`Full output of ${title}`)?.querySelector(".out-text")?.textContent;
+  try {
+    await show("out:fixture:old", "Old");
+    await vi.waitFor(() => expect(visible("Old")).toBe(oldText.slice(0, 20_000)));
+    await click([...(byLabel("Full output of Old")?.querySelectorAll("button") ?? [])].find(b => b.textContent?.includes("Load more")));
+    await vi.waitFor(() => expect(readsOld).toBe(2));
+    await show("out:fixture:new", "New");
+    await vi.waitFor(() => expect(visible("New")).toBe("new output"));
+    await act(() => { late(oldText); });
+    expect(visible("New")).toBe("new output");
+    expect(store.set).not.toHaveBeenCalled();
+  } finally { late(oldText); }
+});
+
+it("counts each rapid Agent output match navigation and leaves composition keys alone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const log = "match A\nmatch B\nmatch C\nmatch D";
+  const store = { get: async <T,>() => log as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:keys" title="Match navigation" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Match navigation"), "the Match navigation sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  const current = () => sheet()?.querySelector('.out-match[aria-current="true"] .t')?.textContent;
+  const key = (init: KeyboardEventInit = {}) => search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }));
+  await type(search(), "match");
+  await vi.waitFor(() => expect(current()).toBe("match A"));
+  await act(() => { key({ isComposing: true }); key({ keyCode: 229 }); });
+  expect(current()).toBe("match A");
+  await act(() => {
+    key();
+    need(byLabel<HTMLButtonElement>("Next match", sheet()), "Next match").click();
+    key();
+  });
+  expect(current()).toBe("match D");
+  await act(() => { key({ shiftKey: true }); key({ shiftKey: true }); });
+  expect(current()).toBe("match B");
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("searches saved Agent output only after text composition finishes", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "partial input fixture\nfinished search hit";
+  const read = vi.fn();
+  const store = { get: async <T,>() => { read(); return output as T; }, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:compose" title="Composing output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Composing output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await act(() => { search().dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+  await type(search(), "partial");
+  await act(() => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await settle(230);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(sheet().querySelector(".out-match")).toBeNull();
+
+  await act(() => {
+    search().value = "finished";
+    search().dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("finished search hit"));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("ignores an old saved-output match after the search text changes before repaint", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "old target line\nnew target line";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:stale-click" title="Current output search" onClose={() => {}} />, root));
+  const sheet = () => need(byLabel("Full output of Current output search"), "the output sheet");
+  const search = () => need(byLabel<HTMLInputElement>("Search the full output", sheet()), "the search field");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  await type(search(), "old target");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("old target line"));
+  const old = need(sheet().querySelector<HTMLElement>(".out-match"), "old match");
+  await act(() => {
+    search().value = "new target";
+    search().dispatchEvent(new Event("input", { bubbles: true }));
+    old.click();
+  });
+  expect(search().value).toBe("new target");
+  expect(sheet().querySelector(".out-focus")).toBeNull();
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match .t")?.textContent).toBe("new target line"));
+  await act(() => { need(sheet().querySelector<HTMLElement>(".out-match"), "new match").click(); });
+  expect(sheet().querySelector(".out-focus")?.textContent).toBe("new target line");
+  expect(store.set).not.toHaveBeenCalled();
+});
+
+it("moves Agent comparison to a remaining branch when the selected fork disappears", async () => {
+  const { BranchCompare } = await import("../src/ui/BranchCompare");
+  const { c } = await setup();
+  const conv = chat();
+  const former = { key: "chat:former", label: "Former fork", detail: "Former detail" };
+  const remaining = { key: "branch:remaining", label: "Remaining branch", detail: "A branch of this chat" };
+  const response = (choice: typeof former, message: string) => {
+    const right = [user(choice.key, message)];
+    return { key: choice.key, left: { label: "Open chat", items: [] }, right: { label: choice.label, items: right }, split: { shared: 0, left: [], right }, runs: {} };
+  };
+  const initial = response(former, "Content from the former fork");
+  let finish!: (value: typeof initial) => void;
+  const held = new Promise<typeof initial>(resolve => { finish = resolve; });
+  const compare = vi.spyOn(c, "loadBranchCompare").mockImplementation(name =>
+    name === former.key ? held : Promise.resolve(response(remaining, "Content from the remaining branch")));
+  const showChoices = (choices: (typeof former)[]) => act(() =>
+    render(<BranchCompare c={c} conv={conv} choices={choices} initial={former.key} onBack={() => {}} />, root));
+  await showChoices([former, remaining]);
+  expect(compare).toHaveBeenCalledExactlyOnceWith(former.key);
+  await showChoices([remaining]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Content from the remaining branch"));
+  await act(async () => { finish(initial); await held; });
+  expect(root.textContent).not.toContain("Content from the former fork");
+  expect(root.textContent).toContain("Content from the remaining branch");
+  expect(compare.mock.calls).toEqual([[former.key], [remaining.key]]);
 });

@@ -1,0 +1,18 @@
+[package]
+name = "mini-trust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Offline verification primitives for Mini release metadata."
+
+[dependencies]
+ed25519-dalek = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+sha2.workspace = true
+time = { version = "0.3", features = ["parsing"] }
+semver.workspace = true
+mini-contract.workspace = true

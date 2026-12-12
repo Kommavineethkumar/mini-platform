@@ -11,8 +11,56 @@ const LEASE_MS = 120_000;
 const stamp = (n: number) => n.toString().padStart(15, "0");
 const compareOrder = (a: Draft, b: Draft) => a.stored.id < b.stored.id ? -1 : a.stored.id === b.stored.id ? 0 : 1;
 
+/** Rows one `getPrefix` call returns at most (the host clamps `limit` to this). */
+const PREFIX_PAGE = 2000;
+/** Keys one `getMany` call accepts at most. */
+const MANY_KEYS = 500;
+
+/**
+ * Every stored `[key, value]` under `prefix`, each call guarded by `workspace` exactly as `get` is, in as few calls as
+ * the host offers: one `getPrefix` while the prefix holds fewer than a page of keys; past that, `list` plus `getMany`
+ * for the keys the page missed; a host with neither batch op gets one `get` per key. Missing keys are left out.
+ */
+export async function readKvPrefix(kv: Kv, prefix: string, workspace: string): Promise<Array<[string, unknown]>> {
+  const rows = new Map<string, unknown>();
+  if (kv.getPrefix) {
+    const page = await kv.getPrefix(prefix, PREFIX_PAGE, workspace);
+    for (const r of page) rows.set(r.key, r.value);
+    if (page.length < PREFIX_PAGE) return [...rows];
+  }
+  const missing = (await kv.list(prefix, workspace)).filter((k) => !rows.has(k));
+  if (kv.getMany) {
+    const getMany = kv.getMany.bind(kv);
+    const chunks: string[][] = [];
+    for (let i = 0; i < missing.length; i += MANY_KEYS) chunks.push(missing.slice(i, i + MANY_KEYS));
+    for (const values of await Promise.all(chunks.map((keys) => getMany(keys, workspace)))) {
+      for (const [k, v] of Object.entries(values)) rows.set(k, v);
+    }
+    return [...rows];
+  }
+  // Bound concurrent host calls on a host without batch reads.
+  for (let i = 0; i < missing.length; i += 50) {
+    await Promise.all(missing.slice(i, i + 50).map(async (k) => {
+      const v = await kv.get(k, workspace);
+      if (v !== undefined) rows.set(k, v);
+    }));
+  }
+  return [...rows];
+}
+
+const outboxKeys = (prefix: string) => ({
+  legacy: `${prefix}/q`, records: `${prefix}/q2/`, lockKey: `${prefix}/q2-lock`, orderKey: `${prefix}/q2-order`,
+});
+
+/** Inspect keys only: do not read drafts, acquire a lease, or migrate legacy rows. */
+export async function hasUnsettledCollabWrites(kv: Kv, prefix: string, workspace: string): Promise<boolean> {
+  const { legacy, records, lockKey } = outboxKeys(prefix);
+  const keys = await kv.list(legacy, workspace);
+  return keys.some((key) => key === legacy || key === lockKey || key.startsWith(records));
+}
+
 export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp: (value: unknown) => value is WireOp) {
-  const legacy = `${prefix}/q`, records = `${prefix}/q2/`, lockKey = `${prefix}/q2-lock`, orderKey = `${prefix}/q2-order`;
+  const { legacy, records, lockKey, orderKey } = outboxKeys(prefix);
   const writer = globalThis.crypto?.randomUUID?.().replaceAll("-", "") ?? `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   const known = new Map<string, Draft>();
 
@@ -65,14 +113,11 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
 
   async function read(): Promise<Draft[]> {
     const before = new Map(known);
-    const [old, keys] = await Promise.all([kv.get(legacy, workspace), kv.list(records, workspace)]);
+    const [old, saved] = await Promise.all([kv.get(legacy, workspace), readKvPrefix(kv, records, workspace)]);
     const rows = new Map(legacyRows(old).map(({ key, stored }) => [key, stored]));
-    // Bound concurrent host calls when a large offline room opens.
-    for (let i = 0; i < keys.length; i += 50) {
-      await Promise.all(keys.slice(i, i + 50).map(async (key) => {
-        const stored = parse(await kv.get(key, workspace));
-        if (stored) rows.set(key, stored);
-      }));
+    for (const [key, value] of saved) {
+      const stored = parse(value);
+      if (stored) rows.set(key, stored);
     }
     if (Array.isArray(old) && !Array.isArray(await kv.get(legacy, workspace))) return read();
     for (const [key, draft] of before) if (!rows.has(key) && known.get(key) === draft) known.delete(key);

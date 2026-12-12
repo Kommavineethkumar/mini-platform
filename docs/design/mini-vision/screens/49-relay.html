@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 49 Relay and environments</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Relay is a core page: ui/shell/src/pages/relay/index.tsx (RelayPanel), Pairing.tsx, Sessions.tsx, Devices.tsx, PersistentLink.tsx and
+   progressModel.ts, on Page/Body and kit Section, Pill, Segmented, Select, Toggle (.mini-switch), Button. Their inline styles are classes here.
+   The Environment list is frame/EnvironmentMenu.tsx inside the sidebar's Switch workspace popover; .env-*, .sb-env* and .mi are in mini-ui.css. */
+.rl-page { position: relative; height: 100%; overflow: auto; background: var(--ground); }
+.rl-body { max-width: 920px; margin: 0 auto; padding: 22px 28px 40px; display: flex; flex-direction: column; gap: 20px; }
+.rl-sec { display: flex; flex-direction: column; gap: 10px; }
+.rl-sh { display: flex; align-items: center; gap: 8px; }
+.rl-sh h3 { margin: 0; font-size: var(--fs-title); font-weight: 650; line-height: 1.3; }
+.rl-sh .s { font-size: var(--fs-sm); color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill.danger { background: var(--danger-wash); color: var(--danger-ink); } .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rl-code { margin: 0; font: calc(12px * var(--text-scale))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--field); border-radius: 8px; box-shadow: var(--pill-shadow); padding: 8px 10px; }
+.rl-prog { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--fill); border: 1px solid var(--hair); }
+.rl-prog .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-sm); }
+.rl-bar { height: 5px; border-radius: 999px; background: var(--hair2); overflow: hidden; }
+.rl-bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 240ms ease; }
+.rl-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.rl-steps > div { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.rl-steps .l { font-size: var(--fs-xs, 10.5px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-steps .d { font-size: var(--fs-xs, 10.5px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rl-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.rl-tog { display: flex; gap: 10px; align-items: center; }
+.rl-sel { position: relative; width: 260px; }
+.rl-sel select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
+.rl-sel .ic { position: absolute; right: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.rl-dev { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.rl-dev > div { flex: 1; min-width: 180px; }
+.rl-qr { width: 132px; height: 132px; padding: 8px; background: #fff; border-radius: 8px; box-shadow: var(--pill-shadow); }
+.rl-body details > summary { cursor: pointer; padding: 12px 0; }
+@media (prefers-reduced-motion: reduce) { .rl-bar i { transition: none; } }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const st = { state: "stopped", pct: 0, step: 0, proto: "quic", scope: "full", remember: false, pair: null, sessions: [
+    { id: "d1", label: "Sam's phone", scope: "full", remembered: true, paired: "Tue 1 Dec, 09:12", seen: "Today, 08:40", exp: "Thu 31 Dec" },
+    { id: "d2", label: "Kitchen tablet", scope: "read-only", remembered: false, paired: "Yesterday, 19:05", seen: "Yesterday, 21:30", exp: "Fri 4 Dec, 19:05" },
+  ] };
+  const URL_ = "https://quiet-harbour-lantern.trycloudflare.example";
+  const pill = (k, t, dot) => `<span class="pill ${k}">${dot ? `<span class="dot"></span>` : ""}${esc(t)}</span>`;
+  const sec = (title, sub, body, right) => `<section class="rl-sec"><div class="rl-sh"><h3>${title}</h3>${sub ? `<span class="s">${sub}</span>` : ""}<span style="flex:1"></span>${right || ""}</div>${body}</section>`;
+  const sw = (id, on, label, dis) => `<button type="button" role="switch" class="mini-switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"${dis ? " disabled" : ""}></button>`;
+
+  function progress() {
+    const run = st.state === "running", s = st.step, P = st.proto === "quic" ? "QUIC" : "HTTP/2";
+    const steps = [["Tunnel client", s > 0 || run ? "Ready" : "Checking…"], ["Cloudflare edge", s > 1 || run ? P : `Connecting (${P})`], ["Public URL", s > 2 || run ? "Assigned" : s > 1 ? "Provisioning…" : "Quick URL"], ["Ready to pair", run ? "Live" : st.state === "stopped" ? "Waiting to start" : "Waiting"]];
+    const state = (i) => st.state === "stopped" ? (i === 0 ? "done" : "pending") : run || i < s ? "done" : i === s ? "active" : "pending";
+    const summary = run ? `Connected via ${P}` : st.state === "stopped" ? "Tunnel is stopped." : ["Preparing cloudflared…", `Connecting to Cloudflare (${P})…`, "Waiting for public URL…", "Finalizing tunnel…"][s];
+    const pct = run ? 100 : st.state === "stopped" ? 0 : Math.min(92, s * 25 + 12);
+    return `<div class="rl-prog"><div class="top"><span style="font-weight:500">${summary}</span><span class="num muted">${pct}%</span></div>
+      <div class="rl-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Relay startup progress"><i style="width:${pct}%;background:${run ? "var(--ok)" : "var(--accent)"}"></i></div>
+      <div class="rl-steps">${steps.map(([l, d], i) => { const x = state(i); return `<div><span style="color:${x === "done" ? "var(--ok)" : x === "active" ? "var(--accent)" : "var(--muted)"};margin-top:2px;flex:none">${I(x === "done" ? "check" : x === "active" ? "refresh" : "minus", 12)}</span><div style="min-width:0"><div class="l" style="color:${x === "pending" ? "var(--muted)" : "var(--ink)"}">${l}</div><div class="d">${d}</div></div></div>`; }).join("")}</div></div>`;
+  }
+  // A QR-like picture, deterministic from the link (PairQr draws the real code).
+  function qr(seed) {
+    let h = 0; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const n = 25, cells = [];
+    const finder = (x, y) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([a, b]) => x >= a && x < a + 7 && y >= b && y < b + 7);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      let on;
+      if (finder(x, y)) { const fx = x % (n - 7) === x ? x : x - (n - 7), fy = y % (n - 7) === y ? y : y - (n - 7); const lx = x < 7 ? x : x - (n - 7), ly = y < 7 ? y : y - (n - 7); on = lx === 0 || lx === 6 || ly === 0 || ly === 6 || (lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4); }
+      else { h = (h * 1103515245 + 12345) >>> 0; on = (h >>> 16) % 2 === 0; }
+      if (on) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+    }
+    return `<svg class="rl-qr" viewBox="0 0 ${n} ${n}" role="img" aria-label="Pairing code to scan" shape-rendering="crispEdges"><g fill="#111">${cells.join("")}</g></svg>`;
+  }
+  function body() {
+    const run = st.state === "running", active = run || st.state === "starting";
+    const left = st.pair ? Math.max(0, Math.ceil((st.pair.exp - Date.now()) / 1000)) : 0;
+    return `<div class="rl-body">
+  <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Mini Relay</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Reach this Mini from another device through a Cloudflare Tunnel.</div></div><button type="button" class="btn sm" data-a="settings">Relay settings</button></div>
+  ${sec("Choose your connection", "Open your full desktop workspace or a focused control deck.", `<div class="rl-btns"><button type="button" class="btn" data-a="full">Open Full Mini</button><button type="button" class="btn primary" data-a="remote">Remote deck</button></div>`)}
+  ${sec("Connection", "", `
+    ${run ? `<div class="lbl">Public URL</div><pre class="rl-code">${URL_}</pre><div class="hint">This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link.</div><div><button type="button" class="btn" data-a="copyurl">${I("copy", 14)}Copy public URL</button></div>`
+      : `<div class="muted">${st.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely."}</div>`}
+    ${progress()}
+    <div class="rl-row"><div class="rl-btns">${active ? `<button type="button" class="btn" data-a="stop">Stop tunnel</button>` : `<button type="button" class="btn primary" data-a="start">Start tunnel</button>`}<button type="button" class="btn" data-a="refresh">${I("refresh", 14)}Refresh status</button></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="muted" style="font-size:var(--fs-sm)">Protocol</span><div role="tablist" aria-label="Tunnel protocol" class="mini-seg" id="rl-proto">${[["quic", "QUIC"], ["http2", "HTTP/2"]].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${st.proto === v}" tabindex="${st.proto === v ? 0 : -1}"${st.proto === v ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div></div></div>
+    ${active ? `<div class="hint">Saving connection settings restarts the tunnel and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions.</div>` : ""}
+    <div class="hint">${run ? st.sessions.length : 0} paired remote sessions. Stopping the relay revokes all remote sessions.</div>`,
+    `<span role="status" aria-live="polite">${pill(run ? "ok" : "", { stopped: "Stopped", starting: "Starting…", running: "Running" }[st.state], true)}</span>`)}
+  <details><summary>Advanced connection settings · DNS, WARP and tunnel token</summary>
+    <div style="display:flex;flex-direction:column;gap:16px;padding-bottom:8px">${sec("Tunnel", "Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.", `<div class="rl-sel"><label class="lbl" for="rl-mode">Tunnel mode</label><select id="rl-mode" class="inp"><option>Quick tunnel</option><option>Named tunnel</option></select><span class="ic" style="top:20px">${I("down", 13)}</span></div><div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE.</div>`)}
+    ${sec("Startup and availability", "", `<label class="rl-tog">${sw("rl-auto", false, "Start Relay when Mini starts")}Start Relay when Mini starts</label><label class="rl-tog">${sw("rl-awake", true, "Keep this computer awake while Relay runs")}Keep this computer awake while Relay runs</label><div class="hint">Mini requests a temporary sleep inhibitor only while Relay is active. Closing Mini or stopping Relay releases it.</div>`)}</div>
+  </details>
+  ${sec("Persistent link", "", `<div class="hint">A bookmark on your other device that finds this computer even after the tunnel address changes. Off.</div><div><button type="button" class="btn" data-a="persist"${run ? "" : " disabled"}>Turn on persistent link</button></div>`)}
+  ${sec("Pair another device", "Choose the access this device will receive. Share pairing details only with a device you trust.", `
+    <div class="rl-sel"><label class="lbl" for="rl-scope">Device access</label><select id="rl-scope" class="inp"${run ? "" : " disabled"}><option value="full"${st.scope === "full" ? " selected" : ""}>Full access</option><option value="read-only"${st.scope === "read-only" ? " selected" : ""}>Read-only access</option></select><span class="ic" style="top:20px">${I("down", 13)}</span></div>
+    <div class="hint">${st.scope === "full" ? "This pairing link grants full user access to this Mini." : "Read-only access allows viewing supported data, but cannot change settings or run actions."}</div>
+    <label class="rl-tog">${sw("rl-rem", st.remember, "Remember this device", !run)}Let this device reconnect without a new code</label>
+    <div class="hint">${st.remember ? "After Relay restarts, the device can sign itself back in for 30 days since it was last used, with the same access. It appears under Remembered devices, where you can forget it. Off by default." : "Each device needs a fresh pairing code after Relay restarts."}</div>
+    <div class="hint">Open the pairing link on the other device to sign in once. It expires in five minutes.</div>
+    <div><button type="button" class="btn" data-a="pair"${run ? "" : " disabled"}>Create pairing link</button></div>
+    ${st.pair && run && left > 0 ? `<div style="display:flex;flex-direction:column;gap:8px"><div role="status" id="rl-left">Pairing link expires in ${left} seconds. Access: ${st.pair.scope === "full" ? "Full" : "Read-only"}.</div>${qr(st.pair.url)}<div class="hint">Scan with the other device to pair now. If you opened your Mini Relay bookmark there, choose Copy pairing link here and paste it into Pairing code on that device.</div><pre class="rl-code">${esc(st.pair.url)}</pre><div class="rl-btns"><button type="button" class="btn" data-a="copy" data-m="Pairing link copied">${I("copy", 14)}Copy pairing link</button><button type="button" class="btn" data-a="copy" data-m="Native pairing link copied">${I("copy", 14)}Copy mini:// link</button><button type="button" class="btn" data-a="copy" data-m="Pairing bundle copied">${I("copy", 14)}Copy JSON bundle</button><button type="button" class="btn" data-a="hide">Hide link</button></div><div class="hint">Native links and JSON bundles are for compatible Mini clients. Hiding a link does not revoke it; creating another link or stopping the tunnel does.</div></div>` : ""}`)}
+  ${run ? sec("Paired devices", "Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.", (st.sessions.length ? st.sessions.map((d) => `<div class="rl-dev"><div><div>${esc(d.label)} ${pill("", d.scope === "full" ? "Full access" : "Read-only")}${d.remembered ? " " + pill("ok", "Remembered") : ""}</div><div class="hint">Paired ${d.paired} · Last seen ${d.seen}</div><div class="hint">Expires ${d.exp}</div></div><button type="button" class="btn" data-a="revoke" data-id="${d.id}">Revoke ${esc(d.label)}</button></div>`).join("") : `<div class="muted">No paired devices.</div>`) + `<div><button type="button" class="btn" data-a="refresh">Refresh devices</button></div>`) : ""}
+  <span class="mk-sr" role="status" aria-live="polite" id="rl-live"></span>
+</div>`;
+  }
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"],
+      sections: [{ title: "Today", rows: [{ icon: "cloud", title: "Mini Relay", sel: true }, { app: "notes", title: "Trip plan" }, { app: "remote", title: "Remote deck" }] }] },
+    title: "Mini Relay",
+    panes: [{ icon: "cloud", appName: "Relay", app: "relay", html: `<div class="mk-app"><div class="rl-page" id="rl-page"></div></div>` }],
+  });
+  const host = f.bodies[0].querySelector("#rl-page");
+  const say = (t) => { const l = host.querySelector("#rl-live"); if (l) l.textContent = t; };
+  function draw(focusSel) {
+    const open = host.querySelector("details") && host.querySelector("details").open;
+    host.innerHTML = body();
+    if (open) host.querySelector("details").open = true;
+    if (focusSel) { const t = host.querySelector(focusSel); t && t.focus(); }
+  }
+  let timer = null, tick = null;
+  function start() {
+    st.state = "starting"; st.step = 0; draw('[data-a="stop"]'); say("Relay start requested");
+    Mini.toast({ text: "Relay start requested" });
+    const go = () => { if (st.state !== "starting") return; st.step++; if (st.step > 3) { st.state = "running"; draw(); say("Running. Connected."); return; } draw(); timer = setTimeout(go, Mini.reduced ? 300 : 900); };
+    timer = setTimeout(go, Mini.reduced ? 300 : 900);
+  }
+  function stop() { clearTimeout(timer); clearInterval(tick); st.state = "stopped"; st.step = 0; st.pair = null; draw('[data-a="start"]'); say("Tunnel stopped. Remote sessions revoked."); }
+  host.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.matches(".mini-switch")) { const on = b.getAttribute("aria-checked") !== "true"; if (b.id === "rl-rem") { st.remember = on; st.pair = null; draw("#rl-rem"); } else b.setAttribute("aria-checked", String(on)); return; }
+    const a = b.dataset.a;
+    if (b.closest("#rl-proto")) { st.proto = b.dataset.v; draw(`#rl-proto [data-v="${st.proto}"]`); return; }
+    if (a === "start") start();
+    else if (a === "stop") stop();
+    else if (a === "refresh") say(st.state === "running" ? "Running" : "Status refreshed");
+    else if (a === "copyurl") Mini.toast({ text: "Public URL copied" });
+    else if (a === "pair") {
+      const code = Array.from({ length: 6 }, (_, i) => "ABCDEFGHJKMNPQRSTVWXYZ23456789"[(Date.now() / (i + 7) | 0) % 29]).join("");
+      st.pair = { url: `${URL_}/pair#${code}-${st.scope === "full" ? "f" : "r"}`, scope: st.scope, exp: Date.now() + 300e3 };
+      draw('[data-a="copy"]');
+      clearInterval(tick); tick = setInterval(() => { const l = host.querySelector("#rl-left"); if (!st.pair) return clearInterval(tick); const left = Math.ceil((st.pair.exp - Date.now()) / 1000); if (left <= 0) { st.pair = null; clearInterval(tick); draw(); return; } if (l) l.textContent = `Pairing link expires in ${left} seconds. Access: ${st.pair.scope === "full" ? "Full" : "Read-only"}.`; }, 1000);
+    }
+    else if (a === "copy") Mini.toast({ text: b.dataset.m });
+    else if (a === "hide") { st.pair = null; draw('[data-a="pair"]'); }
+    else if (a === "revoke") { const d = st.sessions.find((x) => x.id === b.dataset.id); st.sessions = st.sessions.filter((x) => x !== d); draw(); say(`${d.label} signed out`); Mini.toast({ text: `Revoked ${d.label}`, sub: "It must pair again to reconnect" }); }
+    else if (a === "persist") Mini.toast({ text: "Persistent link on", sub: "Copy it from here and bookmark it on your other device" });
+    else if (a === "remote") Mini.toast({ text: "Opened Remote deck", sub: "A focused control deck for this Mini" });
+    else if (a === "full") Mini.toast({ text: "Opened Full Mini" });
+    else if (a === "settings") Mini.toast({ text: "Opened Settings › Relay" });
+  });
+  host.addEventListener("change", (e) => { if (e.target.id === "rl-scope") { st.scope = e.target.value; st.pair = null; draw("#rl-scope"); } });
+  host.addEventListener("keydown", (e) => {
+    const t = e.target.closest && e.target.closest("#rl-proto button"); if (!t || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    e.preventDefault(); st.proto = st.proto === "quic" ? "http2" : "quic"; draw(`#rl-proto [data-v="${st.proto}"]`);
+  });
+  draw();
+
+  // ---------------------------------------------------------------- Switch workspace › Environment (EnvironmentMenu.tsx)
+  const ENVS = [{ id: "local", name: "This Mac", kind: "local", link: "connected" }, { id: "imac", name: "Studio iMac", kind: "remote", link: "connected" }, { id: "nas", name: "Home server", kind: "remote", link: "offline" }];
+  let cur = "local";
+  const ctx = f.sidebar.querySelector(".ctx-btn");
+  function badge() {
+    const old = f.sidebar.querySelector(".sb-env"); old && old.remove();
+    const e = ENVS.find((x) => x.id === cur); if (e.kind === "local") return;
+    f.sidebar.querySelector(".sb-foot").insertAdjacentHTML("beforebegin", `<div class="sb-env" data-state="${e.link}" role="status"><span class="sb-env-line"><span class="sb-env-name">${esc(e.name)}</span><span class="sb-env-state">${e.link}</span></span></div>`);
+  }
+  function envMenu() {
+    let adding = false, busy = null, err = {};
+    const html = () => `<div class="sb-mh">Workspace</div><button type="button" role="menuitem" class="mi" data-ws="Personal" aria-current="true"><span class="mi-ic"></span><span class="t">Personal</span><span class="mi-ic">${I("check", 13)}</span></button><button type="button" role="menuitem" class="mi" data-ws="Music"><span class="mi-ic"></span><span class="t">Music</span></button><div role="separator" class="mi-sep"></div>
+      <fieldset aria-label="Environment" class="env-group" style="border:0;margin:0;padding:0"><div class="sb-mh">Environment</div>${adding
+        ? `<form class="env-form" aria-label="Add environment" style="display:flex;flex-direction:column;gap:8px;padding:4px 8px 8px"><div><label class="lbl" for="env-name">Name</label><input id="env-name" class="inp" type="text" maxlength="40"></div><div><label class="lbl" for="env-link">Pairing link</label><input id="env-link" class="inp mono" type="text" style="font-family:var(--mono);font-size:12px"></div><div class="hint" id="env-msg" role="alert"></div><div class="env-actions" style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn sm" data-e="cancel">Cancel</button><button type="submit" class="btn sm primary">Add</button></div></form>`
+        : ENVS.map((e) => `<div class="env-item"><div class="env-row" style="display:flex;align-items:center"><button type="button" role="menuitem" class="mi" data-env="${e.id}"${cur === e.id ? ' aria-current="true"' : ""} style="flex:1"><span class="mi-ic"></span><span class="t">${esc(e.name)}${e.kind === "remote" ? `<span class="mi-sub">${busy === e.id ? "switching…" : e.link}</span>` : ""}</span>${cur === e.id ? `<span class="mi-ic">${I("check", 13)}</span>` : ""}</button>${e.kind === "remote" ? `<button type="button" class="ib" aria-label="Actions for ${esc(e.name)}" aria-haspopup="menu" data-more="${e.id}">${I("more", 14)}</button>` : ""}</div>${err[e.id] ? `<div class="env-err" role="alert">${esc(err[e.id])}</div>` : ""}</div>`).join("") + `<button type="button" role="menuitem" class="mi" data-e="add"><span class="mi-ic"></span><span class="t">+ Add environment…</span></button>`}</fieldset>`;
+    const p = Mini.popover({ anchor: ctx, html: html(), width: 260, label: "Switch workspace", alignLeft: true });
+    const m = p.el;
+    const redraw = (focus) => { m.innerHTML = html(); const t = focus && m.querySelector(focus); t && t.focus(); };
+    m.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.ws) { p.close(); if (b.dataset.ws !== "Personal") Mini.toast({ text: `Switched to ${b.dataset.ws}`, sub: "Workspaces are on the Map too" }); return; }
+      if (b.dataset.e === "add") { adding = true; redraw("#env-name"); return; }
+      if (b.dataset.e === "cancel") { adding = false; redraw('[data-e="add"]'); return; }
+      if (b.dataset.more) { const env = ENVS.find((x) => x.id === b.dataset.more); Mini.menu(b, [{ label: "Remove", danger: true, disabled: env.id === cur, onClick: () => { const d = Mini.dialog({ title: "Remove environment", html: `<p style="margin:0">Remove ${esc(env.name)}? This Mini will need to be paired again to reconnect.</p>`, width: 420, footer: `<button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn danger" data-y>Remove</button>` }); d.el.querySelector("[data-x]").addEventListener("click", d.close); d.el.querySelector("[data-y]").addEventListener("click", () => { ENVS.splice(ENVS.indexOf(env), 1); d.close(); Mini.toast({ text: `Removed ${env.name}` }); }); } }], { width: 180, label: "Environment actions" }); return; }
+      const id = b.dataset.env; if (!id || id === cur || busy) return;
+      const env = ENVS.find((x) => x.id === id);
+      busy = id; err = {}; redraw(`[data-env="${id}"]`);
+      setTimeout(() => {
+        busy = null;
+        if (env.link === "offline") { err[id] = `${env.name} is offline. Wake it or check its Relay, then try again.`; redraw(`[data-env="${id}"]`); return; }
+        cur = id; p.close(); badge();
+        Mini.toast({ text: id === "local" ? "Back on This Mac" : `This window now runs on ${env.name}`, sub: id === "local" ? "" : "Its apps, files and agent live there" });
+      }, Mini.reduced ? 0 : 600);
+    });
+    m.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const n = m.querySelector("#env-name").value.trim(), l = m.querySelector("#env-link").value.trim();
+      const msg = !n ? "Enter a name." : !l ? "Enter the pairing link." : !/^(https:\/\/|mini:\/\/)/.test(l) ? "That is not a Mini pairing link." : "";
+      if (msg) { m.querySelector("#env-msg").textContent = msg; return; }
+      ENVS.push({ id: "e" + ENVS.length, name: n.slice(0, 40), kind: "remote", link: "connected" }); adding = false; redraw('[data-e="add"]');
+      Mini.toast({ text: `Added ${n}`, sub: "Choose it to open this window there" });
+    });
+  }
+  ctx.addEventListener("click", envMenu);
+})();
+</script>
+</body>
+</html>

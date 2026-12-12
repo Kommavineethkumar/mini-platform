@@ -46,6 +46,7 @@ export function snapshotWhere(s: Pick<SnapshotMeta, "workspaceId" | "projectId">
 export type SnapshotView =
   | { kind: "text"; text: string }
   | { kind: "columns"; columns: { name: string; items: string[] }[] }
+  | { kind: "board"; columns: { name: string; tasks: { title: string; notes: string | null }[] }[] }
   | { kind: "list"; items: string[] }
   | { kind: "pairs"; rows: [string, string][] }
   | { kind: "json"; text: string }
@@ -128,13 +129,37 @@ const titleOf = (v: any): string => str(v?.title) ?? str(v?.name) ?? str(v?.labe
  * A readable picture of a snapshot body. Bodies are free-form JSON written by the sharing app, so this recognises the
  * common shapes (text, a board's columns and tasks, a list of items, flat key-value data) and falls back to JSON.
  */
+function boardReport(text: string): Extract<SnapshotView, { kind: "board" }> | null {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return null; }
+  const record = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  const data = record(parsed), board = record(data?.board);
+  if (!data || (data.view !== "board" && data.view !== "table") || !record(data.filter) ||
+      !str(board?.id) || !Array.isArray(board?.columns) || !Array.isArray(data.tasks) ||
+      record(data.counts)?.shown !== data.tasks.length) return null;
+  const groups = new Map<string, { name: string; tasks: { title: string; notes: string | null }[] }>();
+  for (const column of board.columns) {
+    const meta = record(column), id = str(meta?.id), name = str(meta?.name);
+    if (!id || !name || groups.has(id)) return null;
+    groups.set(id, { name, tasks: [] });
+  }
+  const other: { name: string; tasks: { title: string; notes: string | null }[] } = { name: "Other tasks", tasks: [] };
+  for (const task of data.tasks) {
+    const item = record(task), title = str(item?.title), column = str(item?.column);
+    if (!title || !column) return null;
+    (groups.get(column) ?? other).tasks.push({ title, notes: str(item?.notes) });
+  }
+  return { kind: "board", columns: [...groups.values(), ...(other.tasks.length ? [other] : [])] };
+}
+
 export function viewOfSnapshot(body: unknown): SnapshotView {
   const packet = packetOf(body);
   if (packet) return packet;
   if (typeof body === "string" && body.startsWith("{") && body.includes('"type":"pdf-revision"')) {
     try { return viewOfSnapshot(JSON.parse(body)); } catch { /* not JSON after all: shown as text below */ }
   }
-  if (typeof body === "string") return { kind: "text", text: body };
+  if (typeof body === "string") return boardReport(body) ?? { kind: "text", text: body };
   if (body && typeof body === "object" && !Array.isArray(body)) {
     const b = body as Record<string, any>;
     // A document-review revision (Prompt 32): show its page text, never the base64 PDF it also carries.

@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shell · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  /* Concept visuals. The mock window itself (.sx) is drawn by shell-flows.js (SHELL_KIT) so concepts and flows share one look. */
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .stage .win-note{font-size:12.5px;color:var(--ink-2);margin-top:12px;max-width:70ch}
+  .cols2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:860px){.cols2{grid-template-columns:1fr}}
+  .panel{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;font-size:13px;color:var(--ink-2)}
+  .panel h5{margin:0 0 6px;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .panel ol,.panel ul{margin:0;padding-left:18px;display:grid;gap:5px}
+  .panel b{color:var(--ink)}
+
+  .tag.super{background:var(--surface-2);color:var(--ink-2)}
+  .note-card{margin:14px 0 0;padding:14px 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:14px;color:var(--ink-2);max-width:78ch}
+  .note-card b{color:var(--ink)}
+
+  /* 0 the demo nobody has */
+  .dm{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 76px minmax(0,1fr);align-items:stretch;background:var(--win-bg);border-radius:12px;box-shadow:var(--win-shadow);overflow:hidden}
+  .dm-pane{position:relative;padding:12px 16px;display:grid;gap:8px;align-content:start;min-height:250px}
+  .dm-pane h5{margin:0;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .dm-t{width:100%;border-collapse:collapse;font-size:13px}.dm-t td,.dm-t th{padding:7px 8px;border-bottom:1px solid var(--hair);text-align:left}.dm-t th{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase}
+  .dm-t tr.hot td{background:var(--wild-wash)}
+  .dm-seam{position:relative}
+  .dm-seam::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;margin-left:-.5px;background:var(--hair-2);transition:width .25s,box-shadow .25s}
+  .dm.live .dm-seam::before{width:3px;margin-left:-1.5px;background:var(--wild);box-shadow:0 0 14px 2px var(--wild)}
+  .dm-port{position:absolute;top:50%;margin-top:-13px;width:26px;height:26px;border-radius:50%;border:2px solid var(--hair-2);background:var(--surface);cursor:grab;touch-action:none;z-index:4;padding:0}
+  .dm-port.out{right:-13px}.dm-port.in{left:-13px}
+  .dm-port:hover,.dm-port[aria-pressed=true]{border-color:var(--wild)}
+  .dm-port.on{border-color:var(--wild);background:var(--wild)}
+  .dm-port.want{border-color:var(--wild);box-shadow:0 0 0 4px var(--wild-wash)}
+  .dm-svg{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
+  .dm-svg path{fill:none;stroke:var(--wild);stroke-width:3;stroke-linecap:round}
+  .dm-svg path.tmp{stroke-dasharray:5 6;opacity:.85}
+  .dm-snip{position:absolute;z-index:5;width:30px;height:30px;margin:-15px;border-radius:50%;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;display:grid;place-items:center;font-size:14px;box-shadow:0 4px 12px -4px rgba(0,0,0,.4);padding:0}
+  .dm-bead{position:absolute;z-index:6;width:11px;height:11px;margin:-5px;border-radius:50%;background:var(--wild);box-shadow:0 0 10px 2px var(--wild);transition:left .7s cubic-bezier(.4,.1,.2,1),top .7s cubic-bezier(.4,.1,.2,1);pointer-events:none}
+  .dm-bars{display:flex;gap:12px;align-items:flex-end;height:130px;padding:4px 2px 0;border-bottom:1px solid var(--hair-2)}
+  .dm-bars div{flex:1;display:grid;justify-items:center;align-content:end;gap:4px;font-size:11.5px;color:var(--ink-2);height:100%}
+  .dm-bars i{display:block;width:100%;background:var(--accent);border-radius:6px 6px 0 0;transition:height .4s}
+  .dm-bars.frozen i{background:var(--muted)}
+  .dm-empty{height:130px;display:grid;place-items:center;border:1.5px dashed var(--hair-2);border-radius:10px;color:var(--muted);font-size:12.5px;text-align:center;padding:0 10px}
+  .dm-log{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:12.5px;color:var(--ink-2)}
+  .dm-log li{padding:5px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--hair)}
+  @media (max-width:560px){.dm{grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr)}.dm-pane{padding:10px 8px}}
+
+  /* 1 intent tiling */
+  .it-bar{display:flex;gap:8px;align-items:center;padding:6px 6px 6px 12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 6px 20px -8px rgba(0,0,0,.25);margin-bottom:10px}
+  .it-bar input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:15px;color:var(--ink);outline:none;height:34px}
+  .it-bar:focus-within{box-shadow:0 0 0 2px var(--accent)}
+  .it-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .it-chips button{border:1px solid var(--hair-2);background:var(--surface);border-radius:999px;padding:4px 11px;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
+  .it-chips button:hover{border-color:var(--accent);color:var(--accent)}
+  .it-why li{line-height:1.4}.it-why .miss{color:var(--wild)}
+  .it-alt{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .it-alt button{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--hair-2);background:var(--surface);border-radius:9px;padding:5px 10px;font-size:12.5px;cursor:pointer}
+  .it-alt button:hover{border-color:var(--accent)}
+
+  /* 2 living seams */
+  .ls-seam{position:absolute;left:50%;top:0;bottom:0;width:20px;margin-left:-10px;border:0;background:transparent;cursor:pointer;z-index:4;padding:0}
+  .ls-seam::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;margin-left:-.5px;background:var(--ls,transparent);transition:width .25s,box-shadow .25s,margin .25s}
+  .ls-seam.has{--ls:color-mix(in srgb,var(--accent) 40%,transparent)}
+  .ls-seam.live::before{width:3px;margin-left:-1.5px;background:var(--ls);box-shadow:0 0 14px 2px var(--ls)}
+  .ls-seam:hover::before,.ls-seam:focus-visible::before{width:3px;margin-left:-1.5px;background:var(--hair-2)}
+  .ls-badge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:18px;height:18px;border-radius:99px;background:var(--ink);color:var(--bg);font:700 10px/18px var(--mono);text-align:center;padding:0 5px}
+  .ls-bead{position:absolute;z-index:5;width:12px;height:12px;margin:-6px;border-radius:50%;transition:left .85s cubic-bezier(.4,.1,.2,1);box-shadow:0 0 12px 3px currentColor}
+  .ls-pop{position:absolute;z-index:8;left:50%;top:44px;transform:translateX(-50%);width:min(340px,92%);padding:8px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 16px 40px -8px rgba(0,0,0,.4)}
+  .ls-pop h5{margin:2px 4px 6px;font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .ls-row{display:flex;gap:8px;align-items:flex-start;padding:6px 4px;border-top:1px solid var(--hair);font-size:12px}
+  .ls-row i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px}
+  .ls-row span{flex:1}.ls-row small{display:block;color:var(--muted)}
+  .ls-row button{border:0;background:none;color:var(--accent);cursor:pointer;font-size:12px;padding:0 4px}
+  .ls-chip{display:inline-flex;gap:6px;align-items:center;padding:4px 9px;border-radius:8px;background:var(--accent-wash);color:var(--accent);font-weight:600;width:max-content;max-width:100%}
+  .ls-quote{border-left:3px solid var(--wild);padding:2px 0 2px 8px;color:var(--ink-2);font-style:italic}
+  .ls-quote small{display:block;font-style:normal;color:var(--muted)}
+  .ls-tbl{border:1.5px dashed var(--ground-ink);border-radius:8px;padding:6px 8px;display:grid;gap:3px;font:11px var(--mono)}
+  .ls-tbl div{display:flex;justify-content:space-between;gap:10px}.ls-tbl small{color:var(--ground-ink);font-family:var(--font)}
+  .ls-link{cursor:grab;touch-action:none;user-select:none}
+  .ls-sel{background:var(--wild-wash);border-radius:3px;box-shadow:0 0 0 2px var(--wild-wash)}
+
+  /* 3 rewind */
+  .rw-scrub{margin-top:12px;display:grid;gap:8px}
+  .rw-scrub input[type=range]{width:100%;accent-color:var(--accent)}
+  .rw-ticks{display:flex;justify-content:space-between;gap:4px;margin:0;padding:0;list-style:none}
+  .rw-ticks button{display:grid;gap:3px;justify-items:center;border:0;background:none;cursor:pointer;font-size:11px;color:var(--muted);padding:2px 4px;border-radius:6px}
+  .rw-ticks button i{width:9px;height:9px;border-radius:50%;background:var(--hair-2);transition:transform .15s}
+  .rw-ticks button[aria-current=true]{color:var(--ink);font-weight:600}.rw-ticks button[aria-current=true] i{background:var(--accent);transform:scale(1.4)}
+  .rw-win{position:relative}.rw-win.past .sx{filter:saturate(.55);outline:2px dashed var(--accent);outline-offset:3px}
+  .rw-pop{position:absolute;right:10px;bottom:10px;z-index:6;padding:6px 10px;border-radius:9px;background:var(--surface);box-shadow:0 0 0 1px var(--wild),0 8px 20px -6px rgba(0,0,0,.35);font-size:12px}
+
+  /* 4 chrome on demand: the band steps aside, the caption buttons never do */
+  .cd{position:relative}
+  .cd .sx-band{opacity:calc(1 - var(--settle,0)*.5)}
+  .cd .cd-seam{display:none}
+  .cd.thin .sx-band{display:none}
+  .cd.thin .cd-seam{display:flex}
+  .cd-seam{position:relative;z-index:5;flex:none;height:8px;justify-content:center;align-items:flex-start;background:var(--win-bar);border-bottom:1px solid var(--hair);animation:cd-in .25s ease-out}
+  @keyframes cd-in{from{height:36px}to{height:8px}}
+  .cd-grip{position:relative;width:76px;height:18px;margin:0;padding:0;border:0;border-radius:0 0 10px 10px;background:var(--win-bar);box-shadow:0 1px 0 var(--hair);display:grid;place-items:center;cursor:pointer;touch-action:none}
+  .cd-grip i{display:block;width:34px;height:4px;border-radius:2px;background:var(--hair-2)}
+  .cd-grip:hover i,.cd-grip:focus-visible i{background:var(--accent)}
+  .cd-tab{position:absolute;top:0;display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;background:var(--win-bar);box-shadow:0 1px 0 var(--hair)}
+  .cd-tab.l{left:0;border-radius:0 0 10px 0}.cd-tab.r{right:0;border-radius:0 0 0 10px}
+  .cd-li{width:12px;height:12px;border-radius:50%;border:0;padding:0;cursor:pointer;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2)}
+  .cd-li.r{background:#ff5f57}.cd-li.y{background:#febc2e}.cd-li.g{background:#28c840}
+  .cd-tab.win{padding:0;gap:0;height:28px}
+  .cd-tab.win button{width:40px;height:28px;border:0;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer}
+  .cd-tab.win button:hover,.cd-tab.win button:focus-visible{background:var(--hair)}.cd-tab.win button.x:hover{background:#c42b1c;color:#fff}
+  .cd-tab.lin{gap:6px}.cd-tab.lin button{width:20px;height:20px;border-radius:50%;border:0;background:var(--hair-2);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+  .cd-snap{position:absolute;top:32px;z-index:7;display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:6px;padding:8px;border-radius:10px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 10px 26px -8px rgba(0,0,0,.4)}
+  .cd-snap.l{left:6px}.cd-snap.r{right:6px}
+  .cd-snap b{grid-column:1/-1;font:600 10.5px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .cd-snap button{display:grid;gap:3px;justify-items:center;padding:5px 6px;border:0;border-radius:7px;background:transparent;color:var(--ink);font-size:11px;cursor:pointer}
+  .cd-snap button:hover,.cd-snap button:focus-visible{background:var(--accent-wash)}
+  .cd-snap svg{display:block}
+  .cd-ta{flex:1;width:100%;resize:none;border:0;background:transparent;color:var(--ink);font:13px/1.55 var(--font);padding:0;border-radius:4px}
+  .cd-art{flex:1;overflow:auto;font-size:12.5px;line-height:1.6;color:var(--ink-2);padding-right:4px;border-radius:4px}
+  .cd-art p{margin:0 0 8px}.cd-art h5{margin:0 0 6px;font-size:14px;color:var(--ink);text-transform:none;letter-spacing:0;font-family:var(--font)}
+  .cd-meter{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
+  .cd-meter .bar{flex:none;width:120px;height:4px;border-radius:2px;background:var(--hair);overflow:hidden}.cd-meter .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .cd-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:12px}
+  .cd-row{display:grid;gap:4px;padding:10px 12px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13px;color:var(--ink-2)}
+  .cd-row.f{border-color:var(--accent)}.cd-row label{color:var(--ink)}
+  .cd-row input{width:100%;accent-color:var(--accent)}
+  .cd-row output{font:600 12px var(--mono);color:var(--ink)}
+  .cd-note{margin-top:10px;font-size:12.5px;color:var(--ink-2);min-height:3.2em}
+
+  /* 5 zoom to the desk */
+  .zd-world{position:relative;height:400px;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 1px 1px,var(--hair-2) 1px,transparent 0) 0 0/22px 22px,var(--surface-2);touch-action:none}
+  .zd-main{position:absolute;left:0;right:0;top:0;transform-origin:0 0;transform:translate(calc(var(--z,0)*7%),calc(var(--z,0)*34px)) scale(calc(1 - var(--z,0)*.56));transition:transform .08s linear}
+  .zd-card{position:absolute;width:min(300px,42%);opacity:calc(var(--z,0)*1.4 - .35);transform:scale(calc(.6 + var(--z,0)*.4));cursor:grab;touch-action:none;transition:left .4s,top .4s}
+  .zd-card.drag{cursor:grabbing;transition:none;z-index:9}
+  .zd-card[hidden]{display:none}
+  .zd-obj{position:absolute;opacity:calc(var(--z,0)*1.6 - .6);font-size:12px;padding:8px 10px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 6px 16px -6px rgba(0,0,0,.3)}
+  .zd-obj.note{background:light-dark(#fff3b8,#4a431a);transform:rotate(-2.5deg)}
+  .zd-mon{position:absolute;opacity:calc(var(--z,0)*1.5 - .5);border:1.5px dashed var(--hair-2);border-radius:8px;font:600 10px var(--mono);color:var(--muted);padding:4px 8px;text-transform:uppercase;letter-spacing:.06em}
+  .zd-near{outline:2px solid var(--accent);outline-offset:4px}
+
+  /* 6 quiet focus */
+  .sx.focus .sx-pane.soft:not(.f){opacity:.38}.sx.focus .sx-pane.fade:not(.f){opacity:.1}.sx-pane{transition:opacity .35s}
+  .qf-timer{display:inline-flex;gap:6px;align-items:center;font-variant-numeric:tabular-nums}
+  .qf-timer.end{background:var(--wild-wash);color:var(--wild)}
+
+  /* 7 lock */
+  .gl-lock{position:relative;border-radius:14px;overflow:hidden;min-height:330px;padding:22px 16px;display:grid;gap:12px;align-content:center;justify-items:center;text-align:center;background:linear-gradient(160deg,var(--stage-a),var(--stage-b));color:var(--ink)}
+  .gl-lock .tiles{display:grid;gap:6px;width:min(380px,100%)}
+  .gl-tile{display:flex;gap:10px;align-items:center;text-align:left;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(10px);box-shadow:0 0 0 .5px var(--hair-2)}
+  .gl-tile .bar{display:inline-block;height:.8em;width:7em;border-radius:3px;background:var(--hair-2);vertical-align:-1px}
+  .gl-tile.off{opacity:.45;border:1px dashed var(--hair-2);box-shadow:none}
+  .gl-form{display:flex;gap:6px;width:min(380px,100%)}
+  .gl-form input{flex:1;height:34px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);padding:0 10px;font:inherit;color:var(--ink)}
+  .gl-rows{display:grid;gap:8px}
+  .gl-rows .r{display:grid;grid-template-columns:90px 1fr;gap:8px;align-items:center;font-size:13px}
+  @media (max-width:520px){.gl-rows .r{grid-template-columns:1fr}}
+  .shake{animation:shake .4s}@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Shell</div>
+    <h1>The shell is a desk</h1>
+    <p class="lede">Window chrome, panes, seams, pop-outs, the strip and the lock are one idea: a desk you arrange. First the one demo nobody else can give: two panes joined by a live cable you can cut. Then the desk learns what you are doing, remembers how it looked and shows what crossed between panes. Focus has moved to Shutter, and the band steps aside while you read or type without ever taking the window&rsquo;s own buttons with it.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 0 -->
+  <section class="concept" id="demo-nobody">
+    <div class="concept-head"><h2>The demo nobody has</h2><span class="tag wild">Wild</span><span class="pill accent">Living seams + Patch cables</span></div>
+    <p class="sub">Two panes, one live cable. Drag a cable from the fares table in Browser into the chart in Notes and watch the numbers flow, change a price at the source and watch the chart follow without anyone pasting, then cut the cable. The seam between the panes lights while data crosses and keeps the ledger of everything that did. No drag? Press Enter on the table&rsquo;s port, then Enter on the chart&rsquo;s port.</p>
+    <div class="stage">
+      <div class="ctl"><button class="btn" type="button" id="dm-edit">Operator edits Day return: 22 to 19</button><button class="btn" type="button" id="dm-cut" disabled>Cut the cable</button><button class="btn ghost" type="button" id="dm-reset">Reset</button><span class="pill" id="dm-state">Not wired</span></div>
+      <div class="dm" id="dm">
+        <div class="dm-pane"><h5>Browser &middot; Harbour Ferries fares</h5>
+          <table class="dm-t" id="dm-tbl"><thead><tr><th>Ticket</th><th>Fare</th></tr></thead><tbody></tbody></table>
+          <button class="dm-port out" type="button" id="dm-out" aria-pressed="false" aria-label="Output port: the fares table, 3 rows. Drag to the chart, or press Enter to pick it up"></button>
+        </div>
+        <div class="dm-seam" aria-hidden="true"></div>
+        <div class="dm-pane"><h5>Notes &middot; Fare chart</h5>
+          <div id="dm-chart"></div>
+          <button class="dm-port in" type="button" id="dm-in" aria-label="Input port: the chart, accepts a table of numbers. Press Enter to plug the picked-up cable in"></button>
+        </div>
+        <svg class="dm-svg" id="dm-svg" aria-hidden="true"></svg>
+        <button class="dm-snip" type="button" id="dm-snip" aria-label="Cut the cable" hidden>&#9986;</button>
+      </div>
+      <p class="win-note" id="dm-say" aria-live="polite">Nothing is wired. The chart has no data and the seam is a plain hairline.</p>
+      <ol class="dm-log" id="dm-log" aria-label="Seam ledger: Browser and Notes"></ol>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has copied a table from a page into a sheet three times this week, and anyone who wants to see, and cut, what their tools pass to each other.</p></div>
+      <div><h4>Why nobody has this</h4><p>Yahoo Pipes and Node-RED are separate editors you wire offline, and Shortcuts runs a chain once. No browser lets you drag a live cable between two panes you are looking at, see data cross, and cut it with one click. The new part is that the cable is a control on the seam, with a ledger.</p></div>
+      <div><h4>What it needs</h4><p>Typed ports in app manifests (table, text, url-list, number series), a host-mediated live subscription that needs a grant like any capability call, and the crossing event Living seams already asks for. One bridge event gives the ledger now and the cable later.</p></div>
+      <div><h4>Flows it changes</h4><p>SHL-04 and SHL-05 (the seam stops being dead space). A new flow, proposed as SHL-35 &ldquo;Plug and cut a cable&rdquo;, does not exist in FLOWS.md yet.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Cutting keeps a frozen copy, labelled as frozen, never silently blank</li><li>Live flows need rate and privacy limits</li><li>Keyboard users get pick-up and plug-in, not a drag</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Port manifest field, subscription broker, seam overlay. The near-term slice is the ledger in <a href="#living-seams">Living seams</a>; the Wild form is <a href="frontier.html#patch-cables">Patch cables</a>.</p></div>
+    </div>
+  </section>
+
+  <!-- 1 -->
+  <section class="concept" id="intent-tiling">
+    <div class="concept-head"><h2>Intent tiling</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Say what you are doing and the panes arrange themselves. The layout then explains every decision in a plain sentence you can overrule. Try the chips, or type your own: “debug with agent below”, “just the browser”.</p>
+    <div class="stage">
+      <form class="it-bar" id="it-form"><label class="sr" for="it-in">Describe the layout you want</label><span aria-hidden="true" id="it-ic"></span><input id="it-in" autocomplete="off" value="write with research beside"><button class="btn primary" type="submit">Arrange</button></form>
+      <div class="it-chips" id="it-chips" role="group" aria-label="Examples"></div>
+      <div class="cols2">
+        <div id="it-win"></div>
+        <div>
+          <div class="panel" aria-live="polite"><h5>Why it looks like this</h5><ul class="it-why" id="it-why"></ul></div>
+          <div class="it-alt" id="it-alt" role="group" aria-label="Other arrangements"></div>
+          <div style="margin-top:10px"><button class="btn" type="button" id="it-undo">Undo arrangement</button> <span class="pill">Undo for 1 day</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who think in jobs, not layouts: writers, reviewers, anyone who loses a minute dragging panes every time the task changes.</p></div>
+      <div><h4>Why it surprises</h4><p>It behaves like a teacher, not a black box. Each line of the result names the word that caused it, so the layout is also a lesson in the vocabulary.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Reads the open apps and the focused view, keeps what you are typing in, and never closes anything: views that do not fit go to Recents with Undo. Honours three columns, 280&nbsp;px minimum and the dock.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A small rule-based vocabulary first: instant and offline</li><li>An agent call only for fuzzy phrases, which costs time</li><li>It can guess wrong, so alternates always show</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A phrase parser and a “reason” record on top of the existing shapeLayout and arrangement presets. No new layout model.</p></div>
+      <div><h4>Platforms</h4><p>Same on all three. The field lives in the layout picker and the palette. Windows and Linux use Ctrl in shortcuts; voice entry through the Island comes to Windows after macOS.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="living-seams">
+    <div class="concept-head"><h2>Living seams</h2><span class="tag wild">Wild</span><span class="pill accent">Near-term form</span></div>
+    <p class="sub">The line between two panes is normally dead space. Here it is a live channel: it lights up when something crosses, keeps a ledger you can open and undo from, and tells you exactly what the agent copied. At rest it is still one hairline.</p>
+    <p class="sub" style="margin-top:-8px"><b>Owner.</b> Living seams is the near-term concept: it watches what crosses. <a href="frontier.html#patch-cables">Patch cables</a> is its Wild form: you wire the crossing yourself, as in <a href="#demo-nobody">the demo above</a>. The seam is the ledger of what cables and the agent moved.</p>
+    <div class="stage">
+      <div class="ctl"><button class="btn" type="button" id="ls-link">Drag the link across</button><button class="btn" type="button" id="ls-quote">Quote the selection</button><button class="btn" type="button" id="ls-agent">Let the agent copy</button><button class="btn ghost" type="button" id="ls-reset">Reset</button><span class="pill" id="ls-hint">or drag the link chip with the pointer</span></div>
+      <div id="ls-win"></div>
+      <p class="win-note" aria-live="polite" id="ls-say">Nothing has crossed yet. The seam is a plain 1 px hairline.</p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Researchers and anyone who moves things between a source and a document all day, and anyone who wants to audit what the agent took.</p></div>
+      <div><h4>Why it surprises</h4><p>Splits show two places; this shows the traffic between them. Provenance becomes visible without a panel: click the seam, see what moved, undo one item.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Every seam has its own ledger, and the dock's top edge counts as a seam. A pop-out keeps a tether to the seam it left, so merging it back restores the ledger.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Apps must report crossings (one new SDK event; Patch cables reuse it)</li><li>The ledger stores labels, never page content</li><li>Reduced motion drops the bead; the glow and ledger stay</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Crossing event in the bridge, a per-seam store, the animation layer and a live region for screen readers.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Without hover (touch) the seam shows a focus ring and the ledger opens from a button; drag glow needs a pointer.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="rewind-desk">
+    <div class="concept-head"><h2>Fork the moment, desk scope</h2><span class="tag grounded">Grounded</span><span class="pill accent">One scrubber, three scopes</span></div>
+    <p class="sub">Undo is a stack; memory is a timeline. Scrub back through how the window was arranged over the last hour. The past shows ghosted, and one press steps back into it.</p>
+    <p class="sub" style="margin-top:-8px"><b>Owner.</b> <a href="frontier.html#fork-moment">Fork the moment</a> owns time travel: a moment is layout plus pane state plus an agent-log prefix. This is its <b>desk scope</b>, arrangement only. <a href="agent.html#replay">Replay</a> is its run scope. Same scrubber, wider scope, wider horizon.</p>
+    <div class="stage">
+      <div class="rw-win" id="rw-win"></div>
+      <div class="rw-scrub"><label class="fx-lb" for="rw-range" style="font:600 12px var(--font)">Fork the moment &middot; desk scope <span class="pill" id="rw-when">now</span></label><input type="range" id="rw-range" min="0" max="5" value="5" step="1" aria-label="Moment on the desk, desk scope"><ol class="rw-ticks" id="rw-ticks"></ol></div>
+      <div class="ctl" style="margin:10px 0 0"><button class="btn primary" type="button" id="rw-go" disabled>Step back into it</button><span class="pill" id="rw-hz">Undo for 1 day</span><span class="win-note" style="margin:0" id="rw-say" aria-live="polite">Drag the slider. Only arrangement is recorded, never what is in the panes.</span></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who lost a good arrangement to one wrong drag, and teams who want to go back to how the desk was before stand-up.</p></div>
+      <div><h4>Why it surprises</h4><p>A time scrubber for a window layout: you see the past desk laid over the present before you commit, instead of tapping undo and hoping. Nearest: macOS Time Machine and Chrome&rsquo;s restore-last-session; neither lets you lay the past over the present first.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Records columns, weights, dock, pop-outs and which view sits where, not content. If an app was removed since, its slot returns as a ghost with Install.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Desk scope stores view ids, not page titles, and keeps a day of arrangements (the scrubber opens on the last hour); the run and everything scopes of Fork the moment keep a day too, but of much heavier state</li><li>Desk scope does not reopen documents; the wider scopes do, and files keep their own checkpoints</li><li>Restoring is itself a step you can undo, for 1 day</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The history stack already exists; add timestamps, retention, and the scrubber UI.</p></div>
+      <div><h4>Platforms</h4><p>Same. Pop-out positions restore per display; on Linux Wayland apps cannot place windows, so pop-outs return unplaced.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="zoom-desk">
+    <div class="concept-head"><h2>Zoom out to the desk</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Pinch out of the window and leave it: every pane, pop-out, saved layout and the launcher strip become objects on a desk. Drag a pop-out to the window's right edge and it merges. Use the slider, Ctrl-scroll over the desk, or the buttons.</p>
+    <div class="stage">
+      <div class="ctl"><button class="btn" type="button" id="zd-out">Zoom out</button><button class="btn" type="button" id="zd-in">Back in</button><button class="btn ghost" type="button" id="zd-reset">Reset desk</button><label class="pill" style="gap:8px">Zoom <input type="range" id="zd-range" min="0" max="100" value="0" aria-label="Zoom out to the desk" style="width:140px"></label></div>
+      <div class="zd-world" id="zd-world" style="--z:0"><div class="zd-main" id="zd-main"></div></div>
+      <p class="win-note" id="zd-say" aria-live="polite">At 100% this is just the window. Zoom out to see what else is on your desk.</p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with several windows and pop-outs across displays who lose track, and anyone presenting who needs to show the whole picture.</p></div>
+      <div><h4>Why it surprises</h4><p>The window is no longer the edge of the world. Rearranging windows becomes moving objects: pull a pane off the window to pop it out, push a pop-out onto the edge to merge it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The focused window is the largest object with its panes as tiles; pop-outs get their own cards; saved layouts sit as notes, and the strip is a small object.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs live thumbnails (blurred when locked or presenting)</li><li>Trackpad pinch can collide with page zoom, so a key and Ctrl-scroll exist too</li><li>It overlaps the Windows &amp; runtimes switcher, which stays as the accessible list</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Window thumbnails, a spatial model for windows and displays, drag-to-merge on top of the magnet.</p></div>
+      <div><h4>Platforms</h4><p>macOS: trackpad pinch and ScreenCaptureKit thumbnails. Windows and Linux: Ctrl-scroll and a shortcut (few pinch devices); Graphics Capture on Windows, PipeWire on Linux when present, icons otherwise.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="quiet-focus">
+    <div class="concept-head"><h2>Quiet focus</h2><span class="tag super">Superseded</span></div>
+    <p class="note-card"><b>Superseded by <a href="apps.html#shutter">Shutter</a>.</b> Dimming the other panes was a CSS opacity, and macOS Focus and VS Code Zen mode already do it. Shutter keeps the dimming as its visual half and adds the part nobody else has: a focus block is a contract that your teammates can see in their composer, with a limited number of daily knocks to break it. One focus mode, one dial: Focus mode (<a href="#flows">SHL-27</a>) is the same switch that closes your shutter.</p>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="glance-lock">
+    <div class="concept-head"><h2>Glance-safe lock</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A lock screen that is still useful and never shows more than is safe with someone beside you. Change who is around and watch the widgets step down, then try unlocking. The audience model is owned by <a href="command.html#glance">One glance, four audiences</a>; this lock screen is one of its surfaces.</p>
+    <div class="stage">
+      <div class="cols2">
+        <div class="gl-lock" id="gl-lock"></div>
+        <div>
+          <div class="panel" style="margin-bottom:10px"><h5>Who is around</h5><div class="seg" role="group" aria-label="Audience" id="gl-aud"><button type="button" data-v="alone" aria-pressed="true">Alone</button><button type="button" data-v="beside" aria-pressed="false">Someone beside me</button><button type="button" data-v="pres" aria-pressed="false">Presenting</button></div><p id="gl-cap" style="margin-top:8px"></p></div>
+          <div class="panel"><h5>What each widget may show</h5><div class="gl-rows" id="gl-rows"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who work in cafes and open offices, share their screen, or step away from a desk for ten minutes.</p></div>
+      <div><h4>Why it surprises</h4><p>Lock screens are usually a wall. This one is a quiet status board whose detail level follows the audience, and it can prove it: the redaction is drawn as bars, never as blurred text.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Apps declare what each widget can show at each level. Everything underneath is inert, and native pages are taken off the screen while locked.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A count still says something exists; Detail is off by default</li><li>Presenting forces Hidden</li><li>Widgets that declare nothing show nothing</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Builds on the existing lock widgets and audience context; adds per-widget levels and the settings panel.</p></div>
+      <div><h4>Platforms</h4><p>Passphrase and recovery key everywhere, as built. Touch ID, Windows Hello and fingerprint readers on Linux are later additions; none are required.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="chrome-on-demand">
+    <div class="concept-head"><h2>Chrome on demand</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The band steps aside while you work and never takes the window&rsquo;s own buttons with it. After sustained typing or reading in a pane, the band settles into a thin seam; the caption buttons stay in a small corner tab exactly where the OS expects them, so the maximize button that Snap Layouts hangs from is always there. A visible grip, a tap of <span class="kbd">Alt</span> (Windows and Linux) or <span class="kbd">F6</span>, the pointer at the top edge, or a swipe down on the grip brings the band back. How soon it settles is set per pane. Type in Notes or scroll the article until the band steps aside, then bring it back any of those ways.</p>
+    <div class="stage">
+      <div class="ctl"><div class="seg" role="group" aria-label="Platform" id="cd-plat"><button type="button" data-v="mac" aria-pressed="true">macOS</button><button type="button" data-v="win" aria-pressed="false">Windows</button><button type="button" data-v="linux" aria-pressed="false">Linux</button></div><button type="button" class="btn ghost" id="cd-reset">Reset</button></div>
+      <div class="cd" id="cd" role="group" aria-label="Window whose band steps aside. Type in Notes or scroll the article. F6 brings the band back."><div id="cd-win"></div></div>
+      <div class="cd-meter"><span class="bar" aria-hidden="true"><i id="cd-bar"></i></span><span id="cd-meter-t" aria-live="polite"></span></div>
+      <div class="cd-set" id="cd-set"></div>
+      <p class="cd-note" id="cd-note" aria-live="polite"></p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Writers and readers on a laptop screen who want the band&rsquo;s 36 px back while they work, and anyone who has lost a window&rsquo;s buttons to a full-screen mode.</p></div>
+      <div><h4>Why it surprises</h4><p>The band leaves only once you are clearly busy, at a pace you set for each pane, and the window keeps its buttons the whole time. Quiet without being a puzzle: there is always a visible way back.</p></div>
+      <div><h4>Why nobody has this</h4><p>Safari&rsquo;s compact tabs and Arc&rsquo;s hidden toolbar are one global switch; Chrome&rsquo;s full screen reveals on hover and hides the caption buttons with everything else. None settle on sustained activity, per pane, while leaving the OS its buttons and offering four ways back.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked because Snap Layouts needs the maximize button and people who cannot hover could not find the chrome; now the caption buttons and the Snap target never hide, and the band returns on a visible grip, Alt, F6 or a swipe, so nothing needs a hover.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The setting lives on the pane, not the window: a Notes pane can settle after 8 seconds of typing while a Browser pane beside it keeps the band. Focus moves the rule with it, and the seam is one window-wide line however many panes there are.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;Sustained&rdquo; must be tuned: too eager feels jumpy, so the default is Never until a person sets it</li><li>Screen readers always get the full band in the accessibility tree; only the paint compresses</li><li>The corner tab still covers about 26 px of the page&rsquo;s corner</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> An activity timer per pane, a seam and corner-tab state in the band, and the per-pane setting; caption buttons stay the platform&rsquo;s own.</p></div>
+      <div><h4>Platforms</h4><p>macOS: the three lights stay in the corner tab and the green light keeps its tiling menu. Windows: minimize, maximize and close stay at full size on the right and Snap Layouts opens from maximize as it always does. Linux: the compositor&rsquo;s buttons stay on the configured side (GNOME right, KDE as set); without blur the tab is a solid surface.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">All 34 shell flows are clickable end to end. Each step draws the real Mini window (band, sidebar, panes), so they also show the concepts at work: the intent field in the picker, the quiet timer in focus mode, the glance-safe lock.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Intent tiling first: it sits on the layout model and presets that already exist, ships as a parser plus a “because” record, and the “because” pattern is reusable for everything the agent changes later. Pair it with the crossing event Living seams needs: that one bridge event gives the ledger now and is the cable in <a href="#demo-nobody">the demo nobody has</a> later, so it is also the one thing on this page worth showing to strangers.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="shell-flows.js"></script>
+<script>
+{
+  const K = window.SHELL_KIT, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], E = K.E;
+  const red = () => !!(window.hub && window.hub.reduced);
+  const segSet = (el, v) => $$('button', el).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  const segOn = (el, fn) => el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segSet(el, b.dataset.v); fn(b.dataset.v); });
+
+  // ---------------------------------------------------------------- 0 the demo nobody has
+  {
+    const FARES = [['Day single', 14], ['Day return', 22], ['Family day', 38]];
+    const vals = FARES.map(f => f[1]); let plugged = false, picked = false, drag = null, moved = false, frozen = null, edited = false, log = [];
+    const wrap = $('#dm'), svg = $('#dm-svg'), out = $('#dm-out'), inn = $('#dm-in'), snip = $('#dm-snip');
+    const say = t => { $('#dm-say').textContent = t; };
+    const stamp = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const note = t => { log.unshift(stamp() + ' · ' + t); log = log.slice(0, 5); $('#dm-log').innerHTML = log.map(x => `<li>${E(x)}</li>`).join(''); };
+    const ctr = el => { const r = el.getBoundingClientRect(), w = wrap.getBoundingClientRect(); return [r.left - w.left + r.width / 2, r.top - w.top + r.height / 2]; };
+    const curve = (a, b) => { const dx = Math.max(40, Math.abs(b[0] - a[0]) * .45); return `M${a[0]} ${a[1]} C${a[0] + dx} ${a[1]} ${b[0] - dx} ${b[1]} ${b[0]} ${b[1]}`; };
+    const paint = (tmp) => {
+      $('#dm-tbl tbody').innerHTML = FARES.map((f, i) => `<tr class="${plugged && edited && i === 1 ? 'hot' : ''}"><td>${E(f[0])}</td><td><b>${vals[i]}</b></td></tr>`).join('');
+      const shown = plugged ? vals : frozen && frozen.v;
+      const max = Math.max(...vals, 40);
+      $('#dm-chart').innerHTML = shown ? `<div class="dm-bars${plugged ? '' : ' frozen'}" role="img" aria-label="Fares: ${FARES.map((f, i) => f[0] + ' ' + shown[i]).join(', ')}${plugged ? ', live' : ', frozen copy'}">${FARES.map((f, i) => `<div><span>${shown[i]}</span><i style="height:${Math.round(shown[i] / max * 100)}px"></i><span>${E(f[0].split(' ')[1] || f[0])}</span></div>`).join('')}</div><p class="win-note" style="margin:6px 0 0">${plugged ? 'Live from the table in Browser' : 'Frozen copy from ' + E(frozen.at) + ', cable cut'}</p>` : `<div class="dm-empty">No data yet.<br>Drag a cable from the table.</div>`;
+      out.classList.toggle('on', plugged); inn.classList.toggle('on', plugged);
+      out.setAttribute('aria-pressed', String(picked)); out.classList.toggle('want', picked); inn.classList.toggle('want', picked || !!drag);
+      $('#dm-cut').disabled = !plugged; snip.hidden = !plugged; $('#dm-state').textContent = plugged ? 'Wired · live' : frozen ? 'Cut · frozen copy' : 'Not wired';
+      let d = '';
+      if (plugged) { const a = ctr(out), b = ctr(inn); d = `<path d="${curve(a, b)}"></path>`; snip.style.left = ((a[0] + b[0]) / 2) + 'px'; snip.style.top = ((a[1] + b[1]) / 2) + 'px'; }
+      if (tmp) d += `<path class="tmp" d="${curve(ctr(out), tmp)}"></path>`;
+      svg.innerHTML = d;
+    };
+    const flow = () => {
+      wrap.classList.add('live'); setTimeout(() => wrap.classList.remove('live'), 1400);
+      if (red()) return;
+      const a = ctr(out), b = ctr(inn), bd = document.createElement('i'); bd.className = 'dm-bead'; bd.style.left = a[0] + 'px'; bd.style.top = a[1] + 'px'; wrap.appendChild(bd);
+      requestAnimationFrame(() => requestAnimationFrame(() => { bd.style.left = b[0] + 'px'; bd.style.top = b[1] + 'px'; })); setTimeout(() => bd.remove(), 900);
+    };
+    const connect = () => { plugged = true; picked = false; drag = null; frozen = null; paint(); flow(); note('Cable plugged: fares table into the chart'); say('Plugged in. The chart drew itself from the table, with no paste and no agent. The seam lit while the numbers crossed, and the ledger below says so.'); };
+    const cut = () => { if (!plugged) return; plugged = false; frozen = { at: stamp(), v: vals.slice() }; paint(); note('Cable cut. The chart keeps a frozen copy'); say('Cut. The chart keeps a frozen copy and says so, so nothing goes quietly blank. Change a price now: the chart will not follow.'); out.focus(); };
+    const hit = (x, y) => { const r = inn.getBoundingClientRect(), w = wrap.getBoundingClientRect(), m = 30; const L = r.left - w.left - m, T = r.top - w.top - m; return x >= L && x <= L + r.width + 2 * m && y >= T && y <= T + r.height + 2 * m; };
+    const rel = e => { const w = wrap.getBoundingClientRect(); return [e.clientX - w.left, e.clientY - w.top]; };
+    out.addEventListener('pointerdown', e => { if (plugged) { say('Already wired. Cut the cable first to wire it somewhere else.'); return; } drag = rel(e); moved = false; picked = false; if (out.setPointerCapture && e.pointerId !== undefined) { try { out.setPointerCapture(e.pointerId); } catch (x) { } } paint(drag); });
+    out.addEventListener('pointermove', e => { if (!drag) return; const p = rel(e); if (Math.abs(p[0] - drag[0]) + Math.abs(p[1] - drag[1]) > 6) moved = true; paint(p); });
+    out.addEventListener('pointerup', e => { if (!drag) return; const p = rel(e); drag = null; if (!moved) { paint(); return; } if (hit(p[0], p[1])) connect(); else { paint(); say('Dropped in empty space: nothing was connected.'); } });
+    out.addEventListener('pointercancel', () => { drag = null; paint(); });
+    out.addEventListener('click', () => { if (moved) { moved = false; return; } if (plugged) { say('Already wired. Cut the cable first.'); return; } picked = !picked; paint(); say(picked ? 'Cable picked up from the fares table. Press Enter on the chart’s input port, or Escape to put it down.' : 'Cable put down.'); });
+    inn.addEventListener('click', () => { if (plugged) { say('The chart is already wired to the table.'); return; } if (picked) connect(); else say('Pick up the table’s port first, then plug into the chart.'); });
+    wrap.addEventListener('keydown', e => { if (e.key === 'Escape' && (picked || drag)) { picked = false; drag = null; paint(); say('Cable put down.'); } if ((e.key === 'Delete' || e.key === 'Backspace') && plugged && e.target === snip) { e.preventDefault(); cut(); } });
+    snip.addEventListener('click', cut); $('#dm-cut').addEventListener('click', cut);
+    $('#dm-edit').addEventListener('click', () => { edited = !edited; vals[1] = edited ? 19 : 22; paint(); if (plugged) { flow(); note('Day return ' + (edited ? '22 to 19' : '19 to 22') + ' crossed'); say('The operator changed Day return to ' + vals[1] + '. The cable carried it into the chart without anyone pasting.'); } else say('The operator changed Day return to ' + vals[1] + ', but no cable leads to the chart, so the chart did not move.'); });
+    $('#dm-reset').addEventListener('click', () => { plugged = picked = false; drag = null; frozen = null; edited = false; vals[1] = 22; log = []; $('#dm-log').innerHTML = ''; paint(); say('Nothing is wired. The chart has no data and the seam is a plain hairline.'); });
+    window.addEventListener('resize', () => paint(drag));
+    paint();
+  }
+
+  // ---------------------------------------------------------------- 1 intent tiling
+  {
+    const APPS = { notes: ['Notes', 'write|writing|draft|notes?|brief'], browser: ['Browser', 'research|read|reading|sources?|browse|web|browser'], editor: ['Editor', 'code|coding|debug|edit|editor|review'], agent: ['Agent', 'agent|ask|assistant'], term: ['Terminal', 'terminal|run|tests?|shell|logs?'] };
+    const ROLE = { notes: 'you type here, so it gets the most space', browser: 'a source you read while you work stays readable', editor: 'the thing you are changing', agent: 'it helps without taking the stage', term: 'output you glance at' };
+    const EX = ['write with research beside', 'debug with agent below', 'review with browser and terminal', 'just the browser', 'notes and browser, even'];
+    let plan = null, hist = [];
+    $('#it-ic').innerHTML = K.ic('spark', 16);
+    $('#it-chips').innerHTML = EX.map(t => `<button type="button">${E(t)}</button>`).join('');
+    const parse = text => {
+      const s = text.toLowerCase(), hits = [];
+      for (const [k, [n, re]] of Object.entries(APPS)) { const m = new RegExp('\\b(' + re + ')\\b').exec(s); if (m) hits.push({ k, at: m.index, word: m[1] }); }
+      hits.sort((a, b) => a.at - b.at);
+      if (!hits.length) return null;
+      const single = /\b(just|only|alone|solo|full)\b/.test(s), even = /\b(even|equal|half)\b/.test(s), below = /\b(below|under|dock|bottom)\b/.test(s);
+      let use = single ? hits.slice(0, 1) : hits, dock = null, why = [], dropped = [];
+      if (below && use.length > 1) { dock = use[use.length - 1]; use = use.slice(0, -1); }
+      if (use.length > 3) { dropped = use.slice(3); use = use.slice(0, 3); }
+      const w = use.length === 1 ? [1] : even ? use.map(() => 1) : use.map((u, i) => i === 0 ? 2 : 1);
+      const tot = w.reduce((a, b) => a + b, 0);
+      use.forEach((u, i) => why.push(`<b>${APPS[u.k][0]}</b> · ${use.length === 1 ? 'the whole stage' : Math.round(w[i] / tot * 100) + '%'}: you said “${u.word}”; ${even && use.length > 1 ? 'an even split because you said so' : ROLE[u.k]}.`));
+      if (dock) why.push(`<b>${APPS[dock.k][0]}</b> · dock: “below” puts it under the columns.`);
+      if (single) why.push('“just” means one thing on stage; the other views wait in Recents.');
+      dropped.forEach(d => why.push(`<b class="miss">${APPS[d.k][0]} left out</b>: three columns is the limit, so it stays one click away in the sidebar.`));
+      why.push('Nothing was closed. Anything that no longer fits is in Recents, and <b>Undo arrangement</b> brings it back.');
+      return { use, dock, w, why, text };
+    };
+    const html = p => K.shell({ band: { title: 'Launch brief', lay: { on: 1 } }, cols: p.use.map((u, i) => ({ k: u.k, w: p.w[i], f: i === 0 })), dock: p.dock ? { k: p.dock.k, h: '30%' } : null, span: 'all', h: 300, sideO: { on: p.use[0].k } });
+    const draw = p => {
+      const host = $('#it-win'), old = $('.sx-panes', host), keys = x => x.use.map(u => u.k).join() + '|' + (x.dock ? x.dock.k : '');
+      if (old && plan && keys(plan) === keys(p)) old.style.setProperty('--cols', p.w.map(x => x + 'fr').join(' ')); else host.innerHTML = html(p);
+      plan = p; $('#it-why').innerHTML = p.why.map(x => `<li>${x}</li>`).join('');
+      const alts = [];
+      if (p.use.length > 1) { alts.push(['Even split', { ...p, w: p.use.map(() => 1) }]); alts.push([APPS[p.use[1].k][0] + ' leads', { ...p, use: [p.use[1], p.use[0], ...p.use.slice(2)] }]); } else alts.push(['Side by side with Notes', parse('notes and ' + p.use[0].word + ' beside')]);
+      $('#it-alt').innerHTML = alts.filter(a => a[1]).map((a, i) => `<button type="button" data-i="${i}">${K.gl(a[1].w)} ${E(a[0])}</button>`).join('');
+      $$('#it-alt button').forEach((b, i) => b.addEventListener('click', () => { hist.push(plan); const a = alts.filter(x => x[1])[i][1]; a.why = ['<b>You picked an alternative.</b> The rest of the reasoning above no longer applies; every line is yours to change.'].concat(a.why || []); draw(a); }));
+    };
+    const go = text => { const p = parse(text); if (!p) { $('#it-why').innerHTML = `<li class="miss">I couldn’t match “${E(text)}” to any app. Try words like write, research, code, agent, terminal, beside, below or just.</li>`; return; } if (plan) hist.push(plan); draw(p); };
+    $('#it-form').addEventListener('submit', e => { e.preventDefault(); go($('#it-in').value); });
+    $('#it-chips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#it-in').value = b.textContent; go(b.textContent); } });
+    $('#it-undo').addEventListener('click', () => { const p = hist.pop(); if (p) { $('#it-in').value = p.text; draw(p); } });
+    go($('#it-in').value); hist = [];
+  }
+
+  // ---------------------------------------------------------------- 2 living seams
+  {
+    const KIND = { link: ['var(--accent)', 'Link', 'you', 'Tideline roasters ↗ dragged to Notes'], quote: ['var(--wild)', 'Quote', 'you', '“roasted within 48 hours of order” quoted with its source'], agent: ['var(--ground-ink)', 'Agent copy', 'Agent', '3 prices copied into a Notes table (approved once)'] };
+    const left = `<div class="sx-hero"></div><b style="font-size:12px">Tideline Coffee: single-origin roasters</b><p style="margin:0;font-size:11.5px;color:var(--ink-2)">Every bag is <span class="ls-sel" id="ls-sel">roasted within 48 hours of order</span> and ships in plant-based wrap.</p><button type="button" class="fx-tab ls-link" id="ls-chip" aria-label="Link: Tideline roasters. Drag across the seam or press Enter.">${K.ic('link', 12)} Tideline roasters ↗</button><div style="font:11px var(--mono);color:var(--muted)">Washed Ethiopia 18 · Natural Brazil 14 · Honey Costa Rica 16</div>`;
+    const right = `<div class="sx-nt">Launch brief</div><div id="ls-doc" style="display:grid;gap:8px">${K.bars(92, 70)}</div>`;
+    const mount = () => { $('#ls-win').innerHTML = K.shell({ band: { title: 'Launch brief' }, cols: [{ k: 'browser', w: 1, body: left }, { k: 'notes', w: 1, f: 1, body: right }], h: 330, sideO: { on: 'notes' }, inpanes: '<button type="button" class="ls-seam" id="ls-seam" aria-label="Seam between Browser and Notes: open what crossed"><span class="ls-badge" id="ls-n" hidden>0</span></button><div class="ls-pop" id="ls-pop" hidden></div>' }); led = []; wire(); };
+    let led = [];
+    const say = t => { $('#ls-say').textContent = t; };
+    const render = () => { const pop = $('#ls-pop'), n = $('#ls-n'), seam = $('#ls-seam'); n.hidden = !led.length; n.textContent = led.length; seam.classList.toggle('has', !!led.length);
+      pop.innerHTML = `<h5>Crossed this seam · ${led.length}</h5>` + (led.length ? led.map((e, i) => `<div class="ls-row"><i style="background:${KIND[e.k][0]}"></i><span>${E(KIND[e.k][3])}<small>${KIND[e.k][2] === 'you' ? 'By you' : 'By the agent'} · ${e.t}</small></span><button type="button" data-u="${i}">Undo for 1 hour</button></div>`).join('') : '<div class="ls-row">Nothing yet.</div>');
+      $$('[data-u]', pop).forEach(b => b.addEventListener('click', () => { const e = led.splice(+b.dataset.u, 1)[0]; e.node.remove(); say('Undone: ' + KIND[e.k][3] + '.'); render(); })); };
+    const cross = k => {
+      const [c, , , txt] = KIND[k], panes = $('.sx-panes', $('#ls-win')), doc = $('#ls-doc'), seam = $('#ls-seam');
+      const node = document.createElement('div');
+      node.innerHTML = k === 'link' ? `<span class="ls-chip">${K.ic('link', 12)} Tideline roasters</span>` : k === 'quote' ? `<div class="ls-quote">roasted within 48 hours of order<small>Tideline Coffee · tideline.example</small></div>` : `<div class="ls-tbl"><div><span>Washed Ethiopia</span><span>18</span></div><div><span>Natural Brazil</span><span>14</span></div><div><span>Honey Costa Rica</span><span>16</span></div><small>Copied by Agent · approved</small></div>`;
+      doc.appendChild(node.firstElementChild);
+      led.push({ k, t: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), node: doc.lastElementChild });
+      seam.style.setProperty('--ls', c); seam.classList.add('live'); setTimeout(() => seam.classList.remove('live'), 1400);
+      if (!red()) { const b = document.createElement('i'); b.className = 'ls-bead'; b.style.cssText = `left:30%;top:${k === 'quote' ? 30 : k === 'link' ? 55 : 75}%;background:${c};color:${c}`; panes.appendChild(b); requestAnimationFrame(() => requestAnimationFrame(() => { b.style.left = '72%'; })); setTimeout(() => b.remove(), 1000); }
+      say('Crossed: ' + txt + '. The seam keeps a ledger; click it to open.'); render();
+    };
+    function wire() {
+      const seam = $('#ls-seam'), pop = $('#ls-pop'), chip = $('#ls-chip');
+      seam.addEventListener('click', () => { pop.hidden = !pop.hidden; render(); });
+      chip.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cross('link'); } });
+      let sx = null;
+      chip.addEventListener('pointerdown', e => { sx = e.clientX; chip.setPointerCapture(e.pointerId); chip.style.transform = ''; });
+      chip.addEventListener('pointermove', e => { if (sx != null) chip.style.transform = `translate(${e.clientX - sx}px,${0}px)`; });
+      chip.addEventListener('pointerup', e => { if (sx == null) return; const moved = e.clientX - sx; sx = null; chip.style.transform = ''; if (moved > 60) cross('link'); });
+      render();
+    }
+    $('#ls-link').addEventListener('click', () => cross('link')); $('#ls-quote').addEventListener('click', () => cross('quote')); $('#ls-agent').addEventListener('click', () => cross('agent'));
+    $('#ls-reset').addEventListener('click', () => { mount(); say('Nothing has crossed yet. The seam is a plain 1 px hairline.'); });
+    mount();
+  }
+
+  // ---------------------------------------------------------------- 3 rewind
+  {
+    const SN = [
+      { t: '62 min ago', l: 'Opened Browser', cols: [['browser', 1]] },
+      { t: '48 min ago', l: 'Notes beside Browser', cols: [['browser', 1], ['notes', 1]] },
+      { t: '37 min ago', l: 'Resized to 33 / 67', cols: [['browser', 1], ['notes', 2]] },
+      { t: '21 min ago', l: 'Docked Terminal', cols: [['browser', 1], ['notes', 2]], dock: 'term' },
+      { t: '9 min ago', l: 'Agent popped out', cols: [['browser', 1], ['notes', 2]], dock: 'term', pop: 'Agent window' },
+      { t: 'now', l: 'Single stage for writing', cols: [['notes', 1]] }
+    ];
+    let cur = 5, now = SN[5];
+    const draw = (s, past) => { $('#rw-win').className = 'rw-win' + (past ? ' past' : ''); $('#rw-win').innerHTML = K.shell({ band: { title: 'Launch brief' }, cols: s.cols.map((c, i) => ({ k: c[0], w: c[1], f: i === s.cols.length - 1 })), dock: s.dock ? { k: s.dock, h: '30%' } : null, span: 'all', h: 300, sideO: { on: 'notes' } }) + (s.pop ? `<div class="rw-pop">${K.ic('pop', 12)} ${s.pop} was open</div>` : ''); };
+    $('#rw-ticks').innerHTML = SN.map((s, i) => `<li><button type="button" data-i="${i}"><i></i>${i === 5 ? 'now' : '−' + s.t.split(' ')[0] + 'm'}</button></li>`).join('');
+    const sel = i => { cur = i; $('#rw-range').value = i; const s = i === 5 ? now : SN[i]; draw(s, i !== 5); $$('#rw-ticks button').forEach((b, k) => b.toggleAttribute('aria-current', k === i)); $$('#rw-ticks button').forEach((b, k) => b.setAttribute('aria-current', String(k === i)));
+      $('#rw-when').textContent = i === 5 ? 'now' : s.t; $('#rw-go').disabled = i === 5; $('#rw-say').textContent = i === 5 ? 'Drag the slider. Only arrangement is recorded, never what is in the panes.' : `${s.t}: ${s.l}. Dashed outline means this is the past; nothing has changed yet.`; };
+    $('#rw-range').addEventListener('input', e => sel(+e.target.value));
+    $('#rw-ticks').addEventListener('click', e => { const b = e.target.closest('button'); if (b) sel(+b.dataset.i); });
+    $('#rw-go').addEventListener('click', () => { const s = SN[cur]; const prev = now; now = { t: 'now', l: 'Stepped back to ' + s.t, cols: s.cols, dock: s.dock }; sel(5); $('#rw-win').insertAdjacentHTML('beforeend', K.toast('Back to how it was ' + s.t, 'Undo', { btn: 1, hz: '1 day' })); $('#rw-win .sx-toast button').addEventListener('click', () => { now = prev; sel(5); }); });
+    sel(5);
+  }
+
+  // ---------------------------------------------------------------- 4 chrome on demand
+  {
+    const cd = $('#cd'), note = $('#cd-note'), bar = $('#cd-bar'), mt = $('#cd-meter-t'), setBox = $('#cd-set');
+    const AFTER = [null, 20, 8, 3], AL = ['Never: the band stays', 'After 20 s', 'After 8 s', 'After 3 s'];
+    const PANE = { notes: { n: 'Notes', verb: 'typing', set: 2 }, browser: { n: 'Browser', verb: 'reading', set: 1 } };
+    const SNAP = [['left', 'Left half', [0, 0, 12, 16]], ['right', 'Right half', [12, 0, 12, 16]], ['thirds', 'Two thirds', [0, 0, 16, 16]], ['fill', 'Fill', [0, 0, 24, 16]]];
+    const BACK = { grip: 'Back by the grip: one press, no hover needed.', swipe: 'Back by a swipe down on the grip, the touch way.', top: 'Back because the pointer reached the top edge.', f6: 'Back by F6, which also moves focus into the band on every platform.', alt: 'Back by a tap of Alt. A tap only: holding ⌥ stays with Copy as call.', never: 'Back because this pane is now set to Never.' };
+    let plat = 'mac', foc = 'notes', acc = 0, thin = false, swipe = null, altAt = 0, lastTop = 0;
+    const say = t => { note.textContent = t; };
+    const sub = k => AFTER[PANE[k].set] ? 'settles after ' + AFTER[PANE[k].set] + ' s' : 'band stays';
+    const shape = r => `<svg width="30" height="20" viewBox="0 0 26 18" aria-hidden="true"><rect x=".5" y=".5" width="25" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="${r[0] + 1}" y="${r[1] + 1}" width="${r[2]}" height="${r[3]}" rx="1.5" fill="var(--accent)" fill-opacity=".55"/></svg>`;
+    const snapHtml = side => `<div class="cd-snap ${side}" id="cd-snap" role="group" aria-label="${plat === 'win' ? 'Snap Layouts' : 'Move and resize'}" hidden><b>${plat === 'win' ? 'Snap Layouts' : 'Move &amp; resize'}</b>${SNAP.map(([v, l, r]) => `<button type="button" data-snap="${v}">${shape(r)}${l}</button>`).join('')}</div>`;
+    const tab = () => plat === 'mac' ? `<span class="cd-tab l"><button type="button" class="cd-li r" data-cap="close" aria-label="Close window"></button><button type="button" class="cd-li y" data-cap="min" aria-label="Minimize"></button><button type="button" class="cd-li g" data-cap="max" aria-label="Full screen. Focus or hover for tiling" aria-expanded="false" aria-controls="cd-snap"></button></span>${snapHtml('l')}`
+      : plat === 'win' ? `<span class="cd-tab r win"><button type="button" data-cap="min" aria-label="Minimize">${K.ic('min', 11)}</button><button type="button" data-cap="max" aria-label="Maximize. Focus or hover for Snap Layouts" aria-expanded="false" aria-controls="cd-snap">${K.ic('max', 11)}</button><button type="button" class="x" data-cap="close" aria-label="Close">${K.ic('x', 11)}</button></span>${snapHtml('r')}`
+      : `<span class="cd-tab r lin"><button type="button" data-cap="min" aria-label="Minimize">${K.ic('min', 9)}</button><button type="button" data-cap="max" aria-label="Maximize">${K.ic('max', 9)}</button><button type="button" data-cap="close" aria-label="Close">${K.ic('x', 9)}</button></span>`;
+    const seam = () => `<div class="cd-seam" role="group" aria-label="Band, stepped aside">${tab()}<button type="button" class="cd-grip" id="cd-grip" aria-label="Bring the band back (F6)"><i></i></button></div>`;
+    const ta = 'Launch brief\n\nGoal: ship the harbour timetable page by Friday.\n\nOpen questions\n- Do we show the winter timetable early?\n- ';
+    const art = `<h5>Why the ferry still runs on the half hour</h5>${['When the crossing reopened, the committee kept the old half-hour rhythm because the bakery, the school run and the night shift had all grown around it.', 'A faster boat could have run every twenty minutes. Nobody wanted it: the timetable had become the town clock.', 'The winter schedule drops to hourly after nine, and the last boat waits for the late train when it is less than ten minutes behind.', 'Locals still say “the twenty past” for a meeting time, though no boat has left at twenty past since 1998.', 'The harbour master keeps a paper timetable pinned by the ramp, and updates it in pencil when the tide tables change.'].map(t => `<p>${E(t)}</p>`).join('')}`;
+    const build = () => {
+      const html = K.shell({ band: { title: 'Launch brief', plat, ws: 'Harbour Lane' }, side: false, h: 330, cols: [
+        { k: 'notes', w: 1, f: foc === 'notes' ? 1 : 0, acts: false, sub: sub('notes'), body: `<textarea class="cd-ta" id="cd-ta" aria-label="Notes: Launch brief">${E(ta)}</textarea>` },
+        { k: 'browser', w: 1, f: foc === 'browser' ? 1 : 0, acts: false, sub: sub('browser'), body: `<div class="cd-art" id="cd-art" tabindex="0" role="region" aria-label="Article: Why the ferry still runs on the half hour">${art}</div>` }] });
+      $('#cd-win').innerHTML = html.replace(/^(<div class="sx[^"]*" style="[^"]*">)/, '$1' + seam());
+      cd.classList.toggle('thin', thin);
+      const a = $('#cd-art'); lastTop = 0;
+      a.addEventListener('scroll', () => { const d = Math.abs(a.scrollTop - lastTop); lastTop = a.scrollTop; if (d) activity('browser', d / 40); });
+      const mx = $('[data-cap="max"]', cd), sn = $('#cd-snap'), tb = $('.cd-tab', cd);
+      if (mx && sn) {
+        const open = v => { sn.hidden = !v; mx.setAttribute('aria-expanded', String(v)); };
+        mx.addEventListener('mouseenter', () => open(true)); mx.addEventListener('focus', () => open(true));
+        [tb, sn].forEach(el => el.addEventListener('mouseleave', ev => { if (!(ev.relatedTarget && (tb.contains(ev.relatedTarget) || sn.contains(ev.relatedTarget)))) open(false); }));
+        [mx, sn].forEach(el => el.addEventListener('focusout', ev => { if (!(ev.relatedTarget && (mx === ev.relatedTarget || sn.contains(ev.relatedTarget)))) open(false); }));
+        sn.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); open(false); mx.focus(); } });
+      }
+      paint();
+    };
+    const rows = () => { setBox.innerHTML = Object.keys(PANE).map(k => { const p = PANE[k]; return `<div class="cd-row${k === foc ? ' f' : ''}" data-k="${k}"><label for="cd-r-${k}">${p.n} pane: band steps aside after ${p.verb}</label><input type="range" id="cd-r-${k}" min="0" max="3" step="1" value="${p.set}" aria-valuetext="${AL[p.set]}"><output for="cd-r-${k}" id="cd-o-${k}">${AL[p.set]}</output></div>`; }).join(''); };
+    const paint = () => {
+      const p = PANE[foc], lim = AFTER[p.set], f = lim ? Math.min(1, acc / lim) : 0;
+      cd.style.setProperty('--settle', thin ? 1 : f.toFixed(2)); bar.style.width = (thin ? 100 : f * 100) + '%';
+      mt.textContent = thin ? `Stepped aside after ${lim} s of ${p.verb} in ${p.n}. The caption buttons stayed.` : lim ? `${p.n} · ${p.verb} for ${Math.floor(acc)} s of ${lim} s` : `${p.n} · set to Never, so the band stays`;
+      $$('.sx-pane[data-k]', cd).forEach(el => { el.classList.toggle('f', el.dataset.k === foc); const em = $('em', el); if (em && PANE[el.dataset.k]) em.textContent = sub(el.dataset.k); });
+      $$('.cd-row', setBox).forEach(el => el.classList.toggle('f', el.dataset.k === foc));
+    };
+    const setFoc = k => { if (k === foc || !PANE[k]) return; foc = k; acc = 0; paint(); };
+    const stepAside = () => { thin = true; cd.classList.add('thin'); say(`The band settled into a seam. ${plat === 'win' ? 'Minimize, maximize and close stayed full size, so Snap Layouts still opens from maximize.' : plat === 'mac' ? 'The lights stayed in the corner, and the green one still offers tiling.' : 'The compositor’s buttons stayed on their side.'} Bring it back with the grip, ${plat === 'mac' ? '' : 'a tap of Alt, '}F6, the pointer at the top edge, or a swipe down.`); };
+    const back = how => { if (!thin) return; thin = false; acc = 0; cd.classList.remove('thin'); say(BACK[how] + ' Keep working and it steps aside again at this pane’s pace.'); paint(); };
+    const activity = (k, secs) => { setFoc(k); if (thin) return; const lim = AFTER[PANE[k].set]; acc = Math.min(acc + secs, 99); if (lim && acc >= lim) stepAside(); paint(); };
+    cd.addEventListener('input', e => { if (e.target.id === 'cd-ta') activity('notes', 1); });
+    cd.addEventListener('focusin', e => { const p = e.target.closest('.sx-pane[data-k]'); if (p) setFoc(p.dataset.k); });
+    cd.addEventListener('pointerdown', e => { const p = e.target.closest('.sx-pane[data-k]'); if (p) setFoc(p.dataset.k); if (e.target.closest('#cd-grip')) swipe = e.clientY; });
+    cd.addEventListener('pointermove', e => { if (swipe != null && e.clientY - swipe > 14) { swipe = null; back('swipe'); return; } if (!thin) return; const r = cd.getBoundingClientRect(); if (e.clientY - r.top < 6 && !e.target.closest('.cd-tab,.cd-snap')) back('top'); });
+    cd.addEventListener('pointerup', () => { swipe = null; });
+    cd.addEventListener('click', e => {
+      if (e.target.closest('#cd-grip')) { back('grip'); const t = $('#cd-ta'); if (t && foc === 'notes') t.focus(); return; }
+      const sn = e.target.closest('[data-snap]'); if (sn) { const l = SNAP.find(x => x[0] === sn.dataset.snap)[1]; $('#cd-snap').hidden = true; say(`${l}: the window snapped from the seam exactly as it would from a full band, because the ${plat === 'win' ? 'maximize button' : 'green light'} never moved.`); return; }
+      const c = e.target.closest('[data-cap]'); if (c) say({ close: 'Close works from the corner tab as always (the mock keeps the window open).', min: plat === 'mac' ? 'Minimize to the Dock works from the corner tab.' : 'Minimize to the taskbar works from the corner tab.', max: plat === 'win' ? 'Maximize works with a click; hover or focus it for Snap Layouts.' : plat === 'mac' ? 'Full screen works with a click; hover or focus it for tiling.' : 'Maximize works from the corner tab.' }[c.dataset.cap]);
+    });
+    cd.addEventListener('keydown', e => {
+      if (e.key === 'F6') { e.preventDefault(); if (thin) back('f6'); else say('F6 moves focus between the band, the sidebar and the panes. The band is already showing.'); }
+      else if (e.key === 'Alt') altAt = Date.now(); else altAt = 0;
+    });
+    cd.addEventListener('keyup', e => { if (e.key === 'Alt' && altAt && Date.now() - altAt < 500 && plat !== 'mac') { altAt = 0; back('alt'); } });
+    setBox.addEventListener('input', e => { const r = e.target.closest('input[type=range]'); if (!r) return; const k = r.id.replace('cd-r-', ''), v = +r.value; PANE[k].set = v; r.setAttribute('aria-valuetext', AL[v]); $('#cd-o-' + k).textContent = AL[v]; if (k === foc) { if (!AFTER[v] && thin) back('never'); else if (!thin && AFTER[v] && acc >= AFTER[v]) stepAside(); } say((AFTER[v] ? `${PANE[k].n} pane: the band steps aside after ${AFTER[v]} s of ${PANE[k].verb}.` : `${PANE[k].n} pane: the band stays${k === foc ? ', and it is back' : ''}.`) + ' The setting belongs to the pane, so it travels with it into any room.'); paint(); });
+    segOn($('#cd-plat'), v => { plat = v; build(); say(v === 'win' ? 'Windows: the maximize button stays, because Snap Layouts opens from it.' : v === 'mac' ? 'macOS: the lights stay; the green one keeps its tiling menu.' : 'Linux: the compositor’s buttons stay on their configured side.'); });
+    $('#cd-reset').addEventListener('click', () => { thin = false; acc = 0; foc = 'notes'; PANE.notes.set = 2; PANE.browser.set = 1; rows(); build(); say('In this mock a keystroke counts as a second of typing and a short scroll as a second of reading. Type in Notes to begin.'); });
+    rows(); build(); say('In this mock a keystroke counts as a second of typing and a short scroll as a second of reading. Type in Notes to begin.');
+  }
+
+  // ---------------------------------------------------------------- 5 zoom to the desk
+  {
+    const world = $('#zd-world'), main = $('#zd-main'), say = t => { $('#zd-say').textContent = t; };
+    let z = 0, merged = false;
+    const cards = [['Agent window', 'agent', 'left:4%;top:60%'], ['Terminal window', 'term', 'left:30%;top:64%']];
+    const mainHtml = () => K.shell({ band: { title: 'Launch brief' }, cols: [{ k: 'notes', w: 2, f: 1 }, { k: 'browser', w: 1 }].concat(merged ? [{ k: 'agent', w: 1 }] : []), h: 330, sideO: { on: 'notes' } });
+    const build = () => { main.innerHTML = mainHtml(); $$('.zd-card,.zd-obj,.zd-mon', world).forEach(n => n.remove());
+      cards.forEach(([t, k, pos], i) => { if (merged && i === 0) return; const d = document.createElement('div'); d.className = 'zd-card'; d.dataset.i = i; d.style.cssText = pos; d.innerHTML = K.popwin({ t, k, f: 0, h: 150 }); d.tabIndex = 0; d.setAttribute('role', 'group'); d.setAttribute('aria-label', t + ': drag to the window edge to merge'); world.appendChild(d); });
+      world.insertAdjacentHTML('beforeend', `<div class="zd-obj note" style="left:62%;top:62%">Writing desk<br><small style="color:var(--muted)">saved layout</small></div><div class="zd-obj note" style="left:75%;top:72%;transform:rotate(2deg)">Review bench<br><small style="color:var(--muted)">saved layout</small></div><div class="zd-obj" style="left:70%;top:8%">${K.ic('sidebar', 12)} Launcher strip · idle</div><div class="zd-mon" style="left:1%;top:2%;width:66%;height:52%">Display 1</div><div class="zd-mon" style="right:1%;top:2%;width:30%;height:22%">Display 2</div>`);
+      wireCards(); setZ(z); };
+    const setZ = v => { z = Math.max(0, Math.min(1, v)); world.style.setProperty('--z', z); $('#zd-range').value = Math.round(z * 100); world.dataset.zoomed = z > .6 ? '1' : '0'; $$('.zd-card', world).forEach(c => { c.style.pointerEvents = z > .6 ? 'auto' : 'none'; }); say(z < .1 ? 'At 100% this is just the window. Zoom out to see what else is on your desk.' : z > .6 ? 'The desk: the window, two pop-outs, two saved layouts and the strip. Drag a pop-out onto the window’s right edge to merge it.' : 'Zooming out…'); };
+    let tween = null; const to = v => { clearInterval(tween); if (red()) return setZ(v); tween = setInterval(() => { const d = v - z; if (Math.abs(d) < .03) { clearInterval(tween); setZ(v); } else setZ(z + d * .25); }, 16); };
+    function wireCards() { $$('.zd-card', world).forEach(c => {
+      let o = null; c.addEventListener('pointerdown', e => { if (z < .6) return; const r = c.getBoundingClientRect(), w = world.getBoundingClientRect(); o = { dx: e.clientX - r.left, dy: e.clientY - r.top, w }; c.classList.add('drag'); c.setPointerCapture(e.pointerId); });
+      c.addEventListener('pointermove', e => { if (!o) return; c.style.left = (e.clientX - o.w.left - o.dx) + 'px'; c.style.top = (e.clientY - o.w.top - o.dy) + 'px'; const m = main.getBoundingClientRect(); const near = e.clientX > m.right - 60 && e.clientX < m.right + 90 && e.clientY > m.top && e.clientY < m.bottom; main.classList.toggle('zd-near', near); c.dataset.near = near ? '1' : ''; });
+      c.addEventListener('pointerup', () => { if (!o) return; o = null; c.classList.remove('drag'); main.classList.remove('zd-near'); if (c.dataset.near && c.dataset.i === '0') { merged = true; build(); say('Merged: the Agent window joined the main window as a third column. Reset the desk to try again.'); } });
+      c.addEventListener('keydown', e => { if (e.key === 'Enter' && c.dataset.i === '0') { merged = true; build(); say('Merged: the Agent window joined the main window as a third column.'); } }); }); }
+    $('#zd-range').addEventListener('input', e => setZ(+e.target.value / 100)); $('#zd-out').addEventListener('click', () => to(1)); $('#zd-in').addEventListener('click', () => to(0));
+    $('#zd-reset').addEventListener('click', () => { merged = false; build(); });
+    world.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); setZ(z - e.deltaY / 200); }, { passive: false });
+    build();
+  }
+
+  // ---------------------------------------------------------------- 7 glance-safe lock
+  {
+    const W = [['cal', 'Calendar', 'clock', ['Next event in 12 min', 'Stand-up in 12 min']], ['mail', 'Inbox', 'inbox', ['3 unread', '3 unread · from Priya, Tomas']], ['agent', 'Agent', 'spark', ['Working · 2 waiting', 'Summarising sources · 2 requests']]];
+    let aud = 'alone', lv = { cal: 1, mail: 1, agent: 1 }, shown = false;
+    const CAP = { alone: 2, beside: 1, pres: 0 }, CAPT = { alone: 'Alone: widgets may show up to the level you set.', beside: 'Someone beside you: everything is capped at Glance (counts and states).', pres: 'Presenting: widgets are hidden; only the time shows.' };
+    const LV = ['Hidden', 'Glance', 'Detail'];
+    const eff = k => Math.min(lv[k], CAP[aud]);
+    const draw = () => {
+      $('#gl-lock').innerHTML = `<span aria-hidden="true">${K.ic('lock', 26)}</span><b style="font-size:15px">Mini is locked</b><span style="font-size:28px;font-weight:300;letter-spacing:-.02em">9:41</span><div class="tiles">${W.map(([k, n, i, t]) => { const e = eff(k); return e === 0 ? `<div class="gl-tile off" aria-label="${n} hidden">${K.ic(i, 14)}<span style="flex:1;font-size:12px;color:var(--muted)">${n} · hidden</span></div>` : `<div class="gl-tile">${K.ic(i, 14)}<span style="flex:1"><b>${n}</b><br><small style="color:var(--muted)">${t[0]}${e === 2 ? ' · <span class="bar"></span>' : ''}</small></span></div>`; }).join('')}</div><form class="gl-form" id="gl-form"><label class="sr" for="gl-pw">Passphrase</label><input id="gl-pw" type="password" autocomplete="off" placeholder="Passphrase (demo: harbour)"><button class="btn primary" type="submit">Unlock</button></form><small id="gl-msg" role="status" style="min-height:1.4em"></small>`;
+      $('#gl-form').addEventListener('submit', e => { e.preventDefault(); const f = $('#gl-form'), ok = $('#gl-pw').value.trim().toLowerCase() === 'harbour'; if (ok) { $('#gl-lock').innerHTML = `<b style="font-size:15px">${K.ic('check', 16)} Unlocked</b><span>The shell is back where you left it: same panes, same focus, drafts intact.</span><button class="btn" type="button" id="gl-relock">Lock again</button>`; $('#gl-relock').addEventListener('click', draw); } else { f.classList.remove('shake'); void f.offsetWidth; if (!red()) f.classList.add('shake'); $('#gl-msg').textContent = 'That passphrase didn’t match. 4 tries left. The recovery key works too.'; } });
+      $('#gl-cap').textContent = CAPT[aud];
+      $('#gl-rows').innerHTML = W.map(([k, n]) => `<div class="r"><span>${n}</span><div class="seg" role="group" aria-label="${n} level" data-k="${k}">${LV.map((l, i) => `<button type="button" data-v="${i}" aria-pressed="${lv[k] === i}">${l}</button>`).join('')}</div></div>`).join('');
+      $$('#gl-rows .seg').forEach(s => s.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; lv[s.dataset.k] = +b.dataset.v; draw(); }));
+    };
+    segOn($('#gl-aud'), v => { aud = v; draw(); });
+    draw();
+  }
+
+  // ---------------------------------------------------------------- flows
+  const mount = $('#flows-mount');
+  if (mount && window.hub && hub.flows) hub.flows.mount(mount, { page: 'shell.html', renderers: window.SHELL_RENDERERS || {} });
+}
+</script>
+</body>
+</html>

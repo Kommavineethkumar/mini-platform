@@ -1,7 +1,8 @@
 // One open document: bytes -> pdf.js -> reading model, plus the position the person is at. A plain observable class, so the
 // view subscribes to it and the agent's action handlers (handlers.ts) read the same state without going through the UI tree.
 import { mini } from "@mini/sdk";
-import { api, explain } from "./api";
+import type { Context } from "@mini/types";
+import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
@@ -71,12 +72,24 @@ export class ReaderSession {
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The open document's position has changed since it was last handed to the library. */
+  private unsaved = false;
+  /**
+   * Where the open document's position is kept: the workspace it was opened in (`context` is absent when the SDK named none, and the
+   * call then runs in the active one). Null when it has no position to keep: it is not a workspace file, or the workspace changed
+   * while it was being read.
+   */
+  private saveTo: { context?: Context } | null = null;
+  /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
+  private saving: Promise<void> = Promise.resolve();
   private pdfOutline: PdfOutlineNode[] = [];
   /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
   private rotationKnown = false;
   /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
   private pageItems = new Map<number, PageItems>();
   private findMemo: FindMemo | null = null;
+  /** The open workspace file's size and modified time when it was read (`fileStamp`). */
+  private stamp: { size: number; mtime: number } | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -84,22 +97,39 @@ export class ReaderSession {
   /** Open a workspace PDF. Re-opening the same path is a no-op apart from moving to `page`. */
   async openPath(input: unknown, page?: number): Promise<DocState> {
     const path = requirePdfPath(input);
-    if (this.state.path === path && (this.state.status === "ready" || this.state.status === "loading")) { if (page) this.goto(page); return this.state; }
+    const context = activeContext();
+    if (this.state.path === path && this.saveTo && sameWorkspace(this.saveTo.context, context)
+        && (this.state.status === "ready" || this.state.status === "loading")) {
+      if (page) this.goto(page);
+      return this.state;
+    }
+    // This document's position is read from and saved to the workspace that opened it.
     this.begin(path, basename(path));
+    this.saveTo = context ? { context } : {};
     const generation = this.state.generation;
     try {
-      const size = (await mini.fs.stat(hostPath(path))).size;
+      const st = await mini.fs.stat(hostPath(path));
+      if (this.state.generation !== generation) return this.state;
+      const size = st.size;
+      this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
       const opened = await openWorkspaceBytes(hostPath(path), size);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
+      // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
+      if (!sameWorkspace(context, activeContext())) this.saveTo = null;
       if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
-    } catch (e) { return this.fail(e); }
+    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load(page);
   }
 
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    try { this.whole = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
+    const generation = this.state.generation;
+    try {
+      const bytes = await file.arrayBuffer();
+      if (this.state.generation !== generation) return this.state;
+      this.whole = new Uint8Array(bytes);
+    } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load();
   }
 
@@ -111,6 +141,15 @@ export class ReaderSession {
     this.begin("", name);
     this.whole = bytes;
     return this.load(page);
+  }
+
+  /**
+   * The open workspace file as it was when it was read (its size and modified time, 0 when the host gives none), for a pinned
+   * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
+   * and when the workspace changed while it was being read.
+   */
+  fileStamp(): { size: number; mtime: number } | null {
+    return this.state.status === "ready" && this.state.path && this.saveTo ? this.stamp : null;
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
@@ -190,9 +229,11 @@ export class ReaderSession {
   }
 
   private begin(path: string, name: string) {
+    this.flushSave(); // first: the state is still the document being left
+    this.saveTo = null;
     this.release(this.doc);
     this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
-    this.pageItems = new Map(); this.findMemo = null;
+    this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
   }
@@ -222,19 +263,20 @@ export class ReaderSession {
 
   /** Loads run one after another, each after the documents before it have closed. */
   private load(page?: number, password?: string): Promise<DocState> {
+    const generation = this.state.generation;
     const before = this.lastLoad;
     const run = (async () => {
       await this.within(before, "finish loading");
+      if (this.state.generation !== generation) return this.state;
       // A destroy that never answers is given up on once: later opens must not wait for it again.
       if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
-      return this.loadNow(page, password);
+      return this.loadNow(generation, page, password);
     })();
     this.lastLoad = run.then(() => undefined, () => undefined);
     return run;
   }
 
-  private async loadNow(page?: number, password?: string): Promise<DocState> {
-    const generation = this.state.generation;
+  private async loadNow(generation: number, page?: number, password?: string): Promise<DocState> {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;
@@ -252,9 +294,10 @@ export class ReaderSession {
     let start = page && page >= 1 ? page : 1;
     let rotation: Rotation = 0;
     this.rotationKnown = false;
-    if (this.state.path) {
+    const saveTo = this.saveTo;
+    if (this.state.path && saveTo) {
       try {
-        const rec = (await api.library(30)).documents.find((d) => d.path === this.state.path);
+        const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
         if (stale()) return this.state;
         this.rotationKnown = true;
         if (rec && rec.pages === doc.numPages) { if (!page) start = rec.page; rotation = cleanRotation(rec.rotation); }
@@ -372,11 +415,29 @@ export class ReaderSession {
 
   private scheduleSave(wait = 1200) {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
-      const s = this.state;
-      if (s.status === "ready" && s.path) void api.saveProgress(s.path, s.page, s.pages, s.title, this.rotationKnown ? s.rotation : undefined).catch(() => {});
-    }, wait);
+    this.unsaved = true;
+    this.saveTimer = setTimeout(() => this.flushSave(), wait);
   }
 
-  close() { clearTimeout(this.saveTimer); this.begin("", ""); this.set({ ...EMPTY, generation: this.state.generation }); }
+  /**
+   * Hands the library the open document's position if a save is waiting: once, as this document's own page, turn and title, in the
+   * workspace it was opened in. Run by the timer, before leaving the document, and when the view hides. A save the host refuses
+   * (that workspace is gone) is dropped, never sent again to whichever workspace is active.
+   */
+  flushSave() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    if (!this.unsaved) return;
+    this.unsaved = false;
+    const { status, path, page, pages, title } = this.state;
+    const saveTo = this.saveTo;
+    if (status !== "ready" || !path || !saveTo) return;
+    const rotation = this.rotationKnown ? this.state.rotation : undefined;
+    // Everything the write needs is taken now: by the time it is sent the session may hold another document.
+    this.saving = this.saving.then(async () => {
+      try { await api.saveProgress(path, page, pages, title, rotation, saveTo.context); } catch { /* the position is a convenience: reading goes on */ }
+    });
+  }
+
+  close() { this.begin("", ""); this.set({ ...EMPTY, generation: this.state.generation }); }
 }

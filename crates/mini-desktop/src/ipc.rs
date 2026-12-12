@@ -1,6 +1,7 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
 use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
+use crate::occlusion::{OverlayBox, Rect, Region};
 use crate::ops::validate_external_url;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::window_state::EnvironmentId;
@@ -42,6 +43,14 @@ fn is_id(s: &str, allow_slash: bool) -> bool {
     chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
         && s.len() <= 128
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || (allow_slash && c == '/'))
+}
+
+/// A native App menu item's id: an id that may also hold `:`, because the shell names the item for an app action
+/// `action:<action id>` (`ui/shell/src/state/nativeAppMenu.ts`). The menu hands the id back by its tag, never as a
+/// selector or a script, and `app_menu_command_script` quotes it as a JSON string.
+fn is_menu_item_id(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && s.len() <= 160 && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
 }
 
 fn parse_window_request(v: &Value) -> MiniResult<WindowRequest> {
@@ -110,13 +119,15 @@ fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
 
 fn parse_edge(v: &Value, default: Option<AbsorbEdge>) -> MiniResult<AbsorbEdge> {
     match v.get("edge") {
-        None | Some(Value::Null) => default.ok_or_else(|| MiniError::invalid("edge must be left, right, dock or auto.")),
+        None | Some(Value::Null) => default.ok_or_else(|| MiniError::invalid("edge must be left, right, dock, side, top or auto.")),
         Some(e) => match e.as_str() {
             Some("left") => Ok(AbsorbEdge::Left),
             Some("right") => Ok(AbsorbEdge::Right),
             Some("dock") => Ok(AbsorbEdge::Dock),
+            Some("side") => Ok(AbsorbEdge::Side),
+            Some("top") => Ok(AbsorbEdge::Top),
             Some("auto") => Ok(AbsorbEdge::Auto),
-            _ => Err(MiniError::invalid("edge must be left, right, dock or auto.")),
+            _ => Err(MiniError::invalid("edge must be left, right, dock, side, top or auto.")),
         },
     }
 }
@@ -266,22 +277,38 @@ pub fn island_url(host_url: &str) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub enum WindowOp {
     Minimize,
+    /// Toggle maximized (the caption's Maximize button).
     Zoom,
+    /// A double click on the title-bar drag area: what the OS setting asks for (macOS: "Double-click a window's title
+    /// bar to" — zoom, minimize or nothing); elsewhere, the maximize toggle.
+    TitleDoubleClick,
     /// The main window: quit. A pop-out: close just that window (and its view).
     Close,
     StartDrag,
+    /// The page has put its first frame on screen (the boot stand-in or the shell): the main window, built hidden, may show.
+    FirstPaint,
     /// A pop-out only: close it and open its view again in the main window.
     MoveBack,
     /// A pop-out only: the native window title follows the view's title.
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
+    /// Keep the window's glass while the system's Reduce Transparency is on (`true`: the person chose "Off" for
+    /// Reduce transparency in Settings), or follow the system again. macOS only; nothing elsewhere.
+    ForceGlass(bool),
+    /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
+    Ground { rgb: [u8; 3], dark: bool },
+    /// Windows: save the backdrop for the next start (`Some`), or just ask what it is (`None`). Either way the
+    /// host answers with `window.__MINI_SHELL__.backdrop(...)`. Ignored elsewhere.
+    Backdrop(Option<crate::window_state::Backdrop>),
     /// Any shell window: show the main window (un-hide, un-minimize, focus).
     ShowMain,
     /// Shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the height stay.
     Stage(StageOp),
     /// Make the window wider at one edge by `by` logical pixels, as far as its screen allows.
     Grow { edge: GrowEdge, by: f64 },
+    /// A pop-out only: keep the window above other windows (`true`), or let it take its normal place again.
+    Float(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -302,6 +329,10 @@ pub enum AbsorbEdge {
     Left,
     Right,
     Dock,
+    /// The target's sidebar panel (one view; the target shell refuses when it is taken or the view cannot sit there).
+    Side,
+    /// The strip under the main window's top bar (one view; refused when it already holds one).
+    Top,
     Auto,
 }
 
@@ -311,6 +342,8 @@ impl AbsorbEdge {
             AbsorbEdge::Left => "left",
             AbsorbEdge::Right => "right",
             AbsorbEdge::Dock => "dock",
+            AbsorbEdge::Side => "side",
+            AbsorbEdge::Top => "top",
             AbsorbEdge::Auto => "auto",
         }
     }
@@ -384,10 +417,15 @@ pub enum ShellIpc {
     /// to every window whenever a pop-out opens or closes.
     Windows,
     OpenExternal(String),
-    /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion.
-    Occlude { on: bool },
+    /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion. `lift`:
+    /// every open overlay can be drawn over live pages, so the window may lift its shell instead of taking snapshots
+    /// (absent from older shells: snapshots).
+    Occlude { on: bool, lift: bool },
     /// The shell painted the snapshots of generation `seq`.
     OcclusionPainted { seq: u64 },
+    /// `{type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}`: where the overlays of lifted generation
+    /// `seq` are (CSS px), whether a backdrop catches every click, and whether an overlay holds the keyboard focus.
+    OverlayRects { seq: u64, region: Region },
     /// The shell's viewport in CSS pixels (`innerWidth`, `innerHeight`), sent on load and on resize.
     Viewport { w: f64, h: f64 },
     /// `{type:"shortcut.register", name, accelerator}` / `{type:"shortcut.unregister", name}`: a system-wide shortcut (CR IS1).
@@ -474,6 +512,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
         | ShellIpc::OcclusionPainted { .. }
+        | ShellIpc::OverlayRects { .. }
         | ShellIpc::Viewport { .. }
         | ShellIpc::Glass(_)
         | ShellIpc::AppMenuSync { .. }
@@ -531,6 +570,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
         ShellIpc::OcclusionPainted { .. } => "occlusionPainted",
+        ShellIpc::OverlayRects { .. } => "overlayRects",
         ShellIpc::Viewport { .. } => "viewport",
         ShellIpc::Shortcut(_) => "shortcut",
         ShellIpc::PaletteClose => "palette.close",
@@ -696,6 +736,7 @@ fn without_local_resources(msg: ShellIpc) -> ShellIpc {
 pub enum InCallback {
     Minimize,
     Zoom,
+    TitleDoubleClick,
     StartDrag,
     Log { error: bool, text: String },
     /// This computer's main window asked to close: quit, or hide when background Mini is on.
@@ -714,6 +755,7 @@ pub fn in_callback(sender: &Sender, msg: ShellIpc) -> InCallback {
     match msg {
         ShellIpc::Window(WindowOp::Minimize) => InCallback::Minimize,
         ShellIpc::Window(WindowOp::Zoom) => InCallback::Zoom,
+        ShellIpc::Window(WindowOp::TitleDoubleClick) => InCallback::TitleDoubleClick,
         ShellIpc::Window(WindowOp::StartDrag) => InCallback::StartDrag,
         ShellIpc::Window(WindowOp::Close) if sender.window == MAIN_WINDOW => {
             if sender.is_remote() {
@@ -788,7 +830,7 @@ fn parse_app_menu_items(v: &Value) -> MiniResult<Vec<AppMenuItem>> {
             out.push(AppMenuItem { id: String::new(), label: String::new(), shortcut: None, separator: true, enabled: true });
             continue;
         }
-        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
+        let id = item.get("id").and_then(|x| x.as_str()).filter(|s| is_menu_item_id(s)).ok_or_else(|| MiniError::invalid("menu item id is invalid."))?.to_string();
         let label = item.get("label").and_then(|x| x.as_str()).map(clean_text).filter(|s| !s.trim().is_empty()).ok_or_else(|| MiniError::invalid("menu item label is required."))?;
         let shortcut = item.get("shortcut").and_then(|x| x.as_str()).map(|s| s.chars().filter(|c| !c.is_control()).take(16).collect());
         let enabled = item.get("enabled").and_then(|x| x.as_bool()).unwrap_or(true);
@@ -851,6 +893,39 @@ fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
     }
 }
 
+/// The most overlay boxes one `overlayRects` may carry.
+pub const MAX_OVERLAY_BOXES: usize = 64;
+
+/// `{type:"overlayRects", seq, rects:[{x,y,w,h,r?}], modal, keyboard}`. Strict: a lifted shell's mask and hit region
+/// come from it, so a bad box is refused rather than guessed.
+fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
+    let seq = v.get("seq").and_then(|o| o.as_u64()).ok_or_else(|| MiniError::invalid("seq must be a whole number."))?;
+    let flag = |k: &str| match v.get(k) {
+        None => Ok(false),
+        Some(o) => o.as_bool().ok_or_else(|| MiniError::invalid(format!("{k} must be true or false."))),
+    };
+    let (modal, keyboard) = (flag("modal")?, flag("keyboard")?);
+    let rects = v.get("rects").and_then(|o| o.as_array()).ok_or_else(|| MiniError::invalid("rects must be a list."))?;
+    if rects.len() > MAX_OVERLAY_BOXES {
+        return Err(MiniError::invalid(format!("At most {MAX_OVERLAY_BOXES} overlay boxes.")));
+    }
+    let coord = |r: &Value, k: &str, min: f64| r.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && x.abs() <= MAX_COORD);
+    let boxes = rects
+        .iter()
+        .map(|r| match (coord(r, "x", -MAX_COORD), coord(r, "y", -MAX_COORD), coord(r, "w", 0.0), coord(r, "h", 0.0)) {
+            (Some(x), Some(y), Some(w), Some(h)) => {
+                let radius = match r.get("r") {
+                    None => 0.0,
+                    Some(_) => coord(r, "r", 0.0).ok_or_else(|| MiniError::invalid("r must be a radius."))?,
+                };
+                Ok(OverlayBox { rect: Rect { x, y, w, h }, radius })
+            }
+            _ => Err(MiniError::invalid("Each overlay box needs x, y, w and h.")),
+        })
+        .collect::<MiniResult<Vec<_>>>()?;
+    Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
+}
+
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
@@ -872,8 +947,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("window") => match v.get("op").and_then(|o| o.as_str()) {
             Some("minimize") => Ok(ShellIpc::Window(WindowOp::Minimize)),
             Some("zoom") => Ok(ShellIpc::Window(WindowOp::Zoom)),
+            Some("titleDoubleClick") => Ok(ShellIpc::Window(WindowOp::TitleDoubleClick)),
             Some("close") => Ok(ShellIpc::Window(WindowOp::Close)),
             Some("startDrag") => Ok(ShellIpc::Window(WindowOp::StartDrag)),
+            Some("firstPaint") => Ok(ShellIpc::Window(WindowOp::FirstPaint)),
             Some("moveBack") => Ok(ShellIpc::Window(WindowOp::MoveBack)),
             Some("title") => {
                 let t: String = v.get("value").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("value must be text."))?.chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
@@ -884,6 +961,26 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some("light") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Light))),
                 Some("dark") => Ok(ShellIpc::Window(WindowOp::Appearance(Appearance::Dark))),
                 _ => Err(MiniError::invalid("appearance must be system, light or dark.")),
+            },
+            Some("forceGlass") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::ForceGlass(on)))
+            }
+            Some("ground") => {
+                let rgb = v.get("value").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex).ok_or_else(|| MiniError::invalid("ground must be #rrggbb."))?;
+                let dark = match v.get("scheme").and_then(|o| o.as_str()) {
+                    Some("dark") => true,
+                    Some("light") => false,
+                    _ => return Err(MiniError::invalid("scheme must be light or dark.")),
+                };
+                Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
+            }
+            Some("backdrop") => match v.get("value") {
+                None | Some(Value::Null) => Ok(ShellIpc::Window(WindowOp::Backdrop(None))),
+                Some(b) => {
+                    let b = b.as_str().and_then(crate::window_state::Backdrop::parse).ok_or_else(|| MiniError::invalid("backdrop must be none, mica or acrylic."))?;
+                    Ok(ShellIpc::Window(WindowOp::Backdrop(Some(b))))
+                }
             },
             Some("showMain") => Ok(ShellIpc::Window(WindowOp::ShowMain)),
             Some("stage") => match v.get("value").and_then(|o| o.as_str()) {
@@ -904,6 +1001,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 };
                 let by = v.get("by").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("by must be a positive number."))?;
                 Ok(ShellIpc::Window(WindowOp::Grow { edge, by }))
+            }
+            Some("float") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::Float(on)))
             }
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
@@ -928,10 +1029,13 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
         Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
-        Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
-            Some(on) => Ok(ShellIpc::Occlude { on }),
-            None => Err(MiniError::invalid("on must be true or false.")),
+        Some("occlude") => match (v.get("on").and_then(|o| o.as_bool()), v.get("lift").map(|o| o.as_bool())) {
+            (Some(on), None) => Ok(ShellIpc::Occlude { on, lift: false }),
+            (Some(on), Some(Some(lift))) => Ok(ShellIpc::Occlude { on, lift }),
+            (None, _) => Err(MiniError::invalid("on must be true or false.")),
+            (Some(_), Some(None)) => Err(MiniError::invalid("lift must be true or false.")),
         },
+        Some("overlayRects") => parse_overlay_rects(&v),
         Some("occlusionPainted") => match v.get("seq").and_then(|o| o.as_u64()) {
             Some(seq) => Ok(ShellIpc::OcclusionPainted { seq }),
             None => Err(MiniError::invalid("seq must be a whole number.")),
@@ -1042,22 +1146,26 @@ pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
     if body.len() > MAX_ENVELOPE || nonce.is_empty() {
         return None;
     }
-    let v: Value = serde_json::from_str(body).ok()?;
-    let n = v.get("n")?.as_str()?;
-    let m = v.get("m")?.as_str()?;
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        n: std::borrow::Cow<'a, str>,
+        m: String,
+    }
+    let env: Envelope<'_> = serde_json::from_str(body).ok()?;
     // Constant-time compare.
-    let (a, b) = (n.as_bytes(), nonce.as_bytes());
+    let (a, b) = (env.n.as_bytes(), nonce.as_bytes());
     if a.len() != b.len() || a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) != 0 {
         return None;
     }
-    Some(m.to_string())
+    Some(env.m)
 }
 
 /// Program and arguments that open `url` in the system browser. `url` must already be validated.
 /// (Windows opens links with `ShellExecute` instead, which takes no command line.)
 #[cfg(not(windows))]
 pub fn external_command(url: &str) -> (&'static str, Vec<String>) {
-    if cfg!(target_os = "macos") {
+    if mini_host::os::Os::current().is_mac() {
         ("open", vec![url.to_string()])
     } else {
         ("xdg-open", vec![url.to_string()])
@@ -1117,7 +1225,7 @@ mod tests {
 
     #[test]
     fn window_ops_parse() {
-        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("moveBack", WindowOp::MoveBack)] {
+        for (op, want) in [("minimize", WindowOp::Minimize), ("zoom", WindowOp::Zoom), ("titleDoubleClick", WindowOp::TitleDoubleClick), ("close", WindowOp::Close), ("startDrag", WindowOp::StartDrag), ("firstPaint", WindowOp::FirstPaint), ("moveBack", WindowOp::MoveBack)] {
             assert_eq!(parse(&format!(r#"{{"type":"window","op":"{op}"}}"#)).unwrap(), ShellIpc::Window(want));
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
@@ -1125,11 +1233,23 @@ mod tests {
     }
 
     #[test]
+    fn window_float_parses_a_boolean_only() {
+        assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
+        assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(true)));
+        assert_eq!(parse(r#"{"type":"window","op":"forceGlass","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::ForceGlass(false)));
+        assert!(parse(r#"{"type":"window","op":"forceGlass","value":"full"}"#).is_err());
+        for bad in [r#"{"type":"window","op":"float"}"#, r#"{"type":"window","op":"float","value":"yes"}"#, r#"{"type":"window","op":"float","value":1}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn shell_console_lines_parse() {
         assert_eq!(parse(r#"{"type":"log","level":"warn","text":"a b"}"#).unwrap(), ShellIpc::Log { error: false, text: "a b".into() });
         assert_eq!(parse(r#"{"type":"log","level":"error","text":"x\ny"}"#).unwrap(), ShellIpc::Log { error: true, text: "x y".into() });
         let long = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(9000));
-        assert!(matches!(parse(&long), Err(_)), "over the message limit");
+        assert!(parse(&long).is_err(), "over the message limit");
         let capped = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(3000));
         match parse(&capped).unwrap() {
             ShellIpc::Log { text, .. } => assert_eq!(text.len(), MAX_LOG_TEXT),
@@ -1199,16 +1319,44 @@ mod tests {
 
     #[test]
     fn occlusion_and_viewport_messages_parse() {
-        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true });
-        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false });
         assert!(parse(r#"{"type":"occlude","on":"yes"}"#).is_err());
         assert!(parse(r#"{"type":"occlude"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true });
+        assert!(parse(r#"{"type":"occlude","on":true,"lift":1}"#).is_err());
+        let msg = parse(r#"{"type":"overlayRects","seq":2,"rects":[{"x":-4,"y":10,"w":200,"h":80.5,"r":12},{"x":0,"y":0,"w":10,"h":10}],"modal":true,"keyboard":true}"#).unwrap();
+        let boxes = vec![OverlayBox { rect: Rect { x: -4.0, y: 10.0, w: 200.0, h: 80.5 }, radius: 12.0 }, OverlayBox { rect: Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, radius: 0.0 }];
+        assert_eq!(msg, ShellIpc::OverlayRects { seq: 2, region: Region { boxes, modal: true, keyboard: true } });
+        assert_eq!(parse(r#"{"type":"overlayRects","seq":1,"rects":[]}"#).unwrap(), ShellIpc::OverlayRects { seq: 1, region: Region::default() });
+        for bad in [
+            r#"{"type":"overlayRects","rects":[]}"#,
+            r#"{"type":"overlayRects","seq":1}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":-1,"h":1}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":1}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":1,"h":1,"r":"8px"}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[],"modal":"yes"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let many = format!(r#"{{"type":"overlayRects","seq":1,"rects":[{}]}}"#, vec![r#"{"x":0,"y":0,"w":1,"h":1}"#; MAX_OVERLAY_BOXES + 1].join(","));
+        assert!(parse(&many).is_err());
         assert_eq!(parse(r#"{"type":"occlusionPainted","seq":3}"#).unwrap(), ShellIpc::OcclusionPainted { seq: 3 });
         assert!(parse(r#"{"type":"occlusionPainted","seq":-1}"#).is_err());
         assert_eq!(parse(r#"{"type":"viewport","w":1280,"h":772.5}"#).unwrap(), ShellIpc::Viewport { w: 1280.0, h: 772.5 });
         assert!(parse(r#"{"type":"viewport","w":0,"h":10}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"appearance","value":"dark"}"#).unwrap(), ShellIpc::Window(WindowOp::Appearance(Appearance::Dark)));
         assert!(parse(r#"{"type":"window","op":"appearance","value":"pink"}"#).is_err());
+        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
+        assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
+        assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
+        use crate::window_state::Backdrop;
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":null}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(None)));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":"mica"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(Some(Backdrop::Mica))));
+        assert_eq!(parse(r#"{"type":"window","op":"backdrop","value":"none"}"#).unwrap(), ShellIpc::Window(WindowOp::Backdrop(Some(Backdrop::None))));
+        assert!(parse(r#"{"type":"window","op":"backdrop","value":"tabbed"}"#).is_err());
+        assert!(parse(r#"{"type":"window","op":"backdrop","value":1}"#).is_err());
     }
 
     #[test]
@@ -1362,7 +1510,7 @@ mod tests {
         let min = parse(r#"{"type":"runtime.send","to":"win_12","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v"}]}"#).unwrap();
         let ShellIpc::RuntimeSend(r) = min else { panic!("not a send") };
         assert_eq!((r.to.as_str(), r.edge, r.close_source, r.views.len()), ("win_12", AbsorbEdge::Auto, false, 1));
-        for edge in ["left", "right", "dock", "auto"] {
+        for edge in ["left", "right", "dock", "side", "top", "auto"] {
             let ShellIpc::RuntimeSend(r) = parse(&format!(r#"{{"type":"runtime.send","to":"main","edge":"{edge}","nonce":"n","views":[{{"appId":"a","viewId":"v"}}]}}"#)).unwrap() else { panic!() };
             assert_eq!(r.edge.as_str(), edge);
         }
@@ -1377,7 +1525,7 @@ mod tests {
             format!(r#"{{"type":"runtime.send","to":3,"edge":"auto","nonce":"n","views":[{v}]}}"#),
             // bad edge
             format!(r#"{{"type":"runtime.send","to":"main","nonce":"n","views":[{v}]}}"#),
-            format!(r#"{{"type":"runtime.send","to":"main","edge":"top","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"up","nonce":"n","views":[{v}]}}"#),
             format!(r#"{{"type":"runtime.send","to":"main","edge":1,"nonce":"n","views":[{v}]}}"#),
             // missing or bad nonce
             format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","views":[{v}]}}"#),
@@ -1456,7 +1604,7 @@ mod tests {
             r#"{"type":"runtime.focus","windowId":3}"#,
             r#"{"type":"runtime.pull"}"#,
             r#"{"type":"runtime.pull","windowId":"win_x"}"#,
-            r#"{"type":"runtime.pull","windowId":"win_3","edge":"top"}"#,
+            r#"{"type":"runtime.pull","windowId":"win_3","edge":"up"}"#,
             r#"{"type":"runtime.nonsense"}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
@@ -1550,6 +1698,20 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn an_app_action_item_keeps_the_app_menu() {
+        // The shell names an app action's item `action:<action id>`: a menu with one must not be refused whole.
+        let ShellIpc::AppMenuSync { items, .. } = parse(r#"{"type":"menu.app","title":"Notes","items":[{"id":"action:notes.note.create.v1","label":"New note"},{"separator":true},{"id":"view.close","label":"Close View"}]}"#).unwrap() else { panic!("not a menu sync") };
+        assert_eq!(items[0].id, "action:notes.note.create.v1");
+        assert_eq!(items[2].id, "view.close");
+        for bad in [":lead", "a b", "a\"b", "a/b", "a<b"] {
+            let body = serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": bad, "label": "L"}]}).to_string();
+            assert!(parse(&body).is_err(), "{bad:?} is not a menu item id");
+        }
+        let long = format!("action:{}", "a".repeat(160));
+        assert!(parse(&serde_json::json!({"type": "menu.app", "title": "T", "items": [{"id": long, "label": "L"}]}).to_string()).is_err());
     }
 
     #[test]
@@ -1721,7 +1883,8 @@ mod tests {
             ShellIpc::Window(WindowOp::Close),
             ShellIpc::Window(WindowOp::Title("t".into())),
             ShellIpc::Windows,
-            ShellIpc::Occlude { on: true },
+            ShellIpc::Occlude { on: true, lift: true },
+            ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Log { error: false, text: "x".into() },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
@@ -1763,14 +1926,17 @@ mod tests {
         let mut all: Vec<ShellIpc> = [
             WindowOp::Minimize,
             WindowOp::Zoom,
+            WindowOp::TitleDoubleClick,
             WindowOp::Close,
             WindowOp::StartDrag,
             WindowOp::MoveBack,
             WindowOp::Title("t".into()),
             WindowOp::Appearance(Appearance::Dark),
+            WindowOp::ForceGlass(true),
             WindowOp::ShowMain,
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
+            WindowOp::Float(true),
         ]
         .into_iter()
         .map(ShellIpc::Window)
@@ -1794,7 +1960,8 @@ mod tests {
             ShellIpc::AppStopped { app_id: "notes".into() },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
-            ShellIpc::Occlude { on: true },
+            ShellIpc::Occlude { on: true, lift: false },
+            ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::OcclusionPainted { seq: 1 },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
@@ -1967,6 +2134,7 @@ mod tests {
         for sender in [&remote_main, &local_main] {
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Minimize)), InCallback::Minimize);
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Zoom)), InCallback::Zoom);
+            assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::TitleDoubleClick)), InCallback::TitleDoubleClick);
             assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::StartDrag)), InCallback::StartDrag);
         }
         // Everything a remote page may not have is never handled in the callback: it goes to the event loop,

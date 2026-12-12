@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { TrustLedger } from "./TrustLedger";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
 const DLABEL: Record<RuleDecision, string> = { allow: "Allow", ask: "Ask", deny: "Deny" };
@@ -37,7 +38,7 @@ export function AgentAccess(props: PageProps) {
     <>
       <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
       <SettingGroup id="agent-mode" title="Default mode" sub="The composer can switch per task.">
-        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10, padding: "8px 0 14px" }}>
+        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           {AGENT_MODES.map((m) => (
             <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
           ))}
@@ -45,12 +46,15 @@ export function AgentAccess(props: PageProps) {
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
-      <SettingGroup id="rules" title="Rules" sub="Checked before every action. Org rules win and are locked.">
+      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
+        focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} />}
+
+      <SettingGroup id="rules" title="Advanced: rules" sub="The patterns behind the ledger, checked before every action. Org rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
-        <div style={{ padding: "4px 0 14px" }}>
-          {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" />
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
+          {rules.error && !rules.data ? <ErrorState error={rules.error} cause={rules.cause} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
               <Table<Rule> rows={list}

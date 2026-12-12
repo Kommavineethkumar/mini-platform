@@ -6,22 +6,42 @@
  * `Runtime.consoleAPICalled`, `Network.*`; WebKitGTK `resource-load-started`) do not use the parts they replace.
  * Chromium (CDP) needs none of this.
  *
+ * Sub-frames only report presses (CONTRACT § 5); the console and network logs are the top document's (the
+ * per-page rings of § 3.1.1). WebKit never gave sub-frames `window.ipc`, so this is what they already did.
+ *
  * It observes and reports; it changes nothing the page can depend on beyond wrapping `console.*`, `fetch` and
  * `XMLHttpRequest`. It reports through wry's `window.ipc.postMessage`, captured at document start, tagged with a
  * per-launch nonce the native side checks. No global is added. The page can see its own console entries being
  * forwarded at most, and could forge console/network entries about itself, which is harmless data.
  *
- * Placeholders substituted by crates/mini-desktop/src/automation.rs: __MINI_NONCE__ (string), __MINI_CONSOLE__
- * and __MINI_NETWORK__ (true/false).
+ * Cost (it runs on every page, benchmarks included): log entries go to a bounded ring in the page, not over IPC
+ * one by one. The ring is posted in a few messages of up to BATCH entries:
+ *   - within STREAM_MS while ATTACHED: an automation call into the page dispatched the attach event (its name is a
+ *     per-launch secret, sent from the isolated world; the page cannot learn it) less than LEASE_MS ago; the
+ *     first attach replays the ring;
+ *   - within STREAM_MS of an error entry (the `console` error event of § 3.1.1 stays prompt);
+ *   - otherwise at most once per LAZY_MS, and on `pagehide` (the host ring is kept across navigations).
+ * A page that logs nothing posts nothing.
+ *
+ * Placeholders substituted by crates/mini-desktop/src/automation.rs: __MINI_NONCE__ and __MINI_ATTACH__
+ * (strings), __MINI_CONSOLE__ and __MINI_NETWORK__ (true/false).
  *
  * Messages: JSON text {n: nonce, b: [event...]} with
  *   {k:"c", l:"error"|"warning"|"info"|"log"|"debug", t:text, s:source url, ln:line, ts:ms}
  *   {k:"n", m:method, u:url, st:status, ty:type, ms:duration, by:bytes, f:failed, ts:ms}
  *   {k:"p", ts:ms}   a press selects the owning pane and dismisses open shell menus (CONTRACT § 5)
+ *   {k:"d", ts:ms}   the top document changed while a wait is pending (the agent's `watch`; the host drops it
+ *                    unless that page is armed)
+ *   {k:"g", ts:ms}   the person pressed the agent's cursor (Visible hands: the overlay's press target, isolated
+ *                    world, dispatches ATTACH + ':grab' on a trusted press; the host drops it unless the page's
+ *                    overlay asked for presses)
+ *   {k:"m", ts:ms}   the person pressed one of their marks (Gathered highlights: the marks layer, isolated
+ *                    world, dispatches ATTACH + ':mark'; the host drops it unless the page's marks asked for presses)
  */
-(function () {
+(() => {
   'use strict';
   var NONCE = '__MINI_NONCE__';
+  var ATTACH = '__MINI_ATTACH__';
   var WANT_CONSOLE = __MINI_CONSOLE__;
   var WANT_NETWORK = __MINI_NETWORK__;
   var ipc = window.ipc;
@@ -34,49 +54,113 @@
   var pressIPC = ipc || window.webkit?.messageHandlers?.ipc;
   if (pressIPC && typeof pressIPC.postMessage === 'function') {
     var postPress = pressIPC.postMessage.bind(pressIPC);
-    window.addEventListener(window.PointerEvent ? 'pointerdown' : 'mousedown', function (e) {
+    window.addEventListener(window.PointerEvent ? 'pointerdown' : 'mousedown', (e) => {
       if (e.isTrusted) postPress(JSONstringify({ n: NONCE, b: [{ k: 'p', ts: now() }] }));
     }, true);
   }
-  if (!post) return;
+  // A wait's DOM-change notice: the agent's observer (isolated world, armed only while a wait is pending) dispatches
+  // ATTACH + ':dom'; forwarded at most every 50 ms. Top document only, like the logs.
+  if (post && window === window.top) {
+    let domAt = 0;
+    window.addEventListener(`${ATTACH}:dom`, () => {
+      var t = now();
+      if (t - domAt < 50) return;
+      domAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'd', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  // A press on the agent's cursor (Visible hands): the overlay's press target dispatches ATTACH + ':grab'. Top document
+  // only, where the overlay is drawn; one notice per 300 ms is plenty for a press.
+  if (post && window === window.top) {
+    let grabAt = 0;
+    window.addEventListener(`${ATTACH}:grab`, () => {
+      var t = now();
+      if (t - grabAt < 300) return;
+      grabAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'g', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  // A press on one of the person's marks (Gathered highlights): the marks layer dispatches ATTACH + ':mark'. Which mark
+  // stays in the page agent's world; the host only learns that one was pressed.
+  if (post && window === window.top) {
+    let markAt = 0;
+    window.addEventListener(`${ATTACH}:mark`, () => {
+      var t = now();
+      if (t - markAt < 300) return;
+      markAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'm', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  if (!post || window !== window.top || !(WANT_CONSOLE || WANT_NETWORK)) return;
 
-  var queue = [];
-  var scheduled = false;
+  var RING = 200;            // entries kept in the page between posts (the oldest go first)
+  var BATCH = 50;            // entries per message
+  var STREAM_MS = 100;       // post delay while attached, or after an error
+  var LAZY_MS = 1000;        // post delay otherwise
+  var LEASE_MS = 30000;      // how long one attach keeps the page attached
+  var MAX_PER_SECOND = 400;  // entries taken per second; a page that spams cannot flood the app
+  var clearTimeout_ = window.clearTimeout.bind(window);
+
+  var ring = [];
+  var attachedUntil = 0;
+  var timer = 0;             // the pending post, and when it is due
+  var timerAt = 0;
   var windowStart = 0;
   var windowCount = 0;
-  var MAX_PER_SECOND = 400;
 
-  function flush() {
-    scheduled = false;
-    if (!queue.length) return;
-    var batch = queue.splice(0, 50);
-    try { post(JSONstringify({ n: NONCE, b: batch })); } catch (e) { /* the native side is gone */ }
-    if (queue.length) { scheduled = true; setTimeout_(flush, 0); }
+  function send() {
+    if (timer) { clearTimeout_(timer); timer = 0; }
+    var all = ring;
+    ring = [];
+    // The host reads at most 100 entries and 512 KiB per message.
+    for (let i = 0; i < all.length; i += BATCH) {
+      try { post(JSONstringify({ n: NONCE, b: all.slice(i, i + BATCH) })); } catch (_e) { return; /* the native side is gone */ }
+    }
   }
-  function emit(ev) {
+  function schedule(delay) {
+    var at = now() + delay;
+    if (timer) {
+      if (timerAt <= at) return;
+      clearTimeout_(timer);
+    }
+    timerAt = at;
+    timer = setTimeout_(send, delay);
+  }
+  // Whether this second's quota is spent; checked before an entry is built, so a spamming page costs little.
+  function over() {
     var t = now();
     if (t - windowStart > 1000) { windowStart = t; windowCount = 0; }
-    if (++windowCount > MAX_PER_SECOND) return; // a page that spams cannot flood the app
-    ev.ts = t;
-    if (queue.length > 500) queue.shift();
-    queue.push(ev);
-    if (!scheduled) { scheduled = true; setTimeout_(flush, 0); }
+    return windowCount >= MAX_PER_SECOND;
   }
+  function emit(ev) {
+    if (over()) return;
+    windowCount++;
+    var t = now();
+    ev.ts = t;
+    if (ring.length >= RING) ring.shift();
+    ring.push(ev);
+    schedule(t < attachedUntil || (ev.k === 'c' && ev.l === 'error') ? STREAM_MS : LAZY_MS);
+  }
+  window.addEventListener(ATTACH, () => {
+    attachedUntil = now() + LEASE_MS;
+    if (ring.length) schedule(0);
+  }, true);
+  window.addEventListener('pagehide', send, true);
   function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n) : s; }
 
   // ------------------------------------------------------------------ console
   if (WANT_CONSOLE) {
-    var show = function (a) {
+    var show = (a) => {
       try {
         if (typeof a === 'string') return a;
-        if (a instanceof Error) return a.stack ? String(a.stack).split('\n')[0] + (a.message && String(a.stack).indexOf(a.message) < 0 ? ': ' + a.message : '') : String(a);
+        if (a instanceof Error) return a.stack ? String(a.stack).split('\n')[0] + (a.message && String(a.stack).indexOf(a.message) < 0 ? `: ${a.message}` : '') : String(a);
         if (a === undefined) return 'undefined';
-        if (typeof a === 'function') return 'function ' + (a.name || '');
+        if (typeof a === 'function') return `function ${a.name || ''}`;
         if (typeof a === 'object' && a !== null) { var s = JSONstringify(a); return s === undefined ? String(a) : s; }
         return String(a);
-      } catch (e) { return Object.prototype.toString.call(a); }
+      } catch (_e) { return Object.prototype.toString.call(a); }
     };
-    var where = function () {
+    var where = () => {
       // First stack frame outside this script: "name@url:line:col" (WebKit) or "at name (url:line:col)" (V8).
       try {
         var lines = String(new Error().stack || '').split('\n');
@@ -84,62 +168,62 @@
           var m = /(https?:[^\s)]+?|file:[^\s)]+?|blob:[^\s)]+?):(\d+):\d+\)?\s*$/.exec(lines[i]);
           if (m) return { s: m[1], ln: parseInt(m[2], 10) };
         }
-      } catch (e) { /* no stack */ }
+      } catch (_e) { /* no stack */ }
       return { s: location.href, ln: 0 };
     };
-    var wrap = function (name, level) {
+    var wrap = (name, level) => {
       var orig = console[name];
       if (typeof orig !== 'function') return;
-      console[name] = function () {
+      console[name] = function (...args) {
+        if (over()) return orig.apply(console, args);
         try {
-          var args = Array.prototype.slice.call(arguments);
           var text;
           if (name === 'assert') {
-            if (args[0]) return orig.apply(console, arguments);
-            text = 'Assertion failed' + (args.length > 1 ? ': ' + args.slice(1).map(show).join(' ') : '');
+            if (args[0]) return orig.apply(console, args);
+            text = `Assertion failed${args.length > 1 ? `: ${args.slice(1).map(show).join(' ')}` : ''}`;
           } else {
             text = args.map(show).join(' ');
           }
           var w = where();
           emit({ k: 'c', l: level, t: clip(text, 2000), s: clip(w.s, 500), ln: w.ln });
-        } catch (e) { /* never break the page's logging */ }
-        return orig.apply(console, arguments);
+        } catch (_e) { /* never break the page's logging */ }
+        return orig.apply(console, args);
       };
     };
     wrap('log', 'log'); wrap('info', 'info'); wrap('debug', 'debug'); wrap('warn', 'warning'); wrap('error', 'error'); wrap('assert', 'error');
-    window.addEventListener('error', function (e) {
+    window.addEventListener('error', (e) => {
       try {
         if (e.target && e.target !== window && e.target.tagName) return; // resource errors are network entries
-        emit({ k: 'c', l: 'error', t: clip('Uncaught ' + (e.error && e.error.message ? String(e.error.name || 'Error') + ': ' + String(e.error.message) : e.message || 'error'), 2000), s: clip(e.filename || location.href, 500), ln: e.lineno || 0 });
-      } catch (x) { /* ignore */ }
+        emit({ k: 'c', l: 'error', t: clip(`Uncaught ${e.error?.message ? `${String(e.error.name || 'Error')}: ${String(e.error.message)}` : e.message || 'error'}`, 2000), s: clip(e.filename || location.href, 500), ln: e.lineno || 0 });
+      } catch (_x) { /* ignore */ }
     }, true);
-    window.addEventListener('unhandledrejection', function (e) {
-      try { emit({ k: 'c', l: 'error', t: clip('Unhandled promise rejection: ' + show(e.reason), 2000), s: clip(location.href, 500), ln: 0 }); } catch (x) { /* ignore */ }
+    window.addEventListener('unhandledrejection', (e) => {
+      try { emit({ k: 'c', l: 'error', t: clip(`Unhandled promise rejection: ${show(e.reason)}`, 2000), s: clip(location.href, 500), ln: 0 }); } catch (_x) { /* ignore */ }
     }, true);
   }
 
   // ------------------------------------------------------------------ network (page-world requests + resource timing)
   if (WANT_NETWORK) {
     var seen = Object.create(null);
-    var absUrl = function (u) { try { return new URL(String(u), location.href).href; } catch (e) { return String(u); } };
-    var remember = function (u) { seen[absUrl(u)] = now(); };
+    var absUrl = (u) => { try { return new URL(String(u), location.href).href; } catch (_e) { return String(u); } };
+    var remember = (u) => { seen[absUrl(u)] = now(); };
     if (typeof window.fetch === 'function') {
       var origFetch = window.fetch;
       window.fetch = function (input, init) {
         var t0 = now();
         var method = 'GET', url = '';
         try {
-          method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-          url = absUrl(input && input.url ? input.url : input);
+          method = String((init?.method) || (input?.method) || 'GET').toUpperCase();
+          url = absUrl(input?.url ? input.url : input);
           remember(url);
-        } catch (e) { /* keep defaults */ }
+        } catch (_e) { /* keep defaults */ }
         var p = origFetch.apply(this, arguments);
         try {
-          p.then(function (r) {
-            var len = null; try { len = parseInt(r.headers.get('content-length'), 10); } catch (e) { len = null; }
+          p.then((r) => {
+            var len = null; try { len = parseInt(r.headers.get('content-length'), 10); } catch (_e) { len = null; }
             emit({ k: 'n', m: method, u: clip(r.url || url, 1000), st: r.status, ty: 'fetch', ms: now() - t0, by: isFinite(len) ? len : undefined });
-          }, function () { emit({ k: 'n', m: method, u: clip(url, 1000), ty: 'fetch', ms: now() - t0, f: true }); });
-        } catch (e) { /* ignore */ }
+          }, () => { emit({ k: 'n', m: method, u: clip(url, 1000), ty: 'fetch', ms: now() - t0, f: true }); });
+        } catch (_e) { /* ignore */ }
         return p;
       };
     }
@@ -148,25 +232,24 @@
       var origOpen = P.open, origSend = P.send;
       var infos = new WeakMap();
       P.open = function (method, url) {
-        try { infos.set(this, { m: String(method).toUpperCase(), u: absUrl(url) }); } catch (e) { /* ignore */ }
+        try { infos.set(this, { m: String(method).toUpperCase(), u: absUrl(url) }); } catch (_e) { /* ignore */ }
         return origOpen.apply(this, arguments);
       };
       P.send = function () {
         var info = infos.get(this);
         if (info) {
           var t0 = now();
-          var self = this;
           remember(info.u);
-          this.addEventListener('loadend', function () {
-            var len = null; try { len = parseInt(self.getResponseHeader('content-length'), 10); } catch (e) { len = null; }
-            emit({ k: 'n', m: info.m, u: clip(self.responseURL || info.u, 1000), st: self.status || undefined, ty: 'xhr', ms: now() - t0, by: isFinite(len) ? len : undefined, f: self.status === 0 });
+          this.addEventListener('loadend', () => {
+            var len = null; try { len = parseInt(this.getResponseHeader('content-length'), 10); } catch (_e) { len = null; }
+            emit({ k: 'n', m: info.m, u: clip(this.responseURL || info.u, 1000), st: this.status || undefined, ty: 'xhr', ms: now() - t0, by: isFinite(len) ? len : undefined, f: this.status === 0 });
           });
         }
         return origSend.apply(this, arguments);
       };
     }
     if (typeof PerformanceObserver === 'function') {
-      var kind = function (t) {
+      var kind = (t) => {
         switch (t) {
           case 'script': return 'script';
           case 'css': case 'link': return 'stylesheet';
@@ -180,8 +263,8 @@
         }
       };
       try {
-        new PerformanceObserver(function (list) {
-          list.getEntries().forEach(function (e) {
+        new PerformanceObserver((list) => {
+          list.getEntries().forEach((e) => {
             var u = e.name;
             if ((e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') && seen[u]) return; // reported with its status
             var rec = { k: 'n', u: clip(u, 1000), ty: kind(e.entryType === 'navigation' ? 'navigation' : e.initiatorType), ms: Math.round(e.duration) };
@@ -192,8 +275,8 @@
             emit(rec);
           });
         }).observe({ entryTypes: ['resource', 'navigation'], buffered: true });
-      } catch (e) {
-        try { new PerformanceObserver(function () {}).observe({ type: 'resource', buffered: true }); } catch (x) { /* none */ }
+      } catch (_e) {
+        try { new PerformanceObserver(() => {}).observe({ type: 'resource', buffered: true }); } catch (_x) { /* none */ }
       }
     }
   }

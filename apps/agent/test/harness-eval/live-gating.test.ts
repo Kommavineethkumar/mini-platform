@@ -9,13 +9,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { appendLiveReport, writeOfflineReport } from "./report";
-import { anthropicReplayScript, gateScenarios } from "./shared-gate";
+import { anthropicReplayScript, gateScenarios, replayable } from "./shared-gate";
 
 const exec = promisify(execFile);
 const appDir = fileURLToPath(new URL("../../", import.meta.url));
 const vitest = fileURLToPath(new URL("../../node_modules/vitest/vitest.mjs", import.meta.url));
 const preload = fileURLToPath(new URL("./fake-anthropic.cjs", import.meta.url));
 
+const liveIds = gateScenarios.filter(replayable).map(sc => sc.id);
 interface Run { stdout: { numTotalTests: number; numPendingTests: number; numPassedTests: number; numFailedTests: number }; marker: string | undefined; report: string | undefined }
 
 async function runLive(env: Record<string, string | undefined>, withScript = false, file = "test/harness-eval/live.test.ts"): Promise<Run> {
@@ -24,7 +25,7 @@ async function runLive(env: Record<string, string | undefined>, withScript = fal
   const report = join(dir, "harness.md");
   const scriptFile = join(dir, "script.json");
   try {
-    if (withScript) await writeFile(scriptFile, JSON.stringify(anthropicReplayScript(gateScenarios.filter(s => s.live))));
+    if (withScript) await writeFile(scriptFile, JSON.stringify(anthropicReplayScript(gateScenarios.filter(replayable))));
     const childEnv = {
       ...process.env,
       HARNESS_EVAL_LIVE: undefined, HARNESS_EVAL_BACKEND: undefined, HARNESS_EVAL_BUDGET_TOKENS: undefined, ANTHROPIC_API_KEY: undefined,
@@ -75,16 +76,17 @@ describe("live eval opt-in", () => {
     expect(r.marker).toBeUndefined();
   }, 90_000);
 
-  it("runs the four shared scenarios against a scripted streaming endpoint and records model, effort, commit and skips", async () => {
+  it("runs every live shared scenario against a scripted streaming endpoint and records model, effort, commit and skips", async () => {
     const r = await runLive(approved, true);
-    expect(r.stdout).toMatchObject({ numTotalTests: 4, numPassedTests: 4, numFailedTests: 0 });
+    expect(r.stdout).toMatchObject({ numTotalTests: liveIds.length, numPassedTests: liveIds.length, numFailedTests: 0 });
     expect(r.marker?.trim().split("\n").every(line => line === "fetch")).toBe(true);
     expect(r.report).toContain("## Live model evaluations");
     expect(r.report).toMatch(/Backend: anthropic\nModel: claude-sonnet-5-5\nEffort: .+\nCommit: [0-9a-f]{12}/);
     expect(r.report).toContain("Token budget: 10,000");
-    for (const id of ["goal_completion", "denied_write", "stall_recovery", "plan_approval"]) expect(r.report).toMatch(new RegExp(`\\| ${id} \\| anthropic \\| PASS \\|`));
+    for (const id of liveIds) expect(r.report).toMatch(new RegExp(`\\| ${id} \\| anthropic \\| PASS \\|`));
     expect(r.report).toMatch(/\| interrupted_stream \| anthropic \| SKIPPED \| offline only/);
     expect(r.report).toMatch(/Skipped: .*interrupted_stream/);
+    for (const s of gateScenarios.filter(sc => sc.live && !replayable(sc))) expect(r.report).toMatch(new RegExp(`\\| ${s.id} \\| anthropic \\| SKIPPED \\| live model only`));
   }, 90_000);
 
   it("skips remaining scenarios once the budget is exhausted", async () => {

@@ -1,0 +1,187 @@
+import { describe, it, expect, vi } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import worker from "../src/worker";
+
+function fake() {
+  const store = new Map<string, unknown>();
+  const ctx = {
+    context: { workspace: "w" },
+    async cap(id: string, op: string, args: Record<string, unknown>) {
+      if (id === "storage.kv" && op === "get") return { value: store.get(args.key as string) };
+      if (id === "storage.kv" && (op === "set" || op === "setGuarded")) { store.set(args.key as string, args.value); return {}; }
+      if (id === "storage.kv" && op === "compareExchange") {
+        const cur = store.get(args.key as string);
+        const exp = args.expected as { value: unknown };
+        const ok = JSON.stringify(cur) === JSON.stringify(exp.value);
+        if (ok) store.set(args.key as string, (args.replacement as { value: unknown }).value);
+        return { swapped: ok };
+      }
+      if (id === "notify" || id === "schedule") return {};
+      throw new Error("unexpected");
+    },
+  } as unknown as WorkerCtx;
+  // biome-ignore lint/suspicious/noExplicitAny: results are read loosely here; each test asserts the shape it expects
+  const w = worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<any>>;
+  return {
+    call: (n: string, i: Record<string, unknown> = {}) => {
+      const handler = w[n];
+      if (!handler) throw new Error(`the worker has no ${n} handler`);
+      return handler(i, ctx);
+    },
+  };
+}
+
+async function withTime<T>(fn: () => Promise<T>) {
+  vi.useFakeTimers(); vi.setSystemTime(new Date("2026-03-10T10:00:00Z"));
+  try { return await fn(); } finally { vi.useRealTimers(); }
+}
+
+async function finishBlock(f: ReturnType<typeof fake>, minutes: number, extra: Record<string, unknown> = {}) {
+  await f.call("focus.session.start.v1", { minutes, ...extra });
+  vi.advanceTimersByTime(minutes * 60000);
+  await f.call("focus.session.status.v1");
+}
+
+describe("start validation", () => {
+  it.each([14, 181, 25.5, "25", null, NaN])("rejects minutes=%s", async (m) => {
+    await expect(fake().call("focus.session.start.v1", { minutes: m })).rejects.toThrow(/between 15 and 180/);
+  });
+  it.each([15, 180])("accepts the boundary %i", async (m) => {
+    const { session } = await fake().call("focus.session.start.v1", { minutes: m });
+    expect(session).toMatchObject({ status: "active", durationMin: m });
+  });
+});
+
+describe("session state transitions", () => {
+  it("errors when there is nothing to pause, resume or complete", async () => {
+    const f = fake();
+    await expect(f.call("focus.session.pause.v1")).rejects.toThrow("No active focus block");
+    await expect(f.call("focus.session.resume.v1")).rejects.toThrow("No active focus block");
+    await expect(f.call("focus.session.complete.v1")).rejects.toThrow("No active focus block");
+  });
+  it("refuses to resume a block that is running", async () => {
+    const f = fake();
+    await f.call("focus.session.start.v1", { minutes: 25 });
+    await expect(f.call("focus.session.resume.v1")).rejects.toThrow("Block is not paused");
+  });
+  it("refuses to pause twice", async () => {
+    await withTime(async () => {
+      const f = fake();
+      await f.call("focus.session.start.v1", { minutes: 25 });
+      await f.call("focus.session.pause.v1");
+      await expect(f.call("focus.session.pause.v1")).rejects.toThrow("Cannot pause this block");
+    });
+  });
+  it("cancelling twice reports no active block", async () => {
+    const f = fake();
+    await f.call("focus.session.start.v1", { minutes: 25 });
+    await f.call("focus.session.cancel.v1");
+    await expect(f.call("focus.session.cancel.v1")).rejects.toThrow("No active focus block");
+  });
+});
+
+describe("workspace guard", () => {
+  it("rejects a mismatched expectedWorkspace on start and on updates", async () => {
+    const f = fake();
+    await expect(f.call("focus.session.start.v1", { minutes: 25, expectedWorkspace: "other" })).rejects.toThrow();
+    await f.call("focus.session.start.v1", { minutes: 25, expectedWorkspace: "w" });
+    await expect(f.call("focus.session.pause.v1", { expectedWorkspace: "other" })).rejects.toThrow();
+  });
+});
+
+describe("presets", () => {
+  it.each([
+    [{ presets: "nope" }],
+    [{ presets: [{ title: "x", minutes: 14 }] }],
+    [{ presets: [{ title: "x", minutes: 181 }] }],
+    [{ presets: [{ title: "x", minutes: 20.5 }] }],
+    [{ presets: [{ title: 5, minutes: 30 }] }],
+    [{ presets: [null] }],
+    [{ presets: [{ title: "ok", minutes: 30 }, { title: "bad", minutes: 1 }] }],
+  ])("rejects invalid presets %#", async (input) => {
+    await expect(fake().call("focus.presets.save.v1", input as Record<string, unknown>)).rejects.toThrow("Invalid presets");
+  });
+  it("accepts boundaries and an empty list, and a failed save keeps the old list", async () => {
+    const f = fake();
+    await f.call("focus.presets.save.v1", { presets: [{ title: "a", minutes: 15 }, { title: "b", minutes: 180 }] });
+    await expect(f.call("focus.presets.save.v1", { presets: [{ title: "z", minutes: 3 }] })).rejects.toThrow();
+    expect((await f.call("focus.presets.list.v1")).presets.map((p: { minutes: number }) => p.minutes)).toEqual([15, 180]);
+    await f.call("focus.presets.save.v1", { presets: [] });
+    expect((await f.call("focus.presets.list.v1")).presets).toEqual([]);
+  });
+});
+
+describe("aggregate digest", () => {
+  it.each([0, 91, 1.5, "7", null])("rejects days=%s", async (d) => {
+    await expect(fake().call("focus.session.digest.v1", { days: d })).rejects.toThrow("Days must be between 1 and 90");
+  });
+  it("defaults to a 7-day range with an empty summary", async () => {
+    const r = await withTime(() => fake().call("focus.session.digest.v1"));
+    expect(r.rangeDays).toBe(7);
+    expect(r.days).toHaveLength(7);
+    expect(r.totals).toEqual({ completed: 0, focusedMinutes: 0, averageMinutes: 0 });
+    expect(r.streakDays).toBe(0);
+    expect(r.categories).toEqual([]);
+  });
+  it("totals, averages, groups categories by minutes and counts the streak", async () => {
+    const r = await withTime(async () => {
+      const f = fake();
+      await finishBlock(f, 30, { category: "Writing" });
+      await finishBlock(f, 60, { category: "Coding" });
+      await finishBlock(f, 15);
+      return f.call("focus.session.digest.v1", { days: 3 });
+    });
+    expect(r.totals.completed).toBe(3);
+    expect(r.totals.focusedMinutes).toBe(105);
+    expect(r.totals.averageMinutes).toBe(35);
+    expect(r.categories.map((c: { category: string; minutes: number; count: number }) => [c.category, c.minutes, c.count])).toEqual([
+      ["Coding", 60, 1], ["Writing", 30, 1], ["Uncategorised", 15, 1],
+    ]);
+    expect(r.days.at(-1).completed).toBe(3);
+    expect(r.streakDays).toBe(1);
+    expect(r.recent).toHaveLength(3);
+  });
+  it("a day with no block today does not break the streak, but a gap does", async () => {
+    const r = await withTime(async () => {
+      const f = fake();
+      await finishBlock(f, 25);                          // day D
+      vi.setSystemTime(new Date("2026-03-11T10:00:00Z")); // D+1
+      await finishBlock(f, 25);
+      vi.setSystemTime(new Date("2026-03-12T10:00:00Z")); // D+2: nothing yet today
+      return f.call("focus.session.digest.v1", { days: 7 });
+    });
+    expect(r.streakDays).toBe(2);
+    const gap = await withTime(async () => {
+      const f = fake();
+      await finishBlock(f, 25);
+      vi.setSystemTime(new Date("2026-03-13T10:00:00Z")); // D+3, D+1 and D+2 empty
+      await finishBlock(f, 25);
+      return f.call("focus.session.digest.v1", { days: 7 });
+    });
+    expect(gap.streakDays).toBe(1);
+  });
+  it("ignores records older than the requested window", async () => {
+    const r = await withTime(async () => {
+      const f = fake();
+      await finishBlock(f, 25);
+      vi.setSystemTime(new Date("2026-03-20T10:00:00Z"));
+      return f.call("focus.session.digest.v1", { days: 3 });
+    });
+    expect(r.totals.completed).toBe(0);
+    expect(r.recent).toEqual([]);
+  });
+});
+
+describe("widget", () => {
+  it("shows idle, then minutes left for an active block", async () => {
+    await withTime(async () => {
+      const f = fake();
+      expect((await f.call("focus.widget.active.v1")).markdown).toBe("Focus · Idle");
+      await f.call("focus.session.start.v1", { minutes: 25 });
+      vi.advanceTimersByTime(60000);
+      const w = await f.call("focus.widget.active.v1");
+      expect(w.markdown).toBe("Focus · 24m left");
+      expect(w.private).toBe(true);
+    });
+  });
+});

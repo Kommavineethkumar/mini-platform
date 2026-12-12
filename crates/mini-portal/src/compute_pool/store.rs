@@ -57,7 +57,7 @@ pub struct JobRow {
     /// The approved input, as JSON text. Only the submitting team and the runner holding the lease ever read it.
     pub input: String,
     pub input_hash: String,
-    /// `queued`, `leased`, `done`, `failed` or `cancelled`.
+    /// `queued`, `held` (reviewed fixture only), `leased`, `done`, `failed` or `cancelled`.
     pub state: String,
     /// Admission order within the pool.
     pub seq: i64,
@@ -74,10 +74,26 @@ pub struct JobRow {
     pub finished_at: Option<i64>,
 }
 
+#[derive(Debug, Clone)]
+pub struct SubmissionReceipt {
+    pub pool_id: String,
+    pub team_org_id: String,
+    pub request_hash: String,
+    pub job_id: String,
+    pub admitted_at: i64,
+}
+
+pub struct ClosedSubmission {
+    pub pool_id: String,
+    pub team_org_id: String,
+    pub closed_at: i64,
+}
+
 pub trait PoolTx {
     fn pool_insert(&mut self, p: &PoolRow) -> MiniResult<()>;
     fn pool_get(&mut self, id: &str) -> MiniResult<Option<PoolRow>>;
     fn pools_owned_by(&mut self, org_id: &str) -> MiniResult<Vec<PoolRow>>;
+    fn fixture_pool_choices(&mut self, org: &str, limit: i64) -> MiniResult<Vec<(String, String)>>;
     fn pools_granted_to(&mut self, team_org_id: &str) -> MiniResult<Vec<PoolRow>>;
     fn pool_set_status(&mut self, id: &str, status: &str) -> MiniResult<()>;
     /// Increments and returns the pool's claim counter.
@@ -97,6 +113,12 @@ pub trait PoolTx {
     fn runners_for_pool(&mut self, pool_id: &str) -> MiniResult<Vec<RunnerRow>>;
     fn runner_update(&mut self, r: &RunnerRow) -> MiniResult<()>;
 
+    fn submission_receipt(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<SubmissionReceipt>>;
+    fn closed_submission(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<ClosedSubmission>>;
+    fn insert_closed_submission(&mut self, actor: &str, id: &str, closed: &ClosedSubmission, expires_at: i64) -> MiniResult<()>;
+    fn prune_and_count_submission_receipts(&mut self, pool: &str, team: &str, actor: &str, now: i64) -> MiniResult<i64>;
+    fn insert_submission_receipt(&mut self, actor: &str, id: &str, receipt: &SubmissionReceipt, expires_at: i64) -> MiniResult<()>;
+
     fn job_insert(&mut self, j: &JobRow) -> MiniResult<()>;
     fn job_get(&mut self, id: &str) -> MiniResult<Option<JobRow>>;
     fn job_update(&mut self, j: &JobRow) -> MiniResult<()>;
@@ -112,4 +134,6 @@ pub trait PoolTx {
     fn jobs_with_expired_lease(&mut self, now: i64) -> MiniResult<Vec<JobRow>>;
     /// The job a runner currently holds, if any.
     fn job_leased_by(&mut self, runner_id: &str) -> MiniResult<Option<JobRow>>;
+    /// Runner identifiers only; never materializes another team’s job input or result.
+    fn leased_runner_ids(&mut self, pool_id: &str) -> MiniResult<Vec<String>>;
 }

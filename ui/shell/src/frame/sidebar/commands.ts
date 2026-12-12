@@ -8,6 +8,10 @@ import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { opensPlace as goesToPlace, placeOf } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import { paneForPlace } from "../../state/gravityPlacePane";
+import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -29,6 +33,15 @@ async function frameFor(itemId: string, ms = 6000): Promise<FrameCtx | null> {
   return null;
 }
 
+/** The pane a place with no owning pane opens in (state/gravityPlacePane.ts), or undefined to keep the old choice. */
+function placePaneOf(e: SbEntry, mainView: string | undefined) {
+  const l = layout.value;
+  const shown = new Set(columns(l).slice(0, l.mode).map((c) => c.id));
+  const panes = l.items.map((i) => ({ id: i.id, appId: i.appId, viewId: i.viewId, onScreen: (i.slot === "dock" || shown.has(i.id)) && !!frameById(i.id) }));
+  const id = paneForPlace(e, panes, focused.value?.id, mainView);
+  return id ? l.items.find((i) => i.id === id) : undefined;
+}
+
 let hn = 0;
 /** Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. */
 export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}): Promise<unknown> {
@@ -40,9 +53,18 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
-  // Activating: show the app's main view (open it if needed, focus it otherwise).
-  if (cmd === "activate") {
-    const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+  // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
+  // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
+  // hidden frame (a pinned note's place is in Notes' main view). Another place on a pinned page ("Back to Bulk API, halfway
+  // down") is one too.
+  const opensPlace = cmd === "action" && goesToPlace(extra.action);
+  if (cmd === "activate" || opensPlace) {
+    // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
+    putPeekAway();
+    // Gravity, with Pins as places: a place with no owning pane opens in the pane that already shows it, else the focused pane
+    // when it is the app's (state/gravityPlacePane.ts), not always the app's first pane.
+    const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
+    const main = owner ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
     else {
@@ -62,7 +84,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (!(await waitReady(next.ctx, 8000))) continue;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, 5000);
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
-    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
+    if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;
@@ -74,8 +96,32 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     const ctx = await frameFor(id, 8000);
     if (!ctx) return null;
     const res = await callFrame(ctx, `sidebar.${cmd}`, args, 5000);
+    // The app's refusal is said here too: with the app not open, this is the only place its words can reach the person.
+    if (res.error && !isNoHandler(res.error) && res.error.code !== "timeout") { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { icon: "warn" }); return null; }
     return res.output ?? null;
   } finally {
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);
+  }
+}
+
+/**
+ * Ask an app's sidebar a question that changes nothing (Kin's `kin:kept`, kinReopen.ts): only frames of `appId` that are open
+ * and ready already are tried, best-first, each for at most `ms`. It never waits for a frame to get ready, never opens, focuses
+ * or mounts a view (not even a hidden one) and never toasts: when nobody can answer, the question was not worth showing the
+ * app for. Resolves with the first real answer, or null on any error, a timeout, `not_found` from every frame, or no frame.
+ */
+export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<string, unknown>, ms = 1500): Promise<unknown> {
+  const app = appById.value.get(appId);
+  if (!app?.enabled) return null;
+  const mainView = app.manifest.views[0]?.id;
+  const tried = new Set<string>();
+  for (;;) {
+    const next = orderFrames(locate(appId), { mainView, preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined })
+      .find((f) => f.ctx.ready && !tried.has(f.ctx.itemId));
+    if (!next) return null;
+    tried.add(next.ctx.itemId);
+    const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, ms).catch(() => null);
+    if (!res || isNoHandler(res.error) || res.error?.code === "timeout") continue;
+    return res.error ? null : res.output ?? null;
   }
 }

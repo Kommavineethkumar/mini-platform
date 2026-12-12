@@ -1,8 +1,10 @@
 import { costLabel } from "../core/pricing";
-// A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
+// A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
+// it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Fragment } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
@@ -11,23 +13,32 @@ import { reviewRequest } from "./askBridge";
 import { BotFace, BotFaceOf } from "./BotFace";
 import { runStartedBy, type RunStarterContext } from "./bot";
 import { runCameFrom } from "./bots/startedWork";
+import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
+import { saveRunMessage } from "./composerAdd";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
+import { marksFor } from "./trustMark";
+import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
+import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
+import { CustomsCarrying } from "./CustomsCarrying";
 
 function fmtTime(ms: number) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
-function Trace({ run }: { run: Run }) {
+function Trace({ c, run }: { c: Controller; run: Run }) {
+  // Replay (labs): a tool step's row opens to "See the world here" and "Rewind to here", like a step of the run view.
+  const replay = useTraceReplay(c, run);
+  const [opened, setOpened] = useState<string | undefined>(undefined);
   const t0 = run.startedAt;
   const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
-  if (!rows.length) return <div class="muted" style={{ fontSize: 12.5 }}>Nothing to trace yet.</div>;
+  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet." />;
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
@@ -44,15 +55,29 @@ function Trace({ run }: { run: Run }) {
         const cls = s.kind === "model" ? "model" : s.status === "waiting" ? "waiting" : s.status === "denied" || s.status === "error" ? s.status : "";
         const took = dur((s.endedAt ?? end) - s.startedAt);
         const tokens = s.tokens ? `${kTokens(s.tokens.inputTokens)} in${s.tokens.cachedInputTokens ? ` (${kTokens(s.tokens.cachedInputTokens)} cached)` : ""} / ${kTokens(s.tokens.outputTokens)} out` : "";
+        const at = s.kind === "model" ? undefined : replay?.(s.id);
+        const open = !!at && opened === s.id;
+        const named = <>{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</>;
         return (
-          <div role="row" key={s.id} style={{ display: "contents" }}>
-            <span class="lab" role="cell">{label}{s.title && s.title !== label && <span class="visually-hidden"> ({s.title})</span>}</span>
+          <Fragment key={s.id}>
+          <div role="row" style={{ display: "contents" }}>
+            <span class="lab" role="cell">{at
+              ? <button type="button" class="trace-step" aria-expanded={open} aria-controls={open ? `trace-replay-${s.id}` : undefined} title="Open this step in Replay"
+                  onClick={() => setOpened(open ? undefined : s.id)}
+                  style={{ display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: 0, border: 0, background: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", textDecoration: "underline dotted" }}>{named}</button>
+              : named}</span>
             <span class="lane" role="cell">
               <span class={`bar ${cls}`} aria-hidden="true" style={{ left: `${Math.min(99, left)}%`, width: `${Math.max(0.6, Math.min(100 - left, w))}%` }} />
               <span class="visually-hidden">starts {dur(Math.max(0, s.startedAt - t0))} in{s.status === "error" ? ", failed" : s.status === "denied" ? ", not allowed" : ""}</span>
             </span>
             <span class="num muted" role="cell" style={{ textAlign: "right", fontSize: "var(--fs-meta)" }}>{[took, tokens].filter(Boolean).join(" · ")}</span>
           </div>
+          {open && at && (
+            <div role="row" id={`trace-replay-${s.id}`} style={{ gridColumn: "1 / -1", fontFamily: "var(--sans)" }}>
+              <div role="cell"><ReplayTraceActions c={c} run={run} at={at} stepId={s.id} /></div>
+            </div>
+          )}
+          </Fragment>
         );
       })}
     </div>
@@ -64,13 +89,13 @@ const ERROR_CLASS: Record<ErrorClass, string> = { transient: "Temporary error", 
 /** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
 function Attempts({ attempts }: { attempts: RunAttempt[] }) {
   return (
-    <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <span class="cap">Attempts · {attempts.length}</span>
-      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {attempts.map((a) => (
           <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-              <b class="num" style={{ fontWeight: 600 }}>Attempt {a.attempt}</b>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
+              <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
               {a.fallback && <Pill kind="warn">Fallback model</Pill>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
@@ -89,17 +114,27 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SavedRecipe | null>(null);
   const [error, setError] = useState("");
+  const active = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const save = async () => {
+    if (pending.current || !active.current || live || !run.prompt) return;
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
       const r = await c.saveRecipe(run);
+      if (!active.current) return;
       setSaved(r);
-      toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
+      toast(c, saveRunMessage(r));
     } catch (e) {
-      setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
+      if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      setBusy(false);
+      pending.current = false;
+      if (active.current) setBusy(false);
     }
   };
   return (
@@ -144,7 +179,7 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   return (
     <>
       <div class="cap">Skills used</div>
-      <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+      <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {list.map((sk) => {
           const status = current === null ? undefined : runSkillStatus(sk, current);
           const pill = status ? STATUS_PILL[status] : undefined;
@@ -236,7 +271,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (run === undefined) return <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 10 }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
+  if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
@@ -251,6 +286,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   };
 
   const tools = run.steps.filter((x) => x.kind === "tool");
+  // The steps that ran under a line in the Trust ledger, from the activity rows this page already reads (ui/trustMark.ts).
+  const marks = marksFor(tools, events);
   const done = tools.filter((x) => x.status === "ok" || x.status === "denied" || x.status === "error").length;
   const current = tools.findIndex((x) => x.status === "running" || x.status === "waiting");
   const live = run.status === "running" || run.status === "waiting";
@@ -260,15 +297,19 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
+  // Where the steps reached (ui/runReach.ts), and whether that can be undone.
+  const reach = runReach(run.steps, s.actions);
+  const reversible = runReversibility(run, reach);
+  const receipt = receiptRows({ started: fmtTime(run.startedAt), finished: run.endedAt ? fmtTime(run.endedAt) : undefined, cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
-    <div class="run">
+    <div class="run"><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+        <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div class="run-head-text">
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
+            <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
@@ -286,11 +327,16 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div class="num" style={{ fontSize: 34, fontWeight: 600, lineHeight: 1 }}>
-            {done}<span style={{ fontSize: 15, color: "var(--muted)", fontWeight: 500 }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
+          <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
+              {live
+                ? <>{done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
+                : <>{tools.length}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
+            </div>
+            <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>
           </div>
-          <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
           {live && <span class="muted"><RunClock run={run} /></span>}
           {run.dryRun && <Pill kind="warn">Dry run</Pill>}
           {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
@@ -298,26 +344,22 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         </div>
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
-        {pausing && <div class="notice" role="status"><Icon name="clock" size={13} /><span>Pausing. The run holds at its next step; a step that is already going finishes first.</span></div>}
-        {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</span></div>}
-        {run.escalatedAt && <div class="notice info" role="note"><Icon name="zap" size={13} /><span>Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</span></div>}
+        {pausing && <Banner role="status" icon="clock">Pausing. The run holds at its next step; a step that is already going finishes first.</Banner>}
+        {run.paused && live && <Banner role="status" icon="pause">{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</Banner>}
+        {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
-          <div class="notice guard" role="alert">
-            <Icon name="shield" size={13} />
-            <span>
-              {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
-            </span>
-          </div>
+          <Banner tone="warn" role="alert" icon="shield">
+            {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+          </Banner>
         )}
         {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
-        {run.reason === "budget" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the token budget ({(run.budget ?? 0).toLocaleString("en-US")} tokens).</div>}
-        {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
+        {run.status === "stopped" && <HaltedCard run={run} />}
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace /></div>}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}
           {tools.some((x) => x.status === "waiting") && (
-            <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
+            <div style={{ marginTop: "var(--sp-25)" }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}
         </div>
 
@@ -326,13 +368,13 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         <ChangeSetCard c={c} run={run} />
         {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} />}
 
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
             <span class="muted num" style={{ fontSize: 12.5 }}>{dur(elapsed)} · {kTokens(run.tokens.inputTokens)} tokens in{run.tokens.cachedInputTokens ? ` (${kTokens(run.tokens.cachedInputTokens)} cached)` : ""} · {kTokens(run.tokens.outputTokens)} out{run.tokens.reasoningTokens ? ` (${kTokens(run.tokens.reasoningTokens)} reasoning)` : ""}{run.thinking ? ` · thinking ${run.thinking}` : ""}</span>
           </div>
-          <Trace run={run} />
+          <Trace c={c} run={run} />
         </section>
       </div>
 
@@ -353,38 +395,47 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             );
           })}
           {run.grantsUsed.length > 0 && (
-            <button type="button" class="lnk" style={{ marginTop: 8 }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
+            <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
           )}
         </div>
         {apps.length > 0 && (
           <>
             <div class="cap">It can see</div>
-            <div class="chips">{apps.map((a) => <span class="chip"><Icon name="box" size={12} />{a}</span>)}</div>
+            <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
           </>
         )}
+        {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
-        <div class="cap">Receipt</div>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="cap" style={{ flex: 1 }}>Receipt</span>
+          {!live && <Pill kind={reversible.kind}>{reversible.label}</Pill>}
+        </div>
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
           {live
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
-            : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
+            : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}.`}
         </div>
+        {!live && (
+          <dl class="run-receipt" aria-label="Receipt" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {receipt.map(([k, v]) => <Fragment key={k}><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></Fragment>)}
+          </dl>
+        )}
         {events.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.slice(0, 8).map((e) => (
-              <div style={{ display: "flex", gap: 8, fontSize: 12 }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                 <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.summary}>{e.summary}</span>
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
               </div>
             ))}
-            <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</button>
+            <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>
           </div>
         )}
         <span style={{ flex: 1 }} />
         <SaveRecipe key={run.id} c={c} run={run} live={live} />
         <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
-    </div>
+    </div></div>
   );
 }

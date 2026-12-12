@@ -1,9 +1,18 @@
+import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
-import type { ApprovalRequest, Context, ContextsTree, InstalledApp, Layout, MiniEvent, Slot } from "@mini/types";
-import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type SessionInfo } from "../api/client";
-import { broadcast, broadcastEventsStatus, callFrame, forwardHostEvent, frameById, post, type FrameCtx } from "../frame/bridge";
+import { connection } from "./connection";
+import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
+import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
+import { phoneModeFor } from "./phoneShell";
+import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
+import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
+import { quietHeldRequests } from "./quietSignals";
+import { focusHeldRequests, unionHeld } from "./focusDimSignals";
+import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
+import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
@@ -20,15 +29,18 @@ import { postDesktop } from "./occlusion";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
-import { MAX_TRANSFER_VIEWS, absorbHandoff, createRuntime, newRuntimeId, releaseHandoff, toTransfer, transferFits, type AbsorbEdge, type RuntimeSession } from "./runtime";
+import { MAX_TRANSFER_VIEWS, absorbHandoff, createRuntime, newRuntimeId, releaseHandoff, toTransfer, transferFits, type AbsorbEdge, type RuntimeSession, type ViewTransfer } from "./runtime";
+import { setBandDock } from "./bandDock";
 import { dropRuntimeLayout, loadRuntimeLayout, saveRuntimeLayout, sweepRuntimes } from "./runtimeStore";
 import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendResult } from "./runtimeBus";
 import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
-import { createMotionSync } from "./motion";
+import { appMotion, createMotionSync } from "./motion";
+import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -37,16 +49,19 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
-import { hydrateSidebarPrefs } from "./sidebar";
+import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
+import { PREVIEW } from "./packPreview";
+import { startSwitchTimer } from "./switchTiming";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v === null ? d : (JSON.parse(v) as T); } catch { return d; } },
-  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  // A pack preview (state/packPreview.ts) shares the person's origin, so it never writes what they chose.
+  set(k: string, v: unknown) { if (PREVIEW) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
 // ------------------------------------------------------------------ core signals
@@ -78,14 +93,15 @@ const layoutScope = (): string | null => {
 };
 const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${ws}`;
 export const contexts = signal<ContextsTree | null>(null);
-export const apps = signal<InstalledApp[]>([]);
+/** Installed apps in the active context, with slim manifests (`api.app(id)` has the full one). */
+export const apps = signal<ShellApp[]>([]);
 export const layout = signal<ShellLayout>(emptyLayout());
 export const focusedId = signal<string | null>(null);
 export const titles = signal<Record<string, { title: string; subtitle?: string }>>({});
 export const pendingRequests = signal<ApprovalRequest[]>([]);
 export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
 export const islands = signal<IslandMap>({});
-export const connection = signal<"online" | "reconnecting">("online");
+export { connection };
 export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);
@@ -141,10 +157,17 @@ export const paletteSeed = signal("");
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
  * open takes it too). For keyboard commands and anything else that wants the same search the visible UI uses.
  */
-export function openWorkspaceSearch(query = ""): void {
+export function openWorkspaceSearch(query = "", scoped = false): void {
   paletteSeed.value = query;
+  paletteScoped.value = scoped;
   paletteOpen.value = true;
 }
+/**
+ * The palette is "Search this workspace" (SRC-20): only the workspace's own things, grouped under each app's name, with a
+ * "Scoped to <workspace>" label and a way to widen to everything. Set by `openWorkspaceSearch(q, true)`; the palette
+ * clears it when it closes, when the person widens, or when they pick another scope.
+ */
+export const paletteScoped = signal(false);
 export const shortcutsOpen = signal(false);
 export const islandOpen = signal(false);
 export const reviewRequestId = signal<string | null>(null);
@@ -155,6 +178,14 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
+/**
+ * Settings › Appearance › Top bar (SET-09): which of the band's own entries show, kept on this device like the sidebar's
+ * choices. The Search entry is new to the band, so it starts off (the sidebar already has the search pill); the Relay chip
+ * and the Voice button start as they always were, on. Hidden, each stays reachable: ⌘K, Controls › Mini Relay, the talk shortcut.
+ */
+export const topbarSearchEntry = signal<boolean>(ls.get("mini.topbar.search", false));
+export const topbarRelayChip = signal<boolean>(ls.get("mini.topbar.relay", true));
+export const topbarVoiceButton = signal<boolean>(ls.get("mini.topbar.voice", true));
 /** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
 export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
 /** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
@@ -172,14 +203,26 @@ export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSid
 export const sidebarResizing = signal(false);
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);
-export const confirmDlg = signal<{ title: string; body: string; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
+export const confirmDlg = signal<{ title: string; body: string; /** Shown under the body as a list, one line each (Quit's running work). */ list?: readonly string[]; confirm: string; danger?: boolean; run: () => void | Promise<void>; /** Called when the person cancels or closes the dialog. */ cancel?: () => void } | null>(null);
 
 export type SidebarMode = "full" | "rail" | "hidden";
+/** The shell at phone widths (labs.phoneshell, state/phoneShell.ts): the lab is on and the window is narrower than a phone.
+ *  One pane at a time, Rooms and the sidebar as sheets, the commands fan. Never on with the lab off. */
+export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, width: winW.value }));
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
-export const maxPanes = computed(() => maxPanesFor(winW.value));
+/** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
+export const coarsePointer = signal(typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
+/** Rooms on a tablet (labs.tabletrooms, state/tabletRooms.ts): the window is tablet-sized or touch-first, and the lab is on. */
+export const tabletMode = computed(() => tabletModeFor({ on: labTabletRooms.value, width: winW.value, coarse: coarsePointer.value }));
+/**
+ * Columns a split may hold here. In the tablet mode a split holds three: two side by side and the slide-over (Panes.tsx).
+ * At phone widths (labs.phoneshell) a split holds three too, shown one at a time, so entering a room keeps all its panes
+ * to step through rather than folding it to the one a phone-wide window would otherwise hold.
+ */
+export const maxPanes = computed(() => (tabletMode.value || phoneMode.value ? TABLET_COLS : maxPanesFor(winW.value)));
 
 // ------------------------------------------------------------------ theme
 export type ThemePref = "light" | "dark" | "system";
@@ -187,17 +230,26 @@ export const themePref = signal<ThemePref>(ls.get<ThemePref>("mini.theme", "syst
 const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
 const systemDark = signal(!!mq?.matches);
 mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
+/** The system's own mode now: what "System" shows. */
+export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
+/**
+ * The appearance the desktop window is told (`{type:"window", op:"appearance"}`). On Linux "System" is sent as such: the
+ * host then follows the desktop's own light/dark preference, and WebKitGTK's `prefers-color-scheme` follows the GTK
+ * setting the host writes, so sending the resolved mode would pin the window to it and "System" could never change again.
+ */
+export const desktopAppearance = computed<ThemePref>(() =>
+  themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
 export function setTheme(pref: ThemePref) {
-  themePref.value = pref;
+  crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
   void (async () => {
     try {
       const cur = (await api.coreSettings().catch(() => ({}))) ?? {};
       const a = (cur as any).appearance;
       await api.saveCoreSettings(a && typeof a === "object" ? { appearance: { ...a, theme: pref } } : { appearance: pref });
-    } catch (e) { toast(explain(e), { icon: "warn" }); }
+    } catch (e) { failToast(e); }
   })();
 }
 export const sidebarTint = signal<SidebarTint>("clear");
@@ -211,7 +263,7 @@ export function setSidebarTint(tint: SidebarTint) {
   tintPending++;
   tintSaves = tintSaves.then(async () => {
     try { await api.saveCoreSettings({ "appearance.sidebarTint": tint }); }
-    catch (e) { toast(explain(e), { icon: "warn" }); }
+    catch (e) { failToast(e); }
     finally {
       tintPending--;
       if (!tintPending) void refreshSidebarTint();
@@ -244,7 +296,7 @@ export function setSidebarTransparency(value: number) {
       const value = transparencyNext;
       transparencyNext = null;
       try { await api.saveCoreSettings({ "appearance.sidebarTransparency": value }); }
-      catch (e) { toast(explain(e), { icon: "warn" }); }
+      catch (e) { failToast(e); }
     }
     transparencyPending = false;
     void refreshSidebarTransparency();
@@ -363,7 +415,10 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
 /** Everything the island can show: per-app states plus a synthetic "Needs you" for pending requests. */
 export const islandEntries = computed<IslandEntry[]>(() => {
   const list = Object.values(islands.value);
-  const r = requestEntry(pendingRequests.value, dismissedRequests.value);
+  // Quiet hour (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
+  // Focus dims the world (labs.focusdim) shows the requests that arrive during a block only as a soft dot, never this banner.
+  const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
+  const r = requestEntry(pendingRequests.value, held.size ? new Set([...dismissedRequests.value, ...held]) : dismissedRequests.value);
   return r ? [...list, r] : list;
 });
 const tick = signal(Date.now());
@@ -372,16 +427,282 @@ export const sortedIslandEntries = computed(() => sortEntries(islandEntries.valu
 export const livePending = computed(() => pendingRequests.value);
 
 // ------------------------------------------------------------------ toasts
-export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string }
+// The attention clock: milliseconds the window has been visible and focused this session. A toast notes the clock when
+// raised; at its timeout the difference is how long it could have been seen.
+const raisedAttention = new Map<number, number>();
+const attention = { total: 0, since: null as number | null };
+/** The window is visible and has focus (focus inside an app's frame counts). */
+export function windowAttended(): boolean {
+  if (typeof document === "undefined") return true;
+  if (document.visibilityState === "hidden") return false;
+  return typeof document.hasFocus !== "function" || document.hasFocus();
+}
+function attentionMs(now = Date.now()): number { return attention.total + (attention.since != null ? now - attention.since : 0); }
+function followAttention(): void {
+  const now = Date.now();
+  const on = windowAttended();
+  if (on && attention.since == null) attention.since = now;
+  else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+}
+// Only the Tide lab reads the clock, so its listeners exist only while the lab is on; turning it off banks the time and
+// removes them, leaving plain toasts with nothing listening.
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  effect(() => {
+    if (!labTide.value) return;
+    followAttention();
+    window.addEventListener("focus", followAttention);
+    window.addEventListener("blur", followAttention);
+    document.addEventListener("visibilitychange", followAttention);
+    return () => {
+      window.removeEventListener("focus", followAttention);
+      window.removeEventListener("blur", followAttention);
+      document.removeEventListener("visibilitychange", followAttention);
+      const now = Date.now();
+      if (attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+    };
+  });
+}
+
+/** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
+ *  while the window is hidden). `actionFor`: how long the action stays good after the toast was raised, when it outlasts
+ *  the toast (a delete that can be undone for 10 minutes); without it the action ends with the toast. `alsoOnPage`: the
+ *  same news is already shown on a page (an error the page keeps), so the tide line does not keep a second copy. */
+export interface ToastItem {
+  id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
+  actionFor?: number; alsoOnPage?: boolean; at?: number;
+  /** The app that sent it, by name. */
+  from?: string;
+  /** The words came from an app or a request (Glance-safe shortens both while anyone else may be looking; state/glanceSafe.ts). */
+  private?: boolean;
+  /** The app (and, from the bridge, the pane) that raised it. A shell notice has none. */
+  source?: NoticeSource;
+  /** Its action is its own Undo (an app's `undo` action, or an action labelled Undo). */
+  undo?: boolean;
+}
+/** Who raised a notice: the app's id, and when it came over the bridge, the pane (`item`, a layout item id) and that
+ *  pane's workspace. Remembered so the tide line's tray can offer Open (frame/TideLine.tsx), which only moves focus. */
+export interface NoticeSource { app: string; item?: string; workspace?: string }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number } = {}): number {
+/** Whether a notice's action is its own Undo, the only action of an app's notice the tide line may run. */
+export const isUndoAction = (t: Pick<ToastItem, "action" | "undo">): boolean => !!t.action && (!!t.undo || /^undo$/i.test(t.action.trim()));
+
+// An app's `toast` bridge message (state/bridgeMsg.ts) reaches toast() from frame/AppFrame.tsx's handler, which the
+// bridge calls right after its taps, in the same task. The tap notes which frame sent it; toast() takes the note when
+// the words and the app's name match, and the note is dropped at the end of the task either way.
+let bridgeToast: { text: string; source: NoticeSource } | null = null;
+tapFrameMessages((ctx, msg) => {
+  if (msg.type !== "toast") return;
+  const source: NoticeSource = { app: ctx.appId, item: ctx.itemId };
+  if (ctx.context?.workspace) source.workspace = ctx.context.workspace;
+  const note = { text: msg.text, source };
+  bridgeToast = note;
+  queueMicrotask(() => { if (bridgeToast === note) bridgeToast = null; });
+});
+
+/** Quiet hour (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
+ *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
+ *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
+export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
+// One gate per owner (Quiet hour, Focus dims the world): the first that takes a notice keeps it, so it is never held twice.
+const toastGates = new Map<string, ToastGate>();
+export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
+const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };
+const gateMissed = (item: TideItem): boolean => { for (const g of toastGates.values()) if (g.missed(item)) return true; return false; };
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
   const id = ++toastSeq;
-  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon }];
-  setTimeout(() => dismissToast(id), o.ttl ?? (o.action ? 7000 : 4500));
+  const ttl = o.ttl ?? (o.action ? 7000 : 4500);
+  const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
+  if (o.actionFor != null) item.actionFor = o.actionFor;
+  if (o.alsoOnPage) item.alsoOnPage = true;
+  if (o.from) item.from = o.from;
+  if (o.private) item.private = true;
+  if (o.undo) item.undo = true;
+  const note = bridgeToast;
+  if (o.source) item.source = o.source;
+  else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }
+  if (gateNotice(item)) return id;
+  raisedAttention.set(id, attentionMs());
+  // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
+  if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
+  for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
+  toasts.value = [...toasts.value.slice(-3), item];
+  // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
+  // still up when the lab is turned off goes within one more ttl.
+  const arm = () => setTimeout(() => {
+    if (!labTide.peek()) dismissToast(id);
+    else if (toasts.peek().some((t) => t.id === id)) arm();
+  }, ttl);
+  arm();
   return id;
 }
-export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+/**
+ * The shell's error toast. With Kind failures off (labs.kind) it is exactly `toast(lead + explain(e), { icon: "warn" })`, as
+ * every caller said before. With it on, the toast says what happened, what is safe and the one thing to do in plain words
+ * (pages/common/kindFailures.ts), never the code, and its button is the one fix Mini can make itself: `retry` when the
+ * caller hands it over, reload the window, or open the Settings row that decides. `lead`: what the caller was doing, said
+ * first ("Could not remember that: "); with the lab off it is put before `explain(e)` as it is.
+ */
+export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown; alsoOnPage?: boolean } = {}): number {
+  // Pre-mended, STA-07: an action a rule blocked says so and opens that rule in the Trust ledger; a request declined or left
+  // to expire offers Ask again (the caller's retry, a new request for the person to answer). Nothing is let through.
+  const denial = labPremended.peek() ? readDenial(e) : undefined;
+  if (denial) {
+    const w = denialWords(denial, { canRetry: !!o.retry });
+    const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
+    const act = w.open ? { label: w.open.label, run: () => { const t = denialTarget(w.open); openCore("settings", t.section, t); } }
+      : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
+    return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
+      icon: "warn",
+      ...(act ? { action: act.label, onAction: act.run, ttl: 9000 } : { ttl: 7000 }),
+      ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+    });
+  }
+  if (!labKind.peek()) return toast(`${o.lead ?? ""}${explain(e)}`, { icon: "warn", ...(o.alsoOnPage ? { alsoOnPage: true } : {}) });
+  const f = kindFailure(e, { canRetry: !!o.retry });
+  const fix = fixAction(f.fix, o.retry);
+  return toast(kindLine(f, o.lead), {
+    icon: "warn",
+    ...(fix ? { action: fix.label, onAction: fix.run, ttl: 9000 } : { ttl: 7000 }),
+    ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+  });
+}
+
+/** How a Kind failures fix runs in this window: reload it, or open a Settings section at its row, or an app's Library page.
+ *  Each only shows a page or reconnects; the person makes any change there. */
+export const runKindFix: KindFixRunner = (fix) => {
+  if (fix.id === "reload") { location.reload(); return; }
+  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}), ...(fix.line ? { line: fix.line } : {}) }); return; }
+  if (fix.id === "library") openCore("library", `app/${fix.appId}`, { appId: fix.appId });
+};
+/** Let error cards and toasts run Kind failures fixes (called once by the frame). */
+export function wireKindFixes(): void { setKindFixRunner(runKindFix); }
+
+export const dismissToast = (id: number) => {
+  raisedAttention.delete(id);
+  actionWindows.delete(id);
+  toasts.value = toasts.value.filter((t) => t.id !== id);
+};
+
+// ------------------------------------------------------------------ the tide line (Tide lab, start-command.md §7 item 10)
+// A toast whose timer ran out while the person was elsewhere is not lost: it collects in the tide line at the window's
+// bottom edge (frame/TideLine.tsx). "Elsewhere": the window is hidden or not focused when the toast times out, or it
+// was visible and focused for less than TIDE_SEEN_MS while the toast was up. Session only: nothing is persisted.
+
+/** A toast that had the window visible and focused for at least this long while it was up counts as seen. */
+export const TIDE_SEEN_MS = 1500;
+/** The tide keeps this many, oldest out first (kept ones go last). */
+export const TIDE_MAX = 50;
+
+/** How long a toast's action stays good. The caller's `actionFor` is a promise in plain time from when it was raised
+ *  ("can be undone for 10 minutes"). Without it the action's window is the toast's own: its ttl, raised to the undo
+ *  window, counted only while the window is visible and focused. A toast that times out while the person is elsewhere
+ *  so still has the rest of its window, which the tide line offers; the kit's stack already holds a toast (and its
+ *  action) while the window is hidden, so this offers nothing the toast would not have. */
+export type ActionWindow = { until: number } | { seenUntil: number };
+const actionWindows = new Map<number, ActionWindow>();
+function actionWindow(t: Pick<ToastItem, "ttl" | "actionFor">, at: number): ActionWindow {
+  if (t.actionFor != null) return { until: at + t.actionFor };
+  return { seenUntil: attentionMs(at) + Math.max(t.ttl ?? 0, UNDO_WINDOW_MS) };
+}
+
+/** A missed toast: what it said, when it timed out, and its action while it is good (`window`). `actionEndedAt`: when
+ *  its action ran out (the action is then dropped, its label kept to say so). `kept`: the person chose Keep in the tray,
+ *  so it stays through Clear and is never pushed out by newer ones. `source`: the app or pane that raised it (the tray
+ *  offers Open). `appAction`: an app's action that is not its own Undo; the tray never runs it (only its label is kept). */
+export interface TideItem {
+  id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number;
+  window?: ActionWindow; actionEndedAt?: number; kept?: boolean; source?: NoticeSource; appAction?: true;
+  /** The app that sent it, by name. */
+  from?: string;
+}
+export const tide = signal<TideItem[]>([]);
+
+/** Milliseconds left on a missed toast's action at `now` (0 when it has none or it ran out). */
+export function tideActionLeft(t: Pick<TideItem, "onAction" | "window">, now = Date.now()): number {
+  const w = t.window;
+  if (!t.onAction || !w) return 0;
+  return Math.max(0, "until" in w ? w.until - now : w.seenUntil - attentionMs(now));
+}
+
+/** The toast stack's timer ran out on toast `id`: it goes, and under Tide it collects in the tide line when the person
+ *  was elsewhere. A toast that is also on a page never collects; approval requests never come here (never timed). */
+export function toastTimedOut(id: number): void {
+  followAttention();
+  const t = toasts.peek().find((x) => x.id === id);
+  const raised = raisedAttention.get(id) ?? 0;
+  const win = actionWindows.get(id);
+  dismissToast(id);
+  if (!t || !labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
+  if (windowAttended() && attentionMs() - raised >= TIDE_SEEN_MS) return;
+  const now = Date.now();
+  const item: TideItem = { id: t.id, text: t.text, at: t.at ?? now, missedAt: now };
+  if (t.icon) item.icon = t.icon;
+  if (t.source) item.source = t.source;
+  if (t.from) item.from = t.from;
+  if (t.action) {
+    item.action = t.action;
+    // An app's notice keeps only its own Undo: any other app action is never run from the tray.
+    if (t.source && !isUndoAction(t)) item.appAction = true;
+    else {
+      if (t.onAction && win) { item.onAction = t.onAction; item.window = win; }
+      if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
+    }
+  }
+  if (gateMissed(item)) return;
+  tide.value = trimTide([...tide.peek(), item]);
+}
+/** At most TIDE_MAX, the oldest that are not kept going first. */
+function trimTide(items: TideItem[]): TideItem[] {
+  let over = items.length - TIDE_MAX;
+  if (over <= 0) return items;
+  return items.filter((t) => t.kept || over-- <= 0);
+}
+/** Drop the actions whose window has passed (the notice stays, saying its action ran out). Returns whether any went. */
+export function endTideActions(now = Date.now()): boolean {
+  let changed = false;
+  const next = tide.peek().map((t) => {
+    if (!t.onAction || tideActionLeft(t, now) > 0) return t;
+    changed = true;
+    const { onAction: _run, window: _w, ...rest } = t;
+    return { ...rest, actionEndedAt: now };
+  });
+  if (changed) tide.value = next;
+  return changed;
+}
+/** Run a missed toast's action once, only while its window lasts, then take the notice away. Returns whether it ran. */
+export function runTideAction(id: number, now = Date.now()): boolean {
+  const t = tide.peek().find((x) => x.id === id);
+  if (!t?.onAction || t.appAction) return false;
+  if (!tideActionLeft(t, now)) { endTideActions(now); return false; }
+  const run = t.onAction;
+  dropTideItem(id);
+  run();
+  return true;
+}
+export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
+/** Drop several at once (a group of the same notice marked Done). */
+export const dropTideItems = (ids: readonly number[]) => { const set = new Set(ids); tide.value = tide.value.filter((t) => !set.has(t.id)); };
+/** Put notices marked Done back (the tray's "Bring back"), in the order they were missed; any already there stay once. */
+export const restoreTideItems = (items: readonly TideItem[]) => {
+  const have = new Set(tide.peek().map((t) => t.id));
+  const back = items.filter((t) => {
+    if (have.has(t.id)) return false;
+    have.add(t.id);
+    return true;
+  });
+  if (!back.length) return;
+  tide.value = trimTide([...tide.peek(), ...back].sort((a, b) => a.missedAt - b.missedAt || a.id - b.id));
+};
+/** Keep (or stop keeping) notices: kept ones stay through Clear and are never pushed out. */
+export const keepTideItems = (ids: readonly number[], kept: boolean) => {
+  const set = new Set(ids);
+  tide.value = tide.value.map((t) => (set.has(t.id) ? (kept ? { ...t, kept: true } : (({ kept: _k, ...rest }) => rest)(t)) : t));
+};
+/** Clear: everything not kept goes (`all`: the kept ones too). */
+export const clearTide = (all = true) => { tide.value = all ? [] : tide.value.filter((t) => t.kept); };
+// Turning the lab off clears the line; nothing waits for it to come back.
+effect(() => { if ((!labTide.value || !labTideLine.value) && tide.peek().length) tide.value = []; });
 // A browser pop-out that refused a warm handoff answers after the fact; the opener says so here.
 setWebPopRefusalHandler((error) => { toast(error, { icon: "warn" }); });
 
@@ -730,7 +1051,7 @@ export function closeApp(appId: string) {
   const closePages = () => postDesktop({ type: "app.stopped", appId });
   api.stopApp(appId)
     .then(() => { closePages(); toast(`${name} stopped.`); void refreshSessions(); })
-    .catch((e) => { closePages(); toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }); });
+    .catch((e) => { closePages(); failToast(e, { lead: `${name} closed, but it could not be stopped: ` }); });
 }
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
@@ -748,15 +1069,58 @@ export const layoutHistory = signal<LayoutHistory>(emptyHistory);
 export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
 export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
 /** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+/**
+ * Called with the history about to be undone, before `undoLayout` puts the arrangement back: a change that also touched
+ * something besides the panes (Zoom out to the desk moving a pane between rooms) undoes that part in the same step.
+ */
+export const layoutUndoTaps = new Set<(h: LayoutHistory) => void>();
 export function undoLayout(): boolean {
-  const r = popLayout(layoutHistory.peek());
+  const before = layoutHistory.peek();
+  const r = popLayout(before);
   if (!r) return false;
+  for (const tap of layoutUndoTaps) { try { tap(before); } catch { /* a tap never blocks the undo */ } }
   layoutHistory.value = r.history;
   const prev = prune(r.layout, available);
   const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;
   commit(prev, [], focus);
   return true;
 }
+/** Longest name the "Opened … in a pane" toast shows before it is cut with an ellipsis. */
+const OPENED_NAME_MAX = 80;
+/** How long the "Opened … in a pane" toast keeps its Undo (ms). */
+export const OPENED_UNDO_MS = 10_000;
+
+/**
+ * An app opens one of its views (or a Mini page) and names what opens (`openView` with `undoName`, AGT-11): open it as
+ * `openView` does, then say "Opened “name” in a pane". When the open put a new pane on screen the toast offers Undo,
+ * which puts the panes back as they were, only while that pane is still there and no other layout change was made
+ * since (an Undo never steps back a change made after it). Re-focusing a pane already open has no Undo.
+ */
+export function openViewUndoable(req: OpenRequest, name: string, from?: string): string | null {
+  const before = layout.peek();
+  const id = openView(req);
+  const after = layout.peek();
+  if (!id || sameLayout(before, after)) return id;
+  const shown = name.length > OPENED_NAME_MAX ? `${name.slice(0, OPENED_NAME_MAX - 1)}…` : name;
+  const text = `Opened “${shown}” in a pane`;
+  const added = !before.items.some((i) => i.id === id) && after.items.some((i) => i.id === id && i.slot === "pane");
+  if (!added) {
+    toast(text, { icon: "check", ...(from ? { from } : {}) });
+    return id;
+  }
+  layoutHistory.value = pushLayout(layoutHistory.peek(), before);
+  const mark = layoutHistory.peek();
+  toast(text, {
+    icon: "check", action: "Undo", undo: true, ttl: OPENED_UNDO_MS, ...(from ? { from } : {}),
+    onAction: () => {
+      const still = layout.peek().items.some((i) => i.id === id && i.slot === "pane");
+      if (!still || layoutHistory.peek() !== mark) { toast("The panes changed since, so nothing was put back.", { icon: "warn" }); return; }
+      undoLayout();
+    },
+  });
+  return id;
+}
+
 /**
  * "Restore default layout": the arrangement a fresh profile gets (one pane, no dock), with every open view kept as a
  * hidden column rather than closed (see `restoreDefaultLayout`). Undoable. Returns how many views stayed open out of sight.
@@ -768,6 +1132,8 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/** True when "Restore default layout" would change nothing: the arrangement is already the default. */
+export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
@@ -795,20 +1161,27 @@ export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.valu
 export const detentCaught = signal(0);
 /** How many merges this window took, and the views of the last one (they animate in from that edge). */
 export const absorbCount = signal(0);
-export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" } | null>(null);
+export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" | "side" } | null>(null);
 /** The other windows that hold views (filled once this window joined the bus; empty before). */
 export const peerWindows = signal<RuntimePeer[]>([]);
 export function openBeside(id: string) {
   const it = findItem(layout.value, id);
   if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
 }
+/**
+ * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
+ * panel is free, else as a pane beside what is open; pressed again, close it wherever it is (state/agentPanel.ts).
+ */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const open = layout.value.items.find((i) => i.appId === ag.id && i.slot === "pane");
-  if (open) closeView(open.id);
+  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, !isRuntimeWindow && sidePanelRoom.peek());
+  if (step.kind === "close") closeView(step.id);
+  else if (step.kind === "side") openView({ appId: ag.id, viewId: step.viewId, slot: "sidebar-panel" });
   else openView({ appId: ag.id, slot: "pane", placement: "beside" });
 }
+/** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
+export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });
 export function setSidePanel(id: string) {
   const it = findItem(layout.value, id);
   if (!it) return;
@@ -842,9 +1215,22 @@ export function closeRuntimeWindow() {
 }
 
 /** Views left for another window: not closed (no recents), their frames end here, their handoff goes with them. */
+/**
+ * Views moving between this window and another, for whoever follows a pane across windows (state/seamTether.ts, Living
+ * seams' tether): `left` with the items that went (`letGo`), `came` with the items they arrived as (`absorbViews`, a
+ * pop-out's Move back in main.tsx). Called after the move; a listener must not change the layout.
+ */
+export const paneMoves: { left: ((items: readonly ViewItem[]) => void)[]; came: ((items: readonly ViewItem[]) => void)[] } = { left: [], came: [] };
+/** Tell `paneMoves.came` that the views now at `ids` came from another window. */
+export function viewsCameBack(ids: readonly string[]): void {
+  const items = ids.map((id) => findItem(layout.peek(), id)).filter((i): i is ViewItem => !!i);
+  if (items.length) for (const f of paneMoves.came) f(items);
+}
+
 function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
+  for (const f of paneMoves.left) f(still);
   hooks.framesClosed(still);
   batch(() => {
     const t = { ...titles.value };
@@ -858,10 +1244,21 @@ function letGo(items: readonly ViewItem[]) {
 /**
  * Take views another window sent (magnetic-layout-and-runtimes.md § 2.5). Returns the indexes accepted: free columns
  * are filled, then an empty dock; the rest is refused and stays where it was. Nothing here is ever closed for them.
+ * `edge: "side"` places one view in the sidebar panel instead, when that is free and the view declares the slot.
+ * `edge: "top"` places one view in the strip under the top bar (state/bandDock.ts), when that is empty.
  */
 export function absorbViews(m: AbsorbMsg): number[] {
   if (windowClosing || boot.value.state !== "ready") return [];
-  const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false));
+  if (m.edge === "top") {
+    // The strip under the top bar: the main window only, one app view, and only while it is empty.
+    if (windowMode.kind !== "main") return [];
+    const k = m.views.findIndex((v) => v.appId !== CORE && (appById.value.get(v.appId)?.enabled ?? false));
+    const v = m.views[k];
+    return v && setBandDock({ appId: v.appId, viewId: v.viewId, params: v.params, title: v.handoff?.title }) ? [k] : [];
+  }
+  const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false))
+    // The sidebar panel takes only a view that declares it, and only in a window that has one (`slotsOf`).
+    .filter(({ v }) => m.edge !== "side" || slotsOf({ id: "", appId: v.appId, viewId: v.viewId, slot: "pane" }).includes("sidebar-panel"));
   if (!ok.length) return [];
   const r = absorb(layout.value, ok.map((x) => x.v), m.edge, maxPanes.value, isRuntimeWindow ? runtimeItemId : newId);
   if (!r.accepted.length) return [];
@@ -873,9 +1270,10 @@ export function absorbViews(m: AbsorbMsg): number[] {
     runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
     commit(r.layout, [], r.ids[r.ids.length - 1]);
     const first = findItem(r.layout, r.ids[0] ?? "");
-    lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : m.edge === "left" ? "left" : "right" };
+    lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
+  viewsCameBack(r.ids);
   return r.accepted.map((a) => ok[a]!.k);
 }
 
@@ -912,6 +1310,40 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
 /** Merge everything this window shows into another window. */
 export function mergeAllInto(to: string, edge: AbsorbEdge = "auto") {
   return sendViews(layout.value.items.filter((i) => i.slot !== "sidebar-panel").map((i) => i.id), to, edge, { closeSource: true });
+}
+/**
+ * "Dock in main window's sidebar": hand one view to the main window's sidebar panel. Says why in plain words when
+ * the panel is taken or the view cannot sit there; the view then stays here.
+ */
+export async function dockInMainSidebar(id: string): Promise<boolean> {
+  const r = await sendViews([id], "main", "side", { closeSource: true, quiet: true });
+  if (r.accepted.length) return true;
+  toast(r.reason ?? SIDE_TAKEN, { icon: "warn" });
+  return false;
+}
+/** "Dock under main window's top bar": hand one view to the strip under the main window's top bar. */
+export async function dockInMainTopBar(id: string): Promise<boolean> {
+  const r = await sendViews([id], "main", "top", { closeSource: true, quiet: true });
+  if (r.accepted.length) return true;
+  toast(r.reason ?? TOP_TAKEN, { icon: "warn" });
+  return false;
+}
+const SIDE_TAKEN = "The main window's sidebar panel is in use. Close what is there, then try again.";
+const TOP_TAKEN = "The main window's top bar already holds a view. Remove it there, then try again.";
+/**
+ * From a one-view window (frame/PopWindow.tsx): hand its view to the main window's sidebar panel or top bar, and close
+ * this window once the main window has it. Refused, the view stays here and a toast says why.
+ */
+export async function dockPopInMain(v: ViewTransfer, edge: "side" | "top"): Promise<boolean> {
+  if (!transferFits(v)) { toast("This view has too much open in it to move to another window.", { icon: "warn" }); return false; }
+  const r = await runtimeBus().send({ to: "main", edge, views: [v] });
+  if (r.accepted.length) { closeThisWindow(); return true; }
+  toast(r.reason ?? (edge === "side" ? SIDE_TAKEN : TOP_TAKEN), { icon: "warn" });
+  return false;
+}
+/** Whether this view declares the sidebar panel slot (in any window; `slotsOf` hides it in a runtime window). */
+export function declaresSidebarPanel(item: Pick<ViewItem, "appId" | "viewId">): boolean {
+  return item.appId !== CORE && !!appById.value.get(item.appId)?.manifest.views.find((v) => v.id === item.viewId)?.slots?.includes("sidebar-panel");
 }
 /** Ask another window to send everything it shows here. */
 export function attachHere(windowId: string, edge: AbsorbEdge = "auto") { runtimeBus().pull(windowId, edge); }
@@ -994,7 +1426,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
-  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
 }
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
@@ -1002,6 +1434,21 @@ export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
   const rsid = layoutScope();
   if (rsid) ls.set(relayLayoutKey(rsid, workspace), toLayout(l));
   else await api.saveLayout(workspace, toLayout(l));
+}
+
+/** A workspace's saved layout as stored (the one on screen for the open workspace), or null when it has none or it cannot be read. */
+export async function readWorkspaceLayout(workspace: string): Promise<Layout | null> {
+  if (contexts.peek()?.active?.workspace === workspace) return toLayout(layout.peek());
+  const rsid = layoutScope();
+  const local = rsid ? ls.get<Layout | null>(relayLayoutKey(rsid, workspace), null) : null;
+  return local ?? (await api.layout(workspace).catch(() => null));
+}
+
+/** Store a layout as read by `readWorkspaceLayout` for another workspace (Settings › Workspaces › Add back, flow ACC-08). */
+export async function writeWorkspaceStoredLayout(workspace: string, l: Layout) {
+  const rsid = layoutScope();
+  if (rsid) ls.set(relayLayoutKey(rsid, workspace), l);
+  else await api.saveLayout(workspace, l);
 }
 
 function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
@@ -1059,7 +1506,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
     } else {
       toast(`Added to ${name}.`, { icon: "move" });
     }
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
   finally { pendingWorkspaceMoves.delete(id); }
 }
 
@@ -1067,18 +1514,22 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
 let loadSeq = 0;
 let appsSeq = 0;
 let contextLoad: ReturnType<typeof loadActiveContext> | undefined;
-const available = (i: ViewItem) => i.appId === CORE || (appById.value.get(i.appId)?.enabled ?? false);
+const available = (i: ViewItem) => {
+  if (i.appId === CORE) return true;
+  const app = appById.value.get(i.appId);
+  return !!app && (app.enabled || !!blockedHostNotice(app));
+};
 
-function appsIn(context: Context | undefined): Promise<InstalledApp[]> {
-  if (!context?.workspace) return api.apps();
+function appsIn(context: Context | undefined): Promise<ShellApp[]> {
+  if (!context?.workspace) return api.shellApps();
   const q = new URLSearchParams({ workspace: context.workspace });
   for (const key of ["account", "org", "project"] as const) {
     if (context[key]) q.set(key, context[key]);
   }
-  return req("GET", `/api/v1/apps?${q}`);
+  return api.shellApps(q);
 }
 
-function applyApps(list: InstalledApp[]) {
+function applyApps(list: ShellApp[]) {
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -1116,10 +1567,10 @@ export async function refreshRequests() {
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
-function seedRuntimeLayout(): ShellLayout {
+function seedRuntimeLayout(reopen: boolean): ShellLayout {
   const search = new URLSearchParams(location.search);
   const own = desktopWindowId() ?? search.get("window") ?? undefined;
-  const stored = loadRuntimeLayout(runtime.peek().id);
+  const stored = reopen ? loadRuntimeLayout(runtime.peek().id) : null;
   if (stored) {
     // Items are named after the window they are in (native pages are routed by it).
     const mine = (id: string) => !own || id === `pop_${own}` || id.startsWith(`pop_${own}.`);
@@ -1142,15 +1593,36 @@ export function finishFirstRunChoice(): void {
   ls.set("mini.firstRunSeen", true);
 }
 
-export function loadContext(onlyIfChanged = false, prefetchedTree?: ContextsTree) {
-  const pending = loadActiveContext(++loadSeq, onlyIfChanged, prefetchedTree);
+interface PrefetchedBoot {
+  reqs?: Promise<ApprovalRequest[]>;
+  sess?: Promise<SessionInfo[]>;
+  /** From `GET /api/v1/bootstrap`: the host's active context's apps and that workspace's layout. Used only for that context. */
+  apps?: ShellApp[];
+  layout?: { raw: Layout | null };
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * `GET /api/v1/bootstrap`, or null when the first load has to read each endpoint: a host without the route (404), a failed
+ * request, or an answer without a status and an active context (a dev host or a test double that answers every path alike).
+ */
+async function readBootstrap(): Promise<(BootstrapPayload & { status: HostStatus; contexts: ContextsTree }) | null> {
+  const b = await api.bootstrap().catch(() => null);
+  const st = b?.status, tree = b?.contexts;
+  if (!b || !st || !tree || typeof st !== "object" || typeof tree !== "object" || !tree.active || typeof tree.active !== "object") return null;
+  return { ...b, status: st, contexts: tree };
+}
+
+export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
+  const pending = loadActiveContext(++loadSeq, onlyIfChanged, reopen, prefetchedTree, prefetched);
   contextLoad = pending;
   const clear = () => { if (contextLoad === pending) contextLoad = undefined; };
   void pending.then(clear, clear);
   return pending;
 }
 
-async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedTree?: ContextsTree) {
+async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boolean, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
   const rawTree = prefetchedTree ?? await api.contexts();
   if (my !== loadSeq) return;
   const tree = { ...rawTree, active: canonicalActive(rawTree) };
@@ -1159,11 +1631,13 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
     return "unchanged";
   }
   const ws = tree.active?.workspace ?? "";
+  // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
+  const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
   const [appList, rawLayout, reqs, sess] = await Promise.all([
-    appsIn(tree.active),
-    ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null),
-    api.requests("pending").catch(() => [] as ApprovalRequest[]),
-    api.sessions().catch(() => [] as SessionInfo[]),
+    pre?.apps ?? appsIn(tree.active),
+    ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+    prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]),
+    prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]),
   ]);
   if (my !== loadSeq) return;
   ++appsSeq;
@@ -1179,9 +1653,12 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
-    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
+    const initialLayout = isRuntimeWindow
+      ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
+      : fromLayout(reopen ? chosenRawLayout : null);
+    let l = prune(initialLayout, available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
-    else if (!columns(l).length && !l.items.length) {
+    else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
         firstRunChoice.value = true;
@@ -1196,8 +1673,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
       const panes = l.items.filter((i) => i.slot === "pane");
       if (panes.length) {
         ls.set("mini.firstRunSeen", true);
-        const names = panes.map((i) => appById.peek().get(i.appId)?.manifest.name ?? i.appId);
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
@@ -1212,6 +1689,15 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
   return "loaded";
 }
 
+/**
+ * The "New tab" start page (flow ACC-22): show the Browser, then ask it for a blank tab, as ⌘T does (the frame's
+ * `browser.newTab` command, which also puts the cursor in the address field). Loaded late: frame/appCommand reaches the store.
+ */
+function openNewTabStart(appId: string): void {
+  const id = openView({ appId });
+  if (id) void import("../frame/appCommand").then((m) => m.notifyView(id, "browser.newTab")).catch(() => {});
+}
+
 let contextSwitch = Promise.resolve();
 let switchingContext = false;
 
@@ -1219,16 +1705,25 @@ let switchingContext = false;
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
   contextSwitch = contextSwitch.then(async () => {
     switchingContext = true;
+    const timer = startSwitchTimer();
+    let ok = false;
+    let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
+      timer.phase("resolve");
       if (!c) return;
       flushSave();
+      reached = true;
       await api.setActive(c);
+      timer.phase("activate");
       await refreshContexts();
+      timer.phase("refresh");
+      ok = true;
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     } finally {
       switchingContext = false;
+      if (reached) timer.finish(ok);
     }
   });
   return contextSwitch;
@@ -1252,14 +1747,14 @@ export async function signOut(accountId: string) {
     await api.removeAccount(accountId);
     await loadContext();
     toast("Signed out.");
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }
 
 // ------------------------------------------------------------------ motion
 /** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
 const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
 // Apps follow the shell's choice (the kit in each app frame listens for this message); the Settings page follows it too.
-motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: p }); });
+motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: appMotion(p), ...(p === "off" ? { off: true } : {}) }); });
 
 // ------------------------------------------------------------------ install reviews from elsewhere
 const reviews = new ReviewTracker();
@@ -1305,7 +1800,7 @@ export function closeIncomingReview(id: string, forget = false) {
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
-let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
+const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);
@@ -1321,7 +1816,7 @@ export function handleEvent(ev: MiniEvent) {
     invalidateCoreSettingsCache();
   }
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
-  forwardHostEvent(ev);
+  if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
@@ -1346,7 +1841,7 @@ export function handleEvent(ev: MiniEvent) {
         later("context", refreshContexts);
       }
       break;
-    case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
       if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });
@@ -1358,15 +1853,20 @@ export function handleEvent(ev: MiniEvent) {
       const undo = ev.undo as { action?: string; input?: unknown } | undefined;
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
+      const from = s(ev.appId);
       toast(text, {
         action: label,
+        // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
+        ...(from ? { source: { app: from } } : {}),
+        ...(undo?.action ? { undo: true } : {}),
         onAction: label ? () => {
-          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => toast(explain(e), { icon: "warn" }));
+          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => failToast(e));
           else if (view?.appId) openView(view);
         } : undefined,
       });
       break;
     }
+    case "view.open.here":
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId) break;
@@ -1375,6 +1875,18 @@ export function handleEvent(ev: MiniEvent) {
       if (myRelay === null) {
         if (evRelay !== null) break;
       } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
+        break;
+      }
+      if (ev.type === "view.open.here") {
+        const expected = parseOpenContext(ev.context);
+        const app = appById.value.get(appId), viewId = s(ev.viewId);
+        if (!sameContext(expected, activeContext.peek()) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")
+          || !app?.enabled || !s(ev.sha256) || app.sha256 !== ev.sha256
+          || typeof ev.installedAt !== "number" || app.installedAt !== ev.installedAt
+          || !viewId || !app.manifest.views.some(v => v.id === viewId && v.slots?.includes("pane"))) break;
+        // No resolution, async refresh or implicit switch: those may substitute another app or context.
+        if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+        openView({ appId, viewId, slot: "pane" });
         break;
       }
       const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
@@ -1408,6 +1920,8 @@ export function handleEvent(ev: MiniEvent) {
     case "settings.changed": later("settings", syncCoreSettings); break;
     case "models.changed": case "models.usage": modelsTick.value++; break;
     case "rules.changed": rulesTick.value++; break;
+    // Trust lines appear, end, are struck or restored (TRUST-SPEC 6.3): the ledger reloads on the same tick as the rules.
+    case "trust.changed": rulesTick.value++; break;
     case "mcp.changed": mcpTick.value++; break;
     case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;
@@ -1495,7 +2009,7 @@ export async function initAuxiliary() {
   try {
     await bootstrap();
     const [appList, settings] = await Promise.all([
-      api.apps().catch(() => [] as InstalledApp[]),
+      api.shellApps().catch(() => [] as ShellApp[]),
       api.coreSettings().catch(() => null),
     ]);
     const t = themeFromSettings(settings);
@@ -1519,11 +2033,25 @@ export async function init() {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
     const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
-    const [st, settings, tree] = await Promise.all([
-      api.status(),
-      api.coreSettings().catch(() => null),
-      api.contexts(),
-    ]);
+    // One round trip when the host has `GET /api/v1/bootstrap`; a part it leaves out, and every part on a host without the
+    // route, is read from its own endpoint as before.
+    const b = await readBootstrap();
+    // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
+    const reqsP = b && Array.isArray(b.requests) ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
+    const [st, settings, tree] = b
+      ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
+      : await Promise.all([
+        api.status(),
+        api.coreSettings().catch(() => null),
+        api.contexts(),
+      ]);
+    const prefetched: PrefetchedBoot = { reqs: reqsP, sess: sessP };
+    if (b) {
+      if (Array.isArray(b.apps)) prefetched.apps = b.apps;
+      if (b.layout === null || isObj(b.layout)) prefetched.layout = { raw: b.layout };
+      if (isObj(b.sidebar) && typeof b.contexts.active.workspace === "string") seedSidebar(b.sidebar, b.contexts.active.workspace);
+    }
     status.value = st;
     if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
       relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${deviceScope(st.relaySession)}`, false);
@@ -1540,7 +2068,7 @@ export async function init() {
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
-    await loadContext(false, tree);
+    await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
@@ -1549,6 +2077,7 @@ export async function init() {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
+      else if (target?.kind === "newtab") openNewTabStart(target.appId);
     }
   } catch (e) {
     started = false;
@@ -1559,6 +2088,8 @@ export async function init() {
   createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
     onEvent: handleEvent,
+    onBinary: forwardHostBinary,
+    topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
       broadcastEventsStatus(online);
@@ -1570,11 +2101,23 @@ export async function init() {
   window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
-  setInterval(() => { tick.value = Date.now(); islands.value = sweepIsland(islands.value); }, 4000);
+  // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
+  // islands from this window, so a finished one must still go on time.
+  setInterval(() => sweepIslands(), 4000);
+}
+
+/** Drop finished islands past their time (island.ts `sweepIsland`); nothing to do, and no write, while there are none. */
+export function sweepIslands(now = Date.now()): void {
+  const cur = islands.peek();
+  if (!Object.keys(cur).length) return;
+  tick.value = now;
+  const next = sweepIsland(cur, now);
+  if (next !== cur) islands.value = next;
 }
 
 // ------------------------------------------------------------------ effects
 effect(() => {
+  if (PREVIEW) return; // a preview takes its mode from its URL and its parent (applyPreview)
   document.documentElement.classList.toggle("dark", resolvedTheme.value === "dark");
   document.documentElement.style.colorScheme = resolvedTheme.value;
   // Liquid Glass marks the shell and every app with `data-material="liquid"`; under Classic nothing changes.
@@ -1582,8 +2125,8 @@ effect(() => {
   if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
-// A theme pack (state/themePack.ts) recolours the shell's own tokens. App frames do not hear it yet: they keep Mini's colours.
-effect(() => { applyThemePack(packById(themePackPref.value)); });
+// A theme pack (state/themePack.ts) recolours the shell's own tokens.
+effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); // a preview draws its own pack
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
@@ -1594,6 +2137,9 @@ effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
 effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
+effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });
+effect(() => { ls.set("mini.topbar.relay", topbarRelayChip.value); });
+effect(() => { ls.set("mini.topbar.voice", topbarVoiceButton.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {

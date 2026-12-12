@@ -1,18 +1,20 @@
 // The workshop model (workshop.ts) and its two ways out (workshopIo.ts): what is valid, what each stage shows, the
 // tally frozen at close, private drafts revealed exactly once, and a publication that a retry never duplicates. The
 // decision record is checked against Teamboard's own decision helpers (Prompt 38's shape), not a copy of them.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SECTIONS, applyDecisionTemplate, isDecision, parseReviewDate } from "../../teamboard/src/decisions";
 import type { Task } from "../../teamboard/src/core";
 import {
   LIMITS, advance, ballotId, ballots, decisionProblem, decisionTask, followUpTasks, ideaId, newId, newSession, nextStage, published, publishing,
   readSession, refIn, refOf, sessionId, tally, toggleVote, validEntry, visibleIdeas, type Decision, type Idea, type Session, type Stored,
 } from "../src/workshop";
-import { boardBase, draftKey, loadDrafts, publishDecision, revealDrafts, saveDrafts, type PortalRequest } from "../src/workshopIo";
+import { boardBase, changeDrafts, draftKey, loadDrafts, publishDecision, revealDrafts, type PortalRequest } from "../src/workshopIo";
 
 const asha = { id: "usr_asha", name: "Asha" };
 const ben = { id: "usr_ben", name: "Ben" };
 const S = "abcdefghjk23";
+const draftWorkspace = "fixture:ws_1";
+const benDrafts = draftKey(S, "w:acc_1/org_1/ws_1", ben.id);
 const T0 = Date.UTC(2026, 10, 21, 10);
 
 let seq = 0;
@@ -98,6 +100,17 @@ describe("the stage machine", () => {
     expect(s2.results!.map((r) => [r.text, r.votes])).toEqual([["Idea bbbbbbbbbbbb", 1], ["Idea aaaaaaaaaaaa", 0]]);
     expect(nextStage(s2)).toBeNull();
     expect(() => advance(s2, withVotes, T0 + 3)).toThrow(/no next stage/);
+  });
+
+  it("does not freeze the result while this workshop has an unconfirmed idea or ballot", () => {
+    const confirmed = idea("aaaaaaaaaaaa");
+    const pendingIdea = { ...idea("bbbbbbbbbbbb"), pending: true as const };
+    const pendingBallot = { ...ballot(asha.id, [confirmed.id]), pending: true as const };
+    for (const pending of [pendingIdea, pendingBallot]) {
+      expect(() => advance(at("vote"), [confirmed, pending], T0 + 2)).toThrow(/confirm pending ideas or votes/i);
+    }
+    const old = { ...pendingIdea, id: ideaId("cccccccccccc", "bbbbbbbbbbbb") };
+    expect(advance(at("vote"), [confirmed, old], T0 + 2).results?.map(r => r.idea)).toEqual([confirmed.id]);
   });
 
   it("reads only a well-formed session from its facilitator's own entry", () => {
@@ -204,6 +217,11 @@ function memoryKv() {
     store,
     async get<T>(k: string) { return store.get(k) as T | undefined; },
     async set(k: string, v: unknown) { store.set(k, JSON.parse(JSON.stringify(v))); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown) {
+      if (JSON.stringify(store.get(key)) !== JSON.stringify(expected)) return false;
+      if (replacement === undefined) store.delete(key); else store.set(key, JSON.parse(JSON.stringify(replacement)));
+      return true;
+    },
     async delete(k: string) { store.delete(k); },
     async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
   } as any;
@@ -213,79 +231,137 @@ class Conflict extends Error { name = "CollabConflictError"; }
 describe("private drafts", () => {
   it("keeps drafts in this device's storage under the workshop, and drops the key when there are none", async () => {
     const kv = memoryKv();
-    await saveDrafts(kv, S, [{ id: "aaaaaaaaaaaa", text: "Checklist", at: 1 }]);
-    expect([...kv.store.keys()]).toEqual([draftKey(S)]);
-    expect(await loadDrafts(kv, S)).toEqual([{ id: "aaaaaaaaaaaa", text: "Checklist", at: 1 }]);
-    await saveDrafts(kv, S, []);
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => [{ id: "aaaaaaaaaaaa", text: "Checklist", at: 1 }]);
+    expect([...kv.store.keys()]).toEqual([benDrafts]);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([{ id: "aaaaaaaaaaaa", text: "Checklist", at: 1 }]);
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => []);
     expect(kv.store.size).toBe(0);
-    kv.store.set(draftKey(S), [{ id: 1 }, { id: "x", text: "ok", at: 2 }]);
-    expect(await loadDrafts(kv, S)).toEqual([{ id: "x", text: "ok", at: 2 }]);
+    kv.store.set(benDrafts, [{ id: 1 }, { id: "x", text: "ok", at: 2 }]);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([{ id: "x", text: "ok", at: 2 }]);
+  });
+
+  it("keeps a board's drafts separate and leaves existing authorless records untouched", async () => {
+    const kv = memoryKv();
+    const legacy = `workshop-drafts:${S}`;
+    const legacyDrafts = [{ id: "old", text: "Author unknown", at: 1 }];
+    const ownDrafts = [{ id: "new", text: "Ben's new idea", at: 2 }];
+    await kv.set(legacy, legacyDrafts);
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => ownDrafts);
+    expect(await loadDrafts(kv, draftKey(S, "w:acc_1/org_1/ws_2", ben.id), draftWorkspace)).toEqual([]);
+    expect(await loadDrafts(kv, draftKey(S, "w:acc_2/org_1/ws_1", ben.id), draftWorkspace)).toEqual([]);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual(ownDrafts);
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => []);
+    expect(await kv.get(legacy)).toEqual(legacyDrafts);
+  });
+
+  it("retries a compare-and-set collision without dropping either idea", async () => {
+    const kv = memoryKv();
+    const first = { id: "aaaaaaaaaaaa", text: "First", at: 1 };
+    const second = { id: "bbbbbbbbbbbb", text: "Second", at: 2 };
+    const compare = vi.spyOn(kv, "compareExchange");
+    await Promise.all([first, second].map(draft =>
+      changeDrafts(kv, benDrafts, draftWorkspace, current => [...current, draft])));
+    expect(compare).toHaveBeenCalledTimes(3);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([first, second]);
+  });
+
+  it("does not erase an idea saved in another pane while an earlier reveal waits for Portal", async () => {
+    const kv = memoryKv();
+    const first = { id: "aaaaaaaaaaaa", text: "First", at: 1 };
+    const late = { id: "bbbbbbbbbbbb", text: "Second", at: 2 };
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => [first]);
+    const room = { get: () => undefined, async update(id: string, value: Idea) {
+      await changeDrafts(kv, benDrafts, draftWorkspace, current => [...current, late]);
+      return { id, value, by: ben.id, seq: 1, at: 1 };
+    } };
+    expect(await revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben)).toEqual([late]);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([late]);
+  });
+
+  it("retains a queued idea and only clears it when the exact numbered entry is readable", async () => {
+    const kv = memoryKv(), draft = { id: "aaaaaaaaaaaa", text: "Keep my idea", at: 1 };
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => [draft]);
+    const id = ideaId(S, draft.id);
+    const value: Idea = { kind: "idea", session: S, author: ben, text: draft.text };
+    let stored: { id: string; value: Idea; by: string; seq: number; at: number } | undefined;
+    const room = { get: () => stored, update: vi.fn(async () => ({
+      id, value, by: ben.id, seq: 1.5, at: 1, pending: true as const,
+    })) };
+    const reveal = () => revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben);
+    await expect(reveal()).rejects.toThrow(/has not confirmed/);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([{ ...draft, waiting: true }]);
+    await expect(reveal()).rejects.toThrow(/has not confirmed/);
+    stored = { id, value: { ...value, text: "Different text" }, by: ben.id, seq: 2, at: 1 };
+    await expect(reveal()).rejects.toThrow(/has not confirmed/);
+    stored = { ...stored, value };
+    expect(await reveal()).toEqual([]);
+    expect(room.update).toHaveBeenCalledTimes(1);
   });
 
   it("reveals each draft once, create-only, counting one already there as landed and keeping one refused", async () => {
     const kv = memoryKv();
     const drafts = [{ id: "aaaaaaaaaaaa", text: "A", at: 1 }, { id: "bbbbbbbbbbbb", text: "B", at: 2 }, { id: "cccccccccccc", text: "C", at: 3 }];
-    await saveDrafts(kv, S, drafts);
+    await changeDrafts(kv, benDrafts, draftWorkspace, () => drafts);
     const writes: [string, number][] = [];
+    let conflictEntry: { id: string; value: Idea; by: string; seq: number; at: number } | undefined;
     const room = {
-      async update(id: string, _v: Idea, o: { ifSeq: number }) {
+      get(id: string) { return conflictEntry?.id === id ? conflictEntry : undefined; },
+      async update(id: string, value: Idea, o: { ifSeq: number }) {
         writes.push([id, o.ifSeq]);
-        if (id.endsWith("bbbbbbbbbbbb")) throw new Conflict("already there");
+        if (id.endsWith("bbbbbbbbbbbb")) {
+          conflictEntry = { id, value, by: ben.id, seq: 2, at: 1 };
+          throw new Conflict("already there");
+        }
         if (id.endsWith("cccccccccccc")) throw new Error("offline");
+        return { id, value, by: ben.id, seq: 1, at: 1 };
       },
     };
-    await expect(revealDrafts(room, kv, at("vote"), ben, drafts)).rejects.toThrow("offline");
+    await expect(revealDrafts(room, kv, benDrafts, draftWorkspace, at("vote"), ben)).rejects.toThrow("offline");
     expect(writes.every(([, ifSeq]) => ifSeq === 0)).toBe(true);
     expect(writes.map(([id]) => id)).toEqual(drafts.map((d) => ideaId(S, d.id)));
-    expect(await loadDrafts(kv, S)).toEqual([drafts[2]]);
+    expect(await loadDrafts(kv, benDrafts, draftWorkspace)).toEqual([drafts[2]]);
   });
 });
 
 describe("publication", () => {
-  /** The Team board API as the portal answers it: tasks created get ids; `failAt` refuses that create once. */
-  function fakeBoard(failAt?: number) {
-    const tasks: { id: string; title: string; notes: string; labels: string[]; assignee: string | null; due: string | null }[] = [];
-    let creates = 0, failed = false;
-    const calls: string[] = [];
-    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-      calls.push(`${method} ${path}`);
-      if (method === "GET") return { tasks: tasks.filter((t) => t.labels.includes("Workshop")) } as T;
-      creates++;
-      if (creates === failAt && !failed) { failed = true; throw new Error("network went away"); }
-      const t = { id: `tsk_${tasks.length + 1}`, ...(body as any) };
-      tasks.push(t);
-      return { task: t } as T;
-    };
-    return { tasks, calls, request };
-  }
   const s = decided([idea("aaaaaaaaaaaa", ben, "Onboarding checklist")]);
   const d = decision(s);
+  const receipt = {
+    decisionTask: { id: "tsk_3", title: d.title, assignee: asha },
+    tasks: d.followUps.map((task, i) => ({ id: `tsk_${i + 1}`, title: task.title, assignee: task.assignee })),
+  };
 
-  it("creates the follow-ups, then the decision citing them, on the scope's board", async () => {
-    const b = fakeBoard();
-    const out = await publishDecision(b.request, "/workspaces/ws_1", s, d, "Design");
-    expect(b.calls).toEqual(["GET /workspaces/ws_1/board?label=Workshop", "POST /workspaces/ws_1/tasks", "POST /workspaces/ws_1/tasks", "POST /workspaces/ws_1/tasks"]);
-    expect(b.tasks.map((t) => [t.title, t.assignee, t.labels])).toEqual([
-      ["Draft the checklist copy", "user:usr_ben", ["Workshop"]],
-      ["Wire the checklist into onboarding", "user:usr_asha", ["Workshop"]],
-      ["Ship the checklist first", "user:usr_asha", ["Decision", "Workshop"]],
-    ]);
-    expect(out).toEqual({ decisionTask: { id: "tsk_3", title: "Ship the checklist first", assignee: asha }, tasks: [{ id: "tsk_1", title: "Draft the checklist copy", assignee: ben }, { id: "tsk_2", title: "Wire the checklist into onboarding", assignee: asha }], reused: 0 });
-    expect(b.tasks[2].notes).toContain("(task tsk_1)");
+  it("sends one exact workshop publication to the scoped board", async () => {
+    const request = vi.fn(async () => ({ publication: receipt, repeated: false })) as unknown as PortalRequest;
+    expect(await publishDecision(request, "/workspaces/ws_1", s, d)).toEqual(receipt);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("POST", "/workspaces/ws_1/workshop-publication", expect.objectContaining({
+      workshopKey: s.id, title: d.title, notesBeforeTasks: expect.stringContaining("Follow-up tasks:"),
+      notesAfterTasks: expect.stringContaining("## Review date"),
+      followUps: [expect.objectContaining({ title: "Draft the checklist copy", assignee: ben.id }),
+        expect.objectContaining({ title: "Wire the checklist into onboarding", assignee: asha.id })],
+    }));
   });
 
-  it("finishes a publication that stopped part-way without creating anything twice", async () => {
-    const b = fakeBoard(2);
-    await expect(publishDecision(b.request, "/projects/prj_1", s, d, "Design")).rejects.toThrow("network went away");
-    expect(b.tasks).toHaveLength(1);
-    const out = await publishDecision(b.request, "/projects/prj_1", s, d, "Design");
-    expect(out.reused).toBe(1);
-    expect(b.tasks.map((t) => t.title)).toEqual(["Draft the checklist copy", "Wire the checklist into onboarding", "Ship the checklist first"]);
-    // A third try after success creates nothing.
-    const again = await publishDecision(b.request, "/projects/prj_1", s, d, "Design");
-    expect(again.reused).toBe(3);
-    expect(b.tasks).toHaveLength(3);
-    expect(again.decisionTask.id).toBe(out.decisionTask.id);
+  it("retries the identical reviewed request and never falls back to separate task writes", async () => {
+    const request = vi.fn().mockRejectedValueOnce(new Error("network went away")).mockResolvedValue({ publication: receipt, repeated: true });
+    await expect(publishDecision(request, "/projects/prj_1", s, d)).rejects.toThrow("network went away");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await publishDecision(request, "/projects/prj_1", s, d)).toEqual(receipt);
+    expect(request.mock.calls[0]).toEqual(request.mock.calls[1]);
+    expect(request.mock.calls.map(args => args[1])).toEqual(["/projects/prj_1/workshop-publication", "/projects/prj_1/workshop-publication"]);
+  });
+
+  it("rejects a receipt whose follow-up was replaced or returned twice", async () => {
+    const request = vi.fn().mockResolvedValueOnce({ publication: {
+      ...receipt, tasks: receipt.tasks.map(t => ({ ...t, id: "same" })),
+    } }).mockResolvedValueOnce({ publication: {
+      ...receipt, tasks: receipt.tasks.map(t => ({ ...t, assignee: { id: "someone_else", name: "Not the reviewed assignee" } })),
+    } });
+    for (let i = 0; i < 2; i++) {
+      await expect(publishDecision(request, "/projects/prj_1", s, d)).rejects.toThrow("exact decision and its follow-ups");
+    }
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("publishes to the project's board in a project, the workspace's otherwise, and nowhere in personal scope", () => {

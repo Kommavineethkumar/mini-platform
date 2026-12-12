@@ -1,6 +1,7 @@
-.mbc-sec { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+.mbc-sec { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-35); }
 .mbc-sec:last-child { margin-bottom: 0; }
-.mbc-h { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-micro); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.mbc-n { font-weight: 400; text-transform: none; letter-spacing: 0; }
-.mbc-none { margin: 0; padding: 4px 6px; font-size: var(--fs-sm); color: var(--muted); }
-.mbc-app { gap: 16px; }
+.mbc-h { margin: 0; display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.mbc-n { font-weight: var(--fw-regular); text-transform: none; letter-spacing: 0; }
+.mbc-none { margin: 0; padding: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+.mbc-app { gap: var(--sp-4); }
+.mbc-page { padding: var(--sp-3) var(--sp-35); }

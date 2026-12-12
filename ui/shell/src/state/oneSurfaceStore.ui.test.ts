@@ -1,0 +1,386 @@
+// @vitest-environment happy-dom
+// One surface, the store: views that said hello hear the state only while the lab is on; "Put on a canvas" asks an open Canvas
+// to take the note (opening Canvas beside when none is open); edits reach every place; only the sender's own places change;
+// leaving and deleting never touch the other item; turning the lab off tells the apps and forgets the links.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SurfaceMessage, SurfaceState } from "@mini/types/oneSurface";
+import { emptyBook, type SurfaceBook } from "./oneSurface";
+import type { FrameCommandReply } from "./bridgeMsg";
+import { onSurfaceMessage, resetSurfaceForTest, setSurfaceDepsForTest, surfaceBook, wireSurface } from "./oneSurfaceStore";
+import { labSurface, labsKnown, resetLabsForTest } from "./labs";
+import { HOLD_MS, PENDING_MS } from "./oneSurface";
+
+const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard";
+const place = { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } };
+const sticky = { scope: "p:ws_1", item: "ab:1", where: "Launch canvas", params: { surfaceShape: "ab:1" } };
+const card = { scope: "personal:board:ws_1", item: "tsk_1", where: "Personal board", params: { taskId: "tsk_1" } };
+
+let frames: Map<string, { itemId: string; appId: string; ready: boolean }>;
+let calls: { item: string; name: string; args: unknown; timeoutMs?: number }[];
+let opened: { app: string; params?: Record<string, string> }[];
+let toasts: string[];
+let saved: SurfaceBook | null;
+let take: (item: string) => FrameCommandReply;
+let clock: number;
+const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const from = (item: string, msg: SurfaceMessage) => onSurfaceMessage(item, need(frames.get(item), item).appId, msg);
+const statesTo = (item: string) => calls.filter((c) => c.item === item && c.name === "surface.state").map((c) => c.args as SurfaceState);
+const lastState = (item: string) => statesTo(item).at(-1);
+
+/** The value, or a failed test that says what was missing. */
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v === null || v === undefined) throw new Error(`missing: ${what}`);
+  return v;
+}
+beforeEach(() => {
+  resetLabsForTest(); resetSurfaceForTest();
+  frames = new Map([["n1", { itemId: "n1", appId: NOTES, ready: true }], ["c1", { itemId: "c1", appId: CANVAS, ready: true }], ["b1", { itemId: "b1", appId: "dev.mini.browser", ready: true }], ["t1", { itemId: "t1", appId: BOARD, ready: true }]]);
+  calls = []; opened = []; toasts = []; saved = null; clock = 10_000;
+  take = (item) => ({ output: { place: item === "t1" ? card : sticky } });
+  setSurfaceDepsForTest({
+    frame: (item) => frames.get(item),
+    call: async (item, name, args, timeoutMs) => { calls.push({ item, name, args, ...(timeoutMs ? { timeoutMs } : {}) }); return name === "surface.take" ? take(item) : { output: { ok: true } }; },
+    visible: () => new Set(["n1", "c1"]),
+    open: (app, params) => { opened.push({ app, ...(params ? { params } : {}) }); },
+    installed: () => true,
+    nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a === BOARD ? "Team board" : a),
+    toast: (t) => { toasts.push(t); },
+    announce: () => {},
+    now: () => clock,
+    load: () => saved,
+    save: (b) => { saved = b?.objects.length ? JSON.parse(JSON.stringify(b)) : null; },
+  });
+  wireSurface();
+});
+afterEach(() => { resetSurfaceForTest(); setSurfaceDepsForTest(null); });
+
+/** The lab on, both views listening, and the note on the canvas. */
+async function linkedNote(): Promise<string | undefined> {
+  labSurface.value = true;
+  from("n1", { type: "surface.hello" });
+  from("c1", { type: "surface.hello" });
+  from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+  await flush();
+  return surfaceBook.value.objects[0]?.id;
+}
+
+describe("One surface, the store", () => {
+  it("with the lab off nothing is acted on and no view is told anything", async () => {
+    from("n1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+    await flush();
+    expect(calls).toEqual([]);
+    expect(surfaceBook.value).toEqual(emptyBook());
+    expect(opened).toEqual([]);
+  });
+
+  it("turning the lab on tells the views that already said hello", async () => {
+    from("n1", { type: "surface.hello" });
+    labSurface.value = true;
+    await flush();
+    expect(lastState("n1")).toEqual({ on: true, objects: [] });
+  });
+
+  it("puts a note on an open Canvas as the same object, and both views hear where it lives", async () => {
+    const id = need(await linkedNote(), "linked object");
+    expect(calls.find((c) => c.name === "surface.take")).toMatchObject({ item: "c1", args: { id, text: "Launch checklist" } });
+    expect(lastState("n1")?.objects[0]).toMatchObject({ id, elsewhere: [{ app: CANVAS, where: "Launch canvas" }] });
+    expect(lastState("c1")?.objects[0]).toMatchObject({ id, here: [{ item: "ab:1" }], elsewhere: [{ app: NOTES, where: "Notes" }] });
+    expect(saved?.objects).toHaveLength(1);
+    expect(opened).toEqual([]);
+  });
+
+  it("opens Canvas beside when none is open, and asks it once it says hello", async () => {
+    labSurface.value = true;
+    from("n1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+    await flush();
+    expect(opened).toEqual([{ app: CANVAS }]);
+    expect(calls.some((c) => c.name === "surface.take")).toBe(false);
+    from("c1", { type: "surface.hello" });
+    await flush();
+    expect(calls.filter((c) => c.name === "surface.take")).toHaveLength(1);
+    expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
+  });
+
+  it("says why when Canvas does not take it, and keeps no link", async () => {
+    take = () => ({ output: { refused: "This board is view only." } });
+    await linkedNote();
+    expect(toasts).toEqual(["Not put on Canvas: This board is view only."]);
+    expect(surfaceBook.value.objects).toEqual([]);
+  });
+
+  it("an edit on the canvas reaches Notes", async () => {
+    const id = need(await linkedNote(), "linked object");
+    calls = [];
+    from("c1", { type: "surface.edit", id, text: "Launch checklist, v2" });
+    await flush();
+    expect(lastState("n1")?.objects[0]).toMatchObject({ text: "Launch checklist, v2", rev: 2, here: [{ rev: 1 }] });
+    from("n1", { type: "surface.seen", id, rev: 2 });
+    expect(surfaceBook.value.objects[0]?.places.find((p) => p.app === NOTES)?.rev).toBe(2);
+  });
+
+  it("takes the app from the frame, never from the message: another app cannot edit, leave or open the object", async () => {
+    const id = need(await linkedNote(), "linked object");
+    const before = surfaceBook.value;
+    from("b1", { type: "surface.edit", id, text: "hijack" });
+    from("b1", { type: "surface.unlink", id, why: "deleted" });
+    from("b1", { type: "surface.open", id, app: NOTES });
+    expect(surfaceBook.value).toBe(before);
+    expect(opened).toEqual([]);
+  });
+
+  it("deleting on the canvas leaves the note alone, tells Notes it is on no canvas now, and forgets the link once the hold runs out", async () => {
+    const id = need(await linkedNote(), "linked object");
+    calls = [];
+    from("c1", { type: "surface.unlink", id, why: "deleted" });
+    await flush();
+    expect(lastState("n1")?.objects).toMatchObject([{ id, elsewhere: [] }]);
+    expect(lastState("c1")).toEqual({ on: true, objects: [] });
+    expect(calls.some((c) => c.name !== "surface.state")).toBe(false);
+    clock += HOLD_MS + 1;
+    from("n1", { type: "surface.hello" });
+    await flush();
+    expect(surfaceBook.value.objects).toEqual([]);
+    expect(lastState("n1")).toEqual({ on: true, objects: [] });
+  });
+
+  it("the canvas's Undo of that delete brings the sticky back linked, and the note's edit made meanwhile reaches it", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("c1", { type: "surface.unlink", id, why: "deleted" });
+    from("n1", { type: "surface.edit", id, text: "Launch checklist, v2" });
+    await flush();
+    calls = [];
+    clock += 60_000;
+    from("c1", { type: "surface.restore", id, place: sticky });
+    await flush();
+    expect(lastState("c1")?.objects[0]).toMatchObject({ id, text: "Launch checklist, v2", rev: 2, here: [{ item: "ab:1", rev: 1 }], elsewhere: [{ app: NOTES }] });
+    expect(lastState("n1")?.objects[0]?.elsewhere).toEqual([{ app: CANVAS, appName: "Canvas", where: "Launch canvas" }]);
+    expect(saved?.objects[0]?.gone).toBeUndefined();
+    expect(toasts).toEqual([]);
+  });
+
+  it("an Undo after the hold ran out, of another sticky, or from another app links nothing and says so", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("c1", { type: "surface.unlink", id, why: "deleted" });
+    await flush();
+    const held = surfaceBook.value;
+    from("b1", { type: "surface.restore", id, place: sticky });
+    from("n1", { type: "surface.restore", id, place: sticky });
+    from("c1", { type: "surface.restore", id, place: { ...sticky, item: "ab:7" } });
+    expect(surfaceBook.value).toBe(held);
+    expect(toasts.at(-1)).toBe("Back on Launch canvas, but not linked again: the link it had has run out.");
+    clock += HOLD_MS + 1;
+    from("c1", { type: "surface.restore", id, place: sticky });
+    await flush();
+    expect(surfaceBook.value.objects).toEqual([]);
+    expect(lastState("c1")).toEqual({ on: true, objects: [] });
+  });
+
+  it("with the lab off an Undo's restore does nothing", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("c1", { type: "surface.unlink", id, why: "deleted" });
+    labSurface.value = false;
+    await flush();
+    calls = [];
+    from("c1", { type: "surface.restore", id, place: sticky });
+    expect(surfaceBook.value).toEqual(emptyBook());
+    expect(calls).toEqual([]);
+  });
+
+  it("'Open on Launch canvas' opens Canvas beside on that sticky", async () => {
+    const id = need(await linkedNote(), "linked object");
+    from("n1", { type: "surface.open", id, app: CANVAS });
+    expect(opened).toEqual([{ app: CANVAS, params: { surfaceShape: "ab:1" } }]);
+  });
+
+  it("turning the lab off tells the views and forgets the links", async () => {
+    await linkedNote();
+    labSurface.value = false;
+    await flush();
+    expect(lastState("n1")).toEqual({ on: false, objects: [] });
+    expect(lastState("c1")).toEqual({ on: false, objects: [] });
+    expect(surfaceBook.value).toEqual(emptyBook());
+    expect(saved).toBeNull();
+  });
+
+  it("reads the links kept on this device when the lab comes on", async () => {
+    const id = need(await linkedNote(), "linked object");
+    expect(saved?.objects).toHaveLength(1);
+    // A new window: nothing in memory, the lab already on, the links read back from this device.
+    resetSurfaceForTest(); calls = [];
+    expect(surfaceBook.value.objects).toEqual([]);
+    wireSurface();
+    from("n1", { type: "surface.hello" });
+    await flush();
+    expect(lastState("n1")?.objects[0]).toMatchObject({ id });
+  });
+
+  it("forgets links left on this device once the settings are read and the lab is off", async () => {
+    await linkedNote();
+    const left = saved;
+    // A new window with the lab off: the links were never forgotten here (it went off while this device was closed).
+    resetSurfaceForTest(); resetLabsForTest(); saved = left;
+    wireSurface();
+    expect(saved).toBe(left); // not read yet: off is not known, so nothing is touched
+    labsKnown.value = true;
+    expect(saved).toBeNull();
+    labSurface.value = true;
+    expect(surfaceBook.value.objects).toEqual([]);
+  });
+
+  it("keeps the links of a lab that is on when the settings arrive", async () => {
+    await linkedNote();
+    const left = saved;
+    resetSurfaceForTest(); resetLabsForTest(); saved = left;
+    wireSurface();
+    labSurface.value = true; labsKnown.value = true; // the order labs.ts applies them in
+    expect(saved).toBe(left);
+    expect(surfaceBook.value.objects).toHaveLength(1);
+  });
+
+  it("writes nothing with the lab off when nothing was left", () => {
+    let writes = 0;
+    setSurfaceDepsForTest({ load: () => null, save: () => { writes++; } });
+    resetSurfaceForTest(); wireSurface();
+    labsKnown.value = true;
+    expect(writes).toBe(0);
+  });
+
+  it("a 'Put on' that ran out of time is dropped and the view that asked hears it", async () => {
+    labSurface.value = true;
+    take = () => new Promise(() => {}) as never; // Canvas never answers
+    from("n1", { type: "surface.hello" });
+    from("c1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+    await flush();
+    expect(lastState("n1")?.objects).toHaveLength(1);
+    clock += PENDING_MS + 1;
+    from("c1", { type: "surface.seen", id: "none", rev: 1 });
+    expect(surfaceBook.value.objects).toEqual([]);
+    expect(lastState("n1")?.objects).toEqual([]);
+  });
+});
+
+describe("One surface, the Team board as the third view", () => {
+  /** The note on the canvas, then on the board too. */
+  async function onAllThree(): Promise<string> {
+    const id = need(await linkedNote(), "linked object");
+    from("t1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
+    await flush();
+    return id;
+  }
+
+  it("'Put on a board' asks an open Team board to take the same object, and waits long enough for the person to pick", async () => {
+    const id = await onAllThree();
+    const ask = calls.filter((c) => c.name === "surface.take" && c.item === "t1");
+    expect(ask).toHaveLength(1);
+    expect(ask[0]).toMatchObject({ args: { id, text: "Launch checklist" }, timeoutMs: 120_000 });
+    expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS, BOARD]);
+    expect(lastState("n1")?.objects[0]?.elsewhere.map((e) => e.where)).toEqual(["Launch canvas", "Personal board"]);
+    expect(lastState("t1")?.objects[0]).toMatchObject({ id, here: [{ item: "tsk_1" }], elsewhere: [{ where: "Notes" }, { where: "Launch canvas" }] });
+  });
+
+  it("an edit on the board reaches Notes and the canvas", async () => {
+    const id = await onAllThree();
+    calls = [];
+    from("t1", { type: "surface.edit", id, text: "Launch checklist\nbook the room" });
+    await flush();
+    for (const v of ["n1", "c1"]) expect(lastState(v)?.objects[0]).toMatchObject({ text: "Launch checklist\nbook the room", rev: 2 });
+  });
+
+  it("an edit made while the board was still asking reaches the new card next, never the other way round", async () => {
+    const id = need(await linkedNote(), "linked object");
+    let answer!: (r: FrameCommandReply) => void;
+    setSurfaceDepsForTest({
+      frame: (item) => frames.get(item), visible: () => new Set(["n1", "c1", "t1"]), installed: () => true, now: () => 10_000,
+      nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Team board"), toast: (t) => { toasts.push(t); }, announce: () => {},
+      load: () => saved, save: () => {}, open: () => {},
+      call: (item, name, args) => {
+        calls.push({ item, name, args });
+        return name === "surface.take" ? new Promise((res) => { answer = res; }) : Promise.resolve({ output: { ok: true } });
+      },
+    });
+    from("t1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
+    await flush();
+    from("n1", { type: "surface.edit", id, text: "Launch checklist, v2" });
+    answer({ output: { place: card } });
+    await flush();
+    const o = need(surfaceBook.value.objects[0], "object");
+    expect(o).toMatchObject({ text: "Launch checklist, v2", rev: 2 });
+    expect(o.places.find((p) => p.app === BOARD)?.rev).toBe(1);
+  });
+
+  it("refuses a second put while the first is still on its way", async () => {
+    labSurface.value = true;
+    from("n1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+    await flush();
+    expect(opened).toEqual([{ app: CANVAS }]);
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
+    await flush();
+    expect(toasts).toEqual(["It is still on its way to Canvas. Try again once it is there."]);
+    expect(surfaceBook.value.objects[0]?.pending?.app).toBe(CANVAS);
+  });
+
+  it("says why when the board refuses (a team board), and keeps the note and canvas linked", async () => {
+    take = (item) => (item === "t1" ? { output: { refused: "This board is shared with your team." } } : { output: { place: sticky } });
+    await onAllThree();
+    expect(toasts).toEqual(["Not put on Team board: This board is shared with your team."]);
+    expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
+  });
+
+  it("deleting the card leaves the note and the sticky linked to each other, and changes neither", async () => {
+    const id = await onAllThree();
+    calls = [];
+    from("t1", { type: "surface.unlink", id, why: "deleted" });
+    await flush();
+    expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
+    expect(lastState("n1")?.objects[0]?.elsewhere.map((e) => e.where)).toEqual(["Launch canvas"]);
+    expect(lastState("t1")).toEqual({ on: true, objects: [] });
+    expect(calls.some((c) => c.name !== "surface.state")).toBe(false);
+  });
+
+  it("'Open in Notes' from the card opens that note, and 'Open on Personal board' opens the card", async () => {
+    const id = await onAllThree();
+    from("t1", { type: "surface.open", id, app: NOTES });
+    from("n1", { type: "surface.open", id, app: BOARD });
+    expect(opened).toEqual([{ app: NOTES, params: { noteId: "n_1" } }, { app: BOARD, params: { taskId: "tsk_1" } }]);
+  });
+
+  it("with the lab off a Team board view is told nothing and a put to it does nothing", async () => {
+    from("t1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
+    await flush();
+    expect(calls).toEqual([]);
+    expect(opened).toEqual([]);
+  });
+
+  it("a sticky put in Notes from the canvas's side asks an open Notes to take it, and both hear they are one object", async () => {
+    labSurface.value = true;
+    take = (item) => ({ output: { place: item === "n1" ? place : sticky } });
+    from("n1", { type: "surface.hello" });
+    from("c1", { type: "surface.hello" });
+    from("c1", { type: "surface.put", place: sticky, text: "From the canvas", to: NOTES });
+    await flush();
+    const id = need(surfaceBook.value.objects[0]?.id, "object");
+    expect(calls.find((c) => c.name === "surface.take")).toMatchObject({ item: "n1", args: { id, text: "From the canvas" } });
+    expect(lastState("c1")?.objects[0]).toMatchObject({ id, elsewhere: [{ app: NOTES, where: "Notes" }] });
+    expect(lastState("n1")?.objects[0]).toMatchObject({ id, here: [{ item: "n_1" }], elsewhere: [{ app: CANVAS, where: "Launch canvas" }] });
+  });
+
+  it("a card put in Notes from the board's side opens Notes beside when none is open, and asks it once it says hello", async () => {
+    labSurface.value = true;
+    take = () => ({ output: { place } });
+    from("t1", { type: "surface.hello" });
+    from("t1", { type: "surface.put", place: card, text: "Card", to: NOTES });
+    await flush();
+    expect(opened).toEqual([{ app: NOTES }]);
+    from("n1", { type: "surface.hello" });
+    await flush();
+    expect(calls.filter((c) => c.name === "surface.take").map((c) => c.item)).toEqual(["n1"]);
+    expect(lastState("t1")?.objects[0]?.elsewhere).toEqual([{ app: NOTES, appName: "Notes", where: "Notes" }]);
+  });
+});

@@ -3,17 +3,32 @@
 //   B4  Browser:   { prompt, page?: { url, title, text } }
 //   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
 //   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
+//   Cable:         { prefill, source: "cable" }  (a patch cable the person plugged in; never sent, whatever else it says)
+//   Customs:       { prefill, source: "customs", crossing, from?, fresh? }  (the shell, after the person's press on its
+//                  `room.ask` card; never sent, and a view already open starts a new chat for it so nothing from the chat
+//                  on screen goes with it; `crossing` is used once, `fresh` starts an empty chat; core/customs-arrival.ts)
+//   Circle it:     { prefill, source: "ink" }  (the shell, after the person's press of "Ask the Agent about this" on a block
+//                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
+//   Living seams:  { prefill, source: "seam" }  (the shell, after the person's press of "Quote into Agent" on the Lasso card;
+//                  the quote with its source line as a draft, never sent, whatever else it says)
+//   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
+//                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
+//                  run's chat, never sent, whatever else it says)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
+import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
+import { normalizedImageType } from "./vision";
 
 export const MAX_PREFILL = 20_000;
 export const MAX_ATTACHMENT_TEXT = 40_000;
 export const MAX_ATTACHMENTS = 6;
 const MAX_LABEL = 60;
+/** A handed-over picture, as base64 characters: 4 MB of image, the same ceiling as one attached in the composer. */
+export const MAX_LAUNCH_IMAGE_B64 = Math.ceil((4 * 1024 * 1024) / 3) * 4;
 
 export interface Launch {
   prefill: string;
@@ -24,6 +39,8 @@ export interface Launch {
   mode?: Mode;
   /** A Recipes hand-off names the recipe it runs. */
   recipe?: string;
+  /** Customs (labs): the shell's crossing to this Room, once per press (core/customs-arrival.ts). */
+  crossing?: Crossing;
 }
 
 const LAUNCH_MODES: Mode[] = ["read", "ask", "full"];
@@ -65,8 +82,17 @@ function provenance(url: string, body: string): Pick<ContextAttachment, "url" | 
   return { url: safe, ...(excerpt ? { excerpt } : {}) };
 }
 
+/** A picture another view hands over (Lasso's captured area): a known image type and plain base64 within the size limit, or nothing. */
+function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
+  const mediaType = normalizedImageType(str(v.mediaType));
+  const data = str(v.data);
+  if (!mediaType || !data || data.length > MAX_LAUNCH_IMAGE_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return undefined;
+  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data };
+}
+
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
+  if (v.kind === "image") return imageOf(v);
   const body = str(v.text), url = str(v.url);
   const text = url ? `URL: ${url}${body ? `\n\n${body}` : ""}` : body;
   if (!text.trim()) return undefined;
@@ -106,6 +132,9 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   return { prompt: str(d.prompt), attachments: d.attachments, source: "intent" };
 }
 
+/** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide"]);
+
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
   const p = fromIntent(isRecord(params) ? params : {});
@@ -122,14 +151,38 @@ export function parseLaunch(params: unknown): Launch {
   const source = typeof p.source === "string" && p.source ? p.source.slice(0, 32) : undefined;
   const mode = LAUNCH_MODES.includes(p.mode as Mode) ? (p.mode as Mode) : undefined;
   const recipe = typeof p.recipe === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(p.recipe) ? p.recipe : undefined;
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send: p.send === true || (source === "palette" && !!prefill.trim()), source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
+  // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say; so
+  // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
+  const send = !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
+  const crossing = crossingOf(p, prefill);
+  if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
-export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0;
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.crossing;
 
-/** Add attachments, replacing an earlier one with the same kind and label (re-asking about the same page does not stack chips). */
+/** Keep different captured passages, even from the same address. Identical replays keep their original position. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
-  const out = cur.filter((c) => !add.some((a) => a.kind === c.kind && a.label === c.label));
-  return [...out, ...add].slice(-MAX_ATTACHMENTS);
+  const captured = (a: ContextAttachment) => a.kind === "page" && !!a.url;
+  const out = cur.filter((c) => captured(c) || !add.some((a) => !captured(a) && a.kind === c.kind && a.label === c.label));
+  for (const a of add) {
+    if (captured(a) && out.some((b) => b.kind === a.kind && b.url === a.url && b.label === a.label && b.text === a.text && b.excerpt === a.excerpt)) continue;
+    out.push(a);
+  }
+  return out.slice(-MAX_ATTACHMENTS);
+}
+
+/** A short disambiguator for identically named page attachments; it is never used as identity. */
+export function attachmentDisplayName(items: readonly ContextAttachment[], index: number, showSample = false): string {
+  const a = items[index];
+  if (!a) return "";
+  if (a.kind !== "page" || !items.some((b, i) => i !== index && b.kind === "page" && b.label === a.label)) return a.label;
+  const numbered = `${a.label} · ${index + 1}`;
+  // Review/audit metadata gets a number, never raw source text. Only the local composer asks for a sample.
+  if (!showSample) return numbered;
+  const source = (a.excerpt || "").replace(/\s+/g, " ").trim();
+  const sample = source.length > 42 ? `${source.slice(0, 42)}…` : source;
+  return sample ? `${numbered}: ${sample}` : numbered;
 }

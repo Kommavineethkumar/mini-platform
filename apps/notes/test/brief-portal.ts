@@ -116,6 +116,7 @@ export function briefPortal() {
       async delete(k: string) { kvStore.delete(k); },
       async list(prefix = "") { return [...kvStore.keys()].filter((k) => k.startsWith(prefix)); },
     };
+    let nextSend: Promise<void> | undefined;
     type FakeDriver = CollabDriver & { flush(): Promise<void>; cut(): void };
     let driver: FakeDriver | undefined;
 
@@ -130,6 +131,8 @@ export function briefPortal() {
       return {
         async load() { return { ops: copy(log), head }; },
         async send(ops) {
+          const gate = nextSend; nextSend = undefined;
+          if (gate) await gate;
           if (!online || queue.length) {
             for (const op of ops) { const at = queue.findIndex((o) => keyOf(o) === keyOf(op)); if (at >= 0) queue.splice(at, 1); queue.push(op); }
             return { head, applied: [], rejected: [], queued: true };
@@ -161,6 +164,7 @@ export function briefPortal() {
     };
     return {
       id, kv,
+      holdNextSend(gate: Promise<void>) { nextSend = gate; },
       async open(): Promise<BriefRoom> {
         return createCollabRoom<Section, BriefArrangement>(host, BRIEF_ROOM, { driver: (ctx) => (driver = makeDriver(ctx)) }) as unknown as Promise<BriefRoom>;
       },

@@ -160,13 +160,18 @@ export function requestStateView(state: string): { label: string; kind: "ok" | "
 export function reasonText(reason: string | null, scope: string | null): string {
   if (!reason) return "";
   if (reason === "budget_exceeded") return scope === "member" ? "The daily allowance is used up" : scope === "workspace" ? "This workspace's monthly budget is used up" : "The organisation's monthly budget is used up";
+  if (reason === "pricing_unavailable") return "Portal has no price for this model under the monthly limit";
   if (reason === "model_not_allowed") return "That model is not on the organisation's list";
   if (reason === "gateway_disabled") return "The organisation's model gateway is off";
   if (reason === "duplicate_request") return "Already sent once with this request id and still waiting for its reply";
   if (reason === "already_answered") return "Already answered and charged with this request id; a new attempt is charged again";
-  if (reason === "usage_estimated") return "Provider reported no usage; cost estimated from sizes";
+  if (reason === "usage_estimated") return "Provider usage was incomplete; cost was estimated";
   if (reason === "request_invalid") return "The request could not be read";
   if (reason === "outcome_unknown") return "Lost track of before its reply was booked; the provider may have charged for it";
+  if (reason === "usage_attested_correction") return "An administrator corrected the booked estimate";
+  if (reason === "usage_attested_charge") return "An administrator recorded provider-confirmed usage and cost";
+  if (reason === "usage_hold_released") return "Held capacity released after an administrator recorded no-charge evidence";
+  if (reason === "usage_unconfirmed") return "Provider accepted the request; usage is unconfirmed and the estimate is still held";
   if (reason === "provider_sent_nothing") return "The provider closed the reply without sending anything";
   const m = /^provider_status_(\d{3})$/.exec(reason);
   if (m) return `The provider answered ${m[1]}`;
@@ -178,6 +183,7 @@ export function reasonText(reason: string | null, scope: string | null): string 
 export function verdictView(verdict: string): { label: string; kind: "ok" | "warn" | "danger" | "neutral" } {
   switch (verdict) {
     case "match": return { label: "Matches the run", kind: "ok" };
+    case "released": return { label: "Hold released", kind: "neutral" };
     case "estimated": return { label: "Partly estimated", kind: "warn" };
     case "pending": return { label: "Still waiting", kind: "warn" };
     case "mismatch": return { label: "Differs from the run", kind: "danger" };
@@ -185,4 +191,16 @@ export function verdictView(verdict: string): { label: string; kind: "ok" | "war
     case "several_members": return { label: "Several members share this run id", kind: "warn" };
     default: return { label: verdict || "Unknown", kind: "neutral" };
   }
+}
+
+export const exactUsd = (micros: number) => `$${(micros / 1_000_000).toFixed(6)}`;
+export function enteredCost(text: string, allowZero = false) {
+  const match = /^(\d{1,7})(?:\.(\d{1,6}))?$/.exec(text.trim());
+  if (!match) return undefined;
+  const micros = Number(match[1]) * 1_000_000 + Number((match[2] ?? "").padEnd(6,"0"));
+  return (micros > 0 || (allowZero && micros === 0)) && micros <= 1_000_000_000_000 ? micros : undefined;
+}
+export function enteredTokens(text: string) {
+  const value = text.trim();
+  return /^\d{1,10}$/.test(value) && Number(value) <= 1_000_000_000 ? Number(value) : undefined;
 }

@@ -1,46 +1,123 @@
-import { Segmented, Checkbox, Button } from "@mini/kit";
-import type { Article } from "../core/reader";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Segmented, Checkbox, Button, Range, Condensed, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
+import type { ZoomLevel } from "@mini/types";
+import type { Article, Block } from "../core/reader";
+import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
+import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
+import { quietToast } from "../live";
+import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 
-export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark" }
+/**
+ * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.
+ * `paged` (Typeset Reader): show the typeset article as pages (a book spread in a wide pane) instead of one scroll. Off unless
+ * chosen; kept with the other Reader settings in the Browser's storage on this device, so each device remembers its own.
+ */
+export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark"; justify?: boolean; paged?: boolean }
 export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 
-export function ReaderView({ article, prefs }: { article: Article & { url: string }; prefs: ReaderPrefs }) {
+/** One block's text, with the highlights in it drawn as marks. */
+function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number) {
+  const m = marks?.get(i);
+  if (!m?.length) return b.text;
+  return runsOf(b.text, m).map((r, k) => (r.id ? <mark key={k} class={`hl hl-${r.color}`} data-hl={r.id}>{r.text}</mark> : r.text));
+}
+
+/** Pinch to shorten (Labs): who shortens the article, and whether the tab is private (then it asks first). */
+export interface ReaderZoom { condenser: Condenser; private: boolean }
+
+/**
+ * The Reader's article. With `zoom` (Labs, Pinch to shorten) a pinch shortens the article and a second one leaves one line;
+ * highlights stay word for word in the short version. With `gather` (Labs, Gathered highlights, and never on a private tab)
+ * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
+ * page (in Reader, at the passage).
+ */
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
+  const scrollEl = useRef<HTMLDivElement>(null);
+  const inEl = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
+  const store = highlightStore.value;
+  const items = useMemo(() => (gather ? highlightsFor(store, article.url) : []), [store, article.url, !!gather]);
+  const anchored = useMemo(() => (gather ? anchorAll(article.blocks, items) : []), [!!gather, article.blocks, items]);
+  const marks = useMemo(() => (gather ? marksByBlock(anchored) : null), [anchored, !!gather]);
+  const colors = useMemo(() => new Map(items.map((h) => [h.id, h.color])), [items]);
+  const terms = useMemo(() => (gather ? articleTerms(article) : null), [!!gather, article]);
+  const echoes = useMemo(() => (gather && terms ? echoesFor(store, article.url, terms) : []), [store, terms, article.url, !!gather]);
+  // A passage opened from another page's rail: once the kept highlights are read and drawn, scroll to it and let it glow.
+  const loadedNow = highlightsLoaded.value;
+  const waiting = gather ? jumpFor(article.url) : null;
+  useEffect(() => {
+    if (!waiting || !loadedNow) return;
+    pendingJump.value = null;
+    if (!jumpTo(inEl.current, waiting)) quietToast("That passage isn't on the page any more.");
+  }, [waiting, loadedNow]);
+  const scroller = useCallback(() => scrollEl.current, []);
+  const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
+  const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
+  // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
+  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
+  const level = length?.url === article.url ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  // Clear the old selection after navigation or turning the lab off. The URL check
+  // above already keeps it from sending text from the new page on its first render.
+  useEffect(() => setLength(undefined), [article.url, !!zoom]);
+  const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
+  const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
+  const blocks = article.blocks.map((b, i) => {
+    switch (b.t) {
+      case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
+      case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
+      case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
+      case "li": return <ul key={i}><li data-b={i}>{text(b, marks, i)}</li></ul>;
+      default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
+    }
+  });
   return (
-    <div class={`reader ${prefs.theme} ${prefs.font}`} role="article" aria-label={article.title}>
-      <div class="reader-in" style={{ fontSize: prefs.size }}>
+    <div ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} role="article" aria-label={article.title}>
+      <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
-        {article.blocks.map((b, i) => {
-          switch (b.t) {
-            case "h": return b.level <= 2 ? <h2 key={i}>{b.text}</h2> : <h3 key={i}>{b.text}</h3>;
-            case "quote": return <blockquote key={i}>{b.text}</blockquote>;
-            case "code": return <pre key={i}>{b.text}</pre>;
-            case "li": return <ul key={i}><li>{b.text}</li></ul>;
-            default: return <p key={i}>{b.text}</p>;
-          }
-        })}
+        {zoom ? (
+          <>
+            <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
+            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
+              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+            </ZoomRegion>
+          </>
+        ) : blocks}
       </div>
+      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
+        items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
+      {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
     </div>
   );
 }
 
-export function ReaderControls({ prefs, onChange, onAsk }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void }) {
+/** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
+export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
+  const latest = useRef(prefs);
+  useLayoutEffect(() => { latest.current = prefs; }, [prefs]);
+  const change = (patch: Partial<ReaderPrefs>) => {
+    latest.current = { ...latest.current, ...patch };
+    onChange(latest.current);
+  };
   const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
-    <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
+    <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => change({ theme })} />
   );
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 8, width: 268 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2)", width: 268 }}>
       <div class="cap">Reader</div>
-      <Segmented label="Font" value={prefs.font} onChange={(font) => onChange({ ...prefs, font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 11 }} aria-hidden="true">A</span>
-        <input class="rng" type="range" min={14} max={28} step={1} value={prefs.size} aria-label="Text size" onInput={(e) => onChange({ ...prefs, size: Number((e.target as HTMLInputElement).value) })} />
+      <Segmented label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        <span style={{ fontSize: "var(--fs-meta)" }} aria-hidden="true">A</span>
+        <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => change({ size })} />
         <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
       </div>
-      <div style={{ display: "flex", gap: 10 }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
+      <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
+      {typeset && <Segmented label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
+      {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => change({ justify })} />}
+      {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );
 }
 
-void Checkbox;

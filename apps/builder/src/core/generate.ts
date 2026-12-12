@@ -1,6 +1,8 @@
 // From a Draft to a runnable Mini app: the manifest, and the whole folder (manifest, package.json, src/main.tsx, src/styles.css, README…).
 import { partsOf } from "./blueprints";
 import { review, toManifestCapability } from "./capabilities";
+import { introOf } from "./intro";
+import { applyWidgetDesign } from "./widgetDesign";
 import type { Draft } from "./types";
 
 /** Size budgets. The skill limit is the host's (files over 64 KB are skipped); the rest keep a starter small and its review readable. */
@@ -67,6 +69,7 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
       m.widgets=[{id:"visual",title:d.name,action:"studio.widget.v1",sizes:["s","m"],defaultSize:"m",refreshSec:60}];
     }
   }
+  applyWidgetDesign(m, d);
   const hasView = Array.isArray(m.views) && (m.views as unknown[]).length > 0;
   const out: Record<string, unknown> = {
     schema: "mini.app/v1",
@@ -83,6 +86,9 @@ export function draftToManifest(d: Draft): Record<string, unknown> {
   out.capabilities = d.capabilities.map(toManifestCapability);
   out.roles = ["desktop", "server"];
   out.minHost = "0.1.0";
+  // First look (Labs): only once the author has written a note with a title and a body.
+  const intro = introOf(d);
+  if (intro) out.intro = intro;
   return out;
 }
 

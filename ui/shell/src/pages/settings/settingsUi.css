@@ -1,19 +1,88 @@
 /* Settings building blocks (SettingsUi.tsx): one card per group, one-line rows, an optional "?" tip, and the highlight a search result leaves. Tokens only. */
-.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group { background: var(--c-group-c, var(--raised)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, var(--card-shadow)); padding: var(--sp-05) var(--sp-4); }
 .set-group[data-flush] { padding: 0; }
-.set-group-head { padding: 12px 0 2px; }
-.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
-.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
-.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); transition: background-color var(--dur-layout) var(--ease); }
+.set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
+/* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
+.set-group-head:last-child { padding-bottom: var(--sp-3); }
+.set-group-head .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
 .set-row:first-child, .set-group-head + .set-row { border-top: 0; }
-.set-row .tx { flex: 1; min-width: 0; }
-.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
-.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
-.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
+/* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
+   moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
+.set-row .tx { flex: 1 1 200px; min-width: 0; }
+/* A row whose trailing controls are small and fixed (a workspace: Open, then its menu): the words give way and wrap, and the
+   controls stay on the row. Left to wrap, a 343px row put the menu button alone on a second line for want of 3px. */
+.set-row.set-row-inline { flex-wrap: nowrap; }
+.set-row.set-row-inline > :not(.tx) { flex: none; }
+/* A name with no spaces (a workspace called after a file path) breaks where the row ends, instead of running under the
+   row's buttons and out of the card. `anywhere`, since the title's text is a flex item and must be allowed to shrink. */
+.set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: break-word; }
+.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
+/* Drawn 18px; the press area reaches 24px. */
+.set-help-btn { position: relative; }
+.set-help-btn::before { content: ""; position: absolute; inset: -3px; border-radius: inherit; }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
-.set-help { margin: -4px 0 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
-/* A setting found by search: the row lights up with the accent for a moment, then settles. */
+.set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
+/* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
+   radius on every row would bend its top hairline up at both ends. */
+.set-row.set-flash { border-radius: var(--r-sm); }
 .set-row.set-flash, .set-group.set-flash { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 :root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
+/* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
+   but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
+.set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+/* Your packs under Appearance › Theme pack (ThemePacks.tsx, flow SET-11): a small heading, then a row a theme.json can be
+   dropped on (dashed until a file is held over it, then lit with the accent), then one row per pack. */
+.set-packs { border-top: 1px solid var(--hair); padding: var(--sp-2) 0 var(--sp-1); }
+.set-packs-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-1); }
+.set-pack-drop { margin: var(--sp-1) 0; padding: 0 var(--sp-25); border-radius: var(--r-md); outline: 1.5px dashed var(--hair3); outline-offset: -2px; transition: background-color var(--dur-fast) var(--ease); }
+.set-pack-drop.over { background: color-mix(in srgb, var(--sys-accent) 10%, transparent); outline-color: var(--sys-accent); }
+@media (forced-colors: active) { .set-pack-drop.over { outline-color: Highlight; } }
+/* The section list says when it has more than it shows (index.tsx useNavScrollCue): the cut edge fades out. */
+.set-layout > nav[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); }
+.set-layout > nav[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); }
+.set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
+/* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
+   --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
+/* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
+.set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
+.set-sub-head { display: flex; align-items: flex-end; gap: var(--sp-3); padding: var(--sp-1) 0 0; }
+.set-sub-head .t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.set-sub-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
+/* Disclosures in Settings (Models › Models and usage, Relay › Advanced connection settings, licence texts): the kit's chevron,
+   aligned with the row text, not the browser's black triangle. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details > summary, .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: default; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details > summary::-webkit-details-marker, .set-disc > summary::-webkit-details-marker { display: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details > summary::before, .set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details[open] > summary::before, .set-disc[open] > summary::before { transform: rotate(45deg); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+/* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
+   control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
+   then scrolls inside the row instead of pushing the page wider than its pane. */
+@container (max-width: 620px) {
+  /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
+  .set-layout .set-row > :last-child { max-width: 100%; justify-content: flex-start !important; }
+  .set-layout .set-row .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .set-layout .set-row .mini-seg::-webkit-scrollbar { display: none; }
+  .set-layout .set-row .mini-seg > button { padding: 0 var(--sp-2); }
+}
+/* Compact density (html[data-density="compact"], a fine pointer only; styles.css tightens the kit's control tokens): Settings
+   rows, card heads and the section list get a step tighter too, so the choice shows on the page and not only in the controls. */
+:root[data-density="compact"][data-pointer="fine"] .set-row { padding: var(--sp-2) 0; }
+:root[data-density="compact"][data-pointer="fine"] .set-group-head { padding: var(--sp-25) 0 0; }
+:root[data-density="compact"][data-pointer="fine"] .set-group-head:last-child { padding-bottom: var(--sp-25); }
+:root[data-density="compact"][data-pointer="fine"] .set-layout > nav .row { min-height: max(28px, var(--row)); }
+:root[data-density="compact"][data-pointer="fine"] .set-sub { gap: var(--sp-2); }

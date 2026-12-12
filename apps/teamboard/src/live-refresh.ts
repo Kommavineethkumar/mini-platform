@@ -3,8 +3,11 @@ import type { MiniEvent } from "@mini/types";
 
 type EventSource = Pick<Mini, "on" | "eventsConnected">;
 
+const FOCUS_COOLDOWN_MS = 250;
+
 export function createPortalRefresh(refresh: () => void, account: string | undefined, org: string | undefined, scopes: string[], delay = 150) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastResumeAt = 0;
   const schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(() => { timer = undefined; refresh(); }, delay);
@@ -15,21 +18,32 @@ export function createPortalRefresh(refresh: () => void, account: string | undef
     schedule();
   };
   const resync = (event: MiniEvent) => { if (matches(event)) schedule(); };
-  const refreshNow = () => { clearTimeout(timer); timer = undefined; refresh(); };
+  const refreshNow = () => { clearTimeout(timer); timer = undefined; lastResumeAt = Date.now(); refresh(); };
+  const onResume = () => {
+    const now = Date.now();
+    if (now - lastResumeAt < FOCUS_COOLDOWN_MS) return;
+    refreshNow();
+  };
   const subscribe = (mini: EventSource) => {
     const offInvalidate = mini.on("portal.invalidate", invalidate);
     const offResync = mini.on("portal.resync", resync);
-    const offVisibility = mini.on("visibility", (visible) => { if (visible) refreshNow(); });
-    const fallback = window.setInterval(() => {
-      if (!mini.eventsConnected && document.visibilityState === "visible") refreshNow();
-    }, 60_000);
-    const onFocus = () => refreshNow();
-    const onVisibility = () => { if (document.visibilityState === "visible") refreshNow(); };
+    // The 60 s fallback runs only while the shell shows this frame and the document is visible; a parked frame keeps no timer.
+    let shellShown = true;
+    let fallback: number | undefined;
+    const stopFallback = () => { if (fallback !== undefined) { window.clearInterval(fallback); fallback = undefined; } };
+    const syncFallback = () => {
+      if (!(shellShown && document.visibilityState === "visible")) { stopFallback(); return; }
+      if (fallback === undefined) fallback = window.setInterval(() => { if (!mini.eventsConnected) refreshNow(); }, 60_000);
+    };
+    const offVisibility = mini.on("visibility", (visible) => { shellShown = !!visible; syncFallback(); if (visible) onResume(); });
+    syncFallback();
+    const onFocus = () => onResume();
+    const onVisibility = () => { syncFallback(); if (document.visibilityState === "visible") onResume(); };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       offInvalidate(); offResync(); offVisibility();
-      window.clearInterval(fallback);
+      stopFallback();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
       clearTimeout(timer);

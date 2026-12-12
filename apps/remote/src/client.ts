@@ -82,7 +82,7 @@ export function isMissing(e: unknown): boolean {
 
 // ================================================================ A. inside Mini
 
-export type MiniApi = Pick<Mini, "request" | "invoke" | "on" | "ui" | "activity" | "view" | "settings" | "context"> & { hostUrl?: string };
+export type MiniApi = Pick<Mini, "request" | "invoke" | "on" | "ui" | "activity" | "view" | "settings" | "context"> & Partial<Pick<Mini, "visible" | "onActive">> & { hostUrl?: string };
 
 const list = (v: unknown, key: string): any[] => (Array.isArray(v) ? v : isObj(v) && Array.isArray(v[key]) ? (v[key] as any[]) : []);
 
@@ -135,6 +135,7 @@ export async function synthesizeSnapshot(mini: MiniApi, prev?: RemoteSnapshot | 
       ...(r.detail?.prompt ? { prompt: String(r.detail.prompt) } : {}),
       ...(Array.isArray(r.detail?.choices) ? { choices: r.detail.choices } : {}),
       ...(r.detail?.allowText !== undefined ? { allowText: !!r.detail.allowText } : {}),
+      ...(isObj(r.detail?.card) ? { card: r.detail.card } : {}),
     })),
     sessions: list(sessions, "sessions").filter(isObj).map((x: any) => ({ id: String(x.id), appId: String(x.appId ?? ""), title: String(x.title ?? x.id), kind: String(x.kind ?? "session"), status: String(x.status ?? "running"), startedAt: Number(x.startedAt ?? 0) })),
     recentActivity: (Array.isArray(activity) ? activity : []).filter(isObj).map((e: any) => ({ id: String(e.id), at: Number(e.at ?? 0), ...(e.appId ? { appId: e.appId } : {}), ...(e.action ? { action: e.action } : {}), kind: String(e.kind ?? ""), summary: String(e.summary ?? ""), result: String(e.result ?? "ok"), actorKind: String(e.actor?.kind ?? "user") })),
@@ -243,15 +244,18 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
       let visible = true;
       let debounce: ReturnType<typeof setTimeout> | undefined;
       let poll: ReturnType<typeof setInterval> | undefined;
+      let offState: (() => void) | undefined;
+      // Event-driven refreshes run only for the listener of this start and only while its frame is on screen.
       const schedule = () => {
+        if (listener !== l || !visible) return;
         if (debounce !== undefined) clearTimeout(debounce);
-        debounce = setTimeout(() => { debounce = undefined; void refresh(); }, debounceMs);
+        debounce = setTimeout(() => { debounce = undefined; if (listener === l) void refresh(); }, debounceMs);
       };
-      const startPoll = () => { if (listener === l && fallback && visible && poll === undefined) poll = setInterval(() => void refresh(), pollMs); };
+      const startPoll = () => { if (listener === l && fallback && visible && poll === undefined) poll = setInterval(() => { if (listener === l) void refresh(); }, pollMs); };
       const stopPoll = () => { if (poll !== undefined) { clearInterval(poll); poll = undefined; } };
       const offs: (() => void)[] = [];
       const sub = (event: string, cb: (v: any) => void) => { try { offs.push(mini.on(event as never, cb as never)); } catch { /* not ready (tests) */ } };
-      sub("remote.state", (e: unknown) => {
+      const onState = (e: unknown) => {
         if (listener !== l) return;
         if (!isObj(e)) { schedule(); return; }
         if (isObj(e.snapshot)) {
@@ -264,24 +268,44 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
           pairingVersion++;
           l.pairing?.(e.pairing as unknown as PairingStatus);
         }
-      });
+      };
+      // A parked frame holds no `remote.state` subscription, so the shell can tell the host that nobody is watching.
+      const watchState = () => {
+        if (offState !== undefined) return;
+        try { offState = mini.on("remote.state" as never, onState as never); } catch { /* not ready (tests) */ }
+      };
+      const park = () => {
+        if (debounce !== undefined) { clearTimeout(debounce); debounce = undefined; }
+        stopPoll();
+        offState?.();
+        offState = undefined;
+      };
+      const setVisible = (v: boolean) => {
+        if (listener !== l || v === visible) return;
+        visible = v;
+        l.visibility?.(v);
+        if (v) { watchState(); schedule(); startPoll(); } else park();
+      };
       sub("requests.changed", schedule);
       sub("sessions.changed", schedule);
       sub("apps.changed", schedule);
       sub("context", schedule);
       sub("slot", (s: string) => l.slot?.(s));
       sub("settings", (s: Record<string, unknown>) => l.settings?.(s));
-      sub("visibility", (v: boolean) => {
-        visible = !!v;
-        l.visibility?.(visible);
-        if (visible) { schedule(); startPoll(); } else stopPoll();
-      });
+      // `onActive` reports the shell's visibility and the document's, and reports the current one at once. A host
+      // object without it (an older SDK, a test) gives the shell's `visibility` event and maybe a `visible` flag.
+      if (typeof mini.onActive === "function") {
+        try { offs.push(mini.onActive(setVisible)); } catch { /* not ready (tests) */ }
+      } else {
+        if (mini.visible === false) setVisible(false);
+        sub("visibility", (v: boolean) => setVisible(!!v));
+      }
+      if (visible) watchState();
       void refresh().then(startPoll);
       return () => {
         if (listener === l) listener = null;
-        if (debounce !== undefined) clearTimeout(debounce);
-        stopPoll();
-        offs.forEach((off) => off());
+        park();
+        offs.splice(0).forEach((off) => off());
       };
     },
     async send(cmd, actionContext) {

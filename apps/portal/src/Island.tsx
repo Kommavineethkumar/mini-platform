@@ -21,7 +21,6 @@ export function IslandView() {
   useEffect(() => {
     if (isLocalContext(ctx) || !ctx.account) { setText("Portal"); setN(0); return; }
     let live = true;
-    let visible = document.visibilityState !== "hidden";
     api.setAccount(ctx.account);
     let orgKey = bare(ctx.org);
     const load = async () => {
@@ -40,17 +39,13 @@ export function IslandView() {
       } catch { /* the island stays as it was */ }
     };
     void load();
-    let t: ReturnType<typeof setInterval> | null = null;
-    const setVisible = (v: boolean) => {
-      visible = v;
-      if (v && !t) t = setInterval(() => void load(), 60_000);
-      if (!v && t) { clearInterval(t); t = null; }
-    };
-    setVisible(visible);
+    // Polls only while the shell shows this frame and the document is visible; becoming active again reads once at once.
+    const stopPoll = mini.activeInterval(() => void load(), 60_000, { resume: "always" });
     const co = createCoalescer(() => void load(), 600);
-    const onFocus = () => { setVisible(true); co.setVisible(true); void load(); };
+    const offActive = mini.onActive((active) => co.setVisible(active));
+    const onFocus = () => { if (mini.visible) void load(); };
     window.addEventListener("focus", onFocus);
-    const offs: (() => void)[] = [mini.on("visibility", (v) => { setVisible(v); co.setVisible(v); if (v) void load(); })];
+    const offs: (() => void)[] = [];
     const onEvent = (e: HostPortalEvent) => {
       const sc = orgKey ? scopesOf(e, ctx.account!, orgKey) : null;
       if (sc && sc.some((x) => x === "catalog" || x === "members" || x === "tree")) co.add(sc);
@@ -58,11 +53,11 @@ export function IslandView() {
     for (const type of ["portal.invalidate", "portal.resync"]) {
       try { offs.push(mini.on(type, (e) => onEvent({ ...(e as object), type }))); } catch { /* no host event stream: the timer covers it */ }
     }
-    return () => { live = false; if (t) clearInterval(t); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
+    return () => { live = false; stopPoll(); offActive(); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
   }, [ctx.account, ctx.org]);
   return (
     <button type="button" onClick={() => mini.ui.openView({ view: "main", params: { section: n > 0 ? "approvals" : "home" } })} aria-label={text}
-      style={{ display: "flex", alignItems: "center", gap: 8, height: "100%", width: "100%", border: 0, background: "transparent", fontSize: 12.5, fontWeight: 600, padding: "0 10px" }}>
+      style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", height: "100%", width: "100%", border: 0, background: "transparent", fontSize: 12.5, fontWeight: "var(--fw-semibold)", padding: "0 var(--sp-25)" }}>
       {n > 0 && <Dot color="var(--agent)" />}{text}
     </button>
   );

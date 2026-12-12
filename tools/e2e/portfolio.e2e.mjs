@@ -147,14 +147,17 @@ try {
   await check("review: nothing is marked until the lead reviews, then only what changed", async () => {
     const before = await lead();
     must(before.review === null && item(before, ms.api).changes === undefined, "marks before any review", before.review);
-    const reviewed = await A("POST", `/portfolios/${PF}/reviews`, {});
+    const reviewed = await A("POST", `/portfolios/${PF}/reviews`, { reviewVersion: before.reviewVersion });
     must(reviewed.review.id?.startsWith("pfr_"), "no review id");
     const quiet = await lead();
     must(quiet.items.every((i) => i.changes.length === 0), "something is marked right after a review");
     await A("PATCH", `/milestones/${ms.bill}`, { dueDate: "2030-07-01" });
+    const stale = await call("POST", `/portfolios/${PF}/reviews`, who.admin.token, { reviewVersion: quiet.reviewVersion });
+    must(stale.status === 409 && stale.json?.error?.detail?.reason === "portfolio_review_stale", "the old view marked a newer date reviewed");
     const added = await milestone(BILL, "Pricing page", "2030-08-01");
     await share("milestone", added);
     const v = await lead();
+    must(v.review.id === reviewed.review.id, "a refused review changed the review baseline");
     must(JSON.stringify(item(v, ms.bill).changes) === '["due_changed"]' && item(v, ms.bill).previousDue === "2030-03-01", "moved date not marked", item(v, ms.bill));
     must(JSON.stringify(item(v, added).changes) === '["added"]', "new item not marked");
     return { changed: v.items.filter((i) => i.changes.length).length };
@@ -169,7 +172,7 @@ try {
     await A("PATCH", `/milestones/${ms.ra}`, { status: "closed" });
     const dep = await depend("milestone", ms.rb, sh.ra);
     must(dep.status === 200, `milestone dependency refused: ${dep.status} ${redact(dep.json).slice(0, 200)}`);
-    await A("POST", `/portfolios/${PF}/reviews`, {});
+    await A("POST", `/portfolios/${PF}/reviews`, { reviewVersion: (await lead()).reviewVersion });
     must(!(await lead()).risks.some((r) => r.blockerItemId === ms.ra), "a finished blocker is at risk");
     await A("PATCH", `/milestones/${ms.ra}`, { status: "open" });
     const v = await lead();

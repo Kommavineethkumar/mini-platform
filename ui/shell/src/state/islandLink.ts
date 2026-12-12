@@ -72,6 +72,8 @@ export class LinkBroker {
   private o: Required<Omit<BrokerOptions, "builtins">> & { builtins: Builtin[] };
   /** Called when the set of live providers changes (the shell re-reads which presenter to use). */
   onChange: () => void = () => {};
+  /** Called with every state a provider publishes, and with `undefined` when a provider that had published goes away (the shell follows Voice's session for Talk and point). */
+  onState: (link: string, appId: string, data: unknown) => void = () => {};
 
   constructor(private env: BrokerEnv, opts: BrokerOptions = {}) {
     this.o = { openTimeoutMs: 2500, callTimeoutMs: 2500, staleMs: 10_000, retryMs: [1000, 3000, 10_000, 30_000], builtins: [], maxPublishPerSec: 150, maxSignalsPerSec: 1000, maxCallsPerSec: 30, ...opts };
@@ -171,6 +173,7 @@ export class LinkBroker {
     if (r.role === "consumer") {
       if (r.bound) this.env.frame(r.bound.frameId)?.command("link.close", { link: r.link, consumer: { appId: r.appId } }, 500).catch(() => {});
     } else {
+      if (r.lastState !== undefined) this.onState(r.link, r.appId, undefined);
       for (const c of this.regs.values()) if (c.role === "consumer" && c.link === r.link && c.bound?.frameId === r.frameId) this.setDown(c, reason);
     }
     this.reconcile();
@@ -257,6 +260,7 @@ export class LinkBroker {
     if (!this.allow(p, msg.kind === "state" ? "pub" : "sig")) return;
     if (msg.kind === "state") {
       p.lastState = msg.data;
+      this.onState(p.link, p.appId, msg.data);
       for (const c of this.consumersOf(p)) { this.env.frame(c.frameId)?.post({ type: "link.data", link: p.link, kind: "state", data: msg.data }); this.stats.relayedState++; }
       return;
     }

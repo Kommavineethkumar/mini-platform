@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sidebar · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+:root{
+  --s-blue:light-dark(#5b84d4,#7ba2f2);--s-orange:light-dark(#d68a3e,#eaa05e);--s-green:light-dark(#4a9c6a,#62bb85);--s-purple:light-dark(#8a70cf,#a98fe6);
+  --s-gray:light-dark(#8a8d99,#8f92a0);--s-amber:light-dark(#d9a53a,#eab94f);--s-teal:light-dark(#26a8b5,#4cc3d6);--s-red:light-dark(#d92d20,#ff453a);
+  --s-fill:light-dark(rgba(0,0,0,.045),rgba(255,255,255,.06));--s-fill2:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));--s-sel:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.13));
+  --s-panel:light-dark(#fff,#1b1b20);--s-toast:light-dark(rgba(28,28,32,.93),rgba(246,246,248,.95));--s-toastink:light-dark(#f5f5f7,#111216);--s-acc:light-dark(#0071e3,#3a95ff);
+}
+/* ---------- frame ---------- */
+.sbx-w{container-type:inline-size}
+.sbx{display:grid;grid-template-columns:var(--sbw,244px) minmax(0,1fr);height:440px;font-size:12.5px;line-height:1.35;position:relative;overflow:hidden;color:var(--ink);background:var(--win-bg)}
+.sbx>*{min-height:0}
+.x-ic{display:block;flex:none}
+.x-grow{flex:1}
+.m{color:var(--muted);font-size:11px;flex:none}
+.x-k{font:500 10.5px/16px var(--font);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair-2);border-radius:4px;padding:0 5px}
+.x-side{display:flex;flex-direction:column;gap:6px;padding:8px 8px 0;background:var(--surface-2);border-right:1px solid var(--hair);overflow:hidden;position:relative;min-width:0}
+.x-top{display:flex;align-items:center;gap:6px;min-height:26px}
+.x-mos{width:16px;height:16px;border-radius:5px;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:1px;overflow:hidden;flex:none;box-shadow:0 0 0 .5px var(--hair-2)}
+.x-mos i:nth-child(1){background:var(--s-blue)}.x-mos i:nth-child(2){background:var(--s-orange)}.x-mos i:nth-child(3){background:var(--s-green)}.x-mos i:nth-child(4){background:var(--s-purple)}
+.x-ws{flex:1;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-ib{width:26px;height:26px;flex:none;border:0;background:transparent;border-radius:7px;display:grid;place-items:center;color:var(--ink-2);cursor:pointer;padding:0;position:relative}
+.x-ib:hover{background:var(--s-fill2)}.x-ib.sm{width:22px;height:22px}.x-ib.acc{background:var(--s-acc);color:#fff}
+.x-search{display:flex;align-items:center;gap:7px;height:30px;padding:0 8px;border:0;border-radius:9px;background:var(--s-fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--muted);width:100%;text-align:left;cursor:text;flex:none}
+.x-search .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink-2)}
+.x-search.focus{box-shadow:inset 0 0 0 1.5px var(--s-acc)}
+.x-fi{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;outline:0;padding:0}
+.x-lens{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:2px;border-radius:9px;background:var(--s-fill2);flex:none}
+.x-lens button{position:relative;border:0;background:transparent;height:24px;border-radius:7px;font-size:12px;font-weight:550;color:var(--muted);cursor:pointer}
+.x-lens button[aria-pressed=true]{background:var(--s-panel);color:var(--ink);box-shadow:0 0 0 .5px var(--hair-2),0 1px 2px rgba(0,0,0,.12)}
+.x-auto{position:absolute;top:3px;right:4px;width:5px;height:5px;border-radius:50%;background:var(--s-acc)}
+.x-auto.st{position:static;display:inline-block;vertical-align:middle;margin:0 2px}
+.x-pins{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;flex:none}
+.x-pin{position:relative;height:38px;border-radius:10px;background:var(--s-fill);box-shadow:inset 0 0 0 1px var(--hair);display:grid;place-items:center;cursor:pointer}
+.x-pin:hover{background:var(--s-fill2)}.x-pin.sel{background:var(--s-sel);box-shadow:inset 0 0 0 1px var(--hair-2)}
+.x-pin.pop{animation:x-pop .45s cubic-bezier(.3,1.6,.5,1)}
+.x-pin .bd{position:absolute;top:-3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--s-acc);color:#fff;font-size:10px;font-weight:650;display:grid;place-items:center}
+.x-upd{position:absolute;top:-4px;right:2px;width:16px;height:16px;border-radius:50%;background:var(--s-acc);color:#fff;display:grid;place-items:center;cursor:pointer;animation:x-pulse 2s infinite}
+.x-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -4px;padding:0 4px 10px;scrollbar-width:thin}
+.x-body.col{display:flex;flex-direction:column;overflow:hidden}
+.x-body.j{overflow:visible}.x-side.joinable{overflow:visible}
+.x-foot{flex:none;display:flex;align-items:center;gap:2px;height:44px;margin:0 -8px;padding:0 8px;border-top:1px solid var(--hair)}
+.x-av{width:22px;height:22px;border-radius:50%;background:linear-gradient(140deg,#6fa0ff,#9a6fe0 60%,#e58fb8)}
+.x-fv{--fc:#888;flex:none;width:16px;height:16px;border-radius:5px;background:var(--fc);color:#fff;font-size:9.5px;font-weight:700;display:grid;place-items:center;line-height:1;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.22)}
+.x-fv.lg{width:24px;height:24px;border-radius:7px;font-size:12.5px}
+/* rows */
+.x-row{position:relative;display:flex;align-items:center;gap:8px;min-height:30px;padding:0 8px;border-radius:7px;border:0;background:transparent;text-align:left;width:100%;color:var(--ink);cursor:pointer;font:inherit;white-space:nowrap;margin-bottom:1px}
+.x-row:hover{background:var(--s-fill)}
+.x-row.sel{background:var(--s-sel);box-shadow:inset 0 0 0 1px var(--hair-2)}
+.x-row .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.x-row.sel .t{font-weight:600}
+.x-row.dim{opacity:.72}.x-row.dim2{opacity:.45}
+.x-row.new{animation:x-new 1.4s ease-out}
+.x-row.lift{box-shadow:0 8px 20px -6px rgba(0,0,0,.4),inset 0 0 0 1px var(--s-acc);background:var(--s-panel);z-index:2;transform:rotate(-.6deg)}
+.x-row.onscr::after{content:"";position:absolute;left:-3px;top:8px;bottom:8px;width:2px;border-radius:1px;background:var(--s-acc)}
+.x-row.kf{outline:2px solid var(--s-acc);outline-offset:-2px}
+.x-row.closed .t{color:var(--ink-2)}.x-row.hot{background:var(--accent-wash)}
+.x-row.fly{animation:x-fly .9s cubic-bezier(.2,.8,.2,1)}
+.x-row.join{margin-right:-9px;width:calc(100% + 9px);border-radius:7px 0 0 7px;background:var(--win-bg);box-shadow:inset 1px 0 0 var(--s-acc),inset 0 1px 0 var(--s-acc),inset 0 -1px 0 var(--s-acc);z-index:3}
+.x-row.x-new{color:var(--muted)}
+.x-row.x-gone{animation:x-gone .9s ease forwards;overflow:hidden;color:var(--muted)}
+.x-x{display:none;width:20px;height:20px;margin-right:-4px;border:0;background:transparent;border-radius:5px;place-items:center;color:var(--muted);padding:0;cursor:pointer}
+.x-x:hover{background:var(--s-fill2);color:var(--ink)}
+.x-row:hover .x-x,.x-row.hov .x-x{display:grid}.x-row:hover>.m,.x-row.hov>.m{display:none}
+.x-dot{width:6px;height:6px;border-radius:50%;background:var(--sc);flex:none}
+.x-lic{display:grid;place-items:center;width:16px;color:var(--muted)}
+.x-inl{display:flex;gap:4px;margin-left:auto}
+.x-chk{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--hair-2);display:grid;place-items:center;color:#fff;font-size:10px;flex:none}
+.x-chk.on{background:var(--s-acc);box-shadow:none}
+.x-pm{display:inline-grid;place-items:center;color:var(--muted);flex:none}.x-pm.f{color:var(--s-acc)}
+.x-sec{display:flex;align-items:center;gap:6px;padding:10px 8px 3px;font-size:11px;font-weight:600;color:var(--muted)}
+.x-sec>span:first-child{flex:1}
+.x-b{height:22px;padding:0 8px;border-radius:6px;border:0;background:var(--s-fill2);color:var(--ink);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none;cursor:pointer;white-space:nowrap}
+.x-b:hover{background:var(--s-sel)}.x-b.acc{background:var(--s-acc);color:#fff}.x-b.busy{opacity:.8;cursor:default}
+.x-pill{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:99px;background:var(--s-fill2);color:var(--ink-2);font:600 10.5px/1 var(--font);white-space:nowrap;flex:none}
+.x-pill.built{background:var(--accent-wash);color:var(--accent)}.x-pill.ok{background:var(--ground-wash);color:var(--ground-ink)}.x-pill.bad{background:light-dark(rgba(179,38,30,.1),rgba(255,138,128,.15));color:light-dark(#b3261e,#ff8a80)}
+.x-fan{display:flex;align-items:center;flex:none;padding-left:6px}
+.x-fan i{width:13px;height:10px;border-radius:3px;background:var(--fc);margin-left:-6px;box-shadow:0 0 0 1.5px var(--surface-2),inset 0 1px 0 rgba(255,255,255,.25);transform:rotate(calc((var(--i) - 1)*5deg))}
+.x-fan.sq i{width:14px;height:14px;border-radius:4px;transform:none;margin-left:-5px}
+/* runs */
+.x-run{position:relative;display:flex;align-items:center;gap:8px;min-height:32px;margin:2px 0 3px;padding:0 8px;border-radius:7px;color:var(--ink-2);cursor:pointer}
+.x-ri{display:grid;place-items:center;color:var(--s-acc);position:relative}
+.x-run .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-bar{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:1px;background:var(--s-fill2);overflow:hidden}
+.x-bar::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);border-radius:1px;background:linear-gradient(90deg,var(--s-acc),#9cc8ff,var(--s-acc));background-size:200% 100%;animation:x-slide 2.6s linear infinite}
+.x-run.needs{background:color-mix(in srgb,var(--s-acc) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--s-acc) 38%,transparent)}
+.x-run.needs .x-ri::before{content:"";position:absolute;inset:-3px;border-radius:50%;box-shadow:0 0 0 1.5px var(--s-acc);animation:x-ping 2.2s ease-out infinite}
+.dim2{opacity:.45}
+/* miniature */
+.x-mini{display:block;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--rc) 12%,var(--s-fill));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc) 30%,var(--hair));flex:none}
+.x-mini.big{margin:2px 0 0}.x-mini.big .x-cells{height:92px}
+.x-mini.sm{width:92px;padding:2px;border-radius:8px}.x-mini.sm .x-cells{height:40px}
+.x-cells{display:flex;gap:3px}
+.x-cell{position:relative;flex:var(--w,1) 1 0;border-radius:7px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);padding:6px 6px 0;overflow:hidden;display:flex;flex-direction:column;gap:5px;transition:box-shadow .2s,background-color .2s}
+.x-mini.big .x-cell{cursor:pointer}
+.x-mini.big .x-cell:hover{background:color-mix(in srgb,var(--ac) 6%,var(--s-panel))}
+.x-cell.f{background:color-mix(in srgb,var(--ac) 9%,var(--s-panel));box-shadow:0 0 0 1.5px var(--ac),0 2px 8px -2px color-mix(in srgb,var(--ac) 40%,transparent)}
+.x-cell.drop{box-shadow:inset 0 0 0 2px var(--ac)}
+.x-cell.drop-r{background:color-mix(in srgb,var(--ac) 14%,var(--s-panel));box-shadow:inset -5px 0 0 var(--ac)}
+.x-mhd{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;min-width:0}
+.x-mhd .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.x-mhd .x-fv{width:12px;height:12px;border-radius:4px;font-size:7.5px}
+.x-hero{display:block;flex:1;min-height:8px;border-radius:4px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 26%,var(--s-fill2)),color-mix(in srgb,var(--ac) 8%,var(--s-fill)))}
+.x-ln{display:block;flex:none;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ac,var(--s-gray)) 22%,var(--s-fill2))}
+.x-ln.s{width:58%;margin-bottom:6px}
+.x-mini.sm .x-mhd .t,.x-mini.sm .x-ln{display:none}.x-mini.sm .x-cell{padding:4px}
+.x-mini.pulse{animation:x-glow 2s ease-in-out infinite}
+.x-dock{display:flex;align-items:center;gap:5px;margin-top:3px;height:16px;padding:0 6px;border-radius:5px;background:var(--s-fill2);font-size:10px;color:var(--muted)}
+.x-rmh{display:flex;align-items:center;gap:8px;padding:4px 4px 6px 8px;min-height:30px}
+.x-rmt{font-weight:650;font-size:13px}
+.x-tgl{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:11.5px;font-weight:550;cursor:pointer}
+.x-tgl:hover{background:var(--s-fill2);color:var(--ink)}.x-tgl[aria-pressed=true]{background:var(--accent-wash);color:var(--accent)}
+.x-rc{display:flex;align-items:center;gap:8px;padding:8px 8px 4px;min-height:32px;border-radius:8px}
+.x-rc .x-rn{font-size:14px;font-weight:650}
+.x-rc.x-off{display:none}.x-rc.bump .m{color:var(--s-acc);font-weight:700}.x-rc.dz{outline:1.5px dashed var(--hair-2);outline-offset:-2px}.x-rc.dz.over{background:var(--accent-wash);outline-color:var(--s-acc)}
+.x-rc.pulse .x-cdot{animation:x-glow 1.8s ease-in-out infinite}
+.x-cdot{width:10px;height:10px;border-radius:50%;background:var(--sc);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--sc) 24%,transparent)}
+.x-need{font-size:10.5px;font-weight:650;color:var(--accent);padding:1px 7px;border-radius:99px;background:var(--accent-wash)}
+.x-rr{display:flex;align-items:center;gap:10px;padding:6px 6px;border-radius:10px;cursor:pointer}
+.x-rr:hover{background:var(--s-fill)}.x-rr.new{animation:x-new 1.4s ease-out}.x-rr.spot{background:var(--accent-wash)}
+.x-rx{flex:1;min-width:0;display:flex;flex-direction:column}
+.x-rn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-nd{display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--s-acc)}
+.x-vs{position:relative;display:block;height:6px;margin-top:4px;border-radius:3px;background:var(--s-fill2)}
+.x-vs i{position:absolute;top:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--sc)}
+.x-vs b{position:absolute;top:-1px;bottom:-1px;right:0;width:1.5px;border-radius:1px;background:var(--s-red)}
+.x-hall{margin-top:6px}.x-tray{display:flex;align-items:center;gap:6px}.x-tray .x-row{flex:1}
+.x-tray.glow{border-radius:9px;animation:x-glow 1.8s ease-in-out infinite}
+/* panes (screen side) */
+.sbx-main{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--win-bg);overflow:hidden}
+.x-cols{flex:1;display:flex;min-height:0}
+.x-pane{position:relative;flex:var(--w,1) 1 0;display:flex;flex-direction:column;border-left:1px solid var(--hair);min-width:0}
+.x-pane:first-child{border-left:0}
+.x-pane.f .x-ph{box-shadow:inset 0 -2px 0 var(--ac)}.x-pane.dim .x-pb{opacity:.55}
+.x-pane.new{animation:x-new 1.4s ease-out}.x-pane.joined .x-ph{background:linear-gradient(90deg,var(--s-sel),var(--win-bar) 40%)}
+.x-ph{height:32px;display:flex;align-items:center;gap:7px;padding:0 9px;border-bottom:1px solid var(--hair);background:var(--win-bar);font-size:12px;color:var(--muted);flex:none}
+.x-addr{flex:1;min-width:0;height:22px;border-radius:7px;background:var(--s-fill2);padding:0 8px;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap}
+.x-addr .t{overflow:hidden;text-overflow:ellipsis}.x-addr.muted,.x-addr .muted{color:var(--muted)}
+.x-addr.edit{box-shadow:inset 0 0 0 1.5px var(--s-acc);background:var(--s-panel);color:var(--ink)}
+.x-ai{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--ink);outline:0}
+.x-caret{width:1.5px;height:14px;background:var(--s-acc);animation:x-blink 1s steps(1) infinite}
+.x-pb{position:relative;flex:1;min-height:0;padding:12px;display:flex;flex-direction:column;gap:7px;overflow:hidden}
+.x-pt{font-size:14px;font-weight:650;letter-spacing:-.01em;line-height:1.25}
+.x-p{display:block;flex:none;height:6px;border-radius:3px;background:var(--hair)}.x-p.s{width:60%}
+.x-sbar{position:absolute;right:3px;top:44px;width:4px;height:44px;border-radius:2px;background:var(--hair-2);transform:translateY(calc(var(--p)*1.6px))}
+.x-code{display:flex;flex-direction:column;gap:3px;font:11px/1.5 var(--mono);color:var(--ink-2)}
+.x-code span{display:inline-block;width:20px;color:var(--muted)}
+.x-term{font:11px/1.5 var(--mono);color:var(--ink-2);background:var(--s-fill);border-radius:8px;padding:8px}.x-term .ok{color:var(--ground-ink)}
+.x-bub{max-width:88%;padding:6px 10px;border-radius:12px;background:var(--s-fill2);font-size:12px}.x-bub.me{align-self:flex-end;background:var(--accent-wash);color:var(--accent)}
+.x-nt{display:grid;gap:14px;justify-items:center;padding-top:18px}
+.x-ntb{display:flex;align-items:center;gap:8px;width:min(260px,100%);height:34px;padding:0 12px;border-radius:12px;background:var(--s-fill2);color:var(--muted)}
+.x-ntc{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:11px;color:var(--ink-2)}.x-ntc span{display:grid;justify-items:center;gap:4px}
+.x-sug{position:absolute;left:12px;right:12px;top:6px;background:var(--s-panel);border-radius:12px;box-shadow:0 0 0 .5px var(--hair-2),0 14px 30px -10px rgba(0,0,0,.35);padding:6px;z-index:3}
+.x-sg-h{padding:6px 8px 2px;font-size:10.5px;font-weight:600;color:var(--muted)}
+.x-sg{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;cursor:default}.x-sg.on{background:var(--accent-wash)}.x-sg .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-hint{display:flex;align-items:center;gap:10px;flex:none;padding:9px 12px;border-top:1px solid var(--hair);background:var(--s-panel);font-size:12.5px;color:var(--ink-2)}
+.x-hm{flex:1;min-width:0}.x-hint .btn{flex:none;min-height:30px}
+.x-callout{margin:8px 4px;padding:8px 10px;border-radius:9px;background:var(--accent-wash);color:var(--ink);font-size:12px}
+/* menus, sheets, toasts */
+.x-menu{position:absolute;z-index:6;min-width:176px;padding:5px;border-radius:10px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 14px 32px -8px rgba(0,0,0,.4);animation:x-fade .15s ease both;font-size:12.5px;white-space:normal;text-align:left;cursor:default}
+.x-menu hr{border:0;height:1px;background:var(--hair);margin:4px 2px}
+.x-mi{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.x-mi:hover,.x-mi.on{background:var(--s-acc);color:#fff}.x-mi:hover .x-k{color:#fff}.x-mi.danger{color:light-dark(#b3261e,#ff8a80)}
+.x-mi .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.x-mi small{display:block;color:inherit;opacity:.7;font-size:10.5px}.x-mi.sugg{height:40px;background:var(--accent-wash)}.x-ico{width:13px;flex:none}
+.x-ph2{padding:6px 8px 4px;font-size:11px;font-weight:600;color:var(--muted)}
+.x-scrim{position:absolute;inset:0;background:rgba(0,0,0,.18);z-index:4}
+.x-sheet{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,92%);max-height:92%;display:flex;flex-direction:column;background:var(--s-panel);border-radius:14px;box-shadow:0 0 0 .5px var(--hair-2),0 24px 60px -12px rgba(0,0,0,.5);animation:x-fade .2s ease both}
+.x-sh{padding:14px 16px 4px;font-weight:650;font-size:14px}.x-sb{padding:6px 16px 12px;overflow:auto;display:grid;gap:10px}.x-sf{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--hair)}
+.x-sp{margin:0;color:var(--ink-2);font-size:12.5px}
+.x-toast{position:absolute;left:10px;right:10px;bottom:52px;z-index:8;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:var(--s-toast);color:var(--s-toastink);font-size:12px;box-shadow:0 8px 24px -6px rgba(0,0,0,.35);animation:x-fade .2s ease both}
+.x-toast span{flex:1}.x-toast .x-b{background:rgba(255,255,255,.18);color:inherit}
+.x-lab{display:grid;gap:5px;font-size:12px;font-weight:600;color:var(--muted)}
+.x-ni{height:32px;padding:0 10px;border:0;border-radius:8px;background:var(--s-fill2);box-shadow:inset 0 0 0 1px var(--hair);font:inherit;color:var(--ink)}.x-ni.sm{height:24px;flex:1}
+.x-sw,.x-em{display:flex;gap:6px;flex-wrap:wrap}
+.x-sw button{width:22px;height:22px;border-radius:50%;border:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}.x-sw button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+.x-em button{height:26px;min-width:30px;padding:0 8px;border:0;border-radius:7px;background:var(--s-fill2);cursor:pointer;font:inherit;color:var(--ink)}.x-em button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent)}
+.x-ck{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.x-prev{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;background:var(--s-fill);font-weight:600}
+.x-selbar{display:flex;align-items:center;gap:8px;padding:6px 8px;margin:4px 0;border-radius:9px;background:var(--accent-wash);font-size:12px}
+.x-float{position:absolute;right:12px;top:12px;z-index:3;width:min(210px,60%);display:grid;gap:6px;padding:10px;border-radius:12px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 12px 30px -10px rgba(0,0,0,.3);font-size:12px}
+.x-float .x-th{margin:0}
+/* thread */
+.x-th{position:relative;padding-top:2px}
+.x-th.sp::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:1.5px;background:var(--hair-2)}
+.x-th.sp .x-bd{padding-left:20px}
+.x-now{position:relative;display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;padding:4px 0 4px 2px;color:var(--s-red);font:inherit;font-size:11px;font-weight:650;cursor:default}
+button.x-now{cursor:pointer;border-radius:6px}button.x-now:hover{background:var(--s-fill)}
+.x-now i{width:13px;height:13px;border-radius:50%;background:var(--s-red);box-shadow:0 0 0 3px color-mix(in srgb,var(--s-red) 25%,transparent);flex:none}.x-now i.g{flex:1;height:1px;border-radius:0;box-shadow:none;opacity:.6}
+.x-bd{position:relative;margin-bottom:4px}
+.x-bead{position:absolute;left:3px;top:9px;width:11px;height:11px;border-radius:50%;background:var(--sc);box-shadow:0 0 0 3px var(--surface-2)}
+.x-bh{display:flex;align-items:baseline;gap:8px;padding:4px 8px 2px;font-size:12.5px}.x-bh b{flex:1;font-weight:650}
+.x-bd.old.o0{opacity:.86}.x-bd.old.o1{opacity:.7}.x-bd.old.o2{opacity:.55}
+.x-fold{display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 8px;border:0;border-radius:7px;background:var(--s-fill);color:var(--ink-2);font:inherit;cursor:pointer;margin:2px 0 6px}
+.x-fold .t{flex:1;text-align:left}.x-fold[aria-expanded=true] .x-ic{transform:none}.x-fold[aria-expanded=false] .x-ic{transform:rotate(-90deg)}
+.x-hist{padding-left:8px;border-left:1.5px solid var(--hair-2);margin-left:8px}
+/* stacks lens */
+.x-gr{margin-bottom:2px}
+.x-gh{display:flex;align-items:center;gap:7px;width:100%;min-height:30px;padding:0 8px;border:0;border-radius:7px;background:transparent;color:var(--ink);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+div.x-gh{cursor:default}.x-gh:hover{background:var(--s-fill)}.x-gh .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-gh .x-ic{color:var(--muted)}.x-gh[aria-expanded=false] .x-ic{transform:rotate(-90deg)}
+.x-gb{padding-left:10px}.x-gr.new{animation:x-new 1.6s ease-out}.x-gr.ghost{opacity:.85}.x-gr.act>.x-gh{background:color-mix(in srgb,var(--sc) 12%,transparent)}
+.x-ren{flex:1;height:24px;border:0;border-radius:6px;background:var(--s-panel);box-shadow:inset 0 0 0 1.5px var(--s-acc);font:inherit;font-weight:600;color:var(--ink);padding:0 6px}
+.slide .x-row,.slide .x-gh{animation:x-slidein .45s cubic-bezier(.2,.8,.2,1) backwards}
+/* ribbon */
+.x-ribw{display:grid;gap:4px;padding:6px 6px 4px;margin-bottom:4px;border-radius:10px;background:var(--s-fill);position:relative}
+.x-rib{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;align-items:end;height:64px}
+.x-rb{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%}
+.x-rb em{font:600 9.5px/1 var(--font);font-style:normal;color:var(--muted)}.x-rb.at em{color:var(--ink)}
+.x-rbs{display:flex;flex-direction:column-reverse;width:100%;max-width:26px;border-radius:4px;overflow:hidden;min-height:2px}
+.x-rbs i{display:block;width:100%}
+.x-rb.fut .x-rbs{opacity:.3}.x-rb.at .x-rbs{box-shadow:0 0 0 2px var(--ink)}
+.x-rs{width:100%;accent-color:var(--s-acc)}.x-rl{font-size:11.5px;font-weight:650;color:var(--ink-2);text-align:center}
+/* tidy */
+.x-pcs{display:grid;gap:8px}
+.x-pc{padding:8px 10px;border-radius:10px;background:var(--s-fill);border-left:3px solid var(--sc,var(--s-gray));display:grid;gap:4px}.x-pc.leave{opacity:.75}
+.x-pch{display:flex;align-items:center;gap:8px;font-size:12.5px}.x-pch b{flex:1}
+.x-chip2{display:flex;align-items:center;gap:6px;font-size:12px;padding:2px 0;min-width:0}.x-chip2 .t,.x-pt2 .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.x-chip2.mut{color:var(--muted);padding-left:22px}
+.x-pt2{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
+/* lanes */
+.x-lanes{display:grid;gap:0;padding:0 2px;transition:grid-template-columns .36s cubic-bezier(.2,.8,.2,1)}
+.x-ln.f{background:color-mix(in srgb,var(--ac) 9%,transparent)}
+section.x-ln{min-width:0;border-radius:9px;overflow:clip;height:auto;background:transparent;display:block}
+section.x-ln+section.x-ln{border-left:1px solid var(--hair);border-radius:0 9px 9px 0}
+.x-lh{display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 8px;border:0;background:var(--s-fill);font:inherit;font-size:12px;font-weight:600;text-align:left;color:var(--ink-2);cursor:pointer}
+section.x-ln.f .x-lh{color:var(--ink);background:color-mix(in srgb,var(--ac) 16%,var(--s-fill))}.x-lh .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-lb{padding:4px 2px 8px 0}
+.x-lr{display:flex;align-items:center;gap:6px;height:28px;padding:0 5px 0 7px;border-radius:6px;font-size:12px;white-space:nowrap;position:relative;cursor:pointer}
+.x-lr::before{content:"";position:absolute;left:1px;top:3px;bottom:3px;width:2px;border-radius:1px;background:var(--sc)}
+.x-lr:hover{background:var(--s-fill)}.x-lr.sel{background:var(--s-sel);font-weight:600}.x-lr .t{flex:1;overflow:hidden;text-overflow:ellipsis}.x-lr .x-fv{width:14px;height:14px;font-size:8.5px;border-radius:4px}
+/* journal (finished: drafts by Mini, kept only when kept) */
+.x-jctl{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 2px 6px}
+.x-jret{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.x-jret select{height:22px;border:0;border-radius:6px;background:var(--s-fill2);color:var(--ink);font:inherit;font-size:11px;padding:0 4px}
+.x-jl{display:grid;gap:4px}
+.x-jp{display:grid;grid-template-columns:40px minmax(0,1fr);padding:6px 4px 6px 0;border-radius:0 10px 10px 0}.x-jp.lit{background:var(--s-fill)}
+.x-jt{padding:2px 6px 0 0;text-align:right;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.x-jx{display:grid;gap:5px;min-width:0;padding-left:8px;border-left:2px dashed var(--hair-2)}.x-jp.kept .x-jx{border-left:2px solid var(--s-acc)}
+.x-jp p{margin:0;font-size:12.5px;line-height:1.9;color:var(--ink-2)}.x-jp.kept p{color:var(--ink)}
+.x-jp.priv p{font-size:11.5px;line-height:1.5;font-style:italic;color:var(--muted);padding:6px 8px;border-radius:8px;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--s-fill2) 6px 8px)}
+.x-ja{display:flex;flex-wrap:wrap;gap:4px}.x-jk{font-size:10.5px;color:var(--muted)}
+.x-jrule{display:flex;align-items:center;gap:6px;padding:2px 8px;font-size:12px}.x-jrule .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-jfoot{margin:8px 4px 0;font-size:11px;line-height:1.45;color:var(--muted)}
+.x-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:22px;margin:0 1px;padding:0 8px 0 3px;border:0;border-radius:99px;background:var(--s-fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font:inherit;font-size:12px;font-weight:500;vertical-align:middle;white-space:nowrap;cursor:pointer}
+.x-chip:hover{background:var(--s-sel)}.x-chip .t{overflow:hidden;text-overflow:ellipsis}.x-chip .x-fv{border-radius:99px;width:16px;height:16px}.x-chip.on{box-shadow:inset 0 0 0 1.5px var(--s-acc);background:var(--accent-wash)}
+/* tape (finished: structure on the film, pixels only when pinned; folded, the time ribbon) */
+.x-tape{overflow:auto;flex:1;min-height:0;padding:2px 4px 6px 0}
+.x-tlg{display:grid;gap:2px;margin:0 2px 6px;padding:6px 8px;border-radius:8px;background:var(--s-fill);font-size:10.5px;line-height:1.35;color:var(--ink-2)}.x-tlg b{color:var(--ink);font-weight:650;margin-right:5px}.x-tlg .x-ic{display:inline;vertical-align:-1px}
+.x-tf2{position:relative;display:grid;gap:3px;margin:0 2px 5px 4px;padding:5px 6px 4px 10px;border-radius:8px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);cursor:pointer}
+.x-tf2::before{content:"";position:absolute;left:3px;top:5px;bottom:5px;width:3px;border-radius:2px;background:var(--sc)}
+.x-tf2:hover{box-shadow:0 0 0 .5px var(--hair-2),0 0 0 1.5px color-mix(in srgb,var(--sc) 55%,transparent)}.x-tf2.sel{box-shadow:0 0 0 1.5px var(--s-acc)}.x-tf2.live .x-ft2 .m::after{content:" · now on screen";color:var(--s-acc)}
+.x-tfm{display:flex;gap:3px;height:30px}
+.x-tc{position:relative;flex:1;border-radius:4px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,var(--hair-2));background:color-mix(in srgb,var(--ac) 7%,transparent);overflow:hidden}
+.x-tc b{position:absolute;right:2px;width:3px;height:8px;margin-top:-4px;border-radius:2px;background:var(--ac)}
+.x-tc u{position:absolute;left:4px;right:9px;top:42%;height:5px;border-radius:2px;background:color-mix(in srgb,var(--s-acc) 45%,transparent)}
+.x-tc.px{background:linear-gradient(color-mix(in srgb,var(--fc) 40%,var(--s-fill2)) 0 6px,transparent 6px),repeating-linear-gradient(transparent 0 4px,color-mix(in srgb,var(--fc) 26%,var(--s-fill2)) 4px 7px)}
+.x-ft2{display:flex;gap:6px;font-size:10.5px;min-width:0}.x-ft2 .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.x-tpin{position:absolute;right:6px;top:6px;display:inline-flex;gap:2px;align-items:center;padding:0 5px;border-radius:99px;background:var(--s-toast);color:var(--s-toastink);font-size:9.5px;line-height:14px}
+.x-tf2.priv{place-items:center;height:42px;text-align:center;font-size:10.5px;line-height:1.3;color:var(--muted);cursor:default;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--s-fill2) 6px 8px);box-shadow:inset 0 0 0 1px var(--hair)}.x-tf2.priv::before{display:none}
+.x-rbn{flex:none;display:grid;gap:1px;margin:0 -8px;padding:5px 10px 7px;border-top:1px solid var(--hair);background:var(--surface-2)}
+.x-rbl{display:flex;gap:5px;align-items:center;font-size:11px;color:var(--muted)}.x-rbl>span{flex:1;min-width:0}.x-rbl b{color:var(--ink);font-weight:650}
+.x-rbr{-webkit-appearance:none;appearance:none;width:100%;height:16px;margin:0;background:transparent;cursor:ew-resize}
+.x-rbr::-webkit-slider-runnable-track{height:1px;background:var(--ink-2)}.x-rbr::-moz-range-track{height:1px;background:var(--ink-2)}
+.x-rbr::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:11px;height:11px;margin-top:-5px;border-radius:50%;background:var(--s-acc);box-shadow:0 0 0 2px var(--surface-2)}.x-rbr::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--s-acc)}
+.x-rbr:focus-visible{outline:2px solid var(--s-acc);outline-offset:2px;border-radius:4px}
+.x-prevov .m{max-width:36ch;flex:initial}
+.x-tpt{position:absolute;right:6px;top:118px;z-index:5;pointer-events:none}.x-tpt b{display:block;padding:0 8px;border-radius:99px;background:var(--s-toast);color:var(--s-toastink);font-size:11px;line-height:18px}
+.x-prevov{position:absolute;inset:32px 0 0;display:grid;place-content:center;gap:6px;justify-items:center;text-align:center;background:color-mix(in srgb,var(--win-bg) 82%,transparent);backdrop-filter:blur(6px);padding:12px;font-size:12.5px;z-index:3}
+.x-dz2{position:absolute;inset:32px 8px 8px;z-index:3;display:grid;place-items:center;border:2px dashed var(--s-acc);border-radius:12px;background:var(--accent-wash);color:var(--accent);font-weight:600;cursor:pointer;text-align:center;padding:8px}
+/* app header, notifications, hold */
+.x-apph{display:grid;gap:6px;padding:8px;border-radius:10px;background:var(--s-fill);margin:2px 0 4px}
+.x-an{display:flex;align-items:center;gap:7px}.x-acts{display:flex;flex-wrap:wrap;gap:4px}
+.x-notif{position:absolute;right:10px;top:10px;z-index:7;display:flex;align-items:center;gap:10px;width:min(300px,92%);padding:10px 12px;border-radius:14px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 14px 34px -8px rgba(0,0,0,.4);animation:x-slidein .4s ease both;font-size:12px}
+.x-notif div{flex:1;display:grid;min-width:0}.x-notif b{font-size:12px}.x-notif span{color:var(--ink-2)}
+.x-hold{position:absolute;inset:32px 0 0;z-index:3;display:grid;place-content:center;gap:8px;justify-items:center;text-align:center;padding:12px;background:color-mix(in srgb,var(--win-bg) 78%,transparent);backdrop-filter:blur(5px);font-size:12.5px}
+.x-bar2{display:block;width:120px;height:3px;border-radius:2px;background:var(--s-fill2);overflow:hidden;position:relative}.x-bar2::after{content:"";position:absolute;inset:0 40% 0 0;background:var(--s-acc);animation:x-slide 1.2s linear infinite;background-size:200% 100%}
+/* layouts */
+.x-hr{padding:8px 8px 2px;font-size:11px;font-weight:600;color:var(--muted)}
+.x-inb{display:flex;align-items:center;gap:10px;padding:8px;margin-bottom:4px}.x-inb div{display:grid}
+.x-ring{--p:0%;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--s-acc) var(--p),var(--s-fill2) 0);flex:none}.x-ring b{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--surface-2);font-size:12px}
+.x-ib2 .x-inl2{display:flex;gap:3px}.x-zero{display:grid;gap:8px;justify-items:center;text-align:center;padding:40px 12px}.x-zi{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--ground-wash);color:var(--ground-ink)}
+.x-lay{display:flex;flex-wrap:wrap;gap:6px}.x-lo{padding:5px 10px;border-radius:8px;background:var(--s-fill2);font-size:12px}.x-lo.on{background:var(--s-acc);color:#fff}
+/* widgets */
+.x-wds{display:grid;gap:6px;padding-bottom:6px}.x-wds.glow .x-wd{animation:x-glow 2s ease-in-out infinite}
+.x-wd{position:relative;padding:8px 10px;border-radius:10px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);display:grid;gap:5px}
+.x-wdh{position:relative;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}.x-wdh b{font-weight:600;color:var(--ink-2)}
+.x-wdb{display:flex;align-items:center;gap:8px}.x-wdb>div{flex:1;min-width:0;display:grid}.x-wdb b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.x-wdb .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-sp2{color:var(--s-acc);flex:none}.x-sp2.s{color:var(--muted)}.x-wd.stale{opacity:.6}.x-wd.paused{background:var(--s-fill)}.x-wd.fail{box-shadow:inset 0 0 0 1px light-dark(rgba(179,38,30,.4),rgba(255,138,128,.45))}
+/* resize states */
+.sbx.rail .x-top .x-ws,.sbx.rail .x-search,.sbx.rail .x-foot .x-grow,.sbx.rail .x-foot .x-av{display:none}
+.sbx.rail .x-top{justify-content:center}.sbx.rail .x-top .x-ib,.sbx.rail .x-foot .x-ib:nth-child(n+2){display:none}.sbx.rail .x-foot{justify-content:center}.sbx.rail .x-side{padding:8px 6px 0}
+.x-railb{display:grid;justify-items:center;gap:8px;padding-top:6px}.x-rch{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:color-mix(in srgb,var(--sc) 24%,var(--s-fill));color:var(--ink);font-weight:700}.x-rch.on{box-shadow:0 0 0 2px var(--sc)}.x-rsep{width:20px;height:1px;background:var(--hair-2)}
+.x-grip{position:absolute;left:-6px;top:50%;z-index:5;width:12px;height:56px;transform:translateY(-50%);border:0;background:transparent;cursor:col-resize;padding:0}.x-grip i{display:block;width:4px;height:100%;margin:0 auto;border-radius:3px;background:var(--s-acc);opacity:.85}
+.x-det{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:4;display:flex;gap:2px;padding:2px;border-radius:10px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 8px 24px -8px rgba(0,0,0,.35)}
+.x-det button{height:26px;padding:0 12px;border:0;border-radius:8px;background:transparent;font:inherit;font-size:12px;cursor:pointer}.x-det button[aria-pressed=true]{background:var(--s-acc);color:#fff}
+.sbx.hid,.sbx.peek{grid-template-columns:1fr}.sbx.peek .x-side{position:absolute;z-index:6;left:8px;top:8px;bottom:8px;width:244px;border-radius:12px;box-shadow:0 0 0 .5px var(--hair-2),0 20px 50px -10px rgba(0,0,0,.5);animation:x-slidein .3s ease both}
+.x-edge{position:absolute;left:0;top:0;bottom:0;width:6px;z-index:4;border:0;padding:0;background:var(--s-acc);opacity:.35}.x-edge.hot{width:12px;cursor:pointer;animation:x-pulse 2s infinite}
+.x-ghostw{position:absolute;left:16px;top:44px;z-index:4;display:flex;gap:8px;align-items:center;padding:6px 10px;border-radius:9px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);font-size:12px}
+.sbx.rail{grid-template-columns:var(--sbw) minmax(0,1fr)!important}
+/* palette */
+.x-pal{position:absolute;z-index:6;left:50%;top:18px;transform:translateX(-50%);width:min(420px,calc(100% - 20px));padding:6px;border-radius:14px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 24px 60px -12px rgba(0,0,0,.5);animation:x-fade .18s ease both}
+.sbx>.x-pal{left:calc(50% + 0px)}
+.x-pi{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;border-bottom:1px solid var(--hair);color:var(--muted)}
+.x-pal .x-sg{cursor:pointer}.x-pal .x-sg:hover{background:var(--accent-wash)}
+.x-ar{min-height:40px;padding:4px 8px}.x-two{flex:1;min-width:0;display:grid}.x-two .t,.x-two .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-list{display:grid;gap:1px}.x-srb{display:flex;gap:8px;align-items:center;margin:8px 4px;padding:8px 10px;border-radius:9px;background:var(--s-toast);color:var(--s-toastink);font-size:12px}.x-vo{font:700 10px/1 var(--mono);text-transform:uppercase;opacity:.7}
+.x-pop2{position:absolute;z-index:6;left:10px;right:10px;top:72px;display:grid;gap:6px;padding:10px;border-radius:12px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 14px 34px -8px rgba(0,0,0,.4);font-size:12px}.x-pop2>div{display:flex;align-items:center;gap:8px}.x-pop2>div>span:first-child{flex:1;display:flex;gap:6px;align-items:center}
+.rebuild .x-pane{animation:x-rebuild .45s cubic-bezier(.2,.8,.2,1) both}
+@keyframes x-fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes x-pop{0%{transform:scale(.6)}100%{transform:none}}
+@keyframes x-new{0%,40%{background:var(--accent-wash)}100%{background:transparent}}
+@keyframes x-gone{0%{max-height:30px;opacity:1}100%{max-height:0;min-height:0;opacity:0;padding:0}}
+@keyframes x-fly{0%{transform:translateY(60px) scale(.9);opacity:0}100%{transform:none;opacity:1}}
+@keyframes x-slide{to{background-position:-200% 0}}@keyframes x-ping{0%{transform:scale(.8);opacity:.8}100%{transform:scale(1.5);opacity:0}}
+@keyframes x-pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--s-acc) 50%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
+@keyframes x-glow{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--s-acc) 0%,transparent)}50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--s-acc) 45%,transparent)}}
+@keyframes x-blink{50%{opacity:0}}@keyframes x-slidein{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes x-rebuild{from{opacity:.2;transform:scale(.97)}to{opacity:1;transform:none}}
+@container (max-width:560px){
+  .sbx{grid-template-columns:1fr;height:auto}.x-side{height:430px;border-right:0;border-bottom:1px solid var(--hair)}.sbx-main{height:250px}
+  .sbx.peek .x-side{width:calc(100% - 16px)}.sbx.rail .x-side{height:430px}
+}
+/* ---------- concept stages ---------- */
+.st-top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+.st-top .cap{font-size:13px;color:var(--ink-2);flex:1 1 260px}
+.st-win{max-width:940px;margin:0 auto}
+.mocklink{display:inline-flex;align-items:center;gap:6px}
+.ctx{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0 8px}.ctx .card h3{font-size:14px;margin-bottom:6px}.ctx .card p{font-size:13.5px;color:var(--ink-2)}
+.art{position:absolute;inset:0;overflow:auto;padding:12px 14px 40px;scroll-behavior:auto}
+.art h4{font-size:13px;margin:14px 0 6px}.art p{margin:0 0 8px;padding:6px 8px;border-radius:7px;font-size:12.5px;color:var(--ink-2);cursor:pointer;line-height:1.55}.art p:hover{background:var(--s-fill)}.art p.sel{background:var(--accent-wash);box-shadow:inset 2px 0 0 var(--s-acc);color:var(--ink)}.art p.flash{animation:x-new 1.2s}
+.place{position:relative;display:grid;gap:3px;padding:5px;border-radius:10px;background:var(--s-fill);box-shadow:inset 0 0 0 1px var(--hair);cursor:pointer;border:0;text-align:left;font:inherit;color:var(--ink);width:100%}
+.place:hover{background:var(--s-fill2)}.place .pg{position:relative;height:34px;border-radius:5px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);overflow:hidden}
+.place .pg i{position:absolute;left:5px;right:5px;height:3px;border-radius:2px;background:var(--hair-2)}.place .pg b{position:absolute;left:0;right:0;height:7px;background:var(--accent-wash);box-shadow:inset 2px 0 0 var(--s-acc)}
+.place span{font-size:10.5px;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-pins.places{grid-template-columns:repeat(2,1fr)}
+.kin-l{display:block;font-size:10.5px;color:var(--s-acc);font-weight:600;margin-left:24px;margin-top:-4px;padding-bottom:3px}
+.kinlist .x-row{transition:opacity .25s}.kinlist.pulled .x-row:not(.kin){opacity:.28}.kinlist .x-row.kin{background:var(--accent-wash);box-shadow:inset 2px 0 0 var(--s-acc)}.kinlist .x-row.root{background:var(--s-sel);box-shadow:inset 2px 0 0 var(--s-acc),inset 0 0 0 1px var(--hair-2)}
+.gv-bar{display:block;height:3px;border-radius:2px;background:var(--s-fill2);margin:-3px 8px 4px;overflow:hidden}.gv-bar i{display:block;height:100%;background:var(--s-green)}
+.gv-row{transition:opacity .4s}.gv-sunk{margin-top:6px;padding:6px 8px;border-radius:9px;background:var(--s-fill)}
+.gv-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+@media (max-width:900px){.ctx{grid-template-columns:1fr}}
+.vd-list{display:grid;gap:6px}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Sidebar</div>
+    <h1>The sidebar is a small copy of your screen</h1>
+    <p class="lede">Tabs, stacks, pins, history, snooze and Tidy, redrawn so the sidebar stops being a list and starts being a map: rooms you can walk back into, trails that follow your panes, a diary Mini drafts and you keep, a tape of the desk&rsquo;s structure you can scrub (folded, it is the time ribbon), and three new ideas that make tabs behave like things you own.</p>
+  </div>
+  <div class="ctx">
+    <div class="card"><h3>What is built</h3><p>Thread + Lens: a Day spine with a Now marker, a Stacks lens, a flat Tabs lens, adaptive to the open app and to split panes. Flows about it say so on screen.</p></div>
+    <div class="card"><h3>What Vinny asked for</h3><p>“It looks good, but not unique.” Round 2 drew four bolder concepts. Rooms is the lead pick; the 33 flows below are all drawn in its language.</p></div>
+    <div class="card"><h3>Full interactive mock</h3><p>Every direction, scenario and split is live in the original mock. <a class="mocklink" href="sidebar-mocks.html#combined">Open the full mock</a></p></div>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <section class="concept" id="rooms">
+    <div class="concept-head"><h2>Rooms</h2><span class="tag grounded">Grounded</span><span class="pill accent">Lead pick</span></div>
+    <p class="sub">A stack is not a folder of tabs. It is a saved arrangement of panes. The sidebar is drawn as a miniature of the screen: the room you are in sits on top, large; every other room is a live diagram of its own split. Click a room and the whole screen rebuilds. Try it: click a room, click a cell of the big miniature, press All tabs.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="rooms-title">Mini · Sidebar redesign</span></div><div id="st-rooms"></div></div></div>
+    <p class="st-top" style="margin-top:12px"><span class="cap">Full mock with drag-to-split, resize and scenarios: <a class="mocklink" href="sidebar-mocks.html#rooms">Open the full mock</a></span></p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who work in the same few arrangements all day: browser beside editor, notes beside agent. Returning is one click, not five.</p></div>
+      <div><h4>Why it surprises</h4><p>A click in the sidebar puts back a whole arrangement of panes, not one tab. The sidebar looks like a tiny copy of the screen, so it explains itself.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The miniature is the pane map. The focused pane's cell is lit and its app's tabs list first; drag a row onto a half of a cell to open it there, drag a cell edge to resize.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Every stack must remember its panes, which Mini does not store yet</li><li>Tall: the miniature costs about 100 px</li><li>Rooms with one pane look sparse</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A layout snapshot per stack in the model, a miniature component, and a restore that goes through the existing layout state.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux draw it the same; only the vibrancy behind the sidebar becomes an opaque surface, and Snap Layouts can be offered as room presets on Windows.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="lanes">
+    <div class="concept-head"><h2>Lanes</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The sidebar splits the way the screen splits. One pane, one lane. Two panes, two narrow lanes, each above its pane, each listing that pane's own trail. Merge the panes and the lanes zip into one timeline.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Lanes</span></div><div class="st-top" style="padding:10px 12px;margin:0;border-bottom:1px solid var(--hair)"><span class="cap">Panes on screen</span><div class="seg" id="ln-seg" role="group" aria-label="Panes"><button type="button" data-n="1" aria-pressed="false">1 pane</button><button type="button" data-n="2" aria-pressed="true">2 panes</button><button type="button" data-n="3" aria-pressed="false">3 panes</button></div></div><div id="st-lanes"></div></div></div>
+    <p class="st-top" style="margin-top:12px"><span class="cap"><a class="mocklink" href="sidebar-mocks.html#lanes">Open the full mock</a></span></p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Side-by-side workers who keep one pane for reading and one for making, and want each to keep its own back-trail.</p></div>
+      <div><h4>Why it surprises</h4><p>The sidebar changes shape with the screen. Watching it divide when you split is the demo.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>This is the whole idea: the focused lane widens and its app's accent runs down it; stacks show as coloured segments.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Three panes leave about 90 px a lane</li><li>Titles truncate hard</li><li>Less useful for a single-pane day</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Per-pane trail already exists as back history; the lane grid and zip animation are new.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Below a width threshold lanes become tabs across the top of the sidebar.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="journal">
+    <div class="concept-head"><h2>Journal</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Mini drafts the sidebar as a short diary of your day, on this Mac only, from rooms, titles and times. Every entry is a control: Reopen puts that moment&rsquo;s room back, Redo repeats the step, Into a note quotes it with its links. Entries are dashed drafts that dissolve tonight unless you press Keep (or turn on Keep my entries, the same opt-in as Cairn&rsquo;s stones). Not this removes an entry and teaches Mini not to draft about that room. Private windows leave a gap, never a line. Try Reopen on the 11:25 entry, then Not this on the morning one.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Journal</span></div><div id="st-journal"></div></div></div>
+    <p class="st-top" style="margin-top:12px"><span class="cap" id="jr-say" aria-live="polite">Nothing is kept yet. Drafts dissolve at midnight.</span></p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who lose the thread between meetings and want to be told where they were, in words, and taken back there in one press.</p></div>
+      <div><h4>Why it surprises</h4><p>A diary you can act on. Each sentence is a door back into the moment it describes, and the diary forgets by default: you keep the lines worth keeping.</p></div>
+      <div><h4>Why nobody has this</h4><p>Edge Journeys and Rewind-style recaps summarise for you and keep everything; none make each line a control, none dissolve unkept drafts, and none learn from a single &ldquo;Not this&rdquo;.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Deferred because stored history needed a retention and a redaction rule and leaned on a model; now drafts are built locally from structure, nothing outlives the day unless kept, kept lines sit on the undo ladder (1 day, 7 days, 30 days), Not this is the redaction rule, and private windows record nothing.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>An entry remembers its room, so Reopen rebuilds the split, not one tab; chips open in the focused pane. Lanes can show one diary per pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Template sentences are plainer than a model&rsquo;s; a model can reword them, locally, when one is set up</li><li>Every press of Keep is one more thing on disk, so Keep my entries is off by default</li><li>A room you said Not this to stays silent until you press Draft again</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Entries come from room snapshots Rooms already needs; the store, the ladder and the Not-this rules are small and local.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere and local everywhere. Text size follows the OS setting; chips never truncate below a minimum width.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="tape">
+    <div class="concept-head"><h2>Tape</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Time as a film of your desk. Tape records structure, not pixels: which panes, which addresses, how far down each page was and what was selected. The legend on the film says what is and is not on it. Pixels are kept only for pages you pinned. Hover or press a frame and the panes behind become a diagram of that moment; Step in rebuilds the room and reloads each page at its place. Fold the tape and it becomes the time ribbon: a hairline at the sidebar foot you grab to scrub. Drag the hairline, press a frame, then Step in.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Tape</span></div><div id="st-tape"></div></div></div>
+    <p class="st-top" style="margin-top:12px"><span class="cap" id="tp-say" aria-live="polite">On screen now: 2:38 PM. Arrow keys move between frames; Enter previews, Enter again steps in, Escape comes back.</span></p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who remember where they were by the shape of the desk: the PR on the left, the notes on the right, scrolled halfway.</p></div>
+      <div><h4>Why it surprises</h4><p>You scrub your desk like film and step back into any frame, and the film tells you on its face what it kept: layout and places, never what you read.</p></div>
+      <div><h4>Why nobody has this</h4><p>Rewind.ai and Recall keep screenshots of everything; Safari and Arc previews are per tab. Nobody records the arrangement and the reading position without the content, and lets you step back into it.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Cut because it needed snapshots of everything you read; now it keeps only structure (layout, addresses, scroll, selection), takes pixels only of pages you pinned, and stepping in reloads the live page.</p></div>
+      <div><h4>The time ribbon, finished</h4><p>The time ribbon was dropped for Rewind the desk. It returns as Tape&rsquo;s folded form: one hairline at the sidebar foot, the same film underneath, the same step in and undo as Rewind the desk. Press Fold to ribbon to see it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A reloaded page may have changed since; the frame says &ldquo;reloads live&rdquo;, and Look again can show what moved</li><li>Pages behind a sign-in may ask again on step in</li><li>Frames are diagrams, so recognising a page leans on its address</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A structure snapshot per pane change (Rooms and Pins as places already store most of it), the film and ribbon surfaces, and step in through Rewind the desk.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere: no capture API is needed. Pinned-page pixels use WKWebView snapshots on macOS and the engine compositor on Windows and Linux; private windows are never recorded.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="gravity">
+    <div class="concept-head"><h2>Gravity</h2><span class="tag wild">Wild &middot; new</span></div>
+    <p class="sub">Tabs you ignore sink by themselves. Every tab has a weight that fades each day you do not touch it; light tabs drift, then settle into Later, then float back the moment something you are doing makes them relevant. Nobody sorts. Fast-forward the days, then press the event button.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Gravity</span></div><div style="padding:12px 12px 0"><div class="gv-ctl"><span class="mono" style="color:var(--muted)">Skip ahead</span><div class="seg" id="gv-seg" role="group" aria-label="Days passed"><button type="button" data-d="0" aria-pressed="true">Today</button><button type="button" data-d="1" aria-pressed="false">+1 day</button><button type="button" data-d="3" aria-pressed="false">+3 days</button><button type="button" data-d="7" aria-pressed="false">+1 week</button></div><button type="button" class="btn" id="gv-ev">Event: you open ADMP audit design</button></div></div><div id="st-gravity"></div></div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Tab hoarders who feel guilty about 60 open tabs and never get to tidy.</p></div>
+      <div><h4>Why it surprises</h4><p>The list tidies itself, visibly, and the sunk tabs come back on their own. Click a row to feel it re-weigh.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Weight decays only for tabs not on screen: anything in a pane stays full. Tabs in a pane are never sunk.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Surprise if a tab sinks you wanted</li><li>Relevance signal needs care (opened note, agent run, calendar)</li><li>Needs a clear Pin out: pinned tabs have no gravity</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A weight per tab, one daily decay, a relevance hook from notes and agent runs, a Later tray that already exists.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Decay runs when the app is open and on wake; no background work on any platform.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="places">
+    <div class="concept-head"><h2>Pins as places</h2><span class="tag grounded">Grounded &middot; new</span></div>
+    <p class="sub">A pin is not a URL. It is a place: a page, where you had scrolled to, and what you had selected. Scroll the page, click a paragraph, press Pin this place, scroll away, then click the pin: you land exactly there, with the paragraph lit.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Elasticsearch bulk API</span></div><div id="st-places"></div></div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Researchers, students and anyone who pins reference pages but always has to find “that paragraph” again.</p></div>
+      <div><h4>Why it surprises</h4><p>Favourites that remember where you were. Two pins on one page are two different places.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A pin opens in the focused pane, or in the pane that already shows its page. Works for Notes (a heading), Editor (a line) and PDFs (a page and rectangle) the same way.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Pages change: anchors need text fallback and a “moved” state</li><li>Tiles show more than an icon, so they are larger</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> Store scroll offset plus a text anchor with the pin; restore through the existing page-notes anchoring.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Touch hosts use long-press to pin a place.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="kin">
+    <div class="concept-head"><h2>Kin: pull a thread</h2><span class="tag wild">Wild &middot; new</span></div>
+    <p class="sub">Every tab has relatives: the page it was opened from, the notes that cite it, the Agent run that found it. Press a tab and its kin lift out while everything else dims, each labelled with how it is related. Then make a stack out of them in one click: stacks by provenance, not by guessing titles.</p>
+    <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="kin-title">Mini · Kin</span></div><div id="st-kin"></div></div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People mid-research with a tangle of tabs from one trail of thought, which Tidy would split wrongly by title.</p></div>
+      <div><h4>Why it surprises</h4><p>It shows the thing browsers hide: why a tab exists. Press, see the web of relatives, keep it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Kin crosses apps: a note in Notes, a run in Agent and a tab in Browser share a thread. Kin on screen in other panes get a ring in their cell of the miniature.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs provenance recorded when tabs open (opener, cites, run id)</li><li>Old tabs have no history to pull</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Record the opener and source id on every open; a small graph query; no model needed.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Press and hold on touch; Space on a focused row for keyboard.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">All 33 tab, stack, pin, history, snooze and Tidy flows, drawn in the Rooms language. Flows about the built Thread + Lens sidebar are marked “Thread + Lens (built)” on screen.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Rooms, because it turns Mini's one real difference (split panes) into the sidebar itself, and the two small ideas that ride on it come almost free: Pins as places (S) in the same release, then Gravity (M) once rooms exist to sink tabs into.</p>
+  </div>
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="sidebar-flows.js"></script>
+<script>
+{
+const X = window.SBX, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const E = X.E, T = X.T, RM = X.RM;
+
+/* ---- Rooms ---- */
+{
+  const host = $('#st-rooms'); const st = { room: 'sidebar', focus: 0, flat: false };
+  const draw = () => {
+    host.innerHTML = X.scene({ room: st.room, focus: st.focus, cls: 'rebuild', rb: { flat: st.flat } });
+    $('#rooms-title').textContent = 'Mini · ' + RM[st.room].n;
+  };
+  host.addEventListener('click', e => {
+    const room = e.target.closest('[data-room]'), cell = e.target.closest('.x-mini.big [data-cell]'), flat = e.target.closest('[data-flat]');
+    if (room) { st.room = room.getAttribute('data-room'); st.focus = 0; st.flat = false; draw(); }
+    else if (cell) { st.focus = +cell.getAttribute('data-cell'); st.flat = false; draw(); }
+    else if (flat) { st.flat = !st.flat; draw(); }
+  });
+  host.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-room],.x-cell,[data-flat]')) { e.preventDefault(); e.target.click(); } });
+  draw();
+}
+
+/* ---- Lanes ---- */
+{
+  const host = $('#st-lanes'), st = { n: 2, zip: false, f: 0 };
+  const draw = () => {
+    const n = st.n; if (st.f >= n) st.f = 0;
+    const apps = [['pr', 'browser'], ['tsx', 'editor'], ['dn', 'notes']].slice(0, n).map(([k], i) => ({ k, f: i === st.f, w: 1 }));
+    host.innerHTML = X.scene({ side: { search: false }, body: X.lanes({ n, zip: st.zip && n > 1, focus: st.f, laneA: i => `data-lane="${i}"` }), panes: apps });
+    $$('#ln-seg button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.n === n)));
+  };
+  host.addEventListener('click', e => {
+    const l = e.target.closest('[data-lane]'), z = e.target.closest('[data-zip]'), zh = e.target.closest('.x-lh');
+    if (z || (st.zip && zh)) { st.zip = !st.zip; draw(); } else if (l) { st.f = +l.getAttribute('data-lane'); draw(); }
+  });
+  $('#ln-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.n = +b.dataset.n; if (st.n === 1) st.zip = false; draw(); });
+  draw();
+}
+
+/* ---- Journal ---- */
+{
+  const host = $('#st-journal'), say = t => { $('#jr-say').textContent = t; };
+  const st = { kept: {}, gone: {}, rules: [], keepAll: false, ret: '7 days', priv: false }, ui = { panes: X.rp('sidebar', 0), every: false, lit: 'j1', on: null, toast: '', undo: null };
+  const draw = focusSel => {
+    host.innerHTML = X.scene({ side: { search: false }, body: X.journal({ st, every: ui.every, lit: ui.lit, on: ui.on }), panes: ui.panes, toast: ui.toast ? X.toast(E(ui.toast), ui.undo ? '<button type="button" class="x-b" data-undo>Undo · 10 seconds</button>' : '') : '' });
+    if (focusSel) { const f = $(focusSel, host); if (f) f.focus(); }
+  };
+  const tell = (t, undo) => { ui.toast = t; ui.undo = undo || null; say(t); };
+  host.addEventListener('click', e => {
+    const j = e.target.closest('[data-j]'), c = e.target.closest('[data-chip]');
+    if (j) {
+      const [act, id] = j.getAttribute('data-j').split(':'), en = X.JE.find(x => x.id === id), rn = RM[en.room].n; ui.lit = id;
+      if (act === 'reopen') { ui.panes = X.rp(en.room, 0); tell(`Reopened ${rn} as it was at ${en.t}: ${RM[en.room].panes.length} panes, same split.`); }
+      else if (act === 'redo') tell(en.redo);
+      else if (act === 'note') tell(`Dropped into “Day + Stacks notes” as a quote of the ${en.t} entry, with its links.`);
+      else if (act === 'keep') { st.kept[id] = 1; tell(`Kept on this Mac for ${st.ret}. It stays here: nothing in the Journal leaves this Mac.`); }
+      else if (act === 'not') { st.gone[id] = 1; if (!st.rules.includes(en.room)) st.rules.push(en.room); tell(`Removed, and Mini won’t draft about ${rn} again.`, { id, room: en.room }); draw('[data-undo]'); return; }
+      draw(`[data-j="${act}:${id}"]`); return;
+    }
+    if (c) { const k = c.getAttribute('data-chip'); ui.on = k; ui.panes = [{ k, f: true }, { k: T[k].a === 'editor' ? 'pr' : 'tsx' }]; tell(`Opened “${T[k].t}” in the left pane.`); draw(`[data-chip="${k}"]`); return; }
+    if (e.target.closest('[data-undo]') && ui.undo) { const u = ui.undo; delete st.gone[u.id]; st.rules = st.rules.filter(r => r !== u.room); tell('Undone: the entry is back and Mini may draft about ' + RM[u.room].n + ' again.'); draw(`[data-j="not:${u.id}"]`); return; }
+    const ur = e.target.closest('[data-unrule]'); if (ur) { const r = ur.getAttribute('data-unrule'); st.rules = st.rules.filter(x => x !== r); X.JE.forEach(x => { if (x.room === r) delete st.gone[x.id]; }); tell(`Mini may draft about ${RM[r].n} again.`); draw(); return; }
+    if (e.target.closest('[data-every]')) { ui.every = !ui.every; ui.toast = ''; draw('[data-every]'); return; }
+    if (e.target.closest('[data-keepall]')) { st.keepAll = !st.keepAll; tell(st.keepAll ? `Keep my entries is on: every draft is kept for ${st.ret}. Private windows still record nothing.` : 'Keep my entries is off: drafts dissolve tonight unless you press Keep.'); draw('[data-keepall]'); return; }
+    if (e.target.closest('[data-priv]')) { st.priv = !st.priv; tell(st.priv ? 'A private window is open: the diary shows a gap for it and drafts nothing.' : 'Private window closed. Nothing from it was recorded.'); draw('[data-priv]'); }
+  });
+  host.addEventListener('change', e => { if (e.target.matches('[data-ret]')) { st.ret = e.target.value; tell(`Kept entries now last ${st.ret} on this Mac, then dissolve.`); draw('[data-ret]'); } });
+  host.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.toast) { ui.toast = ''; ui.undo = null; draw(); } });
+  draw();
+}
+
+/* ---- Tape (and the time ribbon, its folded form) ---- */
+{
+  const host = $('#st-tape'), FR = X.FR, say = t => { $('#tp-say').textContent = t; };
+  const st = { sel: 0, live: 0, fold: false, flat: false, toast: '', back: null };
+  const prev = () => st.sel !== st.live;
+  const fold = () => `<button type="button" class="x-tgl" aria-pressed="${st.fold}" data-fold>${X.ic(st.fold ? 'up' : 'down', 12)}${st.fold ? 'Unfold' : 'Fold'}</button>`;
+  const mainHtml = () => X.main(X.tpanes(prev() ? st.sel : st.live, prev())).replace(/^<section[^>]*>|<\/section>$/g, '');
+  const draw = focusSel => {
+    const room = FR[st.live].room || 'sidebar';
+    const body = st.fold ? X.roomsBody({ room, focus: 0, flat: st.flat, flatA: '' }) : X.tape({ sel: st.sel, live: st.live });
+    host.innerHTML = X.scene({ side: { search: false, bodyCls: st.fold ? '' : 'col' }, body, sOver: (st.fold ? '' : `<div class="x-tpt" aria-hidden="true"><b id="tp-t">${FR[st.sel].t}</b></div>`) + X.tribbon(st.sel, { label: st.fold ? 'Tape, folded' : 'Time ribbon', extra: st.fold ? fold() : '' }), panes: X.tpanes(prev() ? st.sel : st.live, prev()), toast: st.toast ? X.toast(E(st.toast), st.back != null ? '<button type="button" class="x-b" data-tback>Undo</button>' : '') : '' });
+    const tp = $('[data-tape]', host), t = $('#tp-t', host);
+    if (tp && t) tp.addEventListener('scroll', () => { const fs = $$('.x-tf2', tp); let hit = fs[0]; fs.forEach(f => { if (f.offsetTop - tp.scrollTop < 8) hit = f; }); if (hit) t.textContent = hit.getAttribute('data-t'); });
+    if (focusSel) { const f = $(focusSel, host); if (f) f.focus(); }
+  };
+  const paint = () => {
+    const m = $('.sbx-main', host); if (m) m.innerHTML = mainHtml();
+    $$('.x-tf2', host).forEach(f => f.classList.toggle('sel', +f.getAttribute('data-fr') === st.sel));
+    const lb = $('.x-rbl b', host), rg = $('.x-rbr', host), t = $('#tp-t', host); if (lb) lb.textContent = FR[st.sel].t; if (t) t.textContent = FR[st.sel].t;
+    if (rg) { rg.value = String(FR.length - 1 - st.sel); rg.setAttribute('aria-valuetext', FR[st.sel].t); }
+    const f = FR[st.sel];
+    say(!prev() ? `On screen now: ${FR[st.live].t}.` : f.priv ? `${f.span}: a private window. Nothing was recorded, so there is nothing to step into.` : `Previewing ${f.t}, ${RM[f.room].n}: ${f.panes.length} pane${f.panes.length > 1 ? 's' : ''} as a diagram. Step in to rebuild it; Escape comes back.`);
+  };
+  const pick = i => { st.sel = Math.max(0, Math.min(FR.length - 1, i)); paint(); };
+  const stepIn = () => { const f = FR[st.sel]; if (f.priv || !prev()) return; st.back = st.live; st.live = st.sel; st.toast = `Back at ${f.t}. Pages reloaded live at their places. Undo for 10 minutes`; draw(); say(`Stepped into ${f.t}: ${RM[f.room].n} is rebuilt and each page reloaded at its address, scroll and selection.`); };
+  host.addEventListener('input', e => { if (e.target.matches('.x-rbr')) pick(FR.length - 1 - +e.target.value); });
+  host.addEventListener('mouseover', e => { const f = e.target.closest('.x-tf2'); if (f && +f.getAttribute('data-fr') !== st.sel) pick(+f.getAttribute('data-fr')); });
+  host.addEventListener('click', e => {
+    const f = e.target.closest('.x-tf2');
+    if (f) { const i = +f.getAttribute('data-fr'); if (i === st.sel && prev()) stepIn(); else pick(i); return; }
+    if (e.target.closest('[data-stepin]')) { stepIn(); return; }
+    if (e.target.closest('[data-tback]') && st.back != null) { st.live = st.sel = st.back; st.back = null; st.toast = ''; draw(); say('Undone: back to the desk you stepped out of.'); return; }
+    if (e.target.closest('[data-fold]')) { st.fold = !st.fold; st.toast = ''; draw('[data-fold]'); say(st.fold ? 'Folded: the tape is now the time ribbon, a hairline at the sidebar foot. Drag it to scrub; the panes preview as before.' : 'Unfolded: the full film is back.'); return; }
+    if (e.target.closest('[data-flat]')) { st.flat = !st.flat; draw('[data-flat]'); }
+  });
+  host.addEventListener('keydown', e => {
+    const f = e.target.closest('.x-tf2');
+    if (f && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); const n = +f.getAttribute('data-fr') + (e.key === 'ArrowDown' ? 1 : -1), g = $(`.x-tf2[data-fr="${n}"]`, host); if (g) { g.focus(); pick(n); } }
+    else if (f && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const i = +f.getAttribute('data-fr'); if (i === st.sel && prev()) { stepIn(); const g = $(`.x-tf2[data-fr="${i}"]`, host); if (g) g.focus(); } else pick(i); }
+    else if (e.key === 'Escape' && prev()) { st.sel = st.live; paint(); }
+  });
+  draw();
+}
+
+/* ---- Gravity ---- */
+{
+  const host = $('#st-gravity');
+  const ts = [['pr', 0], ['tsx', 0], ['arc', -1], ['dn', -1], ['es', -2], ['rb', -3], ['hn', -2], ['wx', -4]];
+  const last = {}; ts.forEach(([k, d]) => { last[k] = d; });
+  const st = { day: 0, floated: null };
+  const wt = k => Math.max(0, Math.round(100 - (st.day - last[k]) * 17));
+  const draw = () => {
+    const rows = Object.keys(last).filter(k => wt(k) >= 8 || k === st.floated).sort((a, b) => wt(b) - wt(a));
+    const sunk = Object.keys(last).filter(k => wt(k) < 8 && k !== st.floated);
+    const body = `<div class="x-rmh"><span class="x-rmt">Gravity</span><span class="m">${rows.length} in view</span></div>` + rows.map(k => {
+      const w = wt(k), op = w >= 60 ? 1 : w >= 30 ? .75 : .5, age = st.day - last[k];
+      return `<div class="gv-row" data-k="${k}">${X.row(k, { st: `opacity:${op}`, cls: k === st.floated ? 'new' : '', meta: k === st.floated ? 'floated back' : age <= 0 ? 'today' : age + ' d ago', x: 0 })}<span class="gv-bar" aria-hidden="true"><i style="width:${w}%"></i></span></div>`;
+    }).join('') + (sunk.length ? `<div class="gv-sunk"><div class="x-sec" style="padding:0 0 4px"><span>Sunk to Later · ${sunk.length}</span></div><div style="display:flex;align-items:center;gap:8px">${X.fan(sunk)}<span class="m">${sunk.map(k => E(T[k].t)).join(', ')}</span></div></div>` : '');
+    const msg = st.floated ? 'Floated back: you opened ADMP audit design, and “Elasticsearch bulk API” is cited in it.' : st.day === 0 ? 'Click a row to touch it: its weight resets. Skip ahead to watch the rest fade.' : `${st.day} day${st.day > 1 ? 's' : ''} later: untouched tabs have faded${sunk.length ? ' and ' + sunk.length + ' sank to Later' : ''}.`;
+    host.innerHTML = X.scene({ side: { search: false }, body, panes: [{ k: 'pr', f: true, body: `<div class="x-pt">What gravity does</div><p style="margin:0;font-size:13px;color:var(--ink-2);line-height:1.6">${E(msg)}</p><i class="x-p"></i><i class="x-p s"></i><p class="mono" style="margin:6px 0 0;color:var(--muted);font-size:11px">weight = 100 − 17 × days untouched · under 8: sink · relevant event: float</p>` }, { k: 'tsx' }] });
+  };
+  host.addEventListener('click', e => { const r = e.target.closest('.gv-row'); if (r) { last[r.dataset.k] = st.day; st.floated = null; draw(); } });
+  $('#gv-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.day = +b.dataset.d; st.floated = null; $$('#gv-seg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); });
+  $('#gv-ev').addEventListener('click', () => { st.floated = 'es'; last.es = st.day; draw(); });
+  draw();
+}
+
+/* ---- Pins as places ---- */
+{
+  const host = $('#st-places');
+  const paras = [['Bulk request format', ['The bulk API expects newline-delimited JSON: an action line, then a source line.', 'Every line must end with a newline, including the last one. A missing final newline is the most common failure.', 'Use the Content-Type header application/x-ndjson, not application/json.']], ['Choosing a batch size', ['Start with 1,000 to 5,000 documents per request and tune from there.', 'Aim for a payload of 5 to 15 MB. Larger bodies increase memory pressure on the coordinating node.', 'Measure with your real documents: their size matters more than their count.']], ['Handling partial failures', ['A bulk request can succeed overall while individual items fail. Always read the items array.', 'Retry only the failed items, with backoff. Items rejected with 429 are safe to retry.', 'Log the first failure reason of each batch; they repeat.']], ['Refresh and throttling', ['Disable refresh during a large import and restore it afterwards.', 'Throttle writers when the queue length grows; backpressure beats retries.']]];
+  const st = { pins: [{ id: 1, h: 'Bulk request format', p: 1, top: 70 }], sel: null };
+  let n = 1;
+  const side = () => X.side({ search: false, body: `<div class="x-rmh"><span class="x-rmt">Places</span><span class="m">${st.pins.length}</span></div><div class="x-pins places">${st.pins.map(p => `<button type="button" class="place" data-pin="${p.id}" aria-label="Go to ${E(p.h)}, paragraph ${p.p + 1}"><span class="pg" aria-hidden="true">${[6, 12, 18, 24, 30].map(y => `<i style="top:${y}px"></i>`).join('')}<b style="top:${Math.min(26, Math.round(p.top / 8))}px"></b></span><span>§ ${E(p.h)} ¶${p.p + 1}</span></button>`).join('')}</div><div class="x-callout">${st.pins.length ? 'A pin is a page, a scroll position and a selection.' : 'No places yet.'}</div>` });
+  const art = () => paras.map(([h, ps], hi) => `<h4>${E(h)}</h4>` + ps.map((t, pi) => `<p data-h="${hi}" data-p="${pi}">${E(t)}</p>`).join('')).join('') + '<div style="height:120px"></div>';
+  const bar = `<div class="x-ph"><span class="x-fv" style="--fc:#3aa08b">E</span><span class="x-addr"><span class="t">elastic.co/guide/…/bulk</span></span><button type="button" class="x-b acc" id="pin-btn" disabled>Pin this place</button></div>`;
+  const draw = () => {
+    host.innerHTML = `<div class="sbx-w"><div class="sbx">${side()}<section class="sbx-main"><div class="x-pane f" style="--ac:var(--s-blue)">${bar}<div class="x-pb"><div class="art" id="art" tabindex="0" aria-label="Page: Elasticsearch bulk API. Click a paragraph to select it.">${art()}</div></div></div><div class="x-hint"><span class="x-hm" id="pl-msg">Scroll, click a paragraph, then Pin this place.</span></div></section></div></div>`;
+    const a = $('#art', host), btn = $('#pin-btn', host), msg = $('#pl-msg', host);
+    const mark = (el, flash) => { $$('p', a).forEach(p => p.classList.remove('sel', 'flash')); if (el) { el.classList.add('sel'); if (flash) { void el.offsetWidth; el.classList.add('flash'); } } };
+    a.addEventListener('click', e => { const p = e.target.closest('p'); if (!p) return; st.sel = p; mark(p); btn.disabled = false; msg.textContent = 'Selected: “' + p.textContent.slice(0, 44) + '…”'; });
+    btn.addEventListener('click', () => { if (!st.sel) return; n++; const top = a.scrollTop; st.pins.push({ id: n, h: paras[+st.sel.dataset.h][0], p: +st.sel.dataset.p, top }); const keepTop = top; draw(); const a2 = $('#art', host); a2.scrollTop = keepTop; $('#pl-msg', host).textContent = 'Pinned a place. Scroll away, then click the tile.'; });
+    host.querySelectorAll('[data-pin]').forEach(b => b.addEventListener('click', () => {
+      const p = st.pins.find(x => x.id === +b.dataset.pin), el = a.querySelector(`p[data-h="${paras.findIndex(x => x[0] === p.h)}"][data-p="${p.p}"]`);
+      if (!el) return; const target = Math.max(0, el.offsetTop - 60);
+      try { a.scrollTo({ top: target, behavior: window.hub && window.hub.reduced ? 'auto' : 'smooth' }); } catch (e) { a.scrollTop = target; }
+      mark(el, true); st.sel = el; btn.disabled = false; msg.textContent = 'Back at § ' + p.h + ', paragraph ' + (p.p + 1) + '.';
+    }));
+  };
+  draw();
+}
+
+/* ---- Kin ---- */
+{
+  const host = $('#st-kin');
+  const graph = { pr: [['tsx', 'opened from this PR'], ['arc', 'opened from Sidebar.tsx'], ['dn', 'cites this PR'], ['run1', 'found by the Agent']], es: [['rb', 'opened from this page'], ['ad', 'cites this page'], ['run2', 'wants to push']] };
+  const order = ['pr', 'hn', 'tsx', 'wx', 'arc', 'es', 'dn', 'rb', 'ad', 'run1', 'run2'];
+  const st = { root: null, made: false };
+  const kinOf = k => { if (graph[k]) return graph[k]; for (const r of Object.keys(graph)) { const f = graph[r].find(x => x[0] === k); if (f) return [[r, 'the thread’s root: ' + T[r].t.split(' ·')[0]]].concat(graph[r].filter(x => x[0] !== k)); } return []; };
+  const draw = () => {
+    const kin = st.root ? kinOf(st.root) : [], ks = kin.map(x => x[0]);
+    const rows = order.map(k => { const t = ks.find(x => x === k), lab = kin.find(x => x[0] === k); return `<div data-k="${k}">${X.row(k, { cls: (k === st.root ? 'root' : t ? 'kin' : ''), x: 0, meta: T[k].m, a: `data-pull="${k}"` })}${lab ? `<span class="kin-l">${E(lab[1])}</span>` : ''}</div>`; }).join('');
+    const all = st.root ? [st.root].concat(ks) : [];
+    const body = `<div class="x-rmh"><span class="x-rmt">Tabs</span><span class="m">${order.length}</span></div><div class="kinlist${st.root ? ' pulled' : ''}" role="list">${rows}</div>${st.root ? `<div class="x-selbar"><span><b>${all.length}</b> kin</span><span class="x-grow"></span><button type="button" class="x-b" data-release>Release</button><button type="button" class="x-b acc" data-make>Make a stack</button></div>` : '<div class="x-callout">Press a tab to pull its thread.</div>'}`;
+    const pb = st.made ? `<div class="x-pt">New stack: “${E(T[st.root || 'pr'].t.split(' ·')[0])} thread”</div><p style="margin:0;color:var(--ink-2);font-size:13px">${all.length || 5} tabs gathered by how they are related, not by their titles. In Rooms it also keeps the split they were opened in.</p><i class="x-p"></i><i class="x-p s"></i>` : `<div class="x-pt">${st.root ? E(T[st.root].t) : 'Nothing pulled'}</div><p style="margin:0;color:var(--ink-2);font-size:13px">${st.root ? 'Kin: ' + ks.map(k => E(T[k].t)).join(', ') + '.' : 'Every tab remembers where it came from. Pull one.'}</p><i class="x-p"></i><i class="x-p s"></i>`;
+    host.innerHTML = X.scene({ side: { search: false }, body, panes: [{ k: st.root && T[st.root].a === 'browser' ? st.root : 'pr', f: true, body: pb }, { k: 'tsx' }], toast: st.made ? X.toast('Stack created from ' + (all.length || 5) + ' tabs') : '' });
+    $('#kin-title').textContent = 'Mini · Kin' + (st.root ? ' · ' + all.length + ' related' : '');
+  };
+  host.addEventListener('click', e => {
+    const p = e.target.closest('[data-pull]'), r = e.target.closest('[data-release]'), m = e.target.closest('[data-make]');
+    if (m) { st.made = true; draw(); }
+    else if (r) { st.root = null; st.made = false; draw(); }
+    else if (p) { const k = p.getAttribute('data-pull'); st.root = st.root === k ? null : k; st.made = false; draw(); }
+  });
+  host.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && e.target.matches('[data-pull]')) { e.preventDefault(); e.target.click(); } else if (e.key === 'Escape' && st.root) { st.root = null; draw(); } });
+  draw();
+}
+
+/* ---- flows ---- */
+hub.flows.mount(document.getElementById('flows-mount'), { page: 'sidebar.html', renderers: window.SIDEBAR_RENDERERS });
+}
+</script>
+</body>
+</html>

@@ -23,6 +23,11 @@ export interface Source {
   web?: string[];
   /** The injection guard had flagged the run. */
   flagged?: boolean;
+  /**
+   * Notebook (labs): other tools whose results the run had read when it saved this (action ids, 3 at most): a file it
+   * opened, another app's answer. Provenance only, like `web`; with the lab on, such a note waits for the person.
+   */
+  tools?: string[];
 }
 
 export interface Origin {
@@ -71,6 +76,26 @@ export interface MemoryItem {
   about?: About;
   /** A roll-up of finished tasks. `parts` is the source of `text`, so one part can be removed and the text rebuilt. */
   digest?: Digest;
+  /**
+   * Customs (labs): the Room the run that wrote it was in. A run in a Room reads only untagged (shared) items and its own
+   * Room's; a run with no Room reads everything. Absent on everything written outside a Room, and on every older item.
+   */
+  room?: string;
+  /** The Room's name when the item was written, for the sheet. */
+  roomName?: string;
+  /**
+   * Customs (labs): this note is a copy the person brought across from another Room by pressing "Bring it into this
+   * room" on a customs stop. Where it came from (that Room and its note), and when. The original stays where it was.
+   * `edited`: the person changed the customs note before it crossed, so the copy holds only what they wrote.
+   */
+  brought?: { from: string; fromName?: string; itemId: string; at: number; edited?: boolean };
+  /**
+   * Notebook (labs): when the person struck this line out. A struck line stays on the page for them to read or restore,
+   * and is never put in front of the agent (whether the lab is on or off).
+   */
+  struck?: number;
+  /** Notebook (labs): when the person kept a line that was waiting for them, so it is used from now on. */
+  cleared?: number;
 }
 
 /** The person, organisation or decision an item is about. */
@@ -102,6 +127,9 @@ export interface MemoryContext {
   chatId?: string;
   workspaceName?: string;
   projectName?: string;
+  /** Customs (labs): the Room the run is in. Set only while the lab is on and the window is in a Room (see `rooms.ts`). */
+  room?: string;
+  roomName?: string;
 }
 
 /** Who is writing, and what the host knows about the run behind it. */
@@ -113,6 +141,8 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** Notebook (labs): other tools whose results the run read (see `Source.tools`). */
+  tools?: string[];
   /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
   hold?: string;
 }

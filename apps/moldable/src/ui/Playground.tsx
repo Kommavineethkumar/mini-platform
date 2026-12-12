@@ -1,7 +1,7 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Skeleton, Spinner } from "@mini/kit";
+import { Skeleton, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ADD_VIEW_SNIPPET, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
 import type { SurfaceProps } from "../services";
@@ -60,13 +60,13 @@ export function Playground({ services, inspect, incoming, announce, onOpenSurfac
   const vars = session.variables();
   return (
     <section class="mo-play" aria-label="Play">
-      <div class="mo-toolbar" role="group" aria-label="Script actions">
-        <Button kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</Button>
-        <Button icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</Button>
-        <Button disabled={running} title="Show the result under the script" onClick={() => run("print")}>Print</Button>
-        {running && <Button icon="stop" onClick={() => { if (signal.current) signal.current.aborted = true; }}>Stop</Button>}
-        <Button kind="ghost" disabled={result.state === "idle" || running} onClick={() => setResult({ state: "idle" })}>Clear</Button>
-      </div>
+      <Toolbar roving={false} role="group" label="Script actions" class="mo-toolbar">
+        <ToolbarButton kind="primary" icon="play" disabled={running} onClick={() => run("run")}>Run</ToolbarButton>
+        <ToolbarButton kind="plain" icon="eye" disabled={running} title="Open the result as an object you can explore" onClick={() => run("inspect")}>Run and inspect</ToolbarButton>
+        <ToolbarButton kind="plain" disabled={running} title="Show the result under the script" onClick={() => run("print")}>Print</ToolbarButton>
+        {running && <ToolbarButton kind="plain" icon="stop" onClick={() => { if (signal.current) signal.current.aborted = true; }}>Stop</ToolbarButton>}
+        <ToolbarButton kind="ghost" disabled={result.state === "idle" || running} onClick={() => setResult({ state: "idle" })}>Clear</ToolbarButton>
+      </Toolbar>
       <Coach services={services} ran={ran} running={running}
         onAddView={() => setSource((s) => (s === null ? s : `${s.trimEnd()}\n\n${ADD_VIEW_SNIPPET}`))}
         onLoadSample={async () => { await services.loadSample(); onOpenSurface("notebook"); }} />

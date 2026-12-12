@@ -9,8 +9,10 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
+| `shots/` | Deterministic screenshot check, no committed PNGs: `node tools/shots/run.mjs vs <base-rev> [--matrix quick|full]` captures the base commit (temporary worktree) and the current tree on this machine, then compares them pixel by pixel (identical/different counts, diff images). `run.mjs determinism` captures the tree twice and must show 0 differences. Pages: the kit gallery (`ui/shell/lab/kit`), `lab/band`, `lab/widgets`; matrix scheme x density x look. Needs an installed Chrome (see `chrome-path.mjs`) and `playwright-core`. Scripts: `pnpm shots:vs`, `pnpm shots:determinism`, `pnpm shots:capture`; tests `pnpm test:shots` |
+| `lint-style.mjs` | `pnpm lint:style`: hard-coded colour, font-size, radius, spacing, shadow and z-index literals that bypass the design tokens, counted per file and rule in `ui/shell/src`, `ui/kit/src` and `apps/*` against `tools/lint-style-baseline.json`. A rise or a new file with literals fails; a fall passes and asks for `pnpm lint:style --update`. `--update` refuses to raise a number unless `--allow-raise --reason "<why>"`. Allowlist: `tools/lint-style-allow.json` (`ui/kit/src/tokens.css` first); per-line opt-out `/* style-ok: <reason> */`. Rules and counting decisions: header comment of the script. Tests: `pnpm test:lint-style` (not run by the gate) |
 | `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, `cargo deny check bans licenses sources`) and exits non-zero if any step failed, timed out or could not run |
-| `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`). Any difference fails: a rise or new rule is a regression to fix; a fall fails until you run `pnpm lint --update` and commit the baseline, so the freed room cannot be refilled. A malformed baseline fails with one line saying how to regenerate it. Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison |
+| `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`). Any difference fails: a rise or new rule is a regression to fix; a fall fails until you run `pnpm lint --update` and commit the baseline, so the freed room cannot be refilled. A malformed baseline fails with one line saying how to regenerate it. Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison. `pnpm lint:biome` compares Biome alone in a few seconds, with no cargo build, for a quick check before a merge |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 
@@ -95,6 +97,36 @@ Proves how team rooms (`mini.collab`) sync between two real hosts (docs/design/c
 
 Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out DIR`, `--only a,b`, `--app ID` and `--room PREFIX` (swap in another app), `--latency-writes N` (200), `--converge-ms N` (90000). `CHROME=` for `notes-ui-live`. Writes `metrics.json`, `checks.json`, `summary.txt` and scrubbed logs to `--out`; credentials are never printed or written (the last check greps `--out` for every one). Exit 0 all ok, 1 a check failed, 2 only inconclusive. `messages-*` checks go in the `SCENARIOS` table (marked extension point) once the messaging routes exist.
 
+## Isolated mini-app builds
+
+Stage one app, including a catalogue, archive and receipt with its Git commit and checksum:
+
+```sh
+node tools/stage-app.mjs --app agent --out scratchpad/agent-rehearsal
+```
+
+The output folder must not already exist. The app and shared SDK inputs must be clean.
+Use the output as `MINI_LOCAL_PACKAGES` when building a disposable rehearsal, not when
+building Mini for installation. Read the archive checksum from `receipt.json`.
+
+For a local package rehearsal from JavaScript, call the Vite build API with
+`defineMiniApp({ root, packageDir })` and `configFile: false`. Pass a new or empty
+directory for `packageDir`. It receives the whole app (manifest, UI if present,
+and worker if declared) without clearing or writing the app's normal `dist/`.
+A bare Vite `--outDir` is rejected because it would move only the UI.
+
+### Headless storage rehearsal
+
+The dedicated example accepts only the harness's temporary profile and binds an
+ephemeral loopback port. It disables provider discovery, does not start app
+workers, and uses a test-only key file so the profile can reopen.
+
+```sh
+node tools/stage-app.mjs --app reader --out scratchpad/reader-rehearsal
+MINI_LOCAL_PACKAGES="$PWD/scratchpad/reader-rehearsal" cargo build -p mini-host --example rehearsal_host
+node tools/e2e/rehearsal-host-storage.mjs "$(node -p "require('./scratchpad/reader-rehearsal/receipt.json').sha256")"
+```
+
 ## Independent app release lifecycle (Prompt 4)
 
 ```sh
@@ -119,7 +151,7 @@ Checks decision records (docs/PORTAL_API.md § Decision records) against a real,
 ## Merge gate
 
 ```sh
-tools/gate.sh --fast               # check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
+tools/gate.sh --fast               # check-case, check-look-adoption, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
 tools/gate.sh                      # --fast plus browser suites, pnpm build, cargo build, cargo deny check bans licenses sources
 tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY; required)
 bash tools/gate.test.sh            # tests for the gate itself
@@ -130,14 +162,18 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | Step | Command | In |
 |------|---------|----|
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch). Besides the slots, fallbacks and twins it fails a control whose fill is hooked but whose radius (or shadow) is not, for every pair of `tools/look-adoption-fills.mjs` (row, card, tile, group, button, segmented, thumb, badge, chip: all strict); `--report` shows the "half" column, which counts only pairs set to `strict: false` (none). A rest `background: transparent` (or `none`, `inherit`) is not an un-hooked twin of a hooked hover or selected fill, a radius may fall back to a token the stylesheet declares from kit tokens (`--r-in`), and a rule split out of a shared rule is proved against each of its selectors in the merge-base. The accepted forms are in the comment at the top of `tools/check-look-adoption.mjs` | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |
-| `test` | `pnpm -r --no-bail test` | `--fast` and default |
+| `lint-style` | `pnpm lint:style` | `--fast` and default |
+| `test` | `pnpm -r --no-bail --workspace-concurrency=1 test`: one package at a time, as in ci.yml | `--fast` and default |
 | `browser-test` | `pnpm test:browser`: every app's browser suites against a mock host, one app at a time, stopping at the first failing app; served from source by Vite, so no build first; about a minute or a little over (58 to 61 s on an M-series Mac), so not in `--fast` | default |
 | `cargo-test` | `cargo test --workspace --locked` | `--fast` and default |
 | `build` | `pnpm build` | default |
 | `cargo-build` | `cargo build --workspace --locked` | default |
 | `cargo-deny` | `cargo deny check bans licenses sources` | default |
+
+`pnpm test:tools` runs the tests of these scripts themselves (`tools/*.test.mjs`, `tools/dev-host`, `tools/shots` and `tools/gate.test.sh`). ci.yml runs it; the gate does not.
 
 `browser-test` launches the Chrome at `CHROME_PATH`, or at `CHROME` (the variable the e2e scripts read), or at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. If none of these is an executable file the step is `MISSING` (reason: `Chrome not found at <path>`) and fails the gate; it is never reported as a pass.
 

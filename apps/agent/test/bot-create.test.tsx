@@ -69,6 +69,9 @@ afterEach(async () => {
 });
 
 const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition, not a fixed time: reading a picture finishes on a timer whose length depends on machine load. */
+// Poll outside act: preact holds renders back while an act scope is open, so a wait inside it can never see the update.
+const until = async (check: () => void) => { await vi.waitFor(check, { timeout: 4000, interval: 10 }); await act(async () => {}); };
 const all = <T extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const one = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const button = (text: string) => all<HTMLButtonElement>("button").find((b) => b.textContent?.trim() === text);
@@ -155,6 +158,30 @@ describe("the create flow", () => {
     expect(cancelled()).toBe(1);
   });
 
+  it("submits only one bot creation before repaint and retries after refusal", async () => {
+    const { c, made } = await flow();
+    let decline!: (error: Error) => void;
+    const create = vi.spyOn(c, "createBot").mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { decline = reject; }),
+    );
+    await step("Identity");
+    await type("Bot name", "Scout");
+    const submit = button("Create bot") as HTMLButtonElement;
+    const form = submit.closest("form") as HTMLFormElement;
+    await act(() => {
+      submit.click();
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => { decline(new Error("Fixture write refused")); });
+    await until(() => expect(one('[role="alert"]')?.textContent ?? "").toContain("Fixture write refused"));
+    expect(bots(c)).toHaveLength(0);
+    await click(button("Create bot"));
+    await until(() => expect(made).toHaveLength(1));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(bots(c).map(b => b.title)).toEqual(["Scout"]);
+  });
+
   it("needs a name and nothing else", async () => {
     const { c, made } = await flow();
     await step("Identity");
@@ -236,25 +263,22 @@ describe("the create flow", () => {
     const { c, made, kv } = await flow();
     await step("Identity");
     await type("Bot name", "Scout");
-    const input = ctl("Avatar picture");
+    const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(60);
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+    await until(() => expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull());
     await click(button("Create bot"));
-    await settle(80);
-    expect(String(kv.get(K.botPicture(made[0])))).toMatch(/^data:image\//);
+    await until(() => expect(String(kv.get(K.botPicture(made[0])))).toMatch(/^data:image\//));
     expect((await c.store.getConversation(made[0]))?.botIdentity?.look?.picture).toBe(true);
   });
 
   it("says why a picture cannot be used, and keeps the drawn face", async () => {
     await flow();
     await step("Identity");
-    const input = ctl("Avatar picture");
+    const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(40);
-    expect(one('[role="alert"]')?.textContent).toMatch(/picture/i);
+    await until(() => expect(one('[role="alert"]')?.textContent).toMatch(/picture/i));
     expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
   });
 });
@@ -399,7 +423,7 @@ describe("a ready-made bot", () => {
     expect(c.state.conv?.id).toBe(made[0]);
   });
 
-  it("asks before it replaces a bot with the same name, and Cancel changes nothing", async () => {
+  it.each(["Replace it", "Keep both"])("rejects an old %s action after Cancel in a bot name conflict", async (action) => {
     const { c, made } = await flow();
     await act(async () => { await c.createBot(first.title, "Mine", "My own instructions"); });
     const mine = bots(c)[0].id;
@@ -410,7 +434,11 @@ describe("a ready-made bot", () => {
     const ask = one('[role="alertdialog"]');
     expect(ask?.textContent).toContain(first.title);
     expect([...(ask?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Replace it", "Keep both", "Cancel"]);
-    await click(button("Cancel"));
+    const stale = button(action);
+    const cancel = button("Cancel");
+    if (!stale || !cancel) throw new Error("Missing bot conflict controls");
+    await act(() => { cancel.click(); stale.click(); });
+    await settle(60);
     expect(one('[role="alertdialog"]')).toBeNull();
     expect(made).toEqual([]);
     expect(await c.store.getConversation(mine)).toMatchObject({ botRole: "Mine", botInstructions: "My own instructions" });
@@ -513,7 +541,7 @@ describe("where a bot is made", () => {
     await settle(60);
     expect(bots(c).map((b) => b.title)).toEqual(["Code Reviewer"]);
     expect(c.state.studioBotId).toBe(bots(c)[0]?.id);
-    expect(all('.bs-tabs [role="tab"]')).toHaveLength(5);
+    expect(all('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
 
   it("goes back to the fleet when a Studio draft is cancelled", async () => {

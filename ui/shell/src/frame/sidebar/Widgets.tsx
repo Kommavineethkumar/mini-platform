@@ -6,13 +6,14 @@ import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, widgetThemeAttrs } fr
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData, WidgetItem, WidgetState } from "@mini/types";
 import { api, explain } from "../../api/client";
-import { openCore, toast } from "../../state/store";
+import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import {
   appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, resizeInSidebar, resumeWidget, sidebarFull, sidebarWidgets, styleInSidebar, unwatchWidgets, watchWidgets, widgetNow, widgetStates,
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
-import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
+import { recordWidgetUse } from "../../state/usage";
+import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
 const HOLDER = "sidebar";
@@ -25,7 +26,9 @@ export async function runWidgetButton(appId: string, action: NonNullable<WidgetI
     if (r.status === "denied") toast(r.error.message, { icon: "warn" });
     else if (r.status === "pending") toast("Waiting for your approval in Requests.");
     else refresh();
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+    // A button that ran (or waits for approval) is a use of the widget (Apps that grow counts it on this device; nothing is sent).
+    if (r.status !== "denied") recordWidgetUse(appId);
+  } catch (e) { failToast(e); }
 }
 
 function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
@@ -35,7 +38,7 @@ function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClos
   const f = st?.data ? audienceFilter(st.data, appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.privacy, "sidebar") : null;
   return (
     <Sheet title={title} onClose={onClose} width={420}>
-      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
+      {err ? <p class="muted">{err}</p> : !st ? <p class="muted">Loading</p> : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={20} /> : f?.data ? <WidgetView data={f.data as unknown as WidgetData} rows={20} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => undefined)} /> : <p class="muted">Nothing to show right now.</p>}
     </Sheet>
   );
 }
@@ -54,11 +57,12 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const line = statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
-  const subtitle = data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  const paused = pausedByAppOff(st);
+  const subtitle = paused ? "Paused" : data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
-    else if (def?.detailAction) setDetail(true);
+    else if (def?.detailAction) { recordWidgetUse(w.app); setDetail(true); }
     else if (app) openWidgetTarget({ app: w.app });
   };
   const fix = () => {
@@ -73,15 +77,17 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
     <section class={`sw sw-${size} wg-themed${theme.class ? ` ${theme.class}` : ""}`} aria-label={title} data-widget={`${w.app}/${w.widget}`}
       data-wpreset={theme["data-wpreset"]} data-wmode={theme["data-wmode"]} data-wtint={theme["data-wtint"]} style={theme.style}>
       <header class="sw-h">
-        <button type="button" class="sw-title" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+        <button type="button" class="sw-title" onClick={() => { if (!expanded) recordWidgetUse(w.app); setExpanded(!expanded); }} aria-expanded={expanded}>
           <span class="sw-icon"><AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" /></span>
-          <span class="sw-text"><span class="t">{title}</span>{subtitle && <span class="sw-subtitle">{subtitle}</span>}</span>
+          <span class="sw-text"><span class="t" data-cut-tip="">{title}</span>{subtitle && <span class="sw-subtitle" data-cut-tip="">{subtitle}</span>}</span>
           <Icon name={expanded ? "up" : "down"} size={12} />
         </button>
         <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
       </header>
       {expanded && <div class="sw-body" aria-live="off">
-        {st?.status === "off" || !st ? (
+        {paused ? (
+          <div class="wv wv-empty" data-widget-paused>{title} is paused while {app?.manifest.name ?? "its app"} is off.</div>
+        ) : st?.status === "off" || !st ? (
           <div class="wv wv-empty">{st ? "" : "Loading"}</div>
         ) : f?.level === "hidden" ? (
           <div class="wv wv-empty">Hidden while Mini is locked or presenting.</div>
@@ -90,7 +96,7 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         ) : f?.level === "redacted" && f.data ? (
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
-          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
+          <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => void runWidgetButton(w.app, a, () => void readWidget(w, true))} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}
@@ -144,7 +150,7 @@ export function SidebarWidgets() {
     if (!g || !e.dataTransfer?.types.includes(WIDGET_DRAG_TYPE)) return;
     e.preventDefault();
     if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
-    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => toast(explain(err), { icon: "warn" }));
+    placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
   };
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>

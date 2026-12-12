@@ -80,7 +80,7 @@ function ctxWith(files: Record<string, string>) {
       if (op === "stat") { if (rel in files) return { kind: "file", size: files[rel]!.length }; if (rel === "dir") return { kind: "dir", size: 0 }; throw Object.assign(new Error("not found"), { code: "not_found" }); }
       if (op === "read") return { content: files[rel] };
       if (op === "write") { files[rel] = args.content; return {}; }
-      throw new Error("op " + op);
+      throw new Error(`op ${op}`);
     },
   } as unknown as WorkerCtx;
   return { ctx, calls, files };
@@ -92,7 +92,7 @@ describe("editor worker", () => {
     expect(manifest.actions.find((a) => a.id === "editor.write.v1")!.sideEffect).toBe("local");
     expect(manifest.actions.find((a) => a.id === "editor.read.v1")!.sideEffect).toBe("none");
     expect(manifest.actions.find((a) => a.id === "editor.open.v1")!.handler).toBe("ui");
-    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }]);
+    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });

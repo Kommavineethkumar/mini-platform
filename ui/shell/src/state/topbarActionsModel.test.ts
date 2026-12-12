@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionDef, TopbarAction } from "@mini/types";
-import { planPress, stripCapacity } from "./topbarActionsModel";
+import { menuActions, planPress, stripCapacity } from "./topbarActionsModel";
 import { audienceSettings, PRESENTING_KEY, WHEN_LOCKED_KEY } from "./audienceModel";
 
 const app = { name: "Notes", mainView: "main" };
@@ -50,5 +50,19 @@ describe("audience settings", () => {
     expect(audienceSettings({ [PRESENTING_KEY]: true, [WHEN_LOCKED_KEY]: "hide" })).toEqual({ presenting: true, widgetsWhenLocked: "hide" });
     expect(audienceSettings({ privacy: { presenting: true, widgetsWhenLocked: "show" } })).toEqual({ presenting: true, widgetsWhenLocked: "show" });
     expect(audienceSettings({ [PRESENTING_KEY]: "yes", [WHEN_LOCKED_KEY]: "all" })).toEqual({ presenting: false, widgetsWhenLocked: "redact" });
+  });
+});
+
+describe("the actions a More menu lists", () => {
+  const model = { visible: [act({ id: "a" }), act({ id: "b" })], more: [act({ id: "c" })] };
+  it("lists only the overflow by default, as the strip's menu does", () => {
+    expect(menuActions(model, false).map((a) => a.id)).toEqual(["c"]);
+  });
+  it("lists the visible actions then the overflow, in order, when asked for every action (a theme frame)", () => {
+    expect(menuActions(model, true).map((a) => a.id)).toEqual(["a", "b", "c"]);
+  });
+  it("leaves hidden actions out and gives an empty list for an app with none", () => {
+    expect(menuActions({ visible: [], more: [] }, true)).toEqual([]);
+    expect(menuActions({ visible: [], more: [] }, false)).toEqual([]);
   });
 });

@@ -214,7 +214,7 @@ fn resuming_needs_a_review_and_dispatches_again_under_current_permissions() {
     let o = p_ok(resume(&r, &r.c.w.op, 1, true));
     assert_eq!(o["order"]["paused"], false);
     assert_eq!(o["order"]["revision"], 2);
-    assert_eq!(o["order"]["control"]["resumedBy"]["name"].is_string(), true);
+    assert!(o["order"]["control"]["resumedBy"]["name"].is_string());
     p_ok(work(&r, rahul, &r.b, "queued", "claimed", "host-a"));
     // and every claim after resuming still checks the claimant's own access
     assert!(audit_actions(&r).iter().any(|a| a == "task.dispatch_resumed"));
@@ -339,4 +339,68 @@ fn bad_input_is_refused_in_plain_words() {
     assert_eq!(code, 400, "{e}");
     assert_eq!(r.p.get("/tasks/nope/control", &r.c.priya).0, 404);
     let _ = (&r.other_root, WorkState::Queued);
+}
+
+#[test]
+#[ignore = "requires offline Portal app dependencies and Corepack"]
+fn rendered_two_supervisors_must_review_the_latest_pause() {
+    let r = room();
+    p_ok(work(&r, &r.c.rahul, &r.a, "queued", "claimed", "fixture-host-a"));
+    p_ok(work(&r, &r.c.rahul, &r.a, "claimed", "running", "fixture-host-a"));
+    p_ok(pause(&r, &r.c.priya, 0, "First reviewed pause"));
+    let separate_path = format!("/tasks/{}/control", r.other_root);
+    let separate = r.p.ok(r.p.get(&separate_path, &r.c.priya));
+    let claimed_actual = run(&control(&r, &r.c.priya), &r.a).clone();
+
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/control-room-ui.test.ts","-t","real second supervisor"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P56_PORTAL", &r.p.base)
+        .env("MINI_P56_ORG", &r.org)
+        .env("MINI_P56_FIRST", &r.c.priya)
+        .env("MINI_P56_SECOND", &r.c.w.op)
+        .env("MINI_P56_ROOT", &r.root)
+        .status().unwrap();
+    assert!(status.success());
+
+    let result = control(&r, &r.c.priya);
+    assert_eq!(result["revision"], 4);
+    assert_eq!(result["paused"], false);
+    assert_eq!(r.p.ok(r.p.get(&separate_path, &r.c.priya)), separate, "the neighboring order does not change");
+    let active = run(&result, &r.a);
+    for field in ["state", "outcome", "lastProgressAt"] {
+        assert_eq!(active[field], claimed_actual[field], "resume does not change in-flight {field}");
+    }
+    let actions = audit_actions(&r);
+    assert_eq!(actions.iter().filter(|kind| *kind == "task.dispatch_paused").count(), 2);
+    assert_eq!(actions.iter().filter(|kind| *kind == "task.dispatch_resumed").count(), 2);
+}
+
+#[test]
+#[ignore = "requires offline Portal app dependencies and Corepack"]
+fn rendered_permission_loss_after_review_never_resumes_dispatch() {
+    let r = room();
+    p_ok(pause(&r, &r.c.priya, 0, "Review before resuming"));
+    let separate_path = format!("/tasks/{}/control", r.other_root);
+    let separate = r.p.ok(r.p.get(&separate_path, &r.c.priya));
+    let current = control(&r, &r.c.priya);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/control-room-ui.test.ts","-t","real permission change"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P56_PORTAL", &r.p.base)
+        .env("MINI_P56_ORG", &r.org)
+        .env("MINI_P56_FIRST", &r.c.priya)
+        .env("MINI_P56_SECOND", &r.c.w.op)
+        .env("MINI_P56_ROOT", &r.root)
+        .env("MINI_P56_WORKSPACE", &r.c.w.eng)
+        .env("MINI_P56_PERSON", me(&r.p, &r.c.priya))
+        .env("MINI_P56_RUN_OWNER", &r.c.rahul_id)
+        .status().unwrap();
+    assert!(status.success());
+
+    assert_eq!(control(&r, &r.c.priya), current, "permission check changes no control or run state");
+    assert_eq!(r.p.ok(r.p.get(&separate_path, &r.c.priya)), separate);
+    let actions = audit_actions(&r);
+    assert_eq!(actions.iter().filter(|kind| *kind == "task.dispatch_paused").count(), 1);
+    assert!(!actions.iter().any(|kind| kind == "task.dispatch_resumed"));
 }

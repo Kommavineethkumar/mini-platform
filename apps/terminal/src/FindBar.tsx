@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
+import { invalidFindRegex } from "./live";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
 export const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
@@ -21,31 +22,71 @@ export function FindBar(props: {
 }) {
   const { state: f } = props;
   const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    props.onClose();
+  };
+  const options = useRef({ caseSensitive: f.caseSensitive, regex: f.regex });
+  useEffect(() => { options.current = { caseSensitive: f.caseSensitive, regex: f.regex }; }, [f.caseSensitive, f.regex]);
+  const step = (dir: 1 | -1) => {
+    if (closed.current || composing.current || invalidFindRegex(options.current.regex, input.current?.value ?? f.query)) return;
+    props.onStep(dir);
+  };
+  const toggle = (option: "caseSensitive" | "regex") => {
+    if (closed.current) return;
+    const next = !options.current[option];
+    options.current[option] = next;
+    props.onChange({ [option]: next });
+  };
+  const [composition, setComposition] = useState<string | null>(null);
+  const sent = useRef(f.query);
+  useEffect(() => { sent.current = f.query; }, [f.query]);
+  const changeQuery = (query: string) => {
+    if (closed.current || query === sent.current) return;
+    sent.current = query;
+    props.onChange({ query });
+  };
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
-  const label = findLabel(f);
+  const invalid = invalidFindRegex(f.regex, f.query);
+  const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (
     <div class="findbar" role="search" aria-label="Find in terminal output">
       <input
         ref={input}
         class="inp findq"
         type="text"
-        value={f.query}
+        value={composition ?? f.query}
         placeholder="Find"
         aria-label="Find in terminal output"
+        aria-invalid={invalid || undefined}
         spellcheck={false}
         autocomplete="off"
-        onInput={(e) => props.onChange({ query: (e.target as HTMLInputElement).value })}
+        onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
+        onCompositionEnd={(e) => {
+          composing.current = false;
+          setComposition(null);
+          changeQuery(e.currentTarget.value);
+        }}
+        onInput={(e) => {
+          const value = e.currentTarget.value;
+          if (composing.current) setComposition(value);
+          else changeQuery(value);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); props.onStep(e.shiftKey ? -1 : 1); }
-          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
+          if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
+          else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
         }}
       />
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
-      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => props.onChange({ caseSensitive: !f.caseSensitive })}>Aa</button>
-      <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => props.onChange({ regex: !f.regex })}>.*</button>
-      <IconButton icon="up" label="Previous match" onClick={() => props.onStep(-1)} disabled={!f.query} />
-      <IconButton icon="down" label="Next match" onClick={() => props.onStep(1)} disabled={!f.query} />
-      <IconButton icon="x" label="Close find" onClick={props.onClose} />
+      <button type="button" class="fbtn" aria-pressed={f.caseSensitive} title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
+      <button type="button" class="fbtn" aria-pressed={f.regex} title="Regular expression" onClick={() => toggle("regex")}>.*</button>
+      <IconButton icon="up" label="Previous match" onClick={() => step(-1)} disabled={!f.query || invalid} />
+      <IconButton icon="down" label="Next match" onClick={() => step(1)} disabled={!f.query || invalid} />
+      <IconButton icon="x" label="Close find" onClick={close} />
     </div>
   );
 }

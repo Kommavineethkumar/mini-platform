@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
-import { AgentStore, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary, runSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
@@ -17,8 +17,10 @@ import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, bot
 import { TRIAGE_HINT } from "../src/ui/bots/options";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
-import { Controller, recipeIdFor } from "../src/ui/controller";
-import { ORB_SIZE, THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/DitherBackdrop";
+import { Controller } from "../src/ui/controller";
+import { recipeIdFor } from "../src/ui/controllerBots";
+import { DitherBackdrop, HeroOrb, ORB_SIZE } from "../src/ui/DitherBackdrop";
+import { THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/ditherArt";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
@@ -27,6 +29,14 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
+import { applyLook } from "../src/ui/look";
+
+type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 
 type Invoke = (action: string, input: any) => any;
 
@@ -47,7 +57,7 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
-    cap: async (cap: string, op: string, arg: any) => {
+    cap: async (cap: string, op: string, arg: KvCapArg): Promise<unknown> => {
       if (cap === "storage.kv" && op === "compareExchange") {
         const expected = arg.expected.present ? arg.expected.value : undefined;
         if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
@@ -100,6 +110,8 @@ const btnStarting = (text: string) => [...document.querySelectorAll("button")].f
 const byLabel = <T extends Element = HTMLElement>(label: string) => document.querySelector<T>(`[aria-label="${label}"]`);
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const settle = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition instead of a fixed sleep: image reads finish on a timer whose length depends on machine load. */
+const until = async (check: () => void) => { await act(async () => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); }); };
 const idle = async (c: Controller) => { await act(async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 5)); await c.session.idle(); } }); };
 
 // ---- fixtures
@@ -153,6 +165,37 @@ describe("interrupted runs in the chat", () => {
     expect((await c.store.getConversation("conv_1"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
   });
 
+  it("keeps the current chat when a recovered chat's read finishes after navigation", async () => {
+    const { c, data } = await setup();
+    const savedRun = run("run_interrupted_late", { status: "running", endedAt: undefined });
+    const original = chat([user("u-old", "Original work"), runItem("old-item", savedRun.id)], [], { lastRunId: savedRun.id, lastStatus: "running" });
+    const other = chat([user("u-new", "The chat I chose")], [], { id: "other-chat", title: "Other chat" });
+    savedRun.resume = ExecutionCheckpoint.initial(savedRun, original, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, original, [savedRun]);
+    await c.store.saveConversation(other);
+    data.set(K.run(savedRun.id), { ...savedRun, resume: { ...savedRun.resume, heartbeatAt: Date.now() - 31_000 } });
+
+    let ready!: () => void, release!: () => void;
+    const entered = new Promise<void>(resolve => { ready = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const get = c.store.getConversation.bind(c.store);
+    const restore = vi.spyOn(c.store, "getConversation").mockImplementation(async id => {
+      const current = await get(id);
+      if (id === original.id && current?.lastStatus === "interrupted") { ready(); await blocked; }
+      return current;
+    });
+    const recovery = c.refreshInterrupted();
+    try {
+      await entered;
+      await act(async () => { await c.open(other.id); });
+      expect(c.state.conv?.id).toBe(other.id);
+      await act(async () => { release(); await recovery; });
+      expect(c.state.conv?.id).toBe(other.id);
+      expect(c.state.runs[savedRun.id]?.status).toBe("interrupted");
+      expect(c.state.convs.find(row => row.id === original.id)?.lastStatus).toBe("interrupted");
+    } finally { release(); await recovery; restore.mockRestore(); }
+  });
+
   it("discards an interrupted run from the card", async () => {
     const { c, runId } = await interruptedChat();
     await show(c);
@@ -176,6 +219,96 @@ describe("interrupted runs in the chat", () => {
 // ===========================================================================================================================
 
 describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while idle", () => {
+  it("shows an interrupted run outside recent activity under Needs attention", async () => {
+    const { c } = await setup();
+    const old = run("older-interrupted", { status: "interrupted", title: "Older work to resume", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    const recent = Array.from({ length: 25 }, (_, i) => runSummary(run(`recent-${i}`, { title: `Recent work ${i}`, startedAt: i + 10 })));
+    await c.store.kv.set(K.runIndex, recent);
+    const resume = vi.spyOn(c, "resumeInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Older work to resume"));
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.querySelectorAll(".trow")).toHaveLength(20);
+    expect(root.querySelector('[aria-labelledby="tasks-recent"]')?.textContent).not.toContain("Older work to resume");
+    await act(() => { need([...need(attention(), "needs attention group").querySelectorAll("button")].find(button => button.textContent === "Resume"), "resume action").click(); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(await c.store.listRuns()).toHaveLength(25);
+  });
+
+  it("accepts only one action while an interrupted Tasks row is resuming", async () => {
+    const { c } = await setup();
+    const old = run("recover-once", { status: "interrupted", title: "Interrupted task", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(pending);
+    const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    const attention = () => root.querySelector('[aria-labelledby="tasks-needs-attention"]');
+    await vi.waitFor(() => expect(attention()?.textContent ?? "").toContain("Interrupted task"));
+    const button = (label: string) => need([...need(attention(), "needs attention").querySelectorAll("button")].find(x => x.textContent === label), label);
+    await act(() => {
+      button("Resume").click();
+      button("Resume").click();
+      button("Discard").click();
+    });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(old.id);
+    expect(discard).not.toHaveBeenCalled();
+    expect(button("Resuming…").disabled).toBe(true);
+    expect(button("Discard").disabled).toBe(true);
+    await act(async () => { finish(); await pending; });
+    expect(button("Resume").disabled).toBe(false);
+    await act(() => { button("Discard").click(); });
+    expect(discard).toHaveBeenCalledExactlyOnceWith(old.id);
+  });
+
+  it("keeps the last loaded Tasks when reading runs fails and safely retries", async () => {
+    const { c } = await setup();
+    const saved = run("saved-task", { title: "Previously loaded work", startedAt: Date.now() - 100 });
+    const read = vi.spyOn(c.store, "listRuns").mockResolvedValue([runSummary(saved)]);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain(saved.title));
+    read.mockRejectedValueOnce(new Error("Storage unavailable"));
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Couldn’t load tasks");
+    expect(root.textContent).toContain("Showing the last loaded list");
+    expect(root.textContent).toContain(saved.title);
+    const next = run("new-task", { title: "Current work", startedAt: Date.now() });
+    read.mockResolvedValue([runSummary(next)]);
+    await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain(next.title));
+    expect(root.textContent).not.toContain(saved.title);
+    expect(root.textContent).not.toContain("Couldn’t load tasks");
+  });
+
+  it("keeps an older interrupted Tasks row when its details cannot be read", async () => {
+    const { c } = await setup();
+    const old = run("older-read-refused", { status: "interrupted", title: "Older recovery", endedAt: undefined });
+    const conv = chat([user("what", "Earlier work"), runItem("answer", old.id)], [], { lastStatus: "interrupted", lastRunId: old.id });
+    old.resume = ExecutionCheckpoint.initial(old, conv, { mode: "ask", research: false, maxSteps: 25 });
+    await seed(c, conv, [old]);
+    await c.store.kv.set(K.runIndex, []);
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain(old.title));
+    const getRun = c.store.getRun.bind(c.store);
+    const read = vi.spyOn(c.store, "getRun").mockImplementation(async id => {
+      if (id === old.id) throw new Error("Storage unavailable");
+      return getRun(id);
+    });
+    await act(async () => { await c.loadTasks(); });
+    expect(root.textContent).toContain("Couldn’t load tasks");
+    expect(root.textContent).toContain(old.title);
+    read.mockImplementation(async id => id === old.id ? undefined : getRun(id));
+    await act(() => { need(btn("Retry"), "retry Tasks read").click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Couldn’t load tasks"));
+    expect(root.textContent).not.toContain(old.title);
+  });
+
   it("refreshes once per burst of run events and leaves no timer behind; closed, it does nothing", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const interval = vi.spyOn(globalThis, "setInterval");
@@ -214,6 +347,43 @@ describe("1 · Tasks: loaded when it opens, refreshed by events, no timer while 
     await settle(400);
     expect(root.querySelector(".trow .t")?.textContent).toBe("Write the weekly summary");
     expect(interval).not.toHaveBeenCalled();
+  });
+});
+
+describe("a context window the host learns only once a local model is loaded", () => {
+  it("is asked for again after a run whose model had none, without touching the composer's choice", async () => {
+    const { c, mini } = await setup();
+    c.set({ model: "fake" });
+    expect(c.window()).toBeUndefined();
+    let asked = 0;
+    mini.model.models = async () => {
+      asked++;
+      return [{ id: "fake", provider: "test", default: true, contextWindow: 65536 }, { id: "deep", name: "Deep", provider: "test" }];
+    };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+    expect(c.window()).toBe(65536);
+    expect(c.state.model).toBe("fake");
+    expect(c.state.models.map((m) => m.contextWindow)).toEqual([65536, undefined]);
+
+    // The run's model now has a window: another model still without one is not a reason to ask after every run.
+    await act(async () => { await c.send("Second"); });
+    await idle(c);
+    await settle(5);
+    expect(asked).toBe(1);
+  });
+
+  it("leaves the list as it was when the host cannot answer", async () => {
+    const { c, mini } = await setup();
+    const before = c.state.models;
+    mini.model.models = async () => { throw new Error("offline"); };
+    await act(async () => { await c.send("First"); });
+    await idle(c);
+    await settle(5);
+    expect(c.state.models).toBe(before);
+    expect(c.state.modelsError).toBeUndefined();
   });
 });
 
@@ -391,19 +561,31 @@ describe("4 · Images in the composer and in the thread", () => {
     el.dispatchEvent(ev);
     return ev;
   };
+  /**
+   * Do what attaches images, then wait for the attach it started to end. Images are read through a codec the app loads on
+   * first use (images.ts imports it lazily), so a fixed wait is too short whenever this test is the first to need it.
+   */
+  const attaching = async (c: Controller, fire: () => void) => {
+    const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attach")];
+    await act(async () => {
+      fire();
+      await Promise.all(started.flatMap((s) => s.mock.results.map((r) => r.value)));
+    });
+    for (const s of started) s.mockRestore();
+  };
 
   it("a pasted picture becomes a thumbnail chip with ×; two get different names; text pastes still paste", async () => {
     const { c } = await setup();
     await show(c);
     const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     let ev!: Event;
-    await act(async () => { ev = paste(ta, [png()]); await new Promise((r) => setTimeout(r, 10)); });
+    await attaching(c, () => { ev = paste(ta, [png()]); });
     expect(ev.defaultPrevented).toBe(true);
     const a = c.state.attachments[0]!;
     expect(a).toMatchObject({ kind: "image", label: "Pasted image", mediaType: "image/png", text: "" });
     expect(a.data).toBe(toBase64(new Uint8Array(64).fill(7)));
     expect(root.querySelector(".img-chip img")!.getAttribute("src")).toBe(`data:image/png;base64,${a.data}`);
-    await act(async () => { ev = paste(ta, [png(10)], "copied words"); await new Promise((r) => setTimeout(r, 10)); });
+    await attaching(c, () => { ev = paste(ta, [png(10)], "copied words"); });
     expect(ev.defaultPrevented).toBe(false); // the words still land in the box
     expect(c.state.attachments.map((x) => x.label)).toEqual(["Pasted image", "Pasted image 2"]);
     await act(() => { byLabel<HTMLButtonElement>("Remove Pasted image")!.click(); });
@@ -418,11 +600,11 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(box.classList.contains("drag")).toBe(true);
     expect(root.querySelector(".drop-hint")!.textContent).toContain("Drop images");
     let ev!: Event;
-    await act(async () => { ev = drag(box, "drop", [png(16, "shot.png")]); await new Promise((r) => setTimeout(r, 10)); });
+    await attaching(c, () => { ev = drag(box, "drop", [png(16, "shot.png")]); });
     expect(ev.defaultPrevented).toBe(true);
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
-    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
     expect(root.querySelector(".composer-inner")!.textContent).toContain(IMAGE_ERRORS.type);
   });
 
@@ -431,7 +613,7 @@ describe("4 · Images in the composer and in the thread", () => {
     const { c } = await setup();
     await show(c);
     const ta = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
-    await act(async () => { paste(ta, [png(4 * 1024 * 1024 + 1, "huge.png")]); await new Promise((r) => setTimeout(r, 20)); });
+    await attaching(c, () => { paste(ta, [png(4 * 1024 * 1024 + 1, "huge.png")]); });
     expect(c.state.attachments).toEqual([]);
     expect(root.querySelector(".composer-inner")!.textContent).toContain("huge.png: This image is larger than 4 MB");
     await act(async () => { await c.attachImageFiles(Array.from({ length: MAX_IMAGES + 2 }, (_, i) => png(8, `p${i}.png`))); });
@@ -445,16 +627,19 @@ describe("4 · Images in the composer and in the thread", () => {
     await show(c);
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { btn("Add")!.click(); });
+    expect(root.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("Add to this message");
+    await act(() => { btnStarting("Add an image")?.click(); });
     await act(() => { btnStarting("Image or screenshot…")!.click(); });
     expect(click).toHaveBeenCalled();
     const input = root.querySelector<HTMLInputElement>("input[data-image-picker]")!;
     expect(input.accept).toBe("image/png,image/jpeg,image/webp,image/gif");
     expect(input.multiple).toBe(true);
     Object.defineProperty(input, "files", { value: [png(12, "diagram.png")], configurable: true });
-    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 10)); });
+    await attaching(c, () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(c.state.attachments.map((x) => x.label)).toEqual(["diagram.png"]);
     await act(() => { btn("Add")!.click(); });
-    await act(async () => { btnStarting("Browser screenshot")!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    await act(() => { btnStarting("Add an image")?.click(); });
+    await attaching(c, () => { btnStarting("Browser screenshot")!.click(); });
     expect(invoked.map((x) => x.action)).toContain("browser.screenshot.v1");
     expect(c.state.attachments[1]).toMatchObject({ kind: "image", label: "Browser screenshot", mediaType: "image/png", data: shot });
   });
@@ -466,7 +651,7 @@ describe("4 · Images in the composer and in the thread", () => {
     const img = root.querySelector<HTMLImageElement>(".msg-user img.att-img")!;
     expect(img.getAttribute("src")).toBe(`data:image/png;base64,${B64}`);
     expect(img.alt).toBe("chart.png");
-    expect(root.querySelector(".msg-user .att .chip")!.textContent).toBe("Docs");
+    expect(root.querySelector(".msg-user .att .mini-chip")!.textContent).toBe("Docs");
   });
 
   it("readImage keeps small images as they are, and scales big ones down until they are light", async () => {
@@ -542,6 +727,25 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     await act(async () => { reply(shell, msg.id, true); await Promise.resolve(); });
     expect(root.textContent).toContain("Answered. The agent carries on");
     expect(root.querySelector(".ask-choice")).toBeNull();
+  });
+
+  it("locks a question reply before paint and allows an explicit retry after refusal", async () => {
+    const shell = shellWindow();
+    const { c } = await setup();
+    await act(() => render(<RunBody run={asking({ prompt: "Which day works?", choices })} c={c} />, root));
+    const tuesday = need(root.querySelector<HTMLButtonElement>(".ask-choice"), "Tuesday choice");
+    const cancel = need(btn("Cancel"), "Cancel button");
+    await act(() => { tuesday.click(); cancel.click(); });
+    expect(sent(shell)).toEqual([expect.objectContaining({ requestId: "req_1", decision: "answer", choiceId: "tue" })]);
+    const first = need(sent(shell)[0], "first answer");
+    await act(async () => { reply(shell, first.id, false, "Try again."); await Promise.resolve(); });
+    expect(root.querySelector(".ask-error")?.textContent).toBe("Try again.");
+    await act(() => { tuesday.click(); tuesday.click(); });
+    expect(sent(shell)).toHaveLength(2);
+    const retry = need(sent(shell)[1], "retried answer");
+    expect(retry).toMatchObject({ requestId: "req_1", decision: "answer", choiceId: "tue" });
+    await act(async () => { reply(shell, retry.id, true); await Promise.resolve(); });
+    expect(root.textContent).toContain("Answered. The agent carries on");
   });
 
   it("a typed answer goes with Send, a choice can carry it; Cancel sends deny; a refusal shows in the card", async () => {
@@ -765,7 +969,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
     await show(c);
     expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
-    await act(async () => { root.querySelector<HTMLElement>(".run-stopped button")!.click(); });
+    await act(async () => { (root.querySelector(".halted-card button") as HTMLElement).click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Plan the trip", "Thanks", "Plan the trip"]);
@@ -780,6 +984,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     await act(() => { edits[0]!.click(); });
     const box = byLabel<HTMLTextAreaElement>("Edit your message")!.querySelector?.("textarea") ?? root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
     expect(box.value).toBe("first");
+    expect(box.getAttribute("autocorrect")).toBe("off");
     await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(root.querySelector(".msg-user-edit")).toBeNull();
     await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0]!.click(); });
@@ -793,6 +998,293 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect(saved.history.length).toBe(2);
     expect(root.textContent).not.toContain("Reply of r2.");
     expect(root.textContent).toContain("On it.");
+  });
+
+  it("does not close or resend an edited message while the input method is composing", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    await show(c);
+    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')!.click(); });
+    const box = root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
+    await type(box, "候補を確認");
+    const press = async (options: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
+      await act(() => { box.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    await act(() => { box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    expect(await press({ key: "Escape", isComposing: true })).toBe(false);
+    await act(() => { box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: box.value })); });
+    expect(await press({ key: "Enter", metaKey: true, isComposing: false, keyCode: 229 })).toBe(false);
+    expect(await press({ key: "Enter", ctrlKey: true, repeat: true })).toBe(true);
+    expect(root.querySelector(".msg-user-edit textarea")).toBe(box);
+    expect(box.value).toBe("候補を確認");
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+    expect(await press({ key: "Enter", ctrlKey: true })).toBe(true);
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["候補を確認"]);
+  });
+
+  it.each([false, true])("leaves both transcripts intact after navigation during Edit & resend (return: %s)", async back => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const actual = AgentStore.prototype.getConversation;
+    let entered!: () => void, release!: () => void;
+    const loading = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "getConversation").mockImplementation(async function (this: AgentStore, id) {
+      if (first && this !== c.store && id === original.id) {
+        first = false;
+        entered();
+        await hold;
+      }
+      return actual.call(this, id);
+    });
+    const sent = vi.spyOn(c, "send");
+    const editing = c.editAndResend("m1", "Attempted revised text");
+    await loading;
+    expect(await c.open(other.id)).toBe(true);
+    if (back) expect(await c.open(original.id)).toBe(true);
+    release();
+    expect(await editing).toBe(false);
+    expect(c.state.conv?.id).toBe(back ? original.id : other.id);
+    expect(sent).not.toHaveBeenCalled();
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+  });
+
+  it.each(["switch", "changed history"])("does not replace chat history at the Edit & resend write boundary (%s)", async change => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const actual = AgentStore.prototype.saveConversation;
+    let entered!: () => void, release!: () => void;
+    const aboutToSave = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, value, opts) {
+      if (first && value.id === original.id && value.items.some(item => item.kind === "user" && item.text === "Attempted revised text")) {
+        first = false;
+        entered();
+        await hold;
+      }
+      return actual.call(this, value, opts);
+    });
+    const sent = vi.spyOn(c, "send");
+    const editing = c.editAndResend("m1", "Attempted revised text");
+    await aboutToSave;
+    const newerHistory = [original.history[0]!, assistant("Another view compacted this reply.")];
+    if (change === "switch") expect(await c.open(other.id)).toBe(true);
+    else await actual.call(c.store, { ...original, history: newerHistory });
+    release();
+    expect(await editing).toBe(false);
+    expect(c.state.conv?.id).toBe(change === "switch" ? other.id : original.id);
+    expect(sent).not.toHaveBeenCalled();
+    const stored = data.get("conv:conv_1") as Conversation;
+    expect(stored.items).toEqual(original.items);
+    expect(stored.history).toEqual(change === "switch" ? original.history : newerHistory);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+  });
+
+  it.each([
+    { kind: "ordinary", meta: {} },
+    { kind: "bot", meta: { bot: true, botMode: "read" } },
+    { kind: "work", meta: { bot: true, workOf: "fixture-task" } },
+    { kind: "mail", meta: { bot: true, mailOf: "fixture-thread" } },
+  ] as const)("keeps the newly opened chat selected while a $kind Edit & resend reply is delayed", async ({ meta }) => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done", ...meta });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const originalSession = c.session;
+    const actual = AgentStore.prototype.saveConversation;
+    let entered!: () => void, release!: () => void;
+    const written = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv, opts) {
+      const saved = await actual.call(this, conv, opts);
+      if (first && conv.id === original.id && conv.items.some(item => item.kind === "user" && item.text === "Accepted replacement")) {
+        first = false;
+        entered();
+        await hold;
+      }
+      return saved;
+    });
+    const editing = c.editAndResend("m1", "Accepted replacement");
+    await Promise.race([written, editing]);
+    try {
+      expect((data.get("conv:conv_1") as Conversation).items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
+      expect(await c.open(other.id)).toBe(true);
+    } finally { release(); }
+    expect(await editing).toBe(true);
+    await originalSession.idle();
+    expect(c.state.conv?.id).toBe(other.id);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
+    expect(saved.items.filter(i => i.kind === "run")).toHaveLength(1);
+    expect(saved).toMatchObject(meta);
+    if ("bot" in meta) {
+      expect(data.get(K.lock(original.id))).toBeUndefined();
+      expect(data.get(K.outbox(original.id))).toBeUndefined();
+    }
+  });
+
+  it("retains the ordinary Edit & resend draft after storage refuses the write", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    await show(c);
+    const actual = AgentStore.prototype.saveConversation;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, value, options) {
+      if (value.id === original.id && value.items.some(item => item.kind === "user" && item.text === "Keep this edit")) {
+        throw new Error("Fixture refused the first write");
+      }
+      return actual.call(this, value, options);
+    });
+    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')!.click(); });
+    await type(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!, "Keep this edit");
+    await act(() => { btn("Save & resend")!.click(); });
+    await idle(c);
+    expect(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")?.value).toBe("Keep this edit");
+    expect(btn("Save & resend")).toBeDefined();
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+    expect(c.state.failedSend).toBeUndefined();
+  });
+
+  it.each(["changed", "switch", "accepted"])("prepares a slash skill before changing an Edit & resend transcript (%s)", async scenario => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini, data } = await setup({ skills: [skill] });
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")],
+      { lastRunId: "r1", lastStatus: "done", projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    await c.loadSkills();
+    const originalSession = c.session;
+    const cap = mini.cap;
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skill") return cap(name, op, arg);
+      expect(arg).toMatchObject({ id: skill.id, context: { workspace: "acct/ws_alpha", project: "p_alpha" } });
+      entered();
+      await hold;
+      return { ...skill, version: scenario === "changed" ? 2 : 1, body: "Read the board without editing it." };
+    };
+    const editing = c.editAndResend("m1", "/report Q3");
+    await Promise.race([reading, editing]);
+    const before = (data.get("conv:conv_1") as Conversation).items;
+    if (scenario === "switch") expect(await c.open(other.id)).toBe(true);
+    release();
+    expect(await editing).toBe(scenario === "accepted");
+    await originalSession.idle();
+    expect(before).toEqual(original.items);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+    expect(c.state.conv?.id).toBe(scenario === "switch" ? other.id : original.id);
+    const saved = data.get("conv:conv_1") as Conversation;
+    if (scenario === "accepted") {
+      expect(saved.items.filter(i => i.kind === "user")).toEqual([expect.objectContaining({ text: "/report Q3",
+        attachments: [{ kind: "skill", label: "report" }] })]);
+      const result = saved.items.find(i => i.kind === "run");
+      expect(result?.kind === "run" && (await c.store.getRun(result.runId))?.skills).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: skill.id, version: 1, uses: expect.arrayContaining(["invoked"]) }),
+      ]));
+    } else expect(saved.items).toEqual(original.items);
+  });
+
+  it("uses template choices only for the replaced turn when Edit & resend is acknowledged late", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    c.set({ mode: "full", model: "fake", templates: [{ id: "fixture-template", name: "digest", description: "",
+      createdAt: 1, mode: "read", model: "deep", body: "Summarize the fixture board." }] });
+    const originalSession = c.session;
+    const actual = AgentStore.prototype.saveConversation;
+    let entered!: () => void, release!: () => void;
+    const written = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv, opts) {
+      const saved = await actual.call(this, conv, opts);
+      if (first && conv.id === original.id && conv.items.some(item => item.kind === "user" && item.text.startsWith("Summarize the fixture board."))) {
+        first = false; entered(); await hold;
+      }
+      return saved;
+    });
+    const editing = c.editAndResend("m1", "/digest current");
+    await Promise.race([written, editing]);
+    try {
+      expect((data.get("conv:conv_1") as Conversation).items.some(i => i.kind === "user" && i.text.startsWith("Summarize the fixture board."))).toBe(true);
+      expect(await c.open(other.id)).toBe(true);
+    } finally { release(); }
+    expect(await editing).toBe(true);
+    await originalSession.idle();
+    expect(c.state.conv?.id).toBe(other.id);
+    expect(c.state.mode).toBe("full");
+    expect(c.state.model).toBe("fake");
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+    const saved = (data.get("conv:conv_1") as Conversation).items.find(i => i.kind === "run");
+    expect(saved?.kind === "run" && await c.store.getRun(saved.runId)).toMatchObject({ mode: "read", model: "deep" });
+  });
+
+  it("leaves both chat and model choice intact if a resend template's model is unavailable", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    c.set({ model: "fake", templates: [{ id: "fixture-template", name: "digest", description: "",
+      createdAt: 1, model: "missing::model", body: "Summarize the fixture board." }] });
+    expect(await c.editAndResend("m1", "/digest")).toBe(false);
+    expect(c.state.error).toContain("model is not available");
+    expect(c.state.model).toBe("fake");
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+  });
+
+  it.each(["team:", "team: Compare the fixture notes"])("validates a team Edit & resend before touching the original (%s)", async prompt => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const sess = c.session;
+    const result = await c.editAndResend("m1", prompt);
+    await sess.idle();
+    const saved = data.get("conv:conv_1") as Conversation;
+    if (prompt === "team:") {
+      expect(result).toBe(false);
+      expect(saved.items).toEqual(original.items);
+    } else {
+      expect(result).toBe(true);
+      expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual([prompt]);
+      const item = saved.items.find(i => i.kind === "run");
+      expect(item?.kind === "run" && await c.store.getRun(item.runId)).toMatchObject({ mode: "read", status: "done" });
+    }
   });
 
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
@@ -830,13 +1322,13 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const limited = run("r1", { status: "stopped", reason: "max_steps", maxSteps: 3, prompt: "Clean up the board", segments: [{ type: "text", text: "Stopped after 3 steps. Ask me to continue if you want me to keep going." }] });
     await seed(c, chat([user("m1", "Clean up the board"), runItem("i1", "r1")], [{ role: "user", content: "Clean up the board" }, assistant("…")], { lastRunId: "r1", lastStatus: "stopped" }), [limited]);
     await show(c);
-    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit (3 steps).");
+    expect((root.querySelector(".halted-card") as HTMLElement).textContent).toContain("Reached the step limit (3 steps).");
     await act(async () => { btn("Continue")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter((i) => i.kind === "user").map((i) => (i as { text: string }).text)).toEqual(["Clean up the board", "Continue from where you left off."]);
     // An older step-limit run says so, without Continue.
-    expect(root.querySelector(".run-limit")!.textContent).toContain("Reached the step limit");
+    expect((root.querySelector(".halted-card") as HTMLElement).textContent).toContain("Reached the step limit");
     expect(btn("Continue")).toBeUndefined();
   });
 });
@@ -1158,6 +1650,18 @@ describe("a view drawn before its controller has loaded", () => {
 });
 
 describe("the hero card of a new chat", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
+
+  it("draws a new chat and its thread on the plain ground unless the forest backdrop is chosen", async () => {
+    applyLook({});
+    const { c } = await setup({ actions: [action("notes.list.v1")] });
+    await show(c);
+    expect((root.querySelector("main") as HTMLElement).className).toContain("ag-hero ag-plain");
+    expect(root.querySelector(".ag-dither")).toBeNull();
+    expect(document.documentElement.dataset.agBackdrop).toBe("plain");
+  });
   const skill = (name: string, shadowed = false) => ({ id: `profile:${name}`, name, description: `Runs ${name}`, source: "profile", shadowed });
 
   const chipTexts = () => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.textContent);
@@ -1546,6 +2050,104 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(c.state.attachments).toMatchObject([handed]);
   });
 
+  it.each(["changed", "missing", "unchanged"] as const)("keeps a slash skill pinned to the composer’s project and version: %s", async scenario => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini, skillCalls } = await setup({ skills: [skill] });
+    await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }));
+    await c.loadSkills();
+    const cap = mini.cap;
+    const reads: unknown[] = [];
+    mini.cap = async (name, op, arg) => {
+      if (name === "actions.invoke" && op === "skill") {
+        reads.push(arg);
+        if (scenario === "missing") return {};
+        return { ...skill, version: scenario === "changed" ? 2 : 1,
+          body: scenario === "changed" ? "Replacement guidance" : "Original guidance" };
+      }
+      return cap(name, op, arg);
+    };
+    await show(c);
+    const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "#ag-input");
+    const draft = "/report Q3 numbers";
+    await type(input, draft);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await idle(c);
+    const saved = need(await c.store.getConversation("conv_1"), "saved conversation");
+    const sent = saved.items.filter(i => i.kind === "user");
+    if (scenario === "unchanged") {
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({ text: draft, attachments: [{ kind: "skill", label: "report" }] });
+      const item = saved.items.find(i => i.kind === "run");
+      expect(item?.kind === "run" && (await c.store.getRun(item.runId))?.skills).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: skill.id, version: 1, uses: expect.arrayContaining(["invoked"]) })]),
+      );
+      expect(await c.draftOf("conv_1")).toBe("");
+    } else {
+      expect(sent).toHaveLength(1);
+      expect(await c.draftOf("conv_1")).toBe(draft);
+      expect(input.value).toBe(draft);
+      expect(c.state.error).toMatch(/skill.*(?:changed|no longer available)/i);
+      expect(JSON.stringify(saved)).not.toContain("Replacement guidance");
+    }
+    expect(skillCalls.at(-1)).toEqual({ workspace: "acct/ws_alpha", project: "p_alpha" });
+    expect(reads).toEqual([{ id: skill.id, context: { workspace: "acct/ws_alpha", project: "p_alpha" } }]);
+  });
+
+  it("keeps a team slash draft unsent if its chat moves projects during the skill read", async () => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini } = await setup({ skills: [skill] });
+    await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await c.loadSkills();
+    const cap = mini.cap;
+    let started!: () => void;
+    const arrived = new Promise<void>(r => { started = r; });
+    let release!: () => void;
+    const hold = new Promise<void>(r => { release = r; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skill") return cap(name, op, arg);
+      started();
+      await hold;
+      return { ...skill, body: "Original guidance" };
+    };
+    const draft = "/report Q3 numbers";
+    c.saveDraft("conv_1", draft);
+    const send = c.send(draft, { fromDraft: true });
+    await arrived;
+    await c.setProject("conv_1", { workspace: "acct/ws", project: "p_beta", name: "Beta" });
+    release();
+    await send;
+    await idle(c);
+    expect(c.state.error).toContain("chat or project changed");
+    const saved = need(await c.store.getConversation("conv_1"), "saved conversation");
+    expect(saved.projectId).toBe("p_beta");
+    expect(saved.items).toHaveLength(1);
+    expect(await c.draftOf("conv_1")).toBe(draft);
+  });
+
+  it("ignores a late starter skill list from the project the composer left", async () => {
+    const { c, mini } = await setup();
+    await seed(c, chat([user("m1", "Alpha chat")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await seed(c, chat([user("m1", "Beta chat")], [], { id: "conv_beta", projectId: "p_beta", projectWorkspace: "acct/ws" }));
+    const cap = mini.cap;
+    let release!: () => void;
+    const hold = new Promise<void>(r => { release = r; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skills") return cap(name, op, arg);
+      const project = arg?.context?.project;
+      if (project === "p_alpha") await hold;
+      return { skills: [{ id: `team:acme:project:${project}:report`, name: "report", source: "team:acme",
+        description: project, version: 1, scope: "project", scopeId: project }] };
+    };
+    await act(async () => { await c.open("conv_1"); });
+    const pending = c.loadSkills();
+    await act(async () => { await c.open("conv_beta"); });
+    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+    await act(async () => { release(); await pending; });
+    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+  });
+
   it("sends to the chat it was sent from when the person opens another while a skill is still being read", async () => {
     const { c } = await setup();
     await seed(c, chat([user("m1", "Other")], [], { id: "conv_other", title: "Other" }));
@@ -1771,6 +2373,50 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(input().value).toBe("Why did this fail?");
   });
 
+  it("flow AGT-04: a message sent while a run is going is asked about, and each answer goes to the run that way", async () => {
+    const { c, mini } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (mini as { capStream: unknown }).capStream = async function* () {
+      await gate;
+      yield { type: "text", text: "On it." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    const send = vi.spyOn(c, "send");
+    await show(c);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input") ?? document.createElement("textarea");
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    const pick = async (label: string) => {
+      const b = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((x) => x.textContent === label);
+      expect(b, label).toBeDefined();
+      await act(async () => { b?.click(); });
+    };
+    await type(input(), "Compare the invoices");
+    await enter();
+    await until(() => expect(c.state.session.running).toBe(true));
+    await type(input(), "then tag them");
+    await enter();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".ag-steer-ask")).not.toBeNull();
+    await pick("Queue for next");
+    expect(send).toHaveBeenLastCalledWith("then tag them", { how: "queue", fromDraft: true });
+    await until(() => expect(c.state.session.queue).toMatchObject([{ text: "then tag them", how: "queue" }]));
+    await settle();
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Queued:");
+    await type(input(), "ignore the cab expenses");
+    await enter();
+    await pick("Steer now");
+    expect(send).toHaveBeenLastCalledWith("ignore the cab expenses", { how: "steer", fromDraft: true });
+    expect(await send.mock.results[2]?.value).toBeTruthy();
+    await settle();
+    expect(input().value).toBe("");
+    // It went to the run as a steer: waiting for the run's next step, or already taken in by it.
+    const st = c.state.session;
+    expect(st.queue.some((q) => q.text === "ignore the cab expenses" && q.how === "steer") || !!st.steered?.length).toBe(true);
+    await act(async () => { release(); });
+    await idle(c);
+  });
+
   it("clears a /skill follow-up's draft and chips from the chat its new chat became while the skill was read, without re-queueing the session", async () => {
     const { c } = await setup();
     await act(async () => { c.newChat(); });
@@ -1797,6 +2443,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     c.set({ attachments: [{ kind: "terminal", label: "Terminal: npm test", text: "Error" } as never] });
     await type(input(), "/report Q3 numbers");
     await enter();
+    // Sent while the first run is going, the Agent asks steer or queue (flow AGT-04, its default): queue it.
+    const queue = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((b) => b.textContent === "Queue for next");
+    expect(queue).toBeDefined();
+    await act(async () => { queue?.click(); });
     // The chat is created while the skill is still being read: the new chat becomes that chat.
     await act(async () => { releaseSave(); });
     await settle(20);
@@ -2912,6 +3562,9 @@ describe("the unsent list's bounded refresh (no announcement reaches the view)",
 });
 
 describe("the Night Shift backdrop behind a new chat and an open thread", () => {
+  // The artwork is a choice now (settings `lookBackdrop`); these cover it switched on.
+  beforeEach(() => { applyLook({ lookBackdrop: "forest" }); });
+  afterEach(() => { applyLook({}); });
   /** Paint a variant and read it back: alpha at a point, the palette colours in use, and the mean painted brightness. */
   function painted(variant: "hero" | "thread", cols = 360, rows = 300) {
     const px = new Uint8ClampedArray(cols * rows * 4);
@@ -2981,6 +3634,49 @@ describe("the Night Shift backdrop behind a new chat and an open thread", () => 
     await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
     expect(root.querySelector(".ag-dither")).toBeNull();
     expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+  });
+
+  // happy-dom has no 2D canvas, so no earlier test loads the painters: this is the first mount that does.
+  it("loads the painters once a 2D canvas exists and paints only canvases still mounted, in the variant shown by then", async () => {
+    const puts: ImageData[] = [];
+    const pen = {
+      createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: (image: ImageData) => { puts.push(image); },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => pen) as unknown as HTMLCanvasElement["getContext"]);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+    const observed: Element[] = [];
+    let disconnects = 0;
+    vi.stubGlobal("ResizeObserver", class {
+      observe(el: Element) { observed.push(el); }
+      disconnect() { disconnects++; }
+    });
+    const live = document.createElement("div"), gone = document.createElement("div");
+    root.append(live, gone);
+    // Mounted, changed and unmounted synchronously, before the painters' import can settle.
+    act(() => { render(<DitherBackdrop variant="hero" />, live); });
+    act(() => { render(<><DitherBackdrop variant="hero" /><HeroOrb /></>, gone); });
+    act(() => { render(<DitherBackdrop variant="thread" />, live); });
+    act(() => { render(null, gone); });
+    expect(puts).toHaveLength(0);
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    // One paint and one size watcher, both for the backdrop still mounted; the thread it shows by then is what it painted.
+    expect(puts).toHaveLength(1);
+    expect(observed).toEqual([live.querySelector(".ag-dither")]);
+    const thread = new Uint8ClampedArray(100 * 75 * 4);
+    paintDither(thread, 100, 75, "thread");
+    expect([puts[0].width, puts[0].height]).toEqual([100, 75]);
+    expect(puts[0].data).toEqual(thread);
+    // Once loaded, a new canvas paints straight away.
+    act(() => { render(<HeroOrb />, gone); });
+    expect(puts).toHaveLength(2);
+    const orb = new Uint8ClampedArray(ORB_SIZE * ORB_SIZE * 4);
+    paintOrb(orb, ORB_SIZE);
+    expect(puts[1].data).toEqual(orb);
+    await act(() => render(null, live));
+    expect(disconnects).toBe(1);
   });
 });
 

@@ -180,7 +180,8 @@ export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "
   if (s.lastError && (s.lastSyncAt === null || s.lastError.at > s.lastSyncAt)) return { text: s.lastError.message.trim() === "" ? "The last sync failed." : s.lastError.message, kind: "danger" };
   const look = s.faults.length + s.unattached.length;
   if (look > 0) return { text: `Synced, with ${plural(look, "thing")} to look at.`, kind: "warn" };
-  return { text: s.lastSyncAt === null ? "Up to date." : `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
+  if (s.lastSyncAt === null) return { text: "Waiting for the first sync.", kind: "neutral" };
+  return { text: `Last recorded sync ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
 }
 
 export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
@@ -232,9 +233,9 @@ export function mergeLabels(labels: Record<string, string>, folders: { path: str
   return out;
 }
 
-/** The line above an entry or folder when the last fetch is old; null when there is nothing to say. */
+/** Show the index timestamp when it is old. Unchanged scheduled checks leave this time as it was. */
 export function staleNote(stamp: Stamp, now: number): string | null {
-  return freshness(stamp, now) === "stale" && stamp.syncedAt !== null ? `Last fetched ${fmtTime(stamp.syncedAt)}. This may be out of date.` : null;
+  return freshness(stamp, now) === "stale" && stamp.syncedAt !== null ? `Last recorded sync ${fmtTime(stamp.syncedAt)}.` : null;
 }
 
 /** The tags shown beside an entry, in order. */
@@ -266,3 +267,27 @@ export function entryFolderLabel(entryPath: string, labels: Record<string, strin
   const folder = parentPath(entryPath);
   return folder === "" ? "Knowledge" : (labels[folder] ?? folder);
 }
+
+/**
+ * How many entries of one folder changed between two reads of it (PTL-10): added, removed, or with a new title or date.
+ * `null` when the two reads are not of the same folder, or the repository was not connected for one of them.
+ */
+export function treeChanges(before: Pick<Tree, "connected" | "path" | "entries">, after: Pick<Tree, "connected" | "path" | "entries">): number | null {
+  if (!before.connected || !after.connected || before.path !== after.path) return null;
+  const old = new Map(before.entries.map((e) => [e.path, e]));
+  let n = 0;
+  for (const e of after.entries) {
+    const was = old.get(e.path);
+    if (!was || was.updatedAt !== e.updatedAt || was.title !== e.title) n++;
+    old.delete(e.path);
+  }
+  return n + old.size;
+}
+
+/** The line after a Refresh: what changed in the folder on screen. */
+export function refreshedLine(changed: number): string {
+  return changed === 0 ? "Refreshed just now: nothing changed in this folder." : `Refreshed just now: ${plural(changed, "entry", "entries")} changed in this folder.`;
+}
+
+/** Where read access comes from; entries the person cannot read are never listed, so the page says so instead. */
+export const ACCESS_NOTE = "Who can read an entry comes from the ACCESS files in the repository. Entries you cannot read are not listed here.";

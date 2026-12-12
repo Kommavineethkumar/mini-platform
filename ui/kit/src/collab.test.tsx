@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import {
-  CollabStatusPill, PEER_SHAPES, PeerCursor, PeerSelection, PresenceStack, collabPillSentence, collabPillState, collabPillText,
+  CollabFieldLock, CollabStatusPill, PEER_SHAPES, PeerCursor, PeerSelection, PresenceStack, collabPillSentence, collabPillState, collabPillText,
   peerHue, peerInitials, peerShape, useCollabRoom,
   type CollabEntryLike, type CollabPeerLike, type CollabRoomEventLike, type CollabRoomLike, type CollabRoomState, type CollabScopeLike, type CollabStatusLike,
 } from "./index";
@@ -359,5 +359,20 @@ describe("useCollabRoom", () => {
     expect(seen!.readOnly).toBe(true);
     act(() => { render(null, root); });
     expect(second.listeners()).toBe(0);
+  });
+});
+
+describe("empty collaboration parts (K-3)", () => {
+  it("draws no presence list when nobody else is here", () => {
+    mount(<PresenceStack peers={[]} />);
+    expect(document.querySelector(".presence-stack")).toBeNull();
+  });
+  it("draws no field lock when there is no field and nobody is editing", () => {
+    mount(<CollabFieldLock peers={[]} field="title" />);
+    expect(document.querySelector(".collab-field-lock")).toBeNull();
+  });
+  it("keeps the field when nobody is editing it", () => {
+    mount(<CollabFieldLock peers={[]} field="title"><input aria-label="Title" /></CollabFieldLock>);
+    expect(document.querySelector(".collab-field-lock input")).not.toBeNull();
   });
 });

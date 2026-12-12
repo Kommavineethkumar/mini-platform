@@ -40,6 +40,12 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
   const [shown, setShown] = useState(true);
   const live = useRef({ page, pages, onGo, onExit });
   live.current = { page, pages, onGo, onExit };
+  const leaving = useRef(false);
+  const leave = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    live.current.onExit();
+  };
   const over = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -65,7 +71,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
     bar.addEventListener("focusin", poke);
     bar.addEventListener("focusout", arm);
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (leaving.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const { page: p, pages: n, onGo: go } = live.current;
       const to = target(e, p, n);
       if (to === undefined) return;
@@ -85,7 +91,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
     }
     const onFullscreen = () => {
       if (doc.fullscreenElement === el) entered = true;
-      else if (entered) { entered = false; live.current.onExit(); }
+      else if (entered) { entered = false; leave(); }
     };
     doc.addEventListener("fullscreenchange", onFullscreen);
     return () => {
@@ -99,7 +105,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
   }, []);
 
   const onClick = (e: MouseEvent) => {
-    if (e.button !== 0) return;
+    if (leaving.current || e.button !== 0) return;
     const t = e.target as Element | null;
     // The controls act for themselves, a link is followed, and a drag that selected text is not a page turn.
     if (t?.closest?.(".present-controls, a, [role=link]")) return;
@@ -117,7 +123,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
 >
         <span class="present-page-no" aria-hidden="true">{page} / {pages}</span>
         <span class="sr-only" role="status">Page {page} of {pages}</span>
-        <Button onClick={() => live.current.onExit()}>Exit</Button>
+        <Button onClick={leave}>Exit</Button>
       </div>
     </div>
   );

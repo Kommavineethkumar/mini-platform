@@ -2,10 +2,11 @@
 // the host enforces them (a muted app's trigger starts nothing, Do Not Disturb lets only `urgent` through). This module keeps the
 // shell's copy of the settings and writes changes.
 import { computed, signal } from "@preact/signals";
-import { api, explain } from "../api/client";
-import { eventTaps, toast } from "./store";
+import { api } from "../api/client";
+import { eventTaps, failToast, toast } from "./store";
+import { visibleInterval } from "./visibleInterval";
 import {
-  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndUntil, overviewOf, patchApp, withTrigger,
+  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,
   type AppAlerts, type Overview,
 } from "./proactiveModel";
 
@@ -24,7 +25,7 @@ export function applyProactiveSettings(s: unknown): void {
 
 async function save(patch: Record<string, unknown>, before: Record<string, unknown>): Promise<void> {
   settings.value = { ...before, ...patch };
-  try { await api.saveCoreSettings(patch); } catch (e) { settings.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings(patch); } catch (e) { settings.value = before; failToast(e); }
 }
 
 /** Do Not Disturb on (for `ms`, or until turned off) or off. Optimistic: the toggle moves before the save returns. */
@@ -32,6 +33,12 @@ export function setDnd(on: boolean, ms?: number): Promise<void> {
   const now = Date.now();
   dndNow.value = now;
   return save(dndPatch(on, now, ms), settings.value);
+}
+
+/** Do Not Disturb on until `until` (a time, from `dndChoices`), or until turned off when there is none. */
+export function setDndUntil(until?: number): Promise<void> {
+  dndNow.value = Date.now();
+  return save(dndPatchUntil(until), settings.value);
 }
 
 /** Change one app's alert choices (mute, allow urgent, trigger switches). */
@@ -54,5 +61,6 @@ export function wireProactive(): void {
   const load = async () => { const cs = await api.coreSettings().catch(() => null); if (cs) applyProactiveSettings(cs); };
   void load();
   eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
-  setInterval(() => { dndNow.value = Date.now(); }, 30_000);
+  // Only the chip reads this clock (the host enforces Do Not Disturb): paused while hidden, caught up when shown.
+  visibleInterval(() => { dndNow.value = Date.now(); }, 30_000);
 }

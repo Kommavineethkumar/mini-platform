@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, ConnectionPill, Icon, Spinner } from "@mini/kit";
+import { AppIcon, Banner, Button, ConnectionPill, Icon, Spinner } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
 import { connExplain, iconDataUrl, pillState } from "../model";
@@ -40,11 +40,10 @@ export function ConnBanner({ conn, detail, onRetry }: { conn: ConnState; detail?
   const say = connExplain(conn, detail);
   if (!say) return null;
   return (
-    <div class="conn-banner" data-conn={conn} role="status">
-      <ConnectionPill state={pillState(conn)} />
-      <span class="conn-banner-text"><strong>{say.title}.</strong> {say.message}</span>
-      {conn === "offline" && <button type="button" class="tb-btn sm" onClick={onRetry}><Icon name="refresh" size={13} />Retry</button>}
-    </div>
+    <Banner layout="bleed" role="status" tone={conn === "offline" ? "danger" : conn === "live" ? "info" : "warn"} title={`${say.title}.`}
+      action={conn === "offline" ? <Button size="sm" icon="refresh" onClick={onRetry}>Retry</Button> : undefined}>
+      {say.message}
+    </Banner>
   );
 }
 

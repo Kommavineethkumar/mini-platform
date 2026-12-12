@@ -27,7 +27,7 @@ const assert = require('node:assert/strict');
       const saved = JSON.parse(sessionStorage.getItem('sessions') || 'null');
       window.mock = { sessions: saved || [{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}], n: 0, renamed: [] };
       const persist = () => { sessionStorage.setItem('sessions', JSON.stringify(window.mock.sessions)); sessionStorage.setItem('kv', JSON.stringify(window.kvStore)); };
-      export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{},
+      export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{},
         wsUrl:(p)=> 'ws://mock' + p,
         kv:{ get:async(k)=>window.kvStore[k], set:async(k,v)=>{ window.kvStore[k]=JSON.parse(JSON.stringify(v)); persist(); }, delete:async(k)=>{ delete window.kvStore[k]; persist(); } },
         pty:{ list:async()=>[...window.mock.sessions], kill:async(id)=>{ window.mock.sessions=window.mock.sessions.filter(s=>s.id!==id); persist(); },

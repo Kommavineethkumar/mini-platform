@@ -1,7 +1,7 @@
 // Native Menu Bar Extra popover UI (?menubar=1). It draws the glance model the main shell publishes (state/glanceModel.ts)
 // and falls back to the background snapshot's counts until one arrives. Strict lock redaction when locked (Item 11).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, Kbd } from "@mini/kit";
+import { Button, Icon, IconButton, Kbd, ListRow } from "@mini/kit";
 import {
   closeMenubarPopover,
   menubarSession,
@@ -62,7 +62,7 @@ export function MenuBarPopover() {
         <div class="mb-title">
           <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
           <span>Mini</span>
-          <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: 400 }}>
+          <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-regular)" }}>
             {locked ? "Locked" : pauseSummary(snap.pausedUntil)}
           </span>
         </div>
@@ -102,14 +102,8 @@ export function MenuBarPopover() {
             </>
           )}
           <div class="mb-shortcuts" role="group" aria-label="Shortcuts">
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("voice")}>
-              <Icon name="mic" size={15} color="var(--muted)" />
-              <span class="lbl">Start Voice</span>
-            </button>
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("running")}>
-              <Icon name="server" size={15} color="var(--muted)" />
-              <span class="lbl">Running & Background…</span>
-            </button>
+            <ListRow icon="mic" title="Start Voice" onClick={() => sendMenubarAction("voice")} />
+            <ListRow icon="server" title="Running & Background…" onClick={() => sendMenubarAction("running")} />
           </div>
         </div>
       ) : (
@@ -145,24 +139,10 @@ export function MenuBarPopover() {
           </div>
 
           <div class="mb-list" role="group" aria-label="Quick actions">
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("palette")}>
-              <Icon name="zap" size={15} color="var(--muted)" />
-              <span class="lbl">Global Command Palette</span>
-              <Kbd>⇧⌘K</Kbd>
-            </button>
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("voice")}>
-              <Icon name="mic" size={15} color="var(--muted)" />
-              <span class="lbl">Start Voice</span>
-            </button>
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("running")}>
-              <Icon name="server" size={15} color="var(--muted)" />
-              <span class="lbl">Running & Background…</span>
-            </button>
-            <button type="button" class="mb-row" onClick={() => sendMenubarAction("settings")}>
-              <Icon name="gear" size={15} color="var(--muted)" />
-              <span class="lbl">Settings…</span>
-              <Kbd>⌘,</Kbd>
-            </button>
+            <ListRow icon="zap" title="Global Command Palette" meta={<Kbd>⇧⌘K</Kbd>} onClick={() => sendMenubarAction("palette")} />
+            <ListRow icon="mic" title="Start Voice" onClick={() => sendMenubarAction("voice")} />
+            <ListRow icon="server" title="Running & Background…" onClick={() => sendMenubarAction("running")} />
+            <ListRow icon="gear" title="Settings…" meta={<Kbd>⌘,</Kbd>} onClick={() => sendMenubarAction("settings")} />
           </div>
         </>
       )}

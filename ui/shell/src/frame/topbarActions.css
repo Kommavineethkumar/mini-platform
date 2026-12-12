@@ -1,21 +1,21 @@
 /* The fixed top-bar action strip (AK17) and the Presenting switch (AK9). Tokens only. */
-.tb-acts { display: flex; align-items: center; gap: 2px; margin-right: 2px; }
-.tb-act { position: relative; border-radius: var(--r-sm); }
-.tb-act:disabled { opacity: .5; }
-.tb-act-n { position: absolute; right: 1px; top: 1px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; font-size: 9px; line-height: 12px; text-align: center; background: var(--accent); color: var(--on-accent); }
-.tb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.tb-cust-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: var(--r-sm); color: var(--muted); }
-.tb-cust-row:hover { background: var(--hover); }
+.tb-acts { display: flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-05); }
+.tb-act { position: relative; border-radius: var(--c-btn-r, var(--r-sm)); }
+.tb-act:disabled { opacity: var(--op-disabled); }
+.tb-act-n { position: absolute; right: 1px; top: 1px; min-width: 12px; height: 12px; padding: 0 3px; border-radius: var(--r-sm); font-size: 9px; line-height: 12px; text-align: center; background: var(--accent-fill); color: var(--on-accent); }
+.tb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.tb-cust-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); color: var(--muted); }
+.tb-cust-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tb-cust-t { flex: 1; min-width: 0; color: var(--ink); }
 
 /* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */
 /* Active chips: Presenting and Do Not Disturb live in the Controls menu while off; on, they say so here, and a press turns them off. Under 1000 px they
    keep the icon and drop the words, so an active state is never hidden. */
-.tb-dnd-chip, .tb-pres-chip { font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); background: var(--agent-wash); border-radius: 999px; padding: 3px 8px; min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tb-dnd-chip, .tb-pres-chip { font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 @media (max-width: 1000px) { .tb-dnd-chip, .tb-pres-chip { max-width: 28px; overflow: hidden; padding: 3px 7px; } }
 
 /* Widgets placed in the top bar: compact chips (the status items' look) next to the strip. */
-.tb-wgs { display: flex; align-items: center; gap: 2px; }
+.tb-wgs { display: flex; align-items: center; gap: var(--sp-05); }
 .tb-wg { max-width: 160px; }
 .tb-wg .tb-st-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-wg[data-state="stale"], .tb-wg[data-state="paused"], .tb-wg[data-state="error"] { opacity: .6; }

@@ -407,3 +407,40 @@ fn escalation_and_decision_events_reach_only_the_two_teams() {
     // and a decider's own list really does hold the decision a reload would show
     assert_eq!(c.view(&c.olga, DEADLINE + 5)["status"], "resolved");
 }
+
+/// The portal's periodic sweep asks before it writes. An overdue decision stays pending until a person resolves it, yet
+/// it is work only twice: when its escalation is created, and when its holder can no longer hold it.
+#[test]
+fn the_periodic_sweep_opens_a_write_only_when_a_wake_would_change_something() {
+    use mini_portal::sweep::{self, Due, Swept};
+    let c = cast();
+    let store = c.p.portal.as_ref().unwrap().state().store.clone();
+    let tick = |now: i64| c.p.rt.block_on(sweep::run_once(&store, now));
+    let due = |now: i64| c.p.rt.block_on(store.read(move |tx| sweep::due(tx, now))).unwrap();
+
+    // nothing registered: no job has work, so the tick commits nothing
+    assert!(!due(DEADLINE).any());
+    assert_eq!(tick(DEADLINE), Swept::default());
+
+    c.owners(&c.priya_id, &c.fiona_id);
+    assert!(!due(DEADLINE - 1).any(), "not before the deadline");
+    assert_eq!(due(DEADLINE), Due { escalations: true, ..Default::default() });
+    assert_eq!(tick(DEADLINE), Swept { escalations: Some(1), ..Default::default() });
+    assert_eq!(c.audit_count("escalation.created"), 1);
+    assert_eq!(c.view(&c.priya, DEADLINE)["escalation"]["routedTo"]["id"], c.priya_id.as_str());
+
+    // still pending and still overdue, but held by someone who qualifies: quiet for as long as it waits
+    for i in 1..4 {
+        assert!(!due(DEADLINE + i * HOUR).any(), "hour {i}");
+        assert_eq!(tick(DEADLINE + i * HOUR), Swept::default(), "hour {i}");
+    }
+
+    // its holder steps away: one more write hands it to the fallback, then quiet again
+    let (org, priya) = (c.org.clone(), c.priya.clone());
+    c.as_user(&priya, move |tx, u| be::set_primary_away(tx, u, &org, "wo_1", true, DEADLINE + 4 * HOUR)).unwrap();
+    assert_eq!(tick(DEADLINE + 5 * HOUR), Swept { escalations: Some(1), ..Default::default() });
+    assert_eq!(c.view(&c.priya, DEADLINE + 5 * HOUR)["escalation"]["routedTo"]["id"], c.fiona_id.as_str());
+    assert_eq!(c.audit_count("escalation.rerouted"), 1);
+    assert_eq!(tick(DEADLINE + 6 * HOUR), Swept::default());
+    assert_eq!(c.audit_count("escalation.created"), 1);
+}

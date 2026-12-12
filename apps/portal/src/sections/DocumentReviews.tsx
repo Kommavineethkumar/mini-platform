@@ -1,6 +1,6 @@
 // Document reviews of one project (Prompt 32): each review, its notes with where they stand in the latest revision, and
 // "Open in Reader" at the exact revision and passage. Without Reader the page's text is shown here instead.
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
@@ -8,8 +8,20 @@ import { Async, useResource } from "../kitx";
 import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
 
 export function DocumentReviews({ projectId }: { projectId: string }) {
+  return <ProjectReviews key={projectId} projectId={projectId} />;
+}
+
+function ProjectReviews({ projectId }: { projectId: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState<{ id: string; version: number }>();
+  const active = useRef<typeof open>();
+  const sequence = useRef(0);
+  useLayoutEffect(() => () => { active.current = undefined; }, []);
+  const toggle = (id: string) => {
+    const next = active.current?.id === id ? undefined : { id, version: ++sequence.current };
+    active.current = next;
+    setOpen(next);
+  };
   if (list.data === null || (list.data && list.data.length === 0)) return null;
   return (
     <Section title="Document reviews">
@@ -18,12 +30,12 @@ export function DocumentReviews({ projectId }: { projectId: string }) {
           <ul class="portal-list" aria-label="Document reviews">
             {(rows ?? []).map((r) => (
               <li key={r.id} class="portal-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
-                <button type="button" class="portal-rowbtn" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? "" : r.id)}>
+                <button type="button" class="portal-rowbtn" aria-expanded={open?.id === r.id} onClick={() => toggle(r.id)}>
                   <span style={{ flex: 1, minWidth: 0 }} class="ell">{r.title} · rev {r.latestRevision}</span>
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open === r.id && <ReviewNotes id={r.id} />}
+                {open?.id === r.id && <ReviewNotes key={open.version} id={r.id} isOpen={() => active.current === open} />}
               </li>
             ))}
           </ul>
@@ -33,37 +45,60 @@ export function DocumentReviews({ projectId }: { projectId: string }) {
   );
 }
 
-function ReviewNotes({ id }: { id: string }) {
+function ReviewNotes({ id, isOpen }: { id: string; isOpen(): boolean }) {
   const detail = useResource(() => api.documentReview(id), [id]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [opening, setOpening] = useState(false);
+  const flight = useRef<object>();
+  useLayoutEffect(() => () => { flight.current = undefined; }, []);
   const openRef = async (ref: ReviewRef, revision: number) => {
+    if (!isOpen() || flight.current || ref.reviewId !== id || ref.revision !== revision) return;
+    const request = {};
+    flight.current = request;
+    const current = () => isOpen() && flight.current === request;
+    setOpening(true);
     setError("");
-    const r = await handOffReview((req) => mini.intents.send(req), ref);
-    if (r !== "unavailable") { setFallback(null); return; }
-    try { setFallback({ revision, view: fallbackFor(await api.documentRevisionText(id, revision), ref) }); }
-    catch (e) { setError((e as Error).message); }
+    setNotice("");
+    setFallback(null);
+    try {
+      const r = await handOffReview((req) => mini.intents.send(req), ref);
+      if (!current()) return;
+      if (r === "pending") { setNotice("Reader is waiting for approval in Requests."); return; }
+      if (r === "failed") { setError("Mini could not confirm that Reader opened this review."); return; }
+      if (r !== "unavailable") return;
+      const page = await api.documentRevisionText(id, revision);
+      if (!current()) return;
+      if (page.revision.revision !== revision) throw new Error("Portal returned a different review revision.");
+      setFallback({ revision, view: fallbackFor(page, ref) });
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (current()) { flight.current = undefined; setOpening(false); }
+    }
   };
   const openNote = (n: ReviewNote) => openRef(n.reference, n.revision);
   return (
     <Async res={detail} rows={2}>
       {(d) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-15) 0" }}>
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
-          <Button size="sm" kind="ghost" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
+          <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>
               <div><b>{n.cites.text}</b></div>
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>
-              {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: 10 }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
-              <Button size="sm" kind="ghost" onClick={() => void openNote(n)}>Open in Reader</Button>
+              {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: "var(--sp-25)" }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
+              <Button size="sm" kind="ghost" disabled={opening} onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
+          {notice && <p role="status" class="muted">{notice}</p>}
           {error && <div role="alert" class="muted">{error}</div>}
           {fallback && (
-            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: 8, borderRadius: 8, background: "var(--fill2)" }}>
+            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
                 ? <p tabIndex={0} style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>

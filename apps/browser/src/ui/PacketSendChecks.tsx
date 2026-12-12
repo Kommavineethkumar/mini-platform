@@ -1,0 +1,141 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
+import { mini } from "../mini";
+import type { DraftPreparation } from "../packetDraftJournal";
+import { checkOwnedPreparation, findOwnedPreparation, findOwnedPacketCheck, settleOwnedPacketCheck, type OwnedPacketCheck } from "../packetChecks";
+import { useOcclusion } from "../tabActions";
+
+export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
+  useOcclusion(!!onClose, "packet-checks");
+  const context = useRef({
+    account: mini.context?.account, org: mini.context?.org,
+    workspace: mini.context?.workspace, project: mini.context?.project,
+  }).current;
+  // The standalone pane opened from Dashboard follows its project. The Browser menu is a workspace-wide recovery path.
+  const project = onClose ? undefined : context.project;
+  const live = useRef(true), checking = useRef(false);
+  const close = useRef<HTMLButtonElement>(null);
+  const confirmed = useRef<HTMLParagraphElement>(null);
+  const focusClose = useRef(false);
+  const [pending, setPending] = useState<OwnedPacketCheck>();
+  const [preparation, setPreparation] = useState<DraftPreparation>();
+  const [prepared, setPrepared] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [revision, setRevision] = useState<number>();
+  const [closed, setClosed] = useState(false);
+  const [reviewClosure, paintReviewClosure] = useState<symbol>();
+  const activeClosure = useRef<symbol>();
+  const setReviewClosure = (review: boolean) => {
+    activeClosure.current = review ? Symbol() : undefined;
+    paintReviewClosure(activeClosure.current);
+  };
+  const [mustCheck, setMustCheck] = useState(false);
+  const current = () => live.current && context.account === mini.context?.account && context.org === mini.context?.org
+    && context.workspace === mini.context?.workspace && context.project === mini.context?.project;
+
+  useEffect(() => {
+    if (!focusClose.current || busy || (revision === undefined && !closed)) return;
+    focusClose.current = false;
+    (close.current ?? confirmed.current)?.focus();
+  }, [busy, revision, closed]);
+
+  useEffect(() => {
+    live.current = true;
+    const off = mini.on("context", () => {
+      if (current()) return;
+      live.current = false;
+      setPending(undefined); setPreparation(undefined); setPrepared(false); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setBusy(false);
+      setStatus("The Browser workspace or project changed. Reopen packet send checks.");
+    });
+    const { account, workspace, org } = context;
+    if (account && workspace) {
+      const scope = { account, workspace, project, org };
+      void (async () => {
+        const send = await findOwnedPacketCheck(mini, scope, current);
+        const prep = send ? undefined : await findOwnedPreparation(mini, scope, current);
+        if (current()) { setPending(send); setPreparation(prep); }
+      })().catch(() => {
+        if (current()) setStatus("Mini couldn’t load packet send checks. Close and reopen to try again.");
+      }).finally(() => { if (current()) setLoading(false); });
+    } else { setLoading(false); }
+    return () => { live.current = false; off(); };
+  }, [context, project]);
+
+  async function check(trigger: EventTarget | null, action: "check" | "close", reviewed?: symbol) {
+    const { account, workspace } = context;
+    if (!account || !workspace || !pending || !current() || checking.current
+      || (action === "close" && (!reviewed || reviewed !== activeClosure.current || !pending.canClose || mustCheck))) return;
+    const focused = trigger !== null && document.activeElement === trigger;
+    checking.current = true;
+    setBusy(true); setStatus(""); setReviewClosure(false);
+    try {
+      const proof = await settleOwnedPacketCheck(mini, { account, workspace, project }, pending, current, action);
+      if (current()) {
+        focusClose.current = focused && (document.activeElement === trigger || document.activeElement === document.body);
+        setPending(undefined);
+        if (proof.state === "published") setRevision(proof.receipt.revision);
+        else setClosed(true);
+      }
+    } catch (error) {
+      if (current()) {
+        const absent = (error as { status?: number } | null)?.status === 404;
+        if (action === "close") {
+          setMustCheck(true);
+          setStatus("Portal didn’t confirm closure. Check the saved send before trying to close it again. Nothing was sent again.");
+        } else {
+          if (absent) setMustCheck(false);
+          setStatus(absent ? "Portal couldn’t confirm this packet. The saved check is still here. Nothing was sent again."
+            : "Mini couldn’t check this packet. Nothing was sent again.");
+        }
+      }
+    } finally { checking.current = false; if (current()) setBusy(false); }
+  }
+
+  async function checkPreparation() {
+    const { account, workspace, org } = context;
+    if (!account || !workspace || !preparation || !current() || checking.current) return;
+    checking.current = true;
+    setBusy(true); setStatus(""); setPrepared(false);
+    try {
+      await checkOwnedPreparation(mini, { account, workspace, project, org }, preparation, current);
+      if (current()) setPrepared(true);
+    } catch {
+      if (current()) setStatus("Portal couldn’t confirm this preparation. Nothing was sent.");
+    } finally { checking.current = false; if (current()) setBusy(false); }
+  }
+
+  const dismiss = () => {
+    if (!live.current || checking.current) return;
+    live.current = false;
+    setReviewClosure(false);
+    onClose?.();
+  };
+  const actions = preparation ? <Button kind="primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</Button> : pending && <>
+    <Button kind="primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</Button>
+    {pending.canClose && !mustCheck && (reviewClosure ? <>
+      <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
+      <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
+    </> : <Button disabled={busy} onClick={() => setReviewClosure(true)}>Review closing send</Button>)}
+  </>;
+  const content = <>
+    <p>Check a saved packet send or preparation from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>
+    {loading && <p role="status">Looking for a saved packet check…</p>}
+    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p>No saved packet send to check here.</p>}
+    {preparation && <p>{!prepared && "A saved packet preparation needs a check. "}To review the private draft, reopen the packet composer in its original project.</p>}
+    {prepared && <p role="status">Portal confirmed the preparation. Nothing was sent.</p>}
+    {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
+    {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
+    {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
+    {status && <p role="status">{status}</p>}
+  </>;
+  if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
+    <h1>Browser packet send checks</h1>
+    {content}{actions}
+  </section>;
+  return <Dialog title="Browser packet send checks" width={460} {...(busy ? {} : { onClose: dismiss })}
+    footer={<><button ref={close} type="button" class="btn" disabled={busy} onClick={dismiss}>Close</button>{actions}</>}>
+    {content}
+  </Dialog>;
+}

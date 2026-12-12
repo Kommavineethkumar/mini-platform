@@ -2,12 +2,13 @@
 import { SAMPLE_PAGES } from "./core/samples";
 import type { Page } from "./core/notebook";
 import type { Store } from "./services";
+import { readPrefix } from "./store";
 
 const key = (id: string) => `page:${id}`;
 
 export async function listPages(store: Store): Promise<Page[]> {
-  const pages = await Promise.all((await store.list("page:")).map((k) => store.get<Page>(k)));
-  return pages.filter((p): p is Page => !!p).sort((a, b) => a.title.localeCompare(b.title));
+  const pages = await readPrefix<Page>(store, "page:");
+  return pages.sort((a, b) => a.title.localeCompare(b.title));
 }
 
 export const savePage = (store: Store, page: Page): Promise<void> => store.set(key(page.id), page);

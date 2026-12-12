@@ -1,6 +1,7 @@
 // The one place that knows the portal's Team board API (docs/PORTAL_API.md § Team board).
 // It talks through a `PortalClient`: the view uses the host proxy (`mini.portal.request`), the worker uses the
 // `portal.api` capability. Both reach the same portal as the signed-in person.
+import { MiniApiError } from "@mini/sdk";
 import { bare, scopeBase } from "./core";
 import type { SnapshotRequest } from "./snapshot";
 import type { DecisionLinkKind, DecisionRecord, DecisionVersionIn, WorkDecision } from "./decisions";
@@ -16,6 +17,8 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
+export interface TaskDeletionReview { taskId: string; title: string; commentCount: number; reviewedDeletion: string }
+
 export const APP_ID = "dev.mini.teamboard";
 
 export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
@@ -23,8 +26,194 @@ export interface ListFilter { assignee?: string; column?: string; label?: string
 /** `assigneeLabel` names a bot assignee (`bot:<owner>/<botId>`); the portal ignores it for anyone else. */
 export interface NewTask { title: string; notes?: string; column?: string; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; via?: string; viaApp?: string }
 /** `force` lets a blocked task leave the first column anyway (the portal answers `409 blocked_by_dependencies` without it). */
-export interface TaskPatch { base?: Partial<Task>; title?: string; notes?: string; column?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
-export interface MoveArgs { column: string; index?: number; force?: boolean }
+export type ProposalField = "title" | "notes";
+export type ProposalChoice = "left" | "right" | "keep_current";
+export interface ProposalMeta { id: string; createdBy: { id: string; name: string }; createdAt: number }
+export interface ProposalPreview {
+  taskId: string; left: ProposalMeta; right: ProposalMeta; mergeRevision: string;
+  safePatch: Partial<Record<ProposalField, string>>;
+  conflicts: Array<{ field: ProposalField; current: string; left: string; right: string }>;
+}
+export interface ProposalApproval { leftId: string; rightId: string; mergeRevision: string; choices: Partial<Record<ProposalField, ProposalChoice>>; requestId?: string }
+export interface ProposalApplyReceipt { taskId: string; requestId: string; mergeRevision: string; applied: boolean; recordedAt: number }
+export interface ProposalTools {
+  list(id: string): Promise<{ proposals: ProposalMeta[]; applyReceipts?: boolean }>;
+  preview(id: string, leftId: string, rightId: string): Promise<ProposalPreview>;
+  apply(id: string, body: ProposalApproval): Promise<{ applied: boolean; task?: Task; receipt?: ProposalApplyReceipt }>;
+  receipt(id: string, request: string): Promise<ProposalApplyReceipt>;
+  current(id: string): Promise<Task>;
+}
+export type CompletionReference = { revision: string } & (
+  { availability: "current"; item: { kind: "issue" | "pull_request"; number: number; title: string; state: string } }
+  | { availability: "disconnected" | "stale" | "no_access" }
+);
+export interface CompletionAuthority { workflowRevision: string; canComplete: boolean }
+export interface AssignedAgentReviewPlan { id: string; digest: string; output: string; supportsChangeRequests?: boolean }
+export interface AssignedAgentPlanSignoffScope {
+  taskId: string; resultId: string; reviewerId: string; planDigest: string; workflowRevision: string; reviewedRevision: string;
+}
+function exactAssignedAgentSignoff(reply: unknown, expected: AssignedAgentPlanSignoffScope): true {
+  const value = reply as { kind?: unknown; receipt?: Partial<AssignedAgentPlanSignoffScope> & { recordedAt?: number } } | null;
+  const r = value?.receipt;
+  if (value?.kind !== "text-plan-only" || !r || r.taskId !== expected.taskId || r.resultId !== expected.resultId
+      || r.reviewerId !== expected.reviewerId || r.planDigest !== expected.planDigest || r.workflowRevision !== expected.workflowRevision
+      || r.reviewedRevision !== expected.reviewedRevision || !Number.isSafeInteger(r.recordedAt) || (r.recordedAt ?? 0) <= 0) {
+    throw new Error("Portal did not confirm this exact plan sign-off.");
+  }
+  return true;
+}
+
+export function planFeedback(text: string): string | null {
+  const clean = text.replace(/\r\n/g,"\n").trim();
+  return clean && new TextEncoder().encode(clean).length <= 2000 &&
+    ![...clean].some(ch => /\p{Cc}/u.test(ch) && ch !== "\n" && ch !== "\t") ? clean : null;
+}
+function exactAssignedAgentChange(reply: unknown, expected: AssignedAgentPlanSignoffScope): string {
+  const value = reply as { kind?: unknown; receipt?: Partial<AssignedAgentPlanSignoffScope> & { recordedAt?: number; feedback?: string } } | null;
+  const r = value?.receipt;
+  if (value?.kind !== "text-plan-changes-requested" || !r || r.taskId !== expected.taskId || r.resultId !== expected.resultId ||
+    r.reviewerId !== expected.reviewerId || r.planDigest !== expected.planDigest || r.workflowRevision !== expected.workflowRevision ||
+    r.reviewedRevision !== expected.reviewedRevision || !Number.isSafeInteger(r.recordedAt) || (r.recordedAt ?? 0) <= 0 ||
+    typeof r.feedback !== "string" || planFeedback(r.feedback) !== r.feedback) {
+    throw new Error("Portal did not confirm this exact plan change request.");
+  }
+  return r.feedback;
+}
+
+async function exactAssignedAgentPlan(reply: unknown, id: string, workflow: string, revision: string): Promise<AssignedAgentReviewPlan> {
+  const value = reply as { taskId?: unknown; workflowRevision?: unknown; reviewedRevision?: unknown; supportsChangeRequests?: unknown; plan?: Partial<AssignedAgentReviewPlan> } | null;
+  const plan = value?.plan;
+  const error = () => new Error("Portal did not confirm an Agent plan for this exact review.");
+  if (value?.taskId !== id || value.workflowRevision !== workflow || value.reviewedRevision !== revision
+      || !plan || typeof plan.id !== "string" || !/^[A-Za-z0-9_.-]{1,160}$/.test(plan.id)
+      || typeof plan.digest !== "string" || !/^[a-f0-9]{64}$/.test(plan.digest)
+      || typeof plan.output !== "string" || !plan.output.trim()) throw error();
+  const bytes = new TextEncoder().encode(plan.output);
+  if (bytes.length > 16000) throw error();
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (digest !== plan.digest) throw error();
+  return { id: plan.id, digest, output: plan.output, ...(value.supportsChangeRequests === true ? { supportsChangeRequests: true } : {}) };
+}
+export interface PublishedAgentRevision extends AssignedAgentReviewPlan {
+  originalResultId: string;
+  version: 2;
+  publishedAt: number;
+  supportsRevisionDecision: boolean;
+}
+
+async function exactPublishedAgentRevision(reply: unknown, expected: AssignedAgentPlanSignoffScope): Promise<PublishedAgentRevision> {
+  const value = reply as { originalResultId?: unknown; version?: unknown; publishedAt?: unknown; supportsRevisionDecision?: unknown } | null;
+  if (value?.originalResultId !== expected.resultId || value.version !== 2 || typeof value.publishedAt !== "number" ||
+    !Number.isSafeInteger(value.publishedAt) || value.publishedAt <= 0) throw new Error("Portal did not return the exact published revision.");
+  const plan = await exactAssignedAgentPlan(reply,expected.taskId,expected.workflowRevision,expected.reviewedRevision);
+  if (plan.id === expected.resultId || plan.digest === expected.planDigest)
+    throw new Error("Portal returned the original plan instead of its revision.");
+  return {...plan,originalResultId:expected.resultId,version:2,publishedAt:value.publishedAt,
+    supportsRevisionDecision:value.supportsRevisionDecision === true};
+}
+
+export interface PublishedAgentSuccessor extends AssignedAgentReviewPlan {
+  originalResultId: string;
+  parentId: string;
+  version: 3;
+  publishedAt: number;
+  supportsRevisionDecision: boolean;
+}
+
+async function exactPublishedAgentSuccessor(reply: unknown, expected: AssignedAgentPlanSignoffScope,
+  parent: PublishedAgentRevision): Promise<PublishedAgentSuccessor> {
+  const v = reply as {kind?:unknown;version?:unknown;parentVersion?:unknown;parentId?:unknown;originalResultId?:unknown;
+    publishedAt?:unknown;supportsRevisionDecision?:unknown} | null;
+  if (v?.kind !== "assigned-plan-published-successor" || v.version !== 3 || v.parentVersion !== 2 || v.parentId !== parent.id ||
+      v.originalResultId !== expected.resultId || typeof v.publishedAt !== "number" ||
+      !Number.isSafeInteger(v.publishedAt) || v.publishedAt <= 0)
+    throw new Error("Portal did not return this published version 3.");
+  const plan = await exactAssignedAgentPlan(reply,expected.taskId,expected.workflowRevision,expected.reviewedRevision);
+  if (plan.id === parent.id || plan.id === expected.resultId || plan.digest === parent.digest)
+    throw new Error("Portal returned a different plan instead of the successor.");
+  return {...plan,version:3,parentId:parent.id,originalResultId:expected.resultId,publishedAt:v.publishedAt,
+    supportsRevisionDecision:v.supportsRevisionDecision === true};
+}
+
+export type RevisedPlanChoice = { decision: "signed-off"; feedback?: never } | { decision: "changes-requested"; feedback: string };
+
+function exactRevisedPlanDecision(reply: unknown, expected: AssignedAgentPlanSignoffScope, revised: PublishedAgentRevision | PublishedAgentSuccessor): RevisedPlanChoice {
+  type DecisionReceipt = Partial<AssignedAgentPlanSignoffScope> & {
+    originalResultId?: string; draftId?: string; decision?: string; feedback?: unknown; recordedAt?: number;
+  };
+  const value = reply as { kind?: unknown; version?: unknown; parentId?: unknown; receipt?: DecisionReceipt } | null;
+  const r = value?.receipt;
+  if ((revised.version === 3 ? value?.kind !== "assigned-plan-successor-decision" || value.version !== 3 || value.parentId !== revised.parentId
+    : value?.kind !== "revised-text-plan-decision" || value.version !== 2) || !r || r.taskId !== expected.taskId ||
+    r.originalResultId !== expected.resultId || r.draftId !== revised.id || r.planDigest !== revised.digest ||
+    r.reviewerId !== expected.reviewerId || r.workflowRevision !== expected.workflowRevision ||
+    r.reviewedRevision !== expected.reviewedRevision || !Number.isSafeInteger(r.recordedAt) || (r.recordedAt ?? 0) <= 0) {
+    throw new Error("Portal did not return the exact revised decision.");
+  }
+  if (r.decision === "signed-off" && r.feedback === null) return {decision:r.decision};
+  if (r.decision === "changes-requested" && typeof r.feedback === "string" && planFeedback(r.feedback) === r.feedback)
+    return {decision:r.decision,feedback:r.feedback};
+  throw new Error("Portal did not return a recognized revised decision.");
+}
+
+export type AssignedPlanCompletion =
+  | { status: "awaiting-publication" | "awaiting-decision" | "changes-requested" }
+  | { status: "signed-off"; reviewedRevision: string };
+export interface TaskReview { task: Task; reviewedRevision?: string; completionReviewedRevision?: string;
+  completionReference?: CompletionReference; completionAuthority?: CompletionAuthority; assignedPlanCompletion?: AssignedPlanCompletion }
+function readAssignedPlanCompletion(value: unknown, base?: string): AssignedPlanCompletion | undefined {
+  if (value === undefined) return;
+  const v = value as { status?: unknown; reviewedRevision?: unknown } | null;
+  if (base && v?.status === "signed-off" && typeof v.reviewedRevision === "string" &&
+      /^[a-f0-9]{64}$/.test(v.reviewedRevision) && v.reviewedRevision !== base)
+    return { status:v.status, reviewedRevision:v.reviewedRevision };
+  if (base && (v?.status === "awaiting-publication" || v?.status === "awaiting-decision" || v?.status === "changes-requested")
+      && v.reviewedRevision === undefined) return { status:v.status };
+  throw new Error("Portal did not confirm the assigned plan's completion status.");
+}
+
+export type CoverageStatus = "offered" | "accepted" | "declined" | "withdrawn" | "expired" | "invalidated" | "completed";
+export interface CoverageSubmission {
+  toUserId: string; requestId: string; workflowRevision: string; reviewedTaskRevision: string;
+}
+
+export interface CoverageOffer {
+  id: string; taskId: string; offeredBy: string; offeredTo: string; workflowRevision: string;
+  expiresAt: number; status: CoverageStatus;
+}
+
+function coverageOffer(value: unknown, taskId: string, offerId?: string): CoverageOffer {
+  if (!value || typeof value !== "object") throw new Error("Portal did not confirm the review offer.");
+  const { id, taskId: task, offeredBy, offeredTo, workflowRevision, expiresAt, status } = value as CoverageOffer;
+  if (typeof id !== "string" || !id || task !== taskId || (offerId !== undefined && id !== offerId)
+      || typeof offeredBy !== "string" || !offeredBy || typeof offeredTo !== "string" || !offeredTo
+      || typeof workflowRevision !== "string" || !workflowRevision || !Number.isFinite(expiresAt)
+      || !["offered", "accepted", "declined", "withdrawn", "expired", "invalidated", "completed"].includes(status)) {
+    throw new Error("Portal did not confirm the exact review offer.");
+  }
+  return { id, taskId: task, offeredBy, offeredTo, workflowRevision, expiresAt, status };
+}
+
+function readCompletionReference(value: unknown): CompletionReference | undefined {
+  if (value === undefined) return undefined; // Older Portal or no reference on this task.
+  const error = () => new Error("Portal did not confirm a readable linked review. Refresh before closing this task.");
+  if (!value || typeof value !== "object") throw error();
+  const { revision, availability, item } = value as Record<string, unknown>;
+  if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) throw error();
+  if (availability === "disconnected" || availability === "stale" || availability === "no_access") {
+    return { revision, availability };
+  }
+  if (availability !== "current" || !item || typeof item !== "object") throw error();
+  const { kind, number, title, state } = item as Record<string, unknown>;
+  if ((kind !== "issue" && kind !== "pull_request") || typeof number !== "number" || !Number.isSafeInteger(number) || number < 1
+    || typeof title !== "string" || !title.trim() || title.length > 512
+    || typeof state !== "string" || state.length > 64) throw error();
+  return { revision, availability, item: { kind, number, title, state } };
+}
+export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
+export interface TaskPatch { base?: Partial<Task>; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
 
@@ -54,7 +243,7 @@ export function columnsInUse(e: unknown): ColumnsInUse | null {
 export class NoBoardError extends Error {
   code = "invalid_input";
   constructor() {
-    super("Team board works in an organisation workspace. Switch to one in the sidebar first.");
+    super("Board works in an organisation workspace. Switch to one in the sidebar first.");
   }
 }
 
@@ -85,12 +274,133 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   return {
     board: (f: ListFilter = {}) => c.request<BoardData>("GET", `${base()}/board${qs({ ...f })}`),
     createTask: (t: NewTask) => c.request<{ task: Task }>("POST", `${base()}/tasks`, t).then((r) => r.task),
+    proposals: {
+      list: (id) => c.request<Awaited<ReturnType<ProposalTools["list"]>>>("GET", `/tasks/${enc(id)}/edit-proposals`),
+      preview: (id, leftId, rightId) => c.request<ProposalPreview>("POST", `/tasks/${enc(id)}/edit-proposals/preview`, { leftId, rightId }),
+      apply: (id, body) => c.request<Awaited<ReturnType<ProposalTools["apply"]>>>("POST", `/tasks/${enc(id)}/edit-proposals/apply`, body),
+      receipt: (id, request) => c.request<ProposalApplyReceipt>("GET", `/tasks/${enc(id)}/edit-proposals/apply-receipts/${enc(request)}`),
+      current: (id) => c.request<{ task: Task }>("GET", `/tasks/${enc(id)}`).then(r => r.task),
+    } satisfies ProposalTools,
+    reviewCoverage: {
+      read: (id: string) => c.request<{ reviewCoverage?: number; offer?: unknown }>("GET", `/tasks/${enc(id)}/review-coverage`)
+        .then(r => r?.reviewCoverage === 2 ? { offer:r.offer === null ? null : coverageOffer(r.offer, id) } : null),
+      checkSent: async (id: string, sender: string, pending: CoverageSubmission): Promise<CoverageOffer | null> => {
+        const missing = Symbol();
+        const reply = await c.request<{ requestId?: string; reviewedTaskRevision?: string; offer?: unknown }>(
+          "GET", `/tasks/${enc(id)}/review-coverage/requests/${enc(pending.requestId)}`).catch((error: unknown): typeof missing => {
+          if (error instanceof MiniApiError && error.status === 404 && error.code === "not_found"
+              && error.message === "Review coverage request not found.") return missing;
+          throw error;
+        });
+        if (reply === missing) return null;
+        const row = coverageOffer(reply?.offer, id);
+        if (reply.requestId !== pending.requestId || reply.reviewedTaskRevision !== pending.reviewedTaskRevision
+          || row.offeredBy !== sender || row.offeredTo !== pending.toUserId || row.workflowRevision !== pending.workflowRevision) {
+          throw new Error("Portal did not confirm this exact sent offer.");
+        }
+        return row;
+      },
+      offer: (id: string, body: CoverageSubmission) =>
+        c.request<{ offer: unknown }>("POST", `/tasks/${enc(id)}/review-coverage`, body)
+          .then(r => coverageOffer(r?.offer, id)),
+      withdraw: (id: string, offer: string) => c.request<{ offer: unknown }>(
+        "POST", `/tasks/${enc(id)}/review-coverage/${enc(offer)}/decision`, { decision: "withdraw" })
+        .then(r => coverageOffer(r?.offer, id, offer)),
+      exact: (id: string, offer: string) => c.request<{ offer: unknown }>("GET", `/tasks/${enc(id)}/review-coverage/${enc(offer)}`)
+        .then(r => coverageOffer(r?.offer, id, offer)),
+      accept: (id: string, offer: string, reviewedTaskRevision: string) => c.request<{ offer: unknown }>(
+        "POST", `/tasks/${enc(id)}/review-coverage/${enc(offer)}/accept`, { reviewedTaskRevision })
+        .then(r => coverageOffer(r?.offer, id, offer)),
+      decline: (id: string, offer: string) => c.request<{ offer: unknown }>(
+        "POST", `/tasks/${enc(id)}/review-coverage/${enc(offer)}/decision`, { decision: "decline" })
+        .then(r => coverageOffer(r?.offer, id, offer)),
+    },
+    readTaskReview: (id: string) => c.request<TaskReview>("GET", `/tasks/${enc(id)}`).then((reply) => {
+      const completionReference = readCompletionReference(reply?.completionReference);
+      const { task, reviewedRevision, completionReviewedRevision, completionAuthority } = reply;
+      if (completionReviewedRevision !== undefined && (typeof completionReviewedRevision !== "string"
+          || !/^[a-f0-9]{64}$/.test(completionReviewedRevision) || !completionAuthority)) {
+        throw new Error("Portal did not confirm the exact version for completion.");
+      }
+      if (completionAuthority !== undefined && (!completionAuthority || typeof completionAuthority.canComplete !== "boolean"
+          || typeof completionAuthority.workflowRevision !== "string" || !completionAuthority.workflowRevision)) {
+        throw new Error("Portal did not confirm who can complete this review.");
+      }
+      const assignedPlanCompletion = readAssignedPlanCompletion(reply.assignedPlanCompletion,
+        completionAuthority?.canComplete ? completionReviewedRevision : undefined);
+      return { task, ...(assignedPlanCompletion ? { assignedPlanCompletion } : {}), ...(reviewedRevision !== undefined ? { reviewedRevision } : {}), ...(completionReference ? { completionReference } : {}),
+        ...(completionAuthority ? { completionAuthority } : {}),
+        ...(completionReviewedRevision !== undefined ? { completionReviewedRevision } : {}) };
+    }),
+    readAssignedAgentReviewPlan: (id: string, workflow: string, revision: string) =>
+      c.request<unknown>("GET", `/tasks/${enc(id)}/assigned-agent/review-plan`)
+        .then((reply) => exactAssignedAgentPlan(reply, id, workflow, revision),
+          (error) => {
+            if (error instanceof MiniApiError && error.status === 404) return null;
+            throw error;
+          }),
+    assignedAgentPlanSignoff: (method: "GET" | "POST", scope: AssignedAgentPlanSignoffScope) =>
+      c.request<unknown>(method, `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}/sign-off`,
+        method === "POST" ? { acknowledgment: "text-plan-only", planDigest: scope.planDigest,
+          workflowRevision: scope.workflowRevision, reviewedRevision: scope.reviewedRevision } : undefined)
+        .then((reply) => exactAssignedAgentSignoff(reply, scope), (error) => {
+          if (method === "GET" && error instanceof MiniApiError && error.status === 404) return false;
+          throw error;
+        }),
+    assignedRevisedPlanDecision: (scope: AssignedAgentPlanSignoffScope, revised: PublishedAgentRevision, input?: RevisedPlanChoice) =>
+      c.request<unknown>(input ? "POST" : "GET", `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}` +
+        `/published-revision/${enc(revised.id)}/decision`, input ? {
+          ...input, acknowledgment:input.decision === "signed-off" ? "revised-text-plan-only" : "revised-text-plan-changes",
+          planDigest:revised.digest, workflowRevision:scope.workflowRevision, reviewedRevision:scope.reviewedRevision,
+        } : undefined).then(reply => exactRevisedPlanDecision(reply,scope,revised), error => {
+          if (!input && error instanceof MiniApiError && error.status === 404) return null;
+          throw error;
+        }),
+    readPublishedAgentSuccessor: (scope: AssignedAgentPlanSignoffScope, parent: PublishedAgentRevision) =>
+      c.request<unknown>("GET", `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}/published-revision/${enc(parent.id)}/successor`)
+        .then(reply => exactPublishedAgentSuccessor(reply,scope,parent), error => {
+          if (error instanceof MiniApiError && error.status === 404) return null;
+          throw error;
+        }),
+    assignedSuccessorDecision: (scope: AssignedAgentPlanSignoffScope, successor: PublishedAgentSuccessor, input?: RevisedPlanChoice) =>
+      c.request<unknown>(input ? "POST" : "GET", `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}` +
+        `/published-revision/${enc(successor.parentId)}/successor/${enc(successor.id)}/decision`, input ? {
+          ...input, acknowledgment: input.decision === "signed-off" ? "successor-text-plan-only" : "successor-text-plan-changes",
+          planDigest:successor.digest,workflowRevision:scope.workflowRevision,reviewedRevision:scope.reviewedRevision,
+        } : undefined).then(reply => exactRevisedPlanDecision(reply,scope,successor), error => {
+          if (!input && error instanceof MiniApiError && error.status === 404) return null;
+          throw error;
+        }),
+    readPublishedAgentRevision: (scope: AssignedAgentPlanSignoffScope) =>
+      c.request<unknown>("GET", `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}/published-revision`)
+        .then(reply => exactPublishedAgentRevision(reply,scope), error => {
+          if (error instanceof MiniApiError && error.status === 404) return null;
+          throw error;
+        }),
+    assignedAgentPlanChange: (method: "GET" | "POST", scope: AssignedAgentPlanSignoffScope, feedback?: string) =>
+      c.request<unknown>(method, `/tasks/${enc(scope.taskId)}/assigned-agent/review-plan/${enc(scope.resultId)}/request-changes`,
+        method === "POST" ? { acknowledgment:"text-plan-changes", feedback, planDigest:scope.planDigest,
+          workflowRevision:scope.workflowRevision, reviewedRevision:scope.reviewedRevision } : undefined)
+        .then(reply => exactAssignedAgentChange(reply,scope), error => {
+          if (method === "GET" && error instanceof MiniApiError && error.status === 404) return null;
+          throw error;
+        }),
+    readCompletionReceipt: (id: string, taskRevision: string, workflowRevision: string) =>
+      c.request<CompletionReceipt>("GET", `/tasks/${enc(id)}/completion-receipt${qs({ taskRevision, workflowRevision })}`)
+        .then((reply) => {
+          if (typeof reply?.column !== "string" || !reply.column ||
+              (reply.receipt !== null && !Number.isFinite(reply.receipt?.recordedAt))) {
+            throw new Error("Portal did not return a completion receipt status.");
+          }
+          return reply;
+        }),
     updateTask: (id: string, patch: TaskPatch) => c.request<{ task: Task }>("PATCH", `/tasks/${enc(id)}`, patch).then((r) => r.task),
     /** `moveTask(id, "doing", 2)` or `moveTask(id, { column: "doing", index: 2, force: true })`. */
     moveTask: (id: string, to: string | MoveArgs, index?: number) => {
       const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
       const body: MoveArgs = { column: a.column, index: a.index };
       if (a.force) body.force = true;
+      if (a.workflowRevision) body.workflowRevision = a.workflowRevision;
       return c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/move`, body).then((r) => r.task);
     },
     /** Milestones of the board's project, or of its workspace. `doneTasks` counts tasks in the last column. */
@@ -106,7 +416,20 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     approveTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/approve`, {}).then(taskIn),
     rejectTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/reject`, {}).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
-    task: (id: string) => c.request<{ task: Task; comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
+    previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
+      const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);
+      if (preview?.taskId !== id || typeof preview.title !== "string" || !preview.title.trim() ||
+          !Number.isSafeInteger(preview.commentCount) || preview.commentCount < 0 ||
+          typeof preview.reviewedDeletion !== "string" || !/^[a-f0-9]{64}$/.test(preview.reviewedDeletion)) {
+        throw new Error("Portal did not confirm the exact task for deletion.");
+      }
+      return preview;
+    },
+    deleteReviewedTask: async (id: string, reviewedDeletion: string) => {
+      const receipt = await c.request<{ ok?: boolean }>("POST", `/tasks/${enc(id)}/deletion-review`, { reviewedDeletion });
+      if (receipt?.ok !== true) throw new Error("Portal did not confirm the deletion.");
+    },
+    task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
     /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
@@ -129,7 +452,10 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     deleteTemplate: (id: string) => c.request("DELETE", `/orgs/${enc(orgOf(ctx))}/board-templates/${enc(id)}`),
     applyTemplate: (id: string, o: ApplyOptions) => c.request<ApplyResult>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates/${enc(id)}/apply`, o),
     /** Shares a read-only picture of the board as filtered (docs/PORTAL_API.md § Shared snapshots). A secret in it is refused with `400 secret_detected`. */
-    createSnapshot: (s: SnapshotRequest) => c.request<{ snapshot: { id: string; title: string } }>("POST", `/orgs/${enc(orgOf(ctx))}/snapshots`, s).then((r) => r.snapshot),
+    createSnapshot: (s: SnapshotRequest) => c.request<{ snapshot: { id: string; title: string } }>("POST", `/orgs/${enc(orgOf(ctx))}/snapshots`, {
+      title: s.title, kind: "report", visibility: "org", content: JSON.stringify(s.body),
+      workspaceId: s.share.workspaceId, ...(s.share.projectId ? { projectId: s.share.projectId } : {}),
+    }).then((r) => r.snapshot),
     /** Registered bots the caller may assign: their own, and others' whose work starts on its own for the caller. */
     botMembers: () => c.request<{ bots: BotMember[] }>("GET", `/orgs/${enc(orgOf(ctx))}/bots/members`).then((r) => r.bots ?? []),
     /** Tasks across the org's boards that the caller can read (the My tasks panel). */
@@ -140,4 +466,6 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     },
   };
 }
-export type BoardApi = ReturnType<typeof boardApi>;
+type SharedBoardApi = ReturnType<typeof boardApi>;
+type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
+export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>>;

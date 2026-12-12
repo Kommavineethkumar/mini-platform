@@ -40,6 +40,8 @@ export interface Weekly {
   interruptions: number;
   modes: { human: number; agent: number; oversight: number };
   timeBands: { morning: number; afternoon: number; evening: number };
+  /** The seven days, oldest first: closed hours, and how many of them compound (scored 4 or 5). */
+  days: { date: string; hours: number; leverage: number }[];
   recommendation: string;
 }
 
@@ -78,7 +80,13 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
         : strongest === "Learning" && outputCount < records.length * .45
           ? "Convert the next learning block into evidence: finish with a note, experiment, or explanation."
           : `Consider ${strongest.toLowerCase()} for your next block; it is currently your most frequent category.`;
-  return { count: records.length, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, recommendation };
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${cutoff}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + i);
+    const day = d.toISOString().slice(0, 10);
+    const on = records.filter((h) => h.date === day);
+    return { date: day, hours: on.length, leverage: on.filter((h) => typeof h.score === "number" && h.score >= 4).length };
+  });
+  return { count: records.length, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 
 /** RFC 4180-style quoting; include every field in the original backup rows. */

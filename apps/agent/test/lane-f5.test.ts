@@ -225,6 +225,16 @@ describe("headless control", () => {
     expect(got).toMatchObject({ runId: out.runId, status: "done", text: "All done.", steps: 1 });
     await expect(worker["agent.run.get.v1"]({ task: "nope" }, ctxFor(kv, () => {}) as never)).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it("agent.run.get.v1 with card: true adds the run's card for the phone, and only then (labs.runcard)", async () => {
+    const kv = new Map<string, unknown>();
+    const out = await worker["agent.ask.v1"]({ prompt: "add milk" }, ctxFor(kv, () => {}) as never);
+    const plain = await worker["agent.run.get.v1"]({ task: out.runId }, ctxFor(kv, () => {}) as never);
+    expect(plain).not.toHaveProperty("card");
+    const got = await worker["agent.run.get.v1"]({ task: out.runId, card: true }, ctxFor(kv, () => {}) as never);
+    expect(got.card).toMatchObject({ from: "none", steps: [], current: -1, done: 1, total: 1, waiting: false });
+    expect(typeof got.card?.title).toBe("string");
+  });
 });
 
 describe("pausing and taking over in the Tasks view", () => {

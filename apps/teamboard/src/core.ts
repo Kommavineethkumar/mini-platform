@@ -130,6 +130,7 @@ export interface MyTask extends Task {
   done: boolean;
 }
 export interface Person { id: string; name: string; email: string; role: string }
+export interface ReviewWorkflow { reviewColumn: string; doneColumn: string; reviewerId: string; revision: string; requireExactReview?: boolean }
 export interface Board {
   id: string;
   orgId?: string;
@@ -138,6 +139,9 @@ export interface Board {
   workspace: { id: string; name: string } | null;
   project: { id: string; name: string } | null;
   columns: Column[];
+  reviewWorkflow?: ReviewWorkflow | null;
+  /** Portal supports project-level enforcement of the exact reviewed task revision. */
+  exactReviewVersion?: number;
   /** The board's field set (empty until an admin or a template adds some). */
   fields: FieldDef[];
   /** Ids of up to two fields shown on cards. */
@@ -151,6 +155,22 @@ export interface Board {
   /** A personal board: kept on this device in a local workspace, not on a portal. */
   personal?: boolean;
 }
+export function boardDoneColumn(board: Board | undefined): string | undefined {
+  return board?.reviewWorkflow?.doneColumn ?? board?.columns[board.columns.length - 1]?.id;
+}
+
+/** "pending" allows opening the exact preview, never committing a completion without a decision from Portal. */
+export function reviewMoveReason(board: Board | undefined, from: string, to: string, userId: string | undefined,
+  authority?: "pending" | boolean): string | undefined {
+  const rule = board?.reviewWorkflow;
+  if (!rule || to !== rule.doneColumn || from === to) return;
+  const review = board?.columns.find((c) => c.id === rule.reviewColumn)?.name ?? "Review";
+  if (from !== rule.reviewColumn) return `Move this task to ${review} first.`;
+  if (authority === false) return "You are not the current reviewer for this task.";
+  if (authority === true || authority === "pending") return;
+  if (userId !== rule.reviewerId) return "Only the board's designated reviewer can mark this task done.";
+}
+
 /** What the reader may do on this board. `force` is "may start a card before its blockers are done" (project managers,
  *  workspace and org admins); a portal that predates it does not send it, and then any writer may. */
 export interface BoardCan { write: boolean; delete: boolean; columns: boolean; force?: boolean; levels?: Record<SettingsLevel, boolean> }
@@ -453,7 +473,7 @@ export function explain(e: unknown): string {
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":
-      return "Team board is not allowed to reach your organisation's portal. Reinstall it, or allow portal access in the app's settings.";
+      return "Board is not allowed to reach your organisation's portal. Reinstall it, or allow portal access in the app's settings.";
     case "unauthenticated": return "Your sign-in to the portal has expired. Sign in again under Settings › Accounts.";
     case "network_error":
     case "upstream_error": return "The portal could not be reached. Check your connection and try again.";

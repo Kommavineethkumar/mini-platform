@@ -1,0 +1,27 @@
+// The panels beside the page are laid out by the stylesheet (jsdom does not lay out), so this pins the rules that keep the
+// floating toolbar clear of them: the review panel on the right moves the stage and toolbar the other way, and in a narrow
+// pane a panel starts under the toolbar instead of behind it.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
+const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+const media = (query: string) => present(css.slice(css.indexOf(query)).split(/\n}\n/)[0]);
+
+describe("panels beside the page", () => {
+  it("keeps the stage and the toolbar clear of the side each panel is on", () => {
+    const wide = media("@media (min-width: 761px) {\n  .reader { --pad-l");
+    expect(wide).toContain(".reader:has(.side:not(.review)) { --pad-l: 280px; }");
+    expect(wide).toContain(".reader:has(.side.review) { --pad-r: 340px; }");
+    expect(wide).toContain("margin-left: var(--pad-l); margin-right: var(--pad-r)");
+    expect(wide).toContain("left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2)");
+  });
+  it("starts a panel under the toolbar in a narrow pane", () => {
+    expect(media("@media (max-width: 760px) {\n  .side")).toMatch(/\.side \{ top: calc\(54px/);
+  });
+});

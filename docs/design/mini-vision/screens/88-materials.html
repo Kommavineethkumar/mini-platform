@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 88 Materials, not themes</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (as in 17-settings-look.html) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+/* Materials tray: swatches are kit cards; the tray is a .set-row. A material sets the shell's surface tokens (--side, --ground,
+   --raised, --wash) and a faint grain on the chrome only; pane text stays on a solid colour. */
+.mt-tray { display: flex; gap: 12px; padding: 4px 0 14px; flex-wrap: wrap; }
+.mt-sw { width: 132px; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); font: inherit; color: var(--ink); text-align: left; cursor: grab; }
+.mt-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--progress), var(--card-shadow); }
+.mt-sw .face { height: 64px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.mt-sw .n { font-size: var(--fs-sm); font-weight: 600; } .mt-sw .s { font-size: var(--fs-meta); color: var(--muted); }
+.shell.mt-drop::after { content: "Drop to apply"; position: absolute; inset: 8px; border-radius: 14px; box-shadow: inset 0 0 0 2px var(--progress); background: color-mix(in srgb, var(--progress) 8%, transparent); display: grid; place-items: center; font-weight: 600; color: var(--progress-ink); pointer-events: none; z-index: 60; }
+.shell[data-mat="paper"], .shell[data-mat="linen"] { background-image: var(--mt-grain); }
+.shell[data-mat] .sidebar { background-image: var(--mt-grain); }
+.mt-photos { display: flex; gap: 10px; padding: 4px 0 10px; }
+.mt-ph { width: 120px; height: 78px; border: 0; border-radius: 10px; padding: 0; position: relative; overflow: hidden; box-shadow: var(--card-shadow); }
+.mt-ph[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--progress), var(--card-shadow); }
+.mt-ph span { position: absolute; left: 6px; bottom: 6px; padding: 2px 6px; border-radius: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: var(--fs-meta); }
+.mt-res { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 14px; padding: 4px 0 14px; align-items: start; }
+.mt-pal { display: flex; flex-direction: column; gap: 6px; }
+.mt-pal i { display: flex; align-items: center; gap: 8px; font-style: normal; font-size: var(--fs-meta); color: var(--muted); }
+.mt-pal i b { width: 22px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }
+.mt-res .tbl td.ok { color: var(--ok-ink); font-weight: 600; } .mt-res .tbl td.fix { color: var(--warn-ink); font-weight: 600; }
+.wp { position: absolute; inset: 0; overflow: auto; padding: 24px 30px; line-height: 1.6; font-size: 14px; color: var(--ink); }
+.wp h1 { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.06'/%3E%3C/svg%3E")`;
+  const WEAVE = `repeating-linear-gradient(0deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.025) 0 1px, transparent 1px 3px)`;
+  const MATS = {
+    classic: { n: "Classic", s: "Mini as it ships", dark: false, v: {} , face: "#fafafb" },
+    paper: { n: "Paper", s: "Opaque, quiet, faint grain", dark: false, v: { "--side": "#efe9dc", "--ground": "#fbf8f1", "--raised": "#fffdf8", "--wash": "#f4efe4", "--desk": "#e7e0d0", "--mt-grain": GRAIN }, face: "#f4eee2" },
+    slate: { n: "Slate", s: "Dark, matte, cool", dark: true, v: { "--side": "#262b31", "--ground": "#2e343b", "--raised": "#373e46", "--wash": "#323840", "--mt-grain": "none" }, face: "#2e343b" },
+    linen: { n: "Linen", s: "Warm, a fine weave", dark: false, v: { "--side": "#e8e2d5", "--ground": "#f4f0e7", "--raised": "#fbf8f1", "--wash": "#efe9dd", "--mt-grain": WEAVE }, face: "#ebe5d8" },
+  };
+  // Fictional photos, drawn as gradients. Each derives side, ground and accent; the accent is checked before it applies.
+  const PHOTOS = [
+    { id: "dusk", n: "Harbour at dusk", bg: "linear-gradient(170deg,#1f2a44,#c2603a 70%,#f1b26b)", side: "#f3ede8", ground: "#fbf8f6", acc: "#b5532f" },
+    { id: "moss", n: "Moss", bg: "linear-gradient(160deg,#2f4a2a,#6f8f4e 60%,#c9d6a3)", side: "#eef1ea", ground: "#f9faf6", acc: "#4f7a37" },
+    { id: "snow", n: "Snowfield", bg: "linear-gradient(170deg,#e9eef3,#fdfdfd 60%,#cfe0ee)", side: "#f1f4f7", ground: "#fbfcfd", acc: "#8fb4d6" },
+  ];
+  const S = { mat: "classic", photo: null, applied: null };
+  const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const darken = (h, k) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(h.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+  function derive(p) {
+    let acc = p.acc, fixed = false;
+    while (ratio("#ffffff", acc) < 4.5) { acc = darken(acc, 0.9); fixed = true; }
+    const rows = [["Text on ground", "#111216", p.ground, 4.5, false], ["Secondary text on ground", "#545663", p.ground, 4.5, false], ["Button label on accent", "#ffffff", acc, 4.5, fixed], ["Accent ring on ground", acc, p.ground, 3, fixed]];
+    return { acc, fixed, rows: rows.map(([n, a, b, need, f]) => ({ n, r: ratio(a, b), need, f })) };
+  }
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"]]], ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"]]], ["System", [["about", "About", "info"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "appearance" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:200px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;overflow:auto"><div style="max-width:760px;margin:0 auto;padding:22px 24px 32px;display:flex;flex-direction:column;gap:20px">
+      <div><h1 class="t-head" style="margin:0">Appearance</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Quick Style · Materials</div></div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Materials</div><div class="s">Drag a swatch onto the window, or press it. A material is what the window is made of, not just its colour.</div></div>
+        <div class="mt-tray" id="mt-tray" role="group" aria-label="Materials">${Object.entries(MATS).map(([k, m]) => `<button type="button" class="mt-sw" draggable="true" data-mat="${k}" aria-pressed="${k === S.mat}"><span class="face" style="background:${m.face};${m.v["--mt-grain"] && m.v["--mt-grain"] !== "none" ? `background-image:${m.v["--mt-grain"]}` : ""}" aria-hidden="true"></span><span class="n">${m.n}</span><span class="s">${m.s}</span></button>`).join("")}</div>
+        <div class="muted" style="font-size:var(--fs-sm);padding:0 0 12px">Glass is a look, not a material: it lives under Look, where it previews what this machine can draw.</div>
+      </div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Theme from a photo</div><div class="s">Read on this Mac and never uploaded. Mini checks every pair for contrast before anything applies.</div></div>
+        <div class="mt-photos" role="group" aria-label="Photos">${PHOTOS.map((p) => `<button type="button" class="mt-ph" data-photo="${p.id}" aria-pressed="false" style="background:${p.bg}" aria-label="${esc(p.n)}"><span aria-hidden="true">${esc(p.n)}</span></button>`).join("")}</div>
+        <div id="mt-res" aria-live="polite"></div>
+      </div>
+    </div></div>
+  </div></div></div>`;
+  const notes = `<div class="mk-app"><div class="wp"><h1 class="t-head">Weekly plan</h1><p class="muted" style="margin:0 0 10px">Monday</p><ul><li>Ship the Relay pairing copy</li><li>Review the Dusk contrast on Friday</li><li>Share Paper: opaque and quiet, with a faint grain</li></ul><p>Pane content always sits on a solid surface. The grain lives in the chrome around it.</p></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "notes", title: "Weekly plan" }, { app: "dashboard", title: "Studio dashboard" }] }] },
+    title: "Settings", sub: "Appearance", island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Appearance", html: page, width: 1.5 }, { app: "notes", title: "Weekly plan", html: notes }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const live = document.createElement("div"); live.setAttribute("role", "status"); live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"; f.shell.appendChild(live);
+  const KEYS = ["--side", "--ground", "--raised", "--wash", "--desk", "--mt-grain", "--sys-accent", "--accent"];
+  function applyVars(v, dark) { KEYS.forEach((k) => f.shell.style.removeProperty(k)); document.documentElement.style.removeProperty("--desk"); Object.entries(v).forEach(([k, x]) => f.shell.style.setProperty(k, x)); document.documentElement.classList.toggle("dark", !!dark); }
+  function setMat(k, how) {
+    const prev = { mat: S.mat, applied: S.applied };
+    S.mat = k; S.applied = null; const m = MATS[k];
+    applyVars(m.v, m.dark); if (k === "classic") delete f.shell.dataset.mat; else f.shell.dataset.mat = k;
+    root.querySelectorAll(".mt-sw[data-mat]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mat === k));
+    live.textContent = m.n + " applied";
+    if (how) Mini.toast({ text: m.n + " applied", sub: how, icon: "layers", undo: () => { prev.applied ? applyPhoto(prev.applied) : setMat(prev.mat); }, ms: 4000 });
+  }
+  function showPhoto(id) {
+    S.photo = id; const p = PHOTOS.find((x) => x.id === id), d = derive(p);
+    root.querySelectorAll("[data-photo]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.photo === id));
+    $("#mt-res").innerHTML = `<div class="mt-res"><div class="mt-pal"><i><b style="background:${p.side}"></b>Sidebar ${p.side}</i><i><b style="background:${p.ground}"></b>Ground ${p.ground}</i><i><b style="background:${d.acc}"></b>Accent ${d.acc}${d.fixed ? " (darkened)" : ""}</i></div>
+      <div><table class="tbl" aria-label="Contrast check"><thead><tr><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr></thead><tbody>${d.rows.map((r) => `<tr><td>${r.n}</td><td class="num">${r.r.toFixed(1)}:1</td><td class="num">${r.need}:1</td><td class="${r.f ? "fix" : "ok"}">${r.f ? "Adjusted, passes" : "Passes"}</td></tr>`).join("")}</tbody></table>
+      ${d.fixed ? `<div class="muted" style="font-size:var(--fs-sm);margin-top:8px">The photo's blue was too pale for white labels (${ratio("#ffffff", p.acc).toFixed(1)}:1), so Mini darkened it until it passed.</div>` : ""}
+      <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn primary sm" id="mt-apply">Apply theme</button><button type="button" class="btn sm ghost" id="mt-cancel">Cancel</button></div></div></div>`;
+  }
+  function applyPhoto(id) {
+    const p = PHOTOS.find((x) => x.id === id), d = derive(p);
+    S.applied = id; S.mat = "classic"; delete f.shell.dataset.mat;
+    applyVars({ "--side": p.side, "--ground": p.ground, "--raised": "#ffffff", "--sys-accent": d.acc, "--accent": d.acc }, false);
+    root.querySelectorAll(".mt-sw[data-mat]").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    Mini.toast({ text: "Theme from " + p.n + " applied", sub: "Every pair passed before it applied.", icon: "check", undo: () => setMat("classic"), ms: 4000 });
+  }
+  root.addEventListener("click", (e) => {
+    const m = e.target.closest(".mt-sw[data-mat]"); if (m) return setMat(m.dataset.mat, "Pressed. Undo to go back.");
+    const p = e.target.closest("[data-photo]"); if (p) return showPhoto(p.dataset.photo);
+    if (e.target.closest("#mt-apply")) return applyPhoto(S.photo);
+    if (e.target.closest("#mt-cancel")) { S.photo = null; $("#mt-res").innerHTML = ""; root.querySelectorAll("[data-photo]").forEach((b) => b.setAttribute("aria-pressed", "false")); }
+  });
+  // Drag a swatch onto the window: the whole shell is the drop target.
+  let dragMat = null;
+  root.addEventListener("dragstart", (e) => { const m = e.target.closest && e.target.closest(".mt-sw[data-mat]"); if (!m) return; dragMat = m.dataset.mat; e.dataTransfer && e.dataTransfer.setData("text/plain", dragMat); f.shell.classList.add("mt-drop"); });
+  document.addEventListener("dragend", () => { f.shell.classList.remove("mt-drop"); dragMat = null; });
+  f.shell.addEventListener("dragover", (e) => { if (dragMat) e.preventDefault(); });
+  f.shell.addEventListener("drop", (e) => { if (!dragMat) return; e.preventDefault(); f.shell.classList.remove("mt-drop"); const k = dragMat; dragMat = null; setMat(k, "Dropped on the window. Undo to go back."); });
+})();
+</script>
+</body>
+</html>

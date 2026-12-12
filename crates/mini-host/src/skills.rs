@@ -18,7 +18,7 @@
 
 use crate::apps;
 use crate::state::S;
-use mini_contract::{Context, ErrorCode, MiniError, MiniResult};
+use mini_contract::{Actor, Context, ErrorCode, InstalledApp, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -59,7 +59,7 @@ impl Skill {
     }
 }
 
-fn valid_name(n: &str) -> bool {
+pub(crate) fn valid_name(n: &str) -> bool {
     let b = n.as_bytes();
     !b.is_empty()
         && b.len() <= MAX_NAME
@@ -67,7 +67,7 @@ fn valid_name(n: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub(crate) fn one_line(s: &str, max: usize) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     flat.chars().take(max).collect()
 }
@@ -128,8 +128,20 @@ fn field<'a>(fields: &'a [(String, String)], k: &str) -> Option<&'a str> {
     fields.iter().find(|(f, _)| f == k).map(|(_, v)| v.as_str())
 }
 
+#[cfg(test)]
+thread_local! {
+    static SCANNED_ROOTS: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Skills under `root` (`<root>/<dir>/SKILL.md`), confined to `confine`. A missing or unusable folder is empty.
 pub fn scan_root(root: &Path, confine: &Path, source: &str) -> Vec<Skill> {
+    #[cfg(test)]
+    SCANNED_ROOTS.with(|roots| {
+        if let Some(roots) = roots.borrow_mut().as_mut() {
+            roots.push(root.to_path_buf());
+        }
+    });
     let (Ok(root_c), Ok(confine_c)) = (std::fs::canonicalize(root), std::fs::canonicalize(confine)) else { return vec![] };
     if !root_c.starts_with(&confine_c) || !root_c.is_dir() {
         return vec![];
@@ -175,21 +187,22 @@ pub fn scan_root(root: &Path, confine: &Path, source: &str) -> Vec<Skill> {
 
 /// Every skill visible in `ctx`, in precedence order (earlier wins a clashing name).
 pub fn collect(state: &S, ctx: &Context) -> MiniResult<Vec<Skill>> {
-    let mut out = scan_root(&state.profile.join("skills"), &state.profile.join("skills"), "profile");
-    let mut list = apps::visible_apps(state, ctx)?;
-    list.retain(|a| a.enabled && a.manifest.skills.is_some());
-    list.sort_by(|a, b| a.id.cmp(&b.id));
-    for app in list {
-        let rel = app.manifest.skills.clone().unwrap_or_default();
-        out.extend(scan_root(&app.dir.join(rel.trim_end_matches('/')), &app.dir, &format!("app:{}", app.id)));
-        if out.len() >= MAX_TOTAL {
-            out.truncate(MAX_TOTAL);
-            break;
-        }
-    }
-    out.extend(team_skills(state, ctx));
-    out.truncate(MAX_TOTAL);
-    Ok(out)
+    Ok(visible_skills(state, ctx, None)?.collect())
+}
+
+/// Read at most one source at a time. A lookup can stop as soon as it finds a skill in the visible order.
+fn visible_skills<'a>(state: &'a S, ctx: &'a Context, fresh_team: Option<Vec<Skill>>) -> MiniResult<impl Iterator<Item = Skill> + 'a> {
+    let root = state.profile.join("skills");
+    let profile = std::iter::once(scan_root(&root, &root, "profile"));
+    let mut installs = apps::visible_apps(state, ctx)?;
+    installs.retain(|a| a.enabled && a.manifest.skills.is_some());
+    installs.sort_by(|a, b| a.id.cmp(&b.id));
+    let app_skills = installs.into_iter().map(|app| {
+        let rel = app.manifest.skills.as_deref().unwrap_or_default();
+        scan_root(&app.dir.join(rel.trim_end_matches('/')), &app.dir, &format!("app:{}", app.id))
+    });
+    let team = std::iter::once_with(move || fresh_team.unwrap_or_else(|| team_skills(state, ctx)));
+    Ok(profile.chain(app_skills).chain(team).flatten().take(MAX_TOTAL))
 }
 
 /// Team skills from the cache for a context in that org: the context's project, then its workspace, then the org's.
@@ -201,6 +214,10 @@ fn team_skills(state: &S, ctx: &Context) -> Vec<Skill> {
     let Ok(Some(ctx)) = crate::dispatch::known_context(state, ctx) else { return vec![] };
     let (Some(acct), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return vec![] };
     let Some(entry) = crate::orgdata::get(state, acct, org) else { return vec![] };
+    team_from_entry(&ctx, acct, org, &entry)
+}
+
+fn team_from_entry(ctx: &Context, acct: &str, org: &str, entry: &crate::orgdata::OrgEntry) -> Vec<Skill> {
     let ws = ctx.workspace.strip_prefix(&format!("{acct}/")).filter(|w| !w.is_empty());
     let empty = Vec::new();
     let scoped = |kind: &str, id: &str| entry.scoped.get(&crate::orgdata::scope_key(kind, id)).unwrap_or(&empty);
@@ -238,9 +255,54 @@ fn team_skills(state: &S, ctx: &Context) -> Vec<Skill> {
 
 /// `{skills: [...]}` without bodies; `shadowed` marks a name an earlier source already has.
 pub fn list_json(state: &S, ctx: &Context) -> MiniResult<Value> {
-    let all = collect(state, ctx)?;
+    list_with_team(state, ctx, None)
+}
+
+fn cannot_verify() -> MiniError {
+    MiniError::new(ErrorCode::UpstreamError, "Could not verify current team skills.")
+}
+
+/// Use only authenticated responses for this snapshot. Do not alter the offline browsing cache.
+pub(crate) async fn list_fresh_team_json(state: &S, ctx: &Context) -> MiniResult<Value> {
+    use crate::{orgdata, portal};
+    let ctx = crate::dispatch::known_context(state, ctx)?.ok_or_else(cannot_verify)?;
+    let (Some(acct), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return Err(cannot_verify()) };
+    let workspace = ctx.workspace.strip_prefix(&format!("{acct}/")).filter(|w| !w.is_empty()).ok_or_else(cannot_verify)?;
+    let account = portal::account(state, acct)?;
+    let fetch = |path: String| {
+        let account = &account;
+        async move {
+            let response = portal::call(state, account, "GET", &path, None).await?;
+            if response.status != 200 { return Err(cannot_verify()); }
+            let data = response.json();
+            let rows = data["skills"].as_array().ok_or_else(cannot_verify)?;
+            if rows.iter().any(|r| !r["version"].as_i64().is_some_and(|v| v > 0) || !r["name"].is_string() || !r["body"].is_string()) {
+                return Err(cannot_verify());
+            }
+            Ok(orgdata::parse_skills(&data))
+        }
+    };
+    let mut entry = orgdata::OrgEntry {
+        skills: fetch(format!("orgs/{}/skills", portal::enc(org))).await?,
+        ..Default::default()
+    };
+    entry.scoped.insert(orgdata::scope_key("workspace", workspace),
+        fetch(format!("workspaces/{}/skills", portal::enc(workspace))).await?);
+    if let Some(project) = ctx.project.as_deref() {
+        entry.scoped.insert(orgdata::scope_key("project", project),
+            fetch(format!("projects/{}/skills", portal::enc(project))).await?);
+    }
+    let fresh = team_from_entry(&ctx, acct, org, &entry);
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || list_with_team(&state, &ctx, Some(fresh)))
+        .await.map_err(|e| MiniError::internal(e.to_string()))?
+}
+
+fn list_with_team(state: &S, ctx: &Context, team: Option<Vec<Skill>>) -> MiniResult<Value> {
     let mut seen = std::collections::HashSet::new();
-    let items: Vec<Value> = all.iter().map(|s| s.summary(!seen.insert(s.name.clone()))).collect();
+    let items: Vec<Value> = visible_skills(state, ctx, team)?
+        .map(|skill| skill.summary(!seen.insert(skill.name.clone())))
+        .collect();
     Ok(json!({ "skills": items }))
 }
 
@@ -249,17 +311,145 @@ pub fn read_json(state: &S, ctx: &Context, id: &str) -> MiniResult<Value> {
     if id.is_empty() || id.len() > 300 {
         return Err(MiniError::invalid("id is required"));
     }
-    let all = collect(state, ctx)?;
-    let hit = all.iter().find(|s| s.id == id).or_else(|| if id.contains(':') { None } else { all.iter().find(|s| s.name == id) });
+    // An id has a source prefix. A bare name uses the same precedence as the list.
+    let scoped = id.contains(':');
+    let hit = visible_skills(state, ctx, None)?.find(|skill| {
+        if scoped { skill.id == id } else { skill.name == id }
+    });
     match hit {
         Some(s) => {
             let mut v = s.summary(false);
             v.as_object_mut().map(|o| o.remove("shadowed"));
-            v["body"] = json!(s.body);
+            v["body"] = Value::String(s.body);
             Ok(v)
         }
         None => Err(MiniError::new(ErrorCode::NotFound, "No such skill.")),
     }
+}
+
+/// One save at a time: the name and count checks and the write happen under this lock.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Who may use `skills.write` (CONTRACT § 3.9): the first-party Agent app's own window (the same test as the
+/// `skillsForResume` op, so a run, an external agent or any other app is refused whatever it declares), on this
+/// computer (`remote` is a call that came in over a remote session), in a context with no organisation.
+pub(crate) fn check_caller_context(app: &InstalledApp, actor: &Actor, ctx: &Context, remote: bool) -> MiniResult<()> {
+    if app.id != "dev.mini.agent" || !apps::is_first_party(app)
+        || !matches!(actor, Actor::App { app_id } if app_id == &app.id)
+    {
+        return Err(MiniError::forbidden("Only Mini Agent can save a skill."));
+    }
+    if remote {
+        return Err(MiniError::forbidden("A skill can only be saved on the computer itself.").with_detail(json!({ "reason": "remote_session" })));
+    }
+    if ctx.org.is_some() {
+        return Err(MiniError::forbidden("A skill can only be saved from your personal workspace.").with_detail(json!({ "reason": "org_context" })));
+    }
+    Ok(())
+}
+
+/// A real folder with nothing in it: what a save that was cut short leaves behind. It holds no skill, so its name is free.
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+}
+
+fn name_taken() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "You already have a skill with that name. Choose another name.").with_detail(json!({ "reason": "name_taken" }))
+}
+
+/// A description the reader gives back unchanged: one line, and plain text that needs no quoting in the file header.
+fn plain_description(description: &str) -> MiniResult<String> {
+    if description.chars().any(char::is_control) {
+        return Err(MiniError::invalid("The description must be one line."));
+    }
+    let d = one_line(description, usize::MAX);
+    if d.is_empty() {
+        return Err(MiniError::invalid("The description is empty."));
+    }
+    if d.chars().count() > MAX_DESCRIPTION {
+        return Err(MiniError::invalid(format!("The description must be at most {MAX_DESCRIPTION} characters.")));
+    }
+    let quoted = |c: char| matches!(c, '"' | '\'');
+    let bad_start = |c: char| matches!(c, '[' | '{' | '&' | '*' | '!' | '|' | '>' | '@' | '%' | '-' | '?' | ',' | '`' | '#');
+    if d.starts_with(quoted) || d.ends_with(quoted) || d.starts_with(bad_start) || d.contains(": ") || d.contains(" #") {
+        return Err(MiniError::invalid(
+            "The description must be plain text: no quotes at the ends, no \": \" or \" #\", and not starting with a symbol.",
+        ));
+    }
+    Ok(d)
+}
+
+/// Create `<profile>/skills/<name>/SKILL.md` (never overwriting) and return the saved skill as the list shows it.
+/// The caller has already been checked ([`check_caller_context`]); `ctx` is the context whose app and team skills a
+/// name must not clash with.
+pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    if !valid_name(name) {
+        return Err(MiniError::invalid(format!(
+            "A skill name uses lowercase letters, digits, - and _, starts with a letter or digit, and has at most {MAX_NAME} characters."
+        )));
+    }
+    let description = plain_description(description)?;
+    let body = body.trim();
+    if body.is_empty() {
+        return Err(MiniError::invalid("The skill has no instructions."));
+    }
+    let text = format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n");
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(MiniError::invalid(format!("A skill can be at most {} KB.", MAX_FILE_BYTES / 1024)));
+    }
+
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = state.profile.join("skills");
+    match std::fs::symlink_metadata(&root) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(MiniError::invalid("Your skills folder is a link or not a folder, so Mini will not write to it.")
+                .with_detail(json!({ "reason": "skills_folder" })));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&root).map_err(|e| MiniError::internal(format!("Could not create the skills folder: {e}")))?;
+        }
+        Err(e) => return Err(MiniError::internal(format!("Could not read the skills folder: {e}"))),
+    }
+    // what the reader would list, and every folder name taken without regard to case
+    let folder_taken = std::fs::read_dir(&root)
+        .map_err(|e| MiniError::internal(format!("Could not read the skills folder: {e}")))?
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name && !is_empty_dir(&e.path()));
+    if folder_taken || collect(state, ctx)?.iter().any(|s| s.name == name) {
+        return Err(name_taken());
+    }
+    if scan_root(&root, &root, "profile").len() >= MAX_PER_SOURCE {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("You already have {MAX_PER_SOURCE} skills. Remove one to save another."))
+            .with_detail(json!({ "reason": "limit_reached" })));
+    }
+
+    let dir = root.join(name);
+    match std::fs::create_dir(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && is_empty_dir(&dir) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(name_taken()),
+        Err(e) => return Err(MiniError::internal(format!("Could not create the skill folder: {e}"))),
+    }
+    let written = (|| -> MiniResult<Value> {
+        use std::io::Write;
+        let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
+        // written beside the skill folder, so a save cut short leaves that folder empty (and its name free)
+        let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(io)?;
+        tmp.write_all(text.as_bytes()).map_err(io)?;
+        tmp.as_file().sync_all().map_err(io)?;
+        tmp.persist(dir.join("SKILL.md")).map_err(|e| io(e.error))?;
+        let id = format!("profile:{name}");
+        let back = read_json(state, ctx, &id).map_err(|_| MiniError::internal("The saved skill could not be read back."))?;
+        if back["id"] != id.as_str() || back["description"] != description.as_str() || back["body"] != body || back["bytes"] != text.len() {
+            return Err(MiniError::internal("The saved skill did not read back as written."));
+        }
+        Ok(json!({ "id": id, "name": name, "description": description, "source": "profile", "bytes": text.len() }))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    written
 }
 
 #[cfg(test)]
@@ -270,6 +460,63 @@ mod tests {
         let p = dir.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn reading_a_personal_skill_skips_later_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("profile");
+        let h = crate::HostBuilder::new(profile.clone())
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
+        write(&profile, "skills/triage/SKILL.md", "Personal instructions.");
+        for number in 0..3 {
+            let app_id = format!("dev.test.skill-source-{number}");
+            let app_dir = dir.path().join(&app_id);
+            for n in 0..MAX_PER_SOURCE {
+                let name = format!("skill_{n:03}");
+                let body = if n == 0 {
+                    "---\nname: triage\n---\nApp instructions."
+                } else {
+                    "App instructions."
+                };
+                write(&app_dir, &format!("skills/{name}/SKILL.md"), body);
+            }
+            let mut manifest = crate::dispatch::blank_manifest();
+            manifest.skills = Some("skills/".into());
+            let app = mini_contract::InstalledApp {
+                id: app_id,
+                version: "1.0.0".into(),
+                manifest,
+                scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+                enabled: true,
+                required: false,
+                source: "local".into(),
+                sha256: String::new(),
+                installed_at: 0,
+                dir: app_dir,
+            };
+            h.state.store.app_upsert(&app).unwrap();
+        }
+        let ctx = Context { workspace: "local:ws_home".into(), ..Default::default() };
+
+        // The final app crosses the total cap. Its last skill is unavailable even by id.
+        let visible = collect(&h.state, &ctx).unwrap();
+        assert_eq!(visible.len(), MAX_TOTAL);
+        assert_eq!(visible.last().unwrap().id, "app:dev.test.skill-source-2:skill_098");
+        let missing = read_json(&h.state, &ctx, "app:dev.test.skill-source-2:skill_099").unwrap_err();
+        assert_eq!(missing.code, ErrorCode::NotFound);
+
+        for id in ["triage", "profile:triage"] {
+            SCANNED_ROOTS.with(|roots| *roots.borrow_mut() = Some(Vec::new()));
+            let picked = read_json(&h.state, &ctx, id);
+            let scanned = SCANNED_ROOTS.with(|roots| roots.borrow_mut().take().unwrap());
+            assert_eq!(picked.unwrap()["body"], "Personal instructions.");
+            assert_eq!(scanned, [profile.join("skills")], "an early match must stop later filesystem scans");
+        }
     }
 
     #[test]
@@ -342,3 +589,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "skills_write_tests.rs"]
+mod write_tests;

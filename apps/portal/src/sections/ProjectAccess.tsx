@@ -1,7 +1,7 @@
 // Access to one project, for the people who manage it (Prompt 30): who can use it and why, what each person can use and
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -22,7 +22,7 @@ export function ProjectAccess({ projectId, onChanged }: { projectId: string; onC
   return (
     <Async res={res} rows={4} isEmpty={(a) => a.people.length === 0} empty={<EmptyState icon="shield" title="Nobody can use this project yet" sub="Add people on the Overview tab." />}>
       {(a) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Who can use this project, why, and what they can use. Nothing changes until you preview a change and confirm it.</div>
           {a.operatorNote && <Note icon="info">{a.operatorNote}</Note>}
           <ul class="portal-list" aria-label={`People who can use ${a.project.name}`}>
@@ -42,14 +42,14 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
   const { allowed, denied } = surfaceSummary(p, access.surfaces);
   const choices = changeChoices(p);
   return (
-    <li class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "10px 0" }}>
-      <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+    <li class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0" }}>
+      <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <Who name={name} sub={p.orgRole ? `${p.user.email} · ${ROLE_LABEL[p.orgRole]}` : p.user.email} />
-        <div class="portal-chips" style={{ paddingLeft: 32 }}>
+        <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
           {p.reasons.map((r, i) => <span key={i} title={`${name} ${r.text}`}><Pill kind={r.kind === "project" ? "progress" : "neutral"}>{reasonLabel(r)}</Pill></span>)}
           {!p.canOpen && <Pill kind="warn">Cannot open the project</Pill>}
         </div>
-        <div class="portal-chips" style={{ paddingLeft: 32 }}>
+        <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Can use</span>
           {allowed.length ? allowed.map((l) => <span key={l} class="portal-chip">{l}</span>) : <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>nothing</span>}
         </div>
@@ -76,11 +76,22 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   const [busy, wrap] = useBusy();
   const who = person.user.name || person.user.email;
   const labelOf = (key: string) => access.surfaces.find((s) => s.key === key)?.label ?? key;
-  /** A new choice means the preview on screen no longer describes it. */
-  const choose = (next: () => void) => { next(); setPreview(null); setError(""); };
+  const previewVersion = useRef(0);
+  /** A new choice invalidates both the visible preview and any reply still pending. */
+  const choose = (next: () => void) => { previewVersion.current++; next(); setPreview(null); setError(""); };
 
   const load = (change: AccessChange, note = "") => wrap(async () => {
-    try { setPreview(await api.previewProjectAccess(projectId, change)); setError(note); } catch (e) { setPreview(null); setError(toPortalError(e).message); }
+    const version = ++previewVersion.current;
+    try {
+      const result = await api.previewProjectAccess(projectId, change);
+      if (version !== previewVersion.current) return;
+      setPreview(result);
+      setError(note);
+    } catch (e) {
+      if (version !== previewVersion.current) return;
+      setPreview(null);
+      setError(toPortalError(e).message);
+    }
   });
 
   const apply = async () => {
@@ -128,7 +139,7 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
 }
 
 function Lines({ items }: { items: string[] }) {
-  return <ul class="portal-list" style={{ gap: 4, fontSize: "var(--fs-sm)" }}>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>;
+  return <ul class="portal-list" style={{ gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>{items.map((t, i) => <li key={i}>{t}</li>)}</ul>;
 }
 
 const chips = (list: SurfaceRef[], kind: "danger" | "neutral" | "ok") =>
@@ -138,8 +149,8 @@ function PreviewPanel({ p }: { p: AccessPreview }) {
   const stays = keptBecause(p);
   const exported = p.exported.withdrawn || p.exported.notWithdrawable.length > 0;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <p class="portal-prose" style={{ margin: 0, fontWeight: 600 }}>{p.summary}</p>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <p class="portal-prose" style={{ margin: 0, fontWeight: "var(--fw-semibold)" }}>{p.summary}</p>
       {stays.length > 0 && (
         <div class="portal-callout" role="note">
           <b>Still has access because …</b>

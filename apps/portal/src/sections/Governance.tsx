@@ -1,13 +1,13 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Table, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
-import { SSO_ROLES, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, type SsoDraft } from "../governance";
+import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, ssoErrors, testWebhookWords, webhookUrlError, type SsoDraft } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
-import { bare } from "../util";
+import { bare, fmtTime } from "../util";
 import type { Webhook } from "../types";
 
 // ---------------------------------------------------------------- single sign-on (OIDC)
@@ -47,7 +47,7 @@ export function SsoSection({ editable }: { editable: boolean }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
-        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: 6, alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
+        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
       )}
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
@@ -64,7 +64,7 @@ export function SsoSection({ editable }: { editable: boolean }) {
         <SettingRow title="Use single sign-on" sub="Members see Sign in with your organisation on the portal." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Use single sign-on" />} />
       </div>
       {editable && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
           {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
           {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
@@ -83,12 +83,17 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
   const [adding, setAdding] = useState(false);
   const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  // The webhook whose delivery log is open, and a counter that makes it read again after a test event.
+  const [log, setLog] = useState<string | null>(null);
+  const [logGen, setLogGen] = useState(0);
 
   const test = async (w: Webhook) => {
     setTesting(w.id);
     try {
-      const r = await api.testWebhook(org, w.id);
-      toast(r.ok ? `Test event delivered${r.status ? ` (${r.status})` : ""}` : `The receiver did not accept the test event${r.status ? ` (${r.status})` : ""}${r.error ? `: ${r.error}` : "."}`, r.ok ? "ok" : "error");
+      const words = testWebhookWords(await api.testWebhook(org, w.id));
+      toast(words.text, words.tone);
+      setLog(w.id);
+      setLogGen((n) => n + 1);
       await res.reload();
     } catch (e) { toast((e as Error).message, "error"); } finally { setTesting(null); }
   };
@@ -121,11 +126,13 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
                 </div>
                 {w.failing && <Pill kind="danger" dot>Failing</Pill>}
                 {editable && (
-                  <span style={{ display: "inline-flex", gap: 4 }}>
+                  <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+                    <Button size="sm" kind="ghost" expanded={log === w.id} onClick={() => setLog(log === w.id ? null : w.id)}>{log === w.id ? "Hide delivery log" : "Delivery log"}</Button>
                     <Button size="sm" disabled={testing === w.id} onClick={() => void test(w)}>{testing === w.id ? "Sending…" : "Send test event"}</Button>
                     <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
                   </span>
                 )}
+                {editable && log === w.id && <DeliveryLog org={org} webhook={w} gen={logGen} />}
               </li>
             ))}
           </ul>
@@ -139,6 +146,28 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
         </Dialog>
       )}
     </Section>
+  );
+}
+
+/** The newest deliveries of one webhook (PTL-40): when, which event, and what came of it. Reads the portal's own log. */
+export function DeliveryLog({ org, webhook, gen }: { org: string; webhook: Webhook; gen: number }) {
+  const res = useResource(() => api.webhookDeliveries(org, webhook.id), [org, webhook.id, gen]);
+  if (res.data === null) {
+    return <div class="muted" style={{ flexBasis: "100%", fontSize: "var(--fs-sm)" }}>This portal version keeps no delivery log. Last sent is the latest it reports.</div>;
+  }
+  return (
+    <div style={{ flexBasis: "100%", minWidth: 0 }}>
+      <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
+        empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing sent to this webhook yet. Send a test event to check it.</div>}>
+        {(list) => (
+          <Table label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
+            { key: "when", title: "When", width: 130, render: (d) => fmtTime(d.deliveredAt ?? d.createdAt) },
+            { key: "event", title: "Event", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
+            { key: "result", title: "Result", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
+          ]} />
+        )}
+      </Async>
+    </div>
   );
 }
 

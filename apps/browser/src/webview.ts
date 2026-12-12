@@ -6,11 +6,12 @@
 // switches to its own sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
 import type { Bounds } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
+import type { LiveMark } from "./core/highlightsLive";
 import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -61,8 +62,34 @@ export interface InputArgs {
  */
 export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
+/** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
+export interface OriginCount { origin: string; count: number; failed: number; kinds: string[] }
+/** X-ray, "Stored about you" (`stored`): what this device keeps for the page's sites, as counts. Never a name or a value. */
+export interface StoredCookies { count: number; session: number; longestDays: number; domains: { domain: string; count: number; session: number; longestDays: number; own: boolean }[]; otherDomains: number }
+export interface StorageSize { keys: number; bytes: number; partial?: boolean }
+/** Other kinds of site data kept for a domain: `databases`, `workers`, `caches`, `httpCache`; `bytes` null where the engine does not know. */
+export interface StoredData { sites: { domain: string; own: boolean; kinds: string[]; bytes: number | null }[]; otherDomains: number }
+/** `data` is absent from engines built before it, and null where the engine cannot list it. */
+export interface StoredResult { top: string | null; cookies: StoredCookies | null; data?: StoredData | null; local: StorageSize | null; session: StorageSize | null }
+/** Look again (`docCache`): what the top document's own response said about keeping a copy; nulls where the engine does not know. */
+export interface DocCacheResult { top: string | null; noStore: boolean | null; private: boolean | null }
+export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
+/** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
+ *  `armed` says whether the page was remembering presses; a control is named only then. */
+export interface AnchorResult { kind: "element" | "frame" | "none"; box?: { x: number; y: number; w: number; h: number }; name?: string; vw: number; vh: number; armed: boolean }
+export type AnchorArgs = { arm: boolean } | { clear: true; key?: string } | { origin: string; pressedWithin?: number; draw?: boolean; key?: string };
+/** Gathered highlights on the live page (`marks`): the person's marks, found as text and drawn by the engine's page layer. */
+export type MarksArgs = { set: LiveMark[]; presses?: boolean } | { focus: string } | { take: true } | { clear: true };
+/** `key` answers `take`: the mark the person pressed in the last 3 s (once), or null. */
+export interface MarksResult { found?: boolean[] | boolean; key?: string | null }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
-export interface OverlayArgs { cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true }
+/** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
+ *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
+ *  holding Option (Alt) on the page to show them while held (xrayHold.ts). */
+export interface OverlayArgs {
+  cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true;
+  trail?: { x: number; y: number; box?: { x: number; y: number; w: number; h: number } }[]; grab?: boolean; hint?: string | null; xray?: boolean; xrayHold?: boolean;
+}
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }
@@ -132,7 +159,7 @@ export const wv = {
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
   frameAck: (id: string, seq: number, generation?: number) => call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) }),
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */
-  input: (id: string, events: unknown[]) => call("input", { id, events }),
+  input: (id: string, events: unknown[], scroll?: "start" | "end") => call("input", { id, events, ...(scroll ? { scroll } : {}) }),
   // ---- Automation, prompts and inspection (CONTRACT § 3.1.1). An engine that cannot do one answers `unsupported`.
   /** The page as an accessibility-style tree with refs. */
   snapshot: (id: string, a: { frameId?: string; maxNodes?: number; includeHidden?: boolean; bounds?: boolean } = {}) => call<Snapshot>("snapshot", { id, ...a }),
@@ -141,8 +168,21 @@ export const wv = {
   frames: (id: string) => call<{ frames: { frameId: string; parentId?: string; url: string; origin: string; name?: string; crossOrigin: boolean }[] }>("frames", { id }),
   consoleLog: (id: string, a: { since?: number; levels?: string[]; limit?: number } = {}) => call<{ entries: ConsoleEntry[]; next: number }>("console", { id, ...a }),
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
+  /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
+  origins: (id: string) => call<OriginsResult>("origins", { id }),
+  /** X-ray: cookie counts per domain for the hosts the page reached, and its storage sizes (no names, no values). */
+  stored: (id: string) => call<StoredResult>("stored", { id }),
+  /** Look again: whether the page's own response asked that no copy be kept (`no-store`) or was meant for one person (`private`). */
+  docCache: (id: string) => call<DocCacheResult>("docCache", { id }),
+  /** X-ray, cut a site (BRW-20): the page loads nothing more from these hosts (and hosts under them) while it is another site; `[]` lifts it. */
+  setBlocked: (id: string, hosts: string[]) => call<{ ok: boolean; blocked: number }>("setBlocked", { id, hosts }),
+  /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
+  anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
+  marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
+  /** While a wait is pending: the page sends `domChanged` events (at most every 40 ms) for `ms` (at most 120000); `0` stops. */
+  watch: (id: string, ms: number) => call<{ ok: true; armed: boolean }>("watch", { id, ms: Math.max(0, Math.round(ms)) }),
   inspect: (id: string, opts: InspectOptions = {}) => call("inspect", { id, ...opts }),
   /** Delete every bit of site data of one project profile, in every engine (Prompt 33). The Browser closes its tabs first. */
   clearStore: (store: string) => call<{ store: string; cleared: string[] }>("clearStore", { store }),

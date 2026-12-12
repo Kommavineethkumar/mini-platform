@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 51 Onboarding</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Onboarding is a core page: ui/shell/src/pages/onboarding/index.tsx (OnboardingPage, StepDots, Frame, Welcome, Team, Workspace, Apps, Done).
+   The base (.onb-wrap, .onb-card, .onb-head, .onb-body, .onb-foot, .onb-dots, .onb-apps, .onb-app, .onb-note, .onb-list, .onb-sum, .onb-mark) is in
+   mini-ui.css (ui/shell/src/styles.css). The rules below are copied from ui/shell/src/pages/onboarding/onboarding.css (verbatim, trimmed). */
+.onb-wrap { --onb-r-outer: 16px; --onb-pad: 8px; --onb-r-inner: calc(var(--onb-r-outer) - var(--onb-pad)); --onb-hit: 36px; --onb-swap-ease: cubic-bezier(0.2, 0, 0, 1); --onb-swap-dur: 160ms; --onb-press-dur: 90ms; }
+.onb-wrap .onb-desc { text-wrap: pretty; }
+.onb-wrap .t-head { text-wrap: balance; }
+.onb-fine { font-size: var(--fs-sm); line-height: 1.45; display: inline-flex; gap: 6px; align-items: center; }
+.onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.985); transition-duration: var(--onb-press-dur); }
+.onb-wrap .onb-foot .btn, .onb-act { min-height: var(--onb-hit); }
+.onb-act { border-radius: var(--onb-r-inner); padding-inline: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.onb-swap { display: inline-flex; animation: onb-swap-in var(--onb-swap-dur) var(--onb-swap-ease) both; }
+@keyframes onb-swap-in { from { transform: scale(0.25); filter: blur(4px); opacity: 0; } to { transform: none; filter: blur(0); opacity: 1; } }
+.onb-tile { width: 32px; height: 32px; flex: none; border-radius: var(--onb-r-inner); display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 44px 40px 36px; }
+.onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
+.onb-hello > .onb-mark { animation-name: mini-pop; animation-timing-function: var(--ease-pop); animation-delay: 0ms; margin-bottom: 6px; }
+.onb-hello > .t-head { --i: 1; margin: 0; }
+.onb-hello > p { --i: 2; margin: 0; max-width: 44ch; font-size: var(--fs-body); line-height: 1.45; }
+.onb-hello-acts { --i: 3; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
+.onb-modes { display: grid; gap: 8px; }
+.onb-mode-card { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); min-width: 0; }
+.onb-mode-card.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-mode-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 52px; padding: 6px; border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.onb-mode-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.onb-mode-tx b { font-size: calc(13.5px * var(--text-scale)); font-weight: 600; }
+.onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
+.onb-radio { width: 16px; height: 16px; flex: none; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--onb-swap-ease); }
+.onb-mode-card.on .onb-radio { box-shadow: inset 0 0 0 5px var(--accent, var(--sys-accent)); }
+.onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
+.onb-watch svg { flex: none; color: var(--sys-accent); }
+.onb-ready { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--text-scale)); color: var(--ok-ink, var(--ok)); padding-inline: 8px; min-height: 32px; }
+.onb-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.onb-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 6px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); transition: background-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.onb-row[data-state="waiting"] { opacity: .62; }
+.onb-row[data-state="installed"] { background: color-mix(in srgb, var(--ok) 6%, var(--raised)); }
+.onb-row-nm { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb-row .onb-st { font-size: calc(11.5px * var(--text-scale)); display: inline-flex; align-items: center; gap: 4px; }
+.onb-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+/* kit ProgressLine, Tile (inline styles in components.tsx) */
+.ob-prog { height: 4px; border-radius: 2px; background: var(--fill2); overflow: hidden; margin-bottom: 6px; }
+.ob-prog i { display: block; height: 100%; background: var(--sys-accent); transition: width .3s var(--ease); }
+.ob-done { width: 44px; height: 44px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; background: var(--ok-wash); color: var(--ok-ink); }
+.onb-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--warn-wash); color: var(--warn-ink); font: inherit; font-size: var(--fs-sm); font-weight: 500; }
+.onb-pill.ok { background: var(--ok-wash); color: var(--ok-ink); }
+@media (prefers-reduced-motion: reduce) { .onb-press, .onb-mode-card, .onb-radio, .onb-row, .ob-prog i { transition: none; } .onb-swap, .onb-hello > * { animation: none; } }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const MODES = [
+    ["me", "user", "Just me for now", "Keep to your personal workspace. You can join a team later in Settings, Accounts."],
+    ["org", "org", "Join my organisation", "Use an invite, a link or your work email."],
+    ["portal", "server", "Set up a team portal", "Start one on this computer in one click, or on your own server."],
+  ];
+  const APPS = [["notes", "Notes", "Quick notes in Markdown, with history and tags."], ["files", "Files", "Browse, preview and move your files."], ["schedule", "Schedule", "Your calendar and the day ahead."], ["dashboard", "Dashboard", "Your day on one page: widgets from every app.", true], ["terminal", "Terminal", "A shell in a pane."], ["reader", "Reader", "Read articles without the clutter."], ["canvas", "Canvas", "Sketch and arrange ideas on a board."], ["vault", "Vault", "Passwords and passkeys, kept on this device."]];
+  const FLOW = ["team", "workspace", "apps", "done"];
+  const st = { step: "welcome", start: "me", name: "Personal", picked: APPS.map((a) => a[0]), rows: {}, recovery: false, dir: 1 };
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: [], sections: [] },
+    title: "Welcome",
+    panes: [{ icon: "agent", appName: "Setup", app: "onboarding", bare: true, html: `<div class="mk-app"><div class="mini-page" style="height:100%;overflow:auto;background:var(--ground)"><div class="onb-wrap"><div class="card onb-card" id="ob-card"></div></div><span class="mk-sr" role="status" aria-live="polite" id="ob-live"></span></div></div>` }],
+  });
+  const B = f.bodies[0], card = B.querySelector("#ob-card");
+  const say = (t) => { B.querySelector("#ob-live").textContent = t; };
+  // The sidebar previews each step: the workspace name as it is typed, picked apps with a download mark.
+  function sidebar() {
+    const t = f.sidebar.querySelector(".ctx-btn .t"); if (t) t.textContent = st.name.trim() || "Personal";
+    const row = f.sidebar.querySelector(".sb-pins");
+    if (row) row.innerHTML = st.step === "welcome" || st.step === "team" || st.step === "workspace" ? "" : st.picked.slice(0, 5).map((a) => `<span class="app-wrap"><button type="button" class="app-btn sb-pin" aria-label="${esc(APPS.find((x) => x[0] === a)[1])}${st.rows[a] === "installed" ? "" : ", waiting to install"}" style="${st.rows[a] === "installed" ? "" : "opacity:.5"}">${Mini.appIcon(a, 22)}</button></span>`).join("");
+  }
+  const dots = () => {
+    if (st.step === "welcome") return `<div class="onb-dots" aria-hidden="true"></div>`;
+    const at = FLOW.indexOf(st.step) === FLOW.length - 1 ? FLOW.length - 1 : FLOW.indexOf(st.step), n = FLOW.length - 1;
+    return `<div class="onb-dots" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${at}">${FLOW.slice(0, n).map((_, i) => `<span class="${i < at ? "on" : i === at ? "cur" : ""}"></span>`).join("")}</div>`;
+  };
+  const frameH = (title, sub, body, left, right, lead) => `<div class="onb-head">${lead || ""}<h1 class="t-head" style="margin:${lead ? "14px 0 0" : 0}">${esc(title)}</h1>${sub ? `<div class="muted onb-desc" style="font-size:var(--fs-body);margin-top:4px;line-height:1.45">${esc(sub)}</div>` : ""}</div><div class="onb-body">${body}</div><div class="onb-foot"><span class="muted num" style="font-size:var(--fs-sm)">${left}</span><span style="flex:1"></span>${right}</div>`;
+  const stepText = () => `Step ${FLOW.indexOf(st.step) + 1} of ${FLOW.length - 1}`;
+  const back = `<button type="button" class="btn ghost" data-a="back">Back</button>`;
+  const note = (t) => `<div class="onb-note onb-watch">${I("sidebar", 13)}${t}</div>`;
+
+  function draw() {
+    let h = "";
+    if (st.step === "welcome") h = `<div class="onb-hello"><span class="onb-mark" aria-hidden="true">mi</span><h1 class="t-head">Welcome to Mini</h1><p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Setup takes about a minute, and the sidebar fills in as you go.</p><div class="onb-hello-acts"><button type="button" class="btn primary onb-act onb-press" data-onb-primary data-a="next">Get started${I("right", 13)}</button><button type="button" class="btn ghost onb-act onb-press" data-a="quick" aria-describedby="ob-quick-what">Quick start</button></div><div id="ob-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div></div>`;
+    if (st.step === "team") h = frameH("Working with a team?", "A team lives in a portal. Join one, start one, or skip this. Your personal workspace stays either way.",
+      `<div class="onb-modes" role="radiogroup" aria-label="Working with a team">${MODES.map(([v, ic, t, s]) => `<div class="onb-mode-card${st.start === v ? " on" : ""}" data-mode="${v}"><button type="button" role="radio" aria-checked="${st.start === v}" tabindex="${st.start === v ? 0 : -1}" class="onb-mode-hit onb-press" data-mode-v="${v}"><span class="onb-tile" aria-hidden="true">${I(ic, 16)}</span><span class="onb-mode-tx"><b>${t}</b><span class="muted onb-desc">${s}</span></span><span class="onb-radio" aria-hidden="true"></span></button></div>`).join("")}</div>${note("A team you join appears in the workspace menu at the top of the sidebar, next to your personal workspace.")}`,
+      stepText(), `${back}<button type="button" class="btn primary" data-a="next">Continue${I("right", 13)}</button>`);
+    if (st.step === "workspace") { const bad = !st.name.trim() ? "Give it a name." : st.name.trim().length > 40 ? "Use at most 40 characters." : "";
+      h = frameH("Name your workspace", "A workspace keeps its own tabs, apps and layout. You can add more any time in Settings, Workspaces.",
+      `<div><label class="lbl" for="ob-name">Workspace name</label><input id="ob-name" class="inp" type="text" value="${esc(st.name)}" aria-describedby="ob-name-d"${bad ? ' aria-invalid="true" style="box-shadow:0 0 0 1.5px var(--danger)"' : ""}><div id="ob-name-d" class="hint" role="${bad ? "alert" : ""}" style="${bad ? "color:var(--danger-ink)" : ""}">${bad}</div></div>${note("The name appears at the top of the sidebar as you type.")}<div class="onb-note">${I("lock", 13)}Everything in a personal workspace stays on this computer.</div>`,
+      stepText(), `${back}<button type="button" class="btn primary" data-a="next"${bad ? " disabled" : ""}>Continue</button>`); }
+    if (st.step === "apps") h = frameH("Pick your starter apps", "Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want.",
+      `<div class="onb-apps" role="group" aria-label="Starter apps">${APPS.map(([id, n, d, dash]) => { const on = st.picked.includes(id); return `<button type="button" class="onb-app onb-press${on ? " on" : ""}" role="checkbox" aria-checked="${on}" data-app="${id}">${Mini.appIcon(id, 32)}<span class="tx"><span class="nm">${n}${dash ? ` <span class="pill progress" style="display:inline-flex;font-size:calc(11.5px * var(--text-scale));padding:3px 7px;border-radius:999px;background:var(--progress-wash);color:var(--progress-ink)">Start here</span>` : ""}</span><span class="ds onb-desc">${d}</span></span><span class="ck" aria-hidden="true">${on ? `<span class="onb-swap">${I("check", 11)}</span>` : ""}</span></button>`; }).join("")}</div>${note("Picked apps wait in the sidebar with a download mark. Nothing installs until the last step.")}`,
+      stepText(), `${back}<button type="button" class="btn" data-a="skip">Skip</button><button type="button" class="btn primary" data-a="next">${st.picked.length ? `Continue with ${st.picked.length}` : "Continue"}</button>`);
+    if (st.step === "done") {
+      const ids = Object.keys(st.rows), total = ids.length, settled = ids.filter((k) => st.rows[k] === "installed").length, busy = settled < total;
+      const TXT = { waiting: "Waiting", installing: "Installing", installed: "Ready" };
+      h = frameH(busy ? "Setting up Mini" : "You are set", busy ? "Installing your starter apps. This takes a few seconds." : "Mini is ready. Everything here can be changed in Settings.",
+        `${total ? `<div class="onb-list" aria-label="Starter apps">${busy ? `<div class="ob-prog" role="progressbar" aria-label="Installing apps" aria-valuenow="${Math.round((settled / total) * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${(settled / total) * 100}%"></i></div>` : ""}<div class="onb-rows">${ids.map((k) => { const s = st.rows[k], a = APPS.find((x) => x[0] === k); return `<div class="onb-row" data-state="${s}">${Mini.appIcon(k, 24)}<span class="onb-row-nm">${a[1]}</span><span class="onb-st">${s === "installing" ? `<span class="mini-breath" aria-hidden="true" style="width:6px;height:6px;--c:var(--sys-accent)"></span>` : s === "installed" ? `<span style="color:var(--ok);display:flex"><span class="onb-swap">${I("check", 12)}</span></span>` : ""}<span class="${s === "waiting" ? "faint" : ""}">${TXT[s]}</span></span></div>`; }).join("")}</div></div>` : ""}
+         ${busy ? "" : `<div class="onb-sum">${[["grid", total ? `${total} ${total === 1 ? "app" : "apps"} ready: ${ids.slice(0, 5).map((k) => APPS.find((x) => x[0] === k)[1]).join(", ")}${total > 5 ? "…" : ""}` : "No apps yet. Add some from the Library."], ["cpu", "No model connected yet. Notes, Files and Schedule and more work without one; add a model in Settings, Models."]].map(([ic, t]) => `<div><span class="muted" style="display:flex;padding-top:2px">${I(ic, 14)}</span><span class="onb-desc">${esc(t)}</span></div>`).join("")}</div>`}
+         <div class="onb-pills"><button type="button" class="onb-pill onb-press${st.recovery ? " ok" : ""}" data-a="recovery"${st.recovery ? ' aria-disabled="true"' : ""}><span class="onb-swap">${I(st.recovery ? "check" : "key", 13)}</span><span>${st.recovery ? "Recovery key saved" : "Save recovery key"}</span></button>${busy ? "" : `<button type="button" class="btn sm" data-a="relay">${I("link", 14)}Set up remote access</button>`}</div>`,
+        `<span class="onb-count">${busy ? `${settled} of ${total} apps` : `${FLOW.length - 1} of ${FLOW.length - 1} done`}</span>`,
+        busy ? `<button type="button" class="btn ghost" disabled>Back</button>` : `${back}<button type="button" class="btn primary" data-a="finish">${st.picked.includes("dashboard") ? "Open Dashboard" : "Start using Mini"}${I("right", 13)}</button>`,
+        busy ? `<span class="onb-mark busy" aria-hidden="true"><span class="mini-breath" style="width:10px;height:10px;--c:var(--on-accent)"></span></span>` : `<span class="ob-done" aria-hidden="true">${I("check", 22)}</span>`);
+    }
+    card.innerHTML = dots() + `<div tabindex="-1" class="onb-step ${st.dir > 0 ? "fwd" : "back"}" aria-label="${st.step === "welcome" ? "Setup, welcome" : st.step === "done" ? "Setup, finishing" : `Setup, ${stepText().toLowerCase()}`}">${h}</div>`;
+    sidebar();
+  }
+  function go(step, dir) {
+    st.step = step; st.dir = dir; draw();
+    const p = card.querySelector("[data-onb-primary]:not(:disabled), .onb-foot .btn.primary:not(:disabled)");
+    const focus = st.step === "workspace" ? card.querySelector("#ob-name") : st.step === "team" ? card.querySelector('[role="radio"][aria-checked="true"]') : p;
+    (focus || card.querySelector(".onb-step")).focus();
+    say(st.step === "done" ? "Setting up Mini" : st.step);
+    if (step === "done") install();
+  }
+  function install() {
+    st.rows = {}; st.picked.forEach((k) => { st.rows[k] = "waiting"; }); draw();
+    const ids = Object.keys(st.rows); let i = 0;
+    const tick = () => {
+      if (st.step !== "done") return;
+      if (i > 0) st.rows[ids[i - 1]] = "installed";
+      if (i < ids.length) { st.rows[ids[i]] = "installing"; i++; draw(); setTimeout(tick, Mini.reduced ? 60 : 380); }
+      else { draw(); say(`${ids.length} apps set up`); const b = card.querySelector('[data-a="finish"]'); b && b.focus(); }
+    };
+    setTimeout(tick, Mini.reduced ? 60 : 300);
+  }
+  const next = () => go(st.step === "welcome" ? "team" : FLOW[FLOW.indexOf(st.step) + 1], 1);
+  const prev = () => go(st.step === "team" ? "welcome" : FLOW[FLOW.indexOf(st.step) - 1], -1);
+  card.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    if (b.dataset.modeV) { st.start = b.dataset.modeV; draw(); card.querySelector(`[data-mode-v="${st.start}"]`).focus(); return; }
+    if (b.dataset.app) { const id = b.dataset.app; st.picked = st.picked.includes(id) ? st.picked.filter((x) => x !== id) : st.picked.concat(id); draw(); card.querySelector(`[data-app="${id}"]`).focus(); sidebar(); return; }
+    const a = b.dataset.a;
+    if (a === "next") { if (st.step === "team" && st.start !== "me") { Mini.toast({ text: st.start === "org" ? "Next: your organisation's address and your work email" : "Next: start a portal on this computer", sub: "This mock follows the Just me path" }); } next(); }
+    if (a === "back") prev();
+    if (a === "skip") { st.picked = []; next(); }
+    if (a === "quick") { st.name = "Personal"; st.picked = APPS.map((x) => x[0]); go("done", 1); }
+    if (a === "recovery" && !st.recovery) {
+      const d = Mini.dialog({ title: "Save your recovery key", sub: "If you forget your Mac's password, this key unlocks your Mini data.", width: 480,
+        html: `<pre class="mono" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--field);box-shadow:var(--pill-shadow);font-size:13px;letter-spacing:.04em">KELP-7QRA-HARB-OUR2-LAMP-9WEX</pre><label class="mini-check" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ob-ack"> I saved it somewhere safe, away from this computer</label>`,
+        footer: `<button type="button" class="btn" data-x>Later</button><button type="button" class="btn primary" data-y disabled>Done</button>` });
+      const ack = d.el.querySelector("#ob-ack"), y = d.el.querySelector("[data-y]");
+      ack.addEventListener("change", () => { y.disabled = !ack.checked; });
+      d.el.querySelector("[data-x]").addEventListener("click", d.close);
+      y.addEventListener("click", () => { st.recovery = true; d.close(); draw(); Mini.toast({ text: "Recovery key saved." }); });
+    }
+    if (a === "relay") Mini.toast({ text: "Opened Mini Relay", sub: "Reach this Mini from another device" });
+    if (a === "finish") Mini.toast({ text: st.picked.includes("dashboard") ? "Opened your Dashboard" : "Mini is ready", sub: "Setup is in Settings › General if you want to see it again" });
+  });
+  card.addEventListener("input", (e) => {
+    if (e.target.id !== "ob-name") return;
+    st.name = e.target.value.slice(0, 41); sidebar();
+    const bad = !st.name.trim() ? "Give it a name." : st.name.trim().length > 40 ? "Use at most 40 characters." : "";
+    const d = card.querySelector("#ob-name-d"); d.textContent = bad; d.style.color = bad ? "var(--danger-ink)" : "";
+    card.querySelector('.onb-foot [data-a="next"]').disabled = !!bad;
+  });
+  card.addEventListener("keydown", (e) => {
+    const r = e.target.closest && e.target.closest("[data-mode-v]");
+    if (r) { const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0; if (!d) return; e.preventDefault(); const vs = MODES.map((m) => m[0]); st.start = vs[(vs.indexOf(st.start) + d + 3) % 3]; draw(); card.querySelector(`[data-mode-v="${st.start}"]`).focus(); return; }
+    if (e.target.id === "ob-name" && e.key === "Enter") { const b = card.querySelector('.onb-foot [data-a="next"]'); if (!b.disabled) next(); }
+  });
+  draw();
+  card.querySelector("[data-onb-primary]").focus();
+})();
+</script>
+</body>
+</html>

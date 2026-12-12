@@ -1,12 +1,13 @@
 // Command palette ranking. Pure.
 /**
  * `calc` and `quicklink` lead the list; `tab` … `bot` come from other apps (P3, P5, P6) and are never ranked here;
- * `verb` rows do something with the typed text (save it as a note, add a task) and `agent` asks the agent.
+ * `verb` rows do something with the typed text (save it as a note, add a task), `agent` asks the agent and `web` searches
+ * the web for it (the bar's no-results rows, labs.bar).
  */
 export type PaletteKind =
   | "calc" | "quicklink" | "action" | "app" | "view" | "setting"
   | "clipboard" | "tiling" | "sysapp" | "system"
-  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent";
+  | "tab" | "bookmark" | "history" | "recent" | "chat" | "note" | "file" | "task" | "recipe" | "bot" | "verb" | "agent" | "web";
 export type Scope = "all" | "actions" | "apps" | "views" | "settings";
 
 export interface PaletteItem {
@@ -31,18 +32,18 @@ export const SCOPE_KINDS: Record<Scope, PaletteKind[] | null> = {
 export const KIND_ORDER: PaletteKind[] = [
   "calc", "quicklink", "action", "app", "view", "setting",
   "clipboard", "tiling", "sysapp", "system",
-  "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "verb", "agent",
+  "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", "verb", "agent", "web",
 ];
 export const KIND_TITLE: Record<PaletteKind, string> = {
   calc: "Calculator", quicklink: "Quicklinks", action: "Actions", app: "Apps", view: "Views", setting: "Settings",
   clipboard: "Clipboard history", tiling: "Window management", sysapp: "Applications", system: "System commands",
   tab: "Open tabs", bookmark: "Bookmarks", history: "History", recent: "Open in the Editor",
-  chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent",
+  chat: "Agent chats", note: "Notes", file: "Files", task: "Board tasks", recipe: "Recipes", bot: "Bots", verb: "Quick actions", agent: "Agent", web: "Web",
 };
 const KIND_BONUS: Record<PaletteKind, number> = {
   calc: 0, quicklink: 0, action: 3, app: 2, view: 1, setting: 0,
   clipboard: 0, tiling: 0, sysapp: 0, system: 0,
-  tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1,
+  tab: 0, bookmark: 0, history: 0, recent: 0, chat: 0, note: 0, file: 0, task: 0, recipe: 0, bot: 0, verb: -1, agent: -1, web: -1,
 };
 
 // ---------------------------------------------------------------- frecency (AK10 counts, this device only)
@@ -139,17 +140,52 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
 }
 
 /**
- * A shell command whose title the query spells out (exactly, or its beginning, 4+ characters) is what the person asked for: its
- * section moves first and it leads it, so Enter runs it rather than a fuzzy action match ("Revert layout to original", which the
- * layout editor tells people to type, must never run an agent action). Otherwise the groups are returned unchanged.
+ * A shell command or a Mini page (Settings, Library, Requests …) whose title the query spells out is what the person asked
+ * for: its section moves first and it leads it, so Enter opens it rather than a fuzzy action match ("Settings" must open
+ * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
+ * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
+ * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
+ * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
+ * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
+ * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
   const q = norm(query).trim().replace(/\s+/g, " ");
-  if (q.length < 4) return groups;
-  const gi = groups.findIndex((g) => g.items.some((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q)));
-  if (gi < 0) return groups;
+  if (!q) return groups;
+  const command = (i: PaletteItem) => i.id.startsWith("command:") || i.id.startsWith("system:");
+  const tokens = q.split(" ");
+  const rank = (i: PaletteItem): number => {
+    const page = i.id.startsWith("page:");
+    // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
+    const app = i.kind === "app" && i.id.startsWith("app:");
+    if (!page && !app && !command(i)) return 0;
+    const t = norm(i.title).trim().replace(/\s+/g, " ");
+    if (t === q) return page || app ? 3 : 4;
+    if (q.length >= 4 && t.startsWith(q)) return page || app ? 1 : 2;
+    if (app) return 0;
+    // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
+    if (!page && q.length >= 4 && t.endsWith(` ${q}`)) return 2;
+    // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
+    // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
+    if (!page && tokens.length >= 2 && tokens.every((w) => w.length >= 3)) {
+      const words = t.split(/[\s./_\-:]+/).filter(Boolean);
+      const keys = new Set((i.keywords ?? []).map((k) => norm(k)));
+      const inTitle = (w: string) => words.some((x) => x.startsWith(w));
+      if (tokens.some(inTitle) && tokens.every((w) => inTitle(w) || keys.has(w))) return 2;
+    }
+    return 0;
+  };
+  let best: { gi: number; hit: PaletteItem; r: number } | null = null;
+  groups.forEach((g, gi) => {
+    for (const i of g.items) {
+      const r = rank(i);
+      if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
+    }
+  });
+  if (!best) return groups;
+  const { gi, hit } = best as { gi: number; hit: PaletteItem };
   const g = groups[gi]!;
-  const hit = g.items.find((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q))!;
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
 }

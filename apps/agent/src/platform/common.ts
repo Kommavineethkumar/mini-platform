@@ -1,4 +1,33 @@
-import type { ActionInfo, AskResult, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
+import type { ActionInfo, AskResult, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
+
+/** Keep reads ordered across hosts. A confirmed unsupported operation needs only one probe per platform. */
+export function batchKvReader(
+  batch: (keys: readonly string[]) => Promise<{ values?: unknown } | undefined>,
+  get: (key: string) => Promise<unknown>,
+): NonNullable<KvStore["getMany"]> {
+  let unsupported = false;
+  return async (keys) => {
+    const out: unknown[] = [];
+    for (let i = 0; i < keys.length; i += 500) {
+      const chunk = keys.slice(i, i + 500);
+      let values: unknown;
+      if (!unsupported) {
+        try {
+          values = (await batch(chunk))?.values;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (/^storage\.kv has no operation getMany\.?$|^Unknown capability op storage\.kv\/getMany\b/i.test(message)) unsupported = true;
+        }
+      }
+      if (Array.isArray(values)) out.push(...chunk.map((_, j) => values[j] ?? undefined));
+      else if (values && typeof values === "object") {
+        const entries = values as Record<string, unknown>;
+        out.push(...chunk.map((key) => Object.hasOwn(entries, key) ? entries[key] ?? undefined : undefined));
+      } else out.push(...await Promise.all(chunk.map((key) => get(key))));
+    }
+    return out;
+  };
+}
 
 const STEP_BUDGET = / · (\d+) of (\d+)$/;
 const clip = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -19,32 +48,6 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
   if (!last) return `${title} · working`;
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
-}
-
-/** Stop iterating as soon as the signal aborts, even while waiting for the next chunk. */
-export async function* abortable<T>(it: AsyncIterable<T>, signal?: AbortSignal): AsyncGenerator<T> {
-  const iter = it[Symbol.asyncIterator]();
-  let onAbort: (() => void) | undefined;
-  const aborted = new Promise<IteratorResult<T>>((resolve) => {
-    if (!signal) return;
-    onAbort = () => resolve({ done: true, value: undefined as never });
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    for (;;) {
-      const r = await Promise.race([iter.next(), aborted]);
-      if (r.done) return;
-      yield r.value;
-    }
-  } finally {
-    if (onAbort) signal?.removeEventListener("abort", onAbort);
-    try {
-      await iter.return?.();
-    } catch {
-      // ignore
-    }
-  }
 }
 
 export function asActions(v: unknown): ActionInfo[] {
@@ -119,6 +122,19 @@ export function answerOf(req: Record<string, unknown>): WaitResult["answer"] {
   if (!a || typeof a !== "object") return undefined;
   const o = a as Record<string, unknown>;
   return { ...(typeof o.choiceId === "string" ? { choiceId: o.choiceId } : {}), ...(typeof o.text === "string" ? { text: o.text.slice(0, 2000) } : {}) };
+}
+
+/**
+ * Stain (labs): the input of an action request the host rewrote while it waited, because the person swapped a page's address
+ * for one of theirs on the card (`actions.invoke/swap`, counted in `detail.stainSwaps`). The approval is bound to this input,
+ * so the run calls with it. Undefined for any other request.
+ */
+export function swappedInputOf(req: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const detail = req?.detail;
+  if (!detail || typeof detail !== "object") return undefined;
+  const d = detail as Record<string, unknown>;
+  const input = d.input;
+  return typeof d.stainSwaps === "number" && d.stainSwaps > 0 && input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined;
 }
 
 /** Ask through `actions.invoke/ask`, then wait for the person. Shared by the view and the worker platforms. */

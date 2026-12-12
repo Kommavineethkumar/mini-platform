@@ -7,9 +7,24 @@ vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
 vi.mock("./state", () => ({ tabs, refreshTabs: async () => {} }));
 vi.mock("./tabActions", () => ({ activate, openTab }));
 let currentInstance = "main";
-vi.mock("./mini", () => ({ openBrowserView, viewInstance: () => currentInstance }));
+/** The view's ledger of applied hand-off ids: off (unreadable, as without app KV) unless a test turns it on. */
+const ledger = new Map<string, unknown>();
+let ledgerOn = false;
+const mini = { kv: {
+  async get(k: string) { if (!ledgerOn) throw new Error("no app KV"); return structuredClone(ledger.get(k)); },
+  async set(k: string, v: unknown) { if (!ledgerOn) throw new Error("no app KV"); ledger.set(k, structuredClone(v)); },
+} };
+vi.mock("./mini", () => ({ mini, openBrowserView, viewInstance: () => currentInstance }));
+/** The lazily loaded element code: counts loads, and the next load can be made to fail (a chunk that did not arrive). */
+const pop = { loads: 0, failNext: false, show: vi.fn() };
+vi.mock("./elementPop", () => {
+  pop.loads++;
+  if (pop.failNext) { pop.failNext = false; throw new Error("chunk failed"); }
+  return { showElementOnly: pop.show };
+});
 const { handleViewParams, setHandoffKvForTests } = await import("./viewHandoff");
 const { recordKey } = await import("./handoffClaim");
+const { elementView } = await import("./elementView");
 import type { Transition } from "./handoffClaim";
 /** App KV for the move transaction: the owners map is the test's `owners`, records live here. */
 const records = new Map<string, unknown>();
@@ -42,6 +57,12 @@ it("adopts when the recorded owner has expired", async () => {
   owners.value = { a: { instance: "gone", at: Date.now() - 9000 } };
   await handleViewParams({ tabId: "a" });
   expect(takePage).toHaveBeenCalledWith("a"); expect(openBrowserView).not.toHaveBeenCalled();
+});
+
+it("opens Passing paper's copy: a tab nobody holds, with no page yet, is taken by the pane its params reach", async () => {
+  await handleViewParams({ tabId: "a" });
+  expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
+  expect(openBrowserView).not.toHaveBeenCalled(); expect(openTab).not.toHaveBeenCalled();
 });
 
 it("takes the tab after the shell falls back from a missing target, without re-routing forever", async () => {
@@ -165,5 +186,133 @@ describe("moves with a hand-off id (pop-out windows)", () => {
     await expect(handleViewParams(move, { id: "h10" })).rejects.toThrow("storage offline");
     expect(takePage).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a window opened to show one element (elementPop.ts)", () => {
+  const el = { url: "https://a.example/", popElement: "#player" };
+  let n = 0;
+  const opened = () => {
+    const id = `el${++n}`;
+    tabs.value = { tabs: [...tabs.value.tabs, { id, url: el.url }] };
+    owners.value = { ...owners.value, [id]: { instance: currentInstance, at: Date.now() } };
+    return id;
+  };
+  beforeEach(() => {
+    tabs.value = { tabs: [{ id: "a", url: "https://a.example/" }] };
+    elementView.value = false; ledger.clear(); ledgerOn = true;
+    openTab.mockImplementation(async () => opened());
+  });
+  afterEach(() => { ledgerOn = false; openTab.mockReset(); });
+
+  // Runs first: the module cache would hide a load from a later test.
+  it("ordinary hand-offs and params that fail the checks fetch no element code and keep the bars", async () => {
+    await handleViewParams({ url: "https://a.example/" });
+    await handleViewParams({ tabId: "a", moveTab: true }, { id: "m1" });
+    await handleViewParams({ url: "https://b.example/", popElement: "div, script" }); // not a path the picker makes: a plain URL
+    await handleViewParams({ url: "javascript:alert(1)", popElement: "#player" });
+    expect(openTab).toHaveBeenCalledTimes(1); expect(openTab).toHaveBeenCalledWith("https://b.example/");
+    expect(pop.loads).toBe(0); expect(elementView.value).toBe(false);
+  });
+
+  it("a load that fails opens no tab, brings the bars back, is not recorded, and a redelivery applies it", async () => {
+    pop.failNext = true;
+    await expect(handleViewParams(el, { id: "e1" })).rejects.toThrow(); // vitest wraps the factory's error
+    expect(openTab).not.toHaveBeenCalled(); expect(elementView.value).toBe(false);
+    expect(ledger.get("browser.handoffs.main")).toBeUndefined();
+    await handleViewParams(el, { id: "e1", redelivered: true });
+    expect(openTab).toHaveBeenCalledTimes(1); expect(pop.show).toHaveBeenCalledWith(`el${n}`, "#player");
+    expect(elementView.value).toBe(true); expect(ledger.get("browser.handoffs.main")).toEqual(["e1"]);
+  });
+
+  it("first delivery: the bars stay hidden while its tab opens; the id is recorded only once the element is shown", async () => {
+    let release!: () => void;
+    openTab.mockImplementationOnce(() => new Promise((r) => { release = () => r(opened()); }));
+    const p = handleViewParams(el, { id: "e2" });
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledWith(el.url));
+    expect(elementView.value).toBe(true); expect(pop.show).not.toHaveBeenCalled();
+    expect(ledger.get("browser.handoffs.main")).toBeUndefined();
+    release(); await p;
+    expect(pop.show).toHaveBeenCalledWith(`el${n}`, "#player"); expect(ledger.get("browser.handoffs.main")).toEqual(["e2"]);
+  });
+
+  it("a redelivery arriving while the first is in flight re-shows the same tab instead of opening another", async () => {
+    let release!: () => void;
+    openTab.mockImplementationOnce(() => new Promise((r) => { release = () => r(opened()); }));
+    const first = handleViewParams(el, { id: "e3" });
+    const again = handleViewParams(el, { id: "e3", redelivered: true });
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalled());
+    release(); await Promise.all([first, again]);
+    const id = `el${n}`;
+    expect(openTab).toHaveBeenCalledTimes(1); expect(activate).toHaveBeenCalledWith(id);
+    expect(pop.show.mock.calls).toEqual([[id, "#player"], [id, "#player"]]);
+    expect(ledger.get("browser.handoffs.main")).toEqual(["e3"]);
+  });
+
+  it("a tab that cannot be opened brings the bars back, but an element already shown keeps them hidden", async () => {
+    openTab.mockRejectedValueOnce(new Error("no tab"));
+    await expect(handleViewParams(el, { id: "e4" })).rejects.toThrow("no tab");
+    expect(elementView.value).toBe(false); expect(ledger.get("browser.handoffs.main")).toBeUndefined();
+    elementView.value = true;
+    openTab.mockRejectedValueOnce(new Error("no tab"));
+    await expect(handleViewParams(el, { id: "e5" })).rejects.toThrow("no tab");
+    expect(elementView.value).toBe(true);
+  });
+});
+
+describe("a view of its own for an address (`fresh: true`, the shell's Fork the moment)", () => {
+  const url = "https://a.example/";
+  beforeEach(() => { tabs.value = { tabs: [{ id: "a", url }] }; ledgerOn = false; ledger.clear(); });
+
+  it("opens a new tab even when a tab elsewhere has that address, and never takes, focuses or routes to that tab", async () => {
+    owners.value = { a: { instance: "other", at: Date.now() } };
+    await handleViewParams({ url, fresh: true });
+    expect(openTab).toHaveBeenCalledWith(url); expect(openTab).toHaveBeenCalledTimes(1);
+    expect(activate).not.toHaveBeenCalled(); expect(takePage).not.toHaveBeenCalled(); expect(openBrowserView).not.toHaveBeenCalled();
+    // Nobody holds the tab and it has no page: without `fresh` this view would take it; with it, it still opens its own.
+    vi.clearAllMocks(); owners.value = {};
+    await handleViewParams({ url, fresh: true });
+    expect(openTab).toHaveBeenCalledWith(url); expect(activate).not.toHaveBeenCalled(); expect(takePage).not.toHaveBeenCalled();
+  });
+
+  it("without it, the same address still goes to the tab that has it", async () => {
+    owners.value = { a: { instance: "other", at: Date.now() } };
+    await handleViewParams({ url });
+    expect(openTab).not.toHaveBeenCalled(); expect(activate).toHaveBeenCalledWith("a");
+    expect(openBrowserView).toHaveBeenCalledWith({ view: "main", instance: "other", params: { tabId: "a", routedTo: "other" } });
+  });
+
+  it("a later document of the view re-shows its own tab for the address and opens nothing again", async () => {
+    currentInstance = "fork_view";
+    tabs.value = { tabs: [{ id: "a", url }, { id: "mine", url }] };
+    owners.value = { a: { instance: "other", at: Date.now() }, mine: { instance: "fork_view", at: Date.now() } };
+    await handleViewParams({ url, fresh: true }, { resume: true });
+    expect(activate).toHaveBeenCalledWith("mine"); expect(takePage).toHaveBeenCalledWith("mine");
+    expect(activate).not.toHaveBeenCalledWith("a"); expect(openTab).not.toHaveBeenCalled();
+    // Its tab already has a page: shown, not taken again. Only another view's tab has the address: nothing happens.
+    vi.clearAllMocks(); pages.value = { mine: { wvId: "w1" } };
+    await handleViewParams({ url, fresh: true }, { resume: true });
+    expect(activate).toHaveBeenCalledWith("mine"); expect(takePage).not.toHaveBeenCalled();
+    vi.clearAllMocks(); tabs.value = { tabs: [{ id: "a", url }] };
+    await handleViewParams({ url, fresh: true }, { resume: true });
+    expect(activate).not.toHaveBeenCalled(); expect(takePage).not.toHaveBeenCalled(); expect(openTab).not.toHaveBeenCalled(); expect(openBrowserView).not.toHaveBeenCalled();
+  });
+
+  it("a redelivered hand-off with an id it already applied opens no second tab", async () => {
+    ledgerOn = true;
+    await handleViewParams({ url, fresh: true }, { id: "f1" });
+    expect(openTab).toHaveBeenCalledTimes(1);
+    await handleViewParams({ url, fresh: true }, { id: "f1", redelivered: true });
+    expect(openTab).toHaveBeenCalledTimes(1);
+    ledgerOn = false;
+  });
+
+  it("is narrow: a `tabId` still names the tab, and an address that is not a web page opens nothing", async () => {
+    owners.value = {};
+    await handleViewParams({ tabId: "a", url, fresh: true });
+    expect(openTab).not.toHaveBeenCalled(); expect(activate).toHaveBeenCalledWith("a");
+    vi.clearAllMocks();
+    await handleViewParams({ url: "file:///etc/hosts", fresh: true });
+    expect(openTab).not.toHaveBeenCalled(); expect(activate).not.toHaveBeenCalled();
   });
 });

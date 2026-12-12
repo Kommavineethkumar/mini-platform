@@ -2,11 +2,12 @@
 // The chip sits at the start of the address bar on every tab, the new tab page included; its panel says where this tab's
 // site state is kept, lets the person pick (mouse or keyboard) the profile new tabs open in, add a profile for a Portal
 // project, and clear one project profile alone. The deep-link dialog asks when a link names a project with no profile here.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, MenuItem, MenuSep } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
 import type { Tab } from "../core/types";
+import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
 import { projectChoices, type ProjectChoice } from "../portalShare";
 import { chooseNewTabIdentity, clearProfile, ensureProfile, openIn } from "../profiles";
@@ -14,19 +15,9 @@ import { newTabIdentity, profiles, projectsSupported } from "../profileState";
 import { quietToast } from "../live";
 import { useOcclusion } from "../tabActions";
 
-const ICON: Record<Identity["kind"], string> = { personal: "user", project: "folder", agent: "agent", private: "eyeoff" };
+export { IdentityChip } from "./IdentityChip";
 
-/** The chip: this tab's identity. A new tab with nothing typed yet already shows where it will sign in. */
-export function IdentityChip({ tab, onOpen, active }: { tab: Tab | undefined; onOpen: (el: Element) => void; active?: boolean }) {
-  const id = tab ? identityOf(tab) : newTabIdentity.value;
-  const l = labelOf(id, profiles.value);
-  return (
-    <button type="button" class={`chip id-chip id-${l.kind}${l.missing ? " id-missing" : ""}`} data-identity={storeOf(id)} aria-haspopup="dialog" aria-expanded={!!active}
-      aria-label={`Profile: ${l.label}. ${l.detail} Profile options`} title={l.detail} onClick={(e) => onOpen(e.currentTarget as Element)}>
-      <Icon name={ICON[l.kind]} size={12} /><span class="id-name">{l.label}</span>
-    </button>
-  );
-}
+const ICON: Record<Identity["kind"], string> = { personal: "user", project: "folder", agent: "agent", private: "eyeoff" };
 
 /** The listbox of profiles for new tabs: arrows, Home/End, Enter or Space, Escape, and 1–9 pick without the mouse. */
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
@@ -36,9 +27,11 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
     const r = pickerKey(s, e.key, choices.length);
     if (!r.handled) return;
     e.preventDefault(); e.stopPropagation();
+    if (e.repeat && r.chose !== undefined) return;
     setS({ ...r.state, open: true });
     if (r.chose !== undefined) onChose(choices[r.chose]!);
   };
@@ -47,10 +40,9 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <div id={`id-opt-${i}`} key={storeOf(c)} role="option" aria-selected={i === s.index} class={`id-opt${i === s.index ? " on" : ""}`} onClick={() => onChose(c)}>
-            <Icon name={ICON[l.kind]} size={12} /><span>{l.label}</span>{i < 9 && <kbd>{i + 1}</kbd>}
-            {sameIdentity(c, newTabIdentity.value) && <Icon name="check" size={12} />}
-          </div>
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === s.index} onClick={() => onChose(c)}
+            lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
+            trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
       })}
     </div>
@@ -61,13 +53,21 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
 export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab | undefined; x: number; y: number; onClose: () => void; onAdd: () => void; onClear: (key: string) => void }) {
   const id = tab ? identityOf(tab) : newTabIdentity.value;
   const l = labelOf(id, profiles.value);
-  const chose = async (to: Identity) => {
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const close = () => {
+    if (!live.current) return false;
+    live.current = false;
     onClose();
+    return true;
+  };
+  const chose = async (to: Identity) => {
+    if (!close()) return;
     const r = await chooseNewTabIdentity(to);
     quietToast(r.others ? `New tabs open in ${r.label}. ${r.others} open ${r.others === 1 ? "tab stays" : "tabs stay"} in ${r.others === 1 ? "its" : "their"} own profile.` : `New tabs open in ${r.label}.`);
   };
   return (
-    <Popup label="Profile" x={x} y={y} width={300} onClose={onClose}>
+    <Popup label="Profile" x={x} y={y} width={300} onClose={close}>
       <div class="sec-title">{tab ? "This tab" : "New tab"}: {l.label}</div>
       <div class="id-detail muted">{l.detail}</div>
       <MenuSep />
@@ -75,9 +75,9 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
       <ProfilePicker onChose={(c) => void chose(c)} />
       {!projectsSupported.value && <div class="id-detail muted">This computer cannot keep project profiles apart, so they are not offered.</div>}
       <MenuSep />
-      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { onClose(); void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
-      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { onClose(); onAdd(); }}>Add a profile for a project…</MenuItem>}
-      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { onClose(); onClear(id.key); }}>Clear this project profile…</MenuItem>}
+      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { if (close()) void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
+      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { if (close()) onAdd(); }}>Add a profile for a project…</MenuItem>}
+      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { if (close()) onClear(id.key); }}>Clear this project profile…</MenuItem>}
     </Popup>
   );
 }
@@ -86,50 +86,114 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
 export function AddProfileDialog({ onClose, onMade }: { onClose: () => void; onMade?: (key: string) => void }) {
   useOcclusion(true, "profile");
   const account = mini.context?.account;
+  return <AddProfileReview key={account} account={account} onClose={onClose} onMade={onMade} />;
+}
+
+function AddProfileReview({ account, onClose, onMade }: { account?: string; onClose: () => void; onMade?: (key: string) => void }) {
   const [choices, setChoices] = useState<ProjectChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const current = () => live.current && mini.context?.account === account;
   useEffect(() => {
-    if (!account) { setChoices([]); return; }
-    let live = true;
-    projectChoices(mini.portal, account).then((c) => { if (live) setChoices(c); }, (e) => { if (live) { setChoices([]); setError((e as Error).message); } });
-    return () => { live = false; };
+    if (!account) return;
+    projectChoices(mini.portal, account).then((c) => {
+      if (current()) setChoices(c);
+    }, (e) => {
+      if (current()) { setChoices([]); setError(e instanceof Error ? e.message : String(e)); }
+    });
   }, [account]);
   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
+  const close = () => {
+    if (pending.current || !current()) return;
+    live.current = false;
+    onClose();
+  };
   const make = async (c: ProjectChoice) => {
-    try { const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName }); onMade?.(p.key); onClose(); quietToast(`${p.name} has its own profile now.`); }
-    catch (e) { setError((e as Error).message); }
+    if (!current() || pending.current || profiles.value.some(p => p.projectId === c.projectId)) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await ensureProfile({ id: c.projectId, name: c.projectName, orgName: c.orgName });
+      if (!current()) return;
+      onMade?.(p.key);
+      onClose();
+      quietToast(`${p.name} has its own profile now.`);
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   return (
-    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={onClose}
-      footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
+      footer={<Button disabled={busy} onClick={close}>Close</Button>}>
       {!account && <p class="muted">Sign in to a Portal to make profiles for its projects.</p>}
       {account && choices === null && <p class="muted">Loading your projects…</p>}
-      {choices && account && !open.length && !error && <p class="muted">Every project you belong to already has a profile here.</p>}
+      {choices && account && !open.length && !error && !busy && <p class="muted">Every project you belong to already has a profile here.</p>}
       {error && <p class="err" role="alert">{error}</p>}
-      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
+      <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
     </Dialog>
   );
 }
 
 /** A deep link for a project that has no profile here (or a computer that cannot keep one apart): ask, never guess. */
-export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string; projectName?: string; reason: "no_profile" | "unsupported" }; url: string; onClose: () => void }) {
+export function LinkAskDialog({ ask, url, openedBy, onClose }: { ask: { projectId: string; projectName?: string; reason: "no_profile" | "unsupported" }; url: string; openedBy?: OpenedBy; onClose: () => void }) {
   useOcclusion(true, "profile-ask");
   const name = ask.projectName || "this project";
   const [error, setError] = useState<string | null>(null);
-  const make = async () => {
-    try { const p = await ensureProfile({ id: ask.projectId, name: ask.projectName || ask.projectId }); await openIn(url, { kind: "project", key: p.key }); onClose(); }
-    catch (e) { setError((e as Error).message); }
+  const [busy, setBusy] = useState(false);
+  const active = useRef<object>();
+  const opening = useRef<object>();
+  const contextKey = () => JSON.stringify([mini.context?.account, mini.context?.workspace, mini.context?.project]);
+  useLayoutEffect(() => {
+    active.current = {};
+    setBusy(false);
+    setError(null);
+    return () => { active.current = undefined; };
+  }, [url, ask.projectId, ask.reason]);
+  const close = () => {
+    if (!active.current || opening.current === active.current) return;
+    active.current = undefined;
+    onClose();
   };
-  const personal = async () => { await openIn(url, { kind: "personal" }); onClose(); };
+  const choose = async (project: boolean) => {
+    const view = active.current;
+    if (!view || opening.current === view) return;
+    const context = contextKey();
+    const current = () => active.current === view && contextKey() === context;
+    opening.current = view;
+    setBusy(true);
+    setError(null);
+    try {
+      const profile = project ? await ensureProfile({ id: ask.projectId, name: ask.projectName || ask.projectId }) : undefined;
+      if (!current()) return;
+      const where: Identity = profile ? { kind: "project", key: profile.key } : { kind: "personal" };
+      await (openedBy ? openIn(url, where, { openedBy }) : openIn(url, where));
+      if (current()) onClose();
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (opening.current === view) opening.current = undefined;
+      if (active.current === view) setBusy(false);
+    }
+  };
   return (
-    <Dialog title={`Open a link for ${name}?`} width={460} onClose={onClose}
+    <Dialog title={`Open a link for ${name}?`} width={460} onClose={close}
       sub={ask.reason === "unsupported"
         ? `This link is for ${name}, but this computer cannot keep a project's sign-ins apart. It can open in your personal profile, with your own accounts.`
         : `This link is for ${name}, which has no profile on this computer. Mini will not open it with another profile's accounts.`}
       footer={<>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button onClick={() => void personal()}>Open in Personal</Button>
-        {ask.reason === "no_profile" && <Button kind="primary" onClick={() => void make()}>Make a profile for {name}</Button>}
+        <Button disabled={busy} onClick={close}>Cancel</Button>
+        <Button disabled={busy} onClick={() => void choose(false)}>Open in Personal</Button>
+        {ask.reason === "no_profile" && <Button kind="primary" disabled={busy} onClick={() => void choose(true)}>Make a profile for {name}</Button>}
       </>}>
       <p class="muted id-url">{url}</p>
       {error && <p class="err" role="alert">{error}</p>}
@@ -139,24 +203,48 @@ export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string;
 
 /** "Clear this project profile": says exactly what goes and what stays before anything is deleted. */
 export function ClearProfileDialog({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
+  return <ClearProfileReview key={profileKey} profileKey={profileKey} onClose={onClose} />;
+}
+
+function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
   useOcclusion(true, "profile-clear");
   const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remove, setRemove] = useState(false);
+  const removeBox = useRef<HTMLInputElement | null>(null);
+  const live = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => {
+    if (pending.current || !live.current) return;
+    live.current = false;
+    onClose();
+  };
   const go = async () => {
+    if (!live.current || pending.current || l.missing) return;
+    pending.current = true;
     setBusy(true); setError(null);
     try {
-      const r = await clearProfile(profileKey, { remove });
+      const r = await clearProfile(profileKey, { remove: removeBox.current?.checked === true });
+      if (!live.current) return;
       quietToast(`${l.label} was cleared${r.closed ? `; ${r.closed} ${r.closed === 1 ? "tab" : "tabs"} closed` : ""}.`);
       onClose();
-    } catch (e) { setError((e as Error).message); setBusy(false); }
+    } catch (e) {
+      if (live.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   return (
-    <Dialog title={`Clear ${l.label}?`} width={460} onClose={onClose}
+    <Dialog title={`Clear ${l.label}?`} width={460} onClose={close}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void go()}>Clear profile</Button></>}>
-      <label class="id-row"><input type="checkbox" checked={remove} onChange={(e) => setRemove((e.currentTarget as HTMLInputElement).checked)} /> Also remove the profile from this computer</label>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing} onClick={() => void go()}>Clear profile</Button></>}>
+      <div class="id-row"><Checkbox checked={remove} onChange={setRemove} inputRef={(el) => { removeBox.current = el; }} disabled={busy} label="Also remove the profile from this computer" /></div>
       {error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );

@@ -20,6 +20,11 @@ export interface Thread {
   created: number;
   /** Who closed the thread and when; null while it is open. */
   resolved: { by: Author; at: number } | null;
+  /**
+   * Review round (Labs): the exact shape inside `frame` the comment is pinned to. Optional, so a Canvas without the lab
+   * still shows the thread on its frame, and a pin whose shape was deleted falls back to the frame.
+   */
+  shape?: ShapeId;
 }
 export interface Reply { kind: "reply"; thread: ThreadId; author: Author; text: string; created: number }
 export type Note = Thread | Reply;
@@ -60,6 +65,7 @@ export function validNote(id: string, value: unknown): string | null {
   if (!isTime(value.created)) return "the time is malformed";
   if (kind === "reply") return isThreadId(value.thread) ? null : "the reply belongs to no thread";
   if (!isShapeId(value.frame)) return "the frame id is malformed";
+  if (value.shape !== undefined && !isShapeId(value.shape)) return "the pinned shape id is malformed";
   const r = value.resolved;
   if (r !== null && (!isRecord(r) || authorProblem(r.by) || !isTime(r.at))) return "the resolution is malformed";
   return null;
@@ -69,6 +75,7 @@ export interface ThreadView {
   id: ThreadId;
   value: Thread;
   replies: { id: ReplyId; value: Reply }[];
+  pending?: true;
   /** The frame is gone (deleted, or no longer a frame): the thread stays, marked, and comes back with the frame. */
   orphan: boolean;
 }
@@ -78,11 +85,11 @@ export interface ThreadView {
  * the canvas now. A reply whose thread is missing is not shown: threads are never removed, so only a malformed
  * write leaves one.
  */
-export function threads(entries: Iterable<{ id: string; value: Note }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
+export function threads(entries: Iterable<{ id: string; value: Note; pending?: unknown }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
   const out = new Map<ThreadId, ThreadView>();
   const replies: { id: ReplyId; value: Reply }[] = [];
-  for (const { id, value } of entries) {
-    if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame) });
+  for (const { id, value, pending } of entries) {
+    if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame), ...(pending === true ? { pending: true } : {}) });
     else replies.push({ id: id as ReplyId, value });
   }
   const byTime = <T extends { id: string; value: { created: number } }>(a: T, b: T) => a.value.created - b.value.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -98,7 +105,7 @@ export function tally(views: readonly ThreadView[]): Map<ShapeId, FrameTally> {
     if (v.orphan) continue;
     const t = out.get(v.value.frame) ?? { open: 0, total: 0 };
     t.total++;
-    if (!v.value.resolved) t.open++;
+    if (v.pending || !v.value.resolved) t.open++;
     out.set(v.value.frame, t);
   }
   return out;
@@ -115,8 +122,8 @@ export function noteId<K extends "t" | "r">(kind: K, rand: (n: number) => Uint8A
   return `${kind}:${s}`;
 }
 
-export function newThread(frame: ShapeId, author: Author, text: string, now: number): Thread {
-  return { kind: "thread", frame, author: cleanAuthor(author), text, created: now, resolved: null };
+export function newThread(frame: ShapeId, author: Author, text: string, now: number, shape?: ShapeId): Thread {
+  return { kind: "thread", frame, author: cleanAuthor(author), text, created: now, resolved: null, ...(shape && shape !== frame ? { shape } : {}) };
 }
 export function newReply(thread: ThreadId, author: Author, text: string, now: number): Reply {
   return { kind: "reply", thread, author: cleanAuthor(author), text, created: now };

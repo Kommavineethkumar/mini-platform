@@ -28,7 +28,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 
 .isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
 .isl-act { display: flex; flex-direction: column; gap: 6px; }
-.isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; min-width: 0; }
 .isl-title { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
@@ -37,16 +37,27 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-acts { display: flex; gap: 6px; }
 .isl-btn {
   flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;
-  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: default;
 }
 .isl-btn:hover { background: rgba(255, 255, 255, 0.26); }
 .isl-btn.primary { background: #fff; color: #000; }
-.isl-btn:disabled { opacity: 0.5; cursor: default; }
+.isl-btn:disabled { opacity: var(--op-disabled); cursor: default; }
 .isl-btn:focus-visible, .isl-head:focus-visible, .isl-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.isl-req { display: flex; align-items: center; gap: 6px; }
+/* A waiting request in the Line form (TRUST-SPEC 5.11): the app, "What → Where", "Cost · Undo glyph and word", then the buttons. */
+.isl-req { display: flex; flex-direction: column; gap: var(--sp-15); }
 .isl-req[data-risk="high"] .isl-req-text b { color: var(--warn); }
-.isl-req-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: pointer; text-decoration: underline; }
+.isl-req-text { display: flex; flex-direction: column; min-width: 0; }
+.isl-req-l1, .isl-req-l2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-req-l2 { color: color-mix(in srgb, currentColor 62%, transparent); }
+/* Labs Stain: "Carries a value from …" (pages/common/StainHint.tsx), beside the app's name on the line form, else under the line. */
+.isl-req-who { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.isl-req-stain { flex: 0 1 auto; color: color-mix(in srgb, currentColor 62%, transparent); }
+.isl-req-glyph { font-weight: var(--fw-semibold); }
+.isl-req-glyph[data-undo="undoable"] { color: var(--ok); }
+.isl-req-glyph[data-undo="partly"], .isl-req-glyph[data-undo="no"] { color: var(--warn); }
+/* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2; it ellipsizes with the line. */
+.isl-req-agent[data-outside] { color: var(--warn); }
+.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }

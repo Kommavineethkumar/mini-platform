@@ -4,8 +4,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
-import { PINS_KEY, PREFS_KEY } from "../src/model";
-import { snapshot as fixtureSnapshot } from "./fixtures";
+import { PINS_KEY, PREFS_KEY, deviceName } from "../src/model";
+import { digestItem, type SayDigest } from "../src/sayland";
+import { handItem, phoneLabel } from "../src/remotehand";
+import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
 
 const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
 
@@ -232,7 +234,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await submit(sheet);
     expect(sheet.textContent).toContain("Query is required");
     await type(sheet.querySelector<HTMLInputElement>("#f-query")!, "milk");
-    await type(sheet.querySelector<HTMLInputElement>("#f-limit")!, "5");
+    await type(sheet.querySelector<HTMLInputElement>("input[type=number]")!, "5");
     await submit(sheet);
     expect(acts("invoke_action").at(-1)).toEqual({ op: "invoke_action", action: "notes.search.v1", input: { query: "milk", limit: 5 }, context: { workspace: "local:one" } });
   });
@@ -277,7 +279,11 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(btn("1 Need You")).toBeTruthy();
     expect(host.textContent).toContain("Needs You");
     expect(host.textContent).toContain("high risk");
-    await click(btn("Approve Once"));
+    // Inside Mini as on a phone: Don't allow and Allow once, nothing that lasts (TRUST-SPEC.md 5.11, S7).
+    const card = host.querySelector(".deck .req")!;
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
+    expect(card.querySelector(".req-cells")?.textContent).toContain("Can't be undone");
+    await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
   });
@@ -340,6 +346,9 @@ describe("desktop Touch Bar and Control Deck", () => {
   async function openPairing() {
     await mountDesktop();
     await click(byLabel("Pair a phone"));
+    for (let i = 0; i < 40 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    }
     return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
   }
   const starts = () => m.state.calls.filter(c => c.path === "/api/v1/remote/pairing/start").map(c => c.body);
@@ -438,13 +447,27 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("strip");
     expect(host.querySelector(".deck")).toBeNull();
-    await click(byLabel("Approve: Send 2 emails"));
+    await click(byLabel("Allow once: Send 2 emails"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq2", decision: "allow_once" }]);
     await click(byLabel("Open control deck"));
     expect(m.mini.ui.openView).toHaveBeenCalledWith({ view: "main", slot: "window" });
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
+  });
+
+  it("marks a stained request in the strip's Needs you row, named by the Stain hint (Labs Stain)", async () => {
+    const HINT = "Carries a value from harbourferries.example";
+    m.mini.view.slot = "dock";
+    const ask = { id: "rq3", kind: "action", summary: "Send the claim", risk: "medium" as const, actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
+    m.state.snap = snapshot({ requests: [{ ...ask, stainHint: HINT }] });
+    await mountDesktop();
+    await click(btn("1 Need You"));
+    const mark = host.querySelector(".req-row .req-stain-mark");
+    expect(mark?.getAttribute("role")).toBe("img");
+    expect(mark?.getAttribute("aria-label")).toBe(HINT);
+    expect(host.querySelector(".req-row")?.getAttribute("aria-label")).toBe(`Send the claim. ${HINT}`);
+    expect([...host.querySelectorAll(".req-row button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
   });
 
   it.each([true, false])("requires context support for actions on an older Host (missing route: %s)", async (missingRemote) => {
@@ -458,7 +481,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("invoke_action")).toEqual([]);
     if (missingRemote) {
       expect(host.textContent).toContain("Delete 3 notes");
-      await click(btn("Deny"));
+      await click(btn("Don't allow"));
       expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
     }
     expect(byLabel("Pair a phone")).toBeTruthy();
@@ -613,6 +636,194 @@ describe("phone remote over a relay pairing link", () => {
     expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
   });
 
+  describe("approvals on the phone (TRUST-SPEC.md 5.11)", () => {
+    const sendReq = { id: "rq7", kind: "action", appId: "dev.mini.notes", action: "mail.send.v1", summary: "Send the report", risk: "medium" as const, actor: { kind: "agent" as const }, createdAt: Date.now(), expiresAt: Date.now() + 120_000,
+      card: { title: "Send the report to ada@studio.example", risk: "high" as const, kind: "send", what: { text: "Send 1 email", source: "mini" as const }, where: { text: "ada@studio.example", source: "mini" as const }, cost: { text: "Free", source: "mini" as const }, undo: { text: "Can't be undone", source: "mini" as const, state: "no" } } };
+    let authenticate: ReturnType<typeof vi.fn>;
+    beforeEach(() => {
+      authenticate = vi.fn(async () => true);
+      (globalThis as { miniCompanion?: unknown }).miniCompanion = { authenticate };
+    });
+    afterEach(() => { delete (globalThis as { miniCompanion?: unknown }).miniCompanion; });
+
+    async function phoneWith(snap: RemoteSnapshot) {
+      const env = linkEnv("");
+      env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+      env.setSnap(snap);
+      await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+      await flush();
+      await click(btn("Needs You"));
+      return env;
+    }
+    const decided = (env: ReturnType<typeof linkEnv>) => env.requests.filter((r) => r.url.endsWith("/command") && r.body.op === "decide_request").map((r) => r.body.decision);
+    const cardButtons = () => [...host.querySelectorAll(".m-body .req button")].map((b) => b.textContent?.trim());
+
+    it("offers Allow once and Don't allow only, with the host's four cells stacked", async () => {
+      await phoneWith(snapshot({ requests: [sendReq] }));
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      expect(host.textContent).not.toMatch(/Allow for this task|Always|Allow Task|Allow Always/);
+      const cells = [...host.querySelectorAll(".m-body .req-cells dt")].map((d) => d.textContent);
+      expect(cells).toEqual(["What", "Where", "Cost", "Undo"]);
+      expect(host.querySelector(".m-body .req-cells")?.textContent).toContain("ada@studio.example");
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("high risk");
+    });
+
+    it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {
+      const env = await phoneWith(snapshot({ requests: [sendReq, { ...sendReq, id: "rq8" }] }));
+      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0]!.querySelector("button")!); // Don't allow
+      expect(authenticate).not.toHaveBeenCalled();
+      expect(decided(env)).toEqual(["deny"]);
+
+      authenticate.mockResolvedValueOnce(false);
+      await click(btn("Allow once"));
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");
+      expect(decided(env)).toEqual(["deny"]);
+      expect(host.textContent).toContain("Nothing was allowed. It still needs you.");
+
+      await click(btn("Allow once"));
+      expect(authenticate).toHaveBeenCalledTimes(2);
+      expect(decided(env)).toEqual(["deny", "allow_once"]);
+    });
+
+    it("with details off says only that something needs you, and Review asks first", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [sendReq] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("Something needs you in Mini");
+      expect(host.textContent).not.toContain("ada@studio.example");
+      expect(cardButtons()).toEqual(["Review"]);
+      await click(btn("Review"));
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      expect(host.textContent).toContain("ada@studio.example");
+    });
+
+    it("shows the Agent ID quietly under the cells, read-only, with the same buttons (Labs)", async () => {
+      const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+      await phoneWith(snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" } } }] }));
+      const line = host.querySelector(".m-body .req .req-agent-id");
+      expect(line?.textContent).toBe(`Agent ID: ${SIGNS_IN}`);
+      expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
+      expect(line?.querySelector("button")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+    });
+
+    it("hides the Agent ID with the other details when details are off (Labs)", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, agentId: { text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)", server: "tickets", agent: "agent/dev.mini.agent" } } }] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req-agent-id")).toBeNull();
+      expect(host.textContent).not.toContain("agent/dev.mini.agent");
+      expect(cardButtons()).toEqual(["Review"]);
+    });
+
+    it("says a send carries a value a page showed, by site, under the cells, with the same buttons (Labs Stain)", async () => {
+      const HINT = "Carries a value from harbourferries.example";
+      await phoneWith(snapshot({ requests: [{ ...sendReq, stainHint: HINT }] }));
+      const line = host.querySelector(".m-body .req .req-stain");
+      expect(line?.textContent).toBe(HINT);
+      expect(line?.querySelector(".req-stain-mark")?.getAttribute("aria-hidden")).toBe("true");
+      expect(line?.querySelector("button")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      // Without the host's hint (the lab off, or nothing a page showed): no line.
+      await phoneWith(snapshot({ requests: [sendReq] }));
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+    });
+
+    it("hides the Stain hint with the other details when details are off (Labs Stain)", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [{ ...sendReq, stainHint: "Carries a value from harbourferries.example" }] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(host.textContent).not.toContain("harbourferries.example");
+      expect(cardButtons()).toEqual(["Review"]);
+    });
+
+    it("offers only Don't allow on a blocked card", async () => {
+      await phoneWith(snapshot({ requests: [{ ...sendReq, card: { ...sendReq.card, blocked: "Mini won't let anything spend without a stated amount." } }] }));
+      expect(cardButtons()).toEqual(["Don't allow"]);
+      expect(host.textContent).toContain("without a stated amount");
+    });
+  });
+
+  it("shows Capture only once the Mac publishes its Rooms (labs.sayland), and a capture goes over the link as a core focus", async () => {
+    localStorage.clear();
+    const env = linkEnv("");
+    env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+    expect(tabNames()).not.toContain("Capture");
+    const es = FakeES.all.at(-1);
+    if (!es) throw new Error("no event stream");
+    await act(async () => { es.open(); });
+    const rooms: SayDigest = { v: 1, rooms: [{ id: "rm_plan0001", name: "Weekly plan", words: [] }], current: null, results: [] };
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
+    await click(btn("Topbar"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Say it, land it");
+    await click(btn("Capture"));
+    const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
+    if (!ta) throw new Error("no capture field");
+    await act(async () => { ta.value = "Weekly plan: book the venue"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(btn("Send to the Mac"));
+    const cmd = env.requests.find((r) => r.url.endsWith("/command") && r.body.op === "focus_app");
+    expect(cmd?.body).toMatchObject({ op: "focus_app", appId: "core", viewId: "sayland", openIfClosed: false, target: "host", params: { sayland: 1, kind: "capture", line: "Book the venue", room: "rm_plan0001", to: "notes" } });
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    // The lab turned off on the Mac: the tab goes even with a capture still on its way, and the capture is kept
+    // on the phone, so it is there again (and resent) once the Mac publishes its Rooms again.
+    await act(async () => { es.emit("snapshot", snapshot()); });
+    await flush();
+    expect(tabNames()).not.toContain("Capture");
+    expect(host.querySelector(".sl")).toBeNull();
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [digestItem(rooms) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Capture");
+    await click(btn("Capture"));
+    expect(host.querySelector(".sl-item")?.textContent).toContain("Book the venue");
+  });
+
+  it("shows Hand only while the Mac publishes it (labs.remotehand): the pad's moves and clicks go over the link as a core focus", async () => {
+    localStorage.clear();
+    const env = linkEnv("");
+    env.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
+    expect(tabNames()).not.toContain("Hand");
+    const es = FakeES.all.at(-1);
+    if (!es) throw new Error("no event stream");
+    await act(async () => { es.open(); });
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last: null }) as never] })); });
+    await flush();
+    expect(tabNames()).toContain("Hand");
+    await click(btn("Topbar"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Remote hand");
+    await click(btn("Hand"));
+    const pad = host.querySelector<HTMLElement>(".rh-pad");
+    if (!pad) throw new Error("no pad");
+    expect(pad.getAttribute("aria-label")).toContain("Arrow keys move your phone cursor");
+    const hands = () => env.requests.filter((r) => r.url.endsWith("/command") && r.body.viewId === "remotehand").map((r) => r.body);
+    // Opening the pad shows the cursor on the Mac, labelled with this phone.
+    expect(hands()[0]).toMatchObject({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, target: "host", params: { hand: 1, kind: "move", x: 0.5, y: 0.5, phone: phoneLabel(deviceName(navigator.userAgent, navigator.platform)) } });
+    await act(async () => { pad.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await flush();
+    const clickCmd = hands().find((b) => b.params.kind === "click");
+    expect(clickCmd?.params).toMatchObject({ hand: 1, kind: "click", x: 0.5, y: 0.5 });
+    // The Mac refused it: the phone says so in the Mac's words.
+    const last = { pad: clickCmd.params.pad, seq: clickCmd.params.seq, state: "refused", say: "“Allow once” needs your hand on the Mac." };
+    await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last } as never) as never] })); });
+    await flush();
+    expect(host.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on the Mac.");
+    // Unpair: the cursor is taken away first, then this phone forgets its pairing.
+    await click(btn("Unpair this phone"));
+    expect(hands().at(-1)?.params.kind).toBe("leave");
+    expect(env.store.has("mini.remote.client.rs_8f2b")).toBe(false);
+  });
+
   it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {
     const saved = linkEnv("");
     saved.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
@@ -622,8 +833,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(saved.requests.find((r) => r.url.endsWith("/state"))?.headers.Authorization).toBe("Bearer tok_1");
     expect(host.querySelector(".mobile")).toBeTruthy();
     await act(async () => { FakeES.all.at(-1)!.emit("revoked", {}); });
-    await flush();
-    expect(byLabel("Pair Remote")).toBeTruthy();
+    await vi.waitFor(() => expect(byLabel("Pair Remote")).toBeTruthy());
     expect(host.textContent).toContain("This phone was disconnected from Mini. Enter a new code");
     expect(saved.store.has("mini.remote.client.rs_8f2b")).toBe(false);
     await act(async () => { render(null, host); });
@@ -662,12 +872,12 @@ describe("phone remote over a relay pairing link", () => {
     await flush();
     const es = FakeES.all.at(-1) as FakeES;
     await act(async () => { es.open(); });
-    expect(host.querySelector(".conn-banner")).toBeNull();
+    expect(host.querySelector('[data-layout="bleed"]')).toBeNull();
     expect(host.querySelector(".conn-pill")?.getAttribute("data-state")).toBe("live");
     await act(async () => { es.fail(); });
-    const banner = host.querySelector(".conn-banner");
+    const banner = host.querySelector('[data-layout="bleed"]');
     expect(banner?.textContent).toMatch(/Reconnecting to your computer\./);
-    expect(banner?.getAttribute("role")).toBe("status");
+    expect(banner?.querySelector('[aria-live="polite"]')?.textContent).toMatch(/Reconnecting to your computer\./);
   });
 
   it("shows Offline on the code screen only when Mini could not be reached or the browser is offline", async () => {

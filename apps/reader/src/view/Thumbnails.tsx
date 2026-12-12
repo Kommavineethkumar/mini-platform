@@ -10,7 +10,7 @@ import { THUMB_PRIORITY, type RenderJob, type RenderQueue } from "./renderQueue"
 /** Every item's width in CSS px. */
 export const THUMB_W = 120;
 /** The most pictures held at once. */
-export const MAX_THUMBS = 120;
+export const MAX_THUMBS = 40;
 export const CELL_MIN = 60;
 export const CELL_MAX = 240;
 /** An item's height while page 1's shape is unknown, or when it cannot be read. */
@@ -63,7 +63,6 @@ export interface ThumbnailsProps {
 
 const keyOf = (n: number) => `thumb:${n}`;
 const isCancellation = (e: unknown): boolean => (e as { name?: string } | null)?.name === "RenderingCancelledException";
-const itemOf = (list: HTMLElement, n: number) => list.querySelector<HTMLElement>(`[data-page="${n}"]`);
 
 /** Item `el`'s top and bottom in the list's scrolled content. */
 function spanOf(list: HTMLElement, el: HTMLElement): { top: number; bottom: number } {
@@ -91,7 +90,7 @@ interface ShelfInit {
   rotation: Rotation;
   cellH: number;
   queue: RenderQueue;
-  list: HTMLElement;
+  itemOf(n: number): HTMLElement | null;
   /** The items the observer reports near; shared with the component and live. */
   near: ReadonlySet<number>;
   current(): number;
@@ -114,7 +113,7 @@ class Shelf {
   /** Item n is near: ask for its picture unless it has one, is being drawn, or could not be drawn. */
   want(n: number): void {
     if (this.disposed || this.held.has(n) || this.failed.has(n) || this.busy.has(n)) return;
-    const { doc, rotation, cellH, queue, list } = this.o;
+    const { doc, rotation, cellH, queue, itemOf } = this.o;
     let cancelled = false;
     let task: PdfRenderTask | undefined;
     /** The canvas being drawn, until it is shown. */
@@ -155,7 +154,7 @@ class Shelf {
             task = page.render({ canvasContext: ctx, viewport, ...(out !== 1 ? { transform: [out, 0, 0, out, 0, 0] } : {}) });
             await task.promise;
             if (cancelled) return;
-            const box = itemOf(list, n)?.querySelector(".thumb-box");
+            const box = itemOf(n)?.querySelector(".thumb-box");
             if (!box) return;
             box.append(canvas);
             drawing = undefined;
@@ -229,6 +228,8 @@ interface Cell { doc: PdfDocument; gen: number; rotation: Rotation; h: number }
 export function Thumbnails(p: ThumbnailsProps) {
   const { doc, pages, current, labels, rotation, queue, gen, onPick } = p;
   const listRef = useRef<HTMLUListElement>(null);
+  const itemEls = useRef<Map<number, HTMLElement>>(new Map());
+  const itemOf = (n: number) => itemEls.current.get(n) ?? listRef.current?.querySelector<HTMLElement>(`[data-page="${n}"]`) ?? null;
   const [near] = useState(() => new Set<number>());
   const shelf = useRef<Shelf | null>(null);
   const currentRef = useRef(current);
@@ -258,12 +259,25 @@ export function Thumbnails(p: ThumbnailsProps) {
     return () => { live = false; };
   }, [doc, gen, rotation]);
 
+  // Index every page's <li> element into a Map so lookups avoid querySelector('[data-page="..."]').
+  useLayoutEffect(() => {
+    const map = itemEls.current;
+    map.clear();
+    const list = listRef.current;
+    if (!list) return;
+    for (let el = list.firstElementChild as HTMLElement | null; el; el = el.nextElementSibling as HTMLElement | null) {
+      const n = Number(el.dataset.page);
+      if (n) map.set(n, el);
+    }
+    return () => { map.clear(); };
+  }, [pages]);
+
   // One shelf per document generation, rotation and box. A change drops every picture and job of the last one; drawing
   // starts only once the box is known, for whatever is near by then.
   useEffect(() => {
     const list = listRef.current;
     if (!ready || !list) return;
-    const s = new Shelf({ doc, rotation, cellH, queue, list, near, current: () => currentRef.current });
+    const s = new Shelf({ doc, rotation, cellH, queue, itemOf, near, current: () => currentRef.current });
     shelf.current = s;
     for (const n of near) s.want(n);
     return () => {
@@ -284,14 +298,14 @@ export function Thumbnails(p: ThumbnailsProps) {
         else { near.delete(n); shelf.current?.leave(n); }
       }
     }, { root: list, rootMargin: "100% 0px" });
-    for (const el of list.querySelectorAll(".thumb")) io.observe(el);
+    for (const el of itemEls.current.values()) io.observe(el);
     return () => { io.disconnect(); near.clear(); };
   }, [pages, near]);
 
   // Opening the tab, and a new box size, centre the current item.
   useLayoutEffect(() => {
     const list = listRef.current;
-    const el = list && itemOf(list, currentRef.current);
+    const el = list && itemOf(currentRef.current);
     if (list && el) centre(list, el);
   }, [cellH]);
 
@@ -304,13 +318,13 @@ export function Thumbnails(p: ThumbnailsProps) {
     if (!list) return;
     if (!list.contains(document.activeElement)) setStop(current);
     if (!opened.current) { opened.current = true; return; }
-    const el = itemOf(list, current);
+    const el = itemOf(current);
     if (el) reveal(list, el);
   }, [current]);
 
   const focusOn = (n: number) => {
     const list = listRef.current;
-    const el = list && itemOf(list, n);
+    const el = list && itemOf(n);
     if (!list || !el) return;
     setStop(n);
     el.focus({ preventScroll: true });

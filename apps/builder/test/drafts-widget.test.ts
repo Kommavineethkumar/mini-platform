@@ -3,11 +3,12 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
+import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import worker from "../src/worker";
 import { MAX_ROWS, PROJECTS_KEY, describeDraft, draftsWidget, projectRows } from "../src/widgets";
 
-function fakeKv(initial: Record<string, unknown> = {}) {
+function fakeKv(initial: Record<string, unknown> = {}, failMany = false) {
   const store = new Map(Object.entries(initial));
   const calls: string[] = [];
   const ctx = {
@@ -15,6 +16,11 @@ function fakeKv(initial: Record<string, unknown> = {}) {
     async cap(capability: string, op: string, args: any) {
       calls.push(`${capability}.${op}:${args.key ?? ""}`);
       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
+      if (op === "getMany") {
+        if (failMany) throw new Error("storage is unavailable");
+        // Like the host: keys with nothing stored are left out.
+        return { values: Object.fromEntries((args.keys as string[]).filter((k) => store.has(k)).map((k) => [k, structuredClone(store.get(k))])) };
+      }
       if (op !== "get") throw new Error(`the widget may not ${op}`);
       return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null };
     },
@@ -97,7 +103,7 @@ describe("Drafts widget worker", () => {
     const init: Record<string, unknown> = { [PROJECTS_KEY]: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, blueprint: "b", updatedAt: i })) };
     const { ctx, calls } = fakeKv(init);
     const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
-    expect(calls).toHaveLength(1 + MAX_ROWS);
+    expect(calls).toEqual([`storage.kv.get:${PROJECTS_KEY}`, "storage.kv.getMany:"]); // the list, then the shown drafts in one call
     expect(w.items).toHaveLength(MAX_ROWS);
     expect(w.footer!.text).toBe("15 more");
   });
@@ -107,5 +113,10 @@ describe("Drafts widget worker", () => {
     const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
     expect(w.items![0]).toMatchObject({ title: "P" });
     expect(w.items![0]!.subtitle).toBeUndefined();
+  });
+  it("still lists the projects when the drafts cannot be read", async () => {
+    const { ctx } = fakeKv({ [PROJECTS_KEY]: [{ id: "p", name: "P", blueprint: "b", updatedAt: 1 }], "project:p": draftOf("focus") }, true);
+    const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
+    expect(w.items?.map((i) => [i.title, i.subtitle])).toEqual([["P", undefined]]);
   });
 });

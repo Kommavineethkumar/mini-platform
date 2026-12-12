@@ -66,7 +66,8 @@ export const IDLE_CHOICES: { minutes: number; label: string }[] = [
 export const idleLabel = (m: number) => IDLE_CHOICES.find((c) => c.minutes === m)?.label ?? `${m} minutes`;
 
 /** Said under the auto-lock settings: what happens after Mini locks, depending on how it can be opened again. */
-export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot">): string {
+export function unlockHint(s: Pick<DataProtectionStatus, "hasPassphrase" | "hasOsSlot" | "touchId">): string {
+  if (s.touchId?.enabled && s.touchId.available && s.hasOsSlot) return "To open Mini again you use Touch ID, or enter your passphrase or recovery key.";
   if (s.hasPassphrase) return "To open Mini again you enter your passphrase or your recovery key.";
   return "To open Mini again you enter your recovery key. Add a passphrase below for a quicker way.";
 }
@@ -125,6 +126,21 @@ export function restoreSummary(r: RestoreReport): string {
   return skipped > 0 ? `${added} ${skipped} already here and left as they are.` : added;
 }
 
+/** The restore report as Added / Skipped / Changed rows. Restore never overwrites, so Changed is always 0. */
+export function restoreRows(r: RestoreReport): { label: "Added" | "Skipped" | "Changed"; detail: string; count: string }[] {
+  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
+  const keys = ["kv", "activity", "requests", "history", "vault"] as const;
+  const added = keys.reduce((t, k) => t + n(k), 0);
+  const skipped = keys.reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
+  const parts = [[n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"]]
+    .filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
+  return [
+    { label: "Added", detail: parts.length ? parts.join(", ") : "Nothing new", count: added > 0 ? `+${added}` : "0" },
+    { label: "Skipped", detail: "Already here with the same id", count: String(skipped) },
+    { label: "Changed", detail: "Nothing was overwritten", count: "0" },
+  ];
+}
+
 // ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -137,4 +153,57 @@ export function base64ToBytes(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+// ---------------------------------------------------------------- Delete browsing data
+export type ClearRange = "hour" | "day" | "week" | "all";
+export const CLEAR_RANGES: { value: ClearRange; label: string; ms?: number }[] = [
+  { value: "hour", label: "Last hour", ms: 3_600_000 },
+  { value: "day", label: "Last day", ms: 86_400_000 },
+  { value: "week", label: "Last 7 days", ms: 7 * 86_400_000 },
+  { value: "all", label: "All time" },
+];
+/** The `since` (ms since epoch) to send for a range; undefined clears everything. */
+export function clearSince(range: ClearRange, now: number): number | undefined {
+  const ms = CLEAR_RANGES.find((r) => r.value === range)?.ms;
+  return ms === undefined ? undefined : now - ms;
+}
+/** The confirm question for a range. */
+export function clearTitle(range: ClearRange): string {
+  if (range === "all") return "Delete all browsing history?";
+  return `Delete browsing history from the ${CLEAR_RANGES.find((r) => r.value === range)!.label.toLowerCase()}?`;
+}
+
+/**
+ * Whose visits to delete. The host's clear op (`POST /api/v1/data/clear-browsing`, crates/mini-host/src/retention.rs) takes
+ * `since` or `agentOnly`; with `agentOnly` it deletes every visit the agent made, whatever the range, so the range is not
+ * offered then. Cookies and site data have no clear op, so they are not offered at all (CLEAR_NOT_COVERED says so).
+ */
+export type ClearWho = "everyone" | "agent";
+export const CLEAR_WHO: { value: ClearWho; label: string }[] = [
+  { value: "everyone", label: "Mine and the agent's" },
+  { value: "agent", label: "Only the agent's" },
+];
+/** What the Kinds row says: browsing history is the one kind this deletes. */
+export const CLEAR_KINDS = "Browsing history: the pages you and the agent visited.";
+export const CLEAR_NOT_COVERED = "Cookies and site data are kept by the browser engine for each site; Mini cannot delete them from here yet. Passwords and bookmarks are never part of this.";
+
+/** The body for the clear op. */
+export function clearBody(range: ClearRange, who: ClearWho, now: number): { since?: number; agentOnly?: boolean } {
+  if (who === "agent") return { agentOnly: true };
+  const since = clearSince(range, now);
+  return since === undefined ? {} : { since };
+}
+/** The confirm question for a range and whose visits. */
+export function clearQuestion(range: ClearRange, who: ClearWho): string {
+  return who === "agent" ? "Delete all of the agent's browsing history?" : clearTitle(range);
+}
+/** The confirm dialog's line under the question. */
+export function clearWarning(who: ClearWho): string {
+  return who === "agent" ? "Every visit the agent made is deleted; your own visits stay. This cannot be undone." : "Visits by you and by the agent are deleted. This cannot be undone.";
+}
+/** The result line, from the op's own count. */
+export function clearedLine(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "Nothing to delete: no visits matched.";
+  return `Cleared ${n.toLocaleString("en-US")} ${n === 1 ? "visit" : "visits"}.`;
 }

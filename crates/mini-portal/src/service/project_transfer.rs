@@ -383,6 +383,8 @@ fn collect(
         let reason = if NEVER_EXPORTED_KINDS.contains(&s.kind.as_str()) {
             transcripts += 1;
             Some("A conversation transcript: never exported.")
+        } else if s.kind == super::snapshots::TASK_PROPOSAL_KIND {
+            Some("A task edit proposal: it stays with the task and revision it was based on.")
         } else if s.kind == REVIEW_REVISION_KIND {
             Some("A document-review revision: it stays with its review and notes.")
         } else if !snapshot_live(&s, now) {

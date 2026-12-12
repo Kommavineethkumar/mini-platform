@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 92 Passing paper</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Four-cell approval card, copied from 03-approval.html (TRUST-SPEC.md 5.1): kit parts only. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "\201C" "\201D"; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+/* Quiet in-pane scaffolding (kit tokens only) */
+.s13 { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.s13 .bar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.s13 .bar .grow { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s13 .scroll { flex: 1; min-height: 0; overflow: auto; }
+.s13 .pad { padding: 18px 20px 24px; }
+.s13 .cap { font-size: var(--fs-meta); color: var(--muted); font-weight: 600; letter-spacing: .02em; margin: 14px 0 6px; }
+.s13 .cap:first-child { margin-top: 0; }
+.s13 .card { background: var(--raised); border-radius: 10px; box-shadow: var(--canvas-shadow); }
+.s13 .muted { color: var(--muted); }
+.s13 .meta { font-size: var(--fs-meta); color: var(--muted); }
+.s13 .lrow { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.s13 .lrow + .lrow { border-top: 1px solid var(--hair); }
+.s13 .lrow .t { flex: 1; min-width: 0; }
+.s13 .num { font-variant-numeric: tabular-nums; }
+.s13 .guest { color: var(--private); }
+.s13 .agentc { color: var(--agent-ink); }
+.mk-sw { position: relative; width: 30px; height: 18px; flex: none; border: 0; border-radius: 9px; padding: 0; box-shadow: inset 0 0 0 1px var(--hair); box-sizing: content-box; background: var(--fill2); }
+.mk-sw[aria-checked="true"] { background: var(--ok); }
+.mk-sw > span { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-fast) var(--ease); }
+.mk-sw[aria-checked="true"] > span { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .mk-sw > span { transition: none; } }
+.mk-togrow { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: var(--fs-sm); }
+.mk-togrow > label, .mk-togrow > span.l { flex: 1; min-width: 0; }
+
+/* Notes look from apps/notes (as 03-approval.html copies it) */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+/* Passing paper: a lent pane keeps a dashed rim on the owner's desk; the guest is violet (--private). */
+.pane.pp-lent { outline: 1.5px dashed var(--private); outline-offset: -3px; }
+.pane.pp-lent .pbody { opacity: .55; }
+.pp-strip { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: var(--fs-sm); background: var(--private-wash); color: var(--private); border-bottom: 1px solid var(--hair); }
+.pp-strip .grow { flex: 1; }
+.pp-desk { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pp-mini { height: 84px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); padding: 8px 10px; font-size: var(--fs-meta); color: var(--muted); position: relative; overflow: hidden; }
+.pp-mini b { display: flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; font-size: var(--fs-sm); margin-bottom: 4px; }
+.pp-mini.from { box-shadow: inset 0 0 0 1.5px var(--private); background: var(--private-wash); }
+.pp-cur { position: absolute; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; color: #fff; pointer-events: none; transition: left .6s var(--ease), top .6s var(--ease); }
+.pp-cur i { display: inline-block; padding: 1px 5px; border-radius: 4px; background: var(--private); font-style: normal; }
+@media (prefers-reduced-motion: reduce) { .pp-cur { transition: none; } }
+.pp-opts { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.pp-opts .hint { font-size: var(--fs-meta); color: var(--muted); }
+
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const $ = (root, s) => root.querySelector(s), $$ = (root, s) => [...root.querySelectorAll(s)];
+  const RM = !!Mini.reduced;
+  const hhmm = () => { const t = new Date(); return String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); };
+  // Kit Pill look (ui/kit/src/components.tsx Pill KIND table), as in 03-approval.html.
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"], private: ["var(--private-wash)", "var(--private)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+  // Kit switch (as 16-shutter.html draws it).
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch mk-sw" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
+  const wireTogs = (root) => root.addEventListener("click", (e) => { const s = e.target.closest(".mk-sw"); if (!s) return; s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")); s.dispatchEvent(new CustomEvent("mk-change", { bubbles: true })); });
+  // Kit segmented control (.mini-seg; selected = raised pill, as 11-reader.html).
+  const SEL = "background:var(--raised);box-shadow:var(--pill-shadow)";
+  const seg = (id, label, opts, sel) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${opts.map(([v, t]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === sel}" tabindex="${v === sel ? 0 : -1}"${v === sel ? ` style="${SEL}"` : ""}>${t}</button>`).join("")}</div>`;
+  const wireSeg = (el, cb) => {
+    const pick = (b) => { $$(el, "button").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.setAttribute("style", on ? SEL : ""); }); cb(b.dataset.v); };
+    el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b); });
+    el.addEventListener("keydown", (e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const bs = $$(el, "button"); const i = bs.findIndex((x) => x.getAttribute("aria-selected") === "true"); const n = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length]; pick(n); n.focus(); e.preventDefault(); });
+  };
+  // The four-cell approval card in the shell dialog (03-approval.html). `always` is omitted for send, pay and delete.
+  function ask(o) {
+    let done = false;
+    const btns = `<button type="button" class="btn" data-d="deny">Don't allow</button>`
+      + (o.always ? `<button type="button" class="btn" data-d="always" data-grant disabled>${esc(o.always)}</button>` : "")
+      + (o.task === false ? "" : `<button type="button" class="btn" data-d="task" data-grant disabled>Allow for this task</button>`)
+      + `<button type="button" class="btn primary" data-d="once" data-grant disabled>Allow once</button>`;
+    const d = Mini.dialog({
+      title: o.title, sub: o.sub, width: 640,
+      html: `<div style="display:flex;flex-direction:column;gap:12px" role="group" aria-label="${esc(o.title)}">
+        ${o.pills ? `<div style="display:flex;gap:6px;align-items:center">${o.pills}</div>` : ""}
+        ${o.because ? `<div class="mk-because">${o.because}</div>` : ""}
+        ${cells(o.cells)}
+        ${o.extra || ""}
+        ${o.note ? `<div class="mk-trust-note">${o.note}</div>` : ""}
+      </div>`,
+      footer: `<span style="flex:1"></span>${btns}`,
+      onClose: () => { if (!done && o.onDecide) o.onDecide("dismiss"); },
+    });
+    // Click-through guard: grant buttons wake after half a second (03-approval.html).
+    setTimeout(() => d.el.querySelectorAll("[data-grant]").forEach((b) => (b.disabled = false)), 500);
+    const deny = d.el.querySelector('[data-d="deny"]'); deny && deny.focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b || b.disabled) return; done = true; d.close(); o.onDecide && o.onDecide(b.dataset.d); });
+    return d;
+  }
+
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><span class="grow">Venue shortlist</span></div>
+    <div class="md-body" role="document" tabindex="0" aria-label="Note"><h1>Venue shortlist</h1><p>Offsite, 14 to 16 May. Forty people, one big room, quiet breakout corners.</p><ul><li><b>Casa Alvor</b>: 42 beds, lake room, £18,400</li><li><b>Mill House</b>: 36 beds, needs a coach, £15,900</li><li><b>Quinta Serra</b>: 40 beds, two rooms, £17,250</li></ul><p>Agent's note: Mill House is cheapest but the coach adds about £1,600 and two hours.</p></div>
+    <div class="foot" role="status">Saved · <span class="num">54</span> words</div></section></div></div></div>`;
+  const webHtml = `<div class="mk-app"><div class="mk-web"><div class="w-nav"><b>Casa Alvor</b><span>Rooms</span><span>Events</span><span>Getting here</span></div><article><h1 style="font-size:30px;line-height:1.2;margin:0 0 12px">A lake room for forty</h1><p>The long room opens onto the water and seats forty at four tables. Two smaller rooms sit off the garden for breakouts.</p><p>Groups of 30 to 45 can book the whole house midweek. Breakfast and lunch are included; dinner is served in the barn.</p><p style="color:#666;font:13px system-ui">Midweek, whole house: from £18,400 for two nights.</p></article></div></div>`;
+  const commonsHtml = `<div class="mk-app"><div class="s13"><div class="scroll"><div class="pad">
+    <div class="cap">In this Commons</div>
+    <div class="lrow">${Mini.avatar("Vinny Shah", 22)}<span class="t">You</span><span class="meta">Here</span></div>
+    <div class="lrow">${Mini.avatar("Priya Nair", 22)}<span class="t">Priya Nair <span class="guest">· guest</span></span><span class="meta" id="pp-pr-st">Looking at Rooms</span></div>
+    <div class="cap">Priya's desk</div>
+    <div class="pp-desk" id="pp-desk" style="position:relative">
+      <div class="pp-mini"><b>${Mini.appIcon("schedule", 14)}Offsite plan</b>Mon 14 May, arrive 11:00</div>
+      <div class="pp-mini"><b>${Mini.appIcon("dashboard", 14)}Budget</b>£19,000 cap</div>
+      <span class="pp-cur" id="pp-cur" style="left:120px;top:40px">${I("cursor", 12, "var(--private)", 1.6)}<i>Priya</i></span>
+    </div>
+    <div class="cap">What crossed</div>
+    <div class="card" id="pp-log" aria-live="polite"><div class="lrow meta" id="pp-empty">Nothing yet. Pick a pane and press Hand across.</div></div>
+  </div></div></div></div>`;
+  const handBtn = `<button type="button" class="btn sm ghost pp-hand" aria-haspopup="dialog">${I("users", 13)}Hand across</button>`;
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour Studio", user: "Vinny Shah",
+      pins: ["browser", "notes", "files", "schedule", "teamboard"],
+      layouts: [{ name: "Offsite", hint: "3 panes", cols: 3, sel: true }],
+      sections: [
+        { title: "Commons · Offsite", count: 2, rows: [{ icon: "users", title: "Priya Nair", sub: "Guest", meta: "Here" }] },
+        { title: "Notes", rows: [{ app: "notes", title: "Venue shortlist", sel: true }, { app: "notes", title: "Dietary list" }] },
+        { title: "Tabs", rows: [{ icon: "globe", title: "Casa Alvor: Events", sub: "casa-alvor.example" }] },
+      ],
+    },
+    title: "Offsite", sub: "Commons with Priya Nair",
+    island: { kind: "plain", icon: "users", text: "Priya is in the Commons" },
+    panes: [
+      { app: "notes", title: "Venue shortlist", html: noteHtml, width: 1, actions: handBtn },
+      { app: "browser", title: "Casa Alvor: Events", html: webHtml, width: 1.1, actions: handBtn },
+      { app: "teamboard", title: "Commons · Offsite", word: "2 here", html: commonsHtml, width: 0.8 },
+    ],
+    focus: 0,
+  });
+  const side = f.bodies[2];
+  const log = $(side, "#pp-log"), cur = $(side, "#pp-cur"), desk = $(side, "#pp-desk");
+  const names = ["Venue shortlist", "Casa Alvor: Events"];
+  const state = [null, null]; // per pane: { mode, card, row }
+  // Priya's cursor wanders a little (not under reduced motion).
+  if (!RM && !window.__flushTimers) setInterval(() => { cur.style.left = (20 + Math.random() * 200) + "px"; cur.style.top = (10 + Math.random() * 60) + "px"; }, 2600);
+
+  function addLog(html) { const e = $(log, "#pp-empty"); e && e.remove(); log.insertAdjacentHTML("afterbegin", `<div class="lrow"><span class="t">${html}</span><span class="meta num">${hhmm()}</span></div>`); }
+
+  function open(i, opener) {
+    let mode = "lend";
+    const words = { lend: "Lend: Priya sees your live pane. You keep it and can take it back.", give: "Give: the pane moves to Priya's desk. It leaves yours.", copy: "Copy: Priya gets her own copy as it is now. Nothing stays linked." };
+    const s = Mini.sheet({
+      title: `Hand “${names[i]}” to Priya`, sub: "Priya Nair · guest in Offsite", width: 380,
+      html: `<div class="pp-opts">
+        ${seg("pp-mode", "How to hand it over", [["lend", "Lend"], ["give", "Give"], ["copy", "Copy"]], "lend")}
+        <div class="hint" id="pp-hint">${words.lend}</div>
+        <div class="mk-togrow"><span class="l" id="pp-l1">Send my agent's notes with it</span>${tog("pp-ctx", false, "Send my agent's notes with it")}</div>
+        <div class="mk-togrow"><span class="l" id="pp-l2">Priya may edit</span>${tog("pp-edit", false, "Priya may edit")}</div>
+        <div class="hint">${i === 1 ? "A web pane crosses without your sign-ins: Priya gets the page, never your cookies." : "Notes and files travel whole; a lent note stays yours."}</div>
+      </div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn primary" data-go>Hand across</button>`,
+      onClose: () => opener && opener.focus && opener.focus(),
+    });
+    wireTogs(s.el);
+    wireSeg($(s.el, "#pp-mode"), (v) => { mode = v; $(s.el, "#pp-hint").textContent = words[v]; });
+    $(s.el, "#pp-mode button").focus();
+    s.el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-x]")) return s.close();
+      if (!e.target.closest("[data-go]")) return;
+      const ctx = $(s.el, "#pp-ctx").getAttribute("aria-checked") === "true", edit = $(s.el, "#pp-edit").getAttribute("aria-checked") === "true";
+      s.close(); hand(i, mode, ctx, edit);
+    });
+  }
+
+  function hand(i, mode, ctx, edit) {
+    const pane = f.panes[i];
+    const verb = { lend: "Lent", give: "Gave", copy: "Sent a copy of" }[mode];
+    desk.insertAdjacentHTML("beforeend", `<div class="pp-mini from" data-from="${i}"><b>${Mini.appIcon(i ? "browser" : "notes", 14)}${esc(names[i])}</b>${mode === "lend" ? "Lent by Vinny · live" : mode === "give" ? "From Vinny · hers now" : "Copy from Vinny"}${edit ? " · may edit" : " · view only"}</div>`);
+    addLog(`${verb} <b>${esc(names[i])}</b> to Priya${ctx ? ", with your agent's notes" : ""}${edit ? ", may edit" : ", view only"}`);
+    $(side, "#pp-pr-st").textContent = "Opened " + names[i];
+    const body = f.bodies[i];
+    if (mode === "lend") {
+      pane.classList.add("pp-lent");
+      pane.insertAdjacentHTML("afterbegin", `<div class="pp-strip" data-strip>${I("users", 13)}<span class="grow">Lent to Priya Nair${edit ? ", who may edit" : ""}. You still see it live.</span><button type="button" class="btn sm" data-back>Take it back</button></div>`);
+    } else if (mode === "give") {
+      body.dataset.prev = body.innerHTML;
+      body.innerHTML = `<div class="mk-app"><div class="s13"><div class="mini-empty" style="margin:auto;text-align:center;max-width:300px;display:flex;flex-direction:column;gap:8px;align-items:center">${I("users", 22)}<b>Given to Priya Nair</b><span class="meta">It's on her desk now. She can hand it back.</span><button type="button" class="btn sm" data-back>Ask for it back</button></div></div></div>`;
+    }
+    state[i] = { mode };
+    Mini.island.set({ kind: "done", icon: "users", text: `${verb} ${names[i]} to Priya` });
+    Mini.toast({ text: `${verb} ${names[i]}`, sub: mode === "copy" ? "Priya has her own copy." : "Recorded in What crossed.", icon: "users", undo: mode === "copy" ? null : () => back(i) });
+  }
+
+  function back(i) {
+    const st = state[i]; if (!st) return;
+    const pane = f.panes[i];
+    pane.classList.remove("pp-lent");
+    const strip = $(pane, "[data-strip]"); strip && strip.remove();
+    if (st.mode === "give" && f.bodies[i].dataset.prev) f.bodies[i].innerHTML = f.bodies[i].dataset.prev;
+    const m = $(desk, `[data-from="${i}"]`); m && m.remove();
+    addLog(`Took back <b>${esc(names[i])}</b>. Priya's view closed.`);
+    state[i] = null;
+    Mini.island.set({ kind: "plain", icon: "users", text: "Priya is in the Commons" });
+    const hb = $(pane, ".pp-hand"); hb && hb.focus();
+  }
+
+  f.panes.slice(0, 2).forEach((p, i) => p.addEventListener("click", (e) => {
+    if (e.target.closest(".pp-hand")) { if (state[i] && state[i].mode !== "copy") return Mini.toast({ text: "Already with Priya", sub: "Take it back first.", icon: "info", ms: 2500 }); return open(i, e.target.closest(".pp-hand")); }
+    if (e.target.closest("[data-back]")) back(i);
+  }));
+  // ⌘⇧H hands the focused pane across.
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "h") { e.preventDefault(); const i = Math.max(0, f.panes.findIndex((p) => p.classList.contains("focus"))); open(Math.min(i, 1)); } });
+
+})();
+</script>
+</body>
+</html>

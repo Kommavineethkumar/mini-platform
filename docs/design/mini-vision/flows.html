@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>All product flows · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  .ft{width:100%;border-collapse:collapse;font-size:14px;background:var(--surface);border:1px solid var(--hair);border-radius:14px;overflow:hidden}
+  .ft th,.ft td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--hair)}
+  .ft th{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+  .ft tr:last-child td{border-bottom:0}
+  .ft td.n{font-family:var(--mono);text-align:right}
+  .ft th.n{text-align:right}
+  @media (max-width:720px){.ft th,.ft td{padding:9px 10px}.ft .hide-s{display:none}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">All product flows</div>
+    <h1>Every Mini flow, clickable</h1>
+    <p class="lede">All product flows in one place, each walkable step by step. Flows with a designed screen live on their area page; the rest play here as generic mocks so nothing is left as a bullet point.</p>
+  </div>
+
+  <section class="concept" id="pages">
+    <div class="concept-head"><h2>Flows by page</h2></div>
+    <p class="sub">Each area page has its own player with designed screens. Pick a page to jump to its flows.</p>
+    <table class="ft" id="ft">
+      <thead><tr><th>Page</th><th class="hide-s">First area</th><th class="n">Flows</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow, generic preview</h2></div>
+    <p class="sub">Search, filter, then walk any flow with Next, the step chips or the arrow keys. Walked flows are remembered in this browser.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script>
+{
+  const names = { 'shell.html': 'Shell', 'sidebar.html': 'Sidebar', 'start.html': 'Start', 'agent.html': 'Agent', 'command.html': 'Command', 'browse.html': 'Browse', 'apps.html': 'Apps', 'portal.html': 'Portal', 'settings.html': 'Settings' };
+  const tb = document.querySelector('#ft tbody');
+  let sum = 0;
+  Object.keys(names).forEach(p => {
+    const fl = hub.flows.list(p); sum += fl.length;
+    const tr = document.createElement('tr');
+    const a = document.createElement('a'); a.href = p + '#flows'; a.textContent = names[p];
+    const t1 = document.createElement('td'); t1.append(a);
+    const t2 = document.createElement('td'); t2.className = 'hide-s'; t2.textContent = fl[0] ? fl[0].area : '';
+    const t3 = document.createElement('td'); t3.className = 'n'; t3.textContent = String(fl.length);
+    tr.append(t1, t2, t3); tb.append(tr);
+  });
+  const tr = document.createElement('tr');
+  const tt = document.createElement('td'); tt.colSpan = 2; tt.textContent = 'Total';
+  const tn = document.createElement('td'); tn.className = 'n'; tn.textContent = String(sum);
+  tr.append(tt, tn); tb.append(tr);
+  hub.flows.mount(document.getElementById('flows-mount'), { page: null, renderers: {} });
+}
+</script>
+</body>
+</html>

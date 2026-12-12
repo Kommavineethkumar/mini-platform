@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import {
-  LIVE_REACTION_MARKS, LiveBar, LivePeople, liveClock, liveHandsText, liveRefusalText, liveSpan, useLiveSession,
+  LIVE_REACTION_MARKS, LiveBar, LivePeople, applyFrameHidden, liveClock, liveHandsText, liveRefusalText, liveSpan, useLiveNow, useLiveSession,
   type LivePersonLike, type LiveResultLike, type LiveSessionLike, type LiveSnapshotLike, type LiveStateLike,
 } from "./index";
 
@@ -405,5 +405,46 @@ describe("useLiveSession", () => {
 
     mount(<Probe session={null} />);
     expect(b.followers()).toBe(0);
+  });
+});
+
+describe("useLiveNow while the frame is parked", () => {
+  // The shell keeps the frame alive off screen: it says `visible: false`, but `document.hidden` stays false.
+  it("draws no tick while hidden and catches up to the real time at once when shown", async () => {
+    vi.useFakeTimers({ now: T0 });
+    let renders = 0;
+    let drawn = 0;
+    function Clock() { drawn = useLiveNow(true); renders++; return null; }
+    try {
+      mount(<Clock />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(drawn).toBe(T0 + 10_000);
+      renders = 0;
+      await act(async () => { applyFrameHidden(true); });
+      expect(document.hidden).toBe(false);
+      for (let s = 0; s < 600; s++) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(renders).toBe(0); // was 600: one per second for ten minutes
+      expect(vi.getTimerCount()).toBe(0);
+      await act(async () => { applyFrameHidden(false); });
+      expect(drawn).toBe(T0 + 10_000 + 10 * MIN);
+      expect(renders).toBe(1);
+      for (let s = 0; s < 3; s++) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(renders).toBe(4);
+    } finally { applyFrameHidden(false); }
+  });
+  it("starts paused when the frame is already hidden, and stops its timer when unmounted", async () => {
+    vi.useFakeTimers({ now: T0 });
+    let renders = 0;
+    function Clock() { useLiveNow(true); renders++; return null; }
+    try {
+      applyFrameHidden(true);
+      mount(<Clock />);
+      for (let s = 0; s < 60; s++) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(renders).toBe(1);
+      await act(async () => { applyFrameHidden(false); });
+      expect(vi.getTimerCount()).toBe(1);
+      mount(null);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { applyFrameHidden(false); }
   });
 });

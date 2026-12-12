@@ -1,0 +1,24 @@
+docker build -f /workspace/mini-platform/packaging/docker/Dockerfile --target runtime --build-arg BIN_SOURCE=prebuilt --build-arg RUNTIME_BASE=ubuntu:24.04 -t mini-d4-724f7fbc501e:old /tmp/cut-f-plan/live-backup/drill/build-old
+docker build -f /workspace/mini-platform/packaging/docker/Dockerfile --target runtime --build-arg BIN_SOURCE=prebuilt --build-arg RUNTIME_BASE=ubuntu:24.04 -t mini-d4-724f7fbc501e:new /tmp/cut-f-plan/live-backup/drill/build-new
+docker network create mini-d4-724f7fbc501e
+docker create --name mini-d4-724f7fbc501e-proxy --network mini-d4-724f7fbc501e -p 127.0.0.1:7508:443 -v /tmp/cut-f-plan/live-backup/drill/Caddyfile:/etc/caddy/Caddyfile:ro -v /tmp/cut-f-plan/live-backup/drill/leaf.pem:/tls/leaf.pem:ro -v /tmp/cut-f-plan/live-backup/drill/leaf.key:/tls/leaf.key:ro caddy:2.8-alpine
+docker start mini-d4-724f7fbc501e-proxy
+Portal TLS https://portal.mini.test:7508; OLD host plain-HTTP side port http://127.0.0.1:7490
+docker create --name mini-d4-724f7fbc501e-portal --network mini-d4-724f7fbc501e --network-alias portal --user 1000:1000 -p 127.0.0.1:7490:7420 -v /tmp/cut-f-plan/live-backup/drill/data:/data -e MINI_PORTAL_PUBLIC_URL=https://portal.mini.test:7508 mini-d4-724f7fbc501e:new --closed
+docker start mini-d4-724f7fbc501e-portal
+docker inspect -f '{{.State.Status}}' mini-d4-724f7fbc501e-portal
+docker logs mini-d4-724f7fbc501e-portal
+docker kill mini-d4-724f7fbc501e-portal
+docker logs mini-d4-724f7fbc501e-portal
+docker rm -fv mini-d4-724f7fbc501e-portal
+Portal TLS https://portal.mini.test:7508; OLD host plain-HTTP side port http://127.0.0.1:7490
+docker create --name mini-d4-724f7fbc501e-portal --network mini-d4-724f7fbc501e --network-alias portal --user 1000:1000 -p 127.0.0.1:7490:7420 -v /tmp/cut-f-plan/live-backup/drill/restored:/data -e MINI_PORTAL_PUBLIC_URL=https://portal.mini.test:7508 mini-d4-724f7fbc501e:new --closed
+docker start mini-d4-724f7fbc501e-portal
+docker inspect -f '{{.State.Status}}' mini-d4-724f7fbc501e-portal
+docker logs mini-d4-724f7fbc501e-portal
+docker stop --signal SIGINT mini-d4-724f7fbc501e-portal
+docker logs mini-d4-724f7fbc501e-portal
+docker rm -fv mini-d4-724f7fbc501e-portal
+docker logs mini-d4-724f7fbc501e-proxy
+docker rm -fv mini-d4-724f7fbc501e-proxy
+docker network rm mini-d4-724f7fbc501e

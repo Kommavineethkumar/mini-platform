@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokens</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #f6f6f7; color: #141418; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; padding: 40px 48px; display: flex; flex-direction: column; gap: 24px; overflow: hidden;">
+  <header style="display: flex; align-items: baseline; gap: 16px;">
+    <span style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">System</span>
+    <h1 style="margin: 0; font-size: 32px; letter-spacing: -.03em;">Tokens</h1>
+    <span style="font-size: 15px; color: #3a3b44;">Light values from the Mini design hub. Dark values are the same names, redefined.</span>
+  </header>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 560px 1fr 1fr; gap: 36px;">
+
+    <!-- Colour -->
+    <section style="display: flex; flex-direction: column; gap: 14px;">
+      <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Colour</h2>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px;">
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #f6f6f7; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>bg</b><br>#f6f6f7</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #ffffff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>surface</b><br>#ffffff</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #f0f0f2; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>surface-2</b><br>#f0f0f2</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #fbfbfc; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>win-bg</b><br>#fbfbfc</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #ececef; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>win-bar</b><br>#ececef</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #141418;"></span><div style="font-size: 13px; line-height: 1.35;"><b>ink</b><br>#141418</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #3a3b44;"></span><div style="font-size: 13px; line-height: 1.35;"><b>ink-2</b><br>#3a3b44</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #5d5f6c;"></span><div style="font-size: 13px; line-height: 1.35;"><b>muted</b><br>#5d5f6c, 5.9:1 on bg</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #ffffff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.10);"></span><div style="font-size: 13px; line-height: 1.35;"><b>hair</b><br>rgba(0,0,0,.10)</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #ffffff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18);"></span><div style="font-size: 13px; line-height: 1.35;"><b>hair-2</b><br>rgba(0,0,0,.18)</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #2f6fe4;"></span><div style="font-size: 13px; line-height: 1.35;"><b>accent</b><br>#2f6fe4, white text 4.6:1</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: rgba(47,111,228,.10); box-shadow: inset 0 0 0 1px rgba(47,111,228,.4);"></span><div style="font-size: 13px; line-height: 1.35;"><b>accent-wash</b><br>rgba(47,111,228,.10)</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #b4480a;"></span><div style="font-size: 13px; line-height: 1.35;"><b>wild / agent hand</b><br>#b4480a</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: rgba(219,102,15,.12); box-shadow: inset 0 0 0 1px rgba(180,72,10,.3);"></span><div style="font-size: 13px; line-height: 1.35;"><b>wild-wash</b><br>rgba(219,102,15,.12)</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #146c37;"></span><div style="font-size: 13px; line-height: 1.35;"><b>ground-ink</b><br>#146c37</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: rgba(23,133,66,.11); box-shadow: inset 0 0 0 1px rgba(20,108,55,.3);"></span><div style="font-size: 13px; line-height: 1.35;"><b>ground-wash</b><br>rgba(23,133,66,.11)</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #b45309;"></span><div style="font-size: 13px; line-height: 1.35;"><b>sensitive</b><br>#b45309 on #fdf1d8</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #6a45c9;"></span><div style="font-size: 13px; line-height: 1.35;"><b>guest agent</b><br>#6a45c9</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #b3261e;"></span><div style="font-size: 13px; line-height: 1.35;"><b>danger</b><br>#b3261e</div></div>
+        <div style="display: flex; gap: 12px; align-items: center;"><span style="width: 44px; height: 44px; border-radius: 10px; background: #e6e7ec; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12);"></span><div style="font-size: 13px; line-height: 1.35;"><b>pane well</b><br>#e6e7ec</div></div>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center; margin-top: 4px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i><span style="font-size: 13px; color: #3a3b44; margin-left: 6px;">Window lights, macOS</span></div>
+    </section>
+
+    <!-- Type + radii -->
+    <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0;">
+      <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Type scale</h2>
+      <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 44px; line-height: 1.1; letter-spacing: -.035em; font-weight: 700;">Display</span><span style="font-size: 12.5px; color: #5d5f6c;">56 / 1.2, -.035em, 700. First-run sentence.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 32px; letter-spacing: -.03em; font-weight: 700;">Title</span><span style="font-size: 12.5px; color: #5d5f6c;">32 / -.03em, 700. Page titles.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 20px; letter-spacing: -.02em; font-weight: 700;">Heading</span><span style="font-size: 12.5px; color: #5d5f6c;">20 / -.02em, 700. Concept names.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 15px; font-weight: 600;">Body strong</span><span style="font-size: 12.5px; color: #5d5f6c;">15 / 1.5, 600. Card titles, buttons.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 14px;">Body</span><span style="font-size: 12.5px; color: #5d5f6c;">14 / 1.5, 400. Running text.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font-size: 12.5px;">Small</span><span style="font-size: 12.5px; color: #5d5f6c;">12.5 / 1.4. Meta, hints. Never below 11.</span></div>
+        <div style="display: flex; align-items: baseline; gap: 14px;"><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Label</span><span style="font-size: 12.5px; color: #5d5f6c;">Mono 11, uppercase, .08em. Cell labels.</span></div>
+        <div style="font: 13px/1.4 ui-monospace, Menlo, monospace;">Mono 13 for code and times</div>
+      </div>
+      <h2 style="margin: 8px 0 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Radii</h2>
+      <div style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 6px; margin-bottom: 6px;"></div>6<br>chips</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 8px; margin-bottom: 6px;"></div>8<br>panes</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 10px; margin-bottom: 6px;"></div>10<br>buttons</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 12px; margin-bottom: 6px;"></div>12<br>window</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 14px; margin-bottom: 6px;"></div>14<br>cards</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 18px; margin-bottom: 6px;"></div>18<br>sheets</div>
+        <div style="text-align: center; font-size: 12.5px;"><div style="width: 56px; height: 56px; background: #fff; border: 1.5px solid #141418; border-radius: 28px; margin-bottom: 6px;"></div>pill<br>tags</div>
+      </div>
+    </section>
+
+    <!-- Spacing + motion -->
+    <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0;">
+      <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Spacing</h2>
+      <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 4px; height: 12px; background: #2f6fe4;"></span>4, icon gap</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 8px; height: 12px; background: #2f6fe4;"></span>8, between pills and rows</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 12px; height: 12px; background: #2f6fe4;"></span>12, between panes</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 16px; height: 12px; background: #2f6fe4;"></span>16, card padding</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 24px; height: 12px; background: #2f6fe4;"></span>24, section gap</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 36px; height: 12px; background: #2f6fe4;"></span>36, page padding</div>
+        <div style="display: flex; align-items: center; gap: 12px;"><span style="width: 44px; height: 12px; background: #b4480a;"></span>44, smallest touch target</div>
+      </div>
+      <h2 style="margin: 8px 0 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Motion</h2>
+      <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; gap: 16px; align-items: center;">
+          <svg width="120" height="120" viewBox="0 0 120 120" fill="none" aria-label="Easing curve cubic-bezier .2, .8, .2, 1" role="img"><rect x="10" y="10" width="100" height="100" fill="#f0f0f2" stroke="rgba(0,0,0,.18)"/><path d="M10 110 C 30 30, 30 10, 110 10" stroke="#2f6fe4" stroke-width="3" stroke-linecap="round"/><circle cx="10" cy="110" r="4" fill="#141418"/><circle cx="110" cy="10" r="4" fill="#141418"/></svg>
+          <div><div style="font: 700 22px/1 ui-monospace, Menlo, monospace;">360ms</div><div style="font: 13px/1.5 ui-monospace, Menlo, monospace; margin-top: 6px;">cubic-bezier(.2, .8, .2, 1)</div><div style="font-size: 12.5px; color: #3a3b44; margin-top: 6px;">Room changes, card growth, toasts.</div></div>
+        </div>
+        <div style="background: #141418; color: #e4e6f2; border-radius: 10px; padding: 12px 14px; font: 12.5px/1.6 ui-monospace, Menlo, monospace;">@media (prefers-reduced-motion: reduce) {<br>&nbsp; *, *::before, *::after {<br>&nbsp;&nbsp;&nbsp; animation-duration: .01ms !important;<br>&nbsp;&nbsp;&nbsp; transition-duration: .01ms !important;<br>&nbsp; }<br>}</div>
+        <div style="font-size: 12.5px; color: #3a3b44; line-height: 1.5;">With reduced motion, rooms snap, beads and trails stay as static marks, and nothing is lost: every state is also in text.</div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

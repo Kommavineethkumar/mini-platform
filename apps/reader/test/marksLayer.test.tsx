@@ -124,8 +124,7 @@ describe("marksFor", () => {
     expect(beyond).toHaveLength(MAX_PAGE_MARKS);
     expect(beyond.filter((m) => m.current).map((m) => m.x)).toEqual([xOf(MAX_PAGE_MARKS + 50)]);
     expect(beyond.at(-2)!.x).toBe(xOf(MAX_PAGE_MARKS - 2));
-    // Builds over two thousand elements twice; on a loaded machine that passes the default five seconds.
-  }, 20_000);
+  });
 });
 
 describe("MarksLayer", () => {

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 10 Browser: asks from where, downloads land</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Browser app (apps/browser/src/ui/styles.css): .br, .br-card, .br-page, .br-note and the downloads rows .dl-*. */
+.br { display: flex; flex-direction: column; height: 100%; min-width: 0; position: relative; background: var(--ground); color: var(--ink); }
+.br-card { position: relative; flex: 1; min-height: 0; min-width: 0; background: var(--ground); overflow: hidden; display: flex; flex-direction: column; }
+.br-page { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.dl-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 8px; border-radius: 7px; }
+.dl-row:hover { background: var(--hover); }
+.dl-file { width: 30px; height: 30px; flex: none; border-radius: 7px; background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.dl-main { flex: 1; min-width: 0; }
+.dl-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-sub { font-size: 12px; color: var(--muted); }
+.dl-bar { height: 3px; border-radius: 2px; background: var(--fill2); margin-top: 5px; overflow: hidden; }
+.dl-bar span { display: block; height: 100%; width: 0; background: var(--progress); border-radius: 2px; transition: width .2s linear; }
+/* Files (apps/files/src/styles.css, the rules 19-files copies, scoped under .mk-app .files). */
+.mk-app .files { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--ink); background: var(--ground); font-family: var(--sans); font-size: var(--fs-body); }
+.mk-app .files .location { display: flex; align-items: center; gap: 7px; flex: none; height: 34px; min-height: 34px; padding: 0 10px; border-bottom: 1px solid var(--hair); color: var(--muted); background: var(--ground); }
+.mk-app .files .location-spacer { flex: 1; }
+.mk-app .files .location-count { white-space: nowrap; font: 500 11.5px var(--mono); color: var(--muted); }
+.mk-app .files .file-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 6px 8px; background: var(--side); }
+.mk-app .files .file-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; min-height: 32px; border: 0; border-radius: 6px; padding: 0 8px; margin: 1px 0; text-align: left; background: transparent; color: var(--ink); }
+.mk-app .files .file-row:hover { background: var(--hover); }
+.mk-app .files .file-row.selected { background: var(--sel); font-weight: 500; }
+.mk-app .files .file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mk-app .files .ficon { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.mk-app .files .tone-folder { color: var(--ink2); }
+.mk-app .files .file-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; }
+.mk-app .files .row-meta { flex: none; font-size: 11.5px; color: var(--muted); }
+.mk-app .files .sec-title { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 8px 4px; }
+
+/* Screen only. The page (third-party), the asking button's ring, the per-site mark, and the download object. */
+.mk-web .w-btns { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; margin: 18px 0 26px; }
+.mk-web .w-row { display: flex; align-items: center; gap: 8px; }
+.mk-web .w-btn { font: 600 14px/1 system-ui, sans-serif; padding: 10px 16px; border-radius: 8px; border: 1px solid #cfd6e0; background: #f6f8fb; color: #1d2a3a; cursor: pointer; }
+.mk-web .w-btn.main { background: #1f5fd1; border-color: #1f5fd1; color: #fff; }
+.mk-web .w-btn.asking { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--sys-accent); position: relative; z-index: 3; }
+.mk-web .w-files { border-top: 1px solid #ece9e2; padding-top: 14px; }
+.mk-web .w-file { display: flex; align-items: center; gap: 10px; padding: 8px 0; font: 14px/1.3 system-ui, sans-serif; }
+.mk-web .w-file .n { flex: 1; } .mk-web .w-file .s { color: #888; font-size: 12.5px; }
+.mk-web .w-dl { border: 0; background: none; color: #1a56c4; text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
+.mk-web .w-pinned { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--fill2); color: var(--ink2); font: 500 11.5px/1 var(--font); }
+.mk-paused { position: absolute; inset: 0; z-index: 2; background: rgba(255,255,255,.55); pointer-events: none; }
+.dark .mk-paused { background: rgba(255,255,255,.55); }
+.mk-paused-label { position: absolute; left: 12px; top: 10px; z-index: 4; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--ink-fill); color: var(--on-ink); font: 500 11.5px/1 var(--font); }
+.mk-mark { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 6px; font: 500 11.5px/1 var(--font); cursor: pointer; }
+.mk-mark.allow { background: var(--ok-wash); color: var(--ok-ink); }
+.mk-mark.block { background: var(--fill2); color: var(--muted); }
+.bb-tag.mk-site { cursor: pointer; border: 0; font: inherit; font-size: 11px; }
+/* The compact four-cell card (03-approval's cells, two by two) in a popover at the asking button. */
+.mk-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 8px 10px 9px; min-width: 0; }
+.mk-cells > div:nth-child(2n) { border-left: 1px solid var(--hair); }
+.mk-cells > div:nth-child(n+3) { border-top: 1px solid var(--hair); }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 2px; }
+.mk-cells dd { margin: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; line-height: 1.3; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
+.mk-cells .yes { color: var(--ok-ink); }
+.mk-shelf { flex: none; display: flex; gap: 6px; align-items: stretch; padding: 6px 8px; border-top: 1px solid var(--hair); background: var(--side); min-height: 0; }
+.mk-shelf[hidden] { display: none; }
+.mk-dl { width: 300px; flex: none; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: 9px; cursor: grab; }
+.mk-dl:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mk-dl.dragging { opacity: .5; }
+.mk-fly { position: absolute; z-index: 20; pointer-events: none; transition: transform .45s var(--ease), opacity .45s; }
+.file-row.drop-on { box-shadow: inset 0 0 0 2px var(--sys-accent); background: var(--sel); }
+.mk-web.drop-on { box-shadow: inset 0 0 0 3px var(--sys-accent); }
+@media (prefers-reduced-motion: reduce) { .mk-fly { transition: none; } .dl-bar span { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const SITE = "huddle.example";
+  const PERMS = {
+    camera: { btn: "Join with camera", icon: "eye", what: "Use your camera and microphone", whatSub: "While this tab is open", cost: "Free", costSub: "Your camera light turns on", phrase: "use your camera and microphone", always: true },
+    location: { btn: "Find a room near me", icon: "map", what: "Know your location", whatSub: "Approximate, to the street", cost: "Free", costSub: "Shares where you are", phrase: "know your location", always: true },
+    notify: { btn: "Notify me at 10:25", icon: "bell", what: "Show notifications", whatSub: "Even when the tab is in the background", cost: "Free", costSub: "Can interrupt you", phrase: "show notifications", always: true },
+  };
+  const answers = {}; // perm -> "once" | "task" | "always" | "block"
+
+  const webHtml = `<div class="mk-app"><div class="br mini-root">
+    <div class="br-card"><div class="br-page" id="br-page"><div class="mk-web" id="web" role="document" tabindex="0" aria-label="Web page: Design review">
+      <div class="w-nav"><b>Huddle</b><span>Meetings</span><span>Rooms</span><span>Files</span></div>
+      <article><div class="w-kicker">Today · 10:30</div><h1>Design review</h1><div class="w-by">Hosted by the Harbour design team · 6 people invited</div>
+      <div class="w-btns">${Object.entries(PERMS).map(([k, p], i) => `<div class="w-row"><button type="button" class="w-btn${i === 0 ? " main" : ""}" data-perm="${k}">${esc(p.btn)}</button><span data-mark="${k}"></span></div>`).join("")}
+        <button type="button" class="w-dl" id="forget" style="font-size:13px">Forget this site</button></div>
+      <div class="w-files"><b style="font:600 13px system-ui">Files for this meeting</b>
+        <div class="w-file"><span class="n">review-deck-v4.pdf <span class="s">· 18.2 MB</span></span><span data-pin="deck"></span><button type="button" class="w-dl" data-dl="deck">Download</button></div>
+        <div class="w-file"><span class="n">crossings-2026.csv <span class="s">· 640 kB</span></span><span data-pin="csv"></span><button type="button" class="w-dl" data-dl="csv">Download</button></div>
+      </div></article>
+    </div></div></div>
+    <div class="mk-shelf" id="shelf" role="region" aria-label="Downloads, drag one where it belongs" hidden></div>
+  </div></div>`;
+
+  const FOLDERS = [{ id: "reports", name: "Reports", n: 3 }, { id: "desktop", name: "Desktop", n: 12 }, { id: "inbox", name: "Agent inbox", n: 0, agent: true }];
+  const filesHtml = `<div class="mk-app"><main class="files in-shell">
+    <div class="location"><span>Home</span><span class="location-spacer"></span><span class="location-count" id="fcount">4 folders</span></div>
+    <div class="file-list" role="list" aria-label="Folders, drop a download on one" id="flist">
+      <div class="sec-title">Drop a download here</div>
+      ${FOLDERS.map((d) => `<button type="button" class="file-row" role="listitem" data-folder="${d.id}"><span class="ficon tone-folder">${I(d.agent ? "agent" : "folder", 14)}</span><span class="file-name">${esc(d.name)}</span><span class="row-meta num" data-n="${d.id}">${d.n}</span></button>`).join("")}
+      <div class="sec-title">Recent</div>
+      <div id="recent"><button type="button" class="file-row" role="listitem"><span class="ficon">${I("file", 14)}</span><span class="file-name">harbour-report-q2.pdf</span><span class="row-meta">Reports</span></button></div>
+    </div></main></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour",
+      user: "Sam Rivera",
+      pins: ["browser", "files", "notes", "schedule"],
+      sections: [
+        { title: "Tabs", rows: [
+          { icon: "globe", title: "Design review · Huddle", sub: SITE, sel: true },
+          { icon: "globe", title: "Quarterly reports", sub: "quarry.example" },
+          { icon: "globe", title: "Room bookings", sub: "rooms.harbour.example", unread: true },
+          { icon: "globe", title: "Launch week: what we learned", sub: "harbour.dev" },
+        ] },
+        { title: "Files", rows: [{ app: "files", title: "Home" }] },
+      ],
+    },
+    band: { url: `${SITE}/review`, secure: true, width: 330 },
+    island: null,
+    panes: [
+      { app: "browser", title: "Design review · Huddle", html: webHtml, width: 1.6 },
+      { app: "files", title: "Home", html: filesHtml, width: 1 },
+    ],
+    focus: 0,
+  });
+
+  const web = f.bodies[0].querySelector("#web"), page = f.bodies[0].querySelector("#br-page"), shelf = f.bodies[0].querySelector("#shelf");
+  const pillText = f.band.querySelector(".bb-text");
+
+  // Tabs in the sidebar switch (only the first is this page; the others show a quiet note).
+  f.sidebar.addEventListener("click", (e) => {
+    const r = e.target.closest(".sb-r"); if (!r) return;
+    f.sidebar.querySelectorAll(".sb-item").forEach((x) => x.classList.toggle("sel", x.contains(r)));
+    const t = r.getAttribute("aria-label"); f.panes[0].querySelector(".phead .ttl").textContent = t;
+    const row = r.closest(".sb-item"); const d = row.querySelector(".sb-dot"); if (d) d.remove();
+    if (!t.startsWith("Design review")) Mini.toast({ text: `Switched to “${t}”`, sub: "This mock keeps the Huddle page on screen", icon: "globe", ms: 2500 });
+  });
+
+  // ---------------------------------------------------------------- ask from where it asked
+  let ask = null;
+  function marks() {
+    Object.keys(PERMS).forEach((k) => {
+      const m = web.querySelector(`[data-mark="${k}"]`), a = answers[k];
+      m.innerHTML = a ? `<button type="button" class="mk-mark ${a === "block" ? "block" : "allow"}" data-change="${k}" aria-label="${esc(PERMS[k].what)}: ${a === "block" ? "blocked" : a === "always" ? "always allowed" : a === "task" ? "allowed for this task" : "allowed once"}. Change">${I(a === "block" ? "x" : PERMS[k].icon, 11)}${a === "block" ? "Blocked" : a === "always" ? "Always" : a === "task" ? "This task" : "Once"}</button>` : "";
+    });
+    f.band.querySelectorAll(".mk-site").forEach((t) => t.remove());
+    const kept = Object.entries(answers).filter(([, a]) => a === "always" || a === "block");
+    kept.forEach(([k, a]) => pillText.insertAdjacentHTML("beforeend", `<span class="bb-tag mk-site" title="${esc(PERMS[k].what)}: ${a === "block" ? "blocked" : "allowed"} on ${SITE}" aria-label="${esc(PERMS[k].what)}: ${a === "block" ? "blocked" : "allowed"}">${I(a === "block" ? "x" : PERMS[k].icon, 10)}</span>`));
+  }
+  function askFor(k, btn) {
+    if (ask) ask.close();
+    const p = PERMS[k];
+    if (answers[k] === "always") { Mini.toast({ text: `${SITE} used your ${k === "camera" ? "camera" : k} (always allowed)`, sub: "Click the mark to change", icon: p.icon, ms: 3000 }); return; }
+    if (answers[k] === "block") { Mini.toast({ text: `Blocked: ${SITE} can't ${p.phrase}`, sub: "Click the mark to change", icon: "x", ms: 3000 }); return; }
+    btn.classList.add("asking");
+    page.insertAdjacentHTML("beforeend", `<div class="mk-paused" aria-hidden="true"></div><span class="mk-paused-label">${I("pause", 11)}Page paused while you answer</span>`);
+    ask = Mini.popover({ anchor: btn, alignLeft: true, width: 360, role: "dialog", label: `${SITE} asks to ${p.phrase}`,
+      html: `<div style="padding:8px 8px 6px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;gap:9px;align-items:flex-start"><span style="display:flex;color:var(--muted);padding-top:2px">${I("shield", 15)}</span><div style="font-size:13px;line-height:1.4"><b>${SITE}</b> wants to ${esc(p.phrase)}<div class="muted" style="font-size:var(--fs-meta)">Asked by the “${esc(p.btn)}” button</div></div></div>
+        <dl class="mk-cells" aria-label="What, where, cost, undo">
+          <div><dt>What</dt><dd>${esc(p.what)}<span class="s">${esc(p.whatSub)}</span></dd></div>
+          <div><dt>Where</dt><dd>${SITE}<span class="s">This tab only</span></dd></div>
+          <div><dt>Cost</dt><dd>${esc(p.cost)}<span class="s">${esc(p.costSub)}</span></dd></div>
+          <div><dt>Undo</dt><dd class="yes">Any time<span class="s">Click the mark it leaves</span></dd></div>
+        </dl>
+        <div style="display:flex;flex-wrap:wrap;gap:6px"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="task">Allow for this task</button>${p.always ? `<button type="button" class="btn sm" data-a="always">Always for ${SITE}</button>` : ""}<button type="button" class="btn sm" data-a="block">Don't allow</button></div>
+      </div>`,
+      onClose: () => { btn.classList.remove("asking"); page.querySelectorAll(".mk-paused, .mk-paused-label").forEach((x) => x.remove()); ask = null; },
+    });
+    ask.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-a]"); if (!b) return;
+      answers[k] = b.dataset.a; ask.close(); marks();
+      const words = { once: "Allowed once", task: "Allowed for this task", always: `Always allowed on ${SITE}`, block: "Not allowed" }[answers[k]];
+      Mini.toast({ text: `${words}: ${p.what.toLowerCase()}`, sub: "Remembered on the button and in the address", icon: answers[k] === "block" ? "x" : "check", ms: 4000 });
+    });
+  }
+  web.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-perm]"); if (b) return askFor(b.dataset.perm, b);
+    const c = e.target.closest("[data-change]");
+    if (c) { const k = c.dataset.change; Mini.menu(c, [{ head: PERMS[k].what }, { icon: "check", label: "Allow", check: answers[k] && answers[k] !== "block", onClick: () => { answers[k] = "always"; marks(); } }, { icon: "x", label: "Block", check: answers[k] === "block", onClick: () => { answers[k] = "block"; marks(); } }, "-", { icon: "history", label: "Ask me next time", onClick: () => { delete answers[k]; marks(); } }], { width: 240, label: "Change permission" }); return; }
+    if (e.target.closest("#forget")) { Object.keys(answers).forEach((k) => delete answers[k]); marks(); Mini.toast({ text: `Forgot what you told ${SITE}`, sub: "It will ask again", icon: "history", ms: 3000 }); return; }
+    const d = e.target.closest("[data-dl]"); if (d) download(d.dataset.dl, d);
+  });
+
+  // ---------------------------------------------------------------- downloads land
+  const FILES = { deck: { name: "review-deck-v4.pdf", size: "18.2 MB", ms: 2200 }, csv: { name: "crossings-2026.csv", size: "640 kB", ms: 900 } };
+  const held = {}; // id -> card element
+  function download(id, from, ready) {
+    if (held[id]) { held[id].focus(); return; }
+    const fl = FILES[id];
+    shelf.hidden = false;
+    const card = document.createElement("div");
+    card.className = "dl-row mk-dl"; card.tabIndex = 0; card.draggable = true; card.dataset.id = id;
+    card.setAttribute("role", "group"); card.setAttribute("aria-label", `${fl.name}. Drag to a folder or the page, or use the buttons`);
+    card.innerHTML = `<span class="dl-file" aria-hidden="true">${I("file", 16)}</span><div class="dl-main"><div class="dl-name">${esc(fl.name)}</div><div class="dl-sub">Downloading · ${esc(fl.size)}</div><div class="dl-bar" aria-hidden="true"><span></span></div></div><button type="button" class="ib" aria-label="File ${esc(fl.name)}" title="File in…" data-act="file">${I("folder", 14)}</button><button type="button" class="ib" aria-label="Pin ${esc(fl.name)} to the page" title="Pin to the page" data-act="pin">${I("pin", 14)}</button>`;
+    shelf.appendChild(card); held[id] = card;
+    // Born where you clicked: a ghost flies from the link to its place on the shelf.
+    const a = Mini.rect(from), b = Mini.rect(card), host = f.bodies[0], h = Mini.rect(host);
+    const ghost = document.createElement("div"); ghost.className = "mk-fly"; ghost.innerHTML = `<span class="dl-file" style="background:var(--raised);box-shadow:var(--pill-shadow)">${I("download", 16)}</span>`;
+    ghost.style.left = `${a.left - h.left}px`; ghost.style.top = `${a.top - h.top}px`;
+    host.appendChild(ghost);
+    requestAnimationFrame(() => { ghost.style.transform = `translate(${b.left - a.left}px, ${b.top - a.top}px)`; ghost.style.opacity = "0"; });
+    setTimeout(() => ghost.remove(), Mini.reduced ? 0 : 500);
+    const bar = card.querySelector(".dl-bar span"), sub = card.querySelector(".dl-sub");
+    const finish = () => { sub.textContent = `${fl.size} · Ready. Drop it where it belongs`; const bb = card.querySelector(".dl-bar"); if (bb) bb.remove(); };
+    let p = 0, t = 0;
+    if (ready) finish();
+    else t = setInterval(() => { if (p >= 100) return; p = Math.min(100, p + 100 / (fl.ms / 150)); bar.style.width = p + "%"; if (p >= 100) { clearInterval(t); finish(); } }, 150);
+    card.addEventListener("dragstart", (e) => { if (e.dataTransfer) e.dataTransfer.setData("text/plain", id); card.classList.add("dragging"); });
+    card.addEventListener("dragend", () => card.classList.remove("dragging"));
+    card.addEventListener("click", (e) => {
+      const b2 = e.target.closest("[data-act]"); if (!b2) return;
+      if (b2.dataset.act === "pin") pin(id);
+      else Mini.menu(b2, FOLDERS.map((d) => ({ icon: d.agent ? "agent" : "folder", label: d.name, sub: d.agent ? "Hands it to the agent" : "", onClick: () => fileInto(id, d.id) })), { width: 240, label: "File in" });
+    });
+    card.focus();
+  }
+  function done(id) { const c = held[id]; if (c) c.remove(); delete held[id]; if (!shelf.children.length) shelf.hidden = true; }
+  function fileInto(id, folder) {
+    const d = FOLDERS.find((x) => x.id === folder), fl = FILES[id];
+    d.n++; f.bodies[1].querySelector(`[data-n="${folder}"]`).textContent = d.n;
+    const row = document.createElement("button"); row.type = "button"; row.className = "file-row selected"; row.setAttribute("role", "listitem");
+    row.innerHTML = `<span class="ficon">${I("file", 14)}</span><span class="file-name">${esc(fl.name)}</span><span class="row-meta">${esc(d.name)}</span>`;
+    const recent = f.bodies[1].querySelector("#recent"); recent.querySelectorAll(".selected").forEach((r) => r.classList.remove("selected")); recent.prepend(row);
+    done(id);
+    Mini.toast({ text: d.agent ? `Handed ${fl.name} to the agent` : `Filed ${fl.name} in ${d.name}`, sub: "Undo for 10 seconds", icon: d.agent ? "agent" : "folder", kind: d.agent ? "agent" : "neutral", ms: 10000,
+      undo: () => { d.n--; f.bodies[1].querySelector(`[data-n="${folder}"]`).textContent = d.n; row.remove(); download(id, shelf, true); } });
+  }
+  function pin(id) {
+    const fl = FILES[id];
+    web.querySelector(`[data-pin="${id}"]`).innerHTML = `<span class="w-pinned">${I("pin", 11)}Saved · ${esc(fl.name)}</span>`;
+    done(id);
+    Mini.toast({ text: `Pinned ${fl.name} beside its link`, sub: "Undo for 10 seconds", icon: "pin", ms: 10000, undo: () => { web.querySelector(`[data-pin="${id}"]`).innerHTML = ""; download(id, shelf, true); } });
+  }
+  // Drop targets: Files folders and the page itself.
+  f.bodies[1].querySelectorAll("[data-folder]").forEach((r) => {
+    r.addEventListener("dragover", (e) => { e.preventDefault(); r.classList.add("drop-on"); });
+    r.addEventListener("dragleave", () => r.classList.remove("drop-on"));
+    r.addEventListener("drop", (e) => { e.preventDefault(); r.classList.remove("drop-on"); const id = e.dataTransfer && e.dataTransfer.getData("text/plain"); if (id && held[id]) fileInto(id, r.dataset.folder); });
+    // Keyboard: with a download focused, press a folder to file the newest one.
+    r.addEventListener("click", () => { const ids = Object.keys(held); if (ids.length) fileInto(ids[ids.length - 1], r.dataset.folder); });
+  });
+  web.addEventListener("dragover", (e) => { e.preventDefault(); web.classList.add("drop-on"); });
+  web.addEventListener("dragleave", (e) => { if (e.target === web) web.classList.remove("drop-on"); });
+  web.addEventListener("drop", (e) => { e.preventDefault(); web.classList.remove("drop-on"); const id = e.dataTransfer && e.dataTransfer.getData("text/plain"); if (id && held[id]) pin(id); });
+
+  marks();
+})();
+</script>
+</body>
+</html>

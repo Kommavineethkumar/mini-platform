@@ -12,12 +12,14 @@ const owners = signal<Record<string, unknown>>({});
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
+const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
 vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
 vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
+vi.mock("../askPulse", () => ({ askingLines }));
 const { TabStrip } = await import("./TabStrip");
 
 let root: HTMLDivElement;
@@ -29,10 +31,44 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {};
+  tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
   setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
+
+describe("TabStrip keyboard activation", () => {
+  it.each(["Enter", " "])("keeps the %j shortcut from reactivating a tab while held", async (key) => {
+    tabs.value = { tabs: [tab("a")], groups: [] };
+    await show();
+    const el = chip("a");
+    el.focus();
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(event);
+      return event;
+    };
+
+    await act(() => {
+      const composing = press({ isComposing: true });
+      expect(composing.defaultPrevented).toBe(false);
+      const fallback = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(fallback, "keyCode", { value: 229 });
+      el.dispatchEvent(fallback);
+      expect(fallback.defaultPrevented).toBe(false);
+    });
+    expect(activate).not.toHaveBeenCalled();
+
+    await act(() => {
+      const first = press({});
+      const held = press({ repeat: true });
+      expect(first.defaultPrevented).toBe(true);
+      expect(held.defaultPrevented).toBe(true);
+    });
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledWith("a");
+    expect(document.activeElement).toBe(el);
+  });
+});
 
 describe("TabStrip sound control", () => {
   it("shows nothing for a quiet, unmuted tab and a mute control for an audible one", async () => {
@@ -91,5 +127,65 @@ describe("TabStrip sound control", () => {
     await act(async () => { soundOf("a")!.click(); });
     expect(setTabMuted).toHaveBeenCalledWith("a");
     expect(retryTabMute).not.toHaveBeenCalled();
+  });
+});
+
+// Labs, Ask from where it asked, round forty-six: the strip shows the sidebar's calm mark on a tab whose card waits.
+describe("TabStrip asking mark", () => {
+  const markOf = (id: string) => chip(id).querySelector<HTMLElement>("[data-asking]");
+
+  it("marks a tab that is not in front, naming the site and what it asks", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    askingLines.value = { b: "b.example is asking to use your camera" };
+    await show();
+    const mark = markOf("b"); if (!mark) throw new Error("no asking mark on b");
+    expect(mark).toBeTruthy();
+    expect(mark.getAttribute("role")).toBe("img");
+    expect(mark.getAttribute("aria-label")).toBe("b.example is asking to use your camera");
+    expect(mark.tagName).toBe("SPAN");
+    expect(markOf("a")).toBeNull();
+  });
+
+  it("never marks the tab in front, whose card is in view", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[1];
+    askingLines.value = { b: "b.example is asking to use your camera" };
+    await show();
+    expect(markOf("b")).toBeNull();
+  });
+
+  it("goes when the wait ends, and nothing is drawn with the switch off (no lines)", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    askingLines.value = { b: "b.example is asking to show notifications" };
+    await show();
+    expect(markOf("b")).toBeTruthy();
+    await act(async () => { askingLines.value = {}; });
+    expect(markOf("b")).toBeNull();
+  });
+
+  it("is not a button: pressing it only brings the tab to the front", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    askingLines.value = { b: "Asking to use your camera" };
+    await show();
+    const mark = markOf("b"); if (!mark) throw new Error("no asking mark on b");
+    expect(mark.closest("button")).toBeNull();
+    await act(async () => { mark.click(); });
+    expect(activate).toHaveBeenCalledWith("b");
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TabStrip sleeping tabs (BRW-29)", () => {
+  it("marks a sleeping tab as asleep and says how to wake it", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b", { sleeping: true })], groups: [] };
+    await show();
+    const mark = chip("b").querySelector<HTMLElement>("[data-asleep]");
+    expect(mark?.getAttribute("aria-label")).toBe("Asleep");
+    expect(mark?.title).toContain("Click to wake it");
+    expect(chip("b").title).toContain("asleep");
+    expect(chip("a").querySelector("[data-asleep]")).toBeNull();
   });
 });

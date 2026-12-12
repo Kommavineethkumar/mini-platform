@@ -1,12 +1,13 @@
 // Bot mail in the Agent view: a bot's address to share and whose mail it accepts (Bot Studio), and the Mail page listing
 // what each bot was mailed, who sent it, whether the bot answered, and the mail that waits for its owner to start it.
+// AGT-49: the page has Inbox / Answers / Held tabs with counts; held mail has "Start it", Ignore and Delete (with Undo).
 import type { Address } from "@mini/types";
-import { Button, Empty, Icon, IconSwapButton, Pill, Skeleton, ago } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, Tabs, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
-import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
+import { MAIL_OFF_TEXT, mailRecordLine, mailTabsOf, parseMailAllow, type BotMailRecord, type MailTab } from "../core/mail";
 import type { Controller, UiState } from "./controller";
-import { toast } from "./common";
+import { toastError } from "./common";
 import { copyText } from "./copy";
 
 /** A bot's mail address with a copy button, or why it has none here; and who besides its owner it takes mail from. */
@@ -15,7 +16,7 @@ export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller;
   // Copied shows for a moment and goes back to rest; a copy that did not happen says so instead of looking like one.
   const copy = async (address: string) => {
     const ok = await copyText(address);
-    if (!ok) toast(c, "Could not copy the address. Select it and copy it yourself.");
+    if (!ok) toastError(c, "Could not copy the address. Select it and copy it yourself.");
     return ok;
   };
   const saved = allow.join("\n");
@@ -65,16 +66,22 @@ function recordTone(r: BotMailRecord): "ok" | "warn" | "neutral" | "danger" | "a
   return "neutral";
 }
 
-/** Start or ignore one mail that waits for the owner. */
-function WaitingActions({ c, botId, r }: { c: Controller; botId: string; r: BotMailRecord }) {
+/** A mail just deleted from the page, kept here so Undo can put it back. */
+interface Deleted { botId: string; id: string; from: string; subject?: string }
+
+/** Start, ignore or delete one mail that waits for the owner. */
+function WaitingActions({ c, botId, r, onDeleted }: { c: Controller; botId: string; r: BotMailRecord; onDeleted: (d: Deleted) => void }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const act = async (start: boolean) => {
+  const act = async (what: "start" | "ignore" | "delete") => {
     setBusy(true);
     setNote("");
     try {
-      if (!start) await c.declineMail(botId, r.id);
-      else {
+      if (what === "ignore") await c.declineMail(botId, r.id);
+      else if (what === "delete") {
+        if (await c.deleteMail(botId, r.id)) onDeleted({ botId, id: r.id, from: r.from, ...(r.subject ? { subject: r.subject } : {}) });
+        else setNote("This mail was already handled.");
+      } else {
         const out = await c.approveMail(botId, r.id);
         if (out === "busy") setNote("The bot is busy. Try again when it is done.");
         if (out === "gone") setNote("This mail was already handled.");
@@ -83,62 +90,101 @@ function WaitingActions({ c, botId, r }: { c: Controller; botId: string; r: BotM
       setNote(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
   };
+  const what = r.subject ? `“${r.subject}”` : `the mail from ${r.from}`;
   return (
     <span class="ag-mail-acts">
-      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(true)}>{busy ? "Starting…" : "Start"}</Button>
-      <Button size="sm" disabled={busy} onClick={() => void act(false)}>Ignore</Button>
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Starting…" : "Start it"}</Button>
+      <Button size="sm" disabled={busy} onClick={() => void act("ignore")}>Ignore</Button>
+      <Button size="sm" kind="ghost" icon="trash" label={`Delete ${what}`} disabled={busy} onClick={() => void act("delete")}>Delete</Button>
       {note && <span class="muted" role="status">{note}</span>}
     </span>
   );
 }
 
-/** The Mail page: each bot's mail, newest first. */
+const MAIL_TABS: { value: MailTab; label: string }[] = [
+  { value: "inbox", label: "Inbox" },
+  { value: "answers", label: "Answers" },
+  { value: "held", label: "Held" },
+];
+
+const TAB_EMPTY: Record<MailTab, string> = { inbox: "No mail yet.", answers: "No answers yet.", held: "Nothing held for you." };
+
+/** The Mail page: each bot's mail, newest first, under the Inbox, Answers or Held tab. */
 export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   useEffect(() => { void c.loadMail().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
+  const [tab, setTab] = useState<MailTab>("inbox");
+  const [deleted, setDeleted] = useState<Deleted[]>([]);
+  const [undoNote, setUndoNote] = useState("");
   const mail = s.mail;
   if (!mail || (mail.loading && !mail.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
+  const count = (t: MailTab) => mail.bots.reduce((n, b) => n + b.records.filter((r) => mailTabsOf(r).includes(t)).length, 0);
+  const items = MAIL_TABS.map((t) => ({ value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count(t.value)}</span><span class="visually-hidden">, {count(t.value)}</span></> }));
+  const undo = async (d: Deleted) => {
+    setUndoNote("");
+    try {
+      if (await c.restoreMail(d.botId, d.id)) setDeleted((x) => x.filter((y) => y !== d));
+      else { setDeleted((x) => x.filter((y) => y !== d)); setUndoNote("That mail can't be brought back now."); }
+    } catch (e) {
+      setUndoNote(e instanceof Error ? e.message : String(e));
+    }
+  };
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
         <div class="ag-mail-bar">
-          <span class="muted">Mail your bots were given, and whether they answered. Mail from anyone but you and your own bots waits for you to start it.</span>
+          <span class="muted">Mail your bots were given, and whether they answered. Mail from anyone but you and your own bots is held until you start it.</span>
           <Button size="sm" icon="refresh" disabled={mail.loading} onClick={() => void c.checkMail().catch(() => undefined)}>{mail.loading ? "Checking…" : "Check now"}</Button>
         </div>
-        {mail.bots.map((b) => {
-          const waiting = b.records.filter((r) => r.state === "waiting").length;
-          return (
-            <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: mail`}>
-              <header>
-                <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="mail" size={14} />} /> {b.title}</h3>
-                {b.address ? <code class="muted">{b.address}</code> : null}
-                {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
-                {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}
-              </header>
-              {!b.address && b.reason ? <div class="hint" role="status">{MAIL_OFF_TEXT[b.reason]}</div>
-                : b.records.length ? (
-                  <ul class="ag-mail-list">
-                    {b.records.map((r) => r.notice ? (
-                      // The portal's own line about the bot's mail: never shown as something anyone wrote.
-                      <li key={r.id} class="ag-mail-notice" role="note">
-                        <span class="ag-mail-from"><Icon name="warn" size={12} /> Portal</span>
-                        <span class="ag-mail-subject">{mailRecordLine(r)}</span>
-                        <span class="muted">{ago(r.at)}</span>
-                      </li>
-                    ) : (
-                      <li key={r.id}>
-                        <span class="ag-mail-from">{r.from}</span>
-                        <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>
-                        <span class="muted">{ago(r.at)}</span>
-                        <Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill>
-                        {r.state === "waiting" && <WaitingActions c={c} botId={b.id} r={r} />}
-                      </li>
-                    ))}
-                  </ul>
-                ) : <div class="muted">No mail yet.</div>}
-            </section>
-          );
-        })}
+        <div class="ag-mail-tabs"><Tabs label="Bot mail" items={items} value={tab} onChange={setTab} /></div>
+        {(deleted.length > 0 || undoNote) && (
+          <div class="ag-mail-undo" role="status">
+            {deleted.map((d) => (
+              <span key={`${d.botId}:${d.id}`} class="ag-mail-undo-row">
+                <span>Deleted {d.subject ? `“${d.subject}”` : `the mail from ${d.from}`}.</span>
+                <Button size="sm" kind="ghost" label={`Undo deleting ${d.subject ? `“${d.subject}”` : `the mail from ${d.from}`}`} onClick={() => void undo(d)}>Undo</Button>
+              </span>
+            ))}
+            {undoNote && <span class="muted">{undoNote}</span>}
+          </div>
+        )}
+        <div role="tabpanel" aria-label={MAIL_TABS.find((t) => t.value === tab)?.label} data-tab={tab}>
+          {mail.bots.map((b) => {
+            const waiting = b.records.filter((r) => r.state === "waiting").length;
+            const records = b.records.filter((r) => mailTabsOf(r).includes(tab));
+            return (
+              <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: mail`}>
+                <header>
+                  <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="mail" size={14} />} /> {b.title}</h3>
+                  {b.address ? <code class="muted">{b.address}</code> : null}
+                  {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
+                  {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}
+                </header>
+                {!b.address && b.reason ? <div class="hint" role="status">{MAIL_OFF_TEXT[b.reason]}</div>
+                  : records.length ? (
+                    <ul class="ag-mail-list">
+                      {records.map((r) => r.notice ? (
+                        // The portal's own line about the bot's mail: never shown as something anyone wrote.
+                        <li key={r.id} class="ag-mail-notice" role="note">
+                          <span class="ag-mail-from"><Icon name="warn" size={12} /> Portal</span>
+                          <span class="ag-mail-subject">{mailRecordLine(r)}</span>
+                          <span class="muted">{ago(r.at)}</span>
+                        </li>
+                      ) : (
+                        <li key={r.id} data-state={r.state}>
+                          <span class="ag-mail-from">{r.from}</span>
+                          <span class="ag-mail-subject">{r.subject || "(no subject)"}</span>
+                          <span class="muted">{ago(r.at)}</span>
+                          <Pill kind={recordTone(r)}>{mailRecordLine(r)}</Pill>
+                          {r.state === "waiting" && <WaitingActions c={c} botId={b.id} r={r} onDeleted={(d) => setDeleted((x) => [...x.filter((y) => !(y.botId === d.botId && y.id === d.id)), d].slice(-5))} />}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <EmptyPanel size="inline" icon={null} title={TAB_EMPTY[tab]} />}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

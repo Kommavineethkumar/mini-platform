@@ -15,6 +15,34 @@ export const ROLE_BLURB: Record<OrgRole, string> = {
   guest: "Limited access to the workspaces they are added to.",
 };
 
+/** What a person can do once they hold the role, finishing "Dana will …" (PTL-26). */
+const ROLE_CONSEQUENCE: Record<OrgRole, string> = {
+  owner: "have full control of the organisation, including roles and the organisation itself.",
+  admin: "manage members, workspaces, policies and the catalog.",
+  approver: "decide high-risk agent requests and review catalog items.",
+  developer: "use org apps and publish apps and recipes.",
+  member: "use org apps and request new ones.",
+  guest: "only reach the workspaces they are added to.",
+};
+const ROLE_RANK: Record<OrgRole, number> = { owner: 5, admin: 4, approver: 3, developer: 2, member: 1, guest: 0 };
+const withArticle = (label: string) => `${/^[AEIOU]/.test(label) ? "an" : "a"} ${label.toLowerCase()}`;
+
+/**
+ * The confirmation for one role change (PTL-26), asked for every change: "Make Dana an approver?" with what the new role
+ * lets them do and, when the change takes something away, what they lose. Pure, so the wording is unit-tested.
+ */
+export function roleChangeReview(name: string, from: string, to: string): { title: string; body: string } {
+  const next = isOrgRole(to) ? to : undefined;
+  const prev = isOrgRole(from) ? from : undefined;
+  const label = next ? ROLE_LABEL[next] : to;
+  const title = `Make ${name} ${next ? withArticle(label) : label}?`;
+  const gains = next ? `They will ${ROLE_CONSEQUENCE[next]}` : `Their role becomes ${label}.`;
+  const loses = prev && next && ROLE_RANK[next] < ROLE_RANK[prev]
+    ? ` They stop being ${withArticle(ROLE_LABEL[prev])} straight away${prev === "owner" ? ", and lose owner rights" : ""}.`
+    : "";
+  return { title, body: gains + loses };
+}
+
 export function isOrgRole(r: unknown): r is OrgRole {
   return typeof r === "string" && (ORG_ROLES as string[]).includes(r);
 }
@@ -25,7 +53,7 @@ export const seesAdminGroup = (r?: string) => r === "owner" || r === "admin" || 
 // ---------------------------------------------------------------- sections
 
 export type SectionId =
-  | "home" | "messages" | "projects" | "shared" | "knowledge" | "releases" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
+  | "home" | "messages" | "projects" | "shared" | "knowledge" | "releases" | "rollouts" | "people" | "workspaces" | "teambots" | "compute" | "requests" | "controlroom" | "jointruns"
   | "overview" | "members" | "offboarding" | "groups" | "adminws" | "policies" | "appsettings" | "gateway" | "catalog" | "approvals" | "devices" | "audit" | "organisation"
   | "server";
 
@@ -46,12 +74,13 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "shared", label: "Shared and skills", icon: "book", group: "org" },
   { id: "knowledge", label: "Knowledge", icon: "book", group: "org" },
   { id: "releases", label: "Release readiness", icon: "flag", group: "org" },
+  { id: "rollouts", label: "App rollouts", icon: "box", group: "org" },
   { id: "people", label: "People", icon: "users", group: "org" },
   { id: "workspaces", label: "Workspaces", icon: "layers", group: "org" },
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
-  { id: "controlroom", label: "Control room", icon: "zap", group: "org" },
+  { id: "controlroom", label: "Run desk", icon: "zap", group: "org" },
   { id: "jointruns", label: "Joint runs", icon: "layers", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },

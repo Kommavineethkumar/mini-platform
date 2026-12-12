@@ -4,15 +4,193 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { QuickOpen } from "../src/QuickOpen";
 
+/** The element the test expects, or a clear failure. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected element is missing"); return x; };
+
 it("selects the first result when indexing finishes after Arrow Down", () => {
   const root = document.createElement("div"); document.body.appendChild(root);
   const pick = vi.fn();
   const draw = (files: string[]) => render(<QuickOpen files={files} open={[]} loading={!files.length} truncated={false} onPick={pick} onClose={() => {}} />, root);
   act(() => draw([]));
-  const input = root.querySelector("input")!;
+  const input = must(root.querySelector("input"));
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
   act(() => draw(["file.txt"]));
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(pick).toHaveBeenCalledWith("file.txt");
   act(() => render(null, root)); root.remove();
+});
+
+it("lets the input method handle its keys and opens a file only on fresh Enter", () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const pick = vi.fn(), close = vi.fn();
+  act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false} truncated={false} onPick={pick} onClose={close} />, root));
+  try {
+    const input = must(root.querySelector("input"));
+    const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
+      const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+      if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
+      act(() => { input.dispatchEvent(e); });
+      return e;
+    };
+    for (const name of ["Escape", "ArrowDown", "Enter"]) {
+      expect(key(name, { isComposing: true }).defaultPrevented).toBe(false);
+    }
+    expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+    key("Enter", { repeat: true });
+    expect(close).not.toHaveBeenCalled();
+    expect(pick).not.toHaveBeenCalled();
+    key("Enter");
+    expect(pick).toHaveBeenCalledExactlyOnceWith("first.txt");
+    key("Escape");
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("exposes the current keyboard result to assistive technology and removes stale references", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn();
+  const draw = (files: string[]) => render(<QuickOpen files={files} open={[]} loading={false} truncated={false} onPick={pick} onClose={() => {}} />, root);
+  try {
+    act(() => draw(["first.txt", "second.txt"]));
+    const input = must(root.querySelector("input"));
+    const active = () => document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+    const key = (name: string) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })); });
+    expect(active()?.textContent).toContain("first.txt");
+    expect(active()?.parentElement?.id).toBe(input.getAttribute("aria-controls"));
+    key("ArrowDown");
+    expect(active()?.textContent).toContain("second.txt");
+    expect(active()?.getAttribute("aria-selected")).toBe("true");
+    act(() => draw(["replacement.txt"]));
+    expect(active()?.textContent).toContain("replacement.txt");
+    key("Enter");
+    expect(pick).toHaveBeenCalledExactlyOnceWith("replacement.txt");
+    act(() => draw([]));
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("never opens the old result when the query and the selection arrive before repaint", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const draw = (key: string) => render(<QuickOpen key={key} files={["first.txt", "second.txt"]} open={[]} loading={false}
+    truncated={false} onPick={pick} onClose={close} />, root);
+  const enter = (input: HTMLInputElement) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  try {
+    act(() => draw("first"));
+    const input = must(root.querySelector("input"));
+    const old = must(root.querySelector<HTMLElement>('[role="option"]'));
+    act(() => {
+      input.value = "second";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      enter(input);
+      old.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    const second = must(root.querySelector<HTMLElement>('[role="option"]'));
+    expect(second.textContent).toContain("second.txt");
+    act(() => { enter(input); second.click(); enter(input); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
+    act(() => draw("reopened"));
+    act(() => { enter(must(root.querySelector("input"))); });
+    expect(pick).toHaveBeenLastCalledWith("first.txt");
+    expect(pick).toHaveBeenCalledTimes(2);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("will not open a Quick Open result while the input method owns the search", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false}
+    truncated={false} onPick={pick} onClose={close} />, root));
+  try {
+    const input = root.querySelector("input") as HTMLInputElement;
+    const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+    const option = () => root.querySelector('[role="option"]') as HTMLElement;
+    act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      option().click();
+      key("Enter");
+      key("Escape");
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    act(() => {
+      input.value = "second";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    act(() => { key("Enter"); option().click(); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("opens the row selected by rapid arrow keys before the chooser repaints", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn();
+  try {
+    act(() => render(<QuickOpen files={["first.txt", "second.txt", "third.txt"]} open={[]} loading={false}
+      truncated={false} onPick={pick} onClose={() => {}} />, root));
+    const box = must(root.querySelector("input"));
+    const key = (name: string, repeat = false) => box.dispatchEvent(new KeyboardEvent("keydown",
+      { key: name, bubbles: true, cancelable: true, repeat }));
+    act(() => {
+      key("ArrowDown");
+      key("ArrowDown", true);
+      key("ArrowDown", true);
+      key("ArrowUp");
+      key("Enter");
+    });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
+    const selected = document.getElementById(box.getAttribute("aria-activedescendant") ?? "");
+    expect(selected?.textContent).toContain("second.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["Escape", "outside click"])("retires Quick Open selections after %s", (dismiss) => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const draw = (key: string) => render(<QuickOpen key={key} files={["first.txt"]} open={[]} loading={false}
+    truncated={false} onPick={pick} onClose={close} />, root);
+  const key = (input: HTMLInputElement, name: string) => input.dispatchEvent(new KeyboardEvent("keydown",
+    { key: name, bubbles: true, cancelable: true }));
+  try {
+    act(() => draw("first"));
+    const input = must(root.querySelector("input"));
+    const row = must(root.querySelector<HTMLElement>('[role="option"]'));
+    act(() => {
+      if (dismiss === "Escape") key(input, "Escape");
+      else must(root.querySelector<HTMLElement>(".qo-scrim")).click();
+      key(input, "Enter");
+      row.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+    act(() => draw("fresh"));
+    act(() => { key(must(root.querySelector("input")), "Enter"); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("first.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
 });

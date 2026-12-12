@@ -1,0 +1,84 @@
+// Engine as a lens (Labs, browse.html#engine-lens): the ring on the address and the lens it opens. The ring's colour says which
+// engine draws this tab (green Built-in, blue WebKit, orange Chromium); the lens lists the engines Mini reported, with one plain
+// sentence on why this tab uses its engine and what turning to another would change, and a tick to remember it for the site.
+// When fewer than two engines can run on this computer the ring still shows, and the switch and the tick say plainly that they
+// are unavailable instead of pretending.
+import { useState } from "preact/hooks";
+import { Button, Checkbox } from "@mini/kit";
+import type { Tab } from "../core/types";
+import { lensChange, lensOptions, lensSite, type LensOption } from "../engines/lens";
+import { siteOf } from "../engines/model";
+import { engineById, engines } from "../engines/registry";
+import { driving, lensLabel, lensView, rememberSite, turnLens, type LensView } from "../lens";
+import { quietToast } from "../live";
+
+type LensTab = Pick<Tab, "id" | "url" | "private" | "agent" | "control" | "engine">;
+const report = (e: unknown) => quietToast((e as Error).message);
+
+/** The ring's mark inside the address field: a coloured dot and the engine's name. Opens the lens. */
+export function LensRing({ view, onOpen }: { view: LensView; onOpen(el: HTMLElement): void }) {
+  const label = lensLabel(view);
+  return (
+    <button type="button" class={`omni-lens lens-${view.kind}`} aria-label={label} title={view.why} data-testid="lens-ring"
+      onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
+      <i class="lens-dot" aria-hidden="true" />
+      <span>{view.name}</span>
+      {view.remembered && <span class="lens-rule">site</span>}
+    </button>
+  );
+}
+
+export function LensPanel({ tab, onDone, onMore }: { tab: LensTab; onDone(): void; onMore(): void }) {
+  const view = lensView(tab);
+  const list = engines.value;
+  const options = lensOptions(list, view.here);
+  const site = lensSite({ url: tab.url, private: tab.private, driving: driving(tab), engines: list });
+  const held = driving(tab);
+  const [preview, setPreview] = useState<string | null>(null);
+  const shown = options.find((o) => o.id === preview);
+  const host = view.remembered ?? siteOf(tab.url);
+
+  const change = (): string => {
+    if (held) return "The Agent is using this tab. Take it back to change its engine.";
+    if (shown && shown.state === "ready") return lensChange(engineById(view.here), shown.info, { remembered: view.remembered });
+    if (shown && shown.state === "here") return lensChange(shown.info, shown.info);
+    if (shown) return `${shown.name}: ${shown.note}${/[.!?]$/.test(shown.note) ? "" : "."}`;
+    if (!list.length) return "This version of Mini lists one engine, so there is no other lens to turn to.";
+    if (view.only) return "Only one engine can run on this computer, so there is no other lens to turn to yet.";
+    return "Point at a lens to see what changes before you turn it.";
+  };
+  const pick = (o: LensOption) => {
+    if (held || o.state !== "ready") return;
+    onDone();
+    void turnLens(tab, o.id).catch(report);
+  };
+
+  return (
+    <div class="lens-panel" data-testid="lens-panel">
+      <div class="sec-title">Engine lens</div>
+      <p class="lens-why" data-testid="lens-why"><b>{view.name}.</b> {view.why}</p>
+      <div class="lens-opts" role="group" aria-label="Engine lens" onMouseLeave={() => setPreview(null)}>
+        {options.map((o) => (
+          <button key={o.id} type="button" class={`lens-opt lens-${o.kind}`} aria-pressed={o.state === "here"} aria-describedby="lens-change"
+            aria-disabled={held || (o.state !== "ready" && o.state !== "here")} data-state={o.state} title={o.note || `Turn to ${o.name}`}
+            onMouseEnter={() => setPreview(o.id)} onFocus={() => setPreview(o.id)} onClick={() => pick(o)}>
+            <i class="lens-dot" aria-hidden="true" />
+            <span>{o.name}</span>
+            {o.state !== "ready" && <small>{o.state === "here" ? "This tab" : o.state === "download" ? "Not downloaded" : o.state === "busy" ? "Getting ready" : "Unavailable"}</small>}
+          </button>
+        ))}
+        {!list.length && (
+          <button type="button" class="lens-opt lens-builtin" aria-pressed="true" aria-disabled="true" data-state="here">
+            <i class="lens-dot" aria-hidden="true" /><span>Built-in</span><small>This tab</small>
+          </button>
+        )}
+      </div>
+      <p class="lens-change" id="lens-change" aria-live="polite" data-testid="lens-change">{change()}</p>
+      <div class="lens-site">
+        <Checkbox checked={!!view.remembered} disabled={!site.can} onChange={(on) => void rememberSite(tab, on).catch(report)}
+          label={host ? `Always open ${host} in ${view.name}` : "Always open this site in this engine"} sub={site.can ? undefined : site.note} />
+      </div>
+      <div class="lens-foot"><Button size="sm" kind="ghost" onClick={onMore}>Engine options</Button></div>
+    </div>
+  );
+}

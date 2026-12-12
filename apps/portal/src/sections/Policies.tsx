@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Pill, Select, SettingRow, Tabs, TextArea, Toggle } from "@mini/kit";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, Tabs, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type Values } from "../policy";
+import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
+import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
 
 export function Policies() {
@@ -21,15 +23,24 @@ export function Policies() {
       <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
       <Tabs value={area} onChange={setArea} items={AREAS.map((x) => ({ value: x.id, label: x.label }))} />
       <div class="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{a.blurb}</div>
+      {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
       {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
       <Async res={res} rows={5}>
         {(rows) => {
           const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-          return <PolicyEditor key={area + ":" + mine.map((r) => `${r.version}${r.isDraft ? "d" : "p"}`).join(",")} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+          return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
         }}
       </Async>
     </Page>
   );
+}
+
+function SnapshotStorage({ org }: { org: string }) {
+  const storage = useResource(() => api.snapshotStorage(org), [org]);
+  if (storage.error) return <Note icon="warn">Snapshot storage usage could not be loaded. Check the Portal version or try again.</Note>;
+  if (!storage.data) return <Note icon="info">Loading snapshot storage usage…</Note>;
+  const { usedBytes, limitBytes, remainingBytes } = storage.data;
+  return <Note icon="info">Retained snapshot payload: {usedBytes.toLocaleString()} bytes. {limitBytes === null ? "No limit." : `${remainingBytes?.toLocaleString()} of ${limitBytes.toLocaleString()} bytes remaining.`} Revoked and expired payloads count while retained; changing the limit does not delete them.</Note>;
 }
 
 function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void> }) {
@@ -43,6 +54,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const [publishing, setPublishing] = useState(false);
   const [impact, setImpact] = useState(false);
   const [busy, wrap] = useBusy();
+  const readable = usePolicyReadSwitch();
   useEffect(() => setValues(initial.values), [initial]);
 
   const errors = validate(area, values);
@@ -73,8 +85,8 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {published ? <Pill kind="ok" dot>Published v{published.version}{published.publishedAt ? ` · ${fmtTime(published.publishedAt)}` : ""}</Pill> : <Pill kind="neutral">Not published · defaults apply</Pill>}
         {(dirty || draft) && changes.length > 0 && <Pill kind="warn">Draft · {plural(changes.length, "change")}</Pill>}
         {dirty && <Pill kind="agent">Unsaved</Pill>}
@@ -89,12 +101,13 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       </div>
       {draftDiffers && !dirty && <Note icon="info">A saved draft differs from published v{published!.version}. Publish it, or restore the published version to start again.</Note>}
       {initial.warnings.length > 0 && <Note icon="warn">{initial.warnings.join(" ")} Saving writes clean values.</Note>}
+      {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
         {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
       </div>
 
-      {impact && draft && <PolicyImpact org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
+      {impact && draft && <PolicyImpact account={s.account} person={s.me.user.id} org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
 
       {publishing && (
         <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}
@@ -108,61 +121,107 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
 }
 
 function PublishDialog({ area, version, changes, first, members, onClose, onPublish }: { area: PolicyArea; version: number; changes: string[]; first: boolean; members: number; onClose: () => void; onPublish: (note: string) => Promise<void> }) {
-  const [note, setNote] = useState("");
+  const [note, paintNote] = useState("");
+  const currentNote = useRef("");
+  const closed = useRef(false);
+  const publishing = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
   const [busy, wrap] = useBusy();
+  const close = () => {
+    if (closed.current || publishing.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const publish = async () => {
+    if (closed.current || publishing.current) return;
+    publishing.current = true;
+    try { await wrap(() => onPublish(currentNote.current.trim())); }
+    finally { publishing.current = false; }
+  };
   const label = AREAS.find((a) => a.id === area)!.label;
   return (
-    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => wrap(() => onPublish(note.trim()))}>Publish v{version}</Button></>}>
+    <Dialog title={`Publish ${label} policy v${version}`} sub={first ? "This is the first published version." : "Replaces the version now in force."} width={540} onClose={close}
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void publish()}>Publish v{version}</Button></>}>
       <div>
-        <div class="cap" style={{ marginBottom: 6 }}>Impact</div>
-        <div style={{ fontSize: 13 }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
+        <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Impact</div>
+        <div style={{ fontSize: "var(--fs-body)" }}>Applies to {members > 0 ? plural(members, "member") : "all members"} on their next sync. Members see the change in the island and under Settings › Organisation. Agent work already running keeps the rules it started with.</div>
       </div>
       <div>
-        <div class="cap" style={{ marginBottom: 6 }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
-        {changes.length ? <div class="mono" style={{ fontSize: 12, display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: 8, padding: "9px 12px" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
+        <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
+        {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
       </div>
-      <TextArea label="Note for the audit log (optional)" rows={2} value={note} onInput={setNote} placeholder="Why this changes" />
+      <TextArea label="Note for the audit log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }
 
-function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
-  const note = <div class="muted" style={{ fontSize: 11.5, marginTop: 2 }} data-enforcement={enforcerOf(area, f.key)}>{enforcementNote(area, f.key)}</div>;
+export function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
+  const note = <div class="muted" style={{ fontSize: 11.5, marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, f.key)}>{enforcementNote(area, f.key)}</div>;
   const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;
   if (f.kind === "tags") return <TagsEditor note={note} f={f} tags={(value as string[]) ?? []} onChange={onChange} error={error} disabled={disabled} first={first} />;
   let control: any = null;
   if (f.kind === "toggle") control = <Toggle on={!!value} label={f.title} onChange={onChange} disabled={disabled} />;
   else if (f.kind === "select") control = <Select label="" width={230} value={String(value)} options={f.options} onChange={onChange} disabled={disabled} />;
+  else if (f.kind === "stain") control = <StainControl title={f.title} value={value} onChange={onChange} error={error} disabled={disabled} />;
   else if (f.kind === "number") control = (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-      <input class="inp num" type="number" aria-label={f.title} min={f.min} max={f.max} disabled={disabled} value={typeof value === "number" && Number.isFinite(value) ? value : ""} style={{ width: 110, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }}
-        onInput={(e) => { const v = (e.target as HTMLInputElement).value; onChange(v === "" ? NaN : Number(v)); }} />
-      {f.unit && <span class="muted" style={{ fontSize: 12 }}>{f.unit}</span>}
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}>
+      <NumberField ariaLabel={f.title} min={f.min} max={f.max} disabled={disabled} invalid={!!error} width={110} value={typeof value === "number" && Number.isFinite(value) ? value : null}
+        onInput={(v) => onChange(v === null ? NaN : v)} />
+      {f.unit && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.unit}</span>}
     </span>
   );
   else if (f.kind === "text") control = <input class="inp" aria-label={f.title} disabled={disabled} value={String(value ?? "")} placeholder={f.placeholder} style={{ width: 230, boxShadow: error ? "0 0 0 1.5px var(--danger)" : undefined }} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
   else if (f.kind === "multi") control = (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 200 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 200 }}>
       {f.options.map((o) => <Checkbox key={o.value} checked={((value as string[]) ?? []).includes(o.value)} label={o.label} disabled={disabled} onChange={(on) => { const cur = (value as string[]) ?? []; onChange(on ? [...cur, o.value] : cur.filter((x) => x !== o.value)); }} />)}
     </div>
   );
-  return <SettingRow first={first} title={f.title} sub={sub} control={control} />;
+  return <WrappingRow first={first} title={f.title} sub={sub} control={control} />;
+}
+
+/** A SettingRow whose control drops under the text when the pane is narrow, instead of squeezing the title and its
+ *  description to a word per line: the text asks for about 16 characters' room before it shares the row. */
+function WrappingRow({ title, sub, control, first }: { title: string; sub?: ComponentChildren; control?: ComponentChildren; first: boolean }) {
+  return (
+    <div data-policy-row style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2) var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ flex: "1 1 16em", minWidth: 0 }}>
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
+      </div>
+      <div style={{ maxWidth: "100%", minWidth: 0 }}>{control}</div>
+    </div>
+  );
+}
+
+/** Text from web pages: the decision, and for Admin approves who gets it and how fast, like an admin rule in the high-risk table. */
+function StainControl({ title, value, onChange, error, disabled }: { title: string; value: Values[string] | undefined; onChange: (v: StainValue) => void; error?: string; disabled: boolean }) {
+  const r = asStain(value);
+  const upd = (patch: Partial<StainValue>) => onChange({ ...r, ...patch });
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      <Select label="" ariaLabel={title} width={170} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd({ decision: v })} disabled={disabled} />
+      {r.decision === "admin" && <>
+        <Select label="" ariaLabel="Goes to" width={120} value={r.routeTo} options={ROUTES} onChange={(v) => upd({ routeTo: v })} disabled={disabled} />
+        <NumberField ariaLabel="SLA in minutes" min={STAIN_SLA_MIN} max={STAIN_SLA_MAX} width={90} invalid={!!error} disabled={disabled} value={Number.isFinite(r.slaMinutes) ? r.slaMinutes : null} onInput={(v) => upd({ slaMinutes: v ?? Number.NaN })} />
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>min, {STAIN_SLA_MIN} to {STAIN_SLA_MAX}</span>
+      </>}
+    </span>
+  );
 }
 
 function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?: any; f: Extract<FieldSpec, { kind: "tags" }>; tags: string[]; onChange: (v: string[]) => void; error?: string; disabled: boolean; first: boolean }) {
   const [draft, setDraft] = useState("");
   const add = () => { const v = draft.trim().toLowerCase(); if (v && !tags.includes(v)) onChange([...tags, v]); setDraft(""); };
   return (
-    <div style={{ padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
-      <div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div>
-      {f.sub && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div>}
+    <div style={{ padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+      <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div>
+      {f.sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>}
       {note}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8, alignItems: "center" }}>
-        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: 2 }}>×</button>}</span>)}
-        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: 12 }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
-        {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: 12 }}>None</span>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", marginTop: "var(--sp-2)", alignItems: "center" }}>
+        {tags.map((t) => <span key={t} class="chip mono">{t}{!disabled && <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} style={{ all: "unset", cursor: "pointer", color: "var(--muted)", marginLeft: "var(--sp-05)" }}>×</button>}</span>)}
+        {!disabled && <input class="inp mono" aria-label={`Add to ${f.title}`} placeholder={f.placeholder ?? "Add"} value={draft} style={{ width: 190, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }} onBlur={add} />}
+        {tags.length === 0 && disabled && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>None</span>}
       </div>
       {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
     </div>
@@ -172,23 +231,23 @@ function TagsEditor({ note, f, tags, onChange, error, disabled, first }: { note?
 function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any; f: Extract<FieldSpec, { kind: "rules" }>; rules: RiskRule[]; onChange: (v: RiskRule[]) => void; error?: string; disabled: boolean }) {
   const upd = (i: number, patch: Partial<RiskRule>) => onChange(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
-    <div style={{ padding: "12px 0", borderTop: "1px solid var(--hair)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <div style={{ flex: 1 }}><div style={{ fontSize: 13, fontWeight: 500 }}>{f.title}</div><div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{f.sub}</div>{note}</div>
+    <div style={{ padding: "var(--sp-3) 0", borderTop: "1px solid var(--hair)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>{note}</div>
         {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
       </div>
-      {rules.length === 0 ? <div class="muted" style={{ fontSize: 12.5, marginTop: 8 }}>No rules. Agents follow each person's own settings.</div> : (
-        <div style={{ overflow: "auto", marginTop: 8 }}>
+      {rules.length === 0 ? <div class="muted" style={{ fontSize: 12.5, marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
+        <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
           <table class="tbl" aria-label="High-risk action rules">
             <thead><tr><th>Action</th><th>Applies to</th><th>Decision</th><th>Goes to</th><th>SLA (min)</th><th /></tr></thead>
             <tbody>
               {rules.map((r, i) => (
                 <tr key={i}>
-                  <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
-                  <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
+                  <td><input class="inp mono" aria-label="Action" disabled={disabled} value={r.action} placeholder="terminal.run git push" style={{ width: 210, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { action: (e.target as HTMLInputElement).value })} /></td>
+                  <td><input class="inp" aria-label="Applies to" disabled={disabled} value={r.appliesTo} style={{ width: 120, height: 26, fontSize: "var(--fs-sm)" }} onInput={(e) => upd(i, { appliesTo: (e.target as HTMLInputElement).value })} /></td>
                   <td><Select label="" width={150} disabled={disabled} value={r.decision} options={RULE_DECISIONS} onChange={(v) => upd(i, { decision: v as RiskRule["decision"] })} /></td>
-                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={[{ value: "approvers", label: "Approvers" }, { value: "admins", label: "Admins" }]} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
-                  <td>{r.decision === "admin" ? <input class="inp num" type="number" aria-label="SLA in minutes" disabled={disabled} min={1} value={r.slaMinutes} style={{ width: 80, height: 26, fontSize: 12 }} onInput={(e) => upd(i, { slaMinutes: Number((e.target as HTMLInputElement).value) })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <Select label="" width={120} disabled={disabled} value={r.routeTo} options={ROUTES} onChange={(v) => upd(i, { routeTo: v as RiskRule["routeTo"] })} /> : <span class="muted">—</span>}</td>
+                  <td>{r.decision === "admin" ? <NumberField ariaLabel="SLA in minutes" disabled={disabled} min={1} width={90} value={r.slaMinutes} onInput={(v) => upd(i, { slaMinutes: v ?? 0 })} /> : <span class="muted">—</span>}</td>
                   <td>{!disabled && <IconButton icon="trash" label={`Remove rule ${r.action || i + 1}`} onClick={() => onChange(rules.filter((_, j) => j !== i))} />}</td>
                 </tr>
               ))}

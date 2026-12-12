@@ -1,23 +1,37 @@
 // Activity (A5): summary cards, filterable table, event sheet, JSON export.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
-import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, textPx } from "@mini/kit";
+import type { ActionInfo, ActivityEvent } from "@mini/types";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
-import { appNames, useApps } from "../common/data";
+import { appNames, useApps, useContexts } from "../common/data";
+import { DenialCard } from "../common/DenialCard";
+import { denialTarget, readDenial } from "../common/denial";
+import { orgName } from "../common/scopes";
+import { labCopyCall, labPremended } from "../../state/labSignals";
+import { isWindowCall } from "../../state/windowCalls";
+import { copyCallLine, toggleCalls, useCallsShown } from "../../frame/callView";
+import { SHOW_CALLS_KEY } from "../../frame/palette/callToggle";
+import { activityCall, callOrigin, type KnownAction } from "./calls";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
-import { useLoad, useWatch } from "../common/hooks";
+import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
+import { whyFailed } from "./whyFailed";
+import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
 
 export function ActivityPage(props: PageProps) {
   const events = useLoad(() => api.activity({ limit: 500 }), []);
   const stats = useLoad(() => api.activityStats(20), []);
   const apps = useApps();
-  const [actor, setActor] = useState<ActorFilter>("all");
+  // Who (AGT-56): Mini's agent and each external agent by name. The connected list only adds names; it is read once.
+  const connected = useLoad(() => api.agents().catch(() => []), []);
+  const routeWho = readWho(props.params?.who);
+  const [actor, setActor] = useState<ActorFilter>(routeWho ?? "all");
+  useEffect(() => { if (routeWho) setActor(routeWho); }, [routeWho]);
   const [app, setApp] = useState(typeof props.params?.app === "string" ? (props.params.app as string) : "");
   const [q, setQ] = useState("");
   const [range, setRange] = useState<RangeKey>("30d");
@@ -28,22 +42,41 @@ export function ActivityPage(props: PageProps) {
   const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
   const refresh = () => { void events.reload(); void stats.reload(); };
   useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 150); });
-  useEffect(() => {
-    const t = setInterval(refresh, FALLBACK_POLL_MS);
-    return () => { clearInterval(t); clearTimeout(reloadTimer.current); };
-  }, []);
+  useVisiblePoll(refresh, FALLBACK_POLL_MS);
+  useEffect(() => () => clearTimeout(reloadTimer.current), []);
+  // Copy as call (labs.copycall): the log is the call stream. Each action call can give its `mini call` line (placeholders from
+  // the catalog's input schema, never what it was given) and says where it came from when Mini knows. Nothing here runs a call.
+  const callOn = labCopyCall.value;
+  const callsShown = useCallsShown();
+  const catalog = useLoad(() => (callOn ? api.actions() : Promise.resolve([] as ActionInfo[])), [callOn, apps.data?.length]);
+  const actionOf = (appId: string, id: string): KnownAction | undefined =>
+    catalog.data?.find((a) => a.appId === appId && a.id === id) ?? apps.data?.find((x) => x.id === appId)?.manifest.actions?.find((a) => a.id === id);
+  const callOf = (e: ActivityEvent) => (callOn ? activityCall(e, actionOf) : null);
+  const originOf = (e: ActivityEvent) => (callOn ? callOrigin(e, isWindowCall) : null);
   const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 
   const names = appNames(apps.data);
+  const tree = useContexts();
   const all = events.data ?? [];
   const rows = useMemo(() => applyFilter(all, { actor, app, q, range }), [all, actor, app, q, range]);
   const sum = summarize(stats.data, all);
   const grid = heatDays(stats.data?.days ?? []);
   const busy = busiestWeekday(stats.data?.days ?? []);
   const selected = all.find((e) => e.id === sel);
+  // Pre-mended, STA-07: a refused action says which rule stopped it and opens that rule in the Trust ledger.
+  const denial = labPremended.value && selected?.result === "denied" ? readDenial(selected.detail?.error) : undefined;
+  // Pre-mended (STA-14, STA-17, STA-21 in the record): a failed action says why, what is safe and the one thing to do. Its
+  // one button only opens a page; nothing here runs the action again.
+  const why = labPremended.value && selected && !denial ? whyFailed(selected) : undefined;
+  const whyFix = why?.fix;
   const total = sum.allowed + sum.denied;
+  const selCall = selected ? callOf(selected) : null;
+  const selOrigin = selected ? originOf(selected) : null;
 
+  const who = whoOptions(externalAgents(all, connected.data ?? []));
+  // A link to one agent that the log and the list do not know yet still filters, under its id.
+  const whoItems = who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }];
   const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
 
   const doExport = () => {
@@ -59,43 +92,63 @@ export function ActivityPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: 12 }}>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
-            <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
-            <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
+            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Grants decided</div>
-            <div style={{ marginTop: 8 }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
-            <div style={{ marginTop: 14 }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Grants decided</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
+            <div style={{ marginTop: "var(--sp-35)" }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
           </div>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Runs</div>
-            <div style={{ marginTop: 8 }}><Stat n={sum.runs} label="agent runs in this list" /></div>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Runs</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="agent runs in this list" /></div>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
-          <Segmented<ActorFilter> label="Who" value={actor} onChange={setActor} items={[{ value: "all", label: "All" }, { value: "agent", label: "Agent" }, { value: "you", label: "You" }, { value: "app", label: "Apps" }, { value: "system", label: "Mini" }]} />
+          <Select<ActorFilter> width={170} ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
           <Select width={160} value={app} onChange={setApp} options={appOptions} />
           <Select width={150} value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />
+          {callOn && <Button icon="term" pressed={callsShown} title={`Show each action call's command line (${formatShortcut(SHOW_CALLS_KEY)})`} onClick={() => { toggleCalls(); }}>{callsShown ? "Hide calls" : "Show calls"}</Button>}
           <Button icon="download" disabled={!rows.length} onClick={doExport}>Export JSON</Button>
         </div>
 
-        {events.error && !events.data ? <ErrorState error={events.error} onRetry={events.reload} title="Mini cannot load activity" />
+        {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
           : <Table<ActivityEvent> rows={rows} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
-                { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
-                { key: "what", title: "What", render: (e) => <span title={e.summary}>{e.summary}</span> },
-                { key: "dec", title: "Result", width: 160, render: (e) => { const r = resultView(e); return <Pill kind={r.kind}>{r.text}</Pill>; } },
+                { key: "who", title: "Who", width: 170, render: (e) => {
+                  const tag = originOf(e)?.tag;
+                  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}{tag && <span class="muted" data-call-origin={originOf(e)?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                } },
+                { key: "what", title: "What", render: (e) => {
+                  const call = callsShown ? callOf(e) : null;
+                  if (!call) return <span title={e.summary}>{e.summary}</span>;
+                  return (
+                    <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                      <span title={e.summary}>{e.summary}</span>
+                      <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{call.line}</code>
+                    </span>
+                  );
+                } },
+                { key: "dec", title: "Result", width: 160, render: (e) => {
+                  const r = resultView(e);
+                  // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
+                  const refused = labPremended.value ? whyFailed(e)?.pill : undefined;
+                  return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
+                } },
               ]} />}
-        {events.error && events.data && <ErrorNote error={events.error} />}
+        {events.error && events.data && (labPremended.value
+          ? <div class="hint" role="status" data-stale="true">Mini could not refresh the activity log, so the newest events may be missing. Nothing was changed, since Mini was only reading. It tries again by itself.</div>
+          : <ErrorNote error={events.error} />)}
       </Body>
 
       {selected && (
@@ -109,13 +162,33 @@ export function ActivityPage(props: PageProps) {
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
             ...(selected.action ? [["Action", <span class="mono">{selected.action}</span>] as [string, any]] : []),
             ...(selected.appId ? [["App", names[selected.appId] ?? selected.appId] as [string, any]] : []),
-            ["Result", resultView(selected).text],
+            ["Result", why?.pill ?? resultView(selected).text],
             ...(selected.task ? [["Run", <span class="mono">{selected.task}</span>] as [string, any]] : []),
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
+            ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
           ]} />
+          {selCall && (
+            <div data-testid="activity-call">
+              <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Run it from a terminal</div>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{selCall.line}</code>
+                <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
+              </div>
+              <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
+            </div>
+          )}
+          {denial && <DenialCard denial={denial} title="Why it was not allowed" level={3}
+            onOpen={(line, to) => props.navigate("settings", denialTarget({ line, to }))} orgNameOf={(id) => orgName(tree.data, id)} context={selected.context} />}
+          {why && (
+            <ErrorCard title="Why it did not work" level={3} tone={why.tone}
+              happened={why.happened} safe={why.safe} todo={why.todo}
+              action={whyFix && { label: whyFix.label, icon: "right", onClick: () => props.navigate(whyFix.page, whyFix.params) }}
+              details={why.details}
+              attrs={{ "data-why": why.kind }} />
+          )}
           <div>
-            <div class="cap" style={{ marginBottom: 6 }}>Detail</div>
-            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
+            <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
+            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
           </div>
         </Sheet>
       )}

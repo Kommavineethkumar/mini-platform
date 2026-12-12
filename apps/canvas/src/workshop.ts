@@ -36,6 +36,7 @@ export interface Session {
   /** Frozen when voting closes: the published record cites these, whatever later happens to the entries. */
   results?: Result[];
   voters?: number;
+  voteCloseSeal?: string;
   decision?: Decision;
   publication?: Publication;
 }
@@ -50,7 +51,7 @@ export interface Idea { kind: "idea"; session: string; author: Person; text: str
 export interface Ballot { kind: "ballot"; session: string; ideas: string[] }
 export type WorkshopEntry = Idea | Ballot | Session;
 /** An entry as the room hands it over: `by` is the writer the portal recorded, not anything the writer claimed. */
-export interface Stored<T> { id: string; value: T; by: string; at: number; seq: number }
+export interface Stored<T> { id: string; value: T; by: string; at: number; seq: number; pending?: true }
 export interface IdeaView { id: string; text: string; author: Person; at: number }
 
 // ---------------------------------------------------------------- ids
@@ -193,12 +194,18 @@ export function nextStage(s: Session): "vote" | "decide" | null {
   return s.stage === "collect" ? "vote" : s.stage === "vote" ? "decide" : null;
 }
 
+/** Only outstanding writes to this vote can affect its frozen result. */
+export function hasPendingVoteEntries(s: Session, entries: readonly Stored<unknown>[]): boolean {
+  return entries.some(e => e.pending === true && (e.id.startsWith(`i:${s.id}:`) || e.id.startsWith(`v:${s.id}:`)));
+}
+
 /** The session moved on a stage. Closing the vote freezes the results the decision will cite. */
 export function advance(s: Session, entries: readonly Stored<unknown>[], now: number): Session {
   const to = nextStage(s);
   if (!to) throw new Error(`A workshop at "${STAGE_NAME[s.stage]}" has no next stage to open by hand`);
   const next: Session = { ...s, stage: to, opened: { ...s.opened, [to]: now } };
   if (to === "decide") {
+    if (hasPendingVoteEntries(s, entries)) throw new Error("Wait for Mini to confirm pending ideas or votes before closing.");
     const ideas = visibleIdeas(entries, next);
     const b = ballots(entries, next, ideas);
     next.results = tally(ideas, b);
@@ -297,13 +304,12 @@ export function followUpTasks(s: Session, d: Decision): PlannedTask[] {
   }));
 }
 
-export function decisionTask(s: Session, d: Decision, followUps: readonly TaskRef[], where: string): PlannedTask {
+export function decisionNotes(s: Session, d: Decision, where: string) {
   const results = s.results ?? [];
   const chosen = results.find((r) => r.idea === d.idea);
   const day = new Date(s.opened.collect ?? 0).toISOString().slice(0, 10);
   const options = results.map((r) => `- ${bullet(r.text)} (${r.author.name}; ${r.votes} vote${r.votes === 1 ? "" : "s"})${r.idea === d.idea ? " - chosen" : ""}`);
-  const next = followUps.map((t) => `- ${bullet(t.title)}${t.assignee ? ` - ${t.assignee.name}` : ""} (task ${t.id})`);
-  const notes = [
+  const before = [
     "## Context",
     `Decided in the workshop "${bullet(s.title)}" on the ${where} Canvas board, facilitated by ${s.facilitator.name} (${day}).`,
     `${results.length} idea${results.length === 1 ? "" : "s"}; ${s.voters ?? 0} teammate${s.voters === 1 ? "" : "s"} voted.`,
@@ -316,12 +322,20 @@ export function decisionTask(s: Session, d: Decision, followUps: readonly TaskRe
     ...(d.rationale.trim() ? ["", d.rationale.trim()] : []),
     "",
     "Follow-up tasks:",
-    ...next,
+  ].join("\n");
+  const after = [
     "",
     "## Review date",
     d.review ?? "",
     "",
     `Workshop ref: ${refOf(s.id, "d")}`,
   ].join("\n");
+  return { before, after };
+}
+
+export function decisionTask(s: Session, d: Decision, followUps: readonly TaskRef[], where: string): PlannedTask {
+  const { before, after } = decisionNotes(s, d, where);
+  const lines = followUps.map(t => `- ${bullet(t.title)}${t.assignee ? ` - ${t.assignee.name}` : ""} (task ${t.id})`);
+  const notes = [before, ...lines, after].join("\n");
   return { ref: refOf(s.id, "d"), title: d.title.trim(), notes, labels: [DECISION_LABEL, WORKSHOP_LABEL], assignee: s.facilitator, due: null };
 }

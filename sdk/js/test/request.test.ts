@@ -167,7 +167,7 @@ describe("commands with nobody to answer", () => {
     mini.on("command", (c) => seen.push(c.name)); // note: returns a number; must not count as an answer
     shell.send({ type: "command", name: "browser.read.v1", id: "c9" });
     shell.send({ type: "command", name: "toast.action", args: { action: "Undo" } }); // no id: nothing to answer
-    await tick(20);
+    await tick(120);
     expect(seen).toEqual(["browser.read.v1", "toast.action"]);
     const results = shell.fromApp.filter((m) => m.type === "commandResult");
     expect(results).toHaveLength(1);

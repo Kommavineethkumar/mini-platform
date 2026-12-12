@@ -2,25 +2,30 @@
 import type { Run } from "../core/types";
 
 /** Copy text; resolves false when neither way worked (the copy button then keeps its resting icon). */
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, isCurrent: () => boolean = () => true): Promise<boolean> {
+  if (!isCurrent()) return false;
   try {
     await navigator.clipboard.writeText(text);
-    return true;
+    return isCurrent();
   } catch {
     // fall through
   }
+  if (!isCurrent() || typeof document === "undefined") return false;
+  const previousFocus = document.activeElement;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.cssText = "position:fixed;opacity:0;left:-999px";
     document.body.appendChild(ta);
     ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    const hadFocus = document.activeElement === ta;
+    ta.remove();
+    if (hadFocus && previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
   }
 }
 

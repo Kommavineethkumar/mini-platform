@@ -1,7 +1,7 @@
 //! Client side for `mini mcp`: an [`ActionGateway`] over a running host's HTTP API, the agent
 //! connect/approval flow, and the command entry point.
 
-use crate::{serve_io, McpServer, RequestWaiter, WaitOutcome};
+use crate::{serve_io, ListChanges, McpServer, RequestWaiter, WaitOutcome};
 use anyhow::{anyhow, bail, Context as _};
 use mini_contract::{
     ActionDef, ActionGateway, ActionInfo, ActivityEvent, Actor, BoxFuture, ErrorCode, InvokeRequest, InvokeResponse,
@@ -24,6 +24,22 @@ fn agent() -> ureq::Agent {
 
 fn send(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration)
     -> Result<(u16, Value), ureq::Error> {
+    let (status, text) = send_text(agent, method, url, token, body, timeout)?;
+    Ok((status, body_value(text)))
+}
+
+fn body_value(text: String) -> Value {
+    if text.trim().is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) }
+}
+
+/// Revision of a response body: FNV-1a over its bytes.
+fn body_revision(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// The response status and body as received, not parsed.
+fn send_text(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration)
+    -> Result<(u16, String), ureq::Error> {
     let auth = token.map(|t| format!("Bearer {t}"));
     let mut resp = match method {
         "POST" => {
@@ -50,9 +66,10 @@ fn send(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body:
         }
     };
     let status = resp.status().as_u16();
-    let text = resp.body_mut().with_config().limit(32 * 1024 * 1024).read_to_string().unwrap_or_default();
-    let v = if text.trim().is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
-    Ok((status, v))
+    // A truncated, oversized or undecodable body is an error, not an empty answer: an empty
+    // `200` would read as "no actions" and wipe the tool list, or as a bare success elsewhere.
+    let text = resp.body_mut().with_config().limit(32 * 1024 * 1024).read_to_string()?;
+    Ok((status, text))
 }
 
 fn error_from(status: u16, body: &Value) -> MiniError {
@@ -198,13 +215,16 @@ impl HttpGateway {
     }
 }
 
+const ACTIONS_PATH: &str = "/api/v1/actions?context=current";
+
+fn parse_actions(v: &Value) -> Vec<ActionInfo> {
+    list_of(v, &["actions", "items"]).into_iter().filter_map(parse_action).collect()
+}
+
 impl ActionGateway for HttpGateway {
     fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
-        let f = self.get_ok("/api/v1/actions?context=current".into());
-        Box::pin(async move {
-            let v = f.await?;
-            Ok(list_of(&v, &["actions", "items"]).into_iter().filter_map(parse_action).collect())
-        })
+        let f = self.get_ok(ACTIONS_PATH.into());
+        Box::pin(async move { Ok(parse_actions(&f.await?)) })
     }
 
     fn invoke(&self, _actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
@@ -458,6 +478,45 @@ impl LazyGateway {
     }
 }
 
+impl ListChanges for HttpGateway {
+    fn list_if_changed(&self, _actor: Actor, known: Option<u64>) -> BoxFuture<'static, MiniResult<(u64, Option<Vec<ActionInfo>>)>> {
+        let this = self.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                let url = format!("{}{}", this.base, ACTIONS_PATH);
+                let (status, text) = send_text(&this.agent, "GET", &url, Some(&this.token), None, SHORT).map_err(|e| {
+                    MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {}: {e}", this.base))
+                })?;
+                if !(200..300).contains(&status) {
+                    return Err(error_from(status, &body_value(text)));
+                }
+                let revision = body_revision(&text);
+                if known == Some(revision) {
+                    return Ok((revision, None));
+                }
+                Ok((revision, Some(parse_actions(&body_value(text)))))
+            })
+            .await
+            .unwrap_or_else(|_| Err(MiniError::internal("HTTP task failed")))
+        })
+    }
+}
+
+/// Revision of the empty list a [`LazyGateway`] shows until the agent is approved.
+const NOT_READY_REVISION: u64 = 0;
+
+impl ListChanges for LazyGateway {
+    fn list_if_changed(&self, actor: Actor, known: Option<u64>) -> BoxFuture<'static, MiniResult<(u64, Option<Vec<ActionInfo>>)>> {
+        match self.ready() {
+            Ok(g) => g.list_if_changed(actor, known),
+            Err(_) => {
+                let actions = (known != Some(NOT_READY_REVISION)).then(Vec::new);
+                Box::pin(async move { Ok((NOT_READY_REVISION, actions)) })
+            }
+        }
+    }
+}
+
 impl ActionGateway for LazyGateway {
     fn list_actions(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
         match self.ready() {
@@ -496,7 +555,7 @@ impl RequestWaiter for LazyGateway {
 
 /// `mini mcp [--name "Claude Code"]`: connect to the running host (approval on first use) and serve
 /// MCP on stdin/stdout. Diagnostics go to stderr only.
-pub async fn run_mcp_command(profile_dir: &Path, name: &str) -> anyhow::Result<()> {
+pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> anyhow::Result<()> {
     let name = name.trim();
     let name = if name.is_empty() { "MCP agent" } else { name };
     let kind = kind_for(name);
@@ -528,7 +587,7 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str) -> anyhow::Result<(
             Err(_) => LazyState::Waiting(format!("Approve “{name}” in Mini (Requests) first, then try again.")),
         }),
     });
-    let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()));
+    let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()).with_list_changes(lazy.clone()).with_compact(compact));
 
     if let Err(rid) = first {
         eprintln!("Approve “{name}” in Mini (Requests)");
@@ -574,6 +633,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn body_revisions() {
+        let body = r#"{"actions":[{"id":"a.b.v1"}]}"#;
+        assert_eq!(body_revision(body), body_revision(r#"{"actions":[{"id":"a.b.v1"}]}"#));
+        assert_ne!(body_revision(body), body_revision(r#"{"actions":[{"id":"a.c.v1"}]}"#));
+        assert_ne!(body_revision(""), NOT_READY_REVISION);
+    }
+
+    #[test]
     fn slugs() {
         assert_eq!(slug("Claude Code"), "claude-code");
         assert_eq!(slug("  ../Évil//name  "), "vil-name");
@@ -600,5 +667,66 @@ mod tests {
         let res = json!({"status": "ok", "output": {"id": 1}, "invocation": "inv"});
         assert!(matches!(parse_wait("req_1", 200, &res).unwrap(), WaitOutcome::Finished(InvokeResponse::Ok { .. })));
         assert!(parse_wait("req_1", 404, &json!({"error": {"code": "not_found", "message": "x"}})).is_err());
+    }
+
+    /// A loopback server that answers one connection with `head` then `body` and closes.
+    fn one_shot(head: String, body: &'static [u8]) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut buf = [0u8; 4096];
+            let mut got = Vec::new();
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                }
+            }
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(body);
+            let _ = s.flush();
+            // Dropping the stream closes it, mid-body when `head` promised more.
+        });
+        (base, h)
+    }
+
+    const ACTIONS_BODY: &[u8] = br#"{"actions":[{"id":"a.b.v1","appId":"x","appName":"X"}]}"#;
+
+    #[test]
+    fn truncated_body_is_an_error_not_empty_success() {
+        let promised = ACTIONS_BODY.len() + 64;
+        let (base, h) = one_shot(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {promised}\r\nConnection: close\r\n\r\n"), ACTIONS_BODY);
+        let r = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5));
+        h.join().unwrap();
+        assert!(r.is_err(), "a short body must not read as success: {r:?}");
+    }
+
+    #[test]
+    fn complete_body_still_reads() {
+        let (base, h) = one_shot(
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", ACTIONS_BODY.len()),
+            ACTIONS_BODY,
+        );
+        let (status, text) = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5)).unwrap();
+        h.join().unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(text.as_bytes(), ACTIONS_BODY);
+    }
+
+    #[tokio::test]
+    async fn truncated_action_list_is_an_upstream_error_not_an_empty_list() {
+        let promised = ACTIONS_BODY.len() + 64;
+        let (base, h) = one_shot(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {promised}\r\nConnection: close\r\n\r\n"), ACTIONS_BODY);
+        let gw = HttpGateway::new(base, "t");
+        let actor = Actor::External { agent_id: "ag_1".into(), name: "A".into() };
+        let r = gw.list_if_changed(actor, None).await;
+        h.join().unwrap();
+        match r {
+            Err(e) => assert_eq!(e.code, ErrorCode::UpstreamError, "{e:?}"),
+            Ok((rev, list)) => panic!("truncated list read as success: revision {rev}, {list:?}"),
+        }
     }
 }

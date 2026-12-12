@@ -1,46 +1,69 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
-import { api } from "../../api/client";
+import { Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
+import { api, decideShown } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
-import { useAction, useLoad, useNow } from "../common/hooks";
-import { pendingRequests } from "../../state";
+import { useAction, useLoad } from "../common/hooks";
+import { pendingRequests, rulesTick } from "../../state";
+import { labLeash } from "../../state/labs";
+import { LeashStrip } from "../settings/LeashStrip";
+import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
+import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { ErrorState, Loading, Page } from "../common/ui";
+import { decideRefusal, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { stainLabOn } from "../../state/stainLab";
+import { StainHint } from "../common/StainHint";
+import { narrowDecisions } from "../../state/refusalWords";
+import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
   const apps = useApps();
   const tree = useContexts();
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
-  const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
+  const routeId = routeRequestId(props.params);
   const [sel, setSel] = useState<string | undefined>(routeId);
+  // NTF-03: chips by app, agent and status, combined; they start empty with each tab.
+  const [filter, setFilter] = useState<RequestFilter>({});
 
   // Live: the shell store refreshes `pendingRequests` on request.created / request.decided events, which
-  // re-runs the load above. Poll every 3 s while the events socket is down, and slowly as a safety net.
+  // re-runs the load above. Poll every 3 s while the events socket is down, and slowly as a safety net. Neither runs while the
+  // window is hidden; on show the poll asks at once if a period went by.
   const offline = connection.value !== "online";
-  useEffect(() => {
-    const t = setInterval(() => void list.reload(), offline ? 3_000 : 20_000);
-    return () => clearInterval(t);
-  }, [offline]);
+  useEffect(() => visibleInterval(() => void list.reload(), offline ? 3_000 : 20_000), [offline]);
 
   const all = list.data ?? [];
   const names = appNames(apps.data);
   const pending = waiting(all);
-  const now = useNow(1000, pending.length > 0 || tab === "waiting");
-  const groups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
-  const rows = tab === "waiting" ? pending : groups.flatMap((g) => g.items);
+  // The countdown clock: every second while there is something to count down, and not while the window is hidden.
+  const ticking = pending.length > 0 || tab === "waiting";
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => (ticking ? visibleInterval(() => setNow(Date.now()), 1000) : undefined), [ticking]);
+  const allGroups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
+  const tabRows = tab === "waiting" ? pending : allGroups.flatMap((g) => g.items);
+  const chips = requestChips(tabRows, filter, names);
+  const shownPending = filterRequests(pending, filter, names);
+  const groups = allGroups.map((g) => ({ ...g, items: filterRequests(g.items, filter, names) })).filter((g) => g.items.length > 0);
+  const rows = tab === "waiting" ? shownPending : groups.flatMap((g) => g.items);
+  const filtered = Object.keys(filter).length > 0;
   const current = all.find((r) => r.id === sel) ?? rows[0];
+  // Below NARROW_PX (a third or half pane, a phone) there is no room for two columns: the page shows the list, and a
+  // picked request replaces it with a Back control (B13).
+  const box = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(box);
+  const showList = !narrow || sel === undefined;
+  const showDetail = !narrow || sel !== undefined;
 
   useEffect(() => {
     if (routeId) {
       setSel(routeId);
+      setFilter({});
       const r = all.find((x) => x.id === routeId);
       if (r) setTab(r.status === "pending" ? "waiting" : "decided");
     }
@@ -48,56 +71,86 @@ export function RequestsPage(props: PageProps) {
 
   return (
     <Page>
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ width: 360, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "16px 16px 10px" }}>
+      <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
-            <Badge>{String(pending.length).padStart(2, "0")}</Badge>
+            <Badge>{pendingCountLabel(pending.length)}</Badge>
             <span style={{ flex: 1 }} />
-            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
+            <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); setFilter({}); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
-          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "4px 8px 12px" }}>
-            {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} />
-              : list.loading && !list.data ? <div style={{ padding: 8 }}><Loading /></div>
+          {chips.length > 0 && <div class="rq-filters" style={{ padding: "0 var(--sp-4) var(--sp-2)" }}>
+            <ChipGroup label="Filter requests">
+              <Chip pressed={!filtered} onClick={() => setFilter({})}>All</Chip>
+              {chips.map((c) => <Chip key={`${c.kind}:${c.key}`} pressed={filter[c.kind] === c.key} count={c.count}
+                label={`${FACET_LABEL[c.kind]}: ${c.label}, ${c.count}`} onClick={() => { setFilter(toggleFacet(filter, c)); setSel(undefined); }}>{FACET_LABEL[c.kind]}: {c.label}</Chip>)}
+            </ChipGroup>
+          </div>}
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }}>
+            {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
+              : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0
                   ? <Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and in the island." />
-                  : pending.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)
-              ) : groups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+                  : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
+                  : shownPending.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)
+              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+              : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : groups.map((g) => (
                 <div>
-                  <div class="cap" style={{ padding: "12px 8px 4px" }}>{g.heading}</div>
+                  <div class="cap" style={{ padding: "var(--sp-3) var(--sp-2) var(--sp-1)" }}>{g.heading}</div>
                   {g.items.map((r) => <Row r={r} names={names} now={now} selected={current?.id === r.id} onClick={() => setSel(r.id)} />)}
                 </div>
               ))}
           </div>
-        </div>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+        </div>}
+        {showDetail && <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          {narrow && <div style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
+          <RequestsLeash />
           {current
             ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg) => { props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : <div style={{ paddingTop: 80 }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
-        </div>
+            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+        </div>}
       </div>
     </Page>
   );
 }
 
+function NoMatch({ onClear }: { onClear: () => void }) {
+  return <Empty icon="search" title="Nothing matches these filters" sub="Other requests are still here." action={<Button onClick={onClear}>Show all</Button>} />;
+}
+
+/** NTF-03: a row leads with who asked: the app's own icon, or the agent's avatar; the request's kind only when neither. */
+function RowLead({ r, names }: { r: ApprovalRequest; names: Record<string, string> }) {
+  const lead = rowLead(r, names);
+  if (lead.kind === "app") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><AppIcon appId={lead.appId} name={lead.name} size={30} /></span>;
+  if (lead.kind === "agent") return <span class="rq-lead" style={{ display: "inline-flex", flex: "none" }}><BotAvatar seed={lead.seed} size={30} /></span>;
+  return <Tile icon={lead.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />;
+}
+
 function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: Record<string, string>; now: number; selected: boolean; onClick: () => void }) {
   const k = KIND_META[r.kind];
   const st = statusPill(r);
+  const risk = RISK_META[r.risk];
+  // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
+  const stain = r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainLabOn.value) : undefined;
   return (
     <button type="button" class="row" onClick={onClick} aria-current={selected ? "true" : undefined}
-      style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: 10, padding: "10px 10px", margin: "2px 0", background: selected ? "var(--sel)" : "transparent", borderRadius: 10 }}>
-      <Tile icon={k.icon} size={30} radius={9} color="var(--muted)" bg="var(--wash)" />
+      style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
+      <RowLead r={r} names={names} />
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
+        <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
         <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
-        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: 2 }}>
+        {stain && <StainHint text={stain} class="req-row-stain" />}
+        <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>
           {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
         </span>
       </span>
-      {r.status === "pending" ? (r.routedTo !== "user" ? <Pill kind="progress" icon="org">Admin</Pill> : <Pill kind={k.pill}>{k.label}</Pill>) : <Pill kind={st.kind}>{st.text}</Pill>}
+      <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-05)", flex: "none" }}>
+        {r.status === "pending" ? (r.routedTo !== "user" ? <Pill kind="progress" icon="org">Admin</Pill> : <Pill kind={k.pill}>{k.label}</Pill>) : <Pill kind={st.kind}>{st.text}</Pill>}
+        {risk && <Pill kind={risk.pill}>{risk.label} risk</Pill>}
+      </span>
     </button>
   );
 }
@@ -117,19 +170,28 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const st = statusPill(r);
   const q = questionOf(r);
 
+  // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each takes away the buttons it rules out, the latest is said in
+  // plain words above what is left.
+  const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
-    const res = await act.run(() => api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)));
+    let no: DecideRefusal | undefined;
+    const res = await act.run(async () => {
+      try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
+    });
+    if (no) { const said = no; setRefused((x) => [...x, said]); return; }
     if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
   };
 
   return (
     <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ flex: 1, padding: "20px 24px", display: "flex", flexDirection: "column", gap: 16, maxWidth: 860 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+      <div style={{ flex: 1, padding: "var(--sp-5) var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
+        {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
+        <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
           </div>
           <Pill kind={risk.pill}>{risk.label} risk</Pill>
           {r.status === "pending"
@@ -137,11 +199,11 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             : <Pill kind={st.kind}>{st.text}</Pill>}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }} aria-label="Who is asking">
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }} aria-label="Who is asking">
           {nodes.map((n, i) => (
             <>
               {i > 0 && <span style={{ color: "var(--faint)", display: "flex" }}><Icon name="right" size={13} /></span>}
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "5px 10px 5px 6px", borderRadius: 10, background: "var(--fill)" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-25) 5px var(--sp-15)", borderRadius: "var(--r-lg)", background: "var(--fill)" }}>
                 <Tile icon={n.icon} size={24} radius={7} color="var(--muted)" />
                 <span style={{ lineHeight: 1.2, fontSize: textPx(12.5) }}>{n.label}{n.sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{n.sub}</span>}</span>
               </span>
@@ -149,7 +211,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
           ))}
         </div>
 
-        <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="cap">{r.status === "pending" ? "What happens if you allow" : "What was asked"}</div>
           {dv.text && <div style={{ fontSize: textPx(13.5) }}>{dv.text}</div>}
           {dv.rows.length > 0 && <KV keyWidth={160} rows={dv.rows.map(([a, b]) => [a, <span class={/^(Input|Arguments)/.test(a) ? "mono" : ""} style={{ fontSize: textPx(12.5) }}>{b}</span>])} />}
@@ -158,10 +220,10 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         </div>
 
         {dv.checks.length > 0 && (
-          <div class="card" style={{ padding: 16 }}>
-            <div class="cap" style={{ marginBottom: 8 }}>Checks</div>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div class="cap" style={{ marginBottom: "var(--sp-2)" }}>Checks</div>
             {dv.checks.map((c) => (
-              <div style={{ display: "flex", gap: 8, fontSize: "var(--fs-body)", padding: "3px 0" }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)", padding: "3px 0" }}>
                 <span style={{ color: c.ok === true ? "var(--ok)" : c.ok === "warn" ? "var(--warn-ink)" : "var(--danger)", display: "flex" }}><Icon name={c.ok === true ? "check" : "warn"} size={14} /></span>{c.text}
               </div>
             ))}
@@ -174,21 +236,19 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: textPx(12.5) }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
-          <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             <div class="cap">Limits if you allow</div>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
               <Select width={220} label="How long" value={limits.for} onChange={(v) => setLimits({ ...limits, for: v })}
                 options={[{ value: "default", label: "Standard for this choice" }, { value: "15m", label: "15 minutes" }, { value: "1h", label: "1 hour" }, { value: "day", label: "24 hours" }]} />
               {site && <Select width={220} label="Where" value={limits.where} onChange={(v) => setLimits({ ...limits, where: v })}
                 options={[{ value: "default", label: "As asked" }, { value: "site", label: `Only ${site}` }, { value: "any", label: "Any site" }]} />}
             </div>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Deny.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Don't allow.</div>
           </div>
         )}
         {routed && r.status === "pending" && (
-          <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-            <Icon name="org" size={15} /><span>Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</span>
-          </div>
+          <Banner role="status" icon="org">Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</Banner>
         )}
         {r.status !== "pending" && (
           <KV keyWidth={160} rows={[
@@ -198,14 +258,15 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             ...(r.limits && Object.keys(r.limits).length ? [["Limits", JSON.stringify(r.limits)] as [string, string]] : []),
           ]} />
         )}
+        {canDecide && refused.length > 0 && <Banner tone="warn" role="status" icon="shield" class="req-refusal">{refused.at(-1)?.text}</Banner>}
         <ErrorNote error={act.error} />
       </div>
 
       {r.status === "pending" && (
-        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "12px 24px", display: "flex", alignItems: "center", gap: 8 }}>
-          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
+        <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
-            ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
+            ? <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{narrowDecisions(decisionsFor(r.kind, r), refused).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}</div>
             : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
@@ -224,18 +285,16 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
     if (r.problem) setProblem(r.problem); else if (r.answer) { setProblem(undefined); onAnswer(r.answer); }
   };
   return (
-    <div class="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }} role="group" aria-label="Answer the question">
-      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600, whiteSpace: "pre-wrap" }}>{q.prompt}</div>
+    <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} role="group" aria-label="Answer the question">
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap" }}>{q.prompt}</div>
       {q.waitFor && (
-        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-          <Icon name="globe" size={15} /><span>{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</span>
-        </div>
+        <Banner role="status" icon="globe">{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</Banner>
       )}
       {q.choices.length > 0 && (
-        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {q.choices.map((c) => (
             <button type="button" role="radio" aria-checked={choice === c.id} onClick={() => { setChoice(c.id); setProblem(undefined); }}
-              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
+              style={{ textAlign: "left", padding: "9px var(--sp-3)", border: 0, borderRadius: "var(--r-lg)", background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
               {c.label}
             </button>
           ))}
@@ -245,11 +304,45 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         hint={looksSecret(text) ? <span style={{ color: "var(--danger)" }}>This looks like a password or code. {PASSWORD_NOTE}</span> : PASSWORD_NOTE} />}
       {problem && <div role="alert" style={{ color: "var(--danger)", fontSize: textPx(12.5) }}>{problem}</div>}
       <ErrorNote error={error as any} />
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
         <Button disabled={busy} onClick={onCancel}>{handoff ? "Cancel" : "Cancel the question"}</Button>
         <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </div>
       {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+    </div>
+  );
+}
+
+export const NARROW_PX = 640;
+/** True while the element is narrower than NARROW_PX. Starts from the window width so the first paint is close. */
+function useNarrow(ref: { current: HTMLElement | null }): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return narrow;
+}
+
+/**
+ * Earned leash proposals on the Requests page (TRUST-SPEC.md 6.12: "a card waits in the ledger and on the Requests page"), in
+ * the main window only. Read only while the Labs switch is on: the host offers no proposal otherwise.
+ */
+function RequestsLeash() {
+  const on = labLeash.value;
+  const trust = useLoad(() => (on ? api.trust({ includeBlocks: true }) : Promise.resolve(null)), [on, rulesTick.value]);
+  const [said, setSaid] = useState("");
+  const now = Date.now();
+  const lines = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now) : []), [trust.data]);
+  if (!on) return null;
+  return (
+    <div class="ls-requests">
+      <LeashStrip lines={lines} surface="requests" now={now}
+        onAnswered={(text) => { setSaid(text); void trust.reload(); }} onStale={() => void trust.reload()} />
+      <div role="status" class="ls-said">{said}</div>
     </div>
   );
 }

@@ -372,7 +372,7 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
 
     let (s, r) = b.post("/api/v1/data/restore", json!({ "file": b64(&file), "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");
-    assert_eq!(r["restored"]["kv"]["restored"].as_i64().unwrap() >= 2, true, "{r}");
+    assert!(r["restored"]["kv"]["restored"].as_i64().unwrap() >= 2, "{r}");
     let env_b = b.host().env();
     assert_eq!(env_b.kv_get(AGENT_NS, "conv:a").unwrap().unwrap()["text"], format!("{CANARY} chat"));
     assert_eq!(env_b.kv_get("app:dev.mini.notes:local:ws_1", "note:1").unwrap().unwrap()["text"], format!("{CANARY} note"));

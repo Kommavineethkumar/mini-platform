@@ -153,3 +153,49 @@ it.each([
   expect(p.bgStart.mock.calls[0][0].cwd).toBe(wt.path);
   await expect(child.bgStart!({ command: "pwd", cwd: wt.repo })).rejects.toThrow("outside");
 });
+
+it("polls and stops without setInterval, which the worker runtime does not have", async () => {
+  vi.useFakeTimers();
+  const missing = ["setInterval", "clearInterval"] as const;
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = missing.map((k) => g[k]);
+  try {
+    for (const k of missing) delete g[k];
+    const control = new ChildControl(new FakePlatform().store);
+    const poll = vi.spyOn(control, "poll");
+    control.bind("child");
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(poll.mock.calls.length).toBeGreaterThanOrEqual(2);
+    control.cancel();
+    const seen = poll.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(poll.mock.calls.length).toBe(seen);
+  } finally {
+    missing.forEach((k, i) => { g[k] = saved[i]; });
+    vi.useRealTimers();
+  }
+});
+
+it("keeps one poll chain when bind runs again while a poll is in flight", async () => {
+  vi.useFakeTimers();
+  try {
+    const control = new ChildControl(new FakePlatform().store);
+    let release = () => {};
+    const poll = vi.spyOn(control, "poll")
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }))
+      .mockResolvedValue(undefined);
+    control.bind("child");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(poll).toHaveBeenCalledTimes(1);
+    control.bind("child-again");
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    const seen = poll.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(poll.mock.calls.length - seen).toBe(4);
+    control.cancel();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -59,7 +59,16 @@ export interface Draft {
   capabilities: CapDraft[];
   files: Files;
   tailor?: Tailor;
+  /** First look (Labs): the note members see the first time they open this version. Goes into the manifest as `intro` (core/intro.ts). */
+  intro?: IntroDraft;
+  /** BLD-05: per widget id, the data action and sizes the author chose in the Widget tab (core/widgetDesign.ts). */
+  widgetDesign?: Record<string, import("./widgetDesign").WidgetDesign>;
 }
+
+/** One step of a First look note: plain text only. `view`: show it only on that view of the app (absent: any view). */
+export interface IntroNoteDraft { title: string; body: string; view?: string }
+/** A First look note as the author edits it: a small badge ("New") and one to three steps. */
+export interface IntroDraft { badge?: string; notes: IntroNoteDraft[] }
 
 export type Severity = "error" | "warn" | "hint";
 

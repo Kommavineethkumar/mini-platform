@@ -187,6 +187,11 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
     focus(id: string | null) { room.setPresence({ editing: id }); },
     editors: (id: string) => editorsOf(room.presence(), id),
 
+    /** Keep text on this device only, even if the shared section reappears before the click. */
+    async keepLocal(id: string, next: Pick<Section, "heading" | "body">) {
+      await keep(id, { heading: next.heading.slice(0, MAX_HEADING), body: next.body }, reason());
+    },
+
     /** Write a section the editor started from `base` (undefined: a new section). */
     async save(id: string, next: Pick<Section, "heading" | "body">, base: Section | undefined): Promise<SaveResult> {
       const mine = { heading: next.heading.slice(0, MAX_HEADING), body: next.body };
@@ -228,32 +233,47 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
       return id;
     },
 
-    /** Delete a section, only if nobody changed it since this device last saw it. */
-    async remove(id: string): Promise<void> {
+    /** Delete only the shared revision the person reviewed. An unconditional order write could still apply on refusal. */
+    async remove(id: string, reviewedSeq: number): Promise<boolean> {
       const cur = room.get(id);
-      if (!cur) return;
-      const order = orderedSections(room).map((s) => s.id).filter((x) => x !== id);
-      await room.batch([{ op: "del", id, ifSeq: cur.seq }, ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: order.length ? order : null }] : [])]);
+      if (room.status !== "live" || !room.capabilities.canWrite || !cur || cur.pending || cur.seq !== reviewedSeq) return false;
+      // orderedSections ignores missing IDs. Leave the order alone; the next arrangement can omit the deleted ID.
+      await room.remove(id, { ifSeq: reviewedSeq });
+      return true;
     },
 
-    async move(id: string, by: -1 | 1): Promise<void> {
+    async move(id: string, by: -1 | 1): Promise<"moved" | "boundary" | "missing"> {
       const order = orderedSections(room).map((s) => s.id);
       const i = order.indexOf(id), j = i + by;
-      if (i < 0 || j < 0 || j >= order.length) return;
+      if (i < 0) return "missing";
+      if (j < 0 || j >= order.length) return "boundary";
       [order[i], order[j]] = [order[j]!, order[i]!];
       await room.arrange({ order });
+      return "moved";
     },
 
     /**
-     * Settle a draft after comparing it: "mine" writes the author's text over the CURRENT shared text (a deliberate
-     * choice), "both" keeps the shared text then the draft under a divider, "theirs" discards the draft. The draft is
-     * removed only once the write is accepted; if the section changed again meanwhile, the draft stays, refreshed.
+     * Settle the version the author compared. "Mine" replaces it, "both" keeps it before the draft, and "theirs"
+     * discards the local draft. A different shared version must be compared before it can be changed.
      */
-    async recover(id: string, choice: "mine" | "both" | "theirs"): Promise<SaveResult> {
+    async recover(id: string, choice: "mine" | "both" | "theirs", compared?: Draft): Promise<SaveResult> {
       const draft = await drafts.get(id);
       if (!draft) return { ok: true, merged: false };
+      if (compared && (compared.savedAt !== draft.savedAt || !sameText(compared, draft))) {
+        changed();
+        return { ok: false, draft };
+      }
       if (choice === "theirs") { await drafts.remove(id); changed(); return { ok: true, merged: false }; }
       const cur = room.get(id);
+      const reviewed = (compared ?? draft).theirs;
+      const latest = shared(cur);
+      const matches = reviewed && latest ? reviewed.seq === latest.seq && sameText(reviewed, latest) : !reviewed && !latest;
+      if (!matches) {
+        const refreshed: Draft = { ...draft, theirs: latest, reason: reason(), savedAt: now() };
+        await drafts.put(refreshed);
+        changed();
+        return { ok: false, draft: refreshed };
+      }
       const value: Section = choice === "both" && cur
         ? { id, heading: cur.value.heading, body: `${cur.value.body}\n\n---\n\n${draft.body}` }
         : { id, heading: draft.heading, body: draft.body };
@@ -280,7 +300,7 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
 export type BriefSession = ReturnType<typeof briefSession>;
 
 /** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
-export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<number> {
+export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<{ count: number; confirmed: boolean }> {
   if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
   if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
   const parts = splitSections(text).slice(0, MAX_SECTIONS);
@@ -291,5 +311,10 @@ export async function shareAsBrief(room: BriefRoom, text: string, now = () => Da
     ...parts.map((p, i) => ({ op: "set" as const, id: ids[i]!, value: { id: ids[i]!, heading: p.heading, body: p.body }, ifSeq: 0 })),
     ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: ids }] : []),
   ]);
-  return parts.length;
+  // The collaboration room can resolve a batch after queuing it locally, before the project can see it.
+  const confirmed = ids.every((id, i) => {
+    const entry = room.get(id);
+    return entry && !entry.pending && sameText(entry.value, parts[i]!);
+  });
+  return { count: parts.length, confirmed };
 }

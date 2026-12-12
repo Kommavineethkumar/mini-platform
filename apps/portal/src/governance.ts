@@ -57,6 +57,42 @@ export function webhookUrlError(url: string): string | null {
   return null;
 }
 
+/** One row of a webhook's delivery log (PTL-40), from `GET /orgs/{o}/webhooks/{id}/deliveries`. The payload stays on the portal. */
+export interface WebhookDelivery {
+  id: string; event: string; status: string; attempts: number; error: string | null; createdAt: number; deliveredAt: number | null;
+}
+
+export function normDelivery(raw: unknown): WebhookDelivery {
+  const r: Record<string, unknown> = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return {
+    id: String(r.id ?? ""), event: String(r.eventAction ?? r.event ?? ""), status: String(r.status ?? "pending"),
+    attempts: n(r.attempts), error: typeof r.lastError === "string" && r.lastError ? r.lastError : null,
+    createdAt: n(r.createdAt), deliveredAt: typeof r.deliveredAt === "number" ? r.deliveredAt : null,
+  };
+}
+
+/** What a delivery came to, in words and a tone. A delivery that needed more than one try says so. */
+export function deliveryResult(d: Pick<WebhookDelivery, "status" | "attempts" | "error">): { label: string; tone: "ok" | "warn" | "danger" | "neutral"; detail: string } {
+  const tries = d.attempts > 1 ? ` after ${d.attempts} tries` : "";
+  if (d.status === "delivered") return { label: `Delivered${tries}`, tone: d.attempts > 1 ? "warn" : "ok", detail: "" };
+  if (d.status === "failed") return { label: `Failed${tries}`, tone: "danger", detail: d.error ?? "" };
+  if (d.status === "pending") return d.attempts > 0
+    ? { label: "Retrying", tone: "warn", detail: d.error ?? "" }
+    : { label: "Waiting to send", tone: "neutral", detail: "" };
+  return { label: d.status, tone: "neutral", detail: d.error ?? "" };
+}
+
+/** The event a delivery carried: the test event by name, an audit action as the portal wrote it. */
+export const deliveryEvent = (event: string): string => (event === "webhook.test" ? "Test event" : event || "Audit event");
+
+/** The toast after "Send test event". A portal that only queues the event says so, instead of claiming it arrived. */
+export function testWebhookWords(r: { ok: boolean; queued?: boolean; status?: number; error?: string }): { text: string; tone: "ok" | "error" } {
+  if (r.queued) return { text: "Test event queued. It shows in the delivery log once it is sent.", tone: "ok" };
+  if (r.ok) return { text: `Test event delivered${r.status ? ` (${r.status})` : ""}`, tone: "ok" };
+  return { text: `The receiver did not accept the test event${r.status ? ` (${r.status})` : ""}${r.error ? `: ${r.error}` : "."}`, tone: "error" };
+}
+
 // ---------------------------------------------------------------- access reviews
 
 /** Org owners and admins review the organisation; a workspace admin may review their own workspace. */
@@ -101,11 +137,11 @@ export function reviewScopeLabel(r: Pick<AccessReview, "scopeKind" | "scopeId">,
 export interface IdpMapping { group: string; workspaceId: string; role: string }
 export interface IdpChange { userId: string; email: string; group: string; workspaceId: string; from: string | null; to: string | null; reason: string }
 export interface IdpPlan {
-  applied: boolean; duplicate?: boolean; reason?: string;
+  applied: boolean; duplicate?: boolean; reason?: string; reviewBinding?: string; preparedApply?: boolean;
   gain: IdpChange[]; change: IdpChange[]; lose: IdpChange[];
   removeFromOrganization: string[];
   removalEffects: { revokes: string; keeps: string } | null;
-  protected: string[]; protectedNotes: { userId: string; email: string; reason: string }[]; pendingSignIn: unknown[]; skippedGroups: unknown[];
+  protected: string[]; protectedNotes: { userId: string; email: string; reason: string }[]; pendingSignIn: unknown[]; skippedGroups: { group: string; reason: string }[];
 }
 
 /** A row is complete when it names a provider group, a workspace and a workspace role; a group maps to one workspace once. */

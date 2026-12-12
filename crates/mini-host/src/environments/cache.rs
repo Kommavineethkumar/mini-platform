@@ -1234,6 +1234,12 @@ mod tests {
         // The oldest entry cannot be removed from its read-only parent.
         let version = locked.parent().unwrap().to_owned();
         fs::set_permissions(&version, fs::Permissions::from_mode(0o555)).unwrap();
+        // Root ignores the read-only bit, so there is nothing to lock (a container running tests as root).
+        if fs::write(version.join(".probe"), b"").is_ok() {
+            fs::set_permissions(&version, fs::Permissions::from_mode(0o755)).unwrap();
+            eprintln!("skipped: a read-only folder can still be written here (running as root)");
+            return;
+        }
 
         prune(&dir, now, CACHE_MAX);
 

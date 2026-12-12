@@ -1,0 +1,187 @@
+// @vitest-environment happy-dom
+// Intent tiling (Labs), end to end in the shell: with the switch off there is no field, no palette row and nothing runs.
+// On, the Arrange menu's field previews what the words would arrange (the because line, alternatives) without moving
+// anything; Arrange puts the views in their panes in one undo step and closes nothing; Undo arrangement returns exactly
+// what was on screen; a room's name enters the room; and reading the words never calls out.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { NOTES_APP, BROWSER_APP, TERMINAL_APP, AGENT_APP } from "../state/intentTile";
+import { __resetIntentTileForTests, arrangeIntent, canUndoIntent, previewIntent, tileWhy, undoIntent } from "../state/intentTileStore";
+import { labIntentTile } from "../state/labs";
+import { columns, dockOf, type ShellLayout } from "../state/layout";
+import { emptyHistory } from "../state/layoutHistory";
+import { emptyRooms, type Room } from "../state/rooms";
+import { __resetRoomsForTests, currentRoomId, roomsState } from "../state/roomsStore";
+import { apps, focusedId, layout, layoutHistory, toasts, winW } from "../state/store";
+import { runCommand } from "./commands";
+import { IntentTileField, TILE_EXAMPLES } from "./IntentTile";
+import { TILE_FIELD_ID } from "../state/intentTile";
+import { TILE_OPEN, TILE_UNDO, intentTilePaletteCommands, intentTilePaletteItems } from "./intentTileCommands";
+import { LayoutGlyph, LayoutPicker } from "./LayoutPicker";
+
+const app = (id: string, name: string, slots: string[] = ["pane"]) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots }] } }) as never;
+const start: ShellLayout = { mode: 1, items: [{ id: "t1", appId: TERMINAL_APP, viewId: "main", slot: "pane" }] };
+const launch: Room = {
+  id: "rm_launch", name: "Launch brief", tabs: {}, members: [], focus: "c0", zoom: null, origin: "save", pinned: false, visitedAt: 0, visits: [], createdAt: 0, updatedAt: 0,
+  layout: { id: "rm_launch", name: "Launch brief", kind: "bundle", pinned: false, mode: 2, weights: [1, 1], panes: [{ col: 0, appId: NOTES_APP, viewId: "main" }, { col: 1, appId: BROWSER_APP, viewId: "main" }], createdAt: 0, updatedAt: 0 },
+};
+
+let root: HTMLElement;
+const byText = (text: string) => [...root.querySelectorAll<HTMLElement>("button")].find((e) => e.textContent?.trim() === text);
+const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
+const field = () => root.querySelector<HTMLInputElement>(`#${TILE_FIELD_ID}`)!;
+const type = (text: string) => act(() => { const f = field(); f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); });
+const mount = (onDone = () => {}) => act(() => render(h(IntentTileField, { glyph: LayoutGlyph, onDone }), root));
+const shown = () => columns(layout.value).slice(0, layout.value.mode).map((v) => v.appId);
+
+beforeEach(() => {
+  localStorage.clear();
+  __resetIntentTileForTests();
+  __resetRoomsForTests("");
+  labIntentTile.value = false;
+  toasts.value = [];
+  winW.value = 1600;
+  apps.value = [app(NOTES_APP, "Notes"), app(BROWSER_APP, "Browser"), app(TERMINAL_APP, "Terminal", ["pane", "dock"]), app(AGENT_APP, "Agent", ["pane", "dock"])];
+  layout.value = start;
+  focusedId.value = "t1";
+  layoutHistory.value = emptyHistory;
+  root = document.createElement("div");
+  document.body.append(root);
+});
+afterEach(() => {
+  act(() => render(null, root));
+  root.remove();
+  __resetIntentTileForTests();
+  __resetRoomsForTests("");
+  labIntentTile.value = false;
+  apps.value = [];
+  vi.restoreAllMocks();
+});
+
+describe("with the lab off", () => {
+  it("shows no field, offers no rows and arranges nothing", () => {
+    mount();
+    expect(root.querySelector(".it")).toBeNull();
+    expect(previewIntent("notes and browser")).toBeNull();
+    expect(intentTilePaletteItems("notes and browser")).toEqual([]);
+    expect(intentTilePaletteCommands()).toEqual([]);
+    expect(runCommand("intenttile:notes and browser")).toBe(false);
+    expect(runCommand(TILE_UNDO)).toBe(false);
+    expect(runCommand(TILE_OPEN)).toBe(false);
+    labIntentTile.value = true;
+    const p = previewIntent("notes and browser")!;
+    labIntentTile.value = false;
+    expect(p.result.ok && arrangeIntent(p.result.plan)).toBe(false);
+    expect(layout.value).toBe(start);
+  });
+});
+
+describe("with the lab on", () => {
+  beforeEach(() => { labIntentTile.value = true; });
+
+  it("previews the arrangement and its because line without moving anything, and reads the words without calling out", () => {
+    const fetch = vi.spyOn(globalThis, "fetch");
+    mount();
+    expect(TILE_EXAMPLES.every((x) => byText(x))).toBe(true);
+    type("write the reply while reading the thread");
+    expect(root.querySelector(".it-because")?.textContent).toBe("Because “write” gives Notes the most space and “reading” keeps Browser beside it.");
+    expect([...root.querySelectorAll(".it-why li")].map((li) => li.textContent)).toContain("Nothing was closed: Terminal stays open out of sight, and Undo arrangement brings the old desk back.");
+    expect(root.querySelector(".it-glyph svg")).not.toBeNull();
+    expect(byText("Arrange")?.hasAttribute("disabled")).toBe(false);
+    expect(layout.value).toBe(start);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("Arrange sets the panes in one undo step, closes nothing, and Undo arrangement puts them back exactly", () => {
+    const done = vi.fn();
+    mount(done);
+    type("write the reply while reading the thread");
+    click(byText("Arrange"));
+    expect(done).toHaveBeenCalled();
+    expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
+    expect(columns(layout.value).map((v) => v.id)).toContain("t1"); // kept as a hidden column
+    expect(columns(layout.value)[0]!.size).toBe(2);
+    expect(focusedId.value).toBe(columns(layout.value)[0]!.id);
+    expect(toasts.value.at(-1)?.text).toBe("Because “write” gives Notes the most space and “reading” keeps Browser beside it.");
+    expect(tileWhy.value?.because).toContain("“write” gives Notes");
+    expect(canUndoIntent.value).toBe(true);
+    expect(intentTilePaletteCommands().map((c) => c.name)).toEqual([TILE_OPEN, TILE_UNDO]);
+    expect(runCommand(TILE_UNDO)).toBe(true);
+    expect(layout.value).toEqual(start);
+    expect(canUndoIntent.value).toBe(false);
+  });
+
+  it("with an empty field, says why the panes look like this and offers Undo arrangement", () => {
+    const p = previewIntent("debug with agent below")!;
+    // No editor here: "debug" finds the terminal that is open, and the agent goes to the dock.
+    expect(p.result.ok && p.result.plan.because).toBe("Because “debug” puts Terminal on the whole stage and “below” puts Agent in the dock.");
+    expect(p.result.ok && arrangeIntent(p.result.plan)).toBe(true);
+    expect(dockOf(layout.value)?.appId).toBe(AGENT_APP);
+    mount();
+    expect(root.querySelector(".it-done .it-because")?.textContent).toContain("“below” puts Agent in the dock");
+    click(byText("Undo arrangement"));
+    expect(layout.value).toEqual(start);
+    expect(root.querySelector(".it-done")).toBeNull();
+  });
+
+  it("an alternative changes the preview and is what Arrange applies", () => {
+    mount();
+    type("write the reply while reading the thread");
+    click(byText("Even split"));
+    expect(root.querySelector(".it-why li")?.textContent).toBe("You picked “Even split”. The lines below say what still holds.");
+    click(byText("Arrange"));
+    expect(columns(layout.value).slice(0, 2).map((v) => v.size)).toEqual([undefined, undefined]);
+  });
+
+  it("says when the panes already look like that, and when nothing matched", () => {
+    mount();
+    type("just the terminal");
+    expect(root.querySelector(".it-because")?.textContent).toMatch(/^The panes already look like this\./);
+    expect(byText("Arrange")?.hasAttribute("disabled")).toBe(true);
+    type("zorblax");
+    expect(root.querySelector(".it-miss")?.textContent).toContain("Nothing open or installed matched “zorblax”");
+    expect(byText("Arrange")?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("Undo arrangement refuses once the panes were changed by hand", () => {
+    const p = previewIntent("notes and browser")!;
+    expect(p.result.ok && arrangeIntent(p.result.plan)).toBe(true);
+    layout.value = { ...layout.value, mode: 1 };
+    expect(canUndoIntent.value).toBe(false);
+    expect(undoIntent()).toBe(false);
+    expect(toasts.value.at(-1)?.text).toContain("Use Undo layout instead");
+  });
+
+  it("the palette offers strong sentences with their because line and runs them", () => {
+    expect(intentTilePaletteItems("notes")).toEqual([]);
+    expect(intentTilePaletteItems("just the terminal")).toEqual([]); // already on screen
+    const [row] = intentTilePaletteItems("notes beside browser");
+    expect(row?.title).toBe("Arrange for “notes beside browser”");
+    expect(row?.sub).toBe("Because “notes” gives Notes the most space and “browser” keeps Browser beside it. Read on this device; nothing is closed.");
+    expect(runCommand((row!.data as { command: string }).command)).toBe(true);
+    expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
+  });
+
+  it("the Arrange menu carries the field once the lab is on (loaded with the menu)", async () => {
+    labIntentTile.value = false;
+    act(() => render(h(LayoutPicker, { x: 0, y: 0, onClose: () => {} }), root));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.getElementById(TILE_FIELD_ID)).toBeNull();
+    labIntentTile.value = true;
+    for (let i = 0; i < 50 && !document.getElementById(TILE_FIELD_ID); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.getElementById(TILE_FIELD_ID)).not.toBeNull();
+  });
+
+  it("a room's name enters the room, and Undo arrangement leaves it again", () => {
+    roomsState.value = { ...emptyRooms(), rooms: [launch] };
+    const p = previewIntent("the launch brief room")!;
+    expect(p.result.ok && p.result.plan.kind).toBe("room");
+    expect(p.result.ok && arrangeIntent(p.result.plan)).toBe(true);
+    expect(currentRoomId.value).toBe("rm_launch");
+    expect(shown()).toEqual([NOTES_APP, BROWSER_APP]);
+    expect(undoIntent()).toBe(true);
+    expect(currentRoomId.value).toBeNull();
+    expect(shown()).toEqual([TERMINAL_APP]);
+  });
+});

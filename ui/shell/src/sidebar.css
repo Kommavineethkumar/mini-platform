@@ -14,7 +14,7 @@
   --sb-fill: var(--hover, rgba(0, 0, 0, .045));
   --sb-fill2: color-mix(in srgb, var(--ink, #000) 7.5%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
-  --sb-sep: var(--hair, rgba(0, 0, 0, .09));
+  --sb-sep: var(--hair-0, rgba(0, 0, 0, .05));
   /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
   --sb-sel: var(--sel-strong, rgba(0, 0, 0, .08));
   --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(0, 0, 0, .11)), 0 1px 2px color-mix(in srgb, var(--ink, #000) 5%, transparent);
@@ -49,7 +49,7 @@
   --sb-fill: var(--hover, rgba(255, 255, 255, .055));
   --sb-fill2: color-mix(in srgb, var(--ink, #fff) 9%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #fff) 14%, transparent);
-  --sb-sep: var(--hair, rgba(255, 255, 255, .095));
+  --sb-sep: var(--hair-0, rgba(255, 255, 255, .06));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
   --sb-sel: var(--sel-strong, rgba(255, 255, 255, .115));
@@ -74,144 +74,175 @@
 .sidebar .num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
 /* band: workspace switcher and the sidebar menu (drag region of the window) */
-.sidebar .drag { min-height: max(var(--band-h, 48px), calc(var(--hit, 28px) + 8px)); flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 12px; -webkit-app-region: drag; }
+.sidebar .drag { min-height: max(var(--band-h, 48px), calc(var(--hit, 28px) + 8px)); flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2) 0 var(--sp-3); -webkit-app-region: drag; }
 .sidebar .drag.traffic { padding-left: 80px; }
 .sidebar .drag button { -webkit-app-region: no-drag; }
-.ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 6px; border-radius: 6px; display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: calc(13px * var(--text-scale, 1)); min-width: 0; color: var(--sb-label); }
+.ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px var(--sp-15); border-radius: var(--r-sm); display: flex; align-items: center; gap: 5px; font-weight: var(--fw-semibold); font-size: calc(13px * var(--text-scale, 1)); min-width: 0; color: var(--sb-label); }
 .ctx-btn:hover { background: var(--sb-fill2); }
 .ctx-btn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-btn .ws-mosaic { margin-right: 2px; }
+.ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
 /* A workspace's mosaic badge (frame/sidebar/WorkspaceMosaic.tsx): 14 px of dithered pixels, kept crisp when scaled. */
-.ws-mosaic { display: block; width: 14px; height: 14px; flex: none; border-radius: 4px; image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
+.ws-mosaic { display: block; width: 14px; height: 14px; flex: none; border-radius: var(--r-xs); image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
 .mi.ws-mi .mi-ic { width: 14px; }
-.sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: 6px; display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
+.sb-ib { width: var(--icon-hit, 26px); height: var(--icon-hit, 26px); flex: none; border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
-.sb-top { padding: 0 10px; display: flex; flex-direction: column; gap: 8px; flex: none; }
-.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: 9px; background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-top { padding: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
+.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill3); box-shadow: inset 0 0 0 1px var(--ns-glass-border, rgba(255, 255, 255, .12)); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: calc(13px * var(--text-scale, 1)); font-weight: 450; }
-.search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: calc(16px * var(--text-scale, 1)); }
+.search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
 
 /* favourites (Arc): pinned entries, then apps */
-.sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding-bottom: 6px; }
-.sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: 10px; background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); padding-bottom: var(--sp-15); }
+.sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
-.sb-pin:active { transform: scale(.97); }
+.sb-pin:active { transform: scale(var(--press-scale)); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: 8px; background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: 600; display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
+.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
-.app-btn { position: relative; width: var(--hit, 28px); height: var(--hit, 28px); border: 0; padding: 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: transparent; color: var(--sb-label2); flex: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.app-btn { position: relative; width: var(--hit, 28px); height: var(--hit, 28px); border: 0; padding: 0; border-radius: var(--r-md); display: flex; align-items: center; justify-content: center; background: transparent; color: var(--sb-label2); flex: none; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .app-btn:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .app-btn[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); color: var(--sb-label); }
-.app-btn.sb-pin { width: auto; height: max(40px, var(--hit, 28px)); border-radius: 10px; background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-sep) 55%, transparent); color: var(--sb-label); }
+.app-btn.sb-pin { width: auto; height: max(40px, var(--hit, 28px)); border-radius: var(--r-lg); background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-sep) 55%, transparent); color: var(--sb-label); }
 .app-btn.sb-pin:hover { background: var(--sb-fill2); }
 .app-btn.sb-pin[aria-pressed="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.app-btn .dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); }
-.sb-apps { display: flex; gap: 2px; padding: 4px 10px 0; flex: none; flex-wrap: wrap; }
+.app-btn .dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); }
+.sb-apps { display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-25) 0; flex: none; flex-wrap: wrap; }
 
 /* the list */
-.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 8px 1px; border-radius: 7px; color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.sb-item:hover { background: var(--sb-fill); }
-.sb-item.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--c-row-r, var(--r-md)); color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-item:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
+.sb-item.sel { background: var(--c-row-sel-c, var(--sb-sel)); box-shadow: var(--sb-selshadow); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }
-.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 4px 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: 8px; text-align: left; border-radius: 7px; color: inherit; }
+/* Pressed, for the sidebar's buttons with no pressed state of their own: one more wash over whatever fill hover gave. Under the
+   wash the search pill's quiet label would fall just short of 4.5:1, so it takes the full label colour; Tidy's tint is already as
+   deep as its ink allows, so it takes a line instead. */
+.sidebar :is(.ctx-btn, .sb-ib, .search-pill, .sb-allapps, .sw-add, .acct-btn, .th-card, .th-cell, .th-lens [role="radio"], .sb-loose button.t):active:not(:disabled) { background-image: linear-gradient(var(--sb-fill2), var(--sb-fill2)); }
+.sidebar .search-pill:active :is(.t, .kbd) { color: var(--sb-label); }
+.sidebar .sb-tidy:active { box-shadow: inset 0 0 0 var(--bw) var(--agent-line); }
+.sb-r { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; padding: 0 var(--sp-1) 0 calc(8px + var(--l) * 16px); display: flex; align-items: center; gap: var(--sp-2); text-align: left; border-radius: var(--r-md); color: inherit; }
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
+.sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-sm); }
 .sb-item.sel .sb-r .t { font-weight: 550; }
+/* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
+   while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
+.sb-item.sb-live-row { min-height: max(40px, var(--row, 28px)); }
+.sb-two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sb-two > .sb-head { flex: none; }
+.sb-live { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--agent-ink); font-size: var(--fs-meta); }
+.sb-item.needs { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); /* style-ok: the "Needs you" ring, the same inset ring a lifted row wears */ }
+.sb-item.needs .sb-fw::after { content: ""; position: absolute; inset: -3px; border-radius: var(--r-round); box-shadow: 0 0 0 1.5px var(--agent); animation: sb-needs-ping var(--dur-loop-slow) var(--ease) infinite; pointer-events: none; /* style-ok: a ring around the icon, not an elevation shadow */ }
+@keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
+:root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
-.sb-right { display: flex; align-items: center; gap: 6px; flex: none; }
-.sb-meta { color: var(--sb-label3); font-size: calc(11.5px * var(--text-scale, 1)); flex: none; font-weight: 400; font-variant-numeric: tabular-nums; }
+.sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
+.sb-meta { color: var(--sb-label3); font-size: calc(11.5px * var(--text-scale, 1)); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
-.sb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sb-accent); flex: none; }
-.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; gap: 0; }
-.sb-item:hover .sb-hov, .sb-item:focus-within .sb-hov { display: flex; }
-.sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):focus-within .sb-right { visibility: hidden; }
-.sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: 6px; display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
+.sb-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sb-accent); flex: none; }
+/* Drawn only for the pointer and for keyboard focus (after a press on the row they would stay up until focus moved on), but always
+   there: display: none made them unfocusable while the row was not focused, so Shift+Tab from the next row skipped Snooze and Close,
+   and Tab itself lost them for the instant between leaving the row's button and arriving. Unseen, they take no press. */
+.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: 0; pointer-events: none; }
+.sb-item:hover .sb-hov, .sb-item:has(:focus-visible) .sb-hov { opacity: 1; pointer-events: auto; }
+.sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):has(:focus-visible) .sb-right { visibility: hidden; }
+.sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
 .sb-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-fw { position: relative; flex: none; display: block; color: var(--sb-label); }
-.sb-fw > img, .sb-fw > svg, .sb-fw > span { display: block; width: 100%; height: 100%; border-radius: 4px; object-fit: contain; }
-.sb-fb { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--sb-ring); display: grid; place-items: center; }
+.sb-fw > img, .sb-fw > svg, .sb-fw > span { display: block; width: 100%; height: 100%; border-radius: var(--r-xs); object-fit: contain; }
+.sb-fb { position: absolute; right: -4px; bottom: -3px; width: 10px; height: 10px; border-radius: var(--r-round); /* style-ok: deepens the brand orange so the white bolt holds 4.5:1 */ background: color-mix(in srgb, var(--agent) 70%, black); box-shadow: 0 0 0 1.5px var(--sb-ring); display: grid; place-items: center; }
+/* In the dark theme the brand orange is bright enough on its own, so the fill stays bright and the bolt goes dark (8:1); in light the fill is deepened so the white bolt holds. */
+.dark .sb-fb, .mini.dark .sb-fb { background: var(--agent); --on-fb: var(--on-upd-tip); }
 .sb-fb svg { width: 7px !important; height: 7px !important; }
 .sb-disc { position: absolute; left: calc(var(--l) * 16px - 6px); top: 50%; transform: translateY(-50%); width: 14px; height: 16px; border: 0; background: transparent; padding: 0; display: grid; place-items: center; color: var(--sb-label3); z-index: 1; }
 .sb-disc.in { position: static; transform: none; margin-right: -4px; width: 14px; }
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
 .sb-fstack { display: flex; gap: 3px; flex: none; }
-.sb-empty { margin: 8px 18px; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; color: var(--sb-label3); }
+.sb-empty { margin: var(--sp-2) 18px; font-size: calc(12px * var(--text-scale, 1)); line-height: 1.45; color: var(--sb-label3); }
 
 /* section headers */
 .sb-secrow { flex: none; }
-.sb-sechead { width: 100%; display: flex; align-items: center; gap: 4px; min-height: max(30px, var(--hit-sm, 24px)); padding: 8px 16px 0; border: 0; background: transparent; font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; color: var(--sb-label3); text-align: left; }
+.sb-sechead { width: 100%; display: flex; align-items: center; gap: var(--sp-1); min-height: max(30px, var(--hit-sm, 24px)); padding: var(--sp-2) var(--sp-4) 0; border: 0; background: transparent; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--sb-label3); text-align: left; }
 .sb-sechead > svg:not(:first-child) { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .sb-sechead:hover > svg, .sb-sechead:focus-visible > svg { opacity: 1; }
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
 .sb-sechead.static { cursor: default; }
 .sb-sechead.static > svg { opacity: 1; }
-.sb-mh { min-height: 22px; padding: 0 8px; display: flex; align-items: center; font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; color: var(--faint); gap: 6px; }
+.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--faint); gap: var(--sp-15); }
 
 /* Day (06) */
-.sb-dayh { padding: 0 6px 10px; }
-.sb-dayh .d1 { font-size: calc(21px * var(--text-scale, 1)); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.sb-dayh { padding: 0 var(--sp-15) var(--sp-25); }
+.sb-dayh .d1 { font-size: calc(21px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.02em; line-height: 1.2; }
 .sb-dayh .d2 { font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); margin-top: 1px; }
 .sb-slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); flex: none; }
-.sb-slot .tm { font-size: calc(10.5px * var(--text-scale, 1)); color: var(--sb-label3); text-align: right; padding: 10px 6px 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sb-slot .bd { position: relative; padding: 2px 0 4px; min-width: 0; }
+.sb-slot .tm { font-size: calc(10.5px * var(--text-scale, 1)); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-slot .bd { position: relative; padding: var(--sp-05) 0 var(--sp-1); min-width: 0; }
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
-.sb-slot .sb-item { margin-left: 6px; margin-right: 8px; }
+.sb-slot .sb-item { margin-left: var(--sp-15); margin-right: var(--sp-2); }
 .sb-now { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 16px; align-items: center; flex: none; }
-.sb-now .tm { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: 600; color: var(--sb-red); text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; }
-.sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: 10px; border-radius: 1px; }
-.sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: 50%; background: var(--sb-red); }
-.sb-dusk { margin: 6px 16px 0; display: flex; gap: 7px; align-items: flex-start; font-size: calc(11px * var(--text-scale, 1)); line-height: 1.4; color: var(--sb-label3); }
+.sb-now .tm { font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--danger-ink, var(--sb-red)); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
+.sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
+.sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
+.sb-dusk { margin: var(--sp-15) var(--sp-4) 0; display: flex; gap: 7px; align-items: flex-start; font-size: calc(11px * var(--text-scale, 1)); line-height: 1.4; color: var(--sb-label3); }
 .sb-dusk svg { margin-top: 1px; }
 .l-day .sb-sechead.static { gap: 3px; }
 
 /* Stacks (07) */
-.sb-stackh { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px 2px 16px; flex: none; color: var(--sb-label); }
-.sb-stackh .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-stackh { display: flex; align-items: center; gap: var(--sp-15); min-height: 30px; padding: var(--sp-1) var(--sp-25) var(--sp-05) var(--sp-4); flex: none; color: var(--sb-label); }
+.sb-stackh .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-onscreen { animation: sb-rise var(--dur-enter) var(--ease); }
 @keyframes sb-rise { from { opacity: 0; transform: translateY(8px) } }
-.sb-pilerow { display: flex; align-items: center; gap: 12px; min-height: 54px; width: calc(100% - 16px); margin: 0 8px 2px; padding: 0 8px; border: 0; border-radius: 9px; background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
-.sb-pilerow:hover { background: var(--sb-fill); }
+.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.sb-pilerow:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
 .sb-pilerow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sb-pilerow .nm { font-size: calc(13px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sb-label); }
 .sb-pilerow .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-pile { position: relative; width: 46px; height: 38px; flex: none; perspective: 120px; }
-.sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: 4px; background: var(--ground); box-shadow: 0 0 0 .5px var(--hair3), 0 2px 5px color-mix(in srgb, var(--ink, #000) 10%, transparent); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
+.sb-th { --i: 0; position: absolute; width: 34px; height: 26px; border-radius: var(--r-xs); background: var(--ground); box-shadow: 0 0 0 .5px var(--hair3), 0 2px 5px color-mix(in srgb, var(--ink, #000) 10%, transparent); overflow: hidden; top: 6px; left: calc(var(--i) * 5px); transform: rotateY(22deg) scale(calc(.86 + var(--i) * .07)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease), left var(--dur-layout) var(--ease); }
 .dark .sb-th { box-shadow: 0 0 0 .5px rgba(255, 255, 255, .12), 0 2px 5px rgba(0, 0, 0, .4); background: #2a2a2e; }
 .sb-th:not(.img)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--c); }
 .sb-th:not(.img)::after { content: ""; position: absolute; left: 5px; right: 7px; top: 11px; height: 9px; background: repeating-linear-gradient(var(--sb-fill3) 0 1.5px, transparent 1.5px 4px); }
 .sb-th > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sb-th .sb-fw { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; }
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
-.sb-loose { display: flex; align-items: center; gap: 8px; min-height: max(32px, var(--row, 28px)); margin: 6px 8px 0; padding: 0 6px 0 8px; border-radius: 8px; flex: none; color: var(--sb-label2); }
-.sb-loose .t { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-md); flex: none; color: var(--sb-label2); }
+/* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.sb-loose .t { flex: 1; align-self: stretch; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
-.sb-tidy { display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px 0 7px; border: 0; border-radius: 6px; color: var(--agent-ink) !important; font-weight: 500; font-size: calc(12px * var(--text-scale, 1)); background: color-mix(in srgb, var(--agent) 11%, transparent); flex: none; }
+/* The count is a button as tall as its row (a 24px target at the least), with room about the words for its focus ring: the
+   padding is taken back by the margin, so the words sit where they did. */
+.sb-loose button.t { align-self: stretch; min-height: var(--hit-sm, 24px); margin: 0 calc(-1 * var(--sp-15)); padding: 0 var(--sp-15); border-radius: var(--r-sm); }
+.sb-loose button.t:focus-visible { outline-offset: -2px; }
+.sb-tidy { display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px 0 7px; border: 0; border-radius: var(--r-sm); color: var(--agent-ink) !important; font-weight: var(--fw-medium); font-size: calc(12px * var(--text-scale, 1)); background: color-mix(in srgb, var(--agent) 11%, transparent); flex: none; }
 .sb-tidy:hover { background: color-mix(in srgb, var(--agent) 18%, transparent); }
 
 /* side panel, run card, footer */
-.sb-panel { margin: 8px 10px; border-radius: 10px; background: var(--ground); box-shadow: var(--canvas-shadow); height: 240px; flex: none; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.sb-panel { margin: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--ground); box-shadow: var(--canvas-shadow); height: 240px; flex: none; display: flex; flex-direction: column; overflow: hidden; position: relative; }
 .sb-panel .phead { min-height: max(30px, var(--hit, 28px)); }
 .sb-panel .pbody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .sb-panel .pbody > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
-.zone-side { margin: 8px 10px; height: 120px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); box-shadow: inset 0 0 0 1.5px var(--hair2); }
-.run-card { margin: 4px 10px 6px; padding: 9px 10px; border-radius: 10px; background: var(--agent-wash); font-size: calc(12px * var(--text-scale, 1)); border: 0; text-align: left; width: calc(100% - 20px); color: var(--sb-label); }
+.zone-side { margin: var(--sp-2) var(--sp-25); height: 120px; border-radius: var(--r-lg); display: flex; align-items: center; justify-content: center; font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); box-shadow: inset 0 0 0 1.5px var(--hair2); }
+.run-card { margin: var(--sp-1) var(--sp-25) var(--sp-15); padding: 9px var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12px * var(--text-scale, 1)); border: 0; text-align: left; width: calc(100% - 20px); color: var(--sb-label); }
 .run-card:hover { background: color-mix(in srgb, var(--agent) 16%, transparent); }
-.sb-foot { min-height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 9px; }
-.sb-foot .ib { color: var(--sb-label2) !important; border-radius: 6px; }
+.sb-foot { min-height: 44px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 9px; }
+.sb-foot .ib { color: var(--sb-label2) !important; border-radius: var(--r-sm); }
 .sb-foot .ib:hover { background: var(--sb-fill2); color: var(--sb-label) !important; }
-.acct-btn { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: 7px; min-width: 0; }
+.acct-btn { display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: var(--r-md); min-width: 0; }
 .acct-btn:hover { background: var(--sb-fill2); }
 .acct-btn .t { font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
 
 /* resize grip, sheet and scrim (narrow windows) */
 .sb-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 11px; cursor: col-resize; z-index: 8; touch-action: none; }
 .sb-edge { position: fixed; left: 0; top: 0; bottom: 0; width: 8px; z-index: 44; }
+/* Right-to-left layouts reveal from the right edge (flow TAB-27), and the peek slides in from that side. */
+.sb-edge[data-edge="right"] { left: auto; right: 0; }
 .sb-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; border-radius: 1px; background: transparent; transition: background var(--t-quick), width var(--dur-fast) var(--ease), left var(--dur-fast) var(--ease); }
 .sb-grip:hover::after, .sb-grip:focus-visible::after { background: var(--sb-accent); }
 /* The line alone is 1 px of accent (3 px scaled): the ring is the indicator (2.4.7, 2.4.11), drawn inside the grip so no
@@ -219,7 +250,7 @@
 .sb-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sb-grip[data-active]::after { left: 4px; width: 3px; background: var(--sb-accent); }
 /* The detent tick: shown while the width is held in a detent (212, 252, 300). */
-.sb-grip::before { content: ""; position: absolute; left: 2px; top: 50%; width: 7px; height: 28px; margin-top: -14px; border-radius: 4px;
+.sb-grip::before { content: ""; position: absolute; left: 2px; top: 50%; width: 7px; height: 28px; margin-top: -14px; border-radius: var(--r-xs);
   background: var(--detent-tick, var(--sys-accent)); opacity: 0; transform: scaleY(.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-pop, var(--ease)); }
 .sb-grip[data-detent]::before { opacity: 1; transform: none; }
 .sb-grip[data-release="hide"]::after { background: var(--sb-label3); }
@@ -240,21 +271,35 @@
 /* Stage modes (state/stageMode.ts). The strip: only the sidebar shows, with no grip; without a host that resizes the
    window it floats centred on the plane and glides to the left edge when the stage attaches. */
 .shell[data-stage="launcher-strip"] .sb-grip { display: none; }
-.shell[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet) { left: calc(50% - var(--sbw) / 2); top: 8px; bottom: 8px; border-radius: 14px; box-shadow: var(--pop-shadow); }
+.shell[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet) { left: calc(50% - var(--sbw) / 2); top: 8px; bottom: 8px; border-radius: var(--r-2xl); box-shadow: var(--pop-shadow); }
 /* Full-skin, sidebar: the sidebar is the window, capped at 420 px and centred above that. */
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sidebar:not(.sheet) { width: min(100%, 420px); left: max(0px, calc(50% - 210px)); }
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sb-grip { display: none; }
-.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: 14px; background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-bg) 80%, var(--sb-ring)); -webkit-backdrop-filter: blur(40px) saturate(1.9); backdrop-filter: blur(40px) saturate(1.9); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--c-dlg-r, var(--r-2xl)); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--c-pop-sh, var(--pop-shadow)); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+/* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
+   not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
+.shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
-.sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
+.sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
+@keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
+.sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
-.sidebar.rail .sb-top { padding: 0 12px; align-items: center; }
-.sidebar.rail .app-row { flex-direction: column; align-items: center; gap: 2px; }
-.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: 9px; }
+/* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the
+   account stay in the window. The last --sp-4 is padding under a fade, so a list that fits loses nothing and one that scrolls
+   shows that it goes on. */
+.sidebar.rail .sb-top {
+  padding: 0 var(--sp-3) var(--sp-4); align-items: center; flex-shrink: 1; min-height: 0; overflow-x: hidden; overflow-y: auto;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
+}
+.sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
+.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: var(--r-lg); }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.sidebar.rail .sb-scroll { padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.sidebar.rail .sb-foot { flex-direction: column; height: auto; padding: 8px 0; gap: 4px; }
+/* The app in front still answers the pointer. After the rules above, which set the whole background. */
+.app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
+.sidebar.rail .sb-scroll { padding: var(--sp-2); display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }
+.sidebar.rail .sb-foot { flex-direction: column; height: auto; padding: var(--sp-2) 0; gap: var(--sp-1); }
 .sidebar.rail .drag { padding: 0; justify-content: center; }
 
 /* Reduced motion comes from the kit tokens (durations collapse for the setting and the system preference). */
@@ -262,30 +307,32 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sidebar.sheet, :root:not([data-motion="full"]) .sb-onscreen { animation-name: mini-fade; } }
 
 /* Agent presence on app buttons and favicons: the live dot breathes (kit keyframes; stops under reduced motion). */
-.app-btn .dot::after, .sb-fb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--agent); opacity: .45; animation: mini-breathe 2.2s var(--ease) infinite; will-change: transform, opacity; pointer-events: none; }
+.app-btn .dot::after, .sb-fb::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); opacity: .45; animation: mini-breathe 2.2s var(--ease) infinite; will-change: transform, opacity; pointer-events: none; }
 .sb-fb > svg { position: relative; z-index: 1; }
 :root[data-motion="reduced"] .app-btn .dot::after, :root[data-motion="reduced"] .sb-fb::after { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-btn .dot::after, :root:not([data-motion="full"]) .sb-fb::after { animation: none; opacity: 0; } }
 
 /* "All apps": the way to every installed app, below the pinned ones. The count is the apps the sidebar does not show. */
-.sb-allapps { min-height: max(30px, var(--row, 28px)); width: 100%; border: 0; border-radius: 8px; background: transparent; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; color: var(--sb-label2); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.sb-allapps { min-height: max(30px, var(--row, 28px)); width: 100%; border: 0; border-radius: var(--r-md); background: transparent; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label2); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .sb-allapps:hover, .sb-allapps[aria-expanded="true"] { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-allapps .t { flex: 1; font-size: calc(12.5px * var(--text-scale, 1)); }
-.sb-allapps .n { font-size: calc(11px * var(--text-scale, 1)); line-height: calc(16px * var(--text-scale, 1)); min-width: 18px; padding: 0 5px; text-align: center; border-radius: 8px; background: var(--sb-fill2); color: var(--sb-label2); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.sb-allapps .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: 4px; padding: 0 4px; line-height: calc(16px * var(--text-scale, 1)); }
+.sb-allapps .n { font-size: calc(11px * var(--text-scale, 1)); line-height: calc(16px * var(--text-scale, 1)); min-width: 18px; padding: 0 5px; text-align: center; border-radius: var(--r-md); background: var(--sb-fill2); color: var(--sb-label2); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.sb-allapps .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
 .app-btn .cnt { position: absolute; right: -2px; bottom: -2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--sb-fill2); color: var(--sb-label2); font-size: 9.5px; line-height: 14px; text-align: center; box-shadow: 0 0 0 1.5px var(--sb-ring); font-variant-numeric: tabular-nums; letter-spacing: 0; }
 
 /* Update icon (AK23): a small round badge with an up arrow, distinct from the attention dot. */
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent-fill); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The 16 px badge takes a 24 px press (WCAG 2.5.8), a ring that reaches little into its neighbours. Under a finger it stays
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
-.upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); }
 .upd-btn:hover { transform: scale(1.12); }
 .upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
 .upd-btn[data-state="error"] { background: var(--danger, #c8372d); }
+/* Needs review (What it can touch lab): the update asks for more access, so the icon takes amber, the colour for "needs you". */
+.upd-btn[data-needs="review"] { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); }
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
@@ -311,33 +358,34 @@
 .sb-item.redacted .t { color: var(--sb-label2); }
 
 /* Tab Zero and Sites use the same glass, selection and typography as the other directions. */
-.sidebar .sb-inbox-title { padding: 0 16px 8px; letter-spacing: -.02em; }
+.sidebar .sb-inbox-title { padding: 0 var(--sp-4) var(--sp-2); letter-spacing: -.02em; }
 .sidebar .sb-inbox-title span { margin-left: 7px; font-size: calc(13px * var(--text-scale, 1)); letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.sidebar .sb-inbox-tabs { gap: 1px; padding: 2px; background: var(--sb-fill2); }
+.sidebar .sb-inbox-tabs { gap: 1px; padding: var(--sp-05); background: var(--sb-fill2); }
 .sidebar .sb-inbox-tabs button { min-height: var(--hit-sm, 24px); padding: 0 9px; font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label); }
 .sidebar .sb-inbox-tabs button:hover { background: var(--sb-fill); }
-.sidebar .sb-inbox-tabs button[aria-pressed="true"] { background: var(--sb-sel); font-weight: 500; }
-.sidebar .sb-inbox-row { position: relative; gap: 9px; padding: 0 6px 0 4px; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.sidebar .sb-inbox-dot { margin: 0 1px 0 2px; }
+.sidebar .sb-inbox-tabs button[aria-pressed="true"] { background: var(--sb-sel); font-weight: var(--fw-medium); }
+.sidebar .sb-inbox-row { position: relative; gap: 9px; padding: 0 var(--sp-15) 0 var(--sp-1); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sidebar .sb-inbox-dot { margin: 0 1px 0 var(--sp-05); }
 .sidebar .sb-inbox-dot.unread { background: var(--sb-accent); }
-.sidebar .sb-inbox-dot.unread + .sb-inbox-open .sb-inbox-text > span { font-weight: 600; }
-.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: 9px; }
+.sidebar .sb-inbox-dot.unread + .sb-inbox-open .sb-inbox-text > span { font-weight: var(--fw-semibold); }
+.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: var(--r-md); }
 .sidebar .sb-inbox-text small { font-size: calc(11.5px * var(--text-scale, 1)); margin-top: 1px; }
-.sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: 6px; display: grid; place-items: center; opacity: 0; }
+.sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
 .sidebar .sb-inbox-later:hover { color: var(--sb-label); background: var(--sb-fill2); }
-.sidebar .sb-sites-grid { padding: 2px 10px 6px; }
-.sidebar .sb-site { padding: 4px 0 7px; border-radius: 10px; font-size: calc(10.5px * var(--text-scale, 1)); }
+.sidebar .sb-sites-grid { padding: var(--sp-05) var(--sp-25) var(--sp-15); }
+.sidebar .sb-site { padding: var(--sp-1) 0 7px; border-radius: var(--r-lg); font-size: calc(10.5px * var(--text-scale, 1)); }
 .sidebar .sb-site-icon { flex: none; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .sidebar .sb-site:hover .sb-site-icon { background: var(--sb-fill2); }
 .sidebar .sb-site:active .sb-site-icon { transform: scale(.94); }
-.sidebar .sb-site[aria-pressed="true"] { color: var(--sb-label); font-weight: 500; }
+.sidebar .sb-site[aria-pressed="true"] { color: var(--sb-label); font-weight: var(--fw-medium); }
 .sidebar .sb-site[aria-pressed="true"] .sb-site-icon { background: var(--sb-sel); }
-.sidebar .sb-sites-heading { align-items: center; padding: 8px 10px 6px 16px; font-size: calc(13px * var(--text-scale, 1)); }
+.sidebar .sb-sites-heading { align-items: center; padding: var(--sp-2) var(--sp-25) var(--sp-15) var(--sp-4); font-size: calc(13px * var(--text-scale, 1)); }
 .sidebar .sb-sites-heading span { font-size: calc(11.5px * var(--text-scale, 1)); font-variant-numeric: tabular-nums; }
 
+/* Mini's "Off" (html[data-transparency="full"]) cancels the system's Reduce Transparency; the :where() guard adds no specificity. */
 @media (prefers-reduced-transparency: reduce) {
-  .sidebar.sheet {
+  .sidebar.sheet:where(:not(:root[data-transparency="full"] *)) {
     background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), var(--sb-ring);
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
@@ -345,20 +393,28 @@
 
 /* Docked .sidebar.glass stays transparent so .shell paints one unified plane across sidebar, top band and gutter;
    only the floating slide-over .sheet paints its own card surface. */
+/* The slide-over floats over page text and must hide it, so it is solid (even 5% lets a page ghost through): the
+   transparency slider tunes the docked sidebar fully and the sheet only within that floor. */
 html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
-  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) calc(100% - var(--sidebar-transparency)), transparent);
+  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop));
 }
+/* Above live native pages (lifted) no blur reaches them: the sheet is solid there, like every other overlay. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-overlays-lifted] .sidebar.sheet { background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); }
 
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
 .sb-item[draggable="true"] { -webkit-user-drag: element; }
 .sb-item.lifting { opacity: .45; transition: opacity var(--dur-fast) var(--ease); }
+/* A row lifted from the keyboard (Space, flow TAB-31): it stays in place, raised and ringed, while the hairline shows where it would land. */
+.sb-item.kb-lifted { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent), var(--sb-selshadow); /* style-ok: the same accent ring a drop target wears ([data-drop="into"] below) */ }
 .sb-item[data-drop="before"]::before, .sb-item[data-drop="after"]::after {
   content: ""; position: absolute; left: calc(6px + var(--l) * 16px); right: 6px; height: 2px; border-radius: 1px;
   background: var(--sys-accent); pointer-events: none; transform-origin: left center; animation: sb-hairline var(--dur-fast) var(--ease);
 }
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
-.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+/* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
 :root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
 :root[data-motion="reduced"] .sb-item.lifting { transition: none; }
@@ -381,106 +437,45 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
   .sidebar.sheet { width: min(300px, calc(100vw - 56px - var(--safe-left))); }
 }
 
-.sb-engine-badge { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 5px; border: 1px solid var(--hair2); border-radius: 5px; color: var(--sb-label2); font-size: calc(9px * var(--text-scale, 1)); line-height: calc(14px * var(--text-scale, 1)); font-weight: 500; }
+.sb-engine-badge { max-width: 70px; }
 /* The tint is the whole plane's (styles.css --shell-tint): the docked sidebar adds none of its own, so no seam shows. */
 .shell:has(> .sidebar[data-tint]) > .sidebar:not(.sheet)::before { display: none; }
 .sidebar:not(.sheet) { border-right: none; }
 /* A detached window's sidebar: which apps it lists (Sidebar.tsx `detachedAppIds`). */
-.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px; padding: 3px 9px; min-height: 24px; border: 0; border-radius: 999px; background: var(--sb-fill); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
-.sb-scope:hover { background: var(--sb-fill2); color: var(--sb-label); }
-.sb-scope .t { font-weight: 600; color: var(--sb-label); }
-.sb-scope .alt::before { content: "·"; margin-right: 6px; color: var(--sb-label3); }
+.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); padding: 3px 9px; min-height: 24px; border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--sb-fill)); box-shadow: var(--c-chip-sh, none); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
+.sb-scope:hover { background: var(--c-row-hov-c, var(--sb-fill2)); color: var(--sb-label); }
+.sb-scope .t { font-weight: var(--fw-semibold); color: var(--sb-label); }
+.sb-scope .alt::before { content: "·"; margin-right: var(--sp-15); color: var(--sb-label3); }
 @media (forced-colors: active) { .sb-scope { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; } }
 
 /* ---------------------------------------------------------------- pinned layouts (frame/sidebar/PinnedLayouts.tsx)
    Saved layouts pinned to the sidebar: a short list under the favourites (full), glyph buttons (rail). */
-.sb-lays { flex: none; padding: 2px 0 6px; }
-.sb-lays-h { padding: 4px 18px 2px; font-size: calc(11px * var(--text-scale, 1)); font-weight: 600; color: var(--sb-label3); letter-spacing: .02em; }
+.sb-lays { flex: none; padding: var(--sp-05) 0 var(--sp-15); }
+.sb-lays-h { padding: var(--sp-1) 18px var(--sp-05); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--sb-label3); letter-spacing: .02em; }
 .sb-lays-list { list-style: none; margin: 0; padding: 0; }
-.sb-lay { position: relative; display: flex; align-items: center; min-height: max(30px, var(--row, 28px)); margin: 0 8px 1px; border-radius: 7px; color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease); }
+.sb-lay { position: relative; display: flex; align-items: center; min-height: max(30px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--r-md); color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease); }
 .sb-lay:hover { background: var(--sb-fill); }
 .sb-lay.sel { background: var(--sb-sel); box-shadow: inset 0 0 0 1px var(--ns-glass-border, transparent); }
-.sb-lay-go { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 8px; border: 0; background: transparent; color: inherit; text-align: left; border-radius: 7px; }
+.sb-lay-go { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; background: transparent; color: inherit; text-align: left; border-radius: var(--r-md); }
 .sb-lay-go .lp-glyph { color: var(--sb-label2); }
 .sb-lay.sel .sb-lay-go .lp-glyph { color: var(--sb-accent); }
 .sb-lay-go .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-lay .sb-lay-more { opacity: 0; margin-right: 2px; }
+.sb-lay .sb-lay-more { opacity: 0; margin-right: var(--sp-05); }
 .sb-lay:hover .sb-lay-more, .sb-lay:focus-within .sb-lay-more { opacity: 1; }
 .sb-lay:hover .sb-meta, .sb-lay:focus-within .sb-meta { display: none; }
-.sidebar.rail .sb-lays-rail { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 2px 0; border-top: 1px solid var(--sb-sep); border-bottom: 1px solid var(--sb-sep); }
+.sidebar.rail .sb-lays-rail { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: var(--sp-05) 0; border-top: 1px solid var(--sb-sep); border-bottom: 1px solid var(--sb-sep); }
 .sidebar.rail .sb-lay-ic { color: var(--sb-label2); }
 .sidebar.rail .sb-lay-ic.sel, .sidebar.rail .sb-lay-ic[aria-current="true"] { background: var(--sb-sel); color: var(--sb-accent); }
 :root[data-motion="reduced"] .sb-lay { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-lay { transition: none; } }
 @media (forced-colors: active) { .sb-lay.sel, .sidebar.rail .sb-lay-ic.sel { outline: 2px solid Highlight; } .ws-mosaic { forced-color-adjust: none; } }
 
-/* A theme pack's dock or island (layout.switcher, state/themePack.ts): the rail laid along the bottom edge instead of down the side.
-   It is the same sidebar with the same controls, so nothing goes out of reach, and it only holds while the sidebar is a
-   rail. Liquid Glass keeps its own floating sidebar. */
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail { --dock-h: 52px; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  top: auto; left: 0; right: 0; bottom: 0; width: auto; height: calc(var(--dock-h) + var(--safe-bottom));
-  padding: 0 calc(10px + var(--safe-right)) var(--safe-bottom) calc(10px + var(--safe-left));
-  flex-direction: row; align-items: center; justify-content: center; gap: 10px;
-}
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .drag { display: none; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses) { flex-direction: row; align-items: center; padding: 0; gap: 4px; border: 0; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .sb-scroll { flex: 0 1 auto; min-width: 0; flex-direction: row; padding: 0; overflow-x: auto; overflow-y: hidden; }
-/* The shell sets the rail width on itself inline, so the band and the stage are moved by their own edges. */
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .topband { left: var(--safe-left); }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .main { left: var(--safe-left); bottom: calc(var(--dock-h) + var(--safe-bottom)); }
-/* The strip (below) sits under the top band, so the stage starts under it and runs to the bottom edge. */
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .main { top: calc(var(--band-h) + var(--dock-h)); bottom: 0; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail:not([data-skin="immersive"]) .main { border-radius: 0; }
-/* The island is the dock drawn as one floating capsule, as wide as what it holds. The stage keeps the same room below it. */
-:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail { --dock-h: 60px; }
-:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  left: 50%; right: auto; bottom: calc(8px + var(--safe-bottom)); translate: -50% 0; width: max-content; height: 44px;
-  max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right)); padding: 0 12px;
-  border-radius: 999px; background: var(--raised); box-shadow: var(--pop-shadow);
-}
-
-/* The strip is the dock laid under the top band instead of along the bottom edge. */
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail { --dock-h: 44px; }
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  top: var(--band-h); bottom: auto; height: var(--dock-h);
-  padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); border-bottom: 1px solid var(--hair);
-}
-/* The fan is one round control in the bottom corner, over the page: at rest it shows Search, and under the pointer or
-   with the keyboard inside it, it opens upwards into the whole rail. Every control stays in the tab order, so tabbing
-   into it opens it. On a touch screen its one control opens Search, and the lists hold the apps. */
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail { --dock-h: 0px; }
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  left: calc(12px + var(--safe-left)); right: auto; bottom: calc(12px + var(--safe-bottom)); width: 48px; height: auto;
-  max-height: 48px; padding: 4px; flex-direction: column-reverse; justify-content: flex-start; gap: 4px;
-  border-radius: 24px; background: var(--raised); box-shadow: var(--pop-shadow); overflow: hidden; z-index: 30;
-  transition: max-height var(--dur-enter) var(--ease);
-}
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet):is(:hover, :focus-within) {
-  max-height: calc(100% - var(--band-h) - 24px - var(--safe-bottom)); overflow-y: auto;
-}
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses, .sb-scroll) { flex-direction: column-reverse; overflow: visible; }
-html:root[data-motion="reduced"][data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; } }
-
-/* How a theme pack opens the lists over the page (layout.lists). card: a floating card in the bottom corner. shelf: a
-   wide low panel along the bottom edge. Under 800 px the narrow-window rule decides instead. */
-@media (min-width: 800px) {
-  :root[data-pack-lists="card"] .sidebar.sheet { top: auto; width: 300px; height: min(calc(64 * var(--dvh)), 520px); animation-name: sb-rise; }
-  :root[data-pack-lists="shelf"] .sidebar.sheet {
-    top: auto; left: 50%; translate: -50% 0; width: min(640px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
-    max-width: none; height: min(calc(48 * var(--dvh)), 420px); animation-name: sb-rise;
-  }
-}
-html:root[data-motion="reduced"][data-pack-lists] .sidebar.sheet { animation-name: mini-fade; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-lists] .sidebar.sheet { animation-name: mini-fade; } }
-
 /* Where a theme pack shows that an app is working (layout.working, state/themePack.ts). The shell marks the app's button and
    its pane with data-working while the app reports it; the activity pill in the top band stays for every choice.
    dot: a pulsing dot on the corner of the app's button. mark: a blinking bar at its leading edge. banner: a line along
    the top edge of the app's pane. With motion reduced each is drawn steady. */
 :root[data-pack-working="dot"] .app-wrap:has(> .app-btn[data-working])::after {
-  content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%;
+  content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: var(--r-round);
   background: var(--sb-accent, var(--accent)); box-shadow: 0 0 0 2px var(--sb-bg, var(--ground)); pointer-events: none;
   animation: pk-pulse 1.4s ease-in-out infinite;
 }
@@ -519,17 +514,65 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 
 /* Environment switcher (frame/EnvironmentMenu.tsx) and the badge in a window bound to a remote environment */
 .env-item { display: flex; flex-direction: column; }
-.env-row { display: flex; align-items: center; gap: 2px; }
+.env-row { display: flex; align-items: center; gap: var(--sp-05); }
 .env-row > .mi { flex: 1; min-width: 0; }
-.env-err { padding: 0 8px 4px 30px; font-size: calc(11px * var(--text-scale, 1)); color: var(--danger-ink); overflow-wrap: anywhere; }
-.env-form { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 6px; }
-.env-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.sb-env { display: flex; flex-direction: column; gap: 1px; padding: 0 14px 6px; min-width: 0; font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); }
-.sb-env.rail { padding: 4px 2px; align-items: center; text-align: center; }
-.sb-env-line { display: flex; gap: 6px; min-width: 0; }
+.env-err { padding: 0 var(--sp-2) var(--sp-1) 30px; font-size: calc(11px * var(--text-scale, 1)); color: var(--danger-ink); overflow-wrap: anywhere; }
+.env-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-15); }
+.env-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
+.sb-env { display: flex; flex-direction: column; gap: 1px; padding: 0 var(--sp-35) var(--sp-15); min-width: 0; font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); }
+.sb-env.rail { padding: var(--sp-1) var(--sp-05); align-items: center; text-align: center; }
+.sb-env-line { display: flex; gap: var(--sp-15); min-width: 0; }
 .sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
-.sb-env-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
+.sb-env.rail { max-width: 100%; box-sizing: border-box; }
+.sb-env.rail .sb-env-line { max-width: 100%; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
 .sb-env-note { overflow-wrap: anywhere; }
 .env-group { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* Labs, Ask from where it asked: a permission card waits in a tab that is not in front (state/askPulse.ts). A calm, slow breath
+   in the info tint; still under reduced motion. */
+.sb-ask { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+.sb-ask-pin { min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--info); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+@keyframes sb-ask-breathe { 50% { opacity: .45 } }
+:root[data-motion="reduced"] .sb-ask, :root[data-motion="reduced"] .sb-ask-pin { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-ask, :root:not([data-motion="full"]) .sb-ask-pin { animation: none; } }
+
+/* Apps that grow (labs.grow): a tiny size mark under an app button, one to four steps wide; a wilted app's icon is greyed. The
+   button's tooltip says the tile's sentence, so the mark is never the only signal. */
+.app-wrap[data-grow]::before {
+  content: ""; position: absolute; left: 50%; bottom: 0; translate: -50% 0;
+  height: var(--bw-strong); border-radius: var(--r-pill); background: var(--muted); opacity: var(--op-dim); pointer-events: none;
+  width: calc(var(--sp-1) * var(--grow-steps, 1));
+}
+.app-wrap[data-grow="2"] { --grow-steps: 2; }
+.app-wrap[data-grow="3"] { --grow-steps: 3; }
+.app-wrap[data-grow="4"] { --grow-steps: 4; }
+.app-wrap[data-grow-stage="wilted"] > .app-btn { filter: grayscale(1); opacity: var(--op-soft); }
+.app-wrap[data-grow-stage="wilted"]::before { background: transparent; border: var(--bw) dashed var(--muted); height: 0; }
+@media (forced-colors: active) { .app-wrap[data-grow]::before { background: CanvasText; } }
+
+/* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the selection loses its accent and its
+   weight, as in a native sidebar. Tokens (kit tokens.css --inactive-*), so every theme gets it. */
+/* Only the selection's accent goes grey: unread dots, badges and focus rings keep theirs. */
+html.mini-inactive .sidebar :is(.sb-gly.acc, .sb-lay.sel .sb-lay-go .lp-glyph, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"]) { color: var(--sb-label3); }
+html.mini-inactive .sidebar :is(.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"], .app-btn[aria-pressed="true"], .sb-lay.sel, .sb-lay-ic.sel, .sb-lay-ic[aria-current="true"], .app-btn[aria-current="true"]) {
+  background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent);
+}
+/* The selected row reads the look's fill; the shared rule above keeps the pins and layout buttons on --sb-sel. Same specificity (0,4,1). */
+html.mini-inactive .sidebar .sb-item.sel { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)) }
+/* White on the dark theme's red is 3.4:1 at 10px; under a look the badge fill deepens to 5:1 (no look: the shared red). */
+@media not (forced-colors: active) {
+  :root[data-look].dark .sb-badge { background: color-mix(in srgb, var(--sb-red) 78%, #000); } /* style-ok: the shared red, deepened toward black for 4.5:1 text */
+}
+html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
+@media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }
+/* Picked with Cmd- or Ctrl-click for "Make a stack…" (flow TAB-05): an outline, so it never reads as the open row. */
+.sb-item.picked { box-shadow: inset 0 0 0 1px var(--accent); }
+/* The "Make a stack" dialog (frame/sidebar/MakeStack.tsx): the tabs to tick, scrolled when there are many. */
+.mk-stack-tabs { border: 0; padding: 0; margin-inline: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); max-height: min(320px, calc(50 * var(--dvh))); overflow: auto; }
+.mk-stack-note { margin-top: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }

@@ -8,6 +8,7 @@
 //! buttons that assistive technology knows, and gives Linux its window manager's title bar and keyboard moves. A custom
 //! bar would have to rebuild each of those, so the shell draws no window controls and reserves no room for them there.
 
+use mini_host::os::Os;
 use tao::window::WindowBuilder;
 
 /// How a platform's windows draw their title bar.
@@ -32,15 +33,18 @@ impl TitleBar {
         }
     }
 
+    /// The title bar a system's windows get.
+    pub const fn for_os(os: Os) -> Self {
+        match os {
+            Os::Mac => Self::Overlay,
+            Os::Windows => Self::Frameless,
+            Os::Linux => Self::Native,
+        }
+    }
+
     /// This build's title bar.
     pub fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Overlay
-        } else if cfg!(windows) {
-            Self::Frameless
-        } else {
-            Self::Native
-        }
+        Self::for_os(Os::current())
     }
 
     /// Whether the shell must leave the window's top-left corner to the traffic lights: only macOS draws window controls
@@ -101,15 +105,15 @@ mod tests {
     }
 
     #[test]
-    fn this_build_gets_its_platform_title_bar() {
-        let expected = if cfg!(target_os = "macos") {
-            TitleBar::Overlay
-        } else if cfg!(windows) {
-            TitleBar::Frameless
-        } else {
-            TitleBar::Native
-        };
-        assert_eq!(TitleBar::current(), expected);
+    fn every_system_gets_its_title_bar() {
+        assert_eq!(TitleBar::for_os(Os::Mac), TitleBar::Overlay);
+        assert_eq!(TitleBar::for_os(Os::Windows), TitleBar::Frameless);
+        assert_eq!(TitleBar::for_os(Os::Linux), TitleBar::Native);
+        for os in Os::ALL {
+            // The shell picks its layout from the same name the host picks the frame from.
+            assert_eq!(TitleBar::for_platform(os.id()), TitleBar::for_os(os), "{os:?}");
+            assert_eq!(TitleBar::for_os(os).apply(WindowBuilder::new()).window.decorations, !os.is_windows(), "{os:?}");
+        }
     }
 
     #[test]
@@ -125,6 +129,21 @@ mod tests {
     fn windows_is_frameless_and_only_there() {
         let wb = TitleBar::Frameless.apply(WindowBuilder::new());
         assert!(!wb.window.decorations, "Frameless draws no native frame; the shell draws the caption buttons");
+    }
+
+    /// `setAppearance:` makes AppKit lay the title bar out again, which moves the window buttons off the row
+    /// `place_traffic_lights` put them on (seen on the real window: 18 pt up, flush with the top edge, until the next
+    /// resize). A shell window's appearance is therefore never changed without placing them again.
+    #[test]
+    fn a_light_dark_change_puts_the_window_buttons_back() {
+        let src = include_str!("native.rs");
+        let sets: Vec<usize> = src.match_indices("crate::macos::set_appearance(&w.window").map(|(i, _)| i).collect();
+        assert_eq!(sets.len(), 1, "the one place a shell window's appearance changes");
+        for at in sets {
+            let after = &src[at..(at + 900).min(src.len())];
+            let end = after.find("\n        }").unwrap_or(after.len());
+            assert!(after[..end].contains("crate::macos::place_traffic_lights(&w.window"), "set_appearance must be followed by place_traffic_lights");
+        }
     }
 
     /// Window creation needs an event loop, so the call sites are checked as source: every shell window takes its title bar

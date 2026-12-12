@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetInfo } from "@mini/types";
+import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetData, type WidgetInfo } from "@mini/types";
 import {
   addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
   addTopbarWidget, parseTopbarWidgets, setSidebarWidgetStyle, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
+  ISLANDS_PREVIEW, ISLANDS_TITLE, RIVER_WIDGET_KEY, withLabPreviews,
 } from "./widgetsModel";
 
 const gw = (o: Partial<ReturnType<typeof galleryWidgets>[number]> = {}) => ({ key: "a/w", appId: "a", appName: "A", widget: "w", title: "W", description: "", sizes: ["m"], defaultSize: "m", placements: ["dashboard"], availability: "installed", needsInput: false, ...o }) as ReturnType<typeof galleryWidgets>[number];
@@ -23,6 +24,29 @@ describe("gallery", () => {
     expect(widgetsOfApp(all, "c")).toHaveLength(1);
     expect(filterGallery(all, "zed").map((w) => w.title)).toEqual(["Zed"]);
     expect(filterGallery(all, "", "sidebar").map((w) => w.title)).toEqual(["Now"]);
+  });
+});
+
+describe("a lab that changes what a widget shows", () => {
+  const upNext: WidgetData = { kind: "timeline", title: "Up next", items: [{ title: "Design review", subtitle: "Review" }] };
+  const schedule = gw({ key: RIVER_WIDGET_KEY, appId: "dev.mini.schedule", widget: "next", title: "Up next", preview: upNext });
+  const other = gw({ preview: { kind: "metric", value: "1" } });
+
+  it("previews Schedule's Up next as the next two islands while the River lab is on, as the widget itself then shows", () => {
+    const [s, o] = withLabPreviews([schedule, other], { river: true });
+    expect(s).toMatchObject({ key: RIVER_WIDGET_KEY, title: "Up next", previewTitle: ISLANDS_TITLE, preview: ISLANDS_PREVIEW });
+    expect(ISLANDS_PREVIEW.title).toBe("Next two islands");
+    // The words name no event: the rows carry the titles, and the private row stays marked private.
+    expect(ISLANDS_PREVIEW.items?.map((i) => i.subtitle)).toEqual(["45 minutes free before the next island", "30 minutes free between them"]);
+    expect(ISLANDS_PREVIEW.items?.map((i) => i.private)).toEqual([false, true]);
+    expect(o).toBe(other);
+  });
+
+  it("leaves every card as declared while the lab is off, and a Library card that is not installed either way", () => {
+    expect(withLabPreviews([schedule, other], { river: false })).toEqual([schedule, other]);
+    const notInstalled = { ...schedule, availability: "catalog" as const };
+    expect(withLabPreviews([notInstalled], { river: true })[0]).toBe(notInstalled);
+    expect(withLabPreviews([{ ...schedule, availability: "disabled" }], { river: true })[0]?.previewTitle).toBe(ISLANDS_TITLE);
   });
 });
 

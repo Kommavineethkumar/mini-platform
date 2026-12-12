@@ -3,8 +3,8 @@
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
-import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
+import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -67,6 +67,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         return [];
       }
     },
+    async listSkillsForResume(context) {
+      return asSkills(await ctx.cap("actions.invoke", "skillsForResume", skillContext(context)));
+    },
     async readSkill(id, context) {
       return asSkillBody(await ctx.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
     },
@@ -74,9 +77,12 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async listTools() {
       return asActions(await ctx.cap("actions.invoke", "list", {}));
     },
-    async invoke(action, input, task, mode?: Mode): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
-      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}) }));
+      // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
+      // The retry key goes along, so a call sent twice (a resumed run) runs once.
+      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}), ...key }));
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
@@ -91,7 +97,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         // The invoke that raised this request held the call for `waitMs` and, on Mini's host, ended with that `pending`
         // answer: an approval decided later is only recorded on the request (used up by the next matching invoke), never
         // run by that ended invocation. So `allowed` without a result means the action has not run (`WaitResult.execution`).
-        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}) };
+        // Stain (labs): a request whose address the person swapped on the card binds its approval to the rewritten input.
+        const swapped = swappedInputOf(req);
+        return { status, decision: typeof req?.decision === "string" ? req.decision : undefined, answer: answerOf(req), result, ...(status === "allowed" && !result ? { execution: "not_run" as const } : {}), ...(status === "allowed" && !result && swapped ? { input: swapped } : {}) };
       } catch (e) {
         if ((e as { code?: string })?.code !== "not_found") throw e;
         // `not_found` does not say whether this host has no wait op (docs/CHANGE_REQUESTS.md) or no such request: either
@@ -111,6 +119,10 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key });
         return (r?.value ?? undefined) as never;
       },
+      getMany: batchKvReader(
+        (keys) => ctx.cap("storage.kv", "getMany", { keys }),
+        async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
+      ),
       async set(key, value) {
         await ctx.cap("storage.kv", "set", { key, value });
       },
@@ -141,6 +153,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     },
     async endTask(task) {
       await ctx.cap("actions.invoke", "endTask", { task });
+    },
+    async stainChat(task, chat) {
+      await ctx.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
 }

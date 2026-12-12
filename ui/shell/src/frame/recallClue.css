@@ -1,0 +1,84 @@
+/* Half-remembered's clue form (frame/RecallClue.tsx): drawn in place of the palette's list and detail. Tokens only. */
+.rcl { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rcl-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4) var(--sp-15); }
+.rcl-title { display: flex; flex-direction: column; min-width: 0; }
+.rcl-title b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.rcl-title .muted { font-size: var(--fs-sm); }
+.rcl-clues { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-4) var(--sp-25); border-bottom: 1px solid var(--hair); flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.rcl-row { display: grid; grid-template-columns: minmax(0, 9em) 1fr; gap: var(--sp-3); align-items: center; }
+.rcl-label { font-size: var(--fs-sm); color: var(--muted); }
+.rcl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.rcl-chip { border: 0; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-25); min-height: var(--hit-sm); cursor: default; }
+.rcl-chip:hover { background: var(--hover); }
+.rcl-chip[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
+.rcl-chip:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-count { font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-4) var(--sp-1); }
+/* The clues give way before the results do: in a short window the form scrolls and what fits stays in view. */
+.rcl-list { flex: 1 0 auto; min-height: calc(var(--hit-sm) * 3); max-height: 100%; overflow-y: auto; padding: var(--sp-1) var(--sp-15) var(--sp-15); outline: none; }
+.rcl-list:focus-visible { box-shadow: inset 0 0 0 1px var(--focus-line); }
+.rcl-opt { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); cursor: default; }
+.rcl-opt[aria-selected="true"] { background: var(--sel); }
+.rcl-opt:hover:not([aria-selected="true"]) { background: var(--hover); }
+.rcl-opt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rcl-opt-main .a { font-size: var(--fs-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcl-opt-main .b { font-size: var(--fs-meta); color: var(--muted); }
+.rcl-opt-main .why { font-size: var(--fs-meta); color: var(--ink2); }
+.rcl-fit { flex: none; width: 48px; height: 4px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.rcl-fit i { display: block; height: 100%; background: var(--progress); }
+.rcl-acts { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
+.rcl-empty { padding: var(--sp-3) var(--sp-25); font-size: var(--fs-sm); }
+.rcl-foot { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
+.rcl-hint { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+/* The form brings its own key hints: the palette's footer steps aside while it is open. */
+.palette:has(.rcl) .pal-foot { display: none; }
+/* "Pick panes" (round six): a small map of the remembered layout, one toggle per pane at its remembered width. */
+.rcl-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4); border-top: 1px solid var(--hair); }
+.rcl-pick-head { display: flex; flex-direction: column; min-width: 0; }
+.rcl-pick-head b { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.rcl-pick-head .muted { font-size: var(--fs-meta); }
+.rcl-pick-map { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rcl-pick-cols { display: flex; gap: var(--sp-1); }
+.rcl-pick-dock { display: flex; }
+.rcl-pane { flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-25); min-height: var(--hit-sm); cursor: default; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
+.rcl-pane:hover { background: var(--hover); }
+.rcl-pane[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); font-weight: var(--fw-medium); }
+.rcl-pane:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-pick-acts { display: flex; gap: var(--sp-15); align-items: center; }
+/* How sure (round ten): a picked chip that is only a maybe has a dashed edge; the How sure row names each level. */
+.rcl-chip[aria-pressed="true"][data-level="maybe"] { box-shadow: inset 0 0 0 1px var(--sel-strong-line); background: var(--fill); outline: 1px dashed var(--sel-strong-line); outline-offset: -1px; }
+.rcl-chip[aria-pressed="true"][data-level="maybe"]:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rcl-chip[data-level] { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.rcl-level { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
+.rcl-chip[data-level="sure"] .rcl-level { color: var(--ink); }
+.rcl-sure-note { font-size: var(--fs-meta); }
+/* Round thirteen: "Nothing left. Loosen …?" and, after the press, "Put it back". */
+.rcl-loosen { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.rcl-loosened { padding: 0 var(--sp-4) var(--sp-1); }
+/* The sketch (frame/RecallSketch.tsx): a miniature screen of three columns and a dock, the thing marked with a question mark. */
+.rcl-modes { display: flex; gap: var(--sp-1); flex: none; border: 0; margin: 0; padding: 0; min-width: auto; }
+.rsk-screen { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); border: 0; margin: 0; min-width: auto; border-radius: var(--r-md); background: var(--fill2); max-width: 30em; }
+.rsk-cols { display: flex; gap: var(--sp-1); }
+.rsk-dock { display: flex; }
+.rsk-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); padding: var(--sp-2) var(--sp-15); min-height: calc(var(--hit-sm) * 2); cursor: default; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--hair); }
+.rsk-dock .rsk-cell { min-height: var(--hit-sm); flex-direction: row; }
+.rsk-cell:hover { background: var(--hover); }
+.rsk-cell:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.rsk-cell small { font-size: var(--fs-meta); }
+.rsk-cell[data-thing="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
+.rsk-cell[data-level] { color: var(--ink); background: var(--fill); }
+.rsk-cell[data-level="maybe"] { outline: 1px dashed var(--sel-strong-line); outline-offset: -1px; }
+.rsk-cell[data-level="sure"] { box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
+.rsk-cell[data-level="sure"] .rcl-level { color: var(--ink); }
+.rsk-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rsk-q { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* A result's own layout, the thing marked: shown on the selected row. */
+.rsk-mini { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); width: 7em; }
+.rsk-mini-cols, .rsk-mini-dock { display: flex; gap: var(--sp-05); }
+.rsk-mini-cell { flex: 1 1 0; min-width: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-05); }
+.rsk-mini-cell[data-thing="true"] { background: var(--sel-strong); color: var(--ink); font-weight: var(--fw-semibold); }
+/* "Words in its name": a plain field under What it was, with a line on what it is read against. */
+.rsk-name-field { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; max-width: 30em; }
+.rsk-name-field small { font-size: var(--fs-meta); }
+
+/* Forget on a typed palette row (frame/recallPaletteForget.tsx), in the row's detail. */
+.pal-recall-forget { font-size: var(--fs-sm); }

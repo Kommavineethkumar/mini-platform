@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 53 Menu bar</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* ===== copied from ui/shell/src/pages/menubar/menubar.css (MenuBarPopover.tsx, GlanceSections.tsx) =====
+   The popover is a native Menu Bar Extra window; here it is drawn as a 340px panel hanging from the top-right corner. */
+.mb-pop {
+  width: 340px;
+  max-height: 760px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  background: color-mix(in srgb, var(--sheet) 88%, transparent);
+  color: var(--ink);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: var(--fs-lead);
+  flex: 1;
+  min-width: 0;
+}
+
+.mb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+
+.mb-dot.paused {
+  background: var(--warn);
+}
+
+.mb-dot.locked {
+  background: var(--muted);
+}
+
+.mb-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.mb-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 9px;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  border: 1px solid var(--hair);
+  text-align: left;
+  color: inherit;
+}
+
+button.mb-stat {
+  cursor: pointer;
+}
+
+button.mb-stat:hover {
+  background: var(--hover);
+}
+
+.mb-stat.attn {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--fill));
+}
+
+.mb-stat .v {
+  font-size: var(--fs-lead);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-stat .k {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.mb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.mb-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-row:hover,
+.mb-row:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.mb-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.mb-row .lbl {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-locked-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 18px 14px;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  border: 1px solid var(--hair);
+}
+
+.mb-locked-card .ttl {
+  font-weight: 600;
+  font-size: var(--fs-body);
+}
+
+.mb-locked-card .sub {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  max-width: 240px;
+}
+
+.mb-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hair);
+}
+
+/* Live sections drawn from the glance model (GlanceSections.tsx). */
+.mb-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mb-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-h {
+  margin: 0;
+  padding: 0 2px;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mb-quiet,
+.mb-note {
+  padding: 10px 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-quiet {
+  text-align: center;
+}
+
+.mb-req,
+.mb-act {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 9px;
+  border-radius: var(--r-md);
+  background: var(--fill);
+  border: 1px solid var(--hair);
+}
+
+.mb-req[data-risk="high"] {
+  border-color: var(--warn);
+}
+
+.mb-act.ended {
+  opacity: 0.7;
+}
+
+.mb-req-text,
+.mb-act-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mb-req-text .app,
+.mb-act-text .sub {
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+
+.mb-req-text .sum,
+.mb-act-text .ttl,
+.mb-act-text .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-req-text .sum,
+.mb-act-text .ttl {
+  font-size: var(--fs-body);
+}
+
+.mb-req-acts {
+  display: flex;
+  gap: 6px;
+}
+
+.mb-act-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-act-main:focus-visible,
+.mb-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.mb-bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--hair);
+  overflow: hidden;
+}
+
+.mb-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.mb-bar.busy > span {
+  width: 35%;
+  opacity: 0.6;
+}
+
+.mb-err {
+  grid-column: 1 / -1;
+  font-size: var(--fs-sm);
+  color: var(--danger, var(--warn));
+}
+
+.mb-chips,
+.mb-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 9px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.mb-chip:hover {
+  background: var(--hover);
+}
+
+.mb-chip:disabled,
+.mb-req-acts .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mb-val {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+}
+
+.mb-locked-counts {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+/* Mock-only: where the panel hangs, the menu bar extra button, and the kit Checkbox (ui/kit Checkbox) as classes. */
+.mbx-wrap { position: absolute; top: 46px; right: 18px; z-index: 40; filter: drop-shadow(0 18px 40px rgba(0,0,0,.22)); }
+.mbx-wrap[hidden] { display: none; }
+.mbx-wrap .mb-pop { -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); overflow: auto; }
+.mbx-btn[aria-expanded="true"] { background: var(--fill2); }
+.mbx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn, #d9822b); position: absolute; top: 5px; right: 5px; }
+.mbx-check { display: flex; gap: 8px; align-items: flex-start; position: relative; cursor: pointer; }
+.mbx-check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mbx-check .box { width: 16px; height: 16px; flex: none; border-radius: 4px; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); }
+.mbx-check input:checked + .box { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.mbx-check input:not(:checked) + .box svg { visibility: hidden; }
+.mbx-check input:disabled ~ * { opacity: .5; }
+.mbx-check input:focus-visible + .box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mbx-check .sub { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.mk-home { height: 100%; overflow: auto; background: var(--ground); padding: 28px 36px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .mb-bar.busy > span { animation: none !important; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const W_MAX = 3, A_MAX = 4;
+  // Glance model (state/glanceModel.ts), fictional content.
+  const st = {
+    paused: null, open: true,
+    requests: [
+      { id: "r1", appName: "Harbour Site", summary: "Publish the winter opening hours page", risk: "normal", inPlace: true, undo: "1 hour" },
+      { id: "r2", appName: "Agent", summary: "Pay the print shop invoice, €84.00", risk: "high", inPlace: false },
+    ],
+    activities: [
+      { key: "a1", appId: "files", icon: "download", tint: "accent", title: "Copying photo archive", subtitle: "1.8 of 4.2 GB", progress: 0.43, actions: [{ id: "stop", label: "Stop" }] },
+      { key: "a2", appId: "agent", icon: "agent", tint: "agent", title: "Tidying the studio handbook", subtitle: "Agent · step 3 of 5", progress: null, actions: [{ id: "pause", label: "Pause" }] },
+    ],
+    widgets: [
+      { app: "schedule", widget: "next", title: "Next up", appName: "Schedule", text: "Photo review, 11:00", on: true },
+      { app: "sysmon", widget: "battery", title: "Battery", appName: "System", text: "62%", on: true },
+      { app: "tide", widget: "today", title: "Tide today", appName: "Tide Tables", text: "High 14:52", on: false },
+      { app: "notes", widget: "pinned", title: "Pinned note", appName: "Notes", text: "Lantern walk sign-up", on: false },
+    ],
+    actions: [
+      { appId: "notes", id: "new", icon: "edit", title: "New note", appName: "Notes", on: true },
+      { appId: "schedule", id: "free", icon: "cal", title: "Find a free hour", appName: "Schedule", on: true },
+      { appId: "files", id: "shot", icon: "file", title: "Screenshot to Files", appName: "Files", on: false },
+      { appId: "browser", id: "read", icon: "book", title: "Save page to read later", appName: "Browser", on: false },
+    ],
+    apps: [
+      { appId: "files", name: "Files", activities: true, status: true, status_t: "4.2 GB free", icon: "folder" },
+      { appId: "agent", name: "Agent", activities: true, status: false, icon: "agent" },
+      { appId: "schedule", name: "Schedule", activities: true, status: true, status_t: "2 today", icon: "cal" },
+      { appId: "teamboard", name: "Teamboard", activities: false, status: true, status_t: "Desk: Ana", icon: "users" },
+    ],
+  };
+  const DEF = JSON.stringify({ w: st.widgets.map((w) => w.on), a: st.actions.map((a) => a.on), p: st.apps.map((a) => [a.activities, a.status]) });
+  const snapDef = () => JSON.stringify({ w: st.widgets.map((w) => w.on), a: st.actions.map((a) => a.on), p: st.apps.map((a) => [a.activities, a.status]) }) === DEF;
+  const busy = new Set();
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Northwind Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "dashboard"],
+      sections: [{ title: "Today", rows: [{ app: "dashboard", title: "Dashboard", sel: true }, { app: "notes", title: "Studio handbook", agent: true }] }] },
+    title: "Dashboard",
+    bandRight: `<button type="button" class="ib nodrag mbx-btn" id="mbx-btn" aria-haspopup="dialog" aria-controls="mbx" aria-expanded="true" title="Mini in the menu bar" style="position:relative">${I("zap", 15)}<span class="mbx-dot" aria-hidden="true"></span><span class="sr-only">Mini in the menu bar</span></button>`,
+    panes: [{ app: "dashboard", appName: "Dashboard", html: `<div class="mk-app"><div class="mk-home"><h1 class="t-head" style="margin:0 0 6px">Good morning, Sam</h1><p class="muted" style="margin:0 0 18px">Mini keeps a small status window in the Mac menu bar. It shows what needs you and what is running, even when this window is hidden.</p><div class="card" style="max-width:520px;padding:16px"><div class="cap">Behind the menu bar</div><p style="margin:6px 0 0;font-size:var(--fs-body)">Use the bolt button at the top right, or press <span class="kbd">⌃⌥M</span>, to open and close it.</p></div></div></div>` }],
+  });
+  f.shell.insertAdjacentHTML("beforeend", `<div class="mbx-wrap" id="mbx"></div>`);
+  const host = f.shell.querySelector("#mbx"), btn = f.band.querySelector("#mbx-btn");
+  const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const pauseSummary = () => st.paused ? `Paused (${Math.max(1, Math.ceil((st.paused - Date.now()) / 60000))}m)` : "Active";
+
+  function draw(focusSel) {
+    const reqs = st.requests, acts = st.activities.filter((a) => (st.apps.find((p) => p.appId === a.appId) || { activities: true }).activities);
+    const status = st.apps.filter((a) => a.status && a.status_t), widgets = st.widgets.filter((w) => w.on), actions = st.actions.filter((a) => a.on);
+    const quiet = !reqs.length && !acts.length && !status.length && !widgets.length && !actions.length;
+    host.hidden = !st.open; btn.setAttribute("aria-expanded", String(st.open));
+    btn.querySelector(".mbx-dot").style.display = reqs.length ? "" : "none";
+    host.innerHTML = `<div class="mb-pop" role="dialog" aria-label="Mini menu bar status">
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="mbx-said"></div>
+      <div class="mb-head"><div class="mb-title"><span class="mb-dot${st.paused ? " paused" : ""}" aria-hidden="true"></span><span>Mini</span><span class="muted" style="font-size:var(--fs-sm);font-weight:400">${pauseSummary()}</span></div>
+        <button type="button" class="ib" data-mb="palette" aria-label="Command palette" title="Command palette">${I("zap", 15)}</button><button type="button" class="ib" data-mb="settings" aria-label="Settings" title="Settings">${I("gear", 15)}</button>
+        <button type="button" class="btn sm" data-mb="pause" aria-label="${st.paused ? "Resume background activity" : "Pause background activity for 15 minutes"}">${I(st.paused ? "play" : "pause", 13)} ${st.paused ? "Resume" : "Pause"}</button></div>
+      <div class="mb-body">${quiet ? `<div class="mb-quiet">All quiet</div>` : `
+        ${reqs.length ? `<section class="mb-sec" aria-label="Needs you"><h2 class="mb-h">Needs you</h2>${reqs.map((r) => `<div class="mb-req" data-risk="${r.risk}" data-req="${r.id}"><div class="mb-req-text"><span class="app">${esc(r.appName)}</span><span class="sum">${esc(r.summary)}</span></div><div class="mb-req-acts">
+          <button type="button" class="btn sm" data-needs data-deny="${r.id}" aria-label="Don't allow: ${esc(r.appName)}, ${esc(r.summary)}"${busy.has(r.id) ? " disabled" : ""}>Don't allow</button>
+          ${r.inPlace ? `<button type="button" class="btn primary sm" data-allow="${r.id}" aria-label="Allow once: ${esc(r.appName)}, ${esc(r.summary)}"${busy.has(r.id) ? " disabled" : ""}>Allow once</button>` : `<button type="button" class="btn sm" data-mb="requests">Review in Mini</button>`}</div></div>`).join("")}</section>` : ""}
+        ${acts.length ? `<section class="mb-sec" aria-label="Now"><h2 class="mb-h">Now</h2>${acts.map((a) => `<div class="mb-act${a.ended ? " ended" : ""}" data-act="${a.key}"><button type="button" class="mb-act-main" aria-label="${esc(a.appId === "agent" ? "Agent" : st.apps.find((p) => p.appId === a.appId).name)}: ${esc(a.title)}" data-openapp="${a.appId}">${I(a.icon, 15, `var(--${a.tint})`)}<span class="mb-act-text"><span class="ttl">${esc(a.title)}</span><span class="sub">${esc(a.subtitle)}</span></span></button>
+          ${a.actions.length && !a.ended ? `<div class="mb-req-acts">${a.actions.map((x) => `<button type="button" class="btn sm" data-actx="${a.key}/${x.id}"${busy.has(a.key + "/" + x.id) ? " disabled" : ""}>${esc(x.label)}</button>`).join("")}</div>` : ""}
+          ${a.progress !== undefined && !a.ended ? `<div class="mb-bar${typeof a.progress === "number" ? "" : " busy"}" role="progressbar" aria-label="${esc(a.title)}" aria-valuemin="0" aria-valuemax="100"${typeof a.progress === "number" ? ` aria-valuenow="${Math.round(a.progress * 100)}"` : ""}><span${typeof a.progress === "number" ? ` style="width:${Math.round(a.progress * 100)}%"` : ""}></span></div>` : ""}</div>`).join("")}</section>` : ""}
+        ${status.length || widgets.length ? `<section class="mb-sec" aria-label="Status">${status.length ? `<div class="mb-chips">${status.map((s) => `<button type="button" class="mb-chip" data-openapp="${s.appId}">${I(s.icon, 13, "var(--muted)")}<span>${esc(s.status_t)}</span></button>`).join("")}</div>` : ""}${widgets.map((w) => `<button type="button" class="mb-row" data-openapp="${w.app}"><span class="lbl">${esc(w.title)}</span><span class="mb-val">${esc(w.text)}</span></button>`).join("")}</section>` : ""}
+        ${actions.length ? `<section class="mb-sec" aria-label="Quick actions"><div class="mb-quick">${actions.map((a) => `<button type="button" class="mb-chip" data-quick="${a.appId}/${a.id}"${busy.has(a.appId + "/" + a.id) ? " disabled" : ""}>${I(a.icon, 13, "var(--muted)")}<span>${esc(a.title)}</span></button>`).join("")}</div></section>` : ""}`}
+        <div class="mb-shortcuts" role="group" aria-label="Shortcuts"><button type="button" class="mb-row" data-mb="voice">${I("mic", 15, "var(--muted)")}<span class="lbl">Start Voice</span></button><button type="button" class="mb-row" data-mb="running">${I("server", 15, "var(--muted)")}<span class="lbl">Running &amp; Background…</span></button></div>
+      </div>
+      <div class="mb-foot"><button type="button" class="btn primary sm" style="flex:1" data-mb="open">Open Mini</button><button type="button" class="btn ghost sm" data-mb="customize">Customize…</button><button type="button" class="btn ghost sm" data-mb="quit">Quit Mini</button></div></div>`;
+    if (focusSel) { const t = host.querySelector(focusSel) || host.querySelector("[data-needs]") || host.querySelector(".mb-foot .primary"); t && t.focus(); }
+  }
+  const say = (t) => { const s = host.querySelector("#mbx-said"); if (s) s.textContent = t; };
+  function setOpen(on) { st.open = on; draw(on ? "[data-needs]" : null); if (!on) btn.focus(); }
+  btn.addEventListener("click", () => setOpen(!st.open));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && st.open && !document.querySelector(".mini-dialog")) { e.preventDefault(); setOpen(false); }
+    if (e.key === "m" && e.ctrlKey && e.altKey) { e.preventDefault(); setOpen(!st.open); }
+  });
+  // A press is sent to the main shell; the row waits for the answer (GlanceSections useActs).
+  const later = (key, fn) => { busy.add(key); draw(); setTimeout(() => { busy.delete(key); fn(); }, Mini.reduced ? 0 : 450); };
+  host.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.allow || b.dataset.deny) {
+      const id = b.dataset.allow || b.dataset.deny, r = st.requests.find((x) => x.id === id), allow = !!b.dataset.allow;
+      later(id, () => { st.requests = st.requests.filter((x) => x !== r); draw("[data-needs]"); say(`${allow ? "Allowed" : "Not allowed"}: ${r.summary}`);
+        Mini.island.set(st.requests.length ? { text: plural(st.requests.length, "request") + " waiting", kind: "warn" } : { text: "All quiet" });
+        Mini.toast({ text: allow ? `Allowed once: ${r.summary}` : `Not allowed: ${r.summary}`, sub: allow ? `Undo for ${r.undo}` : r.appName, undo: allow ? () => { st.requests.unshift(r); draw("[data-needs]"); } : null, ms: 10000 }); });
+      return;
+    }
+    if (b.dataset.actx) {
+      const [k, x] = b.dataset.actx.split("/"), a = st.activities.find((y) => y.key === k);
+      later(b.dataset.actx, () => {
+        if (x === "stop") { a.ended = true; a.subtitle = "Stopped at 1.8 GB. Copied files stay."; }
+        else if (x === "pause") { a.subtitle = "Agent · paused at step 3"; a.progress = 0.6; a.actions = [{ id: "resume", label: "Resume" }]; }
+        else { a.subtitle = "Agent · step 3 of 5"; a.progress = null; a.actions = [{ id: "pause", label: "Pause" }]; }
+        draw(`[data-act="${k}"] button`); say(`${a.title}: ${a.subtitle}`);
+      });
+      return;
+    }
+    if (b.dataset.quick) { const a = st.actions.find((y) => y.appId + "/" + y.id === b.dataset.quick); later(b.dataset.quick, () => { draw(`[data-quick="${b.dataset.quick}"]`); Mini.toast({ text: `${a.title}: done`, sub: a.appName }); }); return; }
+    if (b.dataset.openapp) { setOpen(false); Mini.toast({ text: "Opened in Mini", sub: "The main window comes forward" }); return; }
+    const m = b.dataset.mb;
+    if (m === "pause") { st.paused = st.paused ? null : Date.now() + 15 * 60000; draw('[data-mb="pause"]'); say(st.paused ? "Background activity paused for 15 minutes" : "Background activity resumed"); return; }
+    if (m === "customize") { customize(); return; }
+    if (m === "quit") { const d = Mini.dialog({ title: "Quit Mini?", sub: "Running apps and routines stop until you open Mini again.", width: 420, html: `<p class="muted" style="margin:0;font-size:var(--fs-body)">${plural(st.activities.filter((a) => !a.ended).length, "activity")} running now.</p>`, footer: `<button type="button" class="btn" data-x>Keep running</button><button type="button" class="btn danger" data-y>Quit Mini</button>` });
+      d.el.querySelector("[data-x]").addEventListener("click", d.close); d.el.querySelector("[data-y]").addEventListener("click", () => { d.close(); setOpen(false); Mini.toast({ text: "In the real app Mini quits here", sub: "This mock keeps running" }); }); return; }
+    if (m) { setOpen(false); Mini.toast({ text: { open: "Mini window brought forward", palette: "Command palette opened", settings: "Settings opened", voice: "Voice started", running: "Running & Background opened", requests: "Requests opened in Mini" }[m] || "Opened" }); }
+  });
+
+  // Customize… (frame/MenubarCustomize.tsx). Changes apply at once.
+  function customize() {
+    const chk = (id, on, dis, label, sub, data) => `<label class="mbx-check" for="${id}"><input type="checkbox" id="${id}" ${data}${on ? " checked" : ""}${dis ? " disabled" : ""}><span class="box" aria-hidden="true">${I("check", 11)}</span><span>${esc(label)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span></label>`;
+    const body = () => {
+      const wn = st.widgets.filter((w) => w.on).length, an = st.actions.filter((a) => a.on).length, wFull = wn >= W_MAX, aFull = an >= A_MAX;
+      return `<section class="mbc-sec" aria-label="Widgets"><h3 class="mbc-h">Widgets <span class="mbc-n num">${wn} of ${W_MAX}</span></h3><ul class="tb-cust">${st.widgets.map((w, i) => `<li class="tb-cust-row"><span class="tb-cust-t">${chk("mbc-w" + i, w.on, !w.on && wFull, w.title, w.appName, `data-w="${i}"`)}</span></li>`).join("")}</ul>${wFull ? `<p class="mbc-none">The menu bar holds at most ${W_MAX} widgets.</p>` : ""}</section>
+        <section class="mbc-sec" aria-label="Quick actions"><h3 class="mbc-h">Quick actions <span class="mbc-n num">${an} of ${A_MAX}</span></h3><ul class="tb-cust">${st.actions.map((a, i) => `<li class="tb-cust-row">${I(a.icon, 15)}<span class="tb-cust-t">${chk("mbc-a" + i, a.on, !a.on && aFull, a.title, a.appName, `data-a="${i}"`)}</span></li>`).join("")}</ul>${aFull ? `<p class="mbc-none">The menu bar holds at most ${A_MAX} quick actions.</p>` : ""}</section>
+        <section class="mbc-sec" aria-label="Apps"><h3 class="mbc-h">Activities and status</h3><ul class="tb-cust">${st.apps.map((a, i) => `<li class="tb-cust-row mbc-app"><span class="tb-cust-t">${esc(a.name)}</span>${chk("mbc-pa" + i, a.activities, false, "Activities", "", `data-p="${i}" data-k="activities" aria-label="${esc(a.name)} activities"`)}${chk("mbc-ps" + i, a.status, false, "Status", "", `data-p="${i}" data-k="status" aria-label="${esc(a.name)} status"`)}</li>`).join("")}</ul></section>`;
+    };
+    const d = Mini.dialog({ title: "Customize menu bar", sub: "Choose what the menu bar shows while Mini runs. The notch island shows the same activities.", width: 480, html: `<div id="mbc-body">${body()}</div>`,
+      footer: `<button type="button" class="btn ghost" data-reset${snapDef() ? " disabled" : ""}>Reset to default</button><span style="flex:1"></span><button type="button" class="btn primary" data-done>Done</button>` });
+    const root = d.el, redraw = (focusId) => { root.querySelector("#mbc-body").innerHTML = body(); root.querySelector("[data-reset]").disabled = snapDef(); draw(); if (focusId) { const t = root.querySelector("#" + focusId); t && t.focus(); } };
+    root.addEventListener("change", (e) => {
+      const t = e.target; if (!t.matches("input[type=checkbox]")) return;
+      if (t.dataset.w !== undefined) st.widgets[+t.dataset.w].on = t.checked;
+      else if (t.dataset.a !== undefined) st.actions[+t.dataset.a].on = t.checked;
+      else st.apps[+t.dataset.p][t.dataset.k] = t.checked;
+      redraw(t.id);
+    });
+    root.querySelector("[data-reset]").addEventListener("click", () => { const D = JSON.parse(DEF); st.widgets.forEach((w, i) => { w.on = D.w[i]; }); st.actions.forEach((a, i) => { a.on = D.a[i]; }); st.apps.forEach((a, i) => { [a.activities, a.status] = D.p[i]; }); redraw("mbc-w0"); Mini.toast({ text: "Menu bar reset to default" }); });
+    root.querySelector("[data-done]").addEventListener("click", d.close);
+  }
+  Mini.island.set({ text: plural(st.requests.length, "request") + " waiting", kind: "warn" });
+  draw("[data-needs]");
+})();
+</script>
+</body>
+</html>

@@ -6,20 +6,34 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
+let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})), request: vi.fn(async () => ({})),
+    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
+      if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
+        if (JSON.stringify(store.get(args.key)) !== JSON.stringify(args.expected.value)) return { swapped: false };
+        store.set(args.key, structuredClone(args.replacement.value));
+        return { swapped: true };
+      }
+      return {};
+    }), request: vi.fn(async () => ({})),
   },
 }));
 
 const S = await import("../state");
 const P = await import("./Pages");
+const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { emptyBookmarks } = await import("../core/bookmarks");
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 // ---------------------------------------------------------------- fixtures: real exports, trimmed
 
@@ -172,6 +186,15 @@ const mount = async (privateTab = false) => { await act(() => { render(<P.StartP
 const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
 const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+/** The import preview (ONB-18), drawn on the page's body. */
+const preview = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+const dlgBtn = (text: string) => [...(preview()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+/** Wait for the preview, then press its Import. */
+const importNow = async () => {
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(async () => { must(dlgBtn("Import"), "Import").click(); });
+  await flush();
+};
 const type = async (text: string) => {
   const input = q<HTMLInputElement>('input[aria-label="Search or enter address"]')!;
   await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -221,6 +244,51 @@ describe("StartPage", () => {
     expect(q<HTMLInputElement>("input[name=q]")!.placeholder).toBe("Search MDN or enter address");
     await type("flex gap");
     expect(onOpen).toHaveBeenLastCalledWith("https://developer.mozilla.org/en-US/search?q=flex%20gap");
+  });
+
+  it("submits the current start-page query and the latest rapid scope choice", async () => {
+    await mount();
+    const group = q('[role="radiogroup"]');
+    const form = q("form");
+    const input = q<HTMLInputElement>("input[name=q]");
+    const github = btn("GitHub");
+    if (!group || !form || !input || !github) throw new Error("Start search controls are missing");
+    const submit = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    };
+    await act(() => {
+      group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      submit("grid layout");
+    });
+    expect(onOpen.mock.calls).toEqual([["https://developer.mozilla.org/en-US/search?q=grid%20layout"]]);
+    expect(btn("MDN")?.getAttribute("aria-checked")).toBe("true");
+    await act(() => { github.click(); submit("new query"); });
+    expect(onOpen.mock.calls).toEqual([
+      ["https://developer.mozilla.org/en-US/search?q=grid%20layout"],
+      ["https://github.com/search?type=repositories&q=new%20query"],
+    ]);
+  });
+
+  it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
+    await mount();
+    const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
+    if (!web || !github || !mdn) throw new Error("Missing search scope pills");
+    const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(async () => {
+      web.focus();
+      web.dispatchEvent(right);
+      expect(document.activeElement).toBe(github);
+      github.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(mdn);
+      web.focus();
+      web.click();
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    expect(document.activeElement).toBe(web);
+    expect(web.getAttribute("aria-checked")).toBe("true");
   });
 
   it("moves between scope pills with arrow keys", async () => {
@@ -292,9 +360,37 @@ describe("StartPage", () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
-    expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders");
+    await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  });
+
+  it("previews the file's folders first: an unticked folder stays out, Cancel imports nothing (ONB-18)", async () => {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    const pick = async () => {
+      Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    };
+    await pick();
+    await act(async () => { must(dlgBtn("Cancel"), "Cancel").click(); });
+    await flush();
+    expect(preview()).toBeNull();
+    expect(q(".imp-status")?.textContent).toBe("Nothing imported");
+    expect(S.bookmarks.value.items).toEqual([]);
+    await pick();
+    const rows = [...must(preview(), "the preview").querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+    expect(rows).toEqual(["Bookmarks bar 3", "Work 2", "Deep 1", "Other bookmarks 1", "Recipes 1"]);
+    const recipes = must([...must(preview(), "the preview").querySelectorAll<HTMLLabelElement>(".imp-tree label")].find((l) => l.textContent?.startsWith("Recipes"))?.querySelector("input"), "the Recipes box");
+    await act(async () => { recipes.click(); });
+    await importNow();
+    expect(preview()).toBeNull();
+    expect(S.bookmarks.value.items.map((b) => b.title)).toEqual(["GitHub", "Linear & Co", "Deep link"]);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work"]);
+    expect(q(".imp-status")?.textContent).toBe("Imported 3 bookmarks into 1 new folder");
   });
 
   it("says so when the file holds no bookmarks", async () => {
@@ -322,6 +418,143 @@ describe("StartPage", () => {
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
   });
 
+  it("keeps the new folder name in the field until one bookmark write is confirmed", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Research backlog"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      const add = byLabel("Add folder")!;
+      await act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+        add.click();
+      });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(input.value).toBe("Research backlog");
+      expect(byLabel("Delete folder Research backlog")).toBeNull();
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    expect(byLabel("Delete folder Research backlog")).not.toBeNull();
+    expect(S.bookmarks.value.folders).toHaveLength(1);
+  });
+
+  it("uses the current bookmark-folder name and preserves typing for the next folder", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]');
+    const add = byLabel("Add folder");
+    if (!input || !add) throw new Error("Missing bookmark-folder controls");
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => type("Old folder name"));
+    await act(() => { type(" "); add.click(); });
+    expect(S.bookmarks.value.folders).toEqual([]);
+    await act(() => type("Obsolete name"));
+    await act(() => { type("Reviewed name"); add.click(); type("Next folder"); add.click(); });
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name)).toEqual(["Reviewed name"]));
+    expect(input.value).toBe("Next folder");
+    await act(() => add.click());
+    await vi.waitFor(() => expect(S.bookmarks.value.folders.map(x => x.name).sort()).toEqual(["Next folder", "Reviewed name"]));
+  });
+
+  it("does not show a folder that failed to save and lets the user retry its name", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Retry this folder"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Write denied"));
+    try {
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t save the folder"));
+      expect(S.bookmarks.value.folders).toEqual([]);
+      expect(input.value).toBe("Retry this folder");
+      expect(byLabel("Delete folder Retry this folder")).toBeNull();
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(byLabel("Delete folder Retry this folder")).not.toBeNull());
+      expect(input.value).toBe("");
+      expect(saving).toHaveBeenCalledTimes(2);
+    } finally { saving.mockRestore(); }
+  });
+
+  it("keeps the selected bookmark folder until deletion is saved", async () => {
+    const saved = {
+      folders:[{ id:"folder1", name:"Current folder" }, { id:"folder2", name:"Other folder" }],
+      items:[{ id:"stay", url:"https://stay.example/", title:"Keep this bookmark", folder:"folder1", addedAt:1 }],
+    };
+    S.bookmarks.value = saved;
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const nav = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Folders"] button')]
+      .find(b => b.querySelector(".t")?.textContent === name)!;
+    await act(() => nav("Current folder").click());
+    await mini.kv.set("browser.bookmarks", saved);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      await act(() => { const remove = byLabel("Delete folder Current folder")!; remove.click(); remove.click(); });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(nav("Current folder").getAttribute("aria-current")).toBe("page");
+      await act(() => nav("Other folder").click());
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(byLabel("Delete folder Current folder")).toBeNull());
+    expect(nav("Other folder").getAttribute("aria-current")).toBe("page");
+    expect(S.bookmarks.value.items).toMatchObject([{ id:"stay", folder:null }]);
+  });
+
+  it("does not leave a selected bookmark folder when deletion fails", async () => {
+    const saved = { folders:[{ id:"folder1", name:"Current folder" }], items:[] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const folder = [...root.querySelectorAll<HTMLButtonElement>('nav button')].find(b => b.querySelector(".t")?.textContent === "Current folder")!;
+    await act(() => folder.click());
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Could not write"));
+    try {
+      await act(() => byLabel("Delete folder Current folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t delete the folder"));
+      expect(folder.getAttribute("aria-current")).toBe("page");
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(saving).toHaveBeenCalledTimes(1);
+    } finally { saving.mockRestore(); }
+  });
+
+  it("keeps a bookmark visible while removal is pending and preserves it on refusal", async () => {
+    const saved = { folders: [], items: [{ id: "bookmark", url: "https://fixture.test/stay", title: "Fixture bookmark", folder: null, addedAt: 1 }] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    const write = vi.spyOn(mini.kv, "set").mockReturnValueOnce(held);
+    const remove = () => byLabel("Remove bookmark Fixture bookmark") as HTMLButtonElement | null;
+    try {
+      const savedControl = must(remove(), "Remove bookmark");
+      await act(() => { savedControl.click(); savedControl.click(); });
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(remove()?.disabled).toBe(true);
+      expect(S.bookmarks.value).toEqual(saved);
+      await act(async () => { refuse(new Error("Fixture refused the write")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove the bookmark"));
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(remove()?.disabled).toBe(false);
+
+      await act(() => must(remove(), "Remove bookmark").click());
+      await vi.waitFor(() => expect(remove()).toBeNull());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(S.bookmarks.value.items).toEqual([]);
+    } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
@@ -334,5 +567,214 @@ describe("importSummary", () => {
     expect(P.importSummary(1, 1, 0, 0)).toBe("Imported 1 bookmark into 1 new folder");
     expect(P.importSummary(0, 0, 5, 0)).toBe("Those bookmarks are already here");
     expect(P.importSummary(1000, 0, 0, 20)).toBe("Imported 1,000 bookmarks · 20 more skipped (limit 1,000)");
+  });
+});
+
+it("finishes the selected bookmarks import before accepting another file", async () => {
+  await mount();
+  let finish!: (html: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const first = new File([], "first.html");
+  const second = new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.test/second">Second</A></DL>'], "second.html");
+  const readFirst = vi.spyOn(first, "text").mockReturnValue(held);
+  const readSecond = vi.spyOn(second, "text");
+  const input = q<HTMLInputElement>('input[type="file"]')!;
+  const pick = (file: File) => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => { pick(first); pick(second); });
+    expect(readFirst).toHaveBeenCalledTimes(1);
+    expect(readSecond).not.toHaveBeenCalled();
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Reading the file…");
+    expect(S.bookmarks.value.items).toEqual([]);
+  } finally { await act(async () => { finish(CHROME); await held; }); }
+  // While the preview waits for an answer, another file is not read either.
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(() => { pick(second); });
+  expect(readSecond).not.toHaveBeenCalled();
+  await importNow();
+  await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
+  await act(() => { pick(second); });
+  await importNow();
+  await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
+  expect(readSecond).toHaveBeenCalledTimes(1);
+});
+
+it("does not overwrite saved bookmarks from the cached list when storage cannot be read", async () => {
+  const key = "browser.bookmarks";
+  const saved = { folders: [], items: [{ id: "other-pane", url: "https://fixture.test/keep", title: "Another pane saved this", folder: null, addedAt: 1 }] };
+  await mini.kv.set(key, saved);
+  await mount();
+  const read = mini.kv.get.bind(mini.kv);
+  const spy = vi.spyOn(mini.kv, "get").mockImplementation((k, scope) => {
+    if (k === key) return Promise.reject(new Error("Fixture could not read bookmarks"));
+    return read(k, scope);
+  });
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([CHROME], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
+    await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
+    expect(store.get(key)).toEqual(saved);
+    expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
+  } finally { spy.mockRestore(); }
+});
+
+it("reports bookmarks already saved by another view without rewriting them", async () => {
+  await mount();
+  const url = "https://fixture.test/saved";
+  const saved = { folders: [], items: [{ id: "other-view", url, title: "Already saved", folder: null, addedAt: 1 }] };
+  store.set("browser.bookmarks", saved);
+  expect(S.bookmarks.value.items).toEqual([]);
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="${url}">Import title</A></DL>`], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Those bookmarks are already here"));
+    expect(write.mock.calls.filter(([key]) => key === "browser.bookmarks")).toEqual([]);
+    expect(store.get("browser.bookmarks")).toEqual(saved);
+    expect(S.bookmarks.value).toEqual(saved);
+  } finally { write.mockRestore(); }
+});
+
+it("merges an import with a bookmark saved after the first storage read", async () => {
+  useAtomicBookmarks = true;
+  const key = "browser.bookmarks";
+  const concurrent = { folders: [], items: [{ id: "other-view", url: "https://fixture.test/keep", title: "Saved by another view", folder: null, addedAt: 1 }] };
+  const read = mini.kv.get.bind(mini.kv);
+  let competingWrite = false;
+  const spy = vi.spyOn(mini.kv, "get").mockImplementation(async (k, scope) => {
+    const before = await read(k, scope);
+    if (k === key && !competingWrite) {
+      competingWrite = true;
+      store.set(key, concurrent);
+    }
+    return before;
+  });
+  try {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+    expect(S.bookmarks.value.items).toHaveLength(5);
+    expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]);
+  } finally { useAtomicBookmarks = false; spy.mockRestore(); }
+});
+
+it("does not move a bookmark into a folder another view already deleted", async () => {
+  const key = "browser.bookmarks";
+  const bookmark = { id: "fixture-bookmark", url: "https://fixture.test/keep", title: "Keep me", folder: null, addedAt: 1 };
+  const folder = { id: "removed-folder", name: "Deleted elsewhere" };
+  const other = { id: "current-folder", name: "Still available" };
+  S.bookmarks.value = { folders: [folder, other], items: [bookmark] };
+  const current = { folders: [other], items: [bookmark] };
+  store.set(key, current);
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  const select = () => q<HTMLSelectElement>(".hist-row select")!;
+  const choose = (id: string) => act(async () => {
+    select().value = id;
+    select().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect([...select().options].map(o => o.value)).toContain(folder.id);
+  await choose(folder.id);
+  await flush();
+  expect(store.get(key)).toEqual(current);
+  await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("That bookmark folder no longer exists"));
+  expect([...select().options].map(o => o.value)).not.toContain(folder.id);
+  expect(select().value).toBe("");
+  await choose(other.id);
+  await vi.waitFor(() => expect(store.get(key)).toEqual({ folders:[other], items:[{ ...bookmark, folder: other.id }] }));
+  expect(q('[role="alert"]')).toBeNull();
+});
+
+describe("BRW-17: rename and search in the Bookmarks manager", () => {
+  const key = "browser.bookmarks";
+  const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };
+  const seed = async () => {
+    const saved = {
+      folders: [{ id: "f1", name: "Travel" }, { id: "f2", name: "Work" }],
+      items: [
+        { id: "b1", url: "https://ferry.example/times", title: "Ferry timetable", folder: "f1", addedAt: 1 },
+        { id: "b2", url: "https://docs.example/", title: "Team docs", folder: "f2", addedAt: 2 },
+      ],
+    };
+    S.bookmarks.value = saved;
+    store.set(key, structuredClone(saved));
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  };
+  const key_ = async (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
+  const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("renames a bookmark in place: the name opens selected, Enter saves, Undo puts it back", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    expect(field.value).toBe("Ferry timetable");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Ferry timetable".length]);
+    await typeIn(field, "  Ferries  ");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferries"));
+    expect(q('input[aria-label^="New name"]')).toBeNull();
+    await vi.waitFor(() => expect(statusText()).toContain("Renamed “Ferry timetable” to “Ferries”."));
+    await act(() => must(btn("Undo"), "Undo").click());
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferry timetable"));
+    await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
+  });
+
+  it("Escape leaves the name as it was and writes nothing", async () => {
+    await seed();
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => must(byLabel("Rename bookmark Team docs"), "rename").click());
+      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'), "field");
+      await typeIn(field, "Something else");
+      await key_(field, "Escape");
+      await flush();
+      expect(q('input[aria-label^="New name"]')).toBeNull();
+      expect(write).not.toHaveBeenCalled();
+      expect(btn("Team docsdocs.example")).toBeTruthy();
+    } finally { write.mockRestore(); }
+  });
+
+  it("renames a folder, and refuses a name another folder has", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    let field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "work");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("A folder with that name already exists."));
+    expect(saved().folders[0].name).toBe("Travel");
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "Trips");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().folders[0].name).toBe("Trips"));
+    expect(byLabel("Delete folder Trips")).toBeTruthy();
+    expect(q('[role="alert"]')).toBeNull();
+    expect(statusText()).toContain("Renamed “Travel” to “Trips”.");
+  });
+
+  it("finds bookmarks by name or address", async () => {
+    await seed();
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");
+    await typeIn(search, "ferry");
+    expect(byLabel("Rename bookmark Ferry timetable")).toBeTruthy();
+    expect(byLabel("Rename bookmark Team docs")).toBeNull();
+    await typeIn(search, "docs.example");
+    expect(byLabel("Rename bookmark Team docs")).toBeTruthy();
+    await typeIn(search, "nothing like it");
+    expect(root.textContent).toContain("No matching bookmarks");
   });
 });

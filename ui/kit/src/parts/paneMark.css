@@ -1,0 +1,69 @@
+/* The pane mark (paneMark.tsx): a small chip in a pane header saying what the pane is doing right now.
+   The dot's colour is who (you, the agent, a guest; private is a lock glyph) and stays in every state; a ring round it is
+   how much it needs you (dimmed: the dot fades; held: a quiet ring and a count, never a pulse; waiting: an amber ring and
+   halo). Text keeps full contrast in every state: a dimmed mark is still a live status, not a disabled control.
+   The static chip is sized from the spacing scale, so it stays small under a finger; only the button form grows to a
+   hit target (--seg-h). The vision draws the chip 26 px; --sp-6 (24 px) is the nearest token. */
+.mini-pane-mark {
+  display: inline-flex; align-items: center; gap: var(--sp-15);
+  min-height: var(--sp-6); padding: 0 var(--sp-25); max-width: 100%;
+  border: 0; border-radius: var(--r-md);
+  background: var(--raised); box-shadow: 0 0 0 var(--bw) var(--hair2);
+  color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium);
+  white-space: nowrap;
+  transition: color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
+}
+.mini-pane-mark-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mini-pane-mark-detail { color: var(--muted); font-weight: var(--fw-regular); }
+.mini-pane-mark-end { display: inline-flex; align-items: center; flex: none; }
+.mini-pane-mark-dot {
+  flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round);
+  background: var(--accent);
+  transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
+}
+
+/* Who. Private is a lock, not a second violet dot, so it never reads as a guest (nor in forced colours). */
+.mini-pane-mark[data-owner="agent"] .mini-pane-mark-dot { background: var(--agent); }
+.mini-pane-mark[data-owner="guest"] .mini-pane-mark-dot { background: var(--private); }
+.mini-pane-mark[data-owner="private"] { background: var(--private-wash); }
+.mini-pane-mark-dot.mini-pane-mark-lock {
+  display: inline-grid; place-items: center; width: auto; height: auto;
+  background: none; color: var(--private);
+}
+
+/* How much it needs you: the dot keeps its owner colour; the state is a ring and words. */
+.mini-pane-mark[data-state="dim"] { color: var(--muted); box-shadow: 0 0 0 var(--bw) var(--hair); }
+.mini-pane-mark[data-state="dim"] .mini-pane-mark-dot { opacity: var(--op-dim); }
+.mini-pane-mark[data-state="held"] .mini-pane-mark-dot { box-shadow: 0 0 0 var(--bw-strong) var(--hair3); }
+.mini-pane-mark[data-state="wait"] .mini-pane-mark-dot {
+  box-shadow: 0 0 0 var(--bw-strong) var(--warn), 0 0 0 calc(var(--bw-strong) + var(--bw-heavy)) var(--warn-wash);
+}
+
+/* A mark that opens something is a button, and a button is a hit target. */
+button.mini-pane-mark { min-height: var(--seg-h); cursor: default; }
+button.mini-pane-mark:hover { box-shadow: 0 0 0 var(--bw) var(--hair2), var(--hover-shadow); }
+
+/* The position glyph (PanePositionMark): a window outline with the occupied slot filled; the focused pane's is accent. */
+.mini-pane-pos { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
+.mini-pane-pos svg { stroke-width: var(--bw); }
+.mini-pane-pos-slot { fill: currentColor; stroke: none; }
+.mini-pane-pos[data-focused] { color: var(--accent-text); }
+.mini-pane-pos[data-position="dock"] .mini-pane-pos-slot { fill: var(--agent); }
+
+:root[data-motion="reduced"] .mini-pane-mark,
+:root[data-motion="reduced"] .mini-pane-mark-dot { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-pane-mark,
+  :root:not([data-motion="full"]) .mini-pane-mark-dot { transition: none; }
+}
+
+/* In forced colours the chip gets an edge and the dot a system colour; waiting is Highlight. Words carry the rest. */
+@media (forced-colors: active) {
+  .mini-pane-mark { border: var(--bw) solid CanvasText; }
+  .mini-pane-mark-dot { background: CanvasText; forced-color-adjust: none; }
+  .mini-pane-mark-dot.mini-pane-mark-lock { background: none; color: CanvasText; }
+  .mini-pane-mark[data-state="wait"] .mini-pane-mark-dot { box-shadow: 0 0 0 var(--bw-strong) Highlight; }
+  .mini-pane-pos { color: CanvasText; }
+  .mini-pane-pos[data-focused] { color: Highlight; }
+  .mini-pane-pos[data-position="dock"] .mini-pane-pos-slot { fill: currentColor; }
+}

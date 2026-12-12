@@ -16,7 +16,7 @@ use crate::perm::{self, Perm, Target};
 use crate::service;
 use crate::store::{Store, Tx};
 use axum::body::Bytes;
-use mini_contract::{now_ms, MiniResult};
+use mini_contract::{now_ms, MiniError, MiniResult};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,6 +33,8 @@ pub const DEFAULT_KEEPALIVE: Duration = Duration::from_secs(15);
 /// Most events one poll returns.
 pub const MAX_POLL_LIMIT: usize = 500;
 pub const DEFAULT_POLL_LIMIT: usize = 100;
+/// An org's log with no open stream and no new event for this long is dropped ([`EventHub::prune_idle`]).
+pub const IDLE_LOG_TTL_MS: i64 = 3600 * 1000;
 
 /// Who may receive an event. Evaluated per recipient and per event.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -81,6 +83,20 @@ pub struct Event {
     pub ephemeral: bool,
     /// Lazily pre-encoded complete SSE wire frame (`Bytes` is Arc-backed: 0-copy clone across 100k+ streams).
     sse_frame: std::sync::OnceLock<Bytes>,
+    /// A message event's readers, read once by the first stream that delivers it and shared by the rest; tagged with
+    /// the permission version it was read at (see [`MessageReaders`]).
+    readers: tokio::sync::OnceCell<(u64, Option<Arc<MessageReaders>>)>,
+}
+
+/// Who may read one message, as the database said at one permission version: the conversation's scope, and for each
+/// person who answers for one of its members the earliest seq they joined at (`floor`). A person reads message `seq`
+/// when they have a floor below it and see the scope — exactly `service::messages::can_read_seq`, but read once per
+/// message instead of once per stream. Every membership change bumps the permission version, so a stream that finds a
+/// different version than the snapshot's asks the database itself.
+#[derive(Debug)]
+pub struct MessageReaders {
+    scope: Audience,
+    floors: HashMap<String, i64>,
 }
 
 /// A collab room event (docs/design/collaborative-sdk-and-accessibility.md § 4.2). Its audience is whoever can see
@@ -196,20 +212,44 @@ struct OrgLog {
     next: u64,
     buf: VecDeque<Arc<Event>>,
     tx: broadcast::Sender<Arc<Event>>,
+    /// When the log was made or last got an event (`now_ms`), for [`EventHub::prune_idle`].
+    last_active: i64,
 }
 
 impl OrgLog {
-    fn new() -> Self {
+    /// A log whose `seq` carries on after `head` (0 for an org with nothing yet).
+    fn resuming(head: u64) -> Self {
         Self {
-            next: 1,
+            next: head + 1,
             buf: VecDeque::new(),
             tx: broadcast::channel(CHANNEL_CAPACITY).0,
+            last_active: now_ms(),
         }
     }
 
     fn head(&self) -> u64 {
         self.next - 1
     }
+}
+
+/// An org's place in the hub: its live log or, once pruned, only the head that log reached. Keeping the head means
+/// `seq` never restarts within a run, so a cursor from before the prune is still told to resync and never mistaken
+/// for one in the new log.
+#[derive(Clone)]
+enum OrgSlot {
+    Live(Arc<Mutex<OrgLog>>),
+    Pruned(u64),
+}
+
+/// What the hub holds at one moment ([`EventHub::stats`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HubStats {
+    /// Orgs with a broadcast channel and replay buffer.
+    pub live_orgs: usize,
+    /// Orgs pruned down to their head.
+    pub pruned_orgs: usize,
+    /// Events kept in replay buffers, over every live org.
+    pub buffered_events: usize,
 }
 
 /// What a new subscriber starts with.
@@ -225,7 +265,7 @@ pub struct Subscription {
 
 /// The per-org event bus. Cheap to share: one lives in each [`Store`].
 pub struct EventHub {
-    logs: RwLock<HashMap<String, Arc<Mutex<OrgLog>>>>,
+    logs: RwLock<HashMap<String, OrgSlot>>,
     epoch: i64,
     capacity: usize,
     keepalive_ms: AtomicU64,
@@ -253,16 +293,76 @@ impl EventHub {
         }
     }
 
+    /// The org's live log, made (or remade after a prune, carrying on from its head) when it has none.
     fn org_log(&self, org_id: &str) -> Arc<Mutex<OrgLog>> {
         if let Ok(logs) = self.logs.read() {
-            if let Some(log) = logs.get(org_id) {
+            if let Some(OrgSlot::Live(log)) = logs.get(org_id) {
                 return log.clone();
             }
         }
         let mut logs = self.logs.write().unwrap_or_else(|e| e.into_inner());
-        logs.entry(org_id.to_string())
-            .or_insert_with(|| Arc::new(Mutex::new(OrgLog::new())))
-            .clone()
+        let slot = logs.entry(org_id.to_string()).or_insert(OrgSlot::Pruned(0));
+        match slot {
+            OrgSlot::Live(log) => log.clone(),
+            OrgSlot::Pruned(head) => {
+                let log = Arc::new(Mutex::new(OrgLog::resuming(*head)));
+                *slot = OrgSlot::Live(log.clone());
+                log
+            }
+        }
+    }
+
+    /// The org's slot without making a log: `Pruned(0)` for an org with nothing yet.
+    fn slot(&self, org_id: &str) -> OrgSlot {
+        let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+        logs.get(org_id).cloned().unwrap_or(OrgSlot::Pruned(0))
+    }
+
+    /// Drops the log of every org with no open stream and no new event in the [`IDLE_LOG_TTL_MS`] before `now`,
+    /// freeing its broadcast channel and replay buffer but keeping its head: the next event continues the sequence, a
+    /// cursor at the head misses nothing, and an older one resyncs. Returns how many logs went.
+    pub fn prune_idle(&self, now: i64) -> usize {
+        // the logs are freed after the map lock is released, so publishers wait only for the scan
+        let mut dropped = Vec::new();
+        let mut logs = self.logs.write().unwrap_or_else(|e| e.into_inner());
+        logs.retain(|_, slot| {
+            let OrgSlot::Live(log) = slot else {
+                return true;
+            };
+            // someone holds it: a publish or subscribe is under way (the map lock keeps new ones from starting)
+            if Arc::strong_count(log) > 1 {
+                return true;
+            }
+            let Ok(l) = log.try_lock() else {
+                return true;
+            };
+            if l.tx.receiver_count() > 0 || now - l.last_active < IDLE_LOG_TTL_MS {
+                return true;
+            }
+            let head = l.head();
+            drop(l);
+            dropped.push(std::mem::replace(slot, OrgSlot::Pruned(head)));
+            // an org that never had an event has no head to keep
+            head > 0
+        });
+        drop(logs);
+        dropped.len()
+    }
+
+    /// Orgs and events held right now.
+    pub fn stats(&self) -> HubStats {
+        let logs = self.logs.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = HubStats::default();
+        for slot in logs.values() {
+            match slot {
+                OrgSlot::Live(log) => {
+                    s.live_orgs += 1;
+                    s.buffered_events += log.lock().unwrap_or_else(|e| e.into_inner()).buf.len();
+                }
+                OrgSlot::Pruned(_) => s.pruned_orgs += 1,
+            }
+        }
+        s
     }
 
     /// Identifies this server run: `seq` restarts from 1 with every new epoch.
@@ -295,9 +395,10 @@ impl EventHub {
 
     /// Latest `seq` of the org (0 when nothing happened yet in this run).
     pub fn head(&self, org_id: &str) -> u64 {
-        let log = self.logs.read().ok().and_then(|l| l.get(org_id).cloned());
-        log.map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).head())
-            .unwrap_or(0)
+        match self.slot(org_id) {
+            OrgSlot::Live(log) => log.lock().unwrap_or_else(|e| e.into_inner()).head(),
+            OrgSlot::Pruned(head) => head,
+        }
     }
 
     /// Turns committed audit rows into events and publishes them.
@@ -313,6 +414,24 @@ impl EventHub {
     /// transaction committed. Room changes are not audited, so they do not come through [`Self::publish_audit`].
     pub fn publish_collab_ops(&self, d: CollabDraft) {
         self.publish(d.into_draft("collab.ops"));
+    }
+
+    /// Tell only the two participants to reread their inbox after a committed review change.
+    pub(crate) fn publish_assigned_plan_inbox_change(&self, org: &str, project: &str, author: &str, reviewer: &str) {
+        for owner in [author, reviewer] {
+            self.publish(Draft {
+                org_id: org.to_owned(),
+                kind: "inbox.assigned_plan.changed",
+                audience: Audience::Owner { scope: Box::new(Audience::Project(project.to_owned())), owner: owner.to_owned() },
+                at: now_ms(),
+                actor_id: None,
+                target_kind: "org".into(),
+                target_id: org.to_owned(),
+                workspace_id: None,
+                project_id: None,
+                data: json!({}),
+            });
+        }
     }
 
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
@@ -352,6 +471,7 @@ impl EventHub {
             audience: d.audience,
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
+            readers: tokio::sync::OnceCell::new(),
         }));
     }
 
@@ -372,8 +492,10 @@ impl EventHub {
             data: d.data,
             audience: d.audience,
             sse_frame: std::sync::OnceLock::new(),
+            readers: tokio::sync::OnceCell::new(),
         });
         log.next += 1;
+        log.last_active = now_ms();
         log.buf.push_back(ev.clone());
         while log.buf.len() > self.capacity {
             log.buf.pop_front();
@@ -422,9 +544,10 @@ impl EventHub {
         since: u64,
         limit: usize,
     ) -> (Vec<Arc<Event>>, u64, bool, bool) {
-        let bus = self.logs.read().ok().and_then(|l| l.get(org_id).cloned());
-        let Some(bus) = bus else {
-            return (Vec::new(), 0, since > 0, false);
+        let bus = match self.slot(org_id) {
+            OrgSlot::Live(log) => log,
+            // nothing is kept: only a cursor at the head (0 for an org with nothing yet) is still whole
+            OrgSlot::Pruned(head) => return (Vec::new(), head, since != head, false),
         };
         let log = bus.lock().unwrap_or_else(|e| e.into_inner());
         let head = log.head();
@@ -540,6 +663,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "member.role" => "member.role",
         "member.remove" => "member.remove",
         "member.offboard" => "member.offboard",
+        "member.restore" => "member.restore",
         // No event for a title or reporting-line change (`member.update`, `member.reports`, ruling 21a): a guest reads the
         // people list without them (`people::member_json`), and no audience means "who gets the full view", so the kind
         // and its person would tell a guest what a reload does not. Titles and reporting lines refresh on navigation.
@@ -688,7 +812,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
         // it was and where (`data` is empty: no names, emails, roles, titles or decision text). A reader refetches.
-        "member.role" | "member.remove" | "member.offboard" | "member.auto_join" => {
+        "member.role" | "member.remove" | "member.offboard" | "member.restore" | "member.auto_join" => {
             // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`), which shows a guest too each person's role,
             // status and leaving date. A removed member is no longer in it, so the removal itself does not reach them;
             // their open stream ends at its next re-check.
@@ -795,10 +919,16 @@ fn hide_bot(draft: Draft) -> Vec<Draft> {
 
 // ---------------------------------------------------------------- visibility
 
-/// May `user` see `ev` right now?
+/// May `user` see `ev` right now? A check the database could not answer counts as "no" for this one call; callers
+/// that remember the answer use [`try_visible_to`], so a failed read is never stored as "not visible".
 pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
+    try_visible_to(tx, user, ev).unwrap_or(false)
+}
+
+/// [`visible_to`], with a failed read reported as an error instead of as "no".
+pub fn try_visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> MiniResult<bool> {
     let org = Target::Org(ev.org_id.clone());
-    let r: MiniResult<bool> = match &ev.audience {
+    match &ev.audience {
         Audience::Org => perm::can(tx, user, Perm::ReadOrg, &org),
         Audience::Workspace(w) => {
             perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.clone()))
@@ -822,17 +952,126 @@ pub fn visible_to(tx: &mut dyn Tx, user: &User, ev: &Event) -> bool {
         }
         Audience::Conversation(id) => service::messages::can_read(tx, user, id),
         Audience::Message(id, seq) => service::messages::can_read_seq(tx, user, id, Some(*seq)),
-        Audience::Owner { scope, owner } => Ok(user.id == *owner && visible_in(tx, user, ev, scope)),
-        Audience::NotOwner { scope, owner } => Ok(user.id != *owner && visible_in(tx, user, ev, scope)),
-    };
-    r.unwrap_or(false)
+        Audience::Owner { scope, owner } => {
+            if user.id == *owner {
+                visible_in(tx, user, ev, scope)
+            } else {
+                Ok(false)
+            }
+        }
+        Audience::NotOwner { scope, owner } => {
+            if user.id != *owner {
+                visible_in(tx, user, ev, scope)
+            } else {
+                Ok(false)
+            }
+        }
+    }
 }
 
-/// [`visible_to`] for the event as if its audience were `scope`.
-fn visible_in(tx: &mut dyn Tx, user: &User, ev: &Event, scope: &Audience) -> bool {
+/// [`try_visible_to`] for the event as if its audience were `scope`.
+fn visible_in(tx: &mut dyn Tx, user: &User, ev: &Event, scope: &Audience) -> MiniResult<bool> {
     let mut inner = ev.clone();
     inner.audience = scope.clone();
-    visible_to(tx, user, &inner)
+    try_visible_to(tx, user, &inner)
+}
+
+/// The answer for `(org_id, user_id, audience)`: from the store's visibility cache when `cacheable` and it holds one
+/// for the current permission version, else from `check`.
+///
+/// Only an answer the database gave is remembered. A read that fails (a busy database, a pool that could not hand out
+/// a connection) is returned as the error it is and leaves the cache untouched: stored as `false`, it would hide the
+/// audience's events from someone allowed to see them until the next permission change anywhere on the portal.
+async fn cached_visibility<F>(
+    store: &Store,
+    org_id: &str,
+    user_id: &str,
+    audience: &Audience,
+    cacheable: bool,
+    check: F,
+) -> MiniResult<bool>
+where
+    F: FnOnce(&mut dyn Tx) -> MiniResult<bool> + Send + Clone + 'static,
+{
+    if cacheable {
+        if let Some(vis) = store.get_vis_cached(org_id, user_id, audience) {
+            return Ok(vis);
+        }
+    }
+    let ver = store.perm_version();
+    let vis = read_patiently(store, check).await?;
+    if cacheable {
+        store.put_vis_cached(org_id, user_id, audience.clone(), ver, vis);
+    }
+    Ok(vis)
+}
+
+/// [`Store::read`], waiting out a full read queue: a moment of overload delays a live event rather than closing every
+/// stream at once (each would reconnect and replay, adding to the load). Other errors return at once.
+async fn read_patiently<T, F>(store: &Store, f: F) -> MiniResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + Clone + 'static,
+{
+    let mut wait = Duration::from_millis(50);
+    loop {
+        match store.read(f.clone()).await {
+            Err(e) if e.code == mini_contract::ErrorCode::RateLimited && wait <= Duration::from_millis(800) => {
+                tokio::time::sleep(wait).await;
+                wait *= 2;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// The readers of message `seq` of `conversation`: `None` when the conversation is gone.
+fn message_readers(tx: &mut dyn Tx, conversation: &str) -> MiniResult<Option<Arc<MessageReaders>>> {
+    let Some(c) = tx.conversation_by_id(conversation)? else {
+        return Ok(None);
+    };
+    let mut floors: HashMap<String, i64> = HashMap::new();
+    for m in tx.conversation_members(&c.id)? {
+        let f = floors.entry(m.address.owner().into_owned()).or_insert(m.from_seq);
+        *f = (*f).min(m.from_seq);
+    }
+    let scope = match c.scope {
+        ConversationScope::Org => Audience::Org,
+        ConversationScope::Workspace(w) => Audience::Workspace(w),
+        ConversationScope::Project { project, .. } => Audience::Project(project),
+    };
+    Ok(Some(Arc::new(MessageReaders { scope, floors })))
+}
+
+/// A `message.created` event for `seq` of `conversation` in org `o` (tests).
+#[cfg(test)]
+pub(crate) fn message_event_for_test(conversation: &str, seq: i64) -> Event {
+    Event {
+        seq: 1,
+        org_id: "o".into(),
+        kind: "message.created".into(),
+        at: 0,
+        actor_id: None,
+        target_kind: "conversation".into(),
+        target_id: conversation.into(),
+        workspace_id: None,
+        project_id: None,
+        data: Value::Null,
+        audience: Audience::Message(conversation.into(), seq),
+        ephemeral: false,
+        sse_frame: std::sync::OnceLock::new(),
+        readers: tokio::sync::OnceCell::new(),
+    }
+}
+
+/// What the stream's snapshot path answers for `ev` (a message event), all reads in `tx` (tests).
+#[cfg(test)]
+pub(crate) fn snapshot_visible_for_test(tx: &mut dyn Tx, user: &User, ev: &Event) -> MiniResult<bool> {
+    let Audience::Message(conversation, seq) = &ev.audience else { unreachable!() };
+    let Some(r) = message_readers(tx, conversation)? else {
+        return Ok(false);
+    };
+    Ok(r.floors.get(&user.id).is_some_and(|f| seq > f) && visible_in(tx, user, ev, &r.scope)?)
 }
 
 /// Keeps the events `user` may see.
@@ -940,23 +1179,14 @@ impl StreamState {
         if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
             return false;
         }
-        if let Some(vis) = self
-            .store
-            .get_vis_cached(&self.org_id, &self.user_id, &Audience::Org)
-        {
-            return vis;
-        }
-        let ver = self.store.perm_version();
         let org = self.org_id.to_string();
         let user = caller.user;
-        let ok = self
-            .store
-            .read(move |tx| perm::can(tx, &user, Perm::ReadOrg, &Target::Org(org)))
-            .await
-            .unwrap_or(false);
-        self.store
-            .put_vis_cached(&self.org_id, &self.user_id, Audience::Org, ver, ok);
-        ok
+        // A read that fails ends this stream (the client reconnects from its cursor) and is not remembered.
+        cached_visibility(&self.store, &self.org_id, &self.user_id, &Audience::Org, true, move |tx| {
+            perm::can(tx, &user, Perm::ReadOrg, &Target::Org(org))
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// One live event: authorised and visible?
@@ -967,33 +1197,47 @@ impl StreamState {
         if caller.device_pending() || caller.user.id.as_str() != &*self.user_id {
             return None;
         }
-        let cacheable = !matches!(ev.audience, Audience::Message(_, _));
-        if cacheable {
-            if let Some(vis) =
-                self.store
-                    .get_vis_cached(&ev.org_id, &self.user_id, &ev.audience)
-            {
-                return Some(vis);
-            }
+        if let Audience::Message(conversation, seq) = &ev.audience {
+            return self.message_deliverable(ev, conversation, *seq, caller.user).await;
         }
-        let ver = self.store.perm_version();
         let user = caller.user;
         let ev_clone = ev.clone();
-        let vis = self
-            .store
-            .read(move |tx| Ok(visible_to(tx, &user, &ev_clone)))
+        // `None` (the stream ends, the client resumes from its cursor) rather than `Some(false)`, which would step
+        // past an event this person may be allowed to see.
+        cached_visibility(&self.store, &ev.org_id, &self.user_id, &ev.audience, true, move |tx| {
+            try_visible_to(tx, &user, &ev_clone)
+        })
+        .await
+        .ok()
+    }
+
+    /// [`Self::deliverable`] for a message: the readers are read once for all streams, and the scope check is the
+    /// cached answer for the conversation's scope, so a message costs one database read however many streams are open.
+    async fn message_deliverable(&self, ev: &Arc<Event>, conversation: &str, seq: i64, user: User) -> Option<bool> {
+        let (ver, readers) = ev
+            .readers
+            .get_or_try_init(|| {
+                let id = conversation.to_string();
+                let ver = self.store.perm_version();
+                async move { Ok::<_, MiniError>((ver, read_patiently(&self.store, move |tx| message_readers(tx, &id)).await?)) }
+            })
             .await
             .ok()?;
-        if cacheable {
-            self.store.put_vis_cached(
-                &ev.org_id,
-                &self.user_id,
-                ev.audience.clone(),
-                ver,
-                vis,
-            );
+        if *ver != self.store.perm_version() {
+            // Memberships or permissions changed since the readers were read: ask the database, as before.
+            let ev = ev.clone();
+            return read_patiently(&self.store, move |tx| try_visible_to(tx, &user, &ev)).await.ok();
         }
-        Some(vis)
+        let Some(r) = readers else {
+            return Some(false);
+        };
+        if !r.floors.get(&*self.user_id).is_some_and(|floor| seq > *floor) {
+            return Some(false);
+        }
+        let (event, scope) = (ev.clone(), r.scope.clone());
+        cached_visibility(&self.store, &ev.org_id, &self.user_id, &r.scope, true, move |tx| visible_in(tx, &user, &event, &scope))
+            .await
+            .ok()
     }
 
     /// Re-attaches after the receiver fell behind: whatever is still buffered after `last` is replayed.
@@ -1470,7 +1714,7 @@ mod tests {
             translate(&r).into_iter().map(|d| (d.kind, d.audience, d.workspace_id, d.project_id, d.data)).collect::<Vec<_>>()
         };
         let nothing = json!({});
-        for action in ["member.role", "member.remove", "member.offboard", "member.auto_join", "invite.accept"] {
+        for action in ["member.role", "member.remove", "member.offboard", "member.restore", "member.auto_join", "invite.accept"] {
             assert_eq!(routed(action, "usr_2", secret.clone()), [(action, Audience::Org, None, None, nothing.clone())], "{action}");
         }
         // a title or reporting line is no event (ruling 21a); a join keeps the invite's id to itself (ruling 21b)
@@ -1536,5 +1780,69 @@ mod tests {
         }
         // a refused open changes nothing anyone reads
         assert!(routed("partner_share.open_refused", "psh_1", with(json!({"projectId": "prj_1"}))).is_empty());
+    }
+    /// A visibility check the database could not answer used to be stored as "not visible": the member then stopped
+    /// receiving the audience's events until some permission changed, long after the database had recovered.
+    #[test]
+    fn a_visibility_read_that_fails_is_not_remembered_as_not_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("portal.db");
+        let store = Store::new(Arc::new(crate::store::sqlite::SqliteBackend::open(&path, 1).unwrap()));
+        let user = User { id: "u".into(), email: "u@acme.test".into(), name: "U".into(), is_operator: false, created_at: 1 };
+        let hub = EventHub::new();
+        hub.publish_audit(&[task_row("o", 1)]);
+        let mut ev = (*hub.subscribe("o", Some(0)).replay[0]).clone();
+        ev.audience = Audience::Org;
+        let ev = Arc::new(ev);
+        // What `StreamState::deliverable` and `StreamState::still_authorized` each run.
+        let event_check = |user: &User, ev: &Arc<Event>| {
+            let (user, ev) = (user.clone(), ev.clone());
+            move |tx: &mut dyn Tx| try_visible_to(tx, &user, &ev)
+        };
+        let org_check = |user: &User| {
+            let user = user.clone();
+            move |tx: &mut dyn Tx| perm::can(tx, &user, Perm::ReadOrg, &Target::Org("o".into()))
+        };
+        let rename = |from: &str, to: &str| {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.busy_timeout(Duration::from_secs(5)).unwrap();
+            c.execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}")).unwrap();
+        };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let u = user.clone();
+            store
+                .write(move |tx| {
+                    tx.insert_user(&u, "x")?;
+                    tx.insert_org(&Org { id: "o".into(), slug: "acme".into(), name: "Acme".into(), logo_svg: None, color: None, created_at: 1, created_by: "u".into(), shared_bots: None })?;
+                    tx.upsert_org_member(&OrgMember {
+                        org_id: "o".into(),
+                        user_id: "u".into(),
+                        role: OrgRole::Member,
+                        status: MemberStatus::Active,
+                        joined_at: 1,
+                        offboard_at: None,
+                        transfer_to: None,
+                        title: None,
+                        manager_user_id: None,
+                    })
+                })
+                .await
+                .unwrap();
+            // The membership lookup fails while the table is away: an error from inside the read, as a busy or
+            // briefly unreadable database gives.
+            rename("org_members", "org_members_away");
+            assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, event_check(&user, &ev)).await.is_err());
+            assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, org_check(&user)).await.is_err());
+            assert_eq!(store.get_vis_cached("o", "u", &Audience::Org), None, "a failed read leaves the cache alone");
+            // The one-off answer for callers that keep nothing is still "no".
+            let (u, e) = (user.clone(), ev.clone());
+            assert!(!store.read(move |tx| Ok(visible_to(tx, &u, &e))).await.unwrap());
+            // The same permission version, the database readable again: the member sees the event.
+            rename("org_members_away", "org_members");
+            assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, event_check(&user, &ev)).await.unwrap());
+            assert_eq!(store.get_vis_cached("o", "u", &Audience::Org), Some(true), "an answer is remembered");
+            assert!(cached_visibility(&store, "o", "u", &Audience::Org, true, org_check(&user)).await.unwrap());
+        });
     }
 }

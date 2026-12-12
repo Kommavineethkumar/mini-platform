@@ -1,0 +1,59 @@
+/* PermissionMark (parts/permissionMark.tsx): the mark a permission answer leaves on the element that asked and in the address.
+   Colour comes from tokens only, and is never the only signal: every state also has its word and a glyph of its own shape.
+   granted and once: ok (as browse.html draws "✓" and "1×"), limited: neutral, denied: danger, expiring: warn.
+   Washes are translucent, so the pill reads on solid grounds and on Liquid Glass alike; every ink used here (--ok-ink,
+   --ink2, --danger-ink, --warn-ink) is one Liquid Glass retunes for contrast (tokens.css, liquidTokens.test.ts).
+   Sizes follow density through --hit-sm; the only motion is a colour fade. */
+
+.mini-perm-mark {
+  --perm-wash: var(--fill2); --perm-ink: var(--ink2);
+  display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; box-sizing: border-box; vertical-align: middle;
+  padding: var(--sp-1) var(--sp-25); margin: 0; border: 0; border-radius: var(--r-pill);
+  background: var(--perm-wash); box-shadow: inset 0 0 0 var(--bw) var(--hair); color: var(--perm-ink);
+  font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); white-space: nowrap; text-align: start;
+}
+.mini-perm-mark[data-state="granted"], .mini-perm-mark[data-state="once"] { --perm-wash: var(--ok-wash); --perm-ink: var(--ok-ink); }
+.mini-perm-mark[data-state="limited"] { --perm-wash: var(--fill2); --perm-ink: var(--ink2); }
+.mini-perm-mark[data-state="denied"] { --perm-wash: var(--danger-wash); --perm-ink: var(--danger-ink); }
+.mini-perm-mark[data-state="expiring"] { --perm-wash: var(--warn-wash); --perm-ink: var(--warn-ink); }
+
+.mini-perm-mark svg { display: block; flex: none; }
+.mini-perm-mark .mini-perm-icon { display: inline-flex; flex: none; }
+.mini-perm-mark .mini-perm-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); }
+.mini-perm-mark .mini-perm-state { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.mini-perm-mark .mini-perm-glyph { display: inline-flex; }
+.mini-perm-mark .mini-perm-word { font-weight: var(--fw-semibold); }
+.mini-perm-mark .mini-perm-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: var(--op-strong); }
+
+/* The bare mark: a round glyph sized to sit beside a button's text or an address. */
+.mini-perm-mark[data-variant="mark"] {
+  position: relative; justify-content: center; gap: 0; padding: 0; flex: none;
+  width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-round); box-shadow: none;
+}
+
+/* The compact pill, for the address: icon, name and glyph only, so several answers fit beside the URL. */
+.mini-perm-mark[data-compact] { position: relative; gap: var(--sp-1); padding-inline: var(--sp-15); }
+
+/* As a control: a pill reaches the small hit target; a mark keeps its size and grows an invisible one around it. */
+button.mini-perm-mark { cursor: default; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+button.mini-perm-mark[data-variant="pill"] { min-height: var(--hit-sm); }
+button.mini-perm-mark[data-variant="mark"]::after { content: ""; position: absolute; inset: calc((var(--sp-4) - var(--hit-sm)) / 2); border-radius: var(--r-round); }
+button.mini-perm-mark:hover { box-shadow: inset 0 0 0 var(--bw) var(--hair3); }
+button.mini-perm-mark:active { box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); }
+button.mini-perm-mark:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
+button.mini-perm-mark[aria-expanded="true"] { box-shadow: inset 0 0 0 var(--bw-md) var(--perm-ink); }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) button.mini-perm-mark { transition: none; } }
+:root[data-motion="reduced"] button.mini-perm-mark { transition: none; }
+
+/* Forced colours: washes vanish, so the pill gets a real border; the word and the glyph's shape still carry the state.
+   Box-shadow is dropped too, so hover and open move to Highlight borders and an inset outline (as .mini-seg does);
+   when an open control also has focus, its ring stays outside. */
+@media (forced-colors: active) {
+  .mini-perm-mark { border: 1px solid CanvasText; }
+  button.mini-perm-mark { border-color: ButtonText; }
+  button.mini-perm-mark:hover { border-color: Highlight; }
+  button.mini-perm-mark[aria-expanded="true"] { border-color: Highlight; outline: var(--bw-strong) solid Highlight; outline-offset: calc(-1 * var(--bw-strong)); }
+  button.mini-perm-mark[aria-expanded="true"]:focus-visible { outline-offset: var(--bw-strong); }
+  .mini-perm-mark .mini-perm-label, .mini-perm-mark .mini-perm-detail { color: inherit; opacity: unset; }
+}

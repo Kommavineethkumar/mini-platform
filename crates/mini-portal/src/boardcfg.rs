@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 pub const TEAMBOARD_ID: &str = "dev.mini.teamboard";
-pub const TEAMBOARD_NAME: &str = "Team board";
+pub const TEAMBOARD_NAME: &str = "Board";
 pub const MAX_COLUMNS: usize = 8;
 pub const MAX_FIELDS: usize = 30;
 pub const MAX_OPTIONS: usize = 50;
@@ -53,8 +53,11 @@ pub fn builtin_schema(app_id: &str) -> Option<Vec<OrgSettingDef>> {
     };
     let mut template = def("template", "string", "Template", "The board template last applied here. Informational: the columns and fields below are what counts.", Some(json!("simple")));
     template.max_length = Some(80);
+    let mut review = def("reviewWorkflow", "json", "Review workflow", "Require one named reviewer to move a task from Review to Done, using stable column ids.", None);
+    review.levels = vec!["project".into()];
     Some(vec![
         template,
+        review,
         def("onboarded", "boolean", "Template chosen", "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.", Some(json!(false))),
         def("columns", "json", "Workflow columns", "The board's columns, in order: a list of {id, name}. 1 to 8 columns.", Some(simple["columns"].clone())),
         def("fields", "json", "Task fields", "The custom fields every task on the board has: a list of {id, name, type, options, required, hidden}.", Some(simple["fields"].clone())),
@@ -331,9 +334,27 @@ pub fn normalize_card_fields(v: &Value) -> MiniResult<Vec<String>> {
 }
 
 /// The Team board's rules for one setting (called after the generic type check).
-pub fn normalize_setting(key: &str, v: Value) -> MiniResult<Value> {
+pub fn normalize_setting(key: &str, v: Value, previous: Option<&Value>) -> MiniResult<Value> {
     Ok(match key {
         "columns" => json!(normalize_columns(&v)?),
+        "reviewWorkflow" => {
+            let input: ReviewInput = serde_json::from_value(v).map_err(|_| MiniError::invalid("Choose a review column, a done column, and a reviewer."))?;
+            if input.review_column == input.done_column || !id_ok(&input.review_column, true) || !id_ok(&input.done_column, true) || input.reviewer_id.trim().is_empty() {
+                return Err(MiniError::invalid("Choose different review and done columns and a reviewer."));
+            }
+            let previous: Option<ReviewWorkflow> = previous.and_then(|value| serde_json::from_value(value.clone()).ok());
+            let current_revision = previous.as_ref().map_or("none", |rule| rule.revision.as_str());
+            if input.expected_revision.as_deref().is_some_and(|expected| expected != current_revision) {
+                return Err(conflict("The review workflow changed. Reopen Board Settings before changing the review requirement."));
+            }
+            // Older Board Settings do not send the flag. Only an explicit false turns it off.
+            let require_exact_review = input.require_exact_review.unwrap_or_else(|| previous.as_ref().is_some_and(|rule| rule.require_exact_review));
+            let revision = previous.filter(|rule| rule.review_column == input.review_column && rule.done_column == input.done_column
+                && rule.reviewer_id == input.reviewer_id && rule.require_exact_review == require_exact_review)
+                .map_or_else(|| mini_contract::new_id("bw"), |rule| rule.revision);
+            json!(ReviewWorkflow { review_column: input.review_column, done_column: input.done_column,
+                reviewer_id: input.reviewer_id, require_exact_review, revision })
+        }
         "fields" => json!(normalize_fields(&v)?),
         "cardFields" => json!(normalize_card_fields(&v)?),
         "template" => json!(short(v.as_str().unwrap_or(""), 80, "The template name")?),
@@ -343,9 +364,40 @@ pub fn normalize_setting(key: &str, v: Value) -> MiniResult<Value> {
 
 // ---------------------------------------------------------------- effective board setup
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReviewInput {
+    review_column: String,
+    done_column: String,
+    reviewer_id: String,
+    require_exact_review: Option<bool>,
+    expected_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewWorkflow {
+    pub review_column: String,
+    pub done_column: String,
+    pub reviewer_id: String,
+    #[serde(default)]
+    pub require_exact_review: bool,
+    pub revision: String,
+}
+
+impl ReviewWorkflow {
+    fn validate_columns(&self, columns: &[Column]) -> MiniResult<()> {
+        if ![&self.review_column, &self.done_column].iter().all(|id| columns.iter().any(|c| &c.id == *id)) {
+            return Err(conflict("Keep the configured Review and Done columns, or change the review workflow first."));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct BoardConfig {
     pub columns: Vec<Column>,
+    pub review_workflow: Option<ReviewWorkflow>,
     pub fields: Vec<FieldDef>,
     pub card_fields: Vec<String>,
     pub template: Option<String>,
@@ -375,12 +427,55 @@ pub fn from_effective(e: &Effective) -> BoardConfig {
         .unwrap_or_default();
     BoardConfig {
         columns,
+        review_workflow: e.values.get("reviewWorkflow").and_then(|v| serde_json::from_value(v.clone()).ok()),
         fields,
         card_fields,
         template: e.values.get("template").and_then(|v| v.as_str()).map(String::from),
         onboarded: e.values.get("onboarded").and_then(|v| v.as_bool()).unwrap_or(false),
         sources: e.sources.clone(),
     }
+}
+
+impl BoardConfig {
+    pub fn done_column(&self) -> Option<&str> {
+        self.review_workflow.as_ref().map(|r| r.done_column.as_str()).or_else(|| self.columns.last().map(|c| c.id.as_str()))
+    }
+}
+
+/// Validate the effective project config, including a project with no tasks/board row yet.
+pub fn validate_review_write(tx: &mut dyn Tx, scope: &ScopeIds, current: &Map<String, Value>, next: &Map<String, Value>) -> MiniResult<()> {
+    let Some(project) = scope.project_id.as_deref() else { return Ok(()) };
+    let mut layers = appconfig::load_layers(tx, &scope.org_id, TEAMBOARD_ID, scope.workspace_id.as_deref(), Some(project))?;
+    layers.project = Some(next.clone());
+    let cfg = from_effective(&effective_from_layers(&layers));
+    let Some(workflow) = &cfg.review_workflow else { return Ok(()) };
+    workflow.validate_columns(&cfg.columns)?;
+    // Pin columns on opt-in so an ancestor's normal edits cannot silently remove or rename the workflow.
+    if !next.contains_key("columns") {
+        return Err(MiniError::invalid("Save the columns at the project level when configuring its review workflow."));
+    }
+    if current.get("reviewWorkflow") == next.get("reviewWorkflow") {
+        return Ok(());
+    }
+    let target = crate::perm::Target::Project(project.to_string());
+    let member = tx.org_member(&scope.org_id, &workflow.reviewer_id)?;
+    let reviewer = tx.user_by_id(&workflow.reviewer_id)?;
+    if !member.is_some_and(|m| m.status == crate::model::MemberStatus::Active)
+        || !match reviewer { Some(u) => crate::perm::can(tx, &u, crate::perm::Perm::WriteTasks, &target)?, None => false }
+    {
+        return Err(MiniError::invalid("The reviewer must be an active teammate who can edit this board."));
+    }
+    // Continuing with the old Done column preserves existing completions; a new Done column must be empty.
+    layers.project = Some(current.clone());
+    let before = from_effective(&effective_from_layers(&layers));
+    if before.done_column() != Some(workflow.done_column.as_str()) {
+        if let Some(board) = tx.board_by_key(project)? {
+            if tx.tasks_for_board(&board.id)?.iter().any(|t| t.column_id == workflow.done_column) {
+                return Err(conflict("Move the tasks out of the new Done column before saving the review workflow."));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn effective_from_layers(layers: &Layers) -> Effective {
@@ -442,6 +537,10 @@ pub fn column_impacts(tx: &mut dyn Tx, scope: &ScopeIds, level: Level, next_row:
             }
         }
         let strip = |m: &mut Map<String, Value>| {
+            // Match reset_lower_levels: never strip a project's explicit review setup.
+            if m.contains_key("reviewWorkflow") {
+                return;
+            }
             for k in reset_below {
                 m.remove(*k);
             }
@@ -457,7 +556,11 @@ pub fn column_impacts(tx: &mut dyn Tx, scope: &ScopeIds, level: Level, next_row:
             }
         }
         let old_columns = from_effective(&effective_from_layers(&before)).columns;
-        let new_columns = from_effective(&effective_from_layers(&layers)).columns;
+        let next_cfg = from_effective(&effective_from_layers(&layers));
+        if let Some(workflow) = &next_cfg.review_workflow {
+            workflow.validate_columns(&next_cfg.columns)?;
+        }
+        let new_columns = next_cfg.columns;
         let mut orphans: Vec<Orphan> = Vec::new();
         if old_columns != new_columns {
             for t in tx.tasks_for_board(&b.id)? {
@@ -788,7 +891,7 @@ mod tests {
         }
         let manifest: Value = serde_json::from_str(include_str!("../../../apps/teamboard/manifest.json")).unwrap();
         assert_eq!(manifest["orgSettings"], ours, "apps/teamboard/manifest.json orgSettings is out of date");
-        assert_eq!(crate::appconfig::parse_org_settings(&manifest).unwrap().len(), 5);
+        assert_eq!(crate::appconfig::parse_org_settings(&manifest).unwrap().len(), 6);
     }
 
     #[test]

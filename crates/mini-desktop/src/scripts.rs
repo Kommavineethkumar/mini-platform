@@ -175,7 +175,7 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     ));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));
     if !dev {
-        s.push_str("window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);");
+        s.push_str(&context_menu_script(platform));
     }
     if platform == "windows" {
         // WRY adds initialization scripts to every frame on Windows, whatever the builder says. The token and
@@ -184,6 +184,20 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
     }
     s
 }
+
+/// The shell's own `contextmenu` listener for release builds: the engine's default menu never shows over chrome. On
+/// macOS editable text and selected text keep WKWebView's system menu (spelling, Look Up, Cut/Copy/Paste, Services);
+/// elsewhere the menu is suppressed everywhere, as before.
+pub fn context_menu_script(platform: &str) -> String {
+    if platform == "macos" {
+        format!("\n{}\n", TEXT_CONTEXT_MENU_JS)
+    } else {
+        "window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);".to_string()
+    }
+}
+
+/// The macOS decision of which right-clicks get the system menu (`assets/shell/text-context-menu.js`, tested there).
+const TEXT_CONTEXT_MENU_JS: &str = include_str!("../../../assets/shell/text-context-menu.js");
 
 /// Run `js` only in the top-level document. (Reading `window.top` is allowed from any frame, also a
 /// sandboxed one; comparing the two references reveals nothing.)
@@ -251,9 +265,12 @@ pub fn occlusion_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({})", js_json(msg))
 }
 
-/// A page moved while occluded: `window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})`.
-pub fn occlusion_move_script(msg: &Value) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusionMove && window.__MINI_SHELL__.occlusionMove({})", js_json(msg))
+/// Pages moved while occluded: `window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})` for each, in one script.
+pub fn occlusion_moves_script(moves: &[Value]) -> String {
+    format!(
+        "(function(s,m){{if(s&&s.occlusionMove)for(var i=0;i<m.length;i++)s.occlusionMove(m[i]);}})(window.__MINI_SHELL__,{})",
+        js_json(&Value::Array(moves.to_vec()))
+    )
 }
 
 fn js_json(v: &Value) -> String {
@@ -404,6 +421,17 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
         msg["resend"] = json!(true);
     }
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
+/// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
+/// shell's chrome (ui/shell/src/state/windowKey.ts).
+pub fn window_key_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey({on})")
+}
+
+/// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
+pub fn full_screen_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
 }
 
 /// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
@@ -862,6 +890,14 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     }
 
     #[test]
+    fn full_screen_is_a_guarded_call_with_a_boolean() {
+        assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(window_key_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(true)");
+        assert_eq!(window_key_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.windowKey && window.__MINI_SHELL__.windowKey(false)");
+        assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
+    }
+
+    #[test]
     fn each_press_selects_its_owner_even_when_menu_dismissal_is_debounced() {
         let owner = "pop_win_2.view_b";
         let focus = format!("window.__MINI_SHELL__?.nativePageFocus?.({})", js_string(owner));
@@ -924,6 +960,10 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
+        // macOS keeps the system menu for editable and selected text; the other platforms suppress it everywhere
+        assert!(prod.contains("wantsSystemMenu") && !prod.contains("function (e) { e.preventDefault(); }, true);"));
+        assert!(context_menu_script("linux").contains("e.preventDefault()") && !context_menu_script("linux").contains("wantsSystemMenu"));
+        assert!(context_menu_script("windows").contains("'contextmenu'"));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
         assert!(!dev.contains("contextmenu"));
         assert!(!dev.contains("mini-vibrant") && dev.contains("vibrant: false"));
@@ -962,8 +1002,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let s = occlusion_script(&json!({"seq": 2, "pages": [{"id": "wv_1", "x": 1, "y": 2, "w": 3, "h": 4, "png": "iVBO\u{2028}"}]}));
         assert!(s.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({"));
         assert!(s.contains("\"seq\":2") && !s.contains('\u{2028}'));
-        let m = occlusion_move_script(&json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}));
-        assert!(m.contains("occlusionMove({") && m.contains("\"id\":\"wv_1\""));
+        let m = occlusion_moves_script(&[json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}), json!({"seq": 2, "id": "wv_2", "x": 0, "y": 0, "w": 1, "h": 1})]);
+        assert!(m.contains("s.occlusionMove(m[i])") && m.contains("\"id\":\"wv_1\"") && m.contains("\"id\":\"wv_2\""));
+        assert!(m.ends_with("(window.__MINI_SHELL__,[{\"h\":8,\"id\":\"wv_1\",\"seq\":2,\"w\":7,\"x\":5,\"y\":6},{\"h\":1,\"id\":\"wv_2\",\"seq\":2,\"w\":1,\"x\":0,\"y\":0}])"), "{m}");
     }
 
     #[test]

@@ -6,7 +6,7 @@
   width: 100vw;
   height: calc(100 * var(--dvh));
   max-height: calc(100 * var(--dvh));
-  border-radius: 14px;
+  border-radius: var(--r-2xl);
   border: 1px solid var(--hair);
   background: color-mix(in srgb, var(--sheet) 88%, transparent);
   box-shadow: none;
@@ -28,35 +28,93 @@
   display: none;
 }
 
-.pal-lock-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--fill);
-  border-bottom: 1px solid var(--hair);
-  font-size: var(--fs-sm);
-  color: var(--muted);
+/* More tabs past an edge (paletteFit.ts marks it): that edge fades, so a cut tab reads as "scroll for more". */
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+
+/* Narrow windows: the tabs take their own row under the field, which keeps the whole width for the query. */
+@media (max-width: 720px) {
+  .pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
+  .pal-head .scopes { order: 3; flex: 1 1 100%; max-width: 100%; }
 }
 
 .pal-extra-actions {
   display: flex;
-  gap: 8px;
-  padding: 8px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+
+/* SRC-10: how many copies were left out of the history (a count only). */
+.pal-clip-held { display: inline-flex; align-items: center; gap: var(--sp-1); }
 
 .pal-snippet-editor {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
 
 .pal-snippet-editor textarea {
   min-height: 90px;
   resize: vertical;
+}
+
+/* A snippet's blanks (SRC-11, palette/SnippetFill.tsx): in place of the list. */
+.pal-fill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.pal-fill-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.pal-fill-title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pal-fill-row {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) 1fr;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pal-fill-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pal-fill-preview {
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--pill);
+}
+
+.pal-fill-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8lh;
+  overflow: auto;
+}
+
+.pal-fill-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
 }
 
 .pal-tile-preview {
@@ -66,7 +124,7 @@
   gap: 3px;
   width: 84px;
   height: 54px;
-  padding: 4px;
+  padding: var(--sp-1);
   border-radius: var(--r-md);
   border: 1px solid var(--hair);
   background: var(--fill);
@@ -77,3 +135,26 @@
   background: var(--accent);
   opacity: 0.78;
 }
+
+/* The focused pane the palette acts on ("in Notes"). */
+.pal-anchor {
+  flex: none;
+  padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+/* The results list scrolls: the edge with rows beyond it fades, so a cut row reads as "more", not as clipped. */
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+
+/* Search this workspace (SRC-20): the scope it searches, the way to widen, and each app's heading with its icon and count. */
+.pal-scoped { justify-content: space-between; }
+.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
+.pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
+.pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }

@@ -395,6 +395,241 @@ fn submit_as(p: &TestPortal, t: &Teams, token: &str, objective: &str) -> String 
 }
 
 #[test]
+fn assignment_preflight_is_private_current_and_does_not_change_either_order() {
+    let p = start();
+    let t = teams(&p);
+    let first = submit(&p, &t);
+    let mut same_title = request(&t.c.w.support);
+    same_title["key"] = json!("assignment-neighbor");
+    let second = p.ok(p.post(&orders(&t.c.w.eng), &t.c.rahul, same_title))["order"]["id"].as_str().unwrap().to_owned();
+    assert_ne!(first, second);
+    let preflight = |id: &str, nominee: &str| format!("{}/assignment-preflight?nominee={nominee}", order(id));
+    for id in [&first, &second] {
+        p.ok(p.post(&step(id, "accept"), &t.sam, json!({})));
+    }
+    let route = preflight(&first, &t.omar_id);
+    let snapshots = |p: &TestPortal| [&first, &second].map(|id| p.ok(p.get(&order(id), &t.c.rahul)));
+    let before = snapshots(&p);
+    let mut initial = p.ok(p.get(&route, &t.sam));
+    let binding = initial.as_object_mut().unwrap().remove("reviewBinding").unwrap();
+    assert_eq!(binding.as_str().unwrap().len(),64);
+    assert_eq!(initial,json!({
+        "workOrderId":first,"nomineeId":t.omar_id,"nomineeEligible":true,
+        "fixtureState":"not_queued","blockers":[],"agentExecution":"not_observed_by_portal"
+    }));
+    assert_eq!(p.ok(p.get(&preflight(&second, &t.omar_id), &t.tara))["workOrderId"],second);
+    for viewer in [&t.c.rahul, &t.omar, &t.nadia] {
+        assert_eq!(p.get(&route, viewer).0, 404);
+    }
+    let controls = p.agent.get(format!("{}{route}",p.base)).header("Authorization",format!("Bearer {}",t.sam)).call().unwrap();
+    assert_eq!(controls.headers().get("Cache-Control").unwrap(),"no-store");
+
+    let member = format!("/workspaces/{}/members/{}",t.c.w.support,t.omar_id);
+    p.ok(p.delete(&member, &t.c.w.op));
+    let removed = p.ok(p.get(&route, &t.sam));
+    assert_eq!(removed["nomineeEligible"],false);
+    assert_eq!(removed["blockers"],json!(["nominee_ineligible"]));
+    assert_eq!(p.ok(p.get(&preflight(&first, "user-unknown"), &t.tara))["blockers"],removed["blockers"]);
+    p.ok(p.post(&format!("/workspaces/{}/members", t.c.w.support), &t.c.w.op,
+        json!({"userId":t.omar_id,"role":"member"})));
+    assert_eq!(p.ok(p.get(&route, &t.sam))["blockers"],json!([]));
+    assert_eq!(snapshots(&p), before);
+    p.ok(p.post(&step(&first,"deliver"),&t.sam,json!({"summary":"Fixture output"})));
+    assert_eq!(p.ok(p.get(&route, &t.sam))["blockers"],json!(["order_not_accepted"]));
+    assert_eq!(p.ok(p.get(&preflight(&second, &t.omar_id), &t.sam))["blockers"],json!([]));
+}
+
+#[test]
+fn reviewed_assignment_offer_is_private_idempotent_and_never_moves_the_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let t = teams(&p);
+    let first = submit(&p, &t);
+    let mut next = request(&t.c.w.support);
+    next["key"] = json!("same-title-offer-neighbor");
+    let second = p.ok(p.post(&orders(&t.c.w.eng), &t.c.rahul, next))["order"]["id"].as_str().unwrap().to_owned();
+    for id in [&first,&second] { p.ok(p.post(&step(id,"accept"),&t.sam,json!({}))); }
+    let first_path = format!("{}/assignment-offers",order(&first));
+    let second_path = format!("{}/assignment-offers",order(&second));
+    let preflight = |id: &str| format!("{}/assignment-preflight?nominee={}",order(id),t.omar_id);
+    let review = p.ok(p.get(&preflight(&first),&t.sam))["reviewBinding"].clone();
+    assert_ne!(review,p.ok(p.get(&preflight(&second),&t.sam))["reviewBinding"]);
+    assert_ne!(review,p.ok(p.get(&preflight(&first),&t.tara))["reviewBinding"]);
+    let body = |request: &str, binding: Value, attested: bool| json!({
+        "requestId":request,"nomineeId":t.omar_id,"reviewBinding":binding,"confirmedNoKnownActiveWork":attested
+    });
+    let input = body("named-review",review.clone(),true);
+    let receipt = format!("{first_path}/receipts/named-review");
+    assert_eq!(p.ok(p.get(&receipt,&t.sam)),json!({"offer":null}));
+    assert_eq!(p.post(&first_path,&t.sam,body("no-attestation",review.clone(),false)).0,400);
+    assert_eq!(p.post(&second_path,&t.sam,input.clone()).0,409);
+    assert_eq!(p.post(&first_path,&t.tara,input.clone()).0,409);
+    assert_eq!(p.post(&first_path,&t.c.rahul,input.clone()).0,404);
+    let member = format!("/workspaces/{}/members/{}",t.c.w.support,t.omar_id);
+    p.ok(p.delete(&member,&t.c.w.op));
+    assert_eq!(p.post(&first_path,&t.sam,input.clone()).0,409);
+    p.ok(p.post(&format!("/workspaces/{}/members",t.c.w.support),&t.c.w.op,json!({"userId":t.omar_id,"role":"member"})));
+
+    let snapshot = |p: &TestPortal| [&first,&second].map(|id| p.ok(p.get(&order(id),&t.c.rahul)));
+    let before = snapshot(&p);
+    let saved = p.ok(p.post(&first_path,&t.sam,input.clone()));
+    assert_eq!(saved["repeated"],false);
+    assert_eq!(saved["offer"]["state"],"offered");
+    let offer_id = saved["offer"]["id"].as_str().unwrap();
+    let offer = format!("{first_path}/{offer_id}");
+    assert_eq!(p.ok(p.get(&offer,&t.omar))["offer"],saved["offer"]);
+    assert_eq!(p.get(&offer,&t.tara).0,404);
+    assert_eq!(p.get(&offer,&t.c.rahul).0,404);
+    assert_eq!(p.get(&format!("{second_path}/{offer_id}"),&t.omar).0,404);
+    assert_eq!(p.ok(p.get(&receipt,&t.tara)),json!({"offer":null}));
+    let other_review = p.ok(p.get(&preflight(&first),&t.tara))["reviewBinding"].clone();
+    assert_eq!(p.post(&first_path,&t.tara,body("competing-lead",other_review,true)).0,409);
+    assert_eq!(p.post(&first_path,&t.sam,body("named-review",json!("different-exact-review"),true)).0,409);
+    let gate = std::sync::Barrier::new(2);
+    let attempts = [(&t.sam,"race-first"),(&t.tara,"race-second")].map(|(token,request)| {
+        (token,body(request,p.ok(p.get(&preflight(&second),token))["reviewBinding"].clone(),true))
+    });
+    let states = std::thread::scope(|scope| {
+        let jobs = attempts.map(|(token,data)| {
+            let (p,path,gate) = (&p,&second_path,&gate);
+            scope.spawn(move || { gate.wait(); p.post(path,token,data).0 })
+        });
+        jobs.map(|job| job.join().unwrap())
+    });
+    assert!(states == [200,409] || states == [409,200], "{states:?}");
+    assert_eq!(snapshot(&p),before);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&receipt,&t.sam))["offer"],saved["offer"]);
+    let repeated = p.ok(p.post(&first_path,&t.sam,input));
+    assert_eq!(repeated["repeated"],true);
+    assert_eq!(repeated["offer"],saved["offer"]);
+    assert_eq!(p.ok(p.get(&format!("{second_path}/receipts/named-review"),&t.sam)),json!({"offer":null}));
+    p.ok(p.delete(&member,&t.c.w.op));
+    assert_eq!(p.get(&offer,&t.omar).0,404);
+    assert_eq!(snapshot(&p),before);
+}
+
+#[test]
+fn only_the_nominee_can_accept_one_exact_offer_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let t = teams(&p);
+    let first = submit(&p,&t);
+    let mut neighbor_order = request(&t.c.w.support);
+    neighbor_order["key"] = json!("neighbor-accept");
+    let second = p.ok(p.post(&orders(&t.c.w.eng),&t.c.rahul,neighbor_order))["order"]["id"].as_str().unwrap().to_owned();
+    for id in [&first,&second] { p.ok(p.post(&step(id,"accept"),&t.sam,json!({}))); }
+    let original = p.ok(p.get(&order(&first),&t.c.rahul))["order"].clone();
+    let neighbor = p.ok(p.get(&order(&second),&t.c.rahul))["order"].clone();
+    let preflight = format!("{}/assignment-preflight?nominee={}",order(&first),t.omar_id);
+    let basis = p.ok(p.get(&preflight,&t.sam))["reviewBinding"].clone();
+    let offers = format!("{}/assignment-offers",order(&first));
+    let start = p.ok(p.post(&offers,&t.sam,json!({"nomineeId":t.omar_id,"requestId":"accept-once",
+        "reviewBinding":basis,"confirmedNoKnownActiveWork":true})));
+    let offer = start["offer"]["id"].as_str().unwrap();
+    let detail = format!("{offers}/{offer}");
+    let accept = format!("{detail}/accept");
+    for user in [&t.sam,&t.tara,&t.c.rahul] { assert_eq!(p.post(&accept,user,json!({"confirmed":true})).0,404); }
+    assert_eq!(p.post(&accept,&t.omar,json!({"confirmed":false})).0,400);
+    assert_eq!(p.post(&format!("{}/assignment-offers/{offer}/accept",order(&second)),&t.omar,json!({"confirmed":true})).0,404);
+    let lead_id = p.ok(p.get("/me",&t.sam))["user"]["id"].as_str().unwrap().to_owned();
+    let members = format!("/workspaces/{}/members",t.c.w.support);
+    p.ok(p.delete(&format!("{members}/{lead_id}"),&t.c.w.op));
+    assert_eq!(p.post(&accept,&t.omar,json!({"confirmed":true})).0,409);
+    assert_eq!(p.ok(p.get(&order(&first),&t.c.rahul))["order"],original);
+    p.ok(p.post(&members,&t.c.w.op,json!({"userId":lead_id,"role":"admin"})));
+    let gate = std::sync::Barrier::new(2);
+    let acks = std::thread::scope(|scope| {
+        let task = || { gate.wait(); p.ok(p.post(&accept,&t.omar,json!({"confirmed":true}))) };
+        let a = scope.spawn(task);
+        let b = scope.spawn(task);
+        [a.join().unwrap(),b.join().unwrap()]
+    });
+    assert_eq!(acks.iter().filter(|ack| ack["repeated"] == true).count(),1);
+    assert!(acks.iter().all(|ack| ack["offer"]["state"] == "accepted"));
+    let after = p.ok(p.get(&order(&first),&t.c.rahul))["order"].clone();
+    assert_eq!(after["owner"]["id"],t.omar_id);
+    for field in ["acceptedAt","decidedBy","decidedAt","acceptance","objective","agent","result","status"] {
+        assert_eq!(after[field],original[field],"{field}");
+    }
+    assert_eq!(p.ok(p.get(&order(&second),&t.c.rahul))["order"],neighbor);
+    let shared = format!("{}/timeline",order(&first));
+    let history = p.ok(p.get(&shared,&t.c.rahul));
+    assert_eq!(history["events"].as_array().unwrap().iter().filter(|e|e["step"]=="assignment_transferred").count(),1);
+    assert!(!history.to_string().contains(offer));
+    drop(p);
+    let p = start_at(dir.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&detail,&t.omar))["offer"]["state"],"accepted");
+    assert_eq!(p.ok(p.post(&accept,&t.omar,json!({"confirmed":true})))["repeated"],true);
+    assert_eq!(p.ok(p.get(&shared,&t.c.rahul)),history);
+}
+
+#[test]
+fn closing_one_offer_never_reassigns_and_cannot_override_acceptance() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(),false,vec![]);
+    let t = teams(&p);
+    let original = submit(&p,&t);
+    let mut copy = request(&t.c.w.support);
+    copy["key"] = json!("dismiss-neighbor");
+    let neighbor = p.ok(p.post(&orders(&t.c.w.eng),&t.c.rahul,copy))["order"]["id"].as_str().unwrap().to_owned();
+    for id in [&original,&neighbor] { p.ok(p.post(&step(id,"accept"),&t.sam,json!({}))); }
+    let create = |id: &str, request: &str| {
+        let path = format!("{}/assignment-offers",order(id));
+        let preflight = format!("{}/assignment-preflight?nominee={}",order(id),t.omar_id);
+        let binding = p.ok(p.get(&preflight,&t.sam))["reviewBinding"].clone();
+        let value = p.ok(p.post(&path,&t.sam,json!({"nomineeId":t.omar_id,"requestId":request,
+            "reviewBinding":binding,"confirmedNoKnownActiveWork":true})));
+        format!("{path}/{}",value["offer"]["id"].as_str().unwrap())
+    };
+    let base = p.ok(p.get(&order(&original),&t.c.rahul));
+    let other = p.ok(p.get(&order(&neighbor),&t.c.rahul));
+    let private = format!("{}/timeline",order(&original));
+    let history = p.ok(p.get(&private,&t.c.rahul));
+
+    let first = create(&original,"withdraw-1");
+    let dismiss = format!("{first}/dismiss");
+    let withdraw = json!({"action":"withdraw","confirmed":true});
+    let decline = json!({"action":"decline","confirmed":true});
+    assert_eq!(p.post(&dismiss,&t.omar,withdraw.clone()).0,404);
+    assert_eq!(p.post(&dismiss,&t.tara,withdraw.clone()).0,404);
+    assert_eq!(p.post(&dismiss,&t.sam,json!({"action":"withdraw","confirmed":false})).0,400);
+    assert_eq!(p.ok(p.post(&dismiss,&t.sam,withdraw.clone()))["offer"]["state"],"withdrawn");
+    assert_eq!(p.ok(p.post(&dismiss,&t.sam,withdraw.clone()))["repeated"],true);
+    assert_eq!(p.post(&dismiss,&t.omar,decline.clone()).0,409);
+    assert_eq!(p.post(&format!("{first}/accept"),&t.omar,json!({"confirmed":true})).0,409);
+
+    let second = create(&original,"decline-2");
+    let dismiss = format!("{second}/dismiss");
+    assert_eq!(p.post(&dismiss,&t.sam,decline.clone()).0,404);
+    assert_eq!(p.ok(p.post(&dismiss,&t.omar,decline.clone()))["offer"]["state"],"declined");
+    assert_eq!(p.ok(p.get(&second,&t.omar))["offer"]["state"],"declined");
+    assert_eq!(p.post(&dismiss,&t.sam,withdraw.clone()).0,409);
+    assert_eq!(p.ok(p.get(&order(&original),&t.c.rahul)),base);
+    assert_eq!(p.ok(p.get(&private,&t.c.rahul)),history);
+    assert_eq!(p.ok(p.get(&order(&neighbor),&t.c.rahul)),other);
+
+    let race = create(&original,"race-3");
+    let gate = std::sync::Barrier::new(2);
+    let attempts = std::thread::scope(|scope| {
+        let a = scope.spawn(|| { gate.wait(); p.post(&format!("{race}/accept"),&t.omar,json!({"confirmed":true})).0 });
+        let b = scope.spawn(|| { gate.wait(); p.post(&format!("{race}/dismiss"),&t.sam,withdraw.clone()).0 });
+        [a.join().unwrap(),b.join().unwrap()]
+    });
+    assert!(attempts == [200,409] || attempts == [409,200],"{attempts:?}");
+    let state = if attempts[0] == 200 { "accepted" } else { "withdrawn" };
+    let expected = if attempts[0] == 200 { json!(t.omar_id) } else { base["order"]["owner"]["id"].clone() };
+    drop(p);
+    let p = start_at(dir.path(),false,vec![]);
+    assert_eq!(p.ok(p.get(&race,&t.omar))["offer"]["state"],state);
+    assert_eq!(p.ok(p.get(&order(&original),&t.c.rahul))["order"]["owner"]["id"],expected);
+    assert_eq!(p.ok(p.get(&order(&neighbor),&t.c.rahul)),other);
+    assert_eq!(p.ok(p.post(&format!("{second}/dismiss"),&t.omar,decline))["repeated"],true);
+}
+
+#[test]
 fn the_accepting_lead_can_name_a_registered_agent_for_the_work() {
     let p = start();
     let t = teams(&p);
@@ -422,6 +657,12 @@ fn the_accepting_lead_can_name_a_registered_agent_for_the_work() {
     assert_eq!(theirs["agent"], json!({"private": true}));
     assert_eq!(theirs["owner"]["name"], json!("omar"), "a person stays accountable either way");
     assert!(!theirs.to_string().contains("Support Desk"));
+    let nominee = p.ok(p.get("/me",&t.tara))["user"]["id"].as_str().unwrap().to_owned();
+    let route = format!("{}/assignment-preflight?nominee={nominee}",order(&id));
+    let check = p.ok(p.get(&route,&t.sam));
+    assert_eq!(check["blockers"],json!(["registered_agent_requires_review"]));
+    assert!(!check.to_string().contains(&support_only));
+
 
     // An organization-wide Agent is one both teams already know by name.
     let id = submit_as(&p, &t, &t.c.rahul, "Check the pricing page");

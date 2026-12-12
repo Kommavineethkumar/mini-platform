@@ -4,29 +4,34 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import type { BridgeMessage } from "@mini/types";
+import type { lookMessages } from "../state/appLooks";
 
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
   hello: true, init: true, "events.sub": true, "host.event": true, "events.status": true, "handoff.done": true, "handoff.mode": true, setTitle: true, island: true, openView: true, toast: true, focus: true, requestRect: true,
-  theme: true, accent: true, contrast: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
-  sidebar: true, motion: true, audience: true, command: true, commandResult: true, occlude: true, "glass.panels": true, contextMenu: true,
+  theme: true, accent: true, contrast: true, appearance: true, pack: true, context: true, visibility: true, rect: true, settings: true, lifecycle: true, slot: true, token: true,
+  sidebar: true, motion: true, audience: true, room: true, command: true, commandResult: true, occlude: true, "seam.crossed": true, "seam.lifted": true, "seam.changed": true, "action.did": true, "surface.hello": true, "surface.put": true, "surface.edit": true, "surface.seen": true, "surface.unlink": true, "surface.open": true, "surface.restore": true, selection: true, "lasso.run": true, "glass.panels": true, contextMenu: true,
   "intent.send": true, "intent.result": true,
-  "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "widgets.library": true, "widget.place": true,
+  "widgets.suggest": true, "widgets.suggest.result": true, suggestions: true, "suggestion.act": true, "suggestions.watch": true, "dashwrite": true, "dashwrite.clear": true, "widgets.library": true, "widget.place": true,
   "developerMode.ask": true, "developerMode.result": true,
+  "room.ask": true, "room.ask.result": true, "kin.open": true,
   "request.review": true, "question.answer": true, "question.answer.result": true,
   "mic.start": true, "mic.stop": true, "mic.cancel": true, "mic.devices": true, "mic.pending": true, "mic.started": true,
   "mic.level": true, "mic.clip": true, "mic.error": true,
-  "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true,
+  "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
-  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true,
-  "toolbar.state": true, "toolbar.omnibox": true,
+  "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
+  "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
+  "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
+  "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true,
+  "hand.at": true, "hand.press": true, "hand.target": true, "hand.done": true,
   "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,
   "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,
   "layoutEdit.ready": true, "layoutEdit.selected": true, "layoutEdit.change": true, "layoutEdit.changes": true, "layoutEdit.regions": true, "layoutEdit.key": true,
-  "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.page": true,
+  "layoutEdit.sites": true, "layoutEdit.sitesWanted": true, "layoutEdit.siteRevert": true, "layoutEdit.siteEdit": true, "layoutEdit.page": true,
 } satisfies Record<BridgeMessage["type"], true>;
 const known = (t: string) => t in KNOWN;
 
@@ -73,5 +78,37 @@ describe("BridgeMessage covers the bridge", () => {
 
   it("includes the messages punch-list PL-6 found missing", () => {
     for (const t of ["contextMenu", "slot", "token", "lifecycle", "sidebar", "motion", "occlude", "island.mode", "island.state", "island.act"]) expect(KNOWN).toHaveProperty([t]);
+  });
+});
+
+/**
+ * The `pack` message is the one the shell grows fields on (`look` arrived with theme format 2), and the spread in
+ * `post(ctx, { type: "pack", ...m.pack })` hides an extra field from the compiler. So compare the two types themselves, and the
+ * message the shell really builds against the member's source.
+ */
+describe("the public `pack` member matches the message the shell sends", () => {
+  type PackMsg = Extract<BridgeMessage, { type: "pack" }>;
+  type Sent = ReturnType<typeof lookMessages>["pack"];
+
+  it("types: every field the shell sends is on the member, with a type the member accepts", () => {
+    expectTypeOf<keyof Sent>().toExtend<keyof PackMsg>();
+    expectTypeOf<Sent>().toExtend<Omit<PackMsg, "mini" | "type">>();
+    expectTypeOf<NonNullable<Sent["look"]>>().toEqualTypeOf<NonNullable<PackMsg["look"]>>();
+  });
+
+  it("source: every key of a real message with a look is named by the member", async () => {
+    const { lookMessages: build } = await import("../state/appLooks");
+    const { BUILTIN_PACKS } = await import("../state/themePack");
+    const base = BUILTIN_PACKS[0];
+    if (!base) throw new Error("no built-in theme to build a message from");
+    const pack = { ...base, format: 2 as const, look: { scales: { radii: { btn: 12 } }, components: { button: { rest: { radius: "$btn" } } } } };
+    const sent = build("dev.x.app", "light", {}, "system", "system", pack, false).pack;
+    expect(Object.keys(sent).sort()).toEqual(["frame", "layout", "look", "tokens"]); // a look was really built
+    expect(Object.keys(sent.look ?? {}).sort()).toEqual(["c", "m"]);
+    const member = readFileSync(join(here, "..", "..", "..", "..", "sdk", "types", "index.ts"), "utf8")
+      .split("\n").find((l) => l.includes('type: "pack"'));
+    expect(member).toBeDefined();
+    for (const k of Object.keys(sent)) expect(member).toMatch(new RegExp(`[;{] ${k}\\??:`));
+    expect(member).toContain("look?: { c: Record<string, string>; m: string[] }");
   });
 });

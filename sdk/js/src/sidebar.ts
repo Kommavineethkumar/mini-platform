@@ -11,7 +11,8 @@ import type { SidebarEntry } from "@mini/types";
 export type { SidebarEntry, SidebarEntryKind } from "@mini/types";
 
 export interface SidebarCommandArgs {
-  activate: { id: string };
+  /** `kin` (Labs, Kin): the person pressed Open on a closed relative in a pulled thread, so `id` may no longer be a row (CONTRACT § 3.4). */
+  activate: { id: string; kin?: boolean };
   close: { id: string };
   snooze: { id: string; until: number };
   move: { id: string; groupId?: string; order?: number };

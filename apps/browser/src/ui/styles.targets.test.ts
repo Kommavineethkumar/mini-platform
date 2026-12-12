@@ -1,0 +1,30 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+/** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
+const present = <T,>(value: T): NonNullable<T> => {
+  if (value === null || value === undefined) throw new Error("expected a value");
+  return value as NonNullable<T>;
+};
+
+const css = readFileSync("src/ui/styles.css", "utf8");
+
+describe("toolbar hit targets and narrow bar", () => {
+  it("the site-information button is at least 24px", () => {
+    const rule = present(/^\.omni-ind \{[^}]*\}/m.exec(css))[0];
+    expect(rule).toMatch(/min-width: 24px/);
+    expect(rule).toMatch(/height: 24px/);
+  });
+  it("toast and engine-progress buttons are at least 24px high", () => {
+    expect(/^\.quiet-toast button \{[^}]*height: 24px/m.test(css)).toBe(true);
+    expect(/^\.engine-progress button \{[^}]*min-height: 24px/m.test(css)).toBe(true);
+  });
+  it("History and Bookmarks row links are at least 24px high", () => {
+    expect(/^\.hist-row \.lnk \{[^}]*min-height: 24px/m.test(css)).toBe(true);
+  });
+  it("on a narrow bar the profile and engine chips shrink to icons so the address keeps room", () => {
+    const narrow = css.slice(css.indexOf("@media (max-width: 520px)"));
+    expect(narrow).toMatch(/\.br-bar \.id-chip \.id-name \{ display: none; \}/);
+    expect(narrow).toMatch(/\.br-bar \.eng-chip \{[^}]*min-width: 28px/);
+  });
+});

@@ -1,6 +1,7 @@
 // What the Bot Studio tests share: a host that keeps its storage in a map, a controller with two bots (Relay, then
 // Scout, whose chat is open), the Studio drawn in a real DOM, and the few ways a test finds and works a control.
 // A test file calls `studioHarness()` once at its top; the mount and its clean-up are registered for every test in it.
+import { loadEngine } from "../src/core/session";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -71,6 +72,9 @@ export function studioHarness() {
     const c = new Controller(host.mini as never, INIT);
     controllers.push(c);
     await c.load();
+    // `load()` starts fetching the turn engine in the background; a person cannot click before it lands, so wait for it
+    // here (on demand under vitest it is transformed from source, which takes longer than a few ticks).
+    await loadEngine();
     await act(async () => { await c.createBot("Relay", "Escalations", "Hand things on", { mode: "ask" }); });
     const relay = c.state.conv?.id ?? "";
     await act(async () => { await c.createBot("Scout", "Researcher", "Be brief", { mode: "ask" }); });

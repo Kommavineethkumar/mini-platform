@@ -169,27 +169,7 @@ impl Hints {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Os {
-    Linux,
-    Mac,
-    Windows,
-    Other,
-}
-
-impl Os {
-    pub fn current() -> Os {
-        if cfg!(target_os = "linux") {
-            Os::Linux
-        } else if cfg!(target_os = "macos") {
-            Os::Mac
-        } else if cfg!(windows) {
-            Os::Windows
-        } else {
-            Os::Other
-        }
-    }
-}
+pub use crate::os::Os;
 
 /// A web-content process of any engine: WebKitGTK (WebKitWebProcess, WebKitNetworkProcess, WebKitGPUProcess), WKWebView
 /// (com.apple.WebKit.WebContent / .Networking / .GPU) and WebView2 (msedgewebview2.exe).
@@ -567,6 +547,14 @@ pub fn set_webview_processes(f: impl Fn() -> Vec<(Option<String>, u32)> + Send +
     *WEBVIEW_SOURCE.lock().unwrap() = Some(Arc::new(f));
 }
 
+/// Installed apps that declare an engine block, once each in install order: the one app-list read a
+/// Resources poll needs (W10 #6). `hints` and `running_packs` only ask the engine manager about these.
+fn engine_packs(state: &HostState) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let apps = state.store.app_list().unwrap_or_default();
+    apps.into_iter().filter(|a| a.manifest.engine_block().is_some() && seen.insert(a.id.clone())).map(|a| a.id).collect()
+}
+
 fn webview_hints() -> Vec<(Option<String>, u32)> {
     let f = WEBVIEW_SOURCE.lock().unwrap().clone();
     f.map(|f| f()).unwrap_or_default()
@@ -905,18 +893,12 @@ impl Inner {
         l.entry(who.to_string()).or_insert_with(|| Limiter::new(CALL_WINDOW, CALLS_PER_WINDOW)).allow(now).map_err(rate_limited)
     }
 
-    fn hints(&self, state: &HostState) -> Hints {
+    fn hints(&self, state: &HostState, packs: &[String]) -> Hints {
         let mut h = Hints { self_pid: std::process::id(), ..Default::default() };
         h.services = self.services.running_pids();
-        if let Ok(apps) = state.store.app_list() {
-            let mut seen = HashSet::new();
-            for a in apps.iter().filter(|a| a.manifest.engine_block().is_some()) {
-                if !seen.insert(a.id.clone()) {
-                    continue;
-                }
-                for pid in self.engines.chromium.running_pids(&a.id) {
-                    h.engines.push((a.id.clone(), pid));
-                }
+        for id in packs {
+            for pid in self.engines.chromium.running_pids(id) {
+                h.engines.push((id.clone(), pid));
             }
         }
         if let Some(pty) = &state.pty {
@@ -932,16 +914,8 @@ impl Inner {
         h
     }
 
-    fn running_packs(&self, state: &HostState) -> HashSet<String> {
-        let mut out = HashSet::new();
-        if let Ok(apps) = state.store.app_list() {
-            for a in apps.iter().filter(|a| a.manifest.engine_block().is_some()) {
-                if !self.engines.chromium.running_pids(&a.id).is_empty() {
-                    out.insert(a.id.clone());
-                }
-            }
-        }
-        out
+    fn running_packs(&self, packs: &[String]) -> HashSet<String> {
+        packs.iter().filter(|id| !self.engines.chromium.running_pids(id).is_empty()).cloned().collect()
     }
 
     fn host_info(&self, role: &str) -> Value {
@@ -1027,8 +1001,8 @@ impl Inner {
         }
     }
 
-    async fn take_sample(self: &Arc<Self>, state: &S) -> MiniResult<(Arc<Sample>, bool)> {
-        let hints = self.hints(state);
+    async fn take_sample(self: &Arc<Self>, state: &S, packs: &[String]) -> MiniResult<(Arc<Sample>, bool)> {
+        let hints = self.hints(state, packs);
         let me = self.clone();
         let t0 = Instant::now();
         // How late a brand-new task gets to run on the host's runtime: the closest cheap measure of event-loop lag.
@@ -1077,12 +1051,13 @@ impl Capability for MetricsCap {
             let state = me.state()?;
             let out = match call.op.as_str() {
                 "snapshot" => {
-                    let (sample, fresh) = me.take_sample(&state).await?;
+                    let packs = engine_packs(&state);
+                    let (sample, fresh) = me.take_sample(&state, &packs).await?;
                     me.kick_disk(false);
                     if call.args.get("wait").and_then(Value::as_bool) == Some(true) {
                         me.wait_disk(Duration::from_secs(10)).await;
                     }
-                    let running = me.running_packs(&state);
+                    let running = me.running_packs(&packs);
                     let (lag, lag_max) = {
                         let l = me.lag.lock().unwrap();
                         (l.back().copied().unwrap_or(0.0), l.iter().copied().fold(0.0, f64::max))
@@ -1110,7 +1085,7 @@ impl Capability for MetricsCap {
                     v
                 }
                 "history" => {
-                    let _ = me.take_sample(&state).await?;
+                    let _ = me.take_sample(&state, &engine_packs(&state)).await?;
                     let since = call.args.get("since").and_then(Value::as_i64);
                     me.sampler.lock().unwrap().history_json(since)
                 }
@@ -1120,7 +1095,7 @@ impl Capability for MetricsCap {
                     if call.args.get("wait").and_then(Value::as_bool) == Some(true) {
                         me.wait_disk(Duration::from_secs(10)).await;
                     }
-                    let running = me.running_packs(&state);
+                    let running = me.running_packs(&engine_packs(&state));
                     me.disk_json(&running)
                 }
                 "reveal" | "clearCache" => {
@@ -1139,7 +1114,7 @@ impl Capability for MetricsCap {
                         (me.opener)(&dir)?;
                         json!({ "opened": true })
                     } else {
-                        let running = me.running_packs(&state);
+                        let running = me.running_packs(&engine_packs(&state));
                         let profile = me.profile.clone();
                         let (freed, removed, skipped) = tokio::task::spawn_blocking(move || clear_caches(&profile, &running)).await.map_err(|_| MiniError::internal("clearing stopped"))?;
                         // The next look must walk again.

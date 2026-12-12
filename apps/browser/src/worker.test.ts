@@ -192,3 +192,15 @@ describe("browser.tabs.group.v1", () => {
     expect(c.kv.get(KV.tabs)).toBe(many);
   });
 });
+
+it("keeps both bookmarks when two worker reads see the same saved state", async () => {
+  const c = ctx();
+  const add = worker["browser.bookmark.add.v1"];
+  const results = await Promise.all([
+    add({ url: "https://fixture.test/first", title: "First" }, c),
+    add({ url: "https://fixture.test/second", title: "Second" }, c),
+  ]);
+  const stored = await worker["browser.bookmarks.list.v1"]({}, c);
+  expect(stored.bookmarks.map(x => x.url).sort()).toEqual(["https://fixture.test/first", "https://fixture.test/second"]);
+  expect(stored.bookmarks.map(x => x.id).sort()).toEqual(results.map(x => x.id).sort());
+});

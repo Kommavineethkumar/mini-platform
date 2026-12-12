@@ -1,0 +1,91 @@
+/* ListRow (parts/listRow.tsx): the quiet list row. Hover is a wash (--hover), press a deeper one (--press), selection
+   --sel (--sel-strong under Liquid Glass, where the wash sits on a translucent surface). The keyboard cursor
+   (data-active, for aria-activedescendant lists) and :focus-visible draw the same inset ring. Height is a density token:
+   --row (md), --menu-row (sm), --hit-lg (lg); compact density and a finger change those tokens, not this file.
+   With `actions`, .mini-lr is a box holding the interactive .mini-lr-main and the .mini-lr-actions beside it.
+   Every value is a token from tokens.css; --lr-* are this file's own, set from those tokens (and --lr-level from `level`). */
+.mini-lr {
+  --lr-pb: var(--sp-05); --lr-pi: var(--sp-2); --lr-gap: var(--sp-2);
+  display: flex; align-items: center; gap: var(--lr-gap);
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--row);
+  margin: 0; padding: var(--lr-pb) var(--lr-pi);
+  padding-inline-start: calc(var(--lr-pi) + var(--lr-level, 0) * var(--sp-3));
+  border: 0; border-radius: var(--c-row-r, var(--r-sm));
+  background: transparent; color: var(--ink);
+  font: inherit; font-size: var(--fs-body); font-weight: var(--fw-regular);
+  line-height: var(--lh-tight); letter-spacing: var(--track-body);
+  text-align: left; text-decoration: none;
+  cursor: default; user-select: none; -webkit-user-select: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.mini-lr[data-size="sm"] { min-height: var(--menu-row); --lr-pi: var(--sp-15); --lr-gap: var(--sp-15); }
+.mini-lr[data-size="lg"] { min-height: var(--hit-lg); --lr-pi: var(--sp-3); --lr-gap: var(--sp-25); }
+.mini-lr[data-two] { --lr-pb: var(--sp-1); }
+/* The global a / a:hover rules (tokens.css) would turn a link row's title link-coloured: a row keeps its ink. */
+a.mini-lr, a.mini-lr:is(:hover, :visited) { color: var(--ink); }
+
+/* With actions: the box keeps the wash and the height; the interactive element fills it up to the actions. */
+.mini-lr[data-actions] { padding: 0 var(--lr-pi) 0 0; gap: 0; }
+.mini-lr-main {
+  display: flex; flex: 1; align-self: stretch; align-items: center; gap: var(--lr-gap);
+  box-sizing: border-box; min-width: 0; margin: 0;
+  padding: var(--lr-pb) var(--lr-pi);
+  padding-inline-start: calc(var(--lr-pi) + var(--lr-level, 0) * var(--sp-3));
+  border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent;
+  color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: inherit;
+}
+a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
+.mini-lr-actions { display: flex; flex: none; align-items: center; gap: var(--sp-05); }
+@media (hover: hover) {
+  .mini-lr-actions { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .mini-lr:is(:hover, :focus-within, [data-selected], [data-active]) > .mini-lr-actions { opacity: initial; }
+}
+
+.mini-lr-lead { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
+.mini-lr-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mini-lr-title, .mini-lr-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-lr[data-two] .mini-lr-title { font-weight: var(--fw-medium); }
+.mini-lr-sub { color: var(--muted); font-size: var(--fs-sm); }
+.mini-lr-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mini-lr-trail { display: flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.mini-lr[data-wrap] :is(.mini-lr-title, .mini-lr-sub) { white-space: normal; overflow-wrap: anywhere; }
+
+/* States. */
+.mini-lr[data-interactive]:hover { background: var(--c-row-hov-c, var(--hover)); }
+.mini-lr[data-interactive]:active { background: var(--press); }
+.mini-lr[data-selected] { background: var(--c-row-sel-c, var(--sel)); }
+.mini-lr[data-selected][data-interactive]:hover { background: var(--c-row-sel-c, var(--sel-strong)); }
+[data-material="liquid"] .mini-lr[data-selected] { background: var(--c-row-sel-c, var(--sel-strong)); }
+/* Liquid already draws selection with --sel-strong, so hovering a selected row goes one step further. */
+[data-material="liquid"] .mini-lr[data-selected][data-interactive]:hover { background: var(--c-row-sel-c, var(--sel-strong-line)); }
+.mini-lr:focus-visible, .mini-lr[data-active], .mini-lr-main:focus-visible {
+  outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(-1 * var(--bw-strong));
+}
+.mini-lr[data-danger], a.mini-lr[data-danger]:is(:hover, :visited), .mini-lr[data-danger] .mini-lr-lead { color: var(--danger-ink); }
+.mini-lr:disabled, .mini-lr[aria-disabled="true"], .mini-lr-main:disabled, .mini-lr-main[aria-disabled="true"] { opacity: var(--op-disabled); }
+
+/* Reduced motion: the in-app setting or the system's, unless the person picked Full. */
+:root[data-motion="reduced"] :is(.mini-lr, .mini-lr-actions) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-lr, .mini-lr-actions) { transition: none; } }
+
+/* The look's additive rules (spec 2.1 rows 11 to 13, 2.2): kit list rows only, and never under forced colours or more contrast.
+   They sit before the forced-colours block below, so nothing the look adds comes later than the rules that restore system colours. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="row-sel-ink"]:not([data-contrast="more"]) .mini-lr[data-selected]:not([data-danger]) :is(.mini-lr-lead, .mini-lr-sub, .mini-lr-meta, .mini-lr-trail) { color: var(--c-row-sel-ink-c); }
+  :root[data-look~="row-sel-ink"]:not([data-contrast="more"]) .mini-lr[data-selected] .mini-lr-title { font-weight: 550; }
+  :root[data-look~="row-sel-tile"]:not([data-contrast="more"]) .mini-lr[data-selected] .mini-tile { background: var(--c-row-sel-tile-c); }
+  :root[data-look~="row-sel-badge"]:not([data-contrast="more"]) .mini-lr[data-selected] .mini-badge:not([data-kind]) { background: var(--c-row-sel-badge-c); }
+}
+
+/* Forced colours: washes vanish, so selection becomes Highlight and the cursor a Highlight outline. The selection wins over
+   every wash rule (hover, press, Liquid) with !important; on a Highlight fill the focus ring and the cursor (Highlight,
+   forced by the global :focus-visible rule) would vanish, so there they are HighlightText. */
+@media (forced-colors: active) {
+  .mini-lr[data-selected] { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
+  .mini-lr[data-selected] :is(.mini-lr-lead, .mini-lr-sub, .mini-lr-meta, .mini-lr-trail) { color: HighlightText; }
+  .mini-lr[data-selected] > .mini-lr-actions { forced-color-adjust: auto; }
+  .mini-lr[data-active] { outline-color: Highlight; }
+  .mini-lr[data-selected]:is(:focus-visible, [data-active]), .mini-lr[data-selected] .mini-lr-main:focus-visible { outline-color: HighlightText !important; }
+  .mini-lr:disabled, .mini-lr[aria-disabled="true"], .mini-lr-main:disabled, .mini-lr-main[aria-disabled="true"] { color: GrayText; opacity: initial; }
+}

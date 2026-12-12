@@ -6,3 +6,6 @@ dist/
 !packages/.keep
 .DS_Store
 /tmp/
+# Local scratch work: temporary snapshots, screenshots and one-off dumps
+/scratchpad/
+/scratchpad_noop

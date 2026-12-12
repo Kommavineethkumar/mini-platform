@@ -95,7 +95,7 @@ try {
     await card(frame).getByRole("heading", { name: "Ready when you are" }).waitFor({ timeout: 15000 });
     await button(frame, `Download Chromium · ${size}`).waitFor({ timeout: 5000 });
     assert.match(await renderedText(frame.locator(".runtime-status")), new RegExp(`^Not downloaded \\(${size}\\)$`));
-    assert.match(await renderedText(frame.locator(".runtime-pill").first()), /Not downloaded/);
+    assert.match(await renderedText(frame.locator(".runtime-pills .mini-chip").first()), /Not downloaded/);
     const facts = await renderedText(frame.locator(".runtime-facts"));
     assert.match(facts, new RegExp(pkg.version.replace(/\./g, "\\.")), "version fact");
     assert.match(facts, /Disk footprint\s+0 MB/);
@@ -128,7 +128,7 @@ try {
     assert.equal(e.download.phase, "downloading");
     assert.ok(e.download.received > 0 && e.download.total === pkg.downloadBytes, JSON.stringify(e.download));
     assert.match(await renderedText(frame.locator(".runtime-progress-copy")), /\d+% · [1-9]\d* MB \/ \d+ MB/);
-    assert.match(await renderedText(frame.locator(".runtime-pill").first()), /Downloading/);
+    assert.match(await renderedText(frame.locator(".runtime-pills .mini-chip").first()), /Downloading/);
     assert.match(await renderedText(page.locator("#sub")), /^Downloading /);
   });
 
@@ -225,7 +225,7 @@ try {
     await check("FULL: download, verify and unpack finish and the runtime shows as downloaded", async () => {
       await button(frame, /Download Chromium/).click();
       await card(frame).getByRole("heading", { name: "Your runtime" }).waitFor({ timeout: 900000 });
-      assert.match(await renderedText(frame.locator(".runtime-pill").first()), /Ready|Running/);
+      assert.match(await renderedText(frame.locator(".runtime-pills .mini-chip").first()), /Ready|Running/);
       assert.equal((await engineState()).downloaded, true);
       assert.doesNotMatch(await renderedText(frame.locator(".runtime-facts")), /Disk footprint\s+0 MB/);
     });

@@ -9,6 +9,8 @@
       "sidebar": "rail",
       "working": "mark"
     },
+    "frame": "ruler",
+    "backdrop": {"particles": "dust", "flow": "swirl", "density": 0.45, "light": "bottom-right", "glow": 0.5, "shade": 0.4, "grain": 0.2},
     "tokens": {
       "light": {
         "ground": "#ffffff",
@@ -17,7 +19,14 @@
         "muted": "#55555c",
         "faint": "#6e6e76",
         "accent": "#1c2cff",
-        "on-accent": "#ffffff"
+        "on-accent": "#ffffff",
+        "field": "#f3f3f5",
+        "wash": "#f3f3f5",
+        "hair": "#e4e4e8",
+        "find": "#ffe24d",
+        "on-find": "#0c0c0d",
+        "x-pale": "#c8c8cd",
+        "x-tick": "#949499"
       },
       "dark": {
         "ground": "#0b0b0c",
@@ -26,7 +35,14 @@
         "muted": "#b0b0b8",
         "faint": "#8f8f98",
         "accent": "#8b95ff",
-        "on-accent": "#0b0b0c"
+        "on-accent": "#0b0b0c",
+        "field": "#18181b",
+        "wash": "#18181b",
+        "hair": "#26262b",
+        "find": "#ffe24d",
+        "on-find": "#0b0b0c",
+        "x-pale": "#55555e",
+        "x-tick": "#666670"
       }
     }
   }

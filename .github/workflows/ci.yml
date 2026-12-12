@@ -1,0 +1,187 @@
+name: ci
+
+# The quick checks for every pull request and every merge to main, on one Linux runner: case-safe paths, TypeScript
+# types, lint (Biome and clippy ratchet, style), the JavaScript tests and the Rust tests, as `tools/gate.sh --fast`
+# runs them, plus the tests of the repository's own tools (`pnpm test:tools`). They run one by one so each shows its
+# own result, and every check runs even after another fails.
+#
+# The window crate (mini-desktop) has code that exists on one platform only (AppKit, GTK and WebKitGTK, Win32 and
+# WebView2), and it cannot be cross-checked from one machine: third-party build scripts stop a cross-target
+# `cargo check` first. So it is also compiled, linted and unit-tested on a macOS and a Windows runner; the Linux
+# runner above already does the same for Linux.
+#
+# The full build on macOS, Linux and Windows, the macOS merge gate with end-to-end scripts and the Portal drills are
+# in build.yml, started by hand: they cost hours of runner time per run.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+# A newer push to the same branch (or pull request) replaces a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    name: Linux checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The Rust version pinned in rust-toolchain.toml, with clippy and rustfmt.
+      - uses: ./.github/actions/rust-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The window crate builds against WebKitGTK and GTK, so clippy and cargo test need their headers.
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      - name: JavaScript dependencies
+        id: deps
+        run: pnpm install --frozen-lockfile
+
+      # Portal's policy test runs `cargo test --offline` on two crates, so the crate sources must be here first.
+      - name: Crate sources
+        run: cargo fetch --locked
+
+      - name: File names are case-safe
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: node tools/check-case.mjs
+
+      # The apps' look hooks: every --c-* is a slot the SDK emits, each has its fallback, twins are complete. The zero-change proof
+      # against the merge-base (`pnpm check:look-adoption`) needs history, so CI runs the structure mode, which needs none.
+      - name: Look adoption (structure)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: node tools/check-look-adoption.mjs --structure
+
+      - name: TypeScript types
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm typecheck
+
+      - name: Lint style
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm lint:style
+
+      # The repository's own tools: the lint ratchet, style lint, gate script, Chrome lookup and screenshot runner.
+      - name: Tool tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm test:tools
+
+      # One package at a time: each vitest run already uses every core, and several at once on a 4-core runner push the
+      # heavier UI tests (thousands of marks, fresh module graphs) past their timeouts.
+      - name: JavaScript tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm -r --no-bail --workspace-concurrency=1 test
+
+      # The UI kit, SDK, shell and apps are embedded in the binary, so they are built before anything Rust.
+      - name: Build the UI, SDK and apps
+        id: build
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm build
+
+      # Biome counts must match tools/lint-baseline.json; clippy must build cleanly (its per-lint counts are
+      # compared on macOS only, where the baseline is recorded).
+      - name: Lint ratchet (Biome and clippy)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm lint
+
+      # The ratchet's clippy run compiles this too; on its own it shows the Linux (GTK, WebKitGTK) result whatever
+      # the Biome counts did, beside the macOS and Windows results of the job below.
+      - name: Window crate compiles
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo check -p mini-desktop --all-targets --locked
+
+      - name: Rust tests (every crate but the window)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test --workspace --locked --exclude mini-desktop
+
+      # The window crate's unit tests need no display: cookie conversion, the IPC nonce, URL policy, geometry.
+      - name: Window crate unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p mini-desktop --lib --locked
+
+  # The window crate on the two platforms the Linux runner cannot compile for. Only that crate and what it depends on:
+  # no JavaScript tests, no other crate's tests, no release build, no window on screen (those stay in build.yml).
+  desktop:
+    name: Window crate (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+          - name: Windows
+            os: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Disable Windows Defender
+        if: runner.os == 'Windows'
+        run: powershell -Command "Set-MpPreference -DisableRealtimeMonitoring \$true -ExclusionPath 'C:\', 'D:\'" || true
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The Rust version pinned in rust-toolchain.toml, with clippy and rustfmt.
+      - uses: ./.github/actions/rust-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: JavaScript dependencies
+        id: deps
+        run: pnpm install --frozen-lockfile
+
+      # The window crate depends on mini-host, whose build script embeds the built shell and apps.
+      - name: Build the UI, SDK and apps
+        id: build
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm build
+
+      - name: Window crate compiles
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo check -p mini-desktop --all-targets --locked
+
+      # As the lint ratchet treats clippy off its baseline: it must build and exit 0, and warnings are not errors
+      # (the per-lint counts in tools/lint-baseline.json cover the whole workspace and are compared by `pnpm lint`).
+      - name: Window crate clippy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo clippy -p mini-desktop --all-targets --no-deps --locked
+
+      # The window crate's unit tests need no display: cookie conversion, the IPC nonce, URL policy, geometry.
+      - name: Window crate unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p mini-desktop --lib --locked

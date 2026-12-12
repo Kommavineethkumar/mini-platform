@@ -28,6 +28,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("agent.fullModeForGuests", "host"),
     ("agent.highRisk", "host"),
     ("agent.domains", "host"),
+    ("agent.stain", "host"),
     ("browser.allowExtensions", "none"),
     ("browser.httpsOnly", "app"),
     ("browser.downloads", "app"),
@@ -51,6 +52,7 @@ pub const ENFORCEMENT: &[(&str, &str)] = &[
     ("devices.requireEncryption", "none"),
     ("devices.approval", "portal"),
     ("devices.allowDeveloperMode", "host"),
+    ("devices.allowDesktopControl", "host"),
     ("background.allow", "host"),
     ("topbar.proactive", "host"),
     ("services.allowThirdParty", "host"),
@@ -92,6 +94,31 @@ impl Effective {
 /// A key the org has not published allows it; only an explicit `false` locks developer mode off.
 pub fn developer_mode_allowed(eff: &Effective) -> bool {
     eff.flag("devices", "allowDeveloperMode") != Some(false)
+}
+
+/// `devices.allowDesktopControl` (default true): may apps read and press controls in other programs (`host.desktop`)?
+/// A key the org has not published allows it; only an explicit `false` turns it off.
+pub fn desktop_control_allowed(eff: &Effective) -> bool {
+    eff.flag("devices", "allowDesktopControl") != Some(false)
+}
+
+/// [`desktop_control_allowed`] for this computer. `host.desktop` reads whole windows of other programs whatever
+/// workspace the call runs in, so the switch is a `devices` one in the full sense: an explicit `false` published by
+/// any organisation an account on this profile belongs to turns it off everywhere, a personal workspace included.
+pub fn desktop_control_allowed_on_device(state: &HostState, ctx: &Context) -> mini_contract::MiniResult<bool> {
+    if !desktop_control_allowed(&effective(state, ctx)) {
+        return Ok(false);
+    }
+    for account in state.cached_accounts()?.iter() {
+        let orgs = account.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str());
+        for org in orgs {
+            let there = Context { account: Some(account.id.clone()), org: Some(org.into()), ..Default::default() };
+            if !desktop_control_allowed(&effective(state, &there)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// `apps.autoUpdate` (AK6): how apps in this org update. `person` (or no key) leaves it to each person; `click`, `auto-safe` and
@@ -228,8 +255,7 @@ pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: boo
 pub fn effective(state: &HostState, ctx: &Context) -> Effective {
     let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else { return Effective::default() };
     let role = state
-        .store
-        .account_get(acct)
+        .cached_account(acct)
         .ok()
         .flatten()
         .and_then(|a| a.me["orgs"].as_array().and_then(|os| os.iter().find(|o| o["id"].as_str() == Some(org)).and_then(|o| o["role"].as_str().map(String::from))));
@@ -347,6 +373,30 @@ pub fn high_risk(eff: &Effective, actor: &Actor, id: &str, input: &Value) -> Opt
     None
 }
 
+/// `agent.stain`: what happens to a stained call (text from a web page going out) by an actor that is not the person.
+/// `"member"` (the default, and any unknown value) leaves it to the person; `"admin"` routes it to the org's approvers like
+/// an `agent.highRisk` admin rule; `"blocked"` refuses it. Also `{decision, routeTo?, slaMinutes?}`. Outside an org: member.
+pub fn stain_rule(eff: &Effective) -> RiskDecision {
+    if eff.org.is_none() {
+        return RiskDecision::Member;
+    }
+    let Some(v) = eff.area("agent").and_then(|a| a.get("stain")) else { return RiskDecision::Member };
+    let (decision, obj) = match v {
+        Value::String(s) => (s.as_str(), None),
+        Value::Object(m) => (m.get("decision").and_then(Value::as_str).unwrap_or(""), Some(m)),
+        _ => return RiskDecision::Member,
+    };
+    match decision.trim().to_ascii_lowercase().as_str() {
+        "blocked" => RiskDecision::Blocked,
+        "admin" => {
+            let route_to = obj.and_then(|m| m.get("routeTo")).and_then(Value::as_str).filter(|r| *r == "admins").unwrap_or("approvers");
+            let sla_minutes = obj.and_then(|m| m.get("slaMinutes")).and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(30);
+            RiskDecision::Admin { route_to: route_to.into(), sla_minutes }
+        }
+        _ => RiskDecision::Member,
+    }
+}
+
 // ---------------------------------------------------------------- versions and the response
 
 fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -403,12 +453,15 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
     let role = if policy["routeTo"].as_str() == Some("admins") { "admin" } else { "approver" };
     let body = json!({
         "summary": request.summary,
-        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label() },
+        // The card this Mac built (its preview is redacted) and the Mac's name, for the Portal's card (TRUST-SPEC.md 5.11).
+        "detail": { "hostRequest": request.id, "action": request.action, "input": request.detail["input"], "where": request.detail["where"], "policy": policy, "actor": request.actor.label(), "card": request.detail["card"], "device": portal::hostname() },
         "risk": request.risk,
         "routedToRole": role,
         "expiresInMs": (request.expires_at - now_ms()).max(60_000),
     });
+    let mut expires_at = request.expires_at;
     tokio::spawn(async move {
+        let mut decided = st.decided.subscribe();
         let Ok(acct) = portal::account(&st, &account) else { return };
         let bytes = serde_json::to_vec(&body).unwrap_or_default();
         let created = match portal::call(&st, &acct, "POST", &format!("orgs/{}/agent-requests", portal::enc(&org)), Some((bytes, "application/json".into()))).await {
@@ -426,9 +479,9 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
             let _ = st.store.request_update(&r);
         }
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            wait_for_admins(&mut decided, &id, expires_at).await;
             match st.store.request_get(&id) {
-                Ok(Some(r)) if r.status == RequestStatus::Pending && r.expires_at > now_ms() => {}
+                Ok(Some(r)) if r.status == RequestStatus::Pending && r.expires_at > now_ms() => expires_at = r.expires_at,
                 _ => return,
             }
             let Ok(r) = portal::call(&st, &acct, "GET", &format!("agent-requests/{}", portal::enc(&areq)), None).await else { continue };
@@ -440,7 +493,8 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
             let note = r.json()["request"]["note"].as_str().map(String::from);
             match status.as_str() {
                 "allowed" => {
-                    let _ = crate::dispatch::decide_full(&st, &id, Decision::AllowOnce, None, note, None, &by);
+                    let task = r.json()["request"]["allowedFor"].as_str() == Some("task");
+                    admin_allow(&st, &id, task, note, &by);
                     return;
                 }
                 "denied" => {
@@ -454,9 +508,93 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
     });
 }
 
+/// The host's decision for an admin's yes (TRUST-SPEC.md 5.11, plan row 12). "Allow once" is `allow_once`. "Allow for this
+/// task" is the task yes this Mac's own card offers for the request (`allow_task`, or `allow_task_where` / `allow_task_site`
+/// bound to the request's place, T·), never one the Portal names, and only where the card offers it; anything else is
+/// `allow_once`.
+pub fn admin_decision(r: &ApprovalRequest, task: bool) -> Decision {
+    if !task {
+        return Decision::AllowOnce;
+    }
+    crate::card::of(r)
+        .filter(|c| c.blocked.is_none())
+        .and_then(|c| c.offers.into_iter().find(|o| o.id == mini_contract::OfferId::Task))
+        .map(|o| o.decision)
+        .filter(|d| matches!(d, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere))
+        .unwrap_or(Decision::AllowOnce)
+}
+
+/// Decide a request an org admin allowed in the Portal, as the org (`by = "org:<id>"`). A yes for the task goes through the
+/// same limits as the person's own (no task yes at high risk, for pay or install, unbound for send, delete or share, the
+/// 8-hour cap, the binding the request carries); if the host refuses it, the admin's yes still covers this one request.
+/// Never a lasting rule (T7).
+pub fn admin_allow(state: &HostState, id: &str, task: bool, note: Option<String>, by: &str) {
+    let decision = match state.store.request_get(id) {
+        Ok(Some(r)) => admin_decision(&r, task),
+        _ => return,
+    };
+    if decision != Decision::AllowOnce && crate::dispatch::decide_full(state, id, decision, None, note.clone(), None, by).is_ok() {
+        return;
+    }
+    let _ = crate::dispatch::decide_full(state, id, Decision::AllowOnce, None, note, None, by);
+}
+
+/// How often a request routed to an org's admins asks the portal whether they decided.
+const ADMIN_POLL_MS: i64 = 3_000;
+
+/// Wait before asking the portal again: [`ADMIN_POLL_MS`], or less when the request is decided or expires on this Mac first
+/// (the caller's check then ends the follow-up at once, without another call to the portal).
+async fn wait_for_admins(decided: &mut tokio::sync::broadcast::Receiver<String>, id: &str, expires_at: i64) {
+    let wait = (expires_at - now_ms() + 1).clamp(0, ADMIN_POLL_MS) as u64;
+    let sleep = tokio::time::sleep(std::time::Duration::from_millis(wait));
+    tokio::pin!(sleep);
+    loop {
+        tokio::select! {
+            _ = &mut sleep => return,
+            got = decided.recv() => match got {
+                Ok(changed) if changed != id => {}
+                // Closed: the host is going away; keep the old pace rather than spin.
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return sleep.await,
+                // This request changed, or some ids were missed (one may be it): look now.
+                _ => return,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_admin_follow_up_looks_again_at_once_when_its_request_is_decided_here() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel::<String>(8);
+        let far = now_ms() + 3_600_000;
+        let t = tokio::time::Instant::now();
+        // other requests changing do not cut the wait short
+        let _ = tx.send("req_other".into());
+        let waiting = tokio::spawn(async move {
+            wait_for_admins(&mut rx, "req_1", far).await;
+            rx
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(!waiting.is_finished());
+        let _ = tx.send("req_1".into());
+        let mut rx = waiting.await.unwrap();
+        assert_eq!(t.elapsed(), std::time::Duration::from_millis(500), "woken by its own decision, not the 3 s poll");
+        // nothing happening: the usual 3 s
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", far).await;
+        assert_eq!(t.elapsed(), std::time::Duration::from_millis(ADMIN_POLL_MS as u64));
+        // expiring sooner than the next poll: woken at the expiry
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", now_ms() + 1_000).await;
+        assert!(t.elapsed() <= std::time::Duration::from_millis(1_001), "{:?}", t.elapsed());
+        // already expired: no wait
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", now_ms() - 5).await;
+        assert_eq!(t.elapsed(), std::time::Duration::ZERO);
+    }
 
     fn eff(role: &str, agent: Value) -> Effective {
         let mut areas = Map::new();
@@ -510,6 +648,33 @@ mod tests {
     }
 
     #[test]
+    fn stain_rule_reads_member_admin_or_blocked() {
+        let admin = RiskDecision::Admin { route_to: "approvers".into(), sla_minutes: 30 };
+        assert_eq!(stain_rule(&Effective::default()), RiskDecision::Member, "outside an org the person decides");
+        assert_eq!(stain_rule(&eff("member", json!({}))), RiskDecision::Member, "an unpublished key is today's behaviour");
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "member"}))), RiskDecision::Member);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "admin"}))), admin);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "blocked"}))), RiskDecision::Blocked);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": "sometimes"}))), RiskDecision::Member, "an unknown word is member");
+        assert_eq!(stain_rule(&eff("member", json!({"stain": 3}))), RiskDecision::Member);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"decision": "blocked"}}))), RiskDecision::Blocked);
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"decision": "admin"}}))), admin);
+        assert_eq!(
+            stain_rule(&eff("member", json!({"stain": {"decision": "admin", "routeTo": "admins", "slaMinutes": 15}}))),
+            RiskDecision::Admin { route_to: "admins".into(), sla_minutes: 15 }
+        );
+        assert_eq!(
+            stain_rule(&eff("member", json!({"stain": {"decision": "admin", "routeTo": "elsewhere", "slaMinutes": -4}}))),
+            admin,
+            "an unknown route goes to the approvers"
+        );
+        assert_eq!(stain_rule(&eff("member", json!({"stain": {"routeTo": "admins"}}))), RiskDecision::Member);
+        let no_org = Effective { org: None, ..eff("member", json!({"stain": "blocked"})) };
+        assert_eq!(stain_rule(&no_org), RiskDecision::Member);
+        assert!(ENFORCEMENT.contains(&("agent.stain", "host")));
+    }
+
+    #[test]
     fn proactive_alerts_are_on_unless_the_org_turns_them_off() {
         let topbar = |v: Value| {
             let mut areas = Map::new();
@@ -539,6 +704,21 @@ mod tests {
         // only a real boolean locks it: a mistyped value never silently locks people out
         assert!(developer_mode_allowed(&devices(json!({"allowDeveloperMode": "no"}))));
         assert!(ENFORCEMENT.contains(&("devices.allowDeveloperMode", "host")));
+    }
+
+    #[test]
+    fn desktop_control_defaults_to_allowed_and_only_false_locks() {
+        let devices = |v: Value| {
+            let mut areas = Map::new();
+            areas.insert("devices".into(), v);
+            Effective { org: Some("o".into()), areas, ..Default::default() }
+        };
+        assert!(desktop_control_allowed(&Effective::default()), "outside an org nothing is enforced");
+        assert!(desktop_control_allowed(&devices(json!({}))), "an unpublished key is not enforced");
+        assert!(desktop_control_allowed(&devices(json!({"allowDesktopControl": true}))));
+        assert!(!desktop_control_allowed(&devices(json!({"allowDesktopControl": false}))));
+        assert!(desktop_control_allowed(&devices(json!({"allowDesktopControl": "no"}))), "a mistyped value never locks people out");
+        assert!(ENFORCEMENT.contains(&("devices.allowDesktopControl", "host")));
     }
 
     #[test]
@@ -698,3 +878,6 @@ mod tests {
         assert!(warnings(&e, "9.0.1").is_empty());
     }
 }
+
+#[cfg(test)]
+mod ac4;

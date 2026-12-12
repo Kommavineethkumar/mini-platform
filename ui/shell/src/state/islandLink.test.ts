@@ -58,6 +58,17 @@ describe("LinkBroker", () => {
     expect(b.stats.droppedSignals).toBe(4);
   });
 
+  it("tells the shell every state a provider publishes, even with no consumer, and when it leaves (Talk and point follows Voice)", () => {
+    const { b, vf } = setup();
+    const seen: unknown[] = [];
+    b.onState = (link, appId, data) => { seen.push([link, appId, data]); };
+    provide(b, vf);
+    b.publish("v1", { type: "link.publish", link: "voice.session", kind: "state", data: { phase: "listening" } });
+    b.publish("v1", { type: "link.publish", link: "voice.session", kind: "signal", data: [0.5] });
+    b.bye("v1", "voice.session", "provider");
+    expect(seen).toEqual([["voice.session", "dev.mini.voice", { phase: "listening" }], ["voice.session", "dev.mini.voice", undefined]]);
+  });
+
   it("replays the last state to a consumer that joins later", async () => {
     const { b, vf, bar } = setup();
     provide(b, vf);

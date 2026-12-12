@@ -1,0 +1,88 @@
+// "Change it by pointing" (docs/design/mini-vision/settings.html#point, BUILD.md queue row 3): the part registry. Each shell region
+// (`data-mini-region="shell.*"`, shellRegions.ts) names the few Settings rows that style it, as (section, row) pairs that Settings
+// search can open and light (pages/settings/search.ts ROW_IDS, `data-setting` in SettingsUi.tsx). Pure, so the pointing overlay and
+// a test that every id resolves both read the same table.
+import { ROW_IDS } from "../../pages/settings/search";
+import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
+
+/** One Settings row that styles a part: where it lives, and the words the popover shows for it. */
+export interface PartSetting {
+  /** The Settings section (`settings/<section>`). */
+  section: string;
+  /** The row's id in that section (`data-setting`, a value of `ROW_IDS[section]`). */
+  row: string;
+  /** The row's title, as Settings words it. */
+  title: string;
+  /** One line: what it changes on this part. */
+  sub: string;
+}
+
+export interface Part {
+  /** What the part is, when its region carries no label of its own. */
+  name: string;
+  /** The rows that style it, most useful first. A part lists a few, never the whole page. */
+  settings: readonly PartSetting[];
+}
+
+/** The section names the popover's "Open … settings" uses, as the Settings page's list words them. */
+export const SECTION_LABELS: Record<string, string> = { appearance: "Appearance", general: "General", notifications: "Notifications" };
+
+// The rows, worded once and shared by the parts that use them.
+const S = {
+  look: { section: "appearance", row: "look", title: "Look", sub: "Classic, or Liquid Glass for the bars and surfaces." },
+  theme: { section: "appearance", row: "theme", title: "Theme", sub: "Light, dark, or follow your Mac." },
+  accent: { section: "appearance", row: "accent", title: "Accent color", sub: "Buttons, selection and focus rings." },
+  density: { section: "appearance", row: "density", title: "Density", sub: "Compact tightens rows and controls." },
+  textSize: { section: "appearance", row: "text-size", title: "Text size", sub: "Scales Mini's text on this device." },
+  contrast: { section: "appearance", row: "contrast", title: "Increase contrast", sub: "Stronger borders and secondary text." },
+  transparency: { section: "appearance", row: "transparency", title: "Reduce transparency", sub: "Glass and menus turn solid." },
+  appLooks: { section: "appearance", row: "app-looks", title: "Per-app looks", sub: "An app's own accent on its pane." },
+  sidebarLayout: { section: "appearance", row: "sidebar-layout", title: "Sidebar layout", sub: "Thread, Browser, Day or Stacks." },
+  sidebar: { section: "appearance", row: "sidebar", title: "Sidebar", sub: "Collapse it to a rail for more room." },
+  sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
+  sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
+  sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
+  island: { section: "appearance", row: "island", title: "Top-bar island", sub: "What the island in the top bar shows." },
+  islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },
+  layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
+  myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
+  topbarAlerts: { section: "notifications", row: "topbar-alerts", title: "Alerts in the top bar", sub: "Short alerts from apps you allowed." },
+} satisfies Record<string, PartSetting>;
+
+/** Every registered part, by its region id. A region not listed here falls back to its nearest registered parent. */
+export const PARTS: Readonly<Record<string, Part>> = {
+  "shell.topband": { name: "Top bar", settings: [S.look, S.transparency, S.island, S.myLayout] },
+  "shell.topband.title": { name: "Title", settings: [S.textSize, S.appLooks] },
+  "shell.topband.centre": { name: "Island", settings: [S.island, S.islandNotch] },
+  "shell.topband.status": { name: "Status", settings: [S.topbarAlerts, S.island] },
+  "shell.topband.right": { name: "Top-bar controls", settings: [S.topbarAlerts, S.myLayout, S.density] },
+  "shell.topband.layouts": { name: "Layout buttons", settings: [S.layoutMode, S.myLayout] },
+  "shell.banddock": { name: "Docked band", settings: [S.look, S.density, S.myLayout] },
+  "shell.sidebar": { name: "Sidebar", settings: [S.sidebarLayout, S.sidebarColor, S.sidebarTransparency, S.sidebar, S.sidebarHover] },
+  "shell.sidebar.header": { name: "Workspace header", settings: [S.sidebarColor, S.sidebarTransparency, S.sidebar] },
+  "shell.sidebar.top": { name: "Search and apps", settings: [S.sidebarLayout, S.density] },
+  "shell.sidebar.pins": { name: "Favourites", settings: [S.sidebarLayout, S.density, S.accent] },
+  "shell.sidebar.list": { name: "Sidebar list", settings: [S.sidebarLayout, S.density, S.textSize] },
+  "shell.sidebar.apps": { name: "Apps", settings: [S.sidebarLayout, S.density] },
+  "shell.sidebar.footer": { name: "Sidebar footer", settings: [S.sidebar, S.sidebarHover] },
+  "shell.pane-header": { name: "Pane header", settings: [S.appLooks, S.accent, S.density, S.textSize] },
+  "shell.pane-body": { name: "Pane", settings: [S.textSize, S.contrast, S.theme] },
+};
+
+/** The registry entry for a region id, if it has one. A top-bar action (`shell.topbar-action.<app>.<id>`) is part of the top-bar controls. */
+export function partFor(id: string): Part | undefined {
+  if (Object.hasOwn(PARTS, id)) return PARTS[id];
+  if (id.startsWith(TOPBAR_ACTION_PREFIX)) return PARTS["shell.topband.right"];
+  return undefined;
+}
+
+/** Whether a (section, row) pair is one Settings search opens and lights (a value of `ROW_IDS[section]`). */
+export function rowResolves(section: string, row: string): boolean {
+  const rows = ROW_IDS[section];
+  return !!rows && Object.values(rows).includes(row);
+}
+
+/** Every (part, setting) pair, for checks. */
+export function allPartSettings(): { region: string; setting: PartSetting }[] {
+  return Object.entries(PARTS).flatMap(([region, p]) => p.settings.map((setting) => ({ region, setting })));
+}

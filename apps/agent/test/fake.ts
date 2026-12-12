@@ -1,5 +1,5 @@
 import { MemoryKv } from "../src/core/store";
-import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeResponse, Mode, ModelChunk, RunContext, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
+import type { ActionInfo, AgentEvent, AgentPlatform, AskQuestion, AskResult, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, RunContext, SkillBody, SkillInfo, WaitResult } from "../src/core/types";
 
 /** A plain success; the fake adds the invocation id. */
 export type OkResponse = { status: "ok"; output: unknown; invocation?: string };
@@ -24,6 +24,8 @@ export const done = (stopReason = "end_turn", inputTokens = 10, outputTokens = 5
 export const tool = (id: string, name: string, input: unknown): ModelChunk => ({ type: "tool_use", id, name, input });
 
 export class FakePlatform implements AgentPlatform {
+  listSkillsForResume?: AgentPlatform["listSkillsForResume"];
+  stainWashes?: AgentPlatform["stainWashes"];
   store = new MemoryKv();
   events: AgentEvent[] = [];
   requests: CompleteRequest[] = [];
@@ -102,10 +104,13 @@ export class FakePlatform implements AgentPlatform {
   mail: AgentPlatform["mail"] = undefined;
   /** The project context each invoke was sent with, parallel to `invocations`. */
   contexts: (RunContext | undefined)[] = [];
-  async invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext) {
+  /** What else went with each invoke (a stained call's `stain`), parallel to `invocations`. */
+  extras: (InvokeExtra | undefined)[] = [];
+  async invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra) {
     this.invocations.push({ action, input, task });
     this.modes.push(mode);
     this.contexts.push(context);
+    this.extras.push(extra);
     const r = await this.invokeImpl(action, input, this.invocations.length);
     return r.status === "ok" && !("invocation" in r && r.invocation) ? { ...r, invocation: `inv_${this.invocations.length}` } : (r as InvokeResponse);
   }

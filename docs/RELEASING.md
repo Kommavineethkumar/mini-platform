@@ -67,6 +67,25 @@ gh release create v0.1.1-beta.1 dist/* --draft --prerelease \
 
 Use the candidate's actual tag and title. For a stable release, omit `--prerelease`. After publishing, use the hosted verification page to check the user path from download to signature and filename-specific hash. A failed check or missing signature blocks the official beta.
 
+### Release with scripts/release-local.sh
+
+`scripts/release-local.sh` does the local-machine route above, one command per step. It reads the version from the workspace at the commit (`--commit`, default `HEAD`), builds from `git archive` of that commit so local edits never get in, and refuses a tag that already exists.
+
+```sh
+scripts/release-local.sh check                       # tools, keys, tag free, notices current. Changes nothing.
+scripts/release-local.sh build-mac                   # universal DMG and zip, self-signed in a temporary keychain
+# Build Linux and Windows from ~/.mini-release/<version>/src on those systems, then:
+scripts/release-local.sh build-linux   --linux-dir   /path/to/linux/files
+scripts/release-local.sh build-windows --windows-dir /path/to/windows/files
+scripts/release-local.sh assemble                    # SBOM, installers, notices, SHA256SUMS, minisign, notes, install test
+scripts/release-local.sh draft                       # a draft in the downloads repository; nothing is public
+scripts/release-local.sh publish                     # asks you to type the tag; pushes source/<tag>, publishes, checks the download
+```
+
+Before a release: bump the workspace version, run `cargo update -p mini --offline` and `node tools/third-party-notices.mjs`, commit, and push the commit. The keys live in `~/.local/share/mini-release-keys` (`mini.key`, `mini.pub`, `macos/Mini-signing.p12` and `macos/password`; override with `MINI_KEYS_DIR`). The public key must match the repository variable `MINISIGN_PUBKEY`. `--dry-run` prints the `draft` and `publish` commands without running them.
+
+The script installs the macOS package on the build Mac with the signature required. It does not install the Linux or Windows packages. Test those on their own systems (checklist items 3 and 4) before you run `publish`.
+
 ## Local builds
 
 ```sh
@@ -113,11 +132,13 @@ The direct beta uses the same self-signed identity and bundle ID (`dev.mini.Mini
    | `MACOS_NOTARY_KEY_ID` | the key ID |
    | `MACOS_NOTARY_ISSUER` | the issuer ID (a UUID) |
 
+   Set all six or none. If you move to the self-signed identity (or back to ad hoc), delete every leftover Developer ID and notary secret completely: a half-set group fails the release even when a complete self-signed pair is also set. A release with some of them missing fails in the first minute (`scripts/macos-signing-preflight.sh`) instead of shipping an unnotarized build. After stapling, the script runs `spctl --assess` on the app and stops the build if Gatekeeper rejects it.
+
 5. Locally, the script takes the same values from the environment (`MINI_SIGN_IDENTITY`, `MINI_NOTARY_KEY_FILE`, `MINI_NOTARY_KEY_ID`, `MINI_NOTARY_ISSUER`; or `MINI_NOTARY_PROFILE` from `xcrun notarytool store-credentials`; or an Apple ID with an app-specific password). Without `MINI_SIGN_IDENTITY` it signs **ad hoc** and skips notarization.
 
 What the script does: build (or `lipo` two builds into a universal binary), assemble `Mini Platform.app` (`packaging/macos/Info.plist.in`, the icon), `codesign --options runtime --timestamp --entitlements packaging/macos/Mini.entitlements`, zip, `xcrun notarytool submit --wait` (fails with Apple's log unless the result is *Accepted*), `xcrun stapler staple`, build the DMG (background, Applications link), sign it, notarize it, staple it.
 
-The entitlements are deliberately few: microphone (Voice, Voice Island, web pages that ask), camera (only so pages in the Browser can ask; Mini never starts it), and the two network entitlements, which only matter if Mini is ever sandboxed. There is **no** JIT or unsigned-memory entitlement: WKWebView renders in Apple's own process and QuickJS is an interpreter. `Info.plist` carries `NSMicrophoneUsageDescription` (CHANGE_REQUESTS V5) and `NSCameraUsageDescription`; without them macOS ends the process the first time a page touches the device.
+The entitlements are deliberately few: microphone (Voice, web pages that ask), camera (only so pages in the Browser can ask; Mini never starts it), and the two network entitlements, which only matter if Mini is ever sandboxed. There is **no** JIT or unsigned-memory entitlement: WKWebView renders in Apple's own process and QuickJS is an interpreter. `Info.plist` carries `NSMicrophoneUsageDescription` (CHANGE_REQUESTS V5) and `NSCameraUsageDescription`; without them macOS ends the process the first time a page touches the device.
 
 Common notarization failures: a binary without the hardened runtime or a secure timestamp, a `get-task-allow` entitlement (a debug build), an expired or revoked certificate. `xcrun notarytool log <submission-id> --key ...` names the file and the reason.
 
@@ -143,13 +164,23 @@ For a direct download, get the versioned package, `SHA256SUMS` and `SHA256SUMS.m
 
 `release.yml` computes `SHA256SUMS` over every file in the release (after all signing, and including `install.sh` and `install.ps1`, so the sums match what people download), generates a CycloneDX SBOM from `Cargo.lock` and `pnpm-lock.yaml` with Syft, and can attest artifacts using GitHub build provenance. The workflow enables attestations for public source repositories. For private source, enable `MINI_ATTEST_PRIVATE=true` only when the repository supports attestations. Public notes for a separate download repository omit private provenance links.
 
+## Check the size the homepage states
+
+The homepage's Numbers section states the binary size and its limit. `node tools/site-web/scripts/check.mjs` ties that figure to the dated record it cites (`docs/performance/2026-11-17/size-budget.json`) and to the budget in `tools/binary-budget.mjs`. Before a release, build the release binary and run `node tools/site-web/scripts/check.mjs --binary target/release/mini`: it fails when the binary is over the stated limit or differs from the stated size by more than 5%. Update the Numbers section and its record together from a fresh `node tools/binary-budget.mjs --json` run. `node tools/site-web/scripts/check.mjs` also checks the status copy: the hero must say the release is a beta and not notarized or code-signed, and the macOS and Windows cards must name the warning a person will see. When the installers become signed, change that copy and `tools/site-web/scripts/status-claims.mjs` together.
+
+`pnpm test:tools` (the CI "Tool tests" step) runs this check on the committed page, so the page cannot drift from the record or from the catalog versions. It cannot see a new release build, so the `--binary` run above stays a manual release step until the figure below is settled. The homepage figure (19,324,864 bytes) trails the release builds that measured over the limit on 2026-12-05 and must be refreshed from a clean `node tools/binary-budget.mjs --json` run.
+
+The size budget is not yet a CI gate: `tools/binary-budget.mjs --strict` is not run by `.github/workflows`, because release builds measured over the 26,214,400-byte limit on 2026-12-05 and the gate would fail every release. Making it a gate means first either shrinking the binary or raising `DEFAULTS.budget` (a decision for the maintainers), then adding the `--strict` run after the release build.
+
 ## Before publishing the direct beta
 
 Confirm the release destination, support contact, signed manifest and independently distributed public key. Record the Mac identity and Windows signing status for this exact candidate. Review package notices against LICENSE and NOTICE (Apache-2.0), and exercise any package manager you plan to announce.
 
-## Update strategy (proposal, not built)
+## Update strategy (notice built, install not built)
 
-Mini has no auto-update. People update by installing the new package over the old one; the macOS DMG, the Windows installer (same install folder, per-user) and the `.deb` all support that and keep data. That is acceptable for early releases. When it is not, this is the smallest design that is safe.
+**What exists.** Mini looks for a newer version itself (`crates/mini-host/src/app_update.rs`): at most once a day, from the release repository baked in at build time (`MINI_RELEASE_REPO`, the same one About links to; a build without it never makes a request), and on demand from Mini ▸ Check for Updates… and Settings, About. It tells the person (toast, native notification, About row) and links to the release page. Setting `updates.app.check` turns the daily check off. It never downloads or installs anything: the feed is not signed and the minisign public key is not in the binary, so the rest of this section is still the proposal.
+
+Mini has no auto-install. People update by installing the new package over the old one; the macOS DMG, the Windows installer (same install folder, per-user) and the `.deb` all support that and keep data. That is acceptable for early releases. When it is not, this is the smallest design that is safe.
 
 **A signed update feed.** One small static JSON file per channel, served over HTTPS from anywhere (GitHub Pages, a CDN bucket, or a Portal for an organization's own mirror), plus a detached signature:
 

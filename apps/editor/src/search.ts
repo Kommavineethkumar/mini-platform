@@ -83,9 +83,11 @@ export interface SearchDeps {
 export async function searchWorkspace(query: string, opts: SearchOptions, deps: SearchDeps, cancelled: () => boolean = () => false): Promise<SearchResult | null> {
   const q = query.trim();
   if (q.length < MIN_QUERY) return { groups: [], total: 0, truncated: false, source: "scan" };
+  if (cancelled()) return null;
   let truncated = false, source: SearchResult["source"] = "files";
   let paths: string[];
   const remote = await deps.remote(q).catch(() => null);
+  if (cancelled()) return null;
   if (remote) { paths = remote.paths; truncated = remote.truncated; }
   else {
     source = "scan";

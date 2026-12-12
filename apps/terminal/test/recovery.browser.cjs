@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
   try {
     for (const empty of [false, true]) {
       const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+      await page.clock.install();
       if (!process.env.TEST_BASE_URL) throw new Error('Run via pnpm test:browser');
       await page.route('**/*', route => {
         const url = new URL(route.request().url());
@@ -20,14 +21,15 @@ const assert = require('node:assert/strict');
       await page.route('**/sdk/js/src/index.ts', r => r.fulfill({ contentType: 'text/javascript', body: `
         const handlers = {};
         window.mock = { calls: 0, spawns: 0, sessions: ${empty ? '[]' : "[{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}]"} };
-        export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane',params:{sessionId:'two'}}, ready:async()=>{}, on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
+        export const mini = { theme:'light', settings:{renderer:'dom'}, kv:{ get:async()=>undefined, set:async()=>{} }, view:{slot:'pane',params:{sessionId:'two'}}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
           pty:{list:async()=>{ if (++window.mock.calls === 1) throw Error('list failed'); return [...window.mock.sessions]; }, kill:async()=>{}, spawn:async()=>{ window.mock.spawns++; const s={id:'new',cwd:'/tmp',shell:'/bin/zsh',status:'running'}; window.mock.sessions.push(s); return s; }},
           sidebar:{set:async()=>{},on:()=>()=>{}}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
       ` }));
       await page.goto(`${process.env.TEST_BASE_URL}/`);
       await page.getByText('list failed').waitFor();
       assert.equal(await page.evaluate(() => window.mock.spawns), 0, 'failed list must not spawn');
-      await page.waitForFunction(() => window.mock.calls >= 2, null, { timeout: 12000 });
+      await page.clock.fastForward(30_000); // Run the visible session poll without a 30-second wall-clock wait.
+      await page.waitForFunction(() => window.mock.calls >= 2);
       await page.locator('.pane-term:not(.hidden)').waitFor({ timeout: 3000 });
       const selected = page.locator('.srow[aria-current="true"]');
       await selected.waitFor();
@@ -52,14 +54,14 @@ const assert = require('node:assert/strict');
       await page.addInitScript(() => {
         window.sockets = [];
         const setIntervalOriginal = window.setInterval;
-        window.setInterval = (fn, ms, ...args) => { if (ms === 8000) window.pollSessions = () => fn(...args); return setIntervalOriginal(fn, ms, ...args); };
+        window.setInterval = (fn, ms, ...args) => { if (ms === 30000 || ms === 8000) window.pollSessions = () => fn(...args); return setIntervalOriginal(fn, ms, ...args); };
         window.WebSocket = class { constructor(url) { if (String(url).startsWith('ws://mock')) window.sockets.push(String(url)); /* not Vite's client */ this.readyState = 1; setTimeout(() => this.onopen?.(), 0); } send() {} close() {} };
       });
       await page.route('**/sdk/js/src/index.ts', r => r.fulfill({ contentType: 'text/javascript', body: `
         window.mock = { hold: ${hold}, pending: [], kills: [], layout: ${JSON.stringify(layout ?? null)},
           sessions: [{id:'one',cwd:'/tmp/one',shell:'/bin/zsh',status:'running'}, {id:'two',cwd:'/tmp/two',shell:'/bin/bash',status:'running'}] };
         const snapshot = () => window.mock.sessions.map((s) => ({ ...s }));
-        export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, on:()=>()=>{}, handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:(p)=>'ws://mock'+p,
+        export const mini = { theme:'light', settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, onActive:(fn)=>(fn(true),()=>{}), on:()=>()=>{}, handle:()=>()=>{}, updateSettings:async()=>{}, wsUrl:(p)=>'ws://mock'+p,
           kv:{ get:async(k)=> k === 'layout/v1' ? window.mock.layout ?? undefined : undefined, set:async()=>{} },
           pty:{ list:()=>{ const snap = snapshot(); return window.mock.hold ? new Promise((r) => window.mock.pending.push(() => r(snap))) : Promise.resolve(snap); },
             kill:async(id)=>{ window.mock.kills.push(id); const s = window.mock.sessions.find((x) => x.id === id);

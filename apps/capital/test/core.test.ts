@@ -17,6 +17,9 @@ describe("weekly patterns", () => {
     const row = (id: string, date: string, mode: string, score: number) => ({ id, date, status: "completed", workMode: mode, category: "Learning", startTime: "09:00", score, output: "note", interruptions: 0 });
     const stats = weeklyAnalytics([row("old", "2026-11-04", "human", 3), row("first", "2026-11-05", "human", 2), row("last", "2026-11-11", "agent", 3), { ...row("open", "2026-11-11", "human", 3), status: "planned" }], "2026-11-11");
     expect(stats.count).toBe(2);
+    expect(stats.days.map((d) => d.date)).toEqual(["2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11"]);
+    expect(stats.days[0]).toEqual({ date: "2026-11-05", hours: 1, leverage: 0 });
+    expect(stats.days[6].hours).toBe(1);
     expect(stats.averageValue).toBe(2.5);
     expect(stats.modes).toEqual({ human: 1, agent: 1, oversight: 0 });
     expect(stats.timeBands.morning).toBe(2);

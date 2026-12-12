@@ -1,20 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CAPABILITY_IDS as SHARED_IDS, capabilityInfo } from "@mini/types";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, newCapability, review, toManifestCapability, usedCapabilities, writesFiles } from "../src/core/capabilities";
 
 const root = (p: string) => new URL(`../../../${p}`, import.meta.url);
 const text = (p: string) => readFileSync(root(p), "utf8");
 
 describe("the capability list", () => {
-  it("is the host's list, in the host's order", () => {
-    const rs = text("crates/mini-contract/src/lib.rs");
-    const block = /pub const CAPABILITIES: &\[&str\] = &\[([\s\S]*?)\];/.exec(rs)![1]!;
-    const ids = [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect([...CAPABILITY_IDS]).toEqual(ids);
+  it("is the shared list, which is the host's (pinned in sdk/js/test/capabilityTable.test.ts)", () => {
+    expect(CAPABILITY_IDS).toBe(SHARED_IDS);
   });
   it("grants the same ones without a prompt as the host", () => {
-    const rs = text("crates/mini-contract/src/lib.rs");
-    const block = /pub const AUTO_GRANTED: &\[&str\] = &\[([\s\S]*?)\];/.exec(rs)![1]!;
+    const block = /pub const AUTO_GRANTED: &\[&str\] = &\[([\s\S]*?)\];/.exec(text("crates/mini-contract/src/lib.rs"))?.[1] ?? "";
     expect(AUTO_GRANTED).toEqual([...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
   });
   it("lists the common ones first and every common one exists", () => {
@@ -23,18 +20,24 @@ describe("the capability list", () => {
 });
 
 describe("the install review preview", () => {
-  const shell = text("ui/shell/src/pages/common/capabilities.ts");
-  it("uses the shell's own sentences, word for word", () => {
-    const fallback: string[] = [];
+  it("uses the shared table's words for every capability, so it cannot drift from the shell", () => {
     for (const id of CAPABILITY_IDS) {
-      const r = review({ id, hosts: ["a.example.com"], roots: ["${workspace}"], mode: "r" });
-      if (id === "net.fetch" || id === "host.fs" || id === "host.git" || id === "system.read") continue; // built from the request, checked below
-      if (r.sentence === "Use a Mini capability") { fallback.push(id); continue; } // the shell has no sentence of its own for these either
-      expect(shell, `${id}: ${r.sentence}`).toContain(r.sentence);
-      expect(shell).toContain(r.title);
+      const r = review({ id, hosts: ["a.example.com"], roots: ["/work"], mode: "rw" });
+      expect(r, id).toEqual(capabilityInfo(id, { hosts: ["a.example.com"], roots: ["/work"], mode: "rw" }));
     }
-    expect(fallback).toEqual(["storage.person", "shell.sidebar", "host.service"]);
-    for (const id of fallback) expect(shell).not.toContain(`case "${id}"`);
+    expect(review({ id: "host.fs", roots: ["a"], mode: "r" })).toEqual(capabilityInfo("host.fs", { roots: ["a"], mode: "r" }));
+  });
+  it("has its own words for the ids it used to leave generic", () => {
+    expect(review({ id: "storage.person" })).toMatchObject({ title: "Your own data, across workspaces", sensitive: true });
+    expect(review({ id: "shell.sidebar" })).toMatchObject({ title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false });
+    expect(review({ id: "host.service" })).toMatchObject({ title: "Helper program", sensitive: true });
+    for (const id of CAPABILITY_IDS) expect(review({ id }).sentence, id).not.toContain("Not recognised");
+  });
+  it("shows an id it does not recognise as sensitive, never as ordinary", () => {
+    for (const id of ["from.the.future", "", "host.fs.*"]) {
+      expect(review({ id }), JSON.stringify(id)).toMatchObject({ id, title: id, sensitive: true });
+      expect(review({ id }).sentence).toContain("Not recognised by this version of Mini, so it cannot say what this reaches");
+    }
   });
   it("describes the network and files from the request, like the shell", () => {
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com"] }).sentence).toBe("Send and receive data with a.com, b.com");
@@ -46,16 +49,13 @@ describe("the install review preview", () => {
     expect(review({ id: "host.fs" }).sentence).toBe("Read files in folders you pick");
     expect(review({ id: "host.git", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Git (read)", sentence: "See (status, diffs, history) git repositories in ${workspace}", sensitive: false });
     expect(review({ id: "host.git", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Git (read and change)", sensitive: true });
-    expect(shell).toContain('case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)"');
-    expect(shell).toContain("folders you pick");
-    expect(shell).toContain("Send and receive data with");
-    expect(shell).toContain("Read and change");
   });
   it("marks the careful ones", () => {
-    for (const id of ["host.pty", "host.process", "vault", "portal.api", "activity.read", "browser.data", "device.microphone"]) expect(review({ id }).sensitive, id).toBe(true);
-    for (const id of ["storage.kv", "notify", "schedule", "model"]) expect(review({ id }).sensitive, id).toBe(false);
+    for (const id of ["host.pty", "host.process", "host.service", "storage.person", "vault", "portal.api", "activity.read", "browser.data", "device.microphone"]) expect(review({ id }).sensitive, id).toBe(true);
+    for (const id of ["storage.kv", "notify", "schedule", "model", "shell.sidebar"]) expect(review({ id }).sensitive, id).toBe(false);
   });
 });
+
 
 describe("requests", () => {
   it("start with the constraint fields the capability needs", () => {

@@ -198,11 +198,43 @@
     },
     "capabilities": {
       "items": {
-        "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "id": {
+                  "const": "host.desktop"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            },
+            "then": {
+              "required": [
+                "apps"
+              ]
+            }
+          }
+        ],
+        "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands, apps.",
         "properties": {
+          "apps": {
+            "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard.",
+            "items": {
+              "maxLength": 155,
+              "pattern": "^[A-Za-z0-9._-]+$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "id": {
             "enum": [
               "storage.kv",
+              "storage.docs",
               "storage.person",
               "host.fs",
               "host.git",
@@ -212,6 +244,7 @@
               "host.webview",
               "vault",
               "model",
+              "condense",
               "actions.invoke",
               "notify",
               "portal.api",
@@ -219,12 +252,17 @@
               "activity.read",
               "browser.data",
               "schedule",
+              "speech",
               "device.microphone",
               "shell.sidebar",
               "host.service",
               "host.metrics",
               "system.read",
-              "collab.messages"
+              "collab.messages",
+              "channels.read",
+              "channels.send",
+              "host.desktop",
+              "skills.write"
             ]
           },
           "reason": {
@@ -335,6 +373,10 @@
       "maxItems": 16,
       "type": "array"
     },
+    "hostApi": {
+      "description": "Supported Mini versions (Rust semver requirement).",
+      "type": "string"
+    },
     "icon": {
       "description": "Path of a 16-pixel-grid stroke icon inside the package, for example icon.svg.",
       "type": "string"
@@ -429,6 +471,49 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "intro": {
+      "description": "Labs: First look. A short note shown once to each person the first time they open this version. Plain text only, never markup or links.",
+      "properties": {
+        "badge": {
+          "description": "A small label on the note, for example New.",
+          "maxLength": 12,
+          "minLength": 1,
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "properties": {
+              "body": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              "view": {
+                "description": "One of the app's views: the note shows only while that view is open. Absent: any view.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "body"
+            ],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "type": "object"
     },
     "kind": {
       "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md.",
@@ -987,6 +1072,10 @@
             "type": "string"
           },
           "keepAlive": {
+            "type": "boolean"
+          },
+          "outsideLinks": {
+            "description": "A mini://open link clicked outside Mini may open this view. Off when absent.",
             "type": "boolean"
           },
           "slots": {

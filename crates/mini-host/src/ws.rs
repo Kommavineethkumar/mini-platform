@@ -1,21 +1,30 @@
 //! WebSockets: events (CONTRACT § 7) and PTY I/O.
 
 use crate::auth::Caller;
-use crate::backends::PtyInput;
+use crate::backends::{PtyInput, PtyResume};
 use crate::error::{err, ApiResult};
-use crate::state::{Frame, S};
+use crate::state::{Frame, FRAME_EVENT, S};
 use crate::{apps, dispatch};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, RawQuery, State};
 use axum::response::Response;
 use mini_contract::{Actor, ErrorCode, Event};
 use mini_store::TokenKind;
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::Receiver;
 
 /// Which events a caller may see.
 pub fn visible(caller: &Caller, ev: &Event) -> bool {
+    if ev.kind == crate::caps::OPEN_HERE_EVENT {
+        return caller.is_shell();
+    }
+    // Channels are set up and read on this computer only (`channels::routes`): a relay session is the person, and
+    // is still refused there, so it is not told when one changes either. Nor is a surface, or any app.
+    if ev.kind == crate::channels::CHANGED_EVENT {
+        return caller.is_user() && caller.relay_session.is_none() && caller.surface.is_none();
+    }
     if caller.is_user() {
         return true;
     }
@@ -26,7 +35,8 @@ pub fn visible(caller: &Caller, ev: &Event) -> bool {
                 return true;
             }
             match ev.kind.as_str() {
-                "context.changed" | "engine.changed" | "engine.progress" => true,
+                // `memoryPressure` carries only `{ level }`; apps (the Browser) use it to shed memory.
+                "context.changed" | "engine.changed" | "engine.progress" | "memoryPressure" => true,
                 "models.changed" => app_id == "dev.mini.agent",
                 "request.created" | "request.decided" => request_actor
                     .and_then(|a| serde_json::from_value::<Actor>(a.clone()).ok())
@@ -62,13 +72,103 @@ pub async fn events(
     State(s): State<S>,
     caller: Caller,
     delivery: Option<Extension<crate::delivery::Delivery>>,
+    RawQuery(query): RawQuery,
     ws: WebSocketUpgrade,
 ) -> Response {
     let delivery = delivery.map(|Extension(d)| d).filter(|_| reads_notices(&caller));
-    ws.on_upgrade(move |socket| events_loop(s, caller, delivery, socket))
+    let binary_frames = asks_binary_frames(query.as_deref());
+    ws.on_upgrade(move |socket| events_loop(s, caller, delivery, binary_frames, socket))
 }
 
-async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, mut socket: WebSocket) {
+/// A socket opened with `?frames=binary` takes each `webview.frame` as one binary message in the form of
+/// [`frame_wire`](crate::engines::chromium::frame_wire) when the frame can be carried that way, and as the text event
+/// otherwise, so it must read both. Every other message stays text. Sockets without it get text frames, as before.
+/// Chosen at connect time, not by `events.sub`, because it is what the client can decode, not what it wants to see.
+fn asks_binary_frames(query: Option<&str>) -> bool {
+    query.is_some_and(|q| q.split('&').any(|pair| pair == "frames=binary"))
+}
+
+/// The message that carries `frame` to a socket: binary when the socket asked for that and the frame has the form.
+fn frame_message(frame: &Frame, binary: bool) -> Message {
+    match (&frame.binary, binary) {
+        (Some(bytes), true) => Message::Binary(bytes.clone()),
+        _ => Message::Text(frame.text.clone()),
+    }
+}
+
+/// Can this caller's event stream read `remote.state`, so it counts as a [`crate::remote::StateReader`]? The test
+/// `visible` makes for each update: user streams (the shell, Relay sessions, the CLI) and Remote's own app and agent
+/// tokens; no other app, agent or external caller.
+fn reads_remote_state(caller: &Caller) -> bool {
+    caller.is_user()
+        || matches!(&caller.actor, Actor::App { app_id } | Actor::Agent { app_id, .. }
+            if app_id == crate::remote::REMOTE_APP_ID)
+}
+
+/// A user stream's `{"type":"remote.events","active":bool}`: whether it still has a Remote view that reads
+/// `remote.state`. Legacy clients receive updates without sending a message.
+fn remote_events_ctl(text: &str) -> Option<bool> {
+    if text.len() > 256 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.get("type")?.as_str()? != "remote.events" {
+        return None;
+    }
+    v.get("active")?.as_bool()
+}
+
+/// The event types a socket asked for.
+#[derive(Debug, Default, PartialEq)]
+enum Topics {
+    /// Every type: the default, and what `"*"` asks for.
+    #[default]
+    All,
+    /// Only these types.
+    Only(HashSet<String>),
+    /// Every type but these (`"*"` with `except`).
+    Except(HashSet<String>),
+}
+
+/// A socket's `{"type":"events.sub","types":[...]}`: from then on it is sent only events of those types (plus `hello`
+/// and `events.lagged`), `"*"` meaning all. With `"*"`, an optional `"except":[...]` leaves those types out: a client
+/// that reads nearly everything (the shell) can drop the few high-rate types nobody in it reads. With a list, `except`
+/// is subtracted from it. Any caller may send it, to narrow what it already may see; a socket that never does keeps
+/// receiving every visible event, as legacy clients expect. `None` for any other message, or a malformed one (which
+/// leaves the socket's topics as they were).
+fn events_sub(text: &str) -> Option<Topics> {
+    const MAX_TEXT: usize = 8 * 1024;
+    const MAX_TYPES: usize = 256;
+    const MAX_TYPE: usize = 128;
+    fn names(v: Option<&serde_json::Value>) -> Option<Vec<&str>> {
+        let Some(v) = v else { return Some(Vec::new()) };
+        let list = v.as_array().filter(|l| l.len() <= MAX_TYPES)?;
+        list.iter().map(|t| t.as_str().filter(|t| t.len() <= MAX_TYPE)).collect()
+    }
+    if text.len() > MAX_TEXT {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    if v.get("type")?.as_str()? != "events.sub" {
+        return None;
+    }
+    let types = names(Some(v.get("types")?))?;
+    let except: HashSet<String> = names(v.get("except"))?.into_iter().map(str::to_owned).collect();
+    if types.contains(&"*") {
+        return Some(if except.is_empty() { Topics::All } else { Topics::Except(except) });
+    }
+    Some(Topics::Only(types.into_iter().filter(|t| !except.contains(*t)).map(str::to_owned).collect()))
+}
+
+fn wants(topics: &Topics, kind: &str) -> bool {
+    match topics {
+        Topics::All => true,
+        Topics::Only(t) => t.contains(kind),
+        Topics::Except(t) => !t.contains(kind),
+    }
+}
+
+async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Delivery>, binary: bool, mut socket: WebSocket) {
     let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Events);
     // Held while this stream is open, dropped with it however it ends.
     let _reader = delivery.map(|d| d.remote_reader());
@@ -76,10 +176,18 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
         biased;
         _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
         _ = async {
-            let mut rx = s.events.subscribe();
+            let mut rx = s.wire.subscribe();
+            // What this socket asked for (`events_sub`): every type until it says otherwise.
+            let mut topics = Topics::All;
+            // Counted (after subscribing) while this stream may read `remote.state`; see `remote_events_ctl`.
+            let mut remote_reader = reads_remote_state(&caller).then(|| s.remote.state_reader());
+            let mut explicit_remote_interest = None;
             // Frames go only to their owning app's tokens: the shell and external agents never subscribe.
             let frame_app = match &caller.actor { Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()), _ => None };
             let mut frames = frame_app.map(|_| s.frames.subscribe());
+            // Counted while this socket takes binary frames and wants frames at all, so frames are encoded only for a reader.
+            let binary = binary && frames.is_some();
+            let mut binary_guard = binary.then(|| s.binary_frames());
             let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
             let hello = Event::new("hello", serde_json::json!({ "actor": caller.actor }));
             if socket.send(Message::Text(serde_json::to_string(&hello).unwrap_or_default().into())).await.is_err() {
@@ -90,17 +198,21 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                 tokio::select! {
                     frame = next_frame(&mut frames) => match frame {
                         Ok(frame) => {
-                            if frame_app != Some(frame.app_id.as_str()) {
+                            if frame_app != Some(frame.app_id.as_str()) || !wants(&topics, FRAME_EVENT) {
                                 continue;
                             }
                             // A token revoked or expired while this socket waited gets no picture.
-                            if !live.is_live() || socket.send(Message::Text(frame.text.clone())).await.is_err() {
+                            if !live.is_live() || socket.send(frame_message(&frame, binary)).await.is_err() {
                                 break;
                             }
                         }
                         Err(RecvError::Lagged(n)) => {
                             if !live.is_live() {
                                 break;
+                            }
+                            // Frames it never asked for were never sent: nothing was missed.
+                            if !wants(&topics, FRAME_EVENT) {
+                                continue;
                             }
                             let lag = Event::new("events.lagged", serde_json::json!({ "missed": n }));
                             if socket.send(Message::Text(serde_json::to_string(&lag).unwrap_or_default().into())).await.is_err() {
@@ -110,7 +222,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             // newest of each of the app's pages goes again in their place. Nothing is acked for the app.
                             let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) else { continue };
                             for frame in s.frames_after_lag(app, rx) {
-                                if socket.send(Message::Text(frame.text.clone())).await.is_err() {
+                                if socket.send(frame_message(&frame, binary)).await.is_err() {
                                     break 'events;
                                 }
                             }
@@ -118,20 +230,14 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                         Err(RecvError::Closed) => break,
                     },
                     ev = rx.recv() => match ev {
-                        Ok(ev) => {
-                            if !visible(&caller, &ev) {
+                        Ok(wire) => {
+                            let ev = &wire.event;
+                            if !wants(&topics, &ev.kind) || (ev.kind == "remote.state" && remote_reader.is_none()) || !visible(&caller, ev) {
                                 continue;
                             }
-                            let mut ev = ev;
-                            if !caller.is_user() && matches!(ev.kind.as_str(), "engine.changed" | "engine.progress") {
-                                let keys: &[&str] = if ev.kind == "engine.changed" { &["from","to"] } else { &["id","phase","received","total"] };
-                                let mut payload = serde_json::Map::new();
-                                for key in keys { if let Some(v)=ev.payload.get(*key) { payload.insert((*key).into(),v.clone()); } }
-                                if ev.payload.get("error").is_some_and(|v|!v.is_null()) { payload.insert("error".into(),serde_json::json!("Engine operation failed.")); }
-                                ev.payload=payload;
-                            }
-                            let Ok(text) = serde_json::to_string(&ev) else { continue };
-                            if socket.send(Message::Text(text.into())).await.is_err() {
+                            // Serialised once for every socket of this audience (redacted engine events for non-users).
+                            let Some(text) = wire.text(caller.is_user()) else { continue };
+                            if socket.send(Message::Text(text)).await.is_err() {
                                 break;
                             }
                         }
@@ -144,6 +250,47 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                     msg = socket.recv() => match msg {
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                         Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
+                        Some(Ok(Message::Text(t))) => {
+                            if let Some(asked) = events_sub(&t) {
+                                let had_frames = wants(&topics, FRAME_EVENT);
+                                topics = asked;
+                                let wants_frames = wants(&topics, FRAME_EVENT);
+                                // No binary encoding for a socket that stopped wanting frames; again once it wants them.
+                                if binary && wants_frames != binary_guard.is_some() {
+                                    binary_guard = wants_frames.then(|| s.binary_frames());
+                                }
+                                // Frames skipped while it did not want them may include a page's newest, which its viewer
+                                // must draw: as after a lag, the newest of each of the app's pages goes now.
+                                if !had_frames && wants_frames {
+                                    if let (Some(app), Some(rx)) = (frame_app, frames.as_mut()) {
+                                        for frame in s.frames_after_lag(app, rx) {
+                                            if socket.send(frame_message(&frame, binary)).await.is_err() {
+                                                break 'events;
+                                            }
+                                        }
+                                    }
+                                }
+                                continue;
+                            }
+                            if !caller.is_user() {
+                                continue;
+                            }
+                            let Some(active) = remote_events_ctl(&t) else { continue };
+                            if explicit_remote_interest == Some(active) {
+                                continue;
+                            }
+                            explicit_remote_interest = Some(active);
+                            if !active {
+                                remote_reader = None;
+                                continue;
+                            }
+                            remote_reader.get_or_insert_with(|| s.remote.state_reader());
+                            // Refresh once after a pause or reconnect, including changes sent only to other readers.
+                            let hint = crate::remote::remote_state_event("resumed");
+                            if socket.send(Message::Text(serde_json::to_string(&hint).unwrap_or_default().into())).await.is_err() {
+                                break;
+                            }
+                        }
                         Some(Ok(_)) => {}
                     },
                 }
@@ -190,14 +337,36 @@ pub(crate) fn pty_ctl(t: &str) -> PtyCtl {
     }
 }
 
+/// The `after` position a reconnecting client named, if it is a plain decimal number. Every other key is ignored
+/// (the token travels in the same query), and a value that is not a `u64` in digits means "no position".
+pub(crate) fn pty_after(query: Option<&str>) -> Option<u64> {
+    let value = query?.split('&').find_map(|pair| pair.strip_prefix("after="))?;
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 /// What the host tells a client about the protocol, as the first text frame. Older clients skip unknown control frames; a
-/// client that understands `flow` answers `{"type":"flow"}` and then acknowledges what it has processed.
-pub(crate) fn pty_hello() -> String {
-    format!(
-        r#"{{"type":"hello","protocol":2,"flow":{{"high":{},"step":{}}}}}"#,
-        mini_caps::pty_stream::FLOW_HIGH,
-        32 * 1024
-    )
+/// client that understands `flow` answers `{"type":"flow"}` and then acknowledges what it has processed. `resume` says
+/// where the replay that follows starts in the session's output, and whether it continues from the position the client
+/// named (`delta`) or is a snapshot that replaces what the client shows.
+pub(crate) fn pty_hello(flow: bool, resume: Option<PtyResume>) -> String {
+    let mut hello = String::from(r#"{"type":"hello","protocol":2"#);
+    if flow {
+        hello.push_str(&format!(r#","flow":{{"high":{},"step":{}}}"#, mini_caps::pty_stream::FLOW_HIGH, 32 * 1024));
+    }
+    if let Some(r) = resume {
+        hello.push_str(&format!(r#","resume":{{"start":{},"delta":{}}}"#, r.start, r.delta));
+    }
+    hello.push('}');
+    hello
+}
+
+/// Sent to a client that fell too far behind to be caught up: it must drop what it shows, and the next binary frame
+/// is a snapshot whose first byte is at stream position `start`.
+pub(crate) fn pty_reset_frame(start: u64) -> String {
+    format!(r#"{{"type":"reset","start":{start}}}"#)
 }
 
 pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
@@ -207,7 +376,7 @@ pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
     }
 }
 
-pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws: WebSocketUpgrade) -> ApiResult<Response> {
+pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, RawQuery(query): RawQuery, ws: WebSocketUpgrade) -> ApiResult<Response> {
     if !caller.is_shell() {
         if caller.kind == TokenKind::External {
             return Err(err(ErrorCode::Forbidden, "External agents cannot attach to terminals."));
@@ -220,17 +389,22 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
         .pty
         .clone()
         .ok_or_else(|| err(ErrorCode::UnsupportedRole, "Terminals are not available in this host."))?;
-    let ((input, mut output, scrollback), flow) = pty.attach_flow(&id).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
+    let ((input, mut output, replay), mut flow, resume) =
+        pty.attach_from(&id, pty_after(query.as_deref())).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
     Ok(ws.on_upgrade(move |mut socket| async move {
         let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Pty);
         tokio::select! {
             biased;
             _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
             _ = async {
-                if flow.is_some() && socket.send(Message::Text(pty_hello().into())).await.is_err() {
+                if (flow.is_some() || resume.is_some()) && socket.send(Message::Text(pty_hello(flow.is_some(), resume).into())).await.is_err() {
                     return;
                 }
-                if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
+                // Stream position after the last byte sent (`None`: the backend has no positions).
+                let mut sent = resume.map(|r| r.start + replay.len() as u64);
+                // The client asked for flow control, so a handle that replaces `flow` must gate too.
+                let mut flow_on = false;
+                if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() {
                     return;
                 }
                 let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
@@ -239,7 +413,9 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                     tokio::select! {
                         out = output.recv() => match out {
                             Ok(bytes) if !bytes.is_empty() => {
+                                let n = bytes.len() as u64;
                                 if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
+                                if let Some(p) = sent.as_mut() { *p += n; }
                             }
                             // Live receivers get an end marker. An attach after the final snapshot sees a closed receiver.
                             Ok(_) | Err(RecvError::Closed) => {
@@ -247,7 +423,30 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                                 let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
                                 break;
                             }
-                            Err(RecvError::Lagged(_)) => continue,
+                            // This client fell behind and the channel dropped chunks it had not read. With positions,
+                            // attach again from where it got to: the new receiver is subscribed under the lock that
+                            // produces the replay, so replay + receiver cover everything after `p` exactly once.
+                            Err(RecvError::Lagged(_)) => {
+                                let Some(p) = sent else { continue };
+                                match pty.attach_from(&id, Some(p)) {
+                                    None => {
+                                        let code = pty.exit_status(&id).flatten();
+                                        let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                                        break;
+                                    }
+                                    Some(((_, caught_up, replay), handle, Some(r))) => {
+                                        output = caught_up;
+                                        // Dropping the old handle unregisters it.
+                                        flow = handle;
+                                        if flow_on { if let Some(f) = &flow { f.enable(); } }
+                                        // Too far behind for the scrollback: the client starts over from a snapshot.
+                                        if !r.delta && socket.send(Message::Text(pty_reset_frame(r.start).into())).await.is_err() { break; }
+                                        sent = Some(r.start + replay.len() as u64);
+                                        if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() { break; }
+                                    }
+                                    Some((_, _, None)) => continue,
+                                }
+                            }
                         },
                         msg = socket.recv() => match msg {
                             // The writer can close before the output stream has drained.
@@ -255,8 +454,8 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                             Some(Ok(Message::Text(t))) => {
                                 let ev = match pty_ctl(t.as_str()) {
                                     PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
-                                    PtyCtl::Flow => { if let Some(f) = &flow { f.enable(); } continue; }
-                                    PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
+                                    PtyCtl::Flow => { flow_on = true; if let Some(f) = &flow { f.enable(); } continue; }
+                                    PtyCtl::Ack(n) => { flow_on = true; if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
                                     PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
                                 };
                                 let _ = input.send(ev);
@@ -284,7 +483,7 @@ mod pty_tests {
     fn engine_lifecycle_is_visible_to_apps_and_agents_but_not_unrelated_private_events() {
         for actor in [Actor::App {app_id:"browser".into()},Actor::Agent {app_id:"browser".into(),run_id:"run".into()}] {
             let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None,instance:None,view_authority:None};
-            for kind in ["engine.changed","engine.progress"] {assert!(visible(&caller,&Event::new(kind,serde_json::json!({}))));}
+            for kind in ["engine.changed","engine.progress","memoryPressure"] {assert!(visible(&caller,&Event::new(kind,serde_json::json!({}))));}
             assert!(!visible(&caller,&Event::new("webview.frame",serde_json::json!({})).for_app("other")));
         }
     }
@@ -313,6 +512,33 @@ mod pty_tests {
         }
     }
 
+    /// `channels.changed` goes where the channels routes answer: the person on this computer (the shell, the CLI). A
+    /// Relay session is a user caller and still does not get it, full or read-only; nor does an app or a surface.
+    #[test]
+    fn a_channel_change_reaches_the_person_on_this_computer_only() {
+        let changed = || Event::new(crate::channels::CHANGED_EVENT, serde_json::json!({"id": "telegram"}));
+        let caller = |actor: Actor, kind: TokenKind, app_id: Option<&str>, read_only: bool, relay: Option<&str>, surface: Option<&str>| Caller {
+            actor, kind, app_id: app_id.map(Into::into), token_hash: String::new(), surface: surface.map(Into::into), read_only,
+            relay_session: relay.map(Into::into), instance: None, view_authority: None,
+        };
+        for kind in [TokenKind::Shell, TokenKind::Cli] {
+            assert!(visible(&caller(Actor::User, kind, None, false, None, None), &changed()), "{kind:?}");
+        }
+        for (read_only, session) in [(false, "s1"), (true, "s2")] {
+            let relay = caller(Actor::User, TokenKind::Shell, None, read_only, Some(session), None);
+            assert!(!visible(&relay, &changed()), "a relay session ({session}) is told when a channel changes");
+            assert!(visible(&relay, &Event::new("toast", serde_json::json!({}))), "and only that is kept from it");
+        }
+        let app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, None);
+        let surface = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, Some("panel"));
+        let remote_app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, Some("s1"), None);
+        let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None, None);
+        for c in [&app, &surface, &remote_app, &external] {
+            assert!(!visible(c, &changed()), "{:?}", c.actor);
+            assert!(!visible(c, &changed().for_app("dev.mini.agent")), "{:?}", c.actor);
+        }
+    }
+
     /// A remote reader (an event stream that keeps a host's notification decision running) is a Relay session that
     /// receives `notification.shown`, full or read-only: not the local shell, never an app, agent or external caller,
     /// whatever relay claim it carries.
@@ -332,6 +558,37 @@ mod pty_tests {
         }
     }
 
+    /// A stream counts as a `remote.state` reader only when it may see the update: users, and Remote's own tokens.
+    #[test]
+    fn only_streams_that_may_see_remote_state_count_as_its_readers() {
+        let caller = |actor: Actor, kind: TokenKind, app_id: Option<&str>, read_only: bool, relay: Option<&str>| Caller {
+            actor, kind, app_id: app_id.map(Into::into), token_hash: String::new(), surface: None, read_only, relay_session: relay.map(Into::into), instance: None, view_authority: None,
+        };
+        let remote = crate::remote::REMOTE_APP_ID;
+        assert!(reads_remote_state(&caller(Actor::User, TokenKind::Shell, None, false, None)), "the local shell");
+        assert!(reads_remote_state(&caller(Actor::User, TokenKind::Shell, None, true, Some("s1"))), "a read-only relay session");
+        assert!(reads_remote_state(&caller(Actor::User, TokenKind::Cli, None, false, None)), "the CLI, which never says");
+        assert!(reads_remote_state(&caller(Actor::App { app_id: remote.into() }, TokenKind::App, Some(remote), false, None)));
+        assert!(reads_remote_state(&caller(Actor::Agent { app_id: remote.into(), run_id: "r".into() }, TokenKind::AgentRun, Some(remote), false, None)));
+        let notes = Actor::App { app_id: "dev.mini.notes".into() };
+        let agent = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "r".into() };
+        let external = Actor::External { agent_id: "ext".into(), name: "Ext".into() };
+        for (actor, kind) in [(notes, TokenKind::App), (agent, TokenKind::AgentRun), (external, TokenKind::External)] {
+            assert!(!reads_remote_state(&caller(actor.clone(), kind, None, false, None)), "{actor:?}");
+        }
+    }
+
+    #[test]
+    fn the_remote_events_message_is_recognised_and_nothing_else_is() {
+        assert_eq!(remote_events_ctl(r#"{"type":"remote.events","active":false}"#), Some(false));
+        assert_eq!(remote_events_ctl(r#"{"active":true,"type":"remote.events"}"#), Some(true));
+        assert_eq!(remote_events_ctl(r#"{"type":"remote.events"}"#), None);
+        assert_eq!(remote_events_ctl(r#"{"type":"remote.events","active":"false"}"#), None);
+        assert_eq!(remote_events_ctl(r#"{"type":"something-else","active":false}"#), None);
+        assert_eq!(remote_events_ctl("remote.events"), None);
+        assert_eq!(remote_events_ctl(&format!(r#"{{"type":"remote.events","active":false,"pad":"{}"}}"#, "x".repeat(300))), None);
+    }
+
     #[test]
     fn control_frames_are_recognised_and_typed_text_is_not() {
         assert_eq!(pty_ctl(r#"{"type":"resize","cols":120,"rows":30}"#), PtyCtl::Resize { cols: 120, rows: 30 });
@@ -346,10 +603,41 @@ mod pty_tests {
     }
 
     #[test]
+    fn after_is_read_from_the_query_and_bad_values_are_ignored() {
+        assert_eq!(pty_after(Some("token=x&after=42")), Some(42));
+        assert_eq!(pty_after(Some("after=0&token=x")), Some(0));
+        assert_eq!(pty_after(Some("after=18446744073709551615")), Some(u64::MAX));
+        for bad in ["after=", "after=-1", "after=+1", "after=1e3", "after=99999999999999999999999", "after=%34%32", "after", "token=x", "xafter=42", "token=after=42", ""] {
+            assert_eq!(pty_after(Some(bad)), None, "{bad:?}");
+        }
+        assert_eq!(pty_after(None), None);
+    }
+
+    #[test]
+    fn reset_frame_names_the_snapshot_start() {
+        assert_eq!(pty_reset_frame(0), r#"{"type":"reset","start":0}"#);
+        let r: serde_json::Value = serde_json::from_str(&pty_reset_frame(262144)).unwrap();
+        assert_eq!((r["type"].as_str(), r["start"].as_u64()), (Some("reset"), Some(262144)));
+        // Not a frame a client could send back as control or keystrokes by accident.
+        assert_eq!(pty_ctl(&pty_reset_frame(7)), PtyCtl::Text);
+    }
+
+    #[test]
     fn hello_and_exit_frames_are_valid_json_that_older_clients_understand() {
-        let h: serde_json::Value = serde_json::from_str(&pty_hello()).unwrap();
+        let h: serde_json::Value = serde_json::from_str(&pty_hello(true, None)).unwrap();
         assert_eq!(h["type"], "hello");
         assert_eq!(h["flow"]["high"], mini_caps::pty_stream::FLOW_HIGH);
+        assert!(h.get("resume").is_none());
+        // Without resume the frame is what hosts sent before positions existed, byte for byte.
+        assert_eq!(pty_hello(true, None), r#"{"type":"hello","protocol":2,"flow":{"high":2097152,"step":32768}}"#);
+        assert_eq!(
+            pty_hello(true, Some(PtyResume { start: 18233, delta: true })),
+            r#"{"type":"hello","protocol":2,"flow":{"high":2097152,"step":32768},"resume":{"start":18233,"delta":true}}"#
+        );
+        let h: serde_json::Value = serde_json::from_str(&pty_hello(false, Some(PtyResume { start: u64::MAX, delta: false }))).unwrap();
+        assert_eq!((h["type"].as_str(), h["protocol"].as_u64()), (Some("hello"), Some(2)));
+        assert!(h.get("flow").is_none(), "a backend without flow control offers none");
+        assert_eq!((h["resume"]["start"].as_u64(), h["resume"]["delta"].as_bool()), (Some(u64::MAX), Some(false)));
         let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(Some(3))).unwrap();
         assert_eq!((e["type"].as_str(), e["code"].as_i64()), (Some("exit"), Some(3)));
         let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(None)).unwrap();
@@ -398,6 +686,23 @@ mod frame_tests {
 
     fn frames_in(texts: &[String]) -> usize {
         texts.iter().filter(|t| t.contains("\"webview.frame\"")).count()
+    }
+
+    /// Another process (a second connection: the CLI) revoking the token: the store's revision cannot see it, only
+    /// the host-wide external-commit watcher can.
+    #[tokio::test]
+    async fn a_revocation_by_another_process_closes_the_events_socket_within_1_2_s() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let token = host.state.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
+        let mut ws = open(host.addr, &token).await;
+        let other = mini_store::Store::open(&dir.path().join("mini.db")).unwrap();
+        let revoked = std::time::Instant::now();
+        assert!(other.token_delete(&crate::state::hash_token(&token)).unwrap());
+        let (_, closed) = drain(&mut ws, Duration::from_millis(1200)).await;
+        assert!(closed, "the events socket outlived an external revocation by more than 1.2 s");
+        println!("events socket closed {:?} after an external revocation", revoked.elapsed());
+        host.stop().await.unwrap();
     }
 
     #[tokio::test]
@@ -499,6 +804,371 @@ mod frame_tests {
             .await
             .expect("lowered when the stream ends");
         }
+        host.stop().await.unwrap();
+    }
+
+    async fn state_readers_become(s: &S, n: usize) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while s.remote.state_readers() != n {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("state readers stayed {} instead of {n}", s.remote.state_readers()));
+    }
+
+    async fn say(ws: &mut Socket, active: bool) {
+        use futures_util::SinkExt;
+        let text = serde_json::json!({ "type": "remote.events", "active": active }).to_string();
+        ws.send(Wire::Text(text.into())).await.unwrap();
+    }
+
+    fn remote_states(texts: &[String]) -> usize {
+        texts.iter().filter(|t| t.contains("\"remote.state\"")).count()
+    }
+
+    async fn events_before(
+        ws: &mut Socket,
+        end: impl Fn(&Wire) -> bool,
+    ) -> Vec<serde_json::Value> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut events = Vec::new();
+            loop {
+                let message = ws.next().await.expect("socket closed before test marker").unwrap();
+                if end(&message) {
+                    return events;
+                }
+                if let Wire::Text(text) = message {
+                    events.push(serde_json::from_str(&text).unwrap());
+                }
+            }
+        })
+        .await
+        .expect("event socket did not reach the test marker")
+    }
+
+    async fn events_before_pong(ws: &mut Socket, marker: &str) -> Vec<serde_json::Value> {
+        use futures_util::SinkExt;
+        ws.send(Wire::Ping(marker.as_bytes().to_vec().into())).await.unwrap();
+        events_before(ws, |message| matches!(message, Wire::Pong(data) if data.as_ref() == marker.as_bytes())).await
+    }
+
+    /// A legacy shell receives updates. An opted-out stream stays quiet and gets one refresh when it opts back in.
+    #[tokio::test]
+    async fn a_shell_stream_reads_remote_state_until_it_turns_remote_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = &host.state;
+        let mut bus = s.events.subscribe();
+        let mut on_bus = |reason: &str| {
+            std::iter::from_fn(|| bus.try_recv().ok())
+                .filter(|event| event.kind == "remote.state" && event.payload.get("reason").and_then(|v| v.as_str()) == Some(reason))
+                .count()
+        };
+        let count = |events: &[serde_json::Value], reason: &str| {
+            events.iter().filter(|event| event["type"] == "remote.state" && event["reason"] == reason).count()
+        };
+        let bus_marker = |message: &Wire| matches!(message, Wire::Text(text) if text.contains("\"test.remote.barrier\""));
+
+        state_readers_become(s, 0).await;
+        crate::remote::broadcast_remote_update(s, "test.no_readers");
+        assert_eq!(on_bus("test.no_readers"), 0, "no stream could read it");
+
+        let mut shell = open(host.addr, &host.shell_token).await;
+        state_readers_become(s, 1).await;
+        crate::remote::broadcast_remote_update(s, "test.legacy");
+        // The marker follows the update on the same bus. Seeing it proves the stream has passed that update.
+        s.emit(Event::new("test.remote.barrier", serde_json::Value::Null));
+        assert_eq!(count(&events_before(&mut shell, bus_marker).await, "test.legacy"), 1, "a legacy shell sees the update");
+        assert_eq!(on_bus("test.legacy"), 1);
+
+        say(&mut shell, false).await;
+        state_readers_become(s, 0).await;
+        crate::remote::broadcast_remote_update(s, "test.paused");
+        crate::remote::broadcast_remote_update(s, "test.paused");
+        assert_eq!(on_bus("test.paused"), 0, "skipped, not sent");
+        say(&mut shell, false).await;
+        say(&mut shell, true).await;
+        let got = events_before_pong(&mut shell, "first resume").await;
+        state_readers_become(s, 1).await;
+        assert_eq!(count(&got, "resumed"), 1, "one hint for both skipped updates: {got:?}");
+        assert!(got.iter().any(|ev| ev["type"] == "remote.state" && ev["reason"] == "resumed" && ev["appId"] == crate::remote::REMOTE_APP_ID), "{got:?}");
+        assert_eq!(on_bus("resumed"), 0, "the hint went to this stream only");
+
+        say(&mut shell, true).await;
+        assert_eq!(count(&events_before_pong(&mut shell, "duplicate opt-in").await, "resumed"), 0, "duplicate opt-in does not refresh");
+
+        let mut other = open(host.addr, &host.shell_token).await;
+        state_readers_become(s, 2).await;
+        say(&mut shell, false).await;
+        state_readers_become(s, 1).await;
+        crate::remote::broadcast_remote_update(s, "test.other_reader");
+        s.emit(Event::new("test.remote.barrier", serde_json::Value::Null));
+        assert_eq!(count(&events_before(&mut other, bus_marker).await, "test.other_reader"), 1);
+        assert_eq!(count(&events_before(&mut shell, bus_marker).await, "test.other_reader"), 0, "the stream is still opted out");
+        say(&mut shell, true).await;
+        assert_eq!(count(&events_before_pong(&mut shell, "second resume").await, "resumed"), 1);
+        state_readers_become(s, 2).await;
+        drop(other);
+
+        drop(shell);
+        state_readers_become(s, 0).await;
+        host.stop().await.unwrap();
+    }
+
+    /// Remote's own token counts and cannot say otherwise; another app's token neither counts nor sees the update.
+    #[tokio::test]
+    async fn only_the_remote_apps_token_counts_among_app_streams() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = &host.state;
+        let wait = Duration::from_millis(300);
+        let mint = |app: &str| s.mint_token(TokenKind::App, Some(app), None, serde_json::json!({}), None).unwrap().0;
+
+        let mut notes = open(host.addr, &mint("dev.mini.notes")).await;
+        say(&mut notes, true).await;
+        tokio::time::sleep(wait).await;
+        assert_eq!(s.remote.state_readers(), 0, "another app's stream does not count, whatever it says");
+
+        let mut remote = open(host.addr, &mint(crate::remote::REMOTE_APP_ID)).await;
+        state_readers_become(s, 1).await;
+        say(&mut remote, false).await;
+        tokio::time::sleep(wait).await;
+        assert_eq!(s.remote.state_readers(), 1, "only a user stream can turn itself off");
+
+        crate::remote::broadcast_remote_update(s, "pairing");
+        assert_eq!(remote_states(&drain(&mut remote, wait).await.0), 1);
+        assert_eq!(remote_states(&drain(&mut notes, wait).await.0), 0);
+
+        drop(remote);
+        state_readers_become(s, 0).await;
+        host.stop().await.unwrap();
+    }
+
+    #[test]
+    fn the_events_sub_message_is_recognised_and_bounded() {
+        let set = |v: &[&str]| v.iter().map(|t| t.to_string()).collect::<HashSet<_>>();
+        assert_eq!(events_sub(r#"{"type":"events.sub","types":["a","b"]}"#), Some(Topics::Only(set(&["a", "b"]))));
+        assert_eq!(events_sub(r#"{"type":"events.sub","types":[]}"#), Some(Topics::Only(set(&[]))), "an empty list asks for nothing");
+        assert_eq!(events_sub(r#"{"type":"events.sub","types":["a","*"]}"#), Some(Topics::All), "* asks for everything");
+        assert_eq!(
+            events_sub(r#"{"type":"events.sub","types":["*"],"except":["webview.event"]}"#),
+            Some(Topics::Except(set(&["webview.event"]))),
+            "* with except is everything but those"
+        );
+        assert_eq!(events_sub(r#"{"type":"events.sub","types":["*"],"except":[]}"#), Some(Topics::All));
+        assert_eq!(events_sub(r#"{"type":"events.sub","types":["a","b"],"except":["b"]}"#), Some(Topics::Only(set(&["a"]))));
+        for bad in [
+            r#"{"type":"remote.events","active":true}"#.to_string(),
+            r#"{"type":"events.sub"}"#.to_string(),
+            r#"{"type":"events.sub","types":[3]}"#.to_string(),
+            r#"{"type":"events.sub","types":["*"],"except":"webview.event"}"#.to_string(),
+            r#"{"type":"events.sub","types":["*"],"except":[3]}"#.to_string(),
+            format!(r#"{{"type":"events.sub","types":["{}"]}}"#, "x".repeat(200)),
+            format!(r#"{{"type":"events.sub","types":[{}]}}"#, vec![r#""a""#; 300].join(",")),
+            format!(r#"{{"type":"events.sub","types":["*"],"except":[{}]}}"#, vec![r#""a""#; 300].join(",")),
+            "not json".to_string(),
+        ] {
+            assert_eq!(events_sub(&bad), None, "{bad}");
+        }
+        assert!(wants(&Topics::All, "anything"));
+        assert!(!wants(&Topics::Only(HashSet::new()), "anything"));
+        assert!(wants(&Topics::Except(set(&["b"])), "a"));
+        assert!(!wants(&Topics::Except(set(&["b"])), "b"));
+    }
+
+    #[test]
+    fn binary_frames_are_asked_for_in_the_query() {
+        assert!(asks_binary_frames(Some("token=abc&frames=binary")));
+        assert!(asks_binary_frames(Some("frames=binary")));
+        assert!(!asks_binary_frames(Some("token=abc")));
+        assert!(!asks_binary_frames(Some("token=frames=binary2")));
+        assert!(!asks_binary_frames(None));
+    }
+
+    async fn sub(ws: &mut Socket, types: &[&str]) {
+        use futures_util::SinkExt;
+        ws.send(Wire::Text(serde_json::json!({ "type": "events.sub", "types": types }).to_string().into())).await.unwrap();
+        // Messages are handled in order: the pong means the subscription is in force.
+        events_before_pong(ws, "sub").await;
+    }
+
+    fn kinds(texts: &[String]) -> Vec<String> {
+        let mut k: Vec<String> =
+            texts.iter().map(|t| serde_json::from_str::<serde_json::Value>(t).unwrap()["type"].as_str().unwrap().to_owned()).collect();
+        k.sort();
+        k
+    }
+
+    fn title(page: &str, t: &str) -> Event {
+        Event::new("webview.event", serde_json::json!({ "id": page, "event": "title", "title": t })).for_app("browser")
+    }
+
+    /// `events.sub` narrows a socket to the types it names, frames included; a socket that never sends it keeps getting
+    /// every event it may see, as before.
+    #[tokio::test]
+    async fn an_events_sub_narrows_its_socket_and_legacy_sockets_keep_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let app = s.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
+        let (mut narrowed, mut legacy, mut shell) = (open(host.addr, &app).await, open(host.addr, &app).await, open(host.addr, &host.shell_token).await);
+        sub(&mut narrowed, &["webview.event"]).await;
+        sub(&mut shell, &["engine.progress"]).await;
+
+        let emit_all = || {
+            s.emit(Event::new("engine.progress", serde_json::json!({ "id": "pack", "phase": "ready", "received": 1, "total": 1 })));
+            s.emit(title("p1", "T"));
+            s.emit(frame(1, "pic"));
+        };
+        emit_all();
+        assert_eq!(kinds(&drain(&mut narrowed, Duration::from_millis(300)).await.0), ["webview.event"]);
+        assert_eq!(kinds(&drain(&mut legacy, Duration::from_millis(300)).await.0), ["engine.progress", "webview.event", "webview.frame"]);
+        assert_eq!(kinds(&drain(&mut shell, Duration::from_millis(300)).await.0), ["engine.progress"], "user streams may narrow too");
+
+        // Widening again: `*` is everything, and a socket that starts wanting frames gets each page's newest at once.
+        sub(&mut narrowed, &["*"]).await;
+        emit_all();
+        let got = kinds(&drain(&mut narrowed, Duration::from_millis(300)).await.0);
+        assert_eq!(got, ["engine.progress", "webview.event", "webview.frame"]);
+        host.stop().await.unwrap();
+    }
+
+    /// A burst of titles for one page reaches a socket as its first and its newest, in order with the page's next event.
+    #[tokio::test]
+    async fn a_title_burst_reaches_sockets_coalesced_and_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let app = s.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
+        let mut ws = open(host.addr, &app).await;
+        let mut global = s.events.subscribe();
+        for n in 0..50 {
+            s.emit(title("p1", &format!("t{n}")));
+        }
+        s.emit(Event::new("webview.event", serde_json::json!({ "id": "p1", "event": "loaded", "title": "t49" })).for_app("browser"));
+        let got: Vec<serde_json::Value> =
+            drain(&mut ws, Duration::from_millis(300)).await.0.iter().map(|t| serde_json::from_str(t).unwrap()).collect();
+        let seen: Vec<String> = got.iter().map(|e| format!("{}:{}", e["event"].as_str().unwrap(), e["title"].as_str().unwrap())).collect();
+        assert_eq!(seen.first().map(String::as_str), Some("title:t0"), "{seen:?}");
+        assert_eq!(&seen[seen.len() - 2..], ["title:t49", "loaded:t49"], "the newest title, then the event after it: {seen:?}");
+        assert!(seen.len() < 10, "the burst was coalesced: {seen:?}");
+        let on_bus = std::iter::from_fn(|| global.try_recv().ok()).filter(|e| e.kind == "webview.event" && e.payload["id"] == "p1").count();
+        assert_eq!(on_bus, 51, "host tasks still see every event");
+        host.stop().await.unwrap();
+    }
+
+    /// `* except` narrows a user stream by the types it leaves out; widening it back loses nothing after the change.
+    #[tokio::test]
+    async fn an_events_sub_with_except_leaves_out_only_those_types() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let mut shell = open(host.addr, &host.shell_token).await;
+        use futures_util::SinkExt;
+        let except = serde_json::json!({ "type": "events.sub", "types": ["*"], "except": ["webview.event"] });
+        shell.send(Wire::Text(except.to_string().into())).await.unwrap();
+        events_before_pong(&mut shell, "except").await;
+        let emit_both = || {
+            s.emit(Event::new("engine.progress", serde_json::json!({ "id": "pack", "phase": "ready", "received": 1, "total": 1 })));
+            s.emit(title("p1", "T"));
+        };
+        // "*" also lets the host's own background events through (activity, remote state);
+        // only the two kinds this test emits matter.
+        let emitted = |got: Vec<String>| -> Vec<String> {
+            kinds(&got).into_iter().filter(|k| k == "engine.progress" || k == "webview.event").collect()
+        };
+        emit_both();
+        assert_eq!(emitted(drain(&mut shell, Duration::from_millis(300)).await.0), ["engine.progress"]);
+        sub(&mut shell, &["*"]).await;
+        emit_both();
+        assert_eq!(emitted(drain(&mut shell, Duration::from_millis(300)).await.0), ["engine.progress", "webview.event"]);
+        host.stop().await.unwrap();
+    }
+
+    async fn open_binary(addr: std::net::SocketAddr, token: &str) -> Socket {
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/v1/events?token={token}&frames=binary")).await.unwrap();
+        let hello = ws.next().await.unwrap().unwrap();
+        assert!(hello.to_text().unwrap().contains("\"hello\""), "hello stays text");
+        ws
+    }
+
+    /// Every message within `wait`: binary ones as bytes, text ones as text.
+    async fn drain_messages(ws: &mut Socket, wait: Duration) -> Vec<Wire> {
+        let mut got = Vec::new();
+        let _ = tokio::time::timeout(wait, async {
+            while let Some(Ok(m)) = ws.next().await {
+                if matches!(m, Wire::Text(_) | Wire::Binary(_)) {
+                    got.push(m);
+                }
+            }
+        })
+        .await;
+        got
+    }
+
+    /// A socket opened with `?frames=binary` gets each frame the binary form can carry as one binary message, encoded once
+    /// and shared, and the text event for one it cannot; a socket without it keeps text frames. Encoding stops when no
+    /// binary socket wants frames.
+    #[tokio::test]
+    async fn binary_sockets_get_binary_frames_and_others_keep_text() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let app = s.mint_token(TokenKind::App, Some("browser"), None, serde_json::json!({}), None).unwrap().0;
+        let (mut bin, mut text) = (open_binary(host.addr, &app).await, open(host.addr, &app).await);
+        let counted = || s.binary_frame_sockets.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(counted(), 1, "the binary socket is counted before its hello");
+
+        let jpeg = [0xff_u8, 0xd8, 0xff, 0xe0, 1, 2, 3];
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        s.emit(frame(1, &data));
+        s.emit(frame(2, "pic")); // not base64: the binary form cannot carry it
+
+        let got = drain_messages(&mut bin, Duration::from_millis(300)).await;
+        assert_eq!(got.len(), 2, "{got:?}");
+        let Wire::Binary(b) = &got[0] else { panic!("first frame binary: {:?}", got[0]) };
+        assert_eq!(&b[..4], b"MWF1");
+        assert_eq!(u32::from_le_bytes(b[8..12].try_into().unwrap()), 1, "seq");
+        assert!(b.ends_with(&jpeg), "the image bytes as they are");
+        let Wire::Text(t) = &got[1] else { panic!("second frame text: {:?}", got[1]) };
+        assert!(t.contains("\"webview.frame\"") && t.contains("\"seq\":2"), "{t}");
+
+        let (texts, _) = drain(&mut text, Duration::from_millis(300)).await;
+        assert_eq!(frames_in(&texts), 2, "a text socket keeps text frames");
+
+        // Not wanting frames releases the count; wanting them again takes it back.
+        sub(&mut bin, &["webview.event"]).await;
+        assert_eq!(counted(), 0);
+        sub(&mut bin, &["webview.frame"]).await;
+        assert_eq!(counted(), 1);
+        drop(bin);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while counted() != 0 && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(counted(), 0, "a closed socket is no longer counted");
+        s.emit(frame(3, &data));
+        let (texts, _) = drain(&mut text, Duration::from_millis(300)).await;
+        assert_eq!(frames_in(&texts), 1);
+        host.stop().await.unwrap();
+    }
+
+    /// With no binary socket, frames are not encoded at all.
+    #[tokio::test]
+    async fn frames_are_not_encoded_without_a_binary_socket() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let s = host.state.clone();
+        let mut rx = s.frames.subscribe();
+        let data = base64::engine::general_purpose::STANDARD.encode([0xff_u8, 0xd8, 0xff]);
+        s.emit(frame(1, &data));
+        assert!(rx.try_recv().unwrap().binary.is_none());
+        let _guard = s.binary_frames();
+        s.emit(frame(2, &data));
+        assert!(rx.try_recv().unwrap().binary.is_some());
         host.stop().await.unwrap();
     }
 }

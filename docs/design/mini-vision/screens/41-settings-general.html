@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 41 Settings: General</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (the .set-layout / .set-title / .set-search rules are already in mini-ui.css) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
+.set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.set-help { margin: -4px 0 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
+/* SubNav (ui/kit/src/components.tsx) */
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+/* Quicklinks editor rules (.ql-ed, .ql-row) are already in mini-ui.css (ui/shell/src/styles.css). */
+/* Search results: composed from the kit's list rows (.row) and .sec captions; quiet, in the page column. */
+.sg-res { display: flex; flex-direction: column; gap: 2px; }
+.sg-res .row { width: 100%; border: 0; background: transparent; text-align: left; align-items: flex-start; padding-top: 7px; padding-bottom: 7px; }
+.sg-res .row:hover, .sg-res .row[aria-selected="true"] { background: var(--sel); }
+.sg-res .row .t { font-weight: 500; }
+.sg-res .row .s { display: block; font-size: var(--fs-sm); color: var(--muted); margin-top: 1px; font-weight: 400; }
+.sg-res mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
+.set-row.sg-flash { animation: sg-flash 1.6s var(--ease); }
+@keyframes sg-flash { 0%, 40% { background: var(--sel); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .set-row.sg-flash { animation: none; background: var(--sel); } }
+.sg-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+.sg-err { font-size: var(--fs-sm); color: var(--danger-ink); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Voice", [["voice", "Voice", "mic"]]],
+    ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"], ["agents", "Connected agents", "link"], ["mcp", "MCP servers", "server"]]],
+    ["Workspace", [["workspaces", "Workspaces", "layers"], ["engine", "Browser engine", "globe"]]],
+    ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"], ["accounts", "Accounts and organisations", "org"]]],
+    ["System", [["relay", "Mini Relay", "link"], ["running", "Running", "refresh"], ["diagnostics", "Diagnostics", "cpu"], ["about", "About", "info"], ["developer", "Developer", "code"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row" data-nav="${v}"${v === "general" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+
+  // Settings search index (ui/shell/src/pages/settings/search.ts searches titles, subs and keywords across every page).
+  const INDEX = [
+    ["general", "General", "start-page", "Start page", "What Mini shows when it opens.", "open launch home restore"],
+    ["general", "General", "layout-mode", "Layout mode", "Workspace shows everything.", "focus surface single app"],
+    ["general", "General", "my-layout", "My layout", "Change spacing, sizes, order and what shows.", "edit layout spacing"],
+    ["general", "General", "welcome-tour", "Welcome tour", "Run first-time setup again.", "onboarding setup"],
+    ["general", "General", "quicklinks", "Quicklinks", "Open a site from ⌘K by name.", "search shortcut site"],
+    ["general", "General", "keep-running", "Keep Mini running in the background", "Mini stays up with no window.", "background quit close"],
+    ["general", "General", "login-start", "Start Mini at login", "Mini starts when you sign in.", "login startup boot"],
+    ["general", "General", "island-notch", "Show the island at the notch", "Live activity shows at the notch.", "island notch activity"],
+    ["appearance", "Appearance", "look", "Look", "Classic, Dusk or Glass.", "theme glass dusk dark"],
+    ["appearance", "Appearance", "theme", "Theme", "Light, dark, or follow your Mac.", "dark light mode"],
+    ["appearance", "Appearance", "text-size", "Text size", "Scales Mini's text on this device.", "font zoom larger"],
+    ["notifications", "Notifications", "notif-quiet", "Quiet hours", "Hold notifications while you focus.", "focus do not disturb"],
+    ["voice", "Voice", "voice-key", "Push to talk", "Hold a key and speak.", "microphone dictation"],
+    ["agent", "Agent and access", "agent-ask", "Ask before it acts", "What the agent may do without asking.", "approval allow permissions"],
+    ["privacy", "Privacy and data", "data-receipt", "Data receipt", "What left this Mac, and where it went.", "privacy data sent"],
+    ["vault", "Vault", "vault-lock", "Lock the Vault after", "Locks itself when you step away.", "password secrets lock"],
+    ["engine", "Browser engine", "engine-pick", "Browser engine", "WebKit by default.", "chromium webkit browser"],
+  ];
+
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}" style="position:relative;width:30px;height:18px;flex:none;border:0;border-radius:9px;background:${on ? "var(--ok)" : "var(--fill2)"};padding:0;box-shadow:inset 0 0 0 1px var(--hair);box-sizing:content-box"><span style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.25);transform:${on ? "translateX(12px)" : "none"};transition:transform var(--dur-base) var(--ease)"></span></button>`;
+  const row = (id, t, s, c, help) => `<div class="set-row" data-setting="${id}" id="set-${id}"><div class="tx"><div class="ti">${esc(t)}${help ? `<button type="button" class="set-help-btn" aria-label="About ${esc(t)}" aria-expanded="false" data-help="${id}" title="More about this">?</button>` : ""}</div><div class="su" id="${id}-su">${s}</div></div>${c}</div>${help ? `<div class="set-help" role="note" id="${id}-help" hidden>${help}</div>` : ""}`;
+  const sel = (id, label, w, opts, val) => `<select class="inp" id="${id}" aria-label="${esc(label)}" style="height:28px;width:${w}px;font-size:var(--fs-sm)">${opts.map(([v, l]) => `<option value="${v}"${v === val ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const MODES = { shell: ["Workspace", "Workspace shows everything."], browser: ["Browser only", "The Browser has the whole window"], notes: ["Notes only", "Notes has the whole window"], terminal: ["Terminal only", "Terminal has the whole window"] };
+  const KEYS = "⌘K and ⌘\\ still reach everything.";
+
+  const QL0 = [["Docs", "https://docs.example.dev/search?q={query}"], ["Maps", "https://maps.example.com/?q={query}"], ["Tracker", "https://tracker.example.org/issues?q={query}"]];
+
+  const general = `<div id="sg-page" style="display:flex;flex-direction:column;gap:20px">
+      <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">General</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Where Mini opens and how it is laid out</div></div></div>
+      <div class="set-group">
+        ${row("start-page", "Start page", "What Mini shows when it opens.", sel("sg-start", "Start page", 240, [["restore", "Where I left off"], ["home", "New tab"], ["notes", "Notes"], ["schedule", "Schedule"], ["browser", "Browser"]], "restore"))}
+        ${row("layout-mode", "Layout mode", "Workspace shows everything.", sel("sg-mode", "Layout mode", 180, Object.entries(MODES).map(([v, m]) => [v, m[0]]), "shell"), "Workspace shows the sidebar, panes and every app. The others give one app the whole window; " + KEYS)}
+        ${row("my-layout", "My layout", "Change spacing, sizes, order and what shows, anywhere in Mini.", `<span style="display:inline-flex;gap:8px;flex-wrap:wrap" id="sg-lay"><button type="button" class="btn" id="sg-edit">Edit layout…</button></span>`, "Press ⌘⇧E anywhere, or the layout button in the top bar.")}
+        ${row("welcome-tour", "Welcome tour", "Run first-time setup again.", `<button type="button" class="btn" id="sg-tour">Open</button>`)}
+      </div>
+      <div class="set-group">
+        <div class="set-row" data-setting="quicklinks" id="set-quicklinks" style="flex-direction:column;align-items:stretch;gap:10px;border-top:0">
+          <div><div class="ti">Quicklinks</div><div class="su">Open a site from <span class="kbd">⌘K</span> by name; {query} searches it.</div></div>
+          <div class="ql-ed" role="group" aria-label="Quicklinks" id="sg-ql"></div>
+        </div>
+      </div>
+      <section style="display:flex;flex-direction:column;gap:8px">
+        <div><h2 class="t-title" style="margin:0;font-size:var(--fs-title);font-weight:600">Background</h2><div class="muted" style="font-size:var(--fs-sm);margin-top:2px">Keep Mini working when its window is closed</div></div>
+        <div class="set-group">
+          ${row("keep-running", "Keep Mini running in the background", "On: Mini stays up with no window.", tog("sg-keep", true, "Keep Mini running in the background"), "Scheduled runs, watches and the agent's open tasks keep going with no window. Quit from the menu bar to stop everything.")}
+          ${row("login-start", "Start Mini at login", "Off: Mini starts when you open it.", tog("sg-login", false, "Start Mini at login"))}
+          ${row("island-notch", "Show the island at the notch", "On: live activity shows at the notch.", tog("sg-island", true, "Show the island at the notch"))}
+        </div>
+      </section>
+    </div>`;
+
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-responsive"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div class="set-search"><div class="set-search-f">${I("search", 13)}<input type="search" class="inp" id="sg-q" placeholder="Search settings" aria-label="Search settings" aria-controls="sg-results" autocomplete="off"></div></div><div style="flex:1" id="sg-nav">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div style="flex:1;min-height:0;overflow:auto" id="sg-scroll"><div style="max-width:920px;margin:0 auto;padding:22px 28px 32px;display:flex;flex-direction:column;gap:20px">
+      <div id="sg-search" hidden><div class="t-head" style="margin:0 0 2px" id="sg-rhead">Results</div><div class="muted" style="font-size:var(--fs-sm);margin-bottom:12px" id="sg-rsub"></div><div class="set-group" style="padding:6px"><div class="sg-res" role="listbox" id="sg-results" aria-label="Matching settings"></div></div></div>
+      ${general}
+    </div></div></div>
+  </div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"], sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "notes", title: "Weekly plan" }, { icon: "globe", title: "Relay pairing guide" }] }] },
+    title: "Settings", sub: "General", island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "General", html: page }],
+  });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+
+  // ---- Search: type, arrow through results, Enter jumps to the row and flashes it. Other pages say where the setting lives.
+  let hits = [], cur = 0;
+  const mark = (s, q) => { const i = s.toLowerCase().indexOf(q); return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length)); };
+  function search() {
+    const q = $("#sg-q").value.trim().toLowerCase();
+    $("#sg-search").hidden = !q; $("#sg-page").hidden = !!q;
+    if (!q) return;
+    hits = INDEX.filter((r) => (r[3] + " " + r[4] + " " + r[5]).toLowerCase().includes(q)); cur = 0;
+    $("#sg-rhead").textContent = hits.length ? `${hits.length} setting${hits.length === 1 ? "" : "s"}` : "Nothing matches";
+    $("#sg-rsub").textContent = hits.length ? "↑ ↓ to move, Return to open." : `No setting is called "${$("#sg-q").value.trim()}". Try a plainer word, like "dark" or "login".`;
+    $("#sg-results").innerHTML = hits.map((r, i) => `<button type="button" class="row" role="option" id="sg-hit-${i}" data-hit="${i}" aria-selected="${i === 0}"><span style="color:var(--muted);display:flex;padding-top:2px">${I(r[0] === "general" ? "gear" : "right", 14)}</span><span class="t" style="flex:1;min-width:0">${mark(r[3], q)}<span class="s">${esc(r[1])} · ${mark(r[4], q)}</span></span></button>`).join("");
+    $("#sg-results").parentElement.hidden = !hits.length;
+  }
+  function moveHit(d) { if (!hits.length) return; cur = (cur + d + hits.length) % hits.length; root.querySelectorAll("[data-hit]").forEach((b, i) => b.setAttribute("aria-selected", String(i === cur))); $("#sg-q").setAttribute("aria-activedescendant", "sg-hit-" + cur); }
+  function openHit(i) {
+    const r = hits[i]; if (!r) return;
+    if (r[0] !== "general") { Mini.toast({ text: `${r[3]} is in ${r[1]}`, sub: "This mock shows the General page only.", icon: "gear" }); return; }
+    $("#sg-q").value = ""; search();
+    const row = $("#set-" + r[2]); row.classList.remove("sg-flash"); void row.offsetWidth; row.classList.add("sg-flash");
+    row.scrollIntoView && row.scrollIntoView({ block: "center", behavior: Mini.reduced ? "auto" : "smooth" });
+    const c = row.querySelector("select, input, .mini-switch, .btn"); c && c.focus();
+  }
+  $("#sg-q").addEventListener("input", search);
+  $("#sg-q").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); moveHit(1); } else if (e.key === "ArrowUp") { e.preventDefault(); moveHit(-1); }
+    else if (e.key === "Enter") { e.preventDefault(); openHit(cur); } else if (e.key === "Escape") { $("#sg-q").value = ""; search(); }
+  });
+  // ⌘F or / in Settings focuses search, as the real page does.
+  document.addEventListener("keydown", (e) => { if (((e.metaKey || e.ctrlKey) && e.key === "f") || (e.key === "/" && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName))) { e.preventDefault(); $("#sg-q").focus(); } });
+
+  // ---- Start page and layout mode: saved at once, with a 10-second undo.
+  let prevStart = "restore", prevMode = "shell";
+  $("#sg-start").addEventListener("change", (e) => {
+    const was = prevStart, v = e.target.value, label = e.target.selectedOptions[0].textContent; prevStart = v;
+    Mini.toast({ text: `Mini opens to ${label}`, sub: "From the next launch.", icon: "check", ms: 10000, undo: () => { e.target.value = was; prevStart = was; } });
+  });
+  function setMode(v) {
+    const m = MODES[v]; $("#sg-mode").value = v;
+    $("#layout-mode-su").textContent = v === "shell" ? m[1] : m[1] + ".";
+    $("#layout-mode-help").textContent = v === "shell" ? "Workspace shows the sidebar, panes and every app. The others give one app the whole window; " + KEYS : m[1] + ". " + KEYS;
+  }
+  $("#sg-mode").addEventListener("change", (e) => {
+    const was = prevMode, v = e.target.value; prevMode = v; setMode(v);
+    Mini.toast({ text: `Layout: ${MODES[v][0]}`, sub: KEYS, icon: "layers", ms: 10000, undo: () => { prevMode = was; setMode(was); } });
+  });
+
+  // ---- My layout: Edit → saved edits appear, then Revert / Use my layout swap.
+  let edited = false, enabled = false;
+  function drawLayout() {
+    $("#my-layout-su").textContent = !edited ? "Change spacing, sizes, order and what shows, anywhere in Mini." : enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept.";
+    $("#sg-lay").innerHTML = `<button type="button" class="btn" id="sg-edit">Edit layout…</button>` + (edited ? (enabled ? `<button type="button" class="btn ghost" id="sg-revert">Revert to original</button>` : `<button type="button" class="btn ghost" id="sg-use">Use my layout</button>`) : "");
+  }
+  root.addEventListener("click", (e) => {
+    const nav = e.target.closest("[data-nav]"); if (nav && nav.dataset.nav !== "general") { Mini.toast({ text: nav.textContent.trim(), sub: "This mock shows the General page. Other pages have their own screens.", icon: "gear" }); return; }
+    const hit = e.target.closest("[data-hit]"); if (hit) { cur = +hit.dataset.hit; openHit(cur); return; }
+    const h = e.target.closest("[data-help]"); if (h) { const n = $("#" + h.dataset.help + "-help"); n.hidden = !n.hidden; h.setAttribute("aria-expanded", String(!n.hidden)); return; }
+    const t = e.target.closest('[role="switch"]'); if (t) {
+      const on = t.getAttribute("aria-checked") !== "true"; t.setAttribute("aria-checked", on); t.style.background = on ? "var(--ok)" : "var(--fill2)"; t.firstElementChild.style.transform = on ? "translateX(12px)" : "none";
+      const SUB = { "sg-keep": ["On: Mini stays up with no window.", "Off: Mini quits with its last window.", "keep-running"], "sg-login": ["On: Mini starts when you sign in.", "Off: Mini starts when you open it.", "login-start"], "sg-island": ["On: live activity shows at the notch.", "Off: no island.", "island-notch"] }[t.id];
+      $("#" + SUB[2] + "-su").textContent = on ? SUB[0] : SUB[1];
+      return;
+    }
+    if (e.target.closest("#sg-edit")) { edited = true; enabled = true; drawLayout(); Mini.toast({ text: "Editing the layout", sub: "Drag edges, reorder and hide things anywhere in Mini. Saved as My layout.", icon: "layers", ms: 7000 }); return; }
+    if (e.target.closest("#sg-revert")) { enabled = false; drawLayout(); Mini.toast({ text: "Original layout", sub: "Your edits are kept.", icon: "refresh", ms: 10000, undo: () => { enabled = true; drawLayout(); } }); return; }
+    if (e.target.closest("#sg-use")) { enabled = true; drawLayout(); return; }
+    if (e.target.closest("#sg-tour")) { Mini.toast({ text: "Welcome tour", sub: "Opens first-time setup in this pane. Nothing you set is lost.", icon: "wand" }); return; }
+    const rm = e.target.closest("[data-qlrm]"); if (rm) { const i = +rm.dataset.qlrm, gone = QL[i]; QL.splice(i, 1); drawQL(); Mini.toast({ text: `Removed ${gone[0] || "quicklink"}`, icon: "trash", ms: 10000, undo: () => { QL.splice(i, 0, gone); drawQL(); } }); return; }
+    if (e.target.closest("#sg-qladd")) { QL.push(["", ""]); drawQL(); const ins = root.querySelectorAll(".ql-t"); ins[ins.length - 1].focus(); return; }
+    if (e.target.closest("#sg-qlsave")) saveQL();
+  });
+
+  // ---- Quicklinks editor (ui/shell/src/pages/settings/Quicklinks.tsx): name + address rows, remove, add, Save checks every row.
+  const QL = QL0.map((r) => r.slice());
+  let qlErr = "";
+  function drawQL() {
+    $("#sg-ql").innerHTML = QL.map((d, i) => `<div class="ql-row"><input class="inp ql-t" value="${esc(d[0])}" placeholder="Name" aria-label="Quicklink ${i + 1} name" data-ql="${i}" data-k="0"${qlErr && !d[0].trim() && d[1].trim() ? ' aria-invalid="true"' : ""}><input class="inp ql-u mono" value="${esc(d[1])}" placeholder="https://example.com/search?q={query}" aria-label="Quicklink ${i + 1} address" data-ql="${i}" data-k="1"${qlErr && d[0].trim() && !/^https?:\/\/\S+$/.test(d[1].trim()) ? ' aria-invalid="true"' : ""}><button type="button" class="ib" data-qlrm="${i}" aria-label="Remove ${esc(d[0] || "quicklink")}" title="Remove">${I("trash", 14)}</button></div>`).join("")
+      + `<div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn sm" id="sg-qladd">${I("plus", 13)}Add quicklink</button><button type="button" class="btn sm primary" id="sg-qlsave">Save</button>${qlErr ? `<span class="sg-err" role="alert">${esc(qlErr)}</span>` : ""}</div>`;
+  }
+  function saveQL() {
+    const bad = QL.findIndex((d) => (d[0].trim() || d[1].trim()) && (!d[0].trim() || !/^https?:\/\/\S+$/.test(d[1].trim())));
+    if (bad >= 0) { qlErr = !QL[bad][0].trim() ? `Quicklink ${bad + 1} needs a name.` : `Quicklink ${bad + 1} needs an address starting with https://`; drawQL(); return; }
+    for (let i = QL.length - 1; i >= 0; i--) if (!QL[i][0].trim() && !QL[i][1].trim()) QL.splice(i, 1);
+    qlErr = ""; drawQL();
+    Mini.toast({ text: "Quicklinks saved", sub: `Type ${QL[0] ? QL[0][0].toLowerCase() : "a name"} in ⌘K to use one.`, icon: "check" });
+  }
+  root.addEventListener("input", (e) => { const t = e.target.closest("[data-ql]"); if (t) QL[+t.dataset.ql][+t.dataset.k] = t.value; });
+  drawQL(); drawLayout();
+})();
+</script>
+</body>
+</html>

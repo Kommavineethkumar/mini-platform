@@ -96,14 +96,16 @@ export function createHost(bridge: Bridge): HostApi {
     openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}) }); },
     async askAgent(prompt, attachments) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
-      try {
-        const r = await mini.intents.send({ intent: "ask.agent", data: { prompt, ...(attachments?.length ? { attachments } : {}) } });
-        if (r.ok) return "intent";
-        if (r.status === "cancelled") return "cancelled";
-        if (r.status === "pending") return "pending";
-      } catch { /* an older shell without intents: fall through */ }
-      // No app handles it (or this shell has no intents): open the Agent's own panel with the question. The shell answers an unknown app
-      // with nothing the page can see, so ask the host first; a list that cannot be read is no reason to refuse.
+      const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt, ...(attachments?.length ? { attachments } : {}) } })
+        .catch(() => { throw unconfirmed(); });
+      if (r.ok) return "intent";
+      if (r.status === "cancelled") return "cancelled";
+      if (r.status === "pending") return "pending";
+      if (r.status === "denied") throw new DashError("request_denied", "The Agent request wasn’t approved.");
+      if (r.status !== "none") throw unconfirmed();
+      // The chooser explicitly found no handler. Only then is it safe to open the Agent directly.
+      // Ask the host if Agent is installed; a list that cannot be read is no reason to refuse.
       let apps: unknown = null;
       try { apps = await get("/api/v1/apps?context=current"); } catch { /* unreadable: try to open it anyway */ }
       if (Array.isArray(apps) && !hasApp(apps, "dev.mini.agent")) throw new DashError("not_found", "The Agent is not installed.");

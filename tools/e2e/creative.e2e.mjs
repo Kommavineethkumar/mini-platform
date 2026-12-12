@@ -129,7 +129,7 @@ try {
 
   await check("refuses a session id it does not understand and says so", async () => {
     const bad = await t.open(APP, { w: 900, h: 600, params: { session: "../Not An Id", title: "Nope" } });
-    await bad.frame.getByRole("alert").getByText("could not be opened").waitFor();
+    await bad.frame.locator('.mini-banner-text[aria-live="assertive"]').getByText("could not be opened").waitFor();
     await bad.frame.getByRole("heading", { name: "Creative" }).waitFor();
     await bad.page.close();
   });

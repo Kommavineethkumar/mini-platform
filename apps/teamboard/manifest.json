@@ -1,7 +1,7 @@
 {
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
-  "name": "Team board",
+  "name": "Board",
   "version": "1.1.1",
   "publisher": {
     "id": "mini",
@@ -17,7 +17,7 @@
   "views": [
     {
       "id": "main",
-      "title": "Team board",
+      "title": "Board",
       "slots": [
         "full-page",
         "pane"
@@ -35,6 +35,15 @@
     {
       "id": "portfolio",
       "title": "Portfolio",
+      "slots": [
+        "full-page",
+        "pane"
+      ],
+      "default": "full-page"
+    },
+    {
+      "id": "inbox",
+      "title": "Inbox",
       "slots": [
         "full-page",
         "pane"
@@ -241,18 +250,15 @@
     {
       "id": "teamboard.project.people.v1",
       "title": "List the people on a project",
-      "description": "Lists the people who can be assigned tasks on a project (id, name, email).",
+      "description": "Lists the people who can be assigned tasks on a project, or on the current board when no project is named (id, name, email).",
       "input": {
         "type": "object",
         "properties": {
           "project": {
             "type": "string",
-            "description": "Project id"
+            "description": "Project id (from teamboard.projects.list.v1). Leave out for the current board; a personal board has no projects."
           }
-        },
-        "required": [
-          "project"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -411,7 +417,7 @@
     {
       "id": "teamboard.task.delete.v1",
       "title": "Delete a personal board task",
-      "description": "Deletes a task from your personal board (the board Team board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Team board view instead.",
+      "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
       "input": {
         "type": "object",
         "properties": {
@@ -629,6 +635,13 @@
       "type": "string"
     },
     {
+      "description": "Require one named reviewer to move a task from Review to Done, using stable column ids.",
+      "key": "reviewWorkflow",
+      "title": "Review workflow",
+      "levels": ["project"],
+      "type": "json"
+    },
+    {
       "default": false,
       "description": "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.",
       "key": "onboarded",
@@ -724,6 +737,10 @@
     {
       "id": "shell.views",
       "reason": "Hand a task card to the Agent to work on"
+    },
+    {
+      "id": "collab.messages",
+      "reason": "Read and send your channels, direct messages and mail in the Inbox"
     }
   ],
   "roles": [

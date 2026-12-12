@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bufferTail, debounce } from "../src/live";
+import { bufferTail, debounce, LiveSession } from "../src/live";
 import { watchDpr } from "../src/dpr";
 import { fontsReady } from "../src/fonts";
 import { FIND_CLOSED, findLabel } from "../src/FindBar";
@@ -107,4 +107,98 @@ describe("find label", () => {
     expect(findLabel({ query: "x", index: 2, count: 17 })).toBe("3 of 17");
     expect(findLabel({ query: "x", index: 0, count: 2000 })).toBe("1 of 2000+");
   });
+});
+
+describe("paste stays with the original terminal pane", () => {
+  function fixture() {
+    let epoch = 1;
+    const target = () => {
+      const starting = epoch;
+      return () => epoch === starting;
+    };
+    let confirm!: (allow: boolean) => void;
+    const ask = vi.fn(() => new Promise<boolean>(done => { confirm = done; }));
+    const paste = vi.fn();
+    const pane = Object.assign(Object.create(LiveSession.prototype), {
+      id: "fixture", o: { hooks: { capturePasteScope: target, onConfirmPaste: ask } },
+      term: { modes: { bracketedPasteMode: false }, paste }, settings: { pasteGuard: true },
+    }) as LiveSession;
+    return { pane, ask, paste, confirm: () => confirm(true), switchPane: () => { epoch++; } };
+  }
+
+  it("does not paste after the user changes panes while approving", async () => {
+    const f = fixture();
+    const result = f.pane.pasteText("first line\nsecond line");
+    expect(f.ask).toHaveBeenCalledTimes(1);
+    f.switchPane();
+    f.confirm();
+    expect(await result).toBe(false);
+    expect(f.paste).not.toHaveBeenCalled();
+  });
+
+  it("drops clipboard text received after a pane change without asking to paste", async () => {
+    const f = fixture();
+    let received!: (text: string) => void;
+    const reading = new Promise<string>(done => { received = done; });
+    const result = f.pane.pasteFromClipboard(() => reading);
+    f.switchPane();
+    received("first line\nsecond line");
+    expect(await result).toBe(false);
+    expect(f.ask).not.toHaveBeenCalled();
+    expect(f.paste).not.toHaveBeenCalled();
+  });
+
+  it("drops an old multi-line approval if the connection has been replaced", async () => {
+    const f = fixture();
+    const result = f.pane.pasteText("first line\nsecond line");
+    f.pane.conn = {} as NonNullable<LiveSession["conn"]>;
+    f.confirm();
+    expect(await result).toBe(false);
+    expect(f.paste).not.toHaveBeenCalled();
+  });
+
+  it("still pastes a freshly confirmed excerpt into the unchanged pane", async () => {
+    const f = fixture();
+    const result = f.pane.pasteText("first line\nsecond line");
+    f.confirm();
+    expect(await result).toBe(true);
+    expect(f.paste).toHaveBeenCalledExactlyOnceWith("first line\nsecond line");
+  });
+});
+
+
+it.each(["new query", "closing Find"] as const)("does not search with stale Terminal input after %s while loading", async (action) => {
+  const findNext = vi.fn(() => true);
+  const addon = { findNext };
+  let ready!: (value: typeof addon) => void;
+  const searchReady = new Promise<typeof addon>(resolve => { ready = resolve; });
+  const pane = Object.assign(Object.create(LiveSession.prototype), {
+    findGeneration: 0, searchReady, scheme: undefined, dark: true,
+    term: { clearSelection: vi.fn() },
+  }) as LiveSession;
+  const old = pane.find("old query", { caseSensitive: false, regex: false });
+  let fresh: Promise<boolean> | undefined;
+  if (action === "closing Find") pane.clearFind();
+  else fresh = pane.find("fresh query", { caseSensitive: true, regex: false });
+  ready(addon);
+  expect(await old).toBe(false);
+  if (fresh) {
+    expect(await fresh).toBe(true);
+    expect(findNext).toHaveBeenCalledExactlyOnceWith("fresh query", expect.objectContaining({ caseSensitive: true }));
+  } else {
+    expect(findNext).not.toHaveBeenCalled();
+  }
+});
+
+
+it("clears old Terminal highlights without calling the search engine for an invalid regex", async () => {
+  const search = { clearDecorations: vi.fn(), findNext: vi.fn(() => true) };
+  const pane = Object.assign(Object.create(LiveSession.prototype), {
+    findGeneration: 0, search, scheme: undefined, dark: true,
+  }) as LiveSession;
+  expect(await pane.find("[", { caseSensitive: false, regex: true })).toBe(false);
+  expect(search.clearDecorations).toHaveBeenCalledTimes(1);
+  expect(search.findNext).not.toHaveBeenCalled();
+  expect(await pane.find("[", { caseSensitive: false, regex: false })).toBe(true);
+  expect(search.findNext).toHaveBeenCalledExactlyOnceWith("[", expect.objectContaining({ regex: false }));
 });

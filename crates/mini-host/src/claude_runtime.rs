@@ -1,7 +1,7 @@
 //! Claude Code's stream JSON transport, including its optional account usage control request.
 //! In a turn Claude Code keeps its own tools. It asks over this transport before it uses one, the person
 //! is asked, and their answer is sent back. Its tool calls are passed on for the run to show.
-use crate::acp_registration::{parse_timestamp, Status, Window};
+use crate::acp_registration::Status;
 use crate::acp_turn::{
     activity, clip, done, send, usage, Asker, Heard, Permission, PermissionAsk,
     ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS,
@@ -94,28 +94,7 @@ pub(crate) async fn inspect(
         .await
         .ok()
         .and_then(Result::ok)
-        .and_then(|response| {
-            let limits = response["rate_limits"].as_object()?;
-            Some(
-                [
-                    ("five_hour", "Session", 300),
-                    ("seven_day", "Weekly", 10_080),
-                    ("seven_day_opus", "Weekly Opus", 10_080),
-                    ("seven_day_sonnet", "Weekly Sonnet", 10_080),
-                ]
-                .into_iter()
-                .filter_map(|(key, label, duration)| {
-                    let window = limits.get(key)?;
-                    Some(Window {
-                        label: Some(label.into()),
-                        used_percent: window["utilization"].as_f64()?.clamp(0., 100.),
-                        resets_at: parse_timestamp(&window["resets_at"]),
-                        duration_minutes: Some(duration),
-                    })
-                })
-                .collect(),
-            )
-        });
+        .and_then(|response| crate::provider_quota::claude(&response));
     Ok(Status {
         auth_methods_offered: true,
         models,
@@ -224,6 +203,44 @@ fn lasting_rules(suggested: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The request that stops the turn Claude Code is running. It then ends the turn with a `result`.
+pub(crate) fn interrupt() -> Value {
+    json!({"type":"control_request","request_id":"interrupt","request":{"subtype":"interrupt"}})
+}
+
+/// The reply that turns down a request Claude Code makes while its turn is being stopped. A frame
+/// that asks nothing gets none.
+pub(crate) fn refusal(frame: &Value) -> Option<Value> {
+    if frame["type"] != "control_request" {
+        return None;
+    }
+    let id = &frame["request_id"];
+    let response = if frame["request"]["subtype"] == "can_use_tool" {
+        let denied = json!({"behavior":"deny","message":"The person stopped the turn."});
+        json!({"subtype":"success","request_id":id,"response":denied})
+    } else {
+        json!({"subtype":"error","request_id":id,"error":"Mini did not grant this operation."})
+    };
+    Some(json!({"type":"control_response","response":response}))
+}
+
+/// What `rules` would allow, in Claude Code's own terms: "Bash(npm test:*)", or the tool alone when a rule names no
+/// content. `None` when there is no rule, so nothing lasting is offered.
+fn covered_by(rules: &[Value]) -> Option<String> {
+    let names: Vec<String> = rules
+        .iter()
+        .flat_map(|rule| rule["rules"].as_array().into_iter().flatten())
+        .filter_map(|rule| {
+            let tool = rule["toolName"].as_str().filter(|t| !t.is_empty())?;
+            Some(match rule["ruleContent"].as_str().filter(|c| !c.is_empty()) {
+                Some(content) => format!("{tool}({content})"),
+                None => tool.to_owned(),
+            })
+        })
+        .collect();
+    (!names.is_empty()).then(|| clip(&names.join(", "), ACTIVITY_LABEL_CHARS))
+}
+
 /// Answers a request Claude Code makes of Mini. A tool call goes to the person; anything else is
 /// refused.
 async fn answer(
@@ -242,10 +259,16 @@ async fn answer(
         }
         offered.push("Deny".to_owned());
         // The person decides on the whole command, so the title is cut much later than a label is.
+        // The tool and its input go with the question, so Mini states the card's cells from the call itself.
+        let lasting = (!rules.is_empty()).then(|| covered_by(&rules).unwrap_or_else(|| tool.to_owned()));
         let ask = PermissionAsk {
             title: label(tool, &request["input"], ACTIVITY_TEXT_CHARS),
             kind: kind(tool).to_owned(),
             offered,
+            tool: (!tool.is_empty()).then(|| tool.to_owned()),
+            input: request["input"].is_object().then(|| request["input"].clone()),
+            lasting,
+            ..PermissionAsk::default()
         };
         let allow = |rules: Vec<Value>| json!({"behavior":"allow","updatedInput":request["input"],"updatedPermissions":rules});
         let decided = match asker.ask(ask).await {
@@ -306,7 +329,11 @@ pub(crate) async fn frame(
         Some("control_request") => answer(input, frame, asker).await?,
         Some("result") => {
             if frame["is_error"] == true || frame["subtype"] != "success" {
-                return Err("Claude could not complete the turn. Check sign-in and model access.");
+                // A failed turn's `result` is Claude Code's own words for why.
+                return Err(crate::agent_failure::reason(
+                    frame["result"].as_str().unwrap_or_default(),
+                )
+                .unwrap_or("Claude could not complete the turn. Check sign-in and model access."));
             }
             if heard.said.is_empty() {
                 heard.say(tx, &frame["result"]).await?;
@@ -373,5 +400,8 @@ mod tests {
             ]
         );
         assert!(lasting_rules(&Value::Null).is_empty());
+        assert_eq!(covered_by(&lasting_rules(&suggested)).as_deref(), Some("Bash(ls)"));
+        assert_eq!(covered_by(&[json!({"rules":[{"toolName":"WebFetch"}]})]).as_deref(), Some("WebFetch"));
+        assert_eq!(covered_by(&[]), None);
     }
 }

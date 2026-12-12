@@ -39,10 +39,20 @@ describe("a pack's layout", () => {
     const errs = (layout: unknown) => { const r = withLayout(layout); return r.ok ? [] : r.errors; };
     expect(errs({ sidebar: "bottom" })).toEqual(["layout.sidebar must be one of full, rail, hidden"]);
     expect(errs({ density: "tiny" })).toEqual(["layout.density must be one of comfortable, compact"]);
-    expect(errs({ switcher: "top" })).toEqual(["layout.switcher must be one of side, dock, island, strip, fan"]);
-    expect(errs({ lists: "sidebar" })).toEqual(["layout.lists must be one of drawer, card, shelf"]);
     expect(errs({ tabs: "card" })).toEqual(["layout.tabs is not a part a pack can place"]);
     expect(errs("rail")).toEqual(["theme.layout must be an object"]);
+  });
+
+  it("loads a retired part with any value and drops it on the next save", () => {
+    const junk: unknown[] = ["side", "top", "sidebar", "", 7, null, true, ["fan"], { where: "top" }];
+    for (const key of ["switcher", "lists", "field"]) {
+      for (const value of junk) {
+        const r = withLayout({ sidebar: "rail", [key]: value });
+        if (!r.ok) throw new Error(`layout.${key} = ${JSON.stringify(value)} was refused: ${r.errors.join("; ")}`);
+        expect(r.pack.layout).toEqual({ sidebar: "rail" });
+        expect(packFile(r.pack).theme.layout).toEqual({ sidebar: "rail" });
+      }
+    }
   });
 
   it("applies only the parts it names", () => {
@@ -63,7 +73,7 @@ describe("a pack's layout", () => {
 
   it("is given by every built-in pack", () => {
     expect(Object.fromEntries(BUILTIN_PACKS.map((p) => [p.id, p.layout.sidebar]))).toEqual({
-      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "rail", pencil: "full", poster: "full",
+      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "rail", pencil: "full", poster: "full", matte: "rail", tint: "full", mist: "full",
     });
   });
 });

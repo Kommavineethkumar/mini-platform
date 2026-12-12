@@ -1,0 +1,141 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
+import { checkConnectedPilotPortal, getAccount, reportPilotCheck, stagedRollouts, type StagedRollout } from "../portal";
+import { mini, toPortalError } from "../host";
+import { Async, useResource } from "../kitx";
+
+const WORKFLOWS = new Map([
+  ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
+  ["browserPacketRevisionsV1", "Browser research packet revision history"],
+]);
+const isVersion = (value: string) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+type Draft = {
+  rollout: StagedRollout; revision: number; capability: string;
+  status: "" | "supported" | "unsupported"; result: "" | "passed" | "failed"; version: string; note: string;
+};
+
+export function PilotChecks({ account, org, workspace, workspaceName, onClose }: {
+  account: string; org: string; workspace: string; workspaceName: string; onClose: () => void;
+}) {
+  const hostWorkspace = useRef(mini.context?.workspace).current;
+  const live = useRef(true);
+  const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [draft, renderDraft] = useState<Draft>();
+  const currentDraft = useRef<Draft>();
+  const setDraft = (next?: Draft) => { currentDraft.current = next; renderDraft(next); };
+  const [needsRefresh, lockDraft] = useState(false);
+  const [notice, setNotice] = useState("");
+  const active = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const res = useResource(() => stagedRollouts(org, account), [account, org]);
+  const fresh = !!res.data && !res.loading && !res.error;
+  const latest = draft && res.data?.find(r => r.orgId === org && r.id === draft.rollout.id && r.toVersion === draft.rollout.toVersion
+    && r.portalRequirement === draft.capability);
+  const pilot = latest?.pilots.find(p => p.workspaceId === workspace);
+  const draftCurrent = pilot?.canReport === true && (pilot.check?.revision ?? 0) === draft?.revision;
+  const probeId = useRef(0);
+  const probing = useRef(false);
+  const [probe, setProbe] = useState<"checking" | "advertised" | "not-advertised" | "unverified">();
+  const resetProbe = () => { probeId.current++; probing.current = false; setProbe(undefined); };
+  useEffect(() => mini.on?.("context", resetProbe), []);
+  const checkPortal = async () => {
+    if (!active() || !draft || !draftCurrent || !fresh || sending.current || probing.current) return;
+    const id = ++probeId.current;
+    probing.current = true;
+    setProbe("checking");
+    try {
+      const advertised = await checkConnectedPilotPortal(account, org, workspace, draft.capability);
+      if (active() && id === probeId.current) setProbe(advertised ? "advertised" : "not-advertised");
+    } catch {
+      if (active() && id === probeId.current) setProbe("unverified");
+    } finally {
+      if (id === probeId.current) probing.current = false;
+    }
+  };
+  const patch = (next: Partial<Draft>) => {
+    const exact = currentDraft.current;
+    if (exact && !sending.current && !needsRefresh) setDraft({ ...exact, ...next });
+  };
+  const submit = async () => {
+    const exact = currentDraft.current;
+    if (!active() || sending.current || !draft || !exact || !fresh || needsRefresh || !draftCurrent
+      || exact.rollout !== draft.rollout || exact.revision !== draft.revision
+      || !exact.result || !exact.status || !isVersion(exact.version.trim())) return;
+    sending.current = true;
+    setBusy(true); setNotice("");
+    try {
+      await reportPilotCheck(account, org, exact.rollout.id, { workspaceId: workspace, expectedCheckRevision: exact.revision,
+        ok: exact.result === "passed", note: exact.note.trim() || undefined,
+        portalObservation: { capability: exact.capability, status: exact.status, portalVersion: exact.version.trim() },
+      });
+      if (active()) { resetProbe(); setDraft(undefined); setNotice("Pilot check saved."); await res.reload(); }
+    } catch (e) {
+      if (active()) {
+        lockDraft(true);
+        setNotice(`${toPortalError(e).message} Start a fresh check after reviewing the latest report. This draft was not resent.`);
+        await res.reload();
+      }
+    } finally {
+      sending.current = false;
+      if (active()) setBusy(false);
+    }
+  };
+  return <Dialog title="Pilot checks" sub={workspaceName} width={620} onClose={() => { if (!sending.current) onClose(); }}
+    footer={<Button disabled={busy} onClick={onClose}>Close</Button>}>
+    {notice && <p role="status">{notice}</p>}
+    {!active() ? <p role="alert">The active Portal changed. Reopen Pilot checks.</p> : <>
+      <Button size="sm" disabled={busy || res.loading} onClick={() => void res.reload()}>Refresh pilot checks</Button>
+      <Async res={res}>{rows => {
+        const pilots = rows?.flatMap(r => {
+          if (r.orgId !== org) return [];
+          const p = r.pilots.find(p => p.workspaceId === workspace);
+          const label = r.portalRequirement && WORKFLOWS.get(r.portalRequirement);
+          return p && label ? [{ r, p, label }] : [];
+        });
+        return !pilots?.length ? <p>No Portal-dependent pilot checks for this workspace.</p> : <ul class="portal-list">
+          {pilots.map(({r, p, label}) => <li key={r.id}>
+            <strong>{r.subject.id} · {r.toVersion}</strong>
+            <p>{label} · {p.check?.portalObservation?.status ?? "Not checked"}</p>
+            {p.canReport === true && <Button size="sm" disabled={!fresh || busy} onClick={() => {
+              if (!active() || !fresh || sending.current || !r.portalRequirement) return;
+              resetProbe(); lockDraft(false); setNotice(""); setDraft({ rollout: r, revision: p.check?.revision ?? 0,
+                capability: r.portalRequirement, result: "", status: "", version: "", note: "" });
+            }}>Start pilot check</Button>}
+          </li>)}
+        </ul>;
+      }}</Async>
+      {draft && <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <h3>{draft.rollout.subject.id} · {draft.rollout.toVersion}</h3>
+        <p>Test {WORKFLOWS.get(draft.capability)} on the Portal your workspace uses. Report what you observed.</p>
+        <Button type="button" size="sm" disabled={!fresh || !draftCurrent || busy || probe === "checking"}
+          onClick={() => void checkPortal()}>Check connected Portal</Button>
+        {draftCurrent && probe && <p role="status">
+          {probe === "checking" ? "Checking the connected Portal…" : probe === "advertised" ? "The connected Portal advertises this workflow."
+            : probe === "not-advertised" ? "The connected Portal did not advertise this workflow."
+            : "Mini couldn’t confirm what this Portal supports."}
+          {" This checks the server’s advertised capability, not whether the app passed the pilot."}
+        </p>}
+        <fieldset disabled={busy || needsRefresh || !draftCurrent} style={{ display: "grid", gap: "var(--sp-2)" }}>
+          <label>App check{" "}<select aria-label="App check" value={draft.result}
+            onChange={e => patch({ result: e.currentTarget.value as Draft["result"] })}>
+            <option value="">Choose result</option><option value="passed">Passed</option><option value="failed">Failed</option>
+          </select></label>
+          <label>Required Portal workflow{" "}<select aria-label="Required Portal workflow" value={draft.status}
+            onChange={e => patch({ status: e.currentTarget.value as Draft["status"] })}>
+            <option value="">Choose result</option><option value="supported">Supported</option><option value="unsupported">Not supported</option>
+          </select></label>
+          <label>Observed Portal version{" "}<input aria-label="Observed Portal version" maxLength={48}
+            placeholder="0.1.1-beta.2" value={draft.version} onInput={e => patch({ version: e.currentTarget.value })} /></label>
+        </fieldset>
+        <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Pilot note (optional)
+          <textarea aria-label="Pilot note" maxLength={2000} value={draft.note} readOnly={busy || needsRefresh || !draftCurrent}
+            style={{ display: "block", width: "100%" }} onInput={e => patch({ note: e.currentTarget.value })} />
+        </label>
+        {!draftCurrent && <p role="status">The pilot check changed. Start a new check to report fresh results.</p>}
+        <Button kind="primary" type="submit" onClick={event => { event.preventDefault(); void submit(); }} disabled={busy || needsRefresh || !fresh || !draftCurrent || !draft.result
+          || !draft.status || !isVersion(draft.version.trim())}>Submit pilot check</Button>
+      </form>}
+    </>}
+  </Dialog>;
+}

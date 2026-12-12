@@ -4,7 +4,7 @@
 import { Button, Sheet, Spinner } from "@mini/kit";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
-import { toast } from "../common";
+import { toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { PastChats } from "./PastChats";
 import { errText } from "./actions";
@@ -54,7 +54,7 @@ export function BotProfileModal({ c, s, onEdit }: { c: Controller; s: UiState; o
     then();
   };
   const chat = () => {
-    if (c.state.conv?.id !== id) void c.open(id).catch((e) => toast(c, `Could not open ${name ?? "this bot"}: ${errText(e)}`));
+    if (c.state.conv?.id !== id) void c.open(id).catch((e) => toastError(c, `Could not open ${name ?? "this bot"}: ${errText(e)}`));
   };
   return (
     <Sheet title="Profile" label={name ? `${name}: profile` : "Bot profile"} onClose={() => c.closeBotProfile()}

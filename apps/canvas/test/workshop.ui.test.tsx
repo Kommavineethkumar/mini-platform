@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 // A facilitated workshop between real SDK rooms over a relay with the portal's ifSeq and merge rules (copied from
 // collab.ui.test.tsx): two teammates and a view-only member run it end to end in the list view, drafts stay on each
-// device until the vote opens, and reconnects, late joins and a publication that stops part-way all come out right.
+// device until the vote opens, and reconnects, late joins and a publication whose reply is lost all come out right.
 // `mini.kv` and the Team board API are faked; the panel is the real one.
+import { request as httpRequest } from "node:http";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -10,14 +14,18 @@ import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type Collab
 import { MiniApiError, createCollabRoom, isCollabPermissionError, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import { WorkshopPanel, type WorkshopRoom } from "../src/WorkshopPanel";
-import { WORKSHOP_ROOM, readSession, sessionId, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
+import { WORKSHOP_ROOM, ballotId, readSession, sessionId, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
 import { draftKey, type PortalRequest } from "../src/workshopIo";
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function teamScope(role: CollabRole, self: Person): CollabScope {
-  const ids = { account: "acc_1", orgId: "org_1", workspaceId: "ws_1" };
+function teamScope(role: CollabRole, self: Person, workspaceId = "ws_1"): CollabScope {
+  const ids = { account: "acc_1", orgId: "org_1", workspaceId };
   return { kind: "workspace", key: collabScopeKey("workspace", ids), ...ids, label: { workspace: "Design", org: "Acme" }, role, capabilities: capabilitiesFor(role, "workspace"), self };
 }
 
@@ -119,8 +127,13 @@ function fakeKv() {
   const store = new Map<string, unknown>();
   return {
     store,
-    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async get<T = unknown>(key: string): Promise<T | undefined> { const v = store.get(key) as T | undefined; return v === undefined ? undefined : copy(v); },
     async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown) {
+      if (JSON.stringify(store.get(key)) !== JSON.stringify(expected)) return false;
+      if (replacement === undefined) store.delete(key); else store.set(key, copy(replacement));
+      return true;
+    },
     async delete(key: string) { store.delete(key); },
     async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
   };
@@ -149,19 +162,48 @@ const vera: Person = { id: "usr_vera", name: "Vera" };
 const carl: Person = { id: "usr_carl", name: "Carl" };
 const PEOPLE = [asha, ben, vera, carl];
 
-/** The Team board API as the portal answers it: tasks get ids; `failAt` refuses that create once. */
-function fakeBoard(failAt?: number) {
+/** Stores a complete publication before returning, and can lose the first acknowledgment. */
+function fakeBoard(loseFirstReply = false) {
   const tasks: { id: string; title: string; notes: string; labels: string[]; assignee: string | null; due: string | null }[] = [];
-  let creates = 0, failed = false;
-  const request: PortalRequest = async <T,>(method: string, _path: string, body?: unknown): Promise<T> => {
-    if (method === "GET") return { tasks: tasks.filter((t) => t.labels.includes("Workshop")) } as T;
-    creates++;
-    if (creates === failAt && !failed) { failed = true; throw new MiniApiError("upstream_error", "The portal did not answer.", 503); }
-    const t = { id: `tsk_${tasks.length + 1}`, ...(body as any) };
-    tasks.push(t);
-    return { task: t } as T;
+  let stored: { body: unknown; publication: unknown } | undefined;
+  let writes = 0, checks = 0;
+  const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    if (method === "GET" && path === "/me") return { user: asha, workshopPublication: 1, workshopPublicationReceipt: 1 } as T;
+    if (method === "GET" && path.includes("/workshop-publication/")) {
+      checks++;
+      const u = new URL(path, "https://fixture.test");
+      const digest = u.searchParams.get("digest");
+      const key = u.pathname.split("/").at(-1);
+      if (!stored) throw new MiniApiError("not_found", "No saved publication.", 404, { code: "workshop_publication_missing" });
+      expect(digest).toEqual(createHash("sha256").update(JSON.stringify(stored.body)).digest("hex"));
+      expect(key).toEqual((stored.body as { workshopKey: string }).workshopKey);
+      return { workshopKey: key, digest, publication: stored.publication } as T;
+    }
+    if (method !== "POST" || !path.endsWith("/workshop-publication")) throw new Error("Unexpected Portal route.");
+    writes++;
+    if (stored) {
+      if (!same(stored.body, body)) throw new Error("A different decision has already been published.");
+      return { publication: stored.publication, repeated: true } as T;
+    }
+    const b = body as { title: string; notesBeforeTasks: string; notesAfterTasks: string; followUps: {
+      title: string; notes: string; assignee: string; due: string | null;
+    }[] };
+    const followUps = b.followUps.map(t => {
+      const assignee = must(PEOPLE.find(person => person.id === t.assignee), "match");
+      const row = { ...t, id: `tsk_${tasks.length + 1}`, labels: ["Workshop"], assignee: `user:${assignee.id}` };
+      tasks.push(row);
+      return { id: row.id, title: t.title, assignee };
+    });
+    const bullets = followUps.map(t => `- ${t.title} - ${t.assignee.name} (task ${t.id})`);
+    const decision = { id: `tsk_${tasks.length + 1}`, title: b.title, labels: ["Decision", "Workshop"],
+      notes: [b.notesBeforeTasks, ...bullets, b.notesAfterTasks].join("\n"), assignee: `user:${asha.id}`, due: null };
+    tasks.push(decision);
+    const publication = { decisionTask: { id: decision.id, title: decision.title, assignee: asha }, tasks: followUps };
+    stored = { body: copy(body), publication };
+    if (loseFirstReply) throw new MiniApiError("upstream_error", "The portal did not answer.", 503);
+    return { publication, repeated: false } as T;
   };
-  return { tasks, request };
+  return { tasks, request, writes: () => writes, checks: () => checks };
 }
 
 const hosts: HTMLElement[] = [];
@@ -174,24 +216,29 @@ afterEach(() => {
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 
-function Harness(p: { room: WorkshopRoom; me: Person; kv: any; request?: PortalRequest }) {
+function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof WorkshopPanel>[0]["kv"]; request?: PortalRequest; roomRequest?: PortalRequest; people?: Person[]; storageWorkspace?: string }) {
   const state = useCollabRoom<WorkshopEntry, never>(p.room);
-  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={PEOPLE} kv={p.kv} request={p.request} onClose={() => {}} />;
+  return <WorkshopPanel room={p.room} state={state} error={null} me={p.me} people={p.people ?? PEOPLE} kv={p.kv} storageWorkspace={p.storageWorkspace ?? p.room.scope.workspaceId} request={p.request} roomRequest={p.roomRequest} onClose={() => {}} />;
 }
 
 /** One person's device: their own `mini.collab` and `mini.kv`, and the panel open on the workshop room. */
-async function join(net: Relay, role: CollabRole, me: Person, request?: PortalRequest) {
-  const c = fakeCollab(teamScope(role, me), net);
-  const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 });
+async function join(net: Relay, role: CollabRole, me: Person, request?: PortalRequest, deviceDrafts?: ReturnType<typeof fakeKv>, fixture?: { workspace: string; people: Person[] }) {
+  const c = fakeCollab(teamScope(role, me, fixture?.workspace), net);
+  const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
   rooms.push(room);
+  return mountWorkshop(room, deviceDrafts ?? c.kv, me, request, fixture?.people);
+}
+
+async function mountWorkshop<K extends CollabHost["kv"]>(room: WorkshopRoom, kv: K, me: Person,
+  request?: PortalRequest, people?: Person[], storageWorkspace?: string, roomRequest?: PortalRequest) {
   const host = document.createElement("div");
   document.body.append(host);
   hosts.push(host);
-  await act(async () => { render(<Harness room={room} me={me} kv={c.kv} request={request} />, host); });
+  await act(async () => { render(<Harness room={room} me={me} kv={kv} request={request} roomRequest={roomRequest} people={people} storageWorkspace={storageWorkspace} />, host); });
   await tick();
   const buttons = () => [...host.querySelectorAll("button")];
   const ui = {
-    room, kv: c.kv, host,
+    room, kv, host,
     text: () => host.textContent ?? "",
     button: (name: string) => buttons().find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name) ?? null,
     async click(name: string) {
@@ -233,7 +280,920 @@ async function startWorkshop(net: Relay, board = fakeBoard()) {
   return { a, b, board };
 }
 
+it("sends one voting transition while review is opening", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await b.addIdea("A teammate's private idea");
+  const original = a.room.update.bind(a.room);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const update = vi.spyOn(a.room, "update").mockImplementationOnce(async (...args) => {
+    await held;
+    return original(...args);
+  });
+  try {
+    const open = must(a.button("Open review and vote"), "open review");
+    await act(() => { open.click(); open.click(); });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(sessionIn(net)?.stage).toBe("collect");
+    expect(b.ideas()).toEqual([]);
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(b.ideas()).toEqual(["A teammate's private idea"]));
+  expect(sessionIn(net)?.stage).toBe("vote");
+});
+
+it("does not close voting after closing the workshop during the review read", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await a.addIdea("An idea teammates can vote on");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(b.ideas()).toHaveLength(1));
+  const id = sessionId(asha.id);
+  const entry = must(a.room.get(id), "saved workshop");
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.fn(async (method: string) => {
+    if (method === "GET") {
+      await held;
+      return { v: 1, room: WORKSHOP_ROOM, head: entry.seq, canvasWorkshopCloseEpoch: 1,
+        entries: { [id]: { ...entry, by: asha.id } } };
+    }
+    return {};
+  });
+  const pane = await mountWorkshop(a.room, a.kv, asha, undefined, undefined, undefined, request as PortalRequest);
+  await pane.click("Close voting");
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+  await act(async () => {
+    must(pane.button("Close workshop"), "close workshop").click();
+    release();
+    await held;
+  });
+  await tick();
+  expect(pane.text()).not.toMatch(/Could not verify|workshop changed|confirm pending/);
+  expect(request.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+  expect(sessionIn(net)?.stage).toBe("vote");
+  await b.click("Vote for: An idea teammates can vote on");
+  expect(b.button("Remove your vote for: An idea teammates can vote on")).not.toBeNull();
+});
+
+it("does not queue opening the vote while Canvas is offline", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  await b.addIdea("Keep the draft private until voting opens");
+  const open = must(a.button("Open review and vote"), "open review");
+  const update = vi.spyOn(a.room, "update");
+  const workshop = net.room(WORKSHOP_ROOM);
+  await act(() => { workshop.status("offline"); open.click(); });
+  expect(update).not.toHaveBeenCalled();
+  expect(a.button("Open review and vote")?.disabled).toBe(true);
+  expect(a.text()).toContain("Reconnect to open voting.");
+  await act(() => workshop.status("live"));
+  await tick();
+  expect(sessionIn(net)?.stage).toBe("collect");
+  expect(b.ideas()).toEqual([]);
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(b.ideas()).toEqual(["Keep the draft private until voting opens"]));
+  expect(update).toHaveBeenCalledTimes(1);
+});
+
+it("recovers only the author's private drafts after the facilitator starts another workshop", async () => {
+  const net = relay();
+  const { a, b, board } = await startWorkshop(net);
+  await b.addIdea("Ben's private earlier draft");
+  const old = must(sessionIn(net));
+  const oldKey = draftKey(old.id, b.room.scope.key, ben.id);
+  const otherKey = draftKey(old.id, b.room.scope.key, asha.id);
+  const wrongScope = draftKey(old.id, teamScope("member", ben, "ws_other").key, ben.id);
+  await b.kv.set(otherKey, [{ id: "other", text: "Another person's private idea", at: 1 }]);
+  await b.kv.set(wrongScope, [{ id: "elsewhere", text: "Different workspace private idea", at: 1 }]);
+  await act(async () => render(null, b.host));
+  b.room.close();
+  await a.addIdea("Facilitator's shared option");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(a.ideas()).toEqual(["Facilitator's shared option"]));
+  await a.click("Close voting");
+  await a.type('input[aria-label="Follow-up 1 title"]', "Write the shared checklist");
+  await a.choose('select[aria-label="Follow-up 1 owner"]', asha.id);
+  await a.click("Publish decision and tasks");
+  await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("published"));
+  await a.type(".wk-form input", "Next workshop");
+  await a.click("Start a new workshop");
+  await vi.waitFor(() => expect(sessionIn(net)?.title).toBe("Next workshop"));
+
+  const reopened = await join(net, "member", ben, undefined, b.kv);
+  const facilitatorOnSameDevice = await join(net, "admin", asha, undefined, b.kv);
+  expect(await b.kv.get(oldKey)).toMatchObject([{ text: "Ben's private earlier draft" }]);
+  expect(reopened.text()).not.toContain("Ben's private earlier draft");
+  const get = vi.spyOn(b.kv, "get");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  const tasks = copy(board.tasks);
+  await reopened.click("View earlier drafts");
+  await vi.waitFor(() => expect(reopened.host.querySelector<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')?.value)
+    .toBe("Ben's private earlier draft"));
+  expect(reopened.text()).not.toContain("Another person's private idea");
+  expect(reopened.text()).not.toContain("Different workspace private idea");
+  expect(get.mock.calls.map(([key]) => key)).not.toContain(otherKey);
+  expect(get.mock.calls.map(([key]) => key)).not.toContain(wrongScope);
+  await facilitatorOnSameDevice.click("View earlier drafts");
+  expect([...facilitatorOnSameDevice.host.querySelectorAll<HTMLTextAreaElement>("textarea")].map(x => x.value)).not.toContain("Ben's private earlier draft");
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect(board.tasks).toEqual(tasks);
+
+  // Switch the same view away while an earlier-draft lookup is in flight.
+  await reopened.click("Hide earlier drafts");
+  const list = b.kv.list.bind(b.kv);
+  let release!: () => void;
+  const hold = new Promise<void>(r => { release = r; });
+  vi.spyOn(b.kv, "list").mockImplementation(async prefix => { await hold; return list(prefix); });
+  await reopened.click("View earlier drafts");
+  await act(async () => { render(<Harness room={reopened.room} me={carl} kv={b.kv} />, reopened.host); });
+  await act(async () => { release(); });
+  await tick();
+  expect(reopened.host.querySelector('[aria-label="Earlier workshop drafts"]')).toBeNull();
+});
+
+it("pages earlier drafts on request without loading current-session or other-author drafts", async () => {
+  const net = relay();
+  const { b } = await startWorkshop(net);
+  const current = must(sessionIn(net)).id, scope = b.room.scope.key;
+  for (let i = 0; i < 13; i++) {
+    await b.kv.set(draftKey(i.toString().padStart(12, "0"), scope, ben.id), [{ id: `idea-${i}`, text: `Earlier draft ${i}`, at: 1 }]);
+  }
+  const currentKey = draftKey(current, scope, ben.id);
+  const otherKey = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(otherKey, [{ id: "other", text: "Other person's idea", at: 1 }]);
+  const read = vi.spyOn(b.kv, "get");
+  await b.click("View earlier drafts");
+  const texts = () => [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts()).toHaveLength(12);
+  expect(texts()).not.toContain("Earlier draft 12");
+  expect(read.mock.calls.map(([key]) => key)).not.toContain(currentKey);
+  expect(read.mock.calls.map(([key]) => key)).not.toContain(otherKey);
+  await b.click("Next page");
+  expect(texts()).toEqual(["Earlier draft 12"]);
+  await b.click("Previous page");
+  expect(texts()).toHaveLength(12);
+});
+
+it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const scope = b.room.scope.key;
+  const key = draftKey("000000000000", scope, ben.id);
+  const other = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(key, [{ id: "mine", text: "Ben's earlier idea", at: 1 }]);
+  await b.kv.set(other, [{ id: "theirs", text: "Asha's private idea", at: 1 }]);
+  const list = vi.spyOn(b.kv, "list").mockRejectedValueOnce(new Error("Fixture read temporarily unavailable"));
+  const read = vi.spyOn(b.kv, "get");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
+  expect(b.text()).not.toContain("No earlier drafts on this page.");
+  await b.click("Retry earlier drafts");
+  const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts).toEqual(["Ben's earlier idea"]);
+  expect(b.text()).not.toContain("could not read");
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.map(([id]) => id)).not.toContain(other);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect(a.text()).not.toContain("Ben's earlier idea");
+});
+
+it("discards only the confirmed earlier local idea and leaves the shared workshop intact", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const scope = b.room.scope.key;
+  const key = draftKey("000000000000", scope, ben.id);
+  const first = { id: "first", text: "Idea already copied", at: 1 };
+  const sibling = { id: "sibling", text: "Keep this other idea", at: 2 };
+  const waiting = { id: "waiting", text: "Unconfirmed idea", at: 3, waiting: true };
+  const other = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(key, [first, sibling, waiting]);
+  await b.kv.set(other, [first]);
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  expect(b.button("Discard saved idea 3")).toBeNull();
+  await b.click("Discard saved idea 1");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const cancel = must(b.button("Cancel discard"), "cancel discard");
+  const stale = must(b.button("Discard local copy"), "stale discard confirmation");
+  await act(() => { cancel.click(); stale.click(); });
+  expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
+  expect(swap).not.toHaveBeenCalled();
+  await b.click("Discard saved idea 1");
+  const confirm = must(b.button("Discard local copy"), "discard confirmation");
+  await act(async () => { confirm.click(); confirm.click(); });
+  await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value)).toEqual([sibling.text, waiting.text]));
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(b.text()).not.toContain("The saved idea changed");
+  expect(await b.kv.get(key)).toEqual([sibling, waiting]);
+  await b.click("Hide earlier drafts");
+  await b.click("View earlier drafts");
+  const texts = (root: HTMLElement) => [...root.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts(b.host)).toEqual([sibling.text, waiting.text]);
+  await a.click("View earlier drafts");
+  expect(texts(a.host)).not.toContain(sibling.text);
+  expect(await b.kv.get(other)).toEqual([first]);
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+});
+
+it("keeps current workshop ideas private and intact when the panel closes before an edit", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const idea = "Keep this private idea";
+  await b.addIdea(idea);
+  await b.type('section[aria-labelledby="wk-drafts"] textarea', "Do not save from a closed form");
+  const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+  const original = await b.kv.get(key);
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const remove = must(b.button(`Remove draft: ${idea}`), "old Remove");
+  const add = must(b.button("Add idea"), "old Add");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); remove.click(); add.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual(original);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click(`Remove draft: ${idea}`);
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(ideasIn(net)).toEqual([]);
+  expect(a.text()).not.toContain(idea);
+});
+
+it("keeps an earlier private idea when the workshop closes before discard", async () => {
+  const net = relay();
+  const { b } = await startWorkshop(net);
+  const key = draftKey("000000000000", b.room.scope.key, ben.id);
+  const idea = { id: "first", text: "Keep my private workshop idea", at: 1 };
+  await b.kv.set(key, [idea]);
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  await b.click("Discard saved idea 1");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const confirm = must(b.button("Discard local copy"), "old discard confirmation");
+  await act(async () => { must(b.button("Close workshop"), "close").click(); confirm.click(); });
+  await tick();
+  expect(await b.kv.get(key)).toEqual([idea]);
+  expect(swap).not.toHaveBeenCalled();
+
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  await reopened.click("View earlier drafts");
+  await reopened.click("Discard saved idea 1");
+  await reopened.click("Discard local copy");
+  expect((await b.kv.get(key)) ?? []).toEqual([]);
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+});
+
+it("does not discard a newer copy saved by another pane after review", async () => {
+  const net = relay();
+  const { b } = await startWorkshop(net);
+  const key = draftKey("000000000000", b.room.scope.key, ben.id);
+  const first = { id: "first", text: "Earlier saved copy", at: 1 };
+  const newer = { ...first, text: "Newer private edit" };
+  await b.kv.set(key, [first]);
+  await b.click("View earlier drafts");
+  await b.click("Discard saved idea 1");
+  const swap = b.kv.compareExchange.bind(b.kv);
+  vi.spyOn(b.kv, "compareExchange").mockImplementationOnce(async (key, before, after) => {
+    await b.kv.set(key, [newer]);
+    return swap(key, before, after);
+  });
+  await b.click("Discard local copy");
+  await vi.waitFor(() => {
+    expect(b.text()).toContain("The saved idea changed. Review the current copy before discarding.");
+    expect(b.host.querySelector<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')?.value).toBe(newer.text);
+  });
+  expect(await b.kv.get(key)).toEqual([newer]);
+});
+
+const packagedWorkshop = !!process.env.MINI_P44_PACKAGED_PORTAL;
+describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
+  it.each(["open", "closed", "in transit", "replaced", "publication"])("recovers a workshop after a host restart: %s", async (voting) => {
+    const { MINI_P44_PACKAGED_PORTAL: portal, MINI_P44_HOST: binary, MINI_P44_HOST_SHA256: hash, MINI_P44_APP_SHA256: appHash,
+      MINI_P44_ORG: orgId, MINI_P44_WORKSPACE: workspaceId, MINI_P44_AUTHOR: authorId, MINI_P44_FACILITATOR: facilitatorId } = process.env;
+    const url = new URL(portal ?? "");
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || !binary || !orgId || !workspaceId ||
+      !authorId || !facilitatorId || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
+      createHash("sha256").update(readFileSync(binary)).digest("hex") !== hash) throw new Error("Expected pinned disposable Canvas fixtures.");
+    const app = "dev.mini.canvas";
+    const make = () => guardedHostFixture(binary, app, (code, message, status, detail) =>
+      new MiniApiError(code as MiniApiError["code"], message, status, detail));
+    const authorFixture = await make(), leadFixture = await make();
+    type Runtime = Awaited<ReturnType<typeof authorFixture.open>>;
+    const verify = async (runtime: Runtime) => expect(await runtime.shell("GET", `/apps/${app}`))
+      .toMatchObject({ id: app, firstParty: true, enabled: true, sha256: appHash });
+    const connect = async (fixture: typeof authorFixture, email: string, self: Person, role: CollabRole) => {
+      const runtime = await fixture.open();
+      const { id: account } = await runtime.shell("POST", "/accounts", { portalUrl: url.origin, email, password: "correct horse" });
+      const active = { account, org: orgId, workspace: `${account}/${workspaceId}` };
+      await runtime.shell("PUT", "/contexts/active", active);
+      const installed = await runtime.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+      if (installed.status === "review") await runtime.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+        grants: installed.review.capabilities.filter((x: { id: string; autoGranted: boolean }) => !x.autoGranted && ["storage.kv", "portal.api"].includes(x.id)).map((x: { id: string }) => x.id) });
+      await verify(runtime);
+      const ids = { account, orgId, workspaceId };
+      const scope: CollabScope = { ...ids, kind: "workspace", key: collabScopeKey("workspace", ids), label: { workspace: "Fixture canvas" },
+        role, capabilities: capabilitiesFor(role, "workspace"), self };
+      return { runtime, scope, active, self };
+    };
+    const pending = new Set<Promise<unknown>>();
+    const track = <T,>(work: Promise<T>) => {
+      pending.add(work);
+      void work.then(() => pending.delete(work), () => pending.delete(work));
+      return work;
+    };
+    const drain = async () => { while (pending.size) await Promise.allSettled([...pending]); };
+    let revealPosts = 0;
+    let pauseBallot: Promise<void> | undefined;
+    let ballotReached = false;
+    let leadBallotPosts = 0;
+    let pauseAuthorBallot: Promise<void> | undefined;
+    let authorBallotPosts = 0;
+    const blockAuthorIdea = voting === "in transit";
+    const attemptedIdeaIds = new Set<string>();
+    const device = async (profile: Awaited<ReturnType<typeof connect>>, count = false) => {
+      const { runtime, scope, active } = profile;
+      const cap = <T,>(operation: string, args: unknown) => track(runtime.appRequest<T>("POST", `/cap/storage.kv/${operation}`, args));
+      const guarded = await runtime.appKv();
+      const kv: CollabHost["kv"] = {
+        get: (key, scope) => track(guarded.get(key, scope)),
+        compareExchange: (key, before, after, scope) => track(guarded.compareExchange(key, before, after, scope)),
+        set: async (key, value, expectedWorkspace) => { await cap("setGuarded", { key, value, expectedWorkspace }); },
+        delete: async (key, expectedWorkspace) => { await cap("deleteGuarded", { key, expectedWorkspace }); },
+        list: async (prefix, expectedWorkspace) => (await cap<{ keys: string[] }>("listGuarded", { prefix, expectedWorkspace })).keys,
+      };
+      const resync = new Set<Parameters<NonNullable<CollabHost["hostEvent"]>>[1]>();
+      const bridge: CollabHost = { kv, appId: () => app, workspace: () => active.workspace, scope: () => scope,
+        onScope: () => () => {},
+        hostEvent: (name, fn) => {
+          if (name === "portal.resync") resync.add(fn);
+          return () => { resync.delete(fn); };
+        },
+        request: async (method, route, body) => {
+          const ops = (body as { ops?: WireOp[] } | undefined)?.ops;
+          if (!count && method === "POST" && route.split("?")[0].endsWith("/ops") &&
+            ops?.some(op => op.op === "set" && op.id.startsWith("v:"))) {
+            leadBallotPosts++;
+            if (pauseBallot) {
+              ballotReached = true;
+              await pauseBallot;
+            }
+          }
+          if (count && method === "POST" && route.split("?")[0].endsWith("/ops")) {
+            if (ops?.some(op => op.op === "set" && op.id.startsWith("v:"))) {
+              authorBallotPosts++;
+              if (pauseAuthorBallot) await pauseAuthorBallot;
+            }
+            revealPosts++;
+            if (blockAuthorIdea) {
+              const ideas = ops?.filter(op => op.op === "set" && op.id.startsWith("i:")) ?? [];
+              for (const idea of ideas) if (idea.op === "set") attemptedIdeaIds.add(idea.id);
+              if (ideas.length) throw new MiniApiError("network_error", "Workshop fixture held the author's idea offline.");
+            }
+          }
+          if (!route.startsWith("/api/v1/collab/")) throw new Error("Expected exact local collaboration path.");
+          return track(runtime.appRequest(method, route.slice("/api/v1".length), body));
+        },
+      };
+      const room = await createCollabRoom<WorkshopEntry, never>(bridge, WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
+      rooms.push(room);
+      // A test-triggered reconnect notice makes the SDK reload the real Portal snapshot.
+      return { kv, room, resync: () => { for (const fn of resync) fn({ type: "portal.resync", at: Date.now(), data: { orgId } }); } };
+    };
+    let closePosts = 0;
+    let dropConfirmationRead = false;
+    let wrongReceipt = false;
+    const ballotReceipts: { actor: string; value: unknown }[] = [];
+    const open = async (profile: Awaited<ReturnType<typeof connect>>, count = false, wrap?: (request: PortalRequest) => PortalRequest) => {
+      const port = await device(profile, count);
+      const portalRequest: PortalRequest = (method, route, body) =>
+        track(profile.runtime.appRequest(method, `/portal/${profile.active.account}${route}`, body));
+      const roomRequest: PortalRequest | undefined = (voting === "open" || voting === "closed") ? async <T,>(method: string, route: string, body?: unknown) => {
+        if (!route.startsWith("/api/v1/collab/")) throw new Error("Expected a Canvas Host request.");
+        if (dropConfirmationRead && method === "GET") {
+          dropConfirmationRead = false;
+          throw new MiniApiError("network_error", "Fixture lost the immediate confirmation read.");
+        }
+        const result = await track(profile.runtime.appRequest<T>(method, route.slice("/api/v1".length), body));
+        if (voting === "closed" && method === "GET" && !route.includes("/workshop-ballot-receipt?")) {
+          // Compatibility rehearsal: a pre-receipt Portal lacks this snapshot field.
+          const { canvasWorkshopCloseEpoch: _unsupported, ...legacy } = result as Record<string, unknown>;
+          return legacy as T;
+        }
+        if (method === "GET" && route.includes("/workshop-ballot-receipt?")) {
+          ballotReceipts.push({ actor: profile.self.id, value: result });
+        }
+        if (wrongReceipt && method === "GET" && route.includes("/workshop-ballot-receipt?")) {
+          wrongReceipt = false;
+          return { ...(result as object), workshopId: "xxxxxxxxxxxx" } as T;
+        }
+        if (method === "POST" && route.includes("/workshop-close?")) {
+          closePosts++;
+          dropConfirmationRead = true;
+          throw new MiniApiError("network_error", "Fixture lost the successful close response.");
+        }
+        return result;
+      } : undefined;
+      return { ...await mountWorkshop(port.room, port.kv, profile.self, wrap?.(portalRequest) ?? portalRequest,
+        [profile.self], profile.active.workspace, roomRequest), resync: port.resync };
+    };
+    const label = "Author's local idea";
+    try {
+      const author = await connect(authorFixture, "rahul@acme.test", { id: authorId, name: "Author" }, "member");
+      const lead = await connect(leadFixture, "priya@acme.test", { id: facilitatorId, name: "Facilitator" }, "admin");
+      const a = await open(lead);
+      await vi.waitFor(() => expect(a.host.querySelector(".wk-form input")).not.toBeNull());
+      await a.type(".wk-form input", "What should the team build?");
+      await a.click("Start workshop");
+      const b = await open(author, true);
+      await vi.waitFor(() => expect(b.text()).toContain("Your ideas"));
+      if (voting === "publication") {
+        // Render from current source with two installed Canvas profiles and real Host relays.
+        const writes: unknown[] = [], reads: string[] = [];
+        const memberBoard = () => author.runtime.appRequest<{ tasks: { id: string; title: string }[] }>(
+          "GET", `/portal/${author.active.account}/workspaces/${workspaceId}/board`);
+        let release!: () => void;
+        const delayedReply = new Promise<void>(resolve => { release = resolve; });
+        let held = false, returned = false;
+        const fixture = (hold = false): ((next: PortalRequest) => PortalRequest) => next =>
+          async <T,>(method: string, route: string, body?: unknown): Promise<T> => {
+            if (method === "POST" && route.endsWith("/workshop-publication")) {
+              writes.push(copy(body));
+              await next(method, route, body);
+              throw new MiniApiError("network_error", "Fixture lost the committed publication response.");
+            }
+            if (method === "GET" && route.includes("/workshop-publication/")) {
+              expect(body).toBeUndefined();
+              reads.push(route);
+              const receipt = await next<T>(method, route);
+              if (hold) {
+                held = true;
+                await delayedReply;
+                returned = true;
+              }
+              return receipt;
+            }
+            return next<T>(method, route, body);
+          };
+
+        await act(async () => render(null, a.host));
+        a.room.close();
+        const publishing = await open(lead, false, fixture());
+        await publishing.addIdea("Preserve the exact workshop decision");
+        await publishing.click("Open review and vote");
+        await vi.waitFor(() => expect(publishing.ideas()).toEqual(["Preserve the exact workshop decision"]));
+        await publishing.click("Close voting");
+        await publishing.type('input[aria-label="Follow-up 1 title"]', "Review the recorded decision");
+        await publishing.choose('select[aria-label="Follow-up 1 owner"]', lead.self.id);
+        await publishing.click("Publish decision and tasks");
+        await vi.waitFor(() => expect(publishing.text()).toContain("Fixture lost the committed publication response."));
+        const recorded = await memberBoard();
+        expect(recorded.tasks.map(task => task.title).sort()).toEqual([
+          "Preserve the exact workshop decision", "Review the recorded decision",
+        ]);
+        expect(writes).toHaveLength(1);
+        const original = must(readSession(publishing.room.entries()), "pending workshop");
+        expect(original.publication?.state).toBe("publishing");
+        await act(async () => render(null, publishing.host));
+        publishing.room.close();
+        await drain();
+
+        const previousPid = lead.runtime.pid;
+        lead.runtime = await leadFixture.restart();
+        expect(lead.runtime.pid).not.toBe(previousPid);
+        await verify(lead.runtime);
+        expect((await lead.runtime.shell("GET", "/contexts")).active).toEqual(lead.active);
+
+        const resumed = await open(lead, false, fixture(true));
+        const live = await open(lead, false, fixture());
+        await vi.waitFor(() => expect(resumed.button("Check publication")?.disabled).toBe(false));
+        expect(readSession(resumed.room.entries())?.id).toBe(original.id);
+        expect(reads).toEqual([]);
+        expect(writes).toHaveLength(1);
+        try {
+          await resumed.click("Check publication");
+          await vi.waitFor(() => expect(held).toBe(true));
+          await live.click("Check publication");
+          await vi.waitFor(() => expect(live.text()).toContain("Published to Teamboard"));
+          b.resync();
+          await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+          const shown = must(readSession(live.room.entries())?.publication, "published receipt");
+          expect(shown.state).toBe("published");
+          expect([shown.decisionTask?.id, ...(shown.tasks ?? []).map(task => task.id)].sort()).toEqual(recorded.tasks.map(task => task.id).sort());
+          await live.type(".wk-form input", "A later workshop");
+          await live.click("Start a new workshop");
+          await vi.waitFor(() => expect(live.room.get(sessionId(facilitatorId))?.pending).not.toBe(true));
+          resumed.resync();
+          await vi.waitFor(() => expect(readSession(resumed.room.entries())?.title).toBe("A later workshop"));
+        } finally {
+          await act(async () => release());
+        }
+        await vi.waitFor(() => expect(returned).toBe(true));
+        const later = must(readSession(resumed.room.entries()), "later workshop");
+        expect(later.id).not.toBe(original.id);
+        expect(later.stage).toBe("collect");
+        expect(later.publication).toBeUndefined();
+        expect(resumed.text()).not.toContain("Publication not confirmed");
+        expect(reads).toHaveLength(2);
+        expect(reads[0]).toBe(reads[1]);
+        expect(await memberBoard()).toEqual(recorded);
+        expect(writes).toHaveLength(1);
+        return;
+      }
+      await b.addIdea(label);
+      await vi.waitFor(() => expect(b.text()).toContain(label));
+      const session = must(readSession(a.room.entries()), "workshop");
+      const key = draftKey(session.id, author.scope.key, authorId);
+      expect(await b.kv.get(key, author.active.workspace)).toMatchObject([{ text: label }]);
+      expect(a.text()).not.toContain(label);
+      expect(revealPosts).toBe(0);
+      await act(async () => render(null, b.host));
+      b.room.close();
+      await drain();
+
+      await a.addIdea("Facilitator's baseline idea");
+      await a.click("Open review and vote");
+      await vi.waitFor(() => expect(a.ideas()).toEqual(["Facilitator's baseline idea"]));
+      if (voting === "closed" || voting === "replaced") {
+        await vi.waitFor(() => expect(a.button("Close voting")?.disabled).toBe(false));
+        await a.click("Close voting");
+        await vi.waitFor(() => expect(readSession(a.room.entries())?.stage).toBe("decide"));
+      }
+
+      if (voting === "replaced") {
+        await a.type('input[aria-label="Follow-up 1 title"]', "Review the baseline option");
+        await a.choose('select[aria-label="Follow-up 1 owner"]', lead.self.id);
+        await a.click("Publish decision and tasks");
+        await vi.waitFor(() => expect(readSession(a.room.entries())?.stage).toBe("published"));
+        await a.type(".wk-form input", "After the original workshop");
+        await a.click("Start a new workshop");
+        await vi.waitFor(() => expect(readSession(a.room.entries())?.title).toBe("After the original workshop"));
+      }
+
+      const pid = author.runtime.pid;
+      author.runtime = await authorFixture.restart();
+      expect(author.runtime.pid).not.toBe(pid);
+      await verify(author.runtime);
+      expect((await author.runtime.shell("GET", "/contexts")).active).toEqual(author.active);
+      const resumed = await open(author, true);
+      if (voting === "replaced") {
+        await vi.waitFor(() => expect(resumed.text()).toContain("After the original workshop"));
+        await resumed.click("View earlier drafts");
+        const earlier = () => resumed.host.querySelector<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea');
+        await vi.waitFor(() => expect(earlier()?.value).toBe(label));
+        expect(earlier()?.readOnly).toBe(true);
+        expect(await resumed.kv.get(key, author.active.workspace)).toMatchObject([{ text: label }]);
+        await a.click("View earlier drafts");
+        expect([...a.host.querySelectorAll<HTMLTextAreaElement>("textarea")].map(el => el.value)).not.toContain(label);
+        const observer = await device(lead);
+        expect(observer.room.entries().flatMap(e => e.value.kind === "idea" ? [e.value.text] : [])).toEqual(["Facilitator's baseline idea"]);
+        expect(revealPosts).toBe(0);
+        await resumed.click("Discard saved idea 1");
+        await resumed.click("Discard local copy");
+        await vi.waitFor(async () => expect(await resumed.kv.get(key, author.active.workspace)).toBeUndefined());
+        expect(revealPosts).toBe(0);
+        await act(async () => render(null, resumed.host));
+        resumed.room.close();
+        await drain();
+        author.runtime = await authorFixture.restart();
+        await verify(author.runtime);
+        const afterDiscard = await open(author, true);
+        await afterDiscard.click("View earlier drafts");
+        await vi.waitFor(() => expect(afterDiscard.text()).toContain("No earlier drafts on this page."));
+        const afterDiscardObserver = await device(lead);
+        await vi.waitFor(() => expect(readSession(afterDiscardObserver.room.entries())?.title).toBe("After the original workshop"));
+        expect(afterDiscardObserver.room.entries().flatMap(e => e.value.kind === "idea" ? [e.value.text] : [])).toEqual(["Facilitator's baseline idea"]);
+        expect(revealPosts).toBe(0);
+      } else if (voting === "in transit") {
+        // The real SDK stores a queued write and returns an optimistic entry.
+        await vi.waitFor(() => expect(resumed.room.entries().some(e => e.value.kind === "idea" &&
+          e.value.text === label && e.pending === true)).toBe(true));
+        await vi.waitFor(() => expect(resumed.text()).not.toContain("Sharing 1 draft"));
+        expect(await resumed.kv.get(key, author.active.workspace)).toMatchObject([{ text: label }]);
+        const observer = await device(lead);
+        expect(observer.room.entries().filter(e => e.value.kind === "idea")).toHaveLength(1);
+        expect(revealPosts).toBe(1);
+        await a.click("Close voting");
+        await vi.waitFor(() => expect(readSession(a.room.entries())?.stage).toBe("decide"));
+        await act(async () => render(null, resumed.host));
+        resumed.room.close();
+        await drain();
+        const check = await open(author, true);
+        await vi.waitFor(() => {
+          expect(check.text()).toContain("Mini could not confirm whether they reached the workshop.");
+          expect(check.host.querySelector<HTMLTextAreaElement>('[aria-label="Your unshared ideas"] textarea')?.value).toBe(label);
+        });
+        expect(readSession(check.room.entries())?.results?.map(r => r.text)).toEqual(["Facilitator's baseline idea"]);
+        expect(await check.kv.get(key, author.active.workspace)).toMatchObject([{ text: label }]);
+        expect(attemptedIdeaIds.size).toBe(1);
+      } else if (voting === "open") {
+        await vi.waitFor(() => expect(resumed.ideas()).toContain(label));
+        const observer = await device(lead);
+        expect(observer.room.entries().map(e => e.value)).toContainEqual({
+          kind: "idea", session: session.id, author: author.self, text: label,
+        });
+        expect(observer.room.entries().filter(e => e.value.kind === "idea")).toHaveLength(2);
+        await vi.waitFor(async () => expect(await resumed.kv.get(key, author.active.workspace)).toBeUndefined());
+        expect(revealPosts).toBe(1);
+
+        let releaseBallot!: () => void;
+        pauseBallot = new Promise(resolve => { releaseBallot = resolve; });
+        const baseline = "Facilitator's baseline idea";
+        try {
+          await a.click(`Vote for: ${baseline}`);
+          await vi.waitFor(() => expect(ballotReached).toBe(true));
+          expect(a.room.entries().find(e => e.value.kind === "ballot")?.pending).toBe(true);
+          expect(a.text()).toContain("Waiting for Portal to confirm your ballot.");
+          expect(a.text()).not.toContain("teammate voted so far");
+          expect(a.button(`Remove your vote for: ${baseline}`)?.getAttribute("aria-pressed")).toBe("true");
+          await a.click("Close voting");
+          expect(a.text()).toContain("Wait for Mini to confirm pending ideas or votes before closing.");
+          const remote = await device(author);
+          expect(readSession(remote.room.entries())?.stage).toBe("vote");
+          expect(remote.room.entries().some(e => e.value.kind === "ballot")).toBe(false);
+        } finally {
+          releaseBallot();
+          pauseBallot = undefined;
+        }
+        const leadBallot = ballotId(session.id, facilitatorId);
+        await vi.waitFor(() => {
+          expect(a.room.get(leadBallot)?.pending).not.toBe(true);
+          expect(a.text()).toContain("1 teammate voted so far");
+        });
+        resumed.resync();
+        await vi.waitFor(() => expect(resumed.text()).toContain("1 teammate voted so far"));
+        expect(leadBallotPosts).toBe(1);
+        expect(authorBallotPosts).toBe(0);
+        const original = must(a.room.get(leadBallot), "original counted ballot");
+        const revisionPane = await device(lead);
+        const changedChoice = must(revisionPane.room.entries().find(e => e.value.kind === "idea" && e.value.text === label), "later choice");
+        expect(revisionPane.room.get(leadBallot)?.seq).toBe(original.seq);
+        let releaseRevision!: () => void;
+        ballotReached = false;
+        pauseBallot = new Promise(resolve => { releaseRevision = resolve; });
+        const revise = revisionPane.room.update(leadBallot, { kind: "ballot", session:session.id, ideas:[changedChoice.id] });
+        let releaseAuthorBallot!: () => void;
+        pauseAuthorBallot = new Promise(resolve => { releaseAuthorBallot = resolve; });
+        try {
+          await resumed.click(`Vote for: ${label}`);
+          await vi.waitFor(() => {
+            expect(authorBallotPosts).toBe(1);
+            expect(ballotReached).toBe(true);
+            expect(leadBallotPosts).toBe(2);
+            expect(resumed.text()).toContain("Waiting for Portal to confirm your ballot.");
+            expect(resumed.text()).not.toContain("teammate voted so far");
+          });
+          await a.click("Close voting");
+          await vi.waitFor(() => expect(a.text()).toContain("Mini could not confirm this voting close."));
+          expect(closePosts).toBe(1);
+          await a.click("Check voting close");
+          await vi.waitFor(() => expect(a.text()).toContain("Portal has closed this vote."));
+          expect(closePosts).toBe(1);
+          a.resync();
+          await vi.waitFor(() => {
+            expect(readSession(a.room.entries())?.stage).toBe("decide");
+            expect(a.room.get(sessionId(facilitatorId))?.pending).not.toBe(true);
+          });
+          await a.click("Check counted ballot");
+          await vi.waitFor(() => expect(a.text()).toContain("Portal counted this saved ballot in the frozen results."));
+        } finally {
+          releaseAuthorBallot();
+          pauseAuthorBallot = undefined;
+          releaseRevision();
+          pauseBallot = undefined;
+        }
+        await revise;
+        await vi.waitFor(() => {
+          const revised = revisionPane.room.get(leadBallot);
+          expect(revised?.seq).toBeGreaterThan(original.seq);
+          expect(revised?.pending).not.toBe(true);
+        });
+        await vi.waitFor(() => {
+          const saved = resumed.room.get(ballotId(session.id, authorId));
+          expect(saved?.value).toMatchObject({ kind: "ballot" });
+          expect(saved?.pending).not.toBe(true);
+        });
+        await act(async () => render(null, resumed.host));
+        resumed.room.close();
+        await drain();
+        const votingPid = author.runtime.pid;
+        author.runtime = await authorFixture.restart();
+        expect(author.runtime.pid).not.toBe(votingPid);
+        await verify(author.runtime);
+        expect((await author.runtime.shell("GET", "/contexts")).active).toEqual(author.active);
+        const final = await open(author, true);
+        await vi.waitFor(() => {
+          expect(final.host.querySelector('[aria-label="Your saved ballot"] li')?.textContent).toBe(label);
+          expect(final.text()).toContain("The latest saved ballot can differ");
+        });
+        expect(readSession(final.room.entries())?.results?.map(r => [r.text, r.votes])).toEqual([[baseline, 1], [label, 0]]);
+        expect(final.button(`Vote for: ${label}`)).toBeNull();
+        wrongReceipt = true;
+        await final.click("Check counted ballot");
+        await vi.waitFor(() => expect(final.text()).toContain("Mini could not verify your ballot receipt."));
+        await final.click("Check counted ballot");
+        await vi.waitFor(() => expect(final.text()).toContain("Portal did not count a ballot from you"));
+        expect(authorBallotPosts).toBe(1);
+        expect(closePosts).toBe(1);
+        expect(ballotReceipts.filter(r => r.actor === authorId).map(r =>
+          (r.value as {countedBallotSeq: number | null}).countedBallotSeq)).toEqual([null, null]);
+
+        await act(async () => render(null, a.host));
+        a.room.close();
+        revisionPane.room.close();
+        observer.room.close();
+        await drain();
+        const leadPid = lead.runtime.pid;
+        lead.runtime = await leadFixture.restart();
+        expect(lead.runtime.pid).not.toBe(leadPid);
+        await verify(lead.runtime);
+        expect((await lead.runtime.shell("GET", "/contexts")).active).toEqual(lead.active);
+        const reopenedLead = await open(lead);
+        await vi.waitFor(() => expect(reopenedLead.host.querySelector('[aria-label="Your saved ballot"] li')?.textContent).toBe(label));
+        expect(readSession(reopenedLead.room.entries())?.results?.map(r => [r.text, r.votes])).toEqual([[baseline, 1], [label, 0]]);
+        await reopenedLead.click("Check counted ballot");
+        await vi.waitFor(() => expect(reopenedLead.text()).toContain("Portal counted an earlier version of your ballot. The latest version shown here did not count."));
+        expect(ballotReceipts.at(-1)).toMatchObject({ actor: facilitatorId, value: { countedBallotSeq: original.seq } });
+        expect(leadBallotPosts).toBe(2);
+        expect(closePosts).toBe(1);
+      } else {
+        await vi.waitFor(() => expect(resumed.text()).toContain("was not shared before voting closed"));
+        const recovered = resumed.host.querySelector<HTMLTextAreaElement>('[aria-label="Your unshared ideas"] textarea');
+        expect(recovered?.readOnly).toBe(true);
+        expect(recovered?.value).toBe(label);
+        expect(await resumed.kv.get(key, author.active.workspace)).toMatchObject([{ text: label }]);
+        const observer = await open(lead);
+        await vi.waitFor(() => expect(observer.text()).toContain("Frozen when voting closed."));
+        expect(observer.host.querySelector('[aria-label="Your unshared ideas"]')).toBeNull();
+        expect(observer.room.entries().filter(e => e.value.kind === "idea")).toHaveLength(1);
+        expect(readSession(observer.room.entries())?.results?.map(row => row.text)).toEqual(["Facilitator's baseline idea"]);
+        expect(revealPosts).toBe(0);
+        expect(closePosts).toBe(0);
+        expect(observer.button("Check counted ballot")).toBeNull();
+      }
+    } finally {
+      await act(async () => { for (const h of hosts.splice(0)) { render(null, h); h.remove(); } });
+      for (const room of rooms.splice(0)) room.close();
+      await drain();
+      await Promise.all([authorFixture.close(), leadFixture.close()]);
+    }
+  }, 22000);
+});
+
 describe("a facilitated workshop", () => {
+  it("a second teammate on the same device cannot see or share the first teammate's unfinished ideas", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await b.addIdea("Ben's unfinished idea");
+    expect(ideasIn(net)).toEqual([]);
+    await act(async () => { render(null, b.host); b.room.close(); });
+
+    const c = await join(net, "member", carl, undefined, b.kv);
+    expect(c.text()).toContain("Your ideas");
+    expect(c.text()).not.toContain("Ben's unfinished idea");
+    await c.addIdea("Carl's own idea");
+    await a.click("Open review and vote");
+    await tick(50);
+    expect(ideasIn(net)).toEqual(["Carl's own idea"]);
+
+    await act(async () => { render(null, c.host); c.room.close(); });
+    const returned = await join(net, "member", ben, undefined, b.kv);
+    await tick(50);
+    expect(returned.ideas()).toEqual(expect.arrayContaining(["Ben's unfinished idea", "Carl's own idea"]));
+    const entries = [...net.room(WORKSHOP_ROOM).entries].filter(([id, e]) => id.startsWith("i:") && !e.tomb).map(([, e]) => e.value);
+    expect(entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ text: "Ben's unfinished idea", author: ben }),
+      expect.objectContaining({ text: "Carl's own idea", author: carl }),
+    ]));
+    expect(entries).toHaveLength(2);
+  });
+
+  it("does not show optimistic selections as shared voting totals", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Write a shorter guide");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["Write a shorter guide"]));
+    const workshop = net.room(WORKSHOP_ROOM);
+    const session = must(sessionIn(net), "voting session");
+    const totals = (member: typeof a) => member.host.querySelector('section[aria-labelledby="wk-ideas"]')?.textContent ?? "";
+    workshop.pause();
+    try {
+      await b.click("Vote for: Write a shorter guide");
+      await vi.waitFor(() => expect(workshop.waiting).toBe(1));
+      expect(b.room.get(ballotId(session.id, ben.id))?.pending).toBe(true);
+      expect(b.button("Remove your vote for: Write a shorter guide")?.getAttribute("aria-pressed")).toBe("true");
+      expect(totals(b)).toContain("Waiting for Portal to confirm your ballot.");
+      expect(totals(b)).not.toContain("voted so far");
+      expect(totals(b)).not.toContain("Asha · 1 vote");
+      expect(totals(a)).toContain("0 teammates voted so far");
+      expect(workshop.entries.has(ballotId(session.id, ben.id))).toBe(false);
+    } finally {
+      await act(() => { workshop.resume(); });
+    }
+    await vi.waitFor(() => expect(totals(b)).toContain("1 teammate voted so far"));
+    expect(totals(b)).not.toContain("Waiting for Portal");
+    expect(totals(a)).toContain("1 teammate voted so far");
+    expect(workshop.log.filter(op => op.op === "set" && op.id === ballotId(session.id, ben.id))).toHaveLength(1);
+    workshop.refuseAfter(0);
+    await b.click("Remove your vote for: Write a shorter guide");
+    expect(b.text()).toContain("Your vote was not saved");
+    expect(totals(b)).toContain("1 teammate voted so far");
+    expect(totals(a)).toContain("1 teammate voted so far");
+
+  });
+
+  it("cannot vote from a retained control after closing the workshop", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Keep release notes short");
+    await a.click("Open review and vote");
+    const label = "Vote for: Keep release notes short";
+    await vi.waitFor(() => expect(b.button(label)).not.toBeNull());
+    const retained = must(b.button(label), "vote button");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const id = ballotId(must(sessionIn(net)).id, ben.id);
+
+    await act(() => { must(b.button("Close workshop")).click(); retained.click(); });
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(0);
+    expect(a.text()).toContain("0 teammates voted so far");
+
+    await act(() => render(null, b.host));
+    const reopened = await mountWorkshop(b.room, b.kv, ben);
+    await reopened.click(label);
+    await vi.waitFor(() => expect(a.text()).toContain("1 teammate voted so far"));
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(1);
+  });
+
+  it("keeps two rapid votes and does not toggle off a repeated Add vote click", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("First rapid vote");
+    await a.addIdea("Second rapid vote");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["First rapid vote", "Second rapid vote"]));
+    const voteA = must(b.button("Vote for: First rapid vote"), "first vote button");
+    const voteB = must(b.button("Vote for: Second rapid vote"), "second vote button");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const s = must(sessionIn(net), "active workshop");
+    const id = ballotId(s.id, ben.id);
+    workshop.pause();
+    try {
+      await act(() => { voteA.click(); voteA.click(); voteB.click(); });
+      expect(workshop.waiting).toBe(1);
+    } finally { workshop.resume(); }
+    await vi.waitFor(() => expect(b.button("Remove your vote for: Second rapid vote")).not.toBeNull());
+    await vi.waitFor(() => expect(a.text()).toContain("1 teammate voted so far"));
+    expect(b.button("Remove your vote for: First rapid vote")).not.toBeNull();
+    const writes = workshop.log.filter(op => op.op === "set" && op.id === id);
+    expect(writes).toHaveLength(2);
+    expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
+  });
+
+  it("distinguishes my saved ballot from the frozen totals after a late change and reconnect", async () => {
+    const net = relay();
+    const { a, b, board } = await startWorkshop(net);
+    await a.addIdea("Earlier choice");
+    await a.addIdea("Late choice");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["Earlier choice", "Late choice"]));
+    await b.click("Vote for: Earlier choice");
+    const workshop = net.room(WORKSHOP_ROOM);
+    workshop.hold(ben.id);
+    await a.click("Close voting");
+    const frozen = must(sessionIn(net), "frozen session");
+    expect(frozen.results?.map(r => [r.text, r.votes])).toEqual([["Earlier choice", 1], ["Late choice", 0]]);
+    // Ben has not heard that the facilitator closed voting. A later save must not imply inclusion.
+    await b.click("Vote for: Late choice");
+    expect(workshop.entries.get(ballotId(frozen.id, ben.id))?.value).toMatchObject({ ideas: frozen.results?.map(r => r.idea) });
+    expect(sessionIn(net)).toEqual(frozen);
+    const writes = workshop.log.length;
+    await act(async () => { render(null, b.host); b.room.close(); });
+
+    const reopened = await join(net, "member", ben, undefined, b.kv);
+    const neighbor = await join(net, "member", carl, undefined, b.kv);
+    const personal = (root: HTMLElement) => root.querySelector('section[aria-label="Your saved ballot"]');
+    expect(personal(reopened.host)?.textContent).toContain("Mini can’t tell whether this version was counted");
+    expect([...personal(reopened.host)!.querySelectorAll("li")].map(el => el.textContent)).toEqual(["Earlier choice", "Late choice"]);
+    expect(personal(neighbor.host)).toBeNull();
+    expect(reopened.button("Vote for: Late choice")).toBeNull();
+    expect(workshop.log).toHaveLength(writes);
+    expect(board.tasks).toEqual([]);
+
+    await act(async () => { workshop.status("offline"); });
+    expect(personal(reopened.host)?.textContent).toContain("Reconnect to check your latest saved ballot");
+    expect(personal(reopened.host)?.querySelector("li")).toBeNull();
+    expect(workshop.log).toHaveLength(writes);
+  });
+
   it("takes two teammates from private ideas to a published decision with assigned tasks, in the list view", async () => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);
@@ -246,7 +1206,7 @@ describe("a facilitated workshop", () => {
     await b.addIdea("Shorter signup form");
     await a.addIdea("Sample project on first run");
     expect(ideasIn(net)).toEqual([]);
-    expect(b.kv.store.get(draftKey(sessionIn(net)!.id))).toHaveLength(2);
+    expect(b.kv.store.get(draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id))).toHaveLength(2);
     expect(a.text()).not.toContain("An onboarding checklist");
     expect(v.text()).not.toContain("Sample project");
     expect(v.text()).toContain("your role here is view-only");
@@ -317,6 +1277,106 @@ describe("a facilitated workshop", () => {
     }
   });
 
+  it("keeps two private ideas written in separate panes of the same device and reveals each once", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const second = await join(net, "member", ben, undefined, b.kv);
+    await b.addIdea("First pane idea");
+    // The second pane opened before the first save and still has the old empty list.
+    await second.addIdea("Second pane idea");
+    const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+    expect(b.kv.store.get(key)).toMatchObject([{ text: "First pane idea" }, { text: "Second pane idea" }]);
+    await act(async () => { render(null, second.host); });
+    second.room.close();
+    expect(ideasIn(net)).toEqual([]);
+    expect(a.text()).not.toContain("First pane idea");
+    expect(a.text()).not.toContain("Second pane idea");
+    await a.click("Open review and vote");
+    await tick(40);
+    expect(ideasIn(net)).toEqual(["First pane idea", "Second pane idea"]);
+    expect(b.kv.store.has(draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id))).toBe(false);
+  });
+
+  it("keeps only the current workshop idea privately when Add is clicked twice before repaint", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    const box = must(b.host.querySelector<HTMLTextAreaElement>('section[aria-labelledby="wk-drafts"] textarea'), "idea field");
+    await b.type('section[aria-labelledby="wk-drafts"] textarea', "Earlier wording");
+    const button = must(b.button("Add idea"), "Add idea");
+    await act(() => {
+      box.value = "Final private idea";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+      button.click();
+    });
+    const session = must(sessionIn(net), "workshop session");
+    const key = draftKey(session.id, b.room.scope.key, ben.id);
+    await vi.waitFor(() => expect(b.kv.store.get(key)).toMatchObject([{ text: "Final private idea" }]));
+    expect(ideasIn(net)).toEqual([]);
+    expect(a.text()).not.toContain("Final private idea");
+  });
+
+  it.each(["open", "closed"])("keeps both ballots consistent when a held draft save finishes with voting %s", async (voting) => {
+    const net = relay();
+    const { a, b, board } = await startWorkshop(net);
+    const early = "Already saved idea";
+    const held = "Idea with a delayed device save";
+    const key = draftKey(must(sessionIn(net), "session").id, b.room.scope.key, ben.id);
+    await b.addIdea(early);
+
+    let release!: () => void;
+    let started!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    const saving = new Promise<void>(resolve => { started = resolve; });
+    const save = b.kv.compareExchange.bind(b.kv);
+    let delayed = false;
+    vi.spyOn(b.kv, "compareExchange").mockImplementation(async (k, expected, replacement) => {
+      if (!delayed && k === key && Array.isArray(replacement) && replacement.some(d => d.text === held)) {
+        delayed = true;
+        started();
+        await waiting;
+      }
+      return save(k, expected, replacement);
+    });
+    await b.type('section[aria-labelledby="wk-drafts"] textarea', held);
+    await b.click("Add idea");
+    await saving;
+    try {
+      expect(ideasIn(net)).toEqual([]);
+      expect(a.text()).not.toContain(held);
+      expect(b.kv.store.get(key)).toMatchObject([{ text: early }]);
+
+      await a.click("Open review and vote");
+      await vi.waitFor(() => {
+        expect(ideasIn(net)).toEqual([early]);
+        expect(a.ideas()).toEqual([early]);
+        expect(b.ideas()).toEqual([early]);
+      });
+      if (voting === "closed") {
+        await a.click("Close voting");
+        expect(sessionIn(net)?.results?.map(row => row.text)).toEqual([early]);
+      }
+    } finally {
+      await act(async () => { release(); });
+    }
+
+    if (voting === "open") {
+      await vi.waitFor(() => {
+        expect(a.ideas()).toEqual([early, held]);
+        expect(b.ideas()).toEqual([early, held]);
+        expect(b.kv.store.has(key)).toBe(false);
+      });
+      expect(ideasIn(net)).toEqual([early, held]);
+    } else {
+      await vi.waitFor(() => expect(b.text()).toContain("was not shared before voting closed"));
+      expect(ideasIn(net)).toEqual([early]);
+      expect(a.text()).not.toContain(held);
+      expect(b.kv.store.get(key)).toMatchObject([{ text: held }]);
+      expect(sessionIn(net)?.results?.map(row => row.text)).toEqual([early]);
+    }
+    expect(board.tasks).toEqual([]);
+  });
+
   it("shares a teammate's drafts once after a reconnect across the stage change, and lets a late joiner vote", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
@@ -336,7 +1396,7 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.size).toBe(0);
     const sid = sessionIn(net)!.id;
     const draftId = [...net.room(WORKSHOP_ROOM).entries.keys()].find((k) => k.startsWith("i:"))!.split(":")[2];
-    await b.kv.set(draftKey(sid), [{ id: draftId, text: "An onboarding checklist", at: 1 }]);
+    await b.kv.set(draftKey(sid, b.room.scope.key, ben.id), [{ id: draftId, text: "An onboarding checklist", at: 1 }]);
     await act(async () => { net.room(WORKSHOP_ROOM).status("offline"); });
     await act(async () => { net.room(WORKSHOP_ROOM).status("live"); });
     await tick(40);
@@ -392,9 +1452,264 @@ describe("a facilitated workshop", () => {
     expect(b.kv.store.size).toBe(0);
   });
 
-  it("finishes a publication that stopped part-way on retry, creating each task once", async () => {
+  it("leaves the reviewed draft editable when the connected Portal cannot publish atomically", async () => {
     const net = relay();
-    const board = fakeBoard(2);
+    const board = fakeBoard();
+    let supports = false;
+    let actor = asha;
+    const calls: [string, string][] = [];
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      calls.push([method, path]);
+      if (method === "GET" && path === "/me") return { user: actor, ...(supports ? { workshopPublication: 1 } : {}) } as T;
+      if (!supports) throw new Error("Unknown route");
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("Choose the checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Choose the checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Protect this draft");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+
+    expect(calls).toEqual([["GET", "/me"]]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(a.text()).toContain("Update this Portal");
+    expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe("Protect this draft");
+    expect(board.tasks).toEqual([]);
+
+    supports = true;
+    actor = ben;
+    await a.click("Publish decision and tasks");
+    expect(a.text()).toContain("Reconnect the Portal account that owns this workshop");
+    expect(calls).toEqual([["GET", "/me"], ["GET", "/me"]]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+
+    actor = asha;
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Protect this draft", "Choose the checklist"]);
+  });
+
+  it("does not publish an older draft when the facilitator edits during the Portal check", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(follow, "Earlier follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    expect(checks).toBe(1);
+    await a.type(follow, "Revised follow-up");
+    confirm();
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(a.text()).toContain("The decision draft changed");
+    expect(a.host.querySelector<HTMLInputElement>(follow)?.value).toBe("Revised follow-up");
+
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
+  });
+
+  it("does not publish when the facilitator closes the workshop during the preflight read", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    const owner = 'select[aria-label="Follow-up 1 owner"]';
+    await b.addIdea("Make onboarding shorter");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Make onboarding shorter"]));
+    await a.click("Close voting");
+    await a.type(follow, "Write the checklist");
+    await a.choose(owner, ben.id);
+    const workshop = net.room(WORKSHOP_ROOM);
+    const writes = workshop.log.length;
+    try {
+      await a.click("Publish decision and tasks");
+      expect(checks).toBe(1);
+      await a.click("Close workshop");
+      await act(async () => { confirm(); await held; });
+      await tick(40);
+      expect(board.tasks).toEqual([]);
+      expect(workshop.log).toHaveLength(writes);
+      expect(sessionIn(net)?.publication).toBeUndefined();
+      expect(b.text()).toContain("Waiting for Asha to publish the decision.");
+
+      await act(() => render(null, a.host));
+      const reopened = await mountWorkshop(a.room, a.kv, asha, request);
+      await reopened.type(follow, "Write the checklist");
+      await reopened.choose(owner, ben.id);
+      await reopened.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+      expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "Make onboarding shorter"]);
+    } finally { confirm(); }
+  });
+
+  it("does not publish a Canvas decision while the input method is composing a follow-up", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    const { a, b } = await startWorkshop(net, board);
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Incomplete follow-up");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { field.dispatchEvent(new Event("compositionstart", { bubbles: true })); submit(); });
+    await tick(40);
+    expect(board.tasks).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(field.value).toBe("Incomplete follow-up");
+
+    await a.type(selector, "Completed follow-up");
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(board.tasks.map(task => task.title)).toEqual(["Completed follow-up", "An onboarding checklist"]);
+  });
+
+  it("does not retry a workshop publication after cancelling the review", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let tries = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication") && ++tries === 1) throw new Error("Fixture was never delivered");
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+    await a.click("Check publication");
+    // The receipt lookup hashes the decision and asks Portal twice; Review retry appears when it answers, not on a clock.
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    await a.click("Review retry");
+    const obsolete = must(a.button("Confirm retry"), "review confirm");
+    await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
+    await tick(40);
+    expect(tries).toBe(1);
+    expect(board.tasks).toEqual([]);
+    await a.click("Review retry");
+    await a.click("Confirm retry");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(tries).toBe(2);
+    expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "An onboarding checklist"]);
+  });
+
+  it("can stop a slow receipt check and ignores its late result after checking again", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let writes = 0, checks = 0;
+    let failOld!: (reason: Error) => void;
+    const old = new Promise<never>((_, reject) => { failOld = reject; });
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication")) { writes++; throw new Error("Fixture was never delivered"); }
+      if (method === "GET" && path.includes("/workshop-publication/") && ++checks === 1) return old;
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(checks).toBe(1));
+    must(a.button("Stop checking"), "stop checking").focus();
+    await a.click("Stop checking");
+    expect(document.activeElement).toBe(a.button("Check publication"));
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    await act(async () => { failOld(new Error("Old receipt reply")); await old.catch(() => {}); });
+    expect(a.text()).not.toContain("Old receipt reply");
+    expect(a.button("Review retry")).toBeTruthy();
+    expect(writes).toBe(1);
+    expect(board.tasks).toEqual([]);
+  });
+
+  it.each(["stops", "leaves the workshop"] as const)("skips the receipt lookup if the facilitator %s while checking their Portal account", async (mode) => {
+    const net = relay();
+    const board = fakeBoard();
+    let holdAccount = false, started = false, receipts = 0, writes = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication")) { writes++; throw new Error("Fixture was never delivered"); }
+      if (method === "GET" && path === "/me" && holdAccount) {
+        holdAccount = false; started = true; await held;
+      }
+      if (method === "GET" && path.includes("/workshop-publication/")) receipts++;
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+    holdAccount = true;
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(started).toBe(true));
+    if (mode === "stops") await a.click("Stop checking");
+    else await act(() => render(null, a.host));
+    release();
+    await tick(50);
+    expect(receipts).toBe(0);
+    const current = mode === "stops" ? a : await join(net, "admin", asha, request);
+    await current.click("Check publication");
+    await vi.waitFor(() => expect(current.button("Review retry")).toBeTruthy());
+    expect(receipts).toBe(1);
+    expect(writes).toBe(1);
+    expect(board.tasks).toEqual([]);
+  });
+
+  it("recovers the complete publication after a lost reply, without adding tasks", async () => {
+    const net = relay();
+    const board = fakeBoard(true);
     const { a, b } = await startWorkshop(net, board);
     await b.addIdea("An onboarding checklist");
     await a.click("Open review and vote");
@@ -409,19 +1724,461 @@ describe("a facilitated workshop", () => {
     await a.click("Publish decision and tasks");
     await tick(40);
 
-    // The second create failed: the workshop records that publishing started, and everyone can see what is pending.
-    expect(board.tasks).toHaveLength(1);
+    // Portal stored everything, but Canvas hasn’t seen the receipt.
+    expect(board.tasks).toHaveLength(3);
     expect(sessionIn(net)!.publication?.state).toBe("publishing");
-    expect(a.text()).toContain("Publishing stopped part-way");
+    expect(a.text()).toContain("Publication not confirmed");
     expect(a.text()).toContain('You started publishing "An onboarding checklist" with 2 follow-up tasks');
 
-    // A fresh device for the same facilitator (a reload) retries from what the room recorded.
+    // A fresh device for the same facilitator checks what the room recorded without re-publishing.
     const again = await join(net, "admin", asha, board.request);
-    await again.click("Retry publication");
-    await tick(40);
+    expect(board.checks()).toBe(0);
+    await again.click("Check publication");
+    await vi.waitFor(() => expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3'));
     expect(board.tasks.map((t) => t.title)).toEqual(["Write the checklist copy", "Put it in the first-run flow", "An onboarding checklist"]);
     expect(sessionIn(net)!.publication).toMatchObject({ state: "published", decisionTask: { id: "tsk_3" }, tasks: [{ id: "tsk_1" }, { id: "tsk_2" }] });
     expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3');
-    expect(again.button("Retry publication")).toBeNull();
+    expect(again.button("Check publication")).toBeNull();
+    expect(board.checks()).toBe(1);
+    expect(board.writes()).toBe(1);
   });
+});
+
+const portalUrl = process.env.MINI_P44_PORTAL;
+if (portalUrl) it("recovers one committed Canvas workshop through two sessions on a real Portal", async () => {
+  const loopback = (base: string) => {
+    const url = new URL(base);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Expected disposable loopback Portal.");
+    return url;
+  };
+  const url = loopback(portalUrl);
+  const transition = process.env.MINI_P89_OLDER_PORTAL ? loopback(process.env.MINI_P89_OLDER_PORTAL) : undefined;
+  let upstream = url;
+  const editDuringCheck = process.env.MINI_P375_EDIT_DURING_CHECK === "1";
+  const cancelRetry = process.env.MINI_P499_CANCEL_RETRY === "1";
+  const stopReceiptCheck = process.env.MINI_P712_STOP_RECEIPT_CHECK === "1";
+  const checkComposition = process.env.MINI_P717_COMPOSITION === "1";
+  let receiptHeld = false, resumeReceipt!: () => void;
+  const heldReceipt = new Promise<void>((resolve) => { resumeReceipt = resolve; });
+  let reached = false;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const followTitle = editDuringCheck ? "Write the revised checklist" : "Write the checklist";
+  const { MINI_P44_FACILITATOR: facilitator, MINI_P44_REVIEWER: reviewer, MINI_P44_WORKSPACE: workspace } = process.env;
+  if (!facilitator || !reviewer || !workspace) throw new Error("Missing workshop fixture identity.");
+  async function call<T>(token: string, method: string, path: string, body?: unknown, endpoint = url): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const req = httpRequest(endpoint.origin + endpoint.pathname.replace(/\/$/, "") + path, {
+        method, headers: { authorization: `Bearer ${token}`,
+          ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) },
+      }, res => {
+        let bytes = "";
+        res.setEncoding("utf8");
+        res.on("data", piece => { bytes += piece; });
+        res.on("end", () => {
+          try {
+            const value = JSON.parse(bytes);
+            (res.statusCode ?? 500) < 400 ? resolve(value) : reject(new MiniApiError(value?.error?.code ?? "internal",
+              value?.error?.message ?? "Portal request refused.", res.statusCode ?? 500, value?.error?.detail));
+          } catch (e) { reject(e); }
+        });
+      });
+      req.setTimeout(2000, () => req.destroy(new Error("Loopback Portal timed out.")));
+      req.on("error", reject); req.end(payload);
+    });
+  }
+
+  const aPerson = (await call<{ user: Person }>(facilitator, "GET", "/me")).user;
+  const bPerson = (await call<{ user: Person }>(reviewer, "GET", "/me")).user;
+  const scope = { workspace, people: [aPerson, bPerson] };
+  const boardPath = `/workspaces/${workspace}/board`;
+  const net = relay();
+  const sent: unknown[] = [];
+  const target: string[] = [];
+  const checks: string[] = [];
+  let switchAfterDiscovery = !!transition;
+  let committed: unknown;
+  const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown) => {
+    if (method === "GET" && path === "/me") {
+      const me = await call<T & { workshopPublication?: number }>(facilitator, method, path, body, upstream);
+      if (editDuringCheck && !reached) { reached = true; await held; }
+      if (transition && switchAfterDiscovery) {
+        expect(me.workshopPublication).toBe(1);
+        switchAfterDiscovery = false;
+        upstream = transition;
+      }
+      return me;
+    }
+    if (method === "GET" && path.startsWith(`/workspaces/${workspace}/workshop-publication/`)) {
+      expect(body).toBeUndefined();
+      checks.push(path);
+      const firstHeldCheck = stopReceiptCheck && checks.length === 1;
+      try { return await call<T>(facilitator, method, path, body, upstream); }
+      finally {
+        if (firstHeldCheck) { receiptHeld = true; await heldReceipt; }
+      }
+    }
+    expect(method).toBe("POST");
+    expect(path).toBe(`/workspaces/${workspace}/workshop-publication`);
+    sent.push(copy(body)); target.push(upstream.origin);
+    if (cancelRetry && sent.length === 1) throw new Error("Fixture withheld the first publication");
+    const reply = await call<T & { publication?: unknown }>(facilitator, method, path, body, upstream);
+    if (transition || cancelRetry) return reply;
+    if (!committed) {
+      committed = reply.publication;
+      throw new Error("Fixture lost the first receipt after commit.");
+    }
+    expect(reply).toMatchObject({ publication: committed, repeated: true });
+    return reply;
+  };
+  const a = await join(net, "admin", aPerson, request, undefined, scope);
+  const b = await join(net, "member", bPerson, undefined, undefined, scope);
+  await a.type(".wk-form input", "Workshop publication fixture");
+  await a.click("Start workshop");
+  await b.addIdea("Keep the checklist");
+  await a.click("Open review and vote");
+  await vi.waitFor(() => expect(a.ideas()).toEqual(["Keep the checklist"]));
+  await b.click("Vote for: Keep the checklist");
+  await a.click("Close voting");
+  await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+  await a.choose('select[aria-label="Follow-up 1 owner"]', bPerson.id);
+  expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(0);
+  if (checkComposition) {
+    const selector = 'input[aria-label="Follow-up 1 title"]';
+    await a.type(selector, "Unfinished private follow-up");
+    const field = must(a.host.querySelector<HTMLInputElement>(selector), "follow-up title");
+    const form = must(field.form, "publication form");
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await tick(40);
+    expect(sent).toHaveLength(0);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    await a.type(selector, followTitle);
+    await act(() => { field.dispatchEvent(new Event("compositionend", { bubbles: true })); });
+  }
+  await a.click("Publish decision and tasks");
+  if (editDuringCheck) {
+    try {
+      await vi.waitFor(() => expect(reached).toBe(true));
+      await a.type('input[aria-label="Follow-up 1 title"]', followTitle);
+    } finally { release(); }
+    await vi.waitFor(() => expect(a.text()).toContain("The decision draft changed"));
+    expect(sent).toHaveLength(0);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe(followTitle);
+    await a.click("Publish decision and tasks");
+  }
+  if (cancelRetry) {
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture withheld the first publication"));
+    await a.click("Check publication");
+    if (stopReceiptCheck) {
+      try {
+        await vi.waitFor(() => expect(receiptHeld).toBe(true));
+        await a.click("Stop checking");
+        expect(a.button("Review retry")).toBeNull();
+        expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+        await a.click("Check publication");
+        await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+        expect(checks).toEqual([checks[0], checks[0]]);
+        expect(sent).toHaveLength(1);
+      } finally {
+        resumeReceipt();
+        await tick(40);
+      }
+    }
+    await a.click("Review retry");
+    const obsolete = must(a.button("Confirm retry"), "review confirm");
+    await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
+    await tick(40);
+    expect(sent).toHaveLength(1);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+
+    await a.click("Review retry");
+    await a.click("Confirm retry");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    const { tasks } = await call<{ tasks: { id: string; title: string; assignee: string }[] }>(reviewer, "GET", boardPath);
+    expect(tasks.map(task => task.title).sort()).toEqual(["Keep the checklist", followTitle].sort());
+    const follow = must(tasks.find(task => task.title === followTitle), "follow-up");
+    const decision = must(tasks.find(task => task.title === "Keep the checklist"), "decision");
+    expect(follow.assignee).toBe(`user:${bPerson.id}`);
+    expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+    return;
+  }
+  if (process.env.MINI_P89_EXPECT_OLD === "1") {
+    await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
+    expect(sent).toEqual([]);
+    expect(sessionIn(net)?.publication).toBeUndefined();
+    expect(a.host.querySelector<HTMLInputElement>('input[aria-label="Follow-up 1 title"]')?.value).toBe("Write the checklist");
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+    return;
+  }
+  if (transition) {
+    await vi.waitFor(() => expect(a.text()).toContain("Publication not confirmed"));
+    expect(sessionIn(net)?.publication?.state).toBe("publishing");
+    expect(sessionIn(net)?.decision).toMatchObject({ title: "Keep the checklist",
+      followUps: [{ title: "Write the checklist", assignee: { id: bPerson.id } }] });
+    const preserved = copy(sessionIn(net)?.decision);
+    expect(sent).toHaveLength(1);
+    expect(target).toEqual([transition.origin]);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath, undefined, transition)).tasks).toEqual([]);
+    expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toEqual([]);
+
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.text()).toContain("Update this Portal"));
+    expect(a.button("Review retry")).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(sessionIn(net)?.decision).toEqual(preserved);
+    await call(facilitator, "POST", `/workspaces/${workspace}/tasks`, { title: "Older Teamboard still works" }, transition);
+    const oldRows = await call<{ tasks: { title: string }[] }>(reviewer, "GET", boardPath, undefined, transition);
+    expect(oldRows.tasks.map(task => task.title)).toEqual(["Older Teamboard still works"]);
+
+    upstream = url;
+    await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
+    await a.click("Review retry");
+    expect(sent).toHaveLength(1);
+    await a.click("Confirm retry");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(target).toEqual([transition.origin, url.origin]);
+    expect(sent[1]).toEqual(sent[0]);
+    const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
+    expect(tasks).toHaveLength(2);
+    const follow = must(tasks.find(task => task.title === followTitle), "match");
+    const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
+    expect(follow.assignee).toBe(`user:${bPerson.id}`);
+    expect(decision.notes).toContain(`(task ${follow.id})`);
+    expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+    return;
+  }
+  await vi.waitFor(() => expect(a.text()).toContain("Fixture lost the first receipt"));
+  expect(committed).toBeTruthy();
+  expect((await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath)).tasks).toHaveLength(2);
+
+  const other = await join(net, "admin", aPerson, request, undefined, scope);
+  expect(checks).toEqual([]);
+  const previous = await call<{ tasks: unknown[] }>(reviewer, "GET", boardPath);
+  await act(async () => {
+    must(a.button("Check publication"), "check button").click();
+    must(other.button("Check publication"), "check button").click();
+  });
+  await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+  expect(sent).toHaveLength(1);
+  expect(checks).toHaveLength(2);
+  expect(checks[1]).toBe(checks[0]);
+  expect(await call(reviewer, "GET", boardPath)).toEqual(previous);
+  const { tasks } = await call<{ tasks: { id: string; title: string; notes: string; assignee: string }[] }>(reviewer, "GET", boardPath);
+  expect(tasks).toHaveLength(2);
+  const follow = must(tasks.find(task => task.title === followTitle), "match");
+  const decision = must(tasks.find(task => task.title === "Keep the checklist"), "match");
+  expect(follow.assignee).toBe(`user:${bPerson.id}`);
+  expect(decision.notes).toContain(`(task ${follow.id})`);
+  expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+});
+
+it("refuses a stale facilitator pane reopening voting after a newer stage", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const member = await join(net, "member", ben);
+  await a.type(".wk-form input", "Fixture workshop");
+  await a.click("Start workshop");
+  await a.addIdea("Keep release notes");
+  const oldPane = await join(net, "admin", asha);
+  const workshop = net.room(WORKSHOP_ROOM);
+  workshop.hold(asha.id);
+  try {
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toContain("Keep release notes"));
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("decide"));
+    const saved = sessionIn(net);
+    const writes = workshop.log.length;
+    expect(oldPane.button("Open review and vote")).toBeTruthy();
+
+    await oldPane.click("Open review and vote");
+    await vi.waitFor(() => expect(oldPane.text()).toContain("Could not move the workshop on"));
+    expect(sessionIn(net)).toEqual(saved);
+    expect(workshop.log).toHaveLength(writes);
+    expect(member.button("Vote for: Keep release notes")).toBeFalsy();
+  } finally { workshop.release(asha.id); }
+});
+
+it("starts a workshop with the title just typed rather than its earlier draft", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  await a.type(".wk-form input", "Earlier private draft");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  const title = must(form.querySelector("input"), "workshop title");
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    title.value = "Decide the onboarding";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(0);
+  await act(async () => {
+    title.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    title.value = "Decide the onboarding checklist";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(sessionIn(net)?.title).toBe("Decide the onboarding checklist");
+  await vi.waitFor(() => expect(b.text()).toContain("Decide the onboarding checklist"));
+  expect(b.text()).not.toContain("Earlier private draft");
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(1);
+});
+
+it("does not share the workshop title from a form submitted after Close", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A workshop that is not ready to share";
+  await a.type(".wk-form input", title);
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => {
+    must(a.button("Close workshop")).click();
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(workshop.log).toHaveLength(0);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => render(null, a.host));
+  const reopened = await mountWorkshop(a.room, a.kv, asha);
+  await reopened.type(".wk-form input", title);
+  await reopened.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
+});
+
+it("keeps an offline workshop title private until a fresh start", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A private title typed while offline";
+  await act(() => workshop.status("offline"));
+  await a.type(".wk-form input", title);
+  expect(a.button("Start workshop")?.disabled).toBe(true);
+  expect(a.text()).toContain("Reconnect before starting the workshop");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(workshop.log).toEqual([]);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => workshop.status("live"));
+  expect(workshop.log).toEqual([]);
+  expect(a.host.querySelector<HTMLInputElement>(".wk-form input")?.value).toBe(title);
+  await a.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
+});
+
+it("keeps a private workshop title when the optimistic start is refused", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "Can we improve onboarding without more setup?";
+  const input = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", title);
+  workshop.pause();
+  workshop.refuseAfter(0);
+  try {
+    const form = must(input()?.form, "start workshop form");
+    await act(() => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
+    expect(a.host.querySelector(".wk-title")).toBeNull();
+    expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+    expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
+    expect(b.text()).not.toContain(title);
+    workshop.resume();
+    await vi.waitFor(() => expect(a.text()).toContain("Could not start a workshop"));
+    expect(sessionIn(net)).toBeNull();
+    expect(input()?.value).toBe(title);
+    expect(b.text()).not.toContain(title);
+    workshop.refuseAfter(Infinity);
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(b.text()).toContain(title));
+    expect(sessionIn(net)?.title).toBe(title);
+    expect(workshop.log).toHaveLength(1);
+  } finally { workshop.resume(); }
+});
+
+it("does not carry a pending workshop start or its refusal to another workspace", async () => {
+  const oldNet = relay();
+  const newNet = relay();
+  const a = await join(oldNet, "admin", asha);
+  const b = await join(newNet, "admin", asha, undefined, undefined, { workspace: "ws_2", people: PEOPLE });
+  const oldRoom = oldNet.room(WORKSHOP_ROOM);
+  const newTitle = "New board's own workshop title";
+  const field = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", "Private idea for the old board");
+  oldRoom.pause();
+  oldRoom.refuseAfter(0);
+  try {
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(oldRoom.waiting).toBe(1));
+    await act(() => { render(<Harness room={b.room} me={asha} kv={b.kv} />, a.host); });
+    expect(field()?.value).toBe("");
+    expect(a.button("Start workshop")?.disabled).toBe(true);
+    await a.type(".wk-form input", newTitle);
+    expect(a.button("Start workshop")?.disabled).toBe(false);
+    await act(async () => { oldRoom.resume(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(a.text()).not.toContain("Could not start a workshop");
+    expect(field()?.value).toBe(newTitle);
+    expect(sessionIn(oldNet)).toBeNull();
+    expect(sessionIn(newNet)).toBeNull();
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(sessionIn(newNet)?.title).toBe(newTitle));
+    expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
+  } finally { oldRoom.resume(); }
+});
+
+it.each([false, true])("keeps unavailable workshop drafts until deliberate recovery (voting: %s)", async voting => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const id = must(sessionIn(net), "session").id;
+  const key = draftKey(id, b.room.scope.key, ben.id);
+  await b.kv.set(key, [{ id: "abcdefg12345", text: "Saved private idea", at: 1 }]);
+  const get = b.kv.get.bind(b.kv);
+  let refuse = true;
+  const reads: string[] = [];
+  vi.spyOn(b.kv, "get").mockImplementation(async keyToRead => {
+    reads.push(keyToRead);
+    if (keyToRead === key && refuse) throw new Error("fixture read unavailable");
+    return get(keyToRead);
+  });
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const writes = net.room(WORKSHOP_ROOM).log.length;
+  await act(() => render(null, b.host));
+  const reopened = await mountWorkshop(b.room, b.kv, ben);
+  expect(reopened.text()).toContain("Your drafts could not be read");
+  expect(reopened.button("Add idea")).toBeNull();
+  expect(reopened.text()).not.toContain("Saved private idea");
+  if (voting) {
+    await a.click("Open review and vote");
+    expect(a.ideas()).not.toContain("Saved private idea");
+    refuse = false;
+    await reopened.click("Retry loading and sharing drafts");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Saved private idea"]));
+    return;
+  }
+  refuse = false;
+  await reopened.click("Retry loading drafts");
+  await vi.waitFor(() => expect(reopened.text()).toContain("Saved private idea"));
+  expect(reopened.button("Add idea")).not.toBeNull();
+  expect(reads).toEqual([key, key]);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
+  expect(a.text()).not.toContain("Saved private idea");
 });

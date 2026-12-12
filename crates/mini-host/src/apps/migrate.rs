@@ -93,7 +93,7 @@ pub fn data_digest(state: &HostState, app_id: &str) -> MiniResult<String> {
 
 /// The data version `app_id`'s stored data is in (0 when none was recorded).
 pub fn recorded(state: &HostState, app_id: &str) -> MiniResult<u32> {
-    Ok(state.store.kv_get(DATA_VERSION_NS, app_id)?.and_then(|v| v.as_u64()).map_or(0, |v| v as u32))
+    state.cached_data_version(app_id)
 }
 
 /// Record the data version of `app_id`'s stored data (0 removes the row).
@@ -496,6 +496,8 @@ fn with_migrate_action(next: &InstalledApp, limit: Duration) -> InstalledApp {
         timeout_ms: Some(limit.as_millis() as u64),
         view: None,
         reads: None,
+        card: None,
+        preview: None,
     });
     app
 }
@@ -644,6 +646,45 @@ mod tests {
         assert_eq!(history[0]["result"], "failed", "{history:?}");
         assert!(history[0]["error"].as_str().unwrap().contains("Mini stopped while 9.0.0 was moving its data"), "{history:?}");
         assert!(recover(state).is_empty(), "a second start changes nothing");
+    }
+
+    #[test]
+    fn an_unreadable_migration_snapshot_keeps_live_data_and_the_journal() {
+        let (dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let store = &state.store;
+        let mut keys = mini_seal::Keyring::create(
+            &dir.path().join("test-keys"),
+            &mini_seal::CreateOptions::new(&mini_store::protect::STORES),
+            &mini_seal::osstore::MemoryKeyStore::new(),
+        )
+        .unwrap()
+        .unlocked;
+        store.protection().install(&keys).unwrap();
+        let old = store.protection().active_kid("kv").unwrap();
+        let app_prefix = prefix(&app.id);
+        let ns = format!("{app_prefix}ws_a");
+        store.kv_set(&ns, "note:1", &json!("old")).unwrap();
+        let before = store.kv_export_namespace_prefix(&app_prefix).unwrap();
+
+        keys.rotate_data_key("kv").unwrap();
+        keys.retire_data_key("kv", mini_seal::KeyId(old)).unwrap();
+        store.protection().install(&keys).unwrap();
+        store.kv_set(&ns, "note:1", &json!({"v2": "live"})).unwrap();
+        let current = store.kv_export_namespace_prefix(&app_prefix).unwrap();
+
+        // The reseal can update the journal's outer envelope without updating its nested snapshot.
+        let mut next = app.clone();
+        next.version = "9.0.0".into();
+        next.manifest.data_version += 1;
+        journal_update(state, &app, &next, &before);
+        let journal = store.kv_get(JOURNAL_NS, &app.id).unwrap();
+        assert!(journal.is_some());
+
+        assert!(recover(state).is_empty());
+        assert_eq!(store.kv_export_namespace_prefix(&app_prefix).unwrap(), current);
+        assert_eq!(store.kv_get(&ns, "note:1").unwrap(), Some(json!({"v2": "live"})));
+        assert_eq!(store.kv_get(JOURNAL_NS, &app.id).unwrap(), journal);
     }
 
     /// I2: a journal left after the new version was recorded (stopped between the two writes) is only cleared: the moved data stays.

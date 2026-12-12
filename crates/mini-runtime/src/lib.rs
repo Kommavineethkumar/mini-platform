@@ -1,21 +1,27 @@
 //! Headless worker runtime for Mini app actions (QuickJS via rquickjs).
 //!
-//! [`QuickJsExecutor`] implements [`mini_contract::WorkerExecutor`]. Each call runs in a fresh
-//! QuickJS runtime + context on a small pool of dedicated OS threads (never on the host's tokio
-//! workers), so a CPU-bound or stuck worker cannot stall the host. Compiled module bytecode is cached
-//! per app version (keyed by version, package sha256 and the worker file's size + mtime) and dropped
-//! after it has been idle for `Limits::idle_ms`. Nothing else is kept between calls, so an idle app
-//! costs only its cached bytecode (typically a few KB) and an idle host costs nothing until the
-//! first worker call spawns the pool threads.
+//! [`QuickJsExecutor`] implements [`mini_contract::WorkerExecutor`]. Each call runs in a QuickJS context
+//! of its own, which no other call ever runs in, on a small pool of dedicated OS threads (never on the
+//! host's tokio workers), so a CPU-bound or stuck worker cannot stall the host. The context is built ahead
+//! of the call (bridges installed, prelude evaluated) and waits in the thread's pool; once the caller has
+//! its answer the used context is dropped and collected and a new one is built for the next call. Compiled
+//! module bytecode is cached per app version (keyed by version, package sha256 and the worker file's size +
+//! mtime) and dropped after it has been idle for `Limits::idle_ms`; waiting contexts are dropped after
+//! `IDLE_RUNTIME_TRIM_SECS`. So an idle app costs only its cached bytecode (typically a few KB) and an idle
+//! host costs nothing until the first worker call spawns the pool threads.
 //!
 //! Inside the worker, `ctx.cap(...)` and `ctx.invoke(...)` are bridged to the host's
 //! [`HostEnv::cap`] / [`HostEnv::invoke`]; their futures run on the host's tokio runtime.
 
+use convert::ConvertError;
 use mini_contract::{
-    now_ms, ActivityEvent, Actor, CapOutput, Context, ErrorCode, Handler, HostEnv, InstalledApp, InvokeRequest,
-    InvokeResponse, MiniError, MiniResult, RunStats, WorkerExecutor,
+    now_ms, ActivityEvent, Actor, CapOutput, Context, ErrorCode, Handler, HostEnv, InstalledApp,
+    InvokeRequest, InvokeResponse, MiniError, MiniResult, RunStats, WorkerExecutor,
 };
-use rquickjs::{function::Async, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function, Module, Object, Promise, TypedArray, Value as JsValue};
+use rquickjs::{
+    function::Async, Array, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function,
+    Module, Object, Promise, TypedArray, Value as JsValue,
+};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,16 +35,18 @@ use tokio::sync::{mpsc, oneshot, Notify};
 pub use mini_contract;
 
 mod budget;
+mod convert;
 mod tz;
 
-// The `Intl` shim runs first, in the same module: it captures `__mini_tz` / `__mini_tz_default` from the
-// global object and deletes them, before the prelude proper hides the other private bridges.
-const PRELUDE: &str = concat!(include_str!("intl.js"), "\n", include_str!("prelude.js"));
-static PRELUDE_BYTECODE: OnceLock<Arc<Vec<u8>>> = OnceLock::new();
+const PRELUDE: &str = include_str!("prelude.js");
+// The `Intl` shim is a module of its own, evaluated in a context only when the worker first uses `Intl`.
+const INTL: &str = include_str!("intl.js");
+// Compiled once per process; never freed, so a context may keep pointing into them.
+static PRELUDE_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
+static INTL_BYTECODE: OnceLock<Vec<u8>> = OnceLock::new();
 const MAX_POOLED_RUNTIMES_PER_THREAD: usize = 4;
 const MAX_CACHED_BYTECODE: usize = 256;
 const IDLE_RUNTIME_TRIM_SECS: u64 = 30;
-const GC_TRIGGER_BYTES: u64 = 1024 * 1024;
 const GC_THRESHOLD_BYTES: usize = 2 * 1024 * 1024;
 
 struct CancelToken {
@@ -48,7 +56,10 @@ struct CancelToken {
 
 impl CancelToken {
     fn new() -> Self {
-        Self { flag: AtomicBool::new(false), notify: Notify::new() }
+        Self {
+            flag: AtomicBool::new(false),
+            notify: Notify::new(),
+        }
     }
 
     fn cancel(&self) -> bool {
@@ -86,6 +97,10 @@ pub struct Limits {
     pub stack_bytes: usize,
     /// Number of pool threads (spawned lazily on first call). Default: min(available cores, 4), at least 2.
     pub threads: usize,
+    /// Maximum accepted, unsettled worker calls across all apps.
+    pub max_outstanding: usize,
+    /// Maximum accepted, unsettled worker calls for one app.
+    pub max_outstanding_per_app: usize,
     /// Drop cached bytecode of apps idle this long (ms). Default 5 minutes.
     pub idle_ms: u64,
     /// Max size of the worker source file (bytes). Default 8 MB.
@@ -96,13 +111,17 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2);
         Self {
             default_timeout_ms: 30_000,
             max_timeout_ms: 600_000,
             heap_bytes: 64 * 1024 * 1024,
             stack_bytes: 1024 * 1024,
             threads: cores.clamp(2, 4),
+            max_outstanding: 32,
+            max_outstanding_per_app: 16,
             idle_ms: 5 * 60 * 1000,
             max_source_bytes: 8 * 1024 * 1024,
             max_log_lines: 100,
@@ -125,11 +144,122 @@ struct Inner {
     /// Calls in flight: `(call id, app id, cancel token)`, so `stop(app)` can cancel them immediately.
     running: Mutex<Vec<(u64, String, Arc<CancelToken>)>>,
     next_call: AtomicUsize,
+    admission: Mutex<Admission>,
+    /// Calls that found no context waiting and built one before they could run.
+    cold_starts: AtomicUsize,
+    /// Worker sources compiled to bytecode (cache misses that reached the compiler).
+    compiles: AtomicUsize,
+    /// Compile locks of the worker versions being compiled right now, keyed `(app id, worker, version)`.
+    flights: Mutex<HashMap<(String, String, String), Weak<CompileLock>>>,
+    /// QuickJS runtimes created, over all pool threads (a runtime serves context after context while calls end cleanly).
+    runtimes: Arc<AtomicUsize>,
+    /// Tests: how many of the next pool thread starts fail.
+    #[cfg(test)]
+    fail_spawns: AtomicUsize,
+    /// Prepared contexts waiting for a call, over all pool threads.
+    pooled: Arc<AtomicUsize>,
 }
 
-struct PoolThread {
-    tx: mpsc::UnboundedSender<Job>,
+#[derive(Default)]
+struct Admission {
+    total: usize,
+    apps: HashMap<String, usize>,
+}
+
+/// Owned by the job until execution and cleanup finish, even if its caller drops.
+struct AdmissionPermit {
+    inner: Arc<Inner>,
+    app_id: String,
+}
+impl Drop for AdmissionPermit {
+    fn drop(&mut self) {
+        let mut a = lock(&self.inner.admission);
+        a.total -= 1;
+        let count = a.apps.get_mut(&self.app_id).expect("admitted app");
+        *count -= 1;
+        if *count == 0 {
+            a.apps.remove(&self.app_id);
+        }
+    }
+}
+
+/// What a pool thread's load counts for a call it is running, and for one it has answered and is cleaning up
+/// after: a new call goes to an idle thread first, then to one that is only cleaning up, and never queues
+/// behind a running call while such a thread exists.
+const LOAD_RUNNING: usize = 2;
+const LOAD_RETIRING: usize = 1;
+
+/// One job's share of its thread's load, taken off as the job goes: down to `LOAD_RETIRING` when the call is
+/// answered, the rest when the job is over (however it ends).
+struct LoadShare {
     load: Arc<AtomicUsize>,
+    held: usize,
+}
+
+impl LoadShare {
+    fn answered(&mut self) {
+        let done = self.held.saturating_sub(LOAD_RETIRING);
+        self.held -= done;
+        self.load.fetch_sub(done, Ordering::SeqCst);
+    }
+}
+
+impl Drop for LoadShare {
+    fn drop(&mut self) {
+        self.load.fetch_sub(self.held, Ordering::SeqCst);
+    }
+}
+
+/// One pool thread, as the dispatcher sees it.
+struct PoolThread {
+    index: usize,
+    /// The thread's queue. `None` while the thread is down (it could not be started, or its queue closed); the
+    /// dispatcher restarts it, at most once per [`POOL_THREAD_RESTART_EVERY`].
+    tx: Mutex<Option<mpsc::UnboundedSender<Job>>>,
+    /// When the dispatcher last tried to (re)start the thread.
+    started_at: Mutex<Instant>,
+    load: Arc<AtomicUsize>,
+    /// Non-zero while the thread runs JavaScript (see [`budget::Timed`]): a job sent to it now waits for that script.
+    in_js: Arc<AtomicUsize>,
+}
+
+/// How often the dispatcher tries to bring back a pool thread that is down.
+const POOL_THREAD_RESTART_EVERY: Duration = Duration::from_secs(1);
+
+impl PoolThread {
+    /// The thread's queue when the thread is up.
+    fn sender(&self) -> Option<mpsc::UnboundedSender<Job>> {
+        let mut tx = lock(&self.tx);
+        if tx.as_ref().is_some_and(|t| t.is_closed()) {
+            tracing::error!(
+                "worker pool thread {} stopped; it is restarted on a later call",
+                self.index
+            );
+            *tx = None;
+        }
+        tx.clone()
+    }
+
+    /// Starts the thread again when it is down and the last try is long enough ago.
+    fn revive(&self, inner: &Arc<Inner>) {
+        if lock(&self.tx).is_some() {
+            return;
+        }
+        {
+            let mut at = lock(&self.started_at);
+            if at.elapsed() < POOL_THREAD_RESTART_EVERY {
+                return;
+            }
+            *at = Instant::now();
+        }
+        match spawn_pool_thread(inner, self.index, self.load.clone(), self.in_js.clone()) {
+            Ok(tx) => *lock(&self.tx) = Some(tx),
+            Err(e) => tracing::error!(
+                "worker pool thread {} could not be restarted: {e}",
+                self.index
+            ),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -149,7 +279,29 @@ struct CacheEntry {
 
 enum Code {
     Bytecode(Arc<Vec<u8>>),
-    Source(String),
+    Source(String, CompileSink),
+}
+
+/// Held while one call compiles a worker version (see [`CompileSink`]).
+type CompileLock = tokio::sync::Mutex<()>;
+
+/// Where a call that compiles the worker puts the bytecode: into the cache the moment it compiles, whatever the
+/// module or the action does next (a worker that throws still compiles once). Holds the worker version's compile
+/// lock until then, so concurrent first calls wait for this bytecode instead of compiling their own; dropped
+/// without storing (a syntax error, a cancelled call), it lets the next waiter compile.
+struct CompileSink {
+    inner: Arc<Inner>,
+    app_id: String,
+    rel_worker: String,
+    key: CacheKey,
+    _flight: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl CompileSink {
+    fn store(self, bytecode: Vec<u8>) {
+        self.inner
+            .store_bytecode(self.app_id, self.rel_worker, self.key, bytecode);
+    }
 }
 
 struct Job {
@@ -167,9 +319,9 @@ struct Job {
     reply: oneshot::Sender<MiniResult<(Value, RunStats)>>,
     /// Where to store freshly compiled bytecode.
     inner: Arc<Inner>,
+    permit: AdmissionPermit,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
 struct LogLine {
     level: String,
     text: String,
@@ -186,6 +338,14 @@ impl QuickJsExecutor {
                 path_cache: Mutex::new(HashMap::new()),
                 running: Mutex::new(Vec::new()),
                 next_call: AtomicUsize::new(1),
+                admission: Mutex::new(Admission::default()),
+                cold_starts: AtomicUsize::new(0),
+                compiles: AtomicUsize::new(0),
+                flights: Mutex::new(HashMap::new()),
+                runtimes: Arc::new(AtomicUsize::new(0)),
+                pooled: Arc::new(AtomicUsize::new(0)),
+                #[cfg(test)]
+                fail_spawns: AtomicUsize::new(0),
             }),
         }
     }
@@ -194,20 +354,39 @@ impl QuickJsExecutor {
         &self.inner.limits
     }
 
+    /// How many calls so far found no prepared context waiting on their pool thread and built one first (the
+    /// first call on a thread, a call after an idle spell, more calls at once than contexts waiting).
+    pub fn cold_starts(&self) -> usize {
+        self.inner.cold_starts.load(Ordering::Relaxed)
+    }
+
+    /// How many times a worker's source was compiled to bytecode (each a bytecode cache miss).
+    pub fn compiles(&self) -> usize {
+        self.inner.compiles.load(Ordering::Relaxed)
+    }
+
+    /// How many QuickJS runtimes have been created. A runtime is used again after a call that ended normally or
+    /// threw an ordinary error; it is replaced after a timeout, a stop, running out of heap or stack, or leftovers.
+    pub fn runtimes_started(&self) -> usize {
+        self.inner.runtimes.load(Ordering::Relaxed)
+    }
+
+    /// How many prepared contexts are waiting for a call right now, over all pool threads. Zero once the
+    /// executor has been idle for a while: they are dropped like idle bytecode.
+    pub fn pooled_contexts(&self) -> usize {
+        self.inner.pooled.load(Ordering::Relaxed)
+    }
+
     /// Number of apps with cached bytecode (after evicting idle entries).
     pub fn cached_apps(&self) -> usize {
         self.inner.evict_idle();
-        self.inner.cache.lock().map(|c| c.len()).unwrap_or(0)
+        lock(&self.inner.cache).len()
     }
 
     /// Drop cached bytecode for an app (e.g. on uninstall or update). Versions are also checked on every call.
     pub fn invalidate(&self, app_id: &str) {
-        if let Ok(mut c) = self.inner.cache.lock() {
-            c.retain(|(id, _), _| id != app_id);
-        }
-        if let Ok(mut p) = self.inner.path_cache.lock() {
-            p.clear();
-        }
+        lock(&self.inner.cache).retain(|(id, _), _| id != app_id);
+        lock(&self.inner.path_cache).clear();
     }
 }
 
@@ -218,31 +397,105 @@ impl Default for QuickJsExecutor {
 }
 
 impl Inner {
+    fn admit(self: &Arc<Self>, app_id: &str) -> MiniResult<AdmissionPermit> {
+        let mut a = lock(&self.admission);
+        let app_count = a.apps.get(app_id).copied().unwrap_or(0);
+        if a.total >= self.limits.max_outstanding
+            || app_count >= self.limits.max_outstanding_per_app
+        {
+            return Err(MiniError::rate_limited(
+                "Mini is busy running app actions. Try again when some work finishes.",
+                1000,
+            ));
+        }
+        a.total += 1;
+        *a.apps.entry(app_id.to_owned()).or_default() += 1;
+        Ok(AdmissionPermit {
+            inner: self.clone(),
+            app_id: app_id.to_owned(),
+        })
+    }
+
     fn pool(self: &Arc<Self>) -> &[PoolThread] {
         self.pool.get_or_init(|| {
             (0..self.limits.threads.max(1))
-                .map(|i| {
-                    let cache = (i == 0).then(|| Arc::downgrade(self));
-                    spawn_pool_thread(i, self.limits.stack_bytes + 4 * 1024 * 1024, self.limits.clone(), cache)
+                .map(|index| {
+                    let (load, in_js) =
+                        (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+                    let tx = spawn_pool_thread(self, index, load.clone(), in_js.clone())
+                        .inspect_err(|e| {
+                            tracing::error!("worker pool thread {index} could not start: {e}")
+                        })
+                        .ok();
+                    PoolThread {
+                        index,
+                        tx: Mutex::new(tx),
+                        started_at: Mutex::new(Instant::now()),
+                        load,
+                        in_js,
+                    }
                 })
                 .collect()
         })
     }
 
+    /// Hands a job to a pool thread: one that is up, under its share of the calls, and not running JavaScript right now
+    /// (a long script there would hold the job up) if there is one, the least loaded among equals. Threads that are down
+    /// are restarted on the way; the job comes back as an error only when no thread takes it.
+    fn dispatch(self: &Arc<Self>, mut job: Job) -> MiniResult<()> {
+        let pool = self.pool();
+        // A thread's fair share of the calls the executor accepts at once.
+        let cap = self.limits.max_outstanding.div_ceil(pool.len()).max(1) * LOAD_RUNNING;
+        let mut order: Vec<_> = pool
+            .iter()
+            .filter_map(|t| {
+                t.revive(self);
+                let tx = t.sender()?;
+                let load = t.load.load(Ordering::SeqCst);
+                Some((
+                    (load >= cap, t.in_js.load(Ordering::SeqCst) > 0, load),
+                    t,
+                    tx,
+                ))
+            })
+            .collect();
+        order.sort_by_key(|(rank, t, _)| (*rank, t.index));
+        for (_, t, tx) in order {
+            t.load.fetch_add(LOAD_RUNNING, Ordering::SeqCst);
+            match tx.send(job) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::error::SendError(back)) => {
+                    t.load.fetch_sub(LOAD_RUNNING, Ordering::SeqCst);
+                    job = back;
+                    t.sender();
+                }
+            }
+        }
+        Err(MiniError::internal("worker runtime is not running"))
+    }
+
     fn evict_idle(&self) {
         let idle = Duration::from_millis(self.limits.idle_ms);
-        if let Ok(mut c) = self.cache.lock() {
-            c.retain(|_, e| e.last_used.elapsed() < idle);
-        }
+        lock(&self.cache).retain(|_, e| e.last_used.elapsed() < idle);
     }
 
     /// Zero-stat lookup for immutable installed packages (`source != "dev"` and non-empty `sha256`).
-    fn lookup_immutable(&self, app_id: &str, rel_worker: &str, version: &str, sha256: &str) -> Option<Arc<Vec<u8>>> {
+    fn lookup_immutable(
+        &self,
+        app_id: &str,
+        rel_worker: &str,
+        version: &str,
+        sha256: &str,
+    ) -> Option<Arc<Vec<u8>>> {
         let idle = Duration::from_millis(self.limits.idle_ms);
-        let mut c = self.cache.lock().ok()?;
+        let mut c = lock(&self.cache);
         let key = (app_id.to_string(), rel_worker.to_string());
         match c.get_mut(&key) {
-            Some(e) if e.last_used.elapsed() < idle && e.key.version == version && e.key.sha256 == sha256 => {
+            Some(e)
+                if e.last_used.elapsed() < idle
+                    && e.key.version == version
+                    && e.key.sha256 == sha256 =>
+            {
                 e.last_used = Instant::now();
                 Some(e.bytecode.clone())
             }
@@ -252,7 +505,7 @@ impl Inner {
 
     fn lookup(&self, app_id: &str, rel_worker: &str, key: &CacheKey) -> Option<Arc<Vec<u8>>> {
         let idle = Duration::from_millis(self.limits.idle_ms);
-        let mut c = self.cache.lock().ok()?;
+        let mut c = lock(&self.cache);
         let map_key = (app_id.to_string(), rel_worker.to_string());
         match c.get_mut(&map_key) {
             Some(e) if &e.key == key && e.last_used.elapsed() < idle => {
@@ -269,65 +522,109 @@ impl Inner {
     }
 
     fn store_bytecode(&self, app_id: String, rel_worker: String, key: CacheKey, bc: Vec<u8>) {
-        if let Ok(mut c) = self.cache.lock() {
-            if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&(app_id.clone(), rel_worker.clone())) {
-                // Evict expired entries first, then the single oldest entry.
-                let idle = Duration::from_millis(self.limits.idle_ms);
-                c.retain(|_, e| e.last_used.elapsed() < idle);
-                if c.len() >= MAX_CACHED_BYTECODE {
-                    if let Some(oldest) = c.iter().min_by_key(|(_, e)| e.last_used).map(|(k, _)| k.clone()) {
-                        c.remove(&oldest);
-                    }
+        let mut c = lock(&self.cache);
+        if c.len() >= MAX_CACHED_BYTECODE && !c.contains_key(&(app_id.clone(), rel_worker.clone()))
+        {
+            // Evict expired entries first, then the single oldest entry.
+            let idle = Duration::from_millis(self.limits.idle_ms);
+            c.retain(|_, e| e.last_used.elapsed() < idle);
+            if c.len() >= MAX_CACHED_BYTECODE {
+                if let Some(oldest) = c
+                    .iter()
+                    .min_by_key(|(_, e)| e.last_used)
+                    .map(|(k, _)| k.clone())
+                {
+                    c.remove(&oldest);
                 }
             }
-            c.insert((app_id, rel_worker), CacheEntry { key, bytecode: Arc::new(bc), last_used: Instant::now() });
         }
+        c.insert(
+            (app_id, rel_worker),
+            CacheEntry {
+                key,
+                bytecode: Arc::new(bc),
+                last_used: Instant::now(),
+            },
+        );
     }
+    /// The compile lock of one worker version, shared by the calls that want it right now.
+    fn flight(&self, app_id: &str, rel_worker: &str, version: &str) -> Arc<CompileLock> {
+        let mut flights = lock(&self.flights);
+        flights.retain(|_, f| f.strong_count() > 0);
+        let key = (app_id.to_owned(), rel_worker.to_owned(), version.to_owned());
+        if let Some(f) = flights.get(&key).and_then(Weak::upgrade) {
+            return f;
+        }
+        let f = Arc::new(CompileLock::new(()));
+        flights.insert(key, Arc::downgrade(&f));
+        f
+    }
+
     fn resolve_worker_path(&self, app: &InstalledApp, rel: &str) -> MiniResult<PathBuf> {
         let rel_path = Path::new(rel);
-        if rel_path.is_absolute() || rel_path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err(MiniError::invalid("entry.worker must be a relative path inside the package"));
+        if rel_path.is_absolute()
+            || rel_path
+                .components()
+                .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+        {
+            return Err(MiniError::invalid(
+                "entry.worker must be a relative path inside the package",
+            ));
         }
         let cache_key = (app.dir.clone(), rel.to_string());
         if app.source != "dev" {
-            if let Ok(map) = self.path_cache.lock() {
-                if let Some(p) = map.get(&cache_key) {
-                    return Ok(p.clone());
-                }
+            if let Some(p) = lock(&self.path_cache).get(&cache_key) {
+                return Ok(p.clone());
             }
         }
-        let dir = app
-            .dir
-            .canonicalize()
-            .map_err(|e| MiniError::not_found(format!("package folder missing for {}: {e}", app.id)))?;
-        let full = dir
-            .join(rel_path)
-            .canonicalize()
-            .map_err(|e| MiniError::not_found(format!("worker file missing for {}: {e}", app.id)))?;
+        let dir = app.dir.canonicalize().map_err(|e| {
+            MiniError::not_found(format!("package folder missing for {}: {e}", app.id))
+        })?;
+        let full = dir.join(rel_path).canonicalize().map_err(|e| {
+            MiniError::not_found(format!("worker file missing for {}: {e}", app.id))
+        })?;
         if !full.starts_with(&dir) {
-            return Err(MiniError::invalid("entry.worker escapes the package folder"));
+            return Err(MiniError::invalid(
+                "entry.worker escapes the package folder",
+            ));
         }
         if app.source != "dev" {
-            if let Ok(mut map) = self.path_cache.lock() {
-                if map.len() > 256 {
-                    map.clear();
-                }
-                map.insert(cache_key, full.clone());
+            let mut map = lock(&self.path_cache);
+            if map.len() > 256 {
+                map.clear();
             }
+            map.insert(cache_key, full.clone());
         }
         Ok(full)
     }
 }
 
-fn spawn_pool_thread(index: usize, native_stack: usize, limits: Limits, cache: Option<Weak<Inner>>) -> PoolThread {
+/// Starts pool thread `index`, answering its queue. Thread 0 also sweeps the bytecode cache.
+fn spawn_pool_thread(
+    inner: &Arc<Inner>,
+    index: usize,
+    load: Arc<AtomicUsize>,
+    in_js: Arc<AtomicUsize>,
+) -> std::io::Result<mpsc::UnboundedSender<Job>> {
+    #[cfg(test)]
+    if inner.fail_spawns.load(Ordering::SeqCst) > 0 {
+        inner.fail_spawns.fetch_sub(1, Ordering::SeqCst);
+        return Err(std::io::Error::other("injected start failure"));
+    }
+    let native_stack = inner.limits.stack_bytes + 4 * 1024 * 1024;
+    let limits = inner.limits.clone();
+    let cache = (index == 0).then(|| Arc::downgrade(inner));
+    let (pooled, started) = (inner.pooled.clone(), inner.runtimes.clone());
     let (tx, mut rx) = mpsc::unbounded_channel::<Job>();
-    let load = Arc::new(AtomicUsize::new(0));
-    let load_t = load.clone();
+    let load_t = load;
     std::thread::Builder::new()
         .name(format!("mini-js-{index}"))
         .stack_size(native_stack)
         .spawn(move || {
-            let rt = match tokio::runtime::Builder::new_current_thread().enable_time().build() {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+            {
                 Ok(rt) => rt,
                 Err(e) => {
                     tracing::error!("worker pool thread could not start: {e}");
@@ -335,14 +632,13 @@ fn spawn_pool_thread(index: usize, native_stack: usize, limits: Limits, cache: O
                 }
             };
             let local = tokio::task::LocalSet::new();
-            let rt_pool: Rc<RefCell<Vec<(AsyncRuntime, Instant)>>> = Rc::new(RefCell::new(Vec::with_capacity(MAX_POOLED_RUNTIMES_PER_THREAD)));
+            let rt_pool = RuntimePool::new(pooled, started, in_js);
             local.block_on(&rt, async move {
-                let trim_age = Duration::from_secs(IDLE_RUNTIME_TRIM_SECS);
-                let sweep_every = if cache.is_some() {
-                    Duration::from_millis(limits.idle_ms.max(20)).min(trim_age)
-                } else {
-                    trim_age
-                };
+                // A prepared context waits no longer than an app's bytecode does, and never long: what an idle
+                // thread holds is gone after one or two sweeps.
+                let trim_age = Duration::from_secs(IDLE_RUNTIME_TRIM_SECS)
+                    .min(Duration::from_millis(limits.idle_ms.max(20)));
+                let sweep_every = trim_age;
                 let start = tokio::time::Instant::now() + sweep_every;
                 let mut sweep = tokio::time::interval_at(start, sweep_every);
                 sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -350,7 +646,7 @@ fn spawn_pool_thread(index: usize, native_stack: usize, limits: Limits, cache: O
                     let job = tokio::select! {
                         job = rx.recv() => job,
                         _ = sweep.tick() => {
-                            rt_pool.borrow_mut().retain(|(_, at)| at.elapsed() < trim_age);
+                            rt_pool.trim(trim_age);
                             if let Some(inner) = cache.as_ref().and_then(Weak::upgrade) {
                                 inner.evict_idle();
                             }
@@ -358,18 +654,17 @@ fn spawn_pool_thread(index: usize, native_stack: usize, limits: Limits, cache: O
                         }
                     };
                     let Some(job) = job else { break };
-                    let load = load_t.clone();
+                    let share = LoadShare {
+                        load: load_t.clone(),
+                        held: LOAD_RUNNING,
+                    };
                     let limits = limits.clone();
                     let pool = rt_pool.clone();
-                    tokio::task::spawn_local(async move {
-                        run_job(job, &limits, &pool).await;
-                        load.fetch_sub(1, Ordering::SeqCst);
-                    });
+                    tokio::task::spawn_local(run_job(job, limits, pool, share));
                 }
             });
-        })
-        .expect("spawn worker pool thread");
-    PoolThread { tx, load }
+        })?;
+    Ok(tx)
 }
 
 /// Sets `cancel` when the caller drops the future (so the interrupt handler stops the JS) and
@@ -382,9 +677,7 @@ struct CancelOnDrop {
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.cancel.cancel();
-        if let Ok(mut r) = self.inner.running.lock() {
-            r.retain(|(id, _, _)| *id != self.call_id);
-        }
+        lock(&self.inner.running).retain(|(id, _, _)| *id != self.call_id);
     }
 }
 
@@ -416,12 +709,13 @@ impl WorkerExecutor for QuickJsExecutor {
         let inner = self.inner.clone();
         Box::pin(async move {
             let limits = &inner.limits;
-            let def = app
-                .manifest
-                .action(&action)
-                .ok_or_else(|| MiniError::not_found(format!("{} has no action {action}", app.manifest.name)))?;
+            let def = app.manifest.action(&action).ok_or_else(|| {
+                MiniError::not_found(format!("{} has no action {action}", app.manifest.name))
+            })?;
             if def.handler != Handler::Worker {
-                return Err(MiniError::invalid(format!("action {action} is handled by the app's UI, not its worker")));
+                return Err(MiniError::invalid(format!(
+                    "action {action} is handled by the app's UI, not its worker"
+                )));
             }
             let rel_worker = app
                 .manifest
@@ -431,17 +725,29 @@ impl WorkerExecutor for QuickJsExecutor {
                 .ok_or_else(|| MiniError::invalid(format!("{} has no worker", app.manifest.name)))?
                 .to_string();
             let rel_path = Path::new(&rel_worker);
-            if rel_path.is_absolute() || rel_path.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-                return Err(MiniError::invalid("entry.worker must be a relative path inside the package"));
+            if rel_path.is_absolute()
+                || rel_path
+                    .components()
+                    .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+            {
+                return Err(MiniError::invalid(
+                    "entry.worker must be a relative path inside the package",
+                ));
             }
-            let timeout_ms = def.timeout_ms.unwrap_or(limits.default_timeout_ms).clamp(1, limits.max_timeout_ms);
+            let timeout_ms = def
+                .timeout_ms
+                .unwrap_or(limits.default_timeout_ms)
+                .clamp(1, limits.max_timeout_ms);
 
+            let permit = inner.admit(&app.id)?;
             let cancel = Arc::new(CancelToken::new());
             let call_id = inner.next_call.fetch_add(1, Ordering::SeqCst) as u64;
-            if let Ok(mut r) = inner.running.lock() {
-                r.push((call_id, app.id.clone(), cancel.clone()));
-            }
-            let _guard = CancelOnDrop { cancel: cancel.clone(), inner: inner.clone(), call_id };
+            lock(&inner.running).push((call_id, app.id.clone(), cancel.clone()));
+            let _guard = CancelOnDrop {
+                cancel: cancel.clone(),
+                inner: inner.clone(),
+                call_id,
+            };
             let (reply, rx) = oneshot::channel();
             let job = Job {
                 app,
@@ -457,21 +763,16 @@ impl WorkerExecutor for QuickJsExecutor {
                 host: tokio::runtime::Handle::try_current().ok(),
                 reply,
                 inner: inner.clone(),
+                permit,
             };
-            // Least-loaded pool thread.
-            let pool = inner.pool();
-            let t = pool.iter().min_by_key(|t| t.load.load(Ordering::SeqCst)).expect("pool has threads");
-            t.load.fetch_add(1, Ordering::SeqCst);
-            if t.tx.send(job).is_err() {
-                t.load.fetch_sub(1, Ordering::SeqCst);
-                return Err(MiniError::internal("worker runtime is not running"));
-            }
-            rx.await.unwrap_or_else(|_| Err(MiniError::internal("worker runtime stopped")))
+            inner.dispatch(job)?;
+            rx.await
+                .unwrap_or_else(|_| Err(MiniError::internal("worker runtime stopped")))
         })
     }
 
     fn stop(&self, app_id: &str) -> usize {
-        let Ok(running) = self.inner.running.lock() else { return 0 };
+        let running = lock(&self.inner.running);
         let mut n = 0;
         for (_, app, cancel) in running.iter() {
             if app == app_id && cancel.cancel() {
@@ -484,8 +785,7 @@ impl WorkerExecutor for QuickJsExecutor {
 
 // ---------------------------------------------------------------- execution
 
-/// Host-side services lent to one call, shared by the JS bridge functions.
-#[derive(Clone)]
+/// Host-side services lent to one call, shared (one `Arc`) by the JS bridge functions.
 struct Bridge {
     env: Arc<dyn HostEnv>,
     actor: Actor,
@@ -497,6 +797,20 @@ struct Bridge {
     deadline: Instant,
     logs: Arc<Mutex<Vec<LogLine>>>,
     max_log_lines: usize,
+    /// The most a value the worker hands to the host may cost (`Limits::heap_bytes`).
+    max_value_bytes: usize,
+}
+
+/// The call a context is running, if any. The bridge functions are installed when the context is built, ahead
+/// of the call, and read the call from here: it is empty until the call starts and again once it is over.
+/// (`Arc<Mutex<..>>`, not `Rc<RefCell<..>>`: rquickjs is built with `parallel`, which wants what crosses into
+/// `async_with` to be `Send`. Only the pool thread ever touches it.)
+type Slot = Arc<Mutex<Option<Arc<Bridge>>>>;
+
+fn active(slot: &Slot) -> MiniResult<Arc<Bridge>> {
+    lock(slot)
+        .clone()
+        .ok_or_else(|| MiniError::internal("the worker call is over"))
 }
 
 /// Aborts a host task when the JS side stops waiting for it (timeout, cancel).
@@ -508,15 +822,103 @@ impl Drop for AbortOnDrop {
 }
 
 const MAX_STREAM_CHUNKS: usize = 100_000;
+
+/// How many bytes `v` is as JSON, without building the text.
+fn json_len(v: &Value) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut n = Count(0);
+    let _ = serde_json::to_writer(&mut n, v);
+    n.0
+}
 const MAX_LOG_LINE: usize = 4096;
 const INVOKE_WAIT_MS: u64 = 120_000;
 
-fn envelope(res: MiniResult<Value>) -> String {
-    let v = match res {
-        Ok(v) => json!({ "ok": v }),
-        Err(e) => json!({ "err": e }),
+/// What the prelude's `unwrap` reads: `{ok: value}` or `{err: {code, message, detail}}`.
+fn envelope<'js>(ctx: &Ctx<'js>, res: MiniResult<Value>) -> rquickjs::Result<JsValue<'js>> {
+    let out = Object::new(ctx.clone())?;
+    match res {
+        Ok(v) => out.prop("ok", convert::data(convert::json_to_js(ctx, &v)?))?,
+        Err(e) => {
+            let e = serde_json::to_value(&e).unwrap_or_else(
+                |_| json!({ "code": "internal", "message": "unserializable result" }),
+            );
+            out.prop("err", convert::data(convert::json_to_js(ctx, &e)?))?
+        }
+    }
+    Ok(out.into_value())
+}
+
+/// Why a value the worker handed over could not be read.
+enum ArgStop<'js> {
+    /// Reading it threw (a `toJSON`, a getter, a cycle): the thrown value, for the worker to catch.
+    Thrown(JsValue<'js>),
+    Invalid(String),
+}
+
+/// A value the worker hands to the host, read as `JSON.stringify` would write it; `{}` for `undefined` and for
+/// what JSON cannot say (a function, a symbol).
+fn read_arg<'js>(ctx: &Ctx<'js>, v: JsValue<'js>, max_bytes: usize) -> Result<Value, ArgStop<'js>> {
+    if v.is_undefined() {
+        return Ok(json!({}));
+    }
+    match convert::js_to_json(ctx, v, max_bytes) {
+        Ok(v) => Ok(v.unwrap_or_else(|| json!({}))),
+        Err(ConvertError::Js(e)) if e.is_exception() => Err(ArgStop::Thrown(ctx.catch())),
+        Err(ConvertError::Js(e)) => Err(ArgStop::Invalid(e.to_string())),
+        Err(ConvertError::Invalid(m)) => Err(ArgStop::Invalid(m)),
+        Err(ConvertError::TooLarge) => Err(ArgStop::Invalid("the value is too large".into())),
+    }
+}
+
+/// What the bridge function answers when `read_arg` stopped: the thrown value again, or an `invalid` envelope.
+fn arg_stopped<'js>(
+    ctx: &Ctx<'js>,
+    stop: ArgStop<'js>,
+    what: &str,
+) -> rquickjs::Result<JsValue<'js>> {
+    match stop {
+        ArgStop::Thrown(v) => Err(ctx.throw(v)),
+        ArgStop::Invalid(m) => envelope(
+            ctx,
+            Err(MiniError::invalid(format!("{what} is not JSON: {m}"))),
+        ),
+    }
+}
+
+/// The UTF-8 of a JS string, U+FFFD for each lone surrogate (what `TextEncoder.encode` answers).
+fn utf8_bytes(text: &rquickjs::String<'_>) -> rquickjs::Result<Vec<u8>> {
+    let ctx = text.ctx().as_raw().as_ptr();
+    let mut len = std::mem::MaybeUninit::uninit();
+    // SAFETY: `text` is a live string of `ctx`; the C string is copied and freed before anything else runs.
+    let mut bytes = unsafe {
+        let ptr = rquickjs::qjs::JS_ToCStringLen(ctx, len.as_mut_ptr(), text.as_raw());
+        if ptr.is_null() {
+            return Err(rquickjs::Error::Exception);
+        }
+        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len.assume_init()).to_vec();
+        rquickjs::qjs::JS_FreeCString(ctx, ptr);
+        bytes
     };
-    serde_json::to_string(&v).unwrap_or_else(|_| r#"{"err":{"code":"internal","message":"unserializable result"}}"#.into())
+    // QuickJS writes a lone surrogate as the three bytes ED A0..BF xx, which UTF-8 never contains otherwise.
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if bytes[i] == 0xED && bytes[i + 1] >= 0xA0 {
+            bytes[i..i + 3].copy_from_slice(&[0xEF, 0xBF, 0xBD]);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    Ok(bytes)
 }
 
 impl Bridge {
@@ -532,77 +934,104 @@ impl Bridge {
             Some(h) => {
                 let jh = h.spawn(f);
                 let _abort = AbortOnDrop(jh.abort_handle());
-                jh.await.unwrap_or_else(|_| Err(MiniError::internal("host call failed")))
+                jh.await
+                    .unwrap_or_else(|_| Err(MiniError::internal("host call failed")))
             }
             None => f.await,
         }
     }
 
-    async fn cap(&self, capability: String, op: String, args: String) -> String {
-        let args: Value = match serde_json::from_str(&args) {
-            Ok(v) => v,
-            Err(e) => return envelope(Err(MiniError::invalid(format!("capability args are not JSON: {e}")))),
-        };
-        let fut = self.env.cap(self.actor.clone(), self.app_id.clone(), self.context.clone(), capability, op, args);
-        let res = self
-            .on_host(async move {
-                match fut.await? {
-                    CapOutput::Json(v) => Ok(v),
-                    CapOutput::Stream(mut s) => {
-                        use futures_util::StreamExt;
-                        let mut chunks = Vec::new();
-                        while let Some(c) = s.next().await {
-                            if chunks.len() >= MAX_STREAM_CHUNKS {
-                                return Err(MiniError::invalid("capability stream is too long for a worker"));
-                            }
-                            chunks.push(c);
+    async fn cap(&self, capability: String, op: String, args: Value) -> MiniResult<Value> {
+        let fut = self.env.cap(
+            self.actor.clone(),
+            self.app_id.clone(),
+            self.context.clone(),
+            capability,
+            op,
+            args,
+        );
+        let max_bytes = self.max_value_bytes;
+        self.on_host(async move {
+            match fut.await? {
+                CapOutput::Json(v) => Ok(v),
+                CapOutput::Stream(mut s) => {
+                    use futures_util::StreamExt;
+                    let mut chunks = Vec::new();
+                    // The chunks become one value in the worker: the same byte limit as any value handed across.
+                    let mut bytes = 0usize;
+                    while let Some(c) = s.next().await {
+                        if chunks.len() >= MAX_STREAM_CHUNKS {
+                            return Err(MiniError::invalid(
+                                "capability stream is too long for a worker",
+                            ));
                         }
-                        Ok(Value::Array(chunks))
+                        bytes = bytes.saturating_add(json_len(&c));
+                        if bytes > max_bytes {
+                            return Err(MiniError::invalid(format!(
+                                "capability stream is too large for a worker (limit {} MB)",
+                                max_bytes / (1024 * 1024)
+                            )));
+                        }
+                        chunks.push(c);
                     }
+                    Ok(Value::Array(chunks))
                 }
-            })
-            .await;
-        envelope(res)
+            }
+        })
+        .await
     }
 
-    async fn invoke(&self, action: String, input: String) -> String {
-        let input: Value = match serde_json::from_str(&input) {
-            Ok(v) => v,
-            Err(e) => return envelope(Err(MiniError::invalid(format!("action input is not JSON: {e}")))),
-        };
+    async fn invoke(&self, action: String, input: Value) -> MiniResult<Value> {
         // Agents stay agents (their rules and Ask/Full mode keep applying); anyone else calls as the app.
-        let actor = if self.actor.is_agentic() { self.actor.clone() } else { Actor::App { app_id: self.app_id.clone() } };
+        let actor = if self.actor.is_agentic() {
+            self.actor.clone()
+        } else {
+            Actor::App {
+                app_id: self.app_id.clone(),
+            }
+        };
         let wait_ms = (self.remaining().as_millis() as u64).min(INVOKE_WAIT_MS);
-        let req = InvokeRequest { action, input, context: Some(self.context.clone()), task: self.task.clone(), wait_ms };
+        let req = InvokeRequest {
+            action,
+            input,
+            context: Some(self.context.clone()),
+            task: self.task.clone(),
+            wait_ms,
+            stain: None,
+            claim: None,
+            idempotency_key: None,
+        };
         let fut = self.env.invoke(actor, req);
-        let res = self
-            .on_host(async move {
-                match fut.await? {
-                    InvokeResponse::Ok { output, .. } => Ok(output),
-                    InvokeResponse::Pending { request, expires_at, .. } => Err(MiniError::new(
-                        ErrorCode::Timeout,
-                        "The person has not decided on this request yet",
-                    )
-                    .with_detail(json!({ "request": request, "expiresAt": expires_at }))),
-                    InvokeResponse::Denied { error, .. } => Err(error),
-                }
-            })
-            .await;
-        envelope(res)
+        self.on_host(async move {
+            match fut.await? {
+                InvokeResponse::Ok { output, .. } => Ok(output),
+                InvokeResponse::Pending {
+                    request,
+                    expires_at,
+                    ..
+                } => Err(MiniError::new(
+                    ErrorCode::Timeout,
+                    "The person has not decided on this request yet",
+                )
+                .with_detail(json!({ "request": request, "expiresAt": expires_at }))),
+                InvokeResponse::Denied { error, .. } => Err(error),
+            }
+        })
+        .await
     }
 
     /// `ctx.widgets.update(widgetId, data)`: hand new `WidgetData` for one of the app's own widgets to the widget runtime.
-    fn widget_update(&self, widget: String, input: String, data: String) -> String {
-        let res = (|| {
-            let input: Value = if input.is_empty() { json!({}) } else { serde_json::from_str(&input).map_err(|e| MiniError::invalid(format!("widget input is not JSON: {e}")))? };
-            let data: Value = serde_json::from_str(&data).map_err(|e| MiniError::invalid(format!("widget data is not JSON: {e}")))?;
-            self.env.widget_push(&self.app_id, &self.context, &widget, &input, data)
-        })();
-        envelope(res)
+    fn widget_update(&self, widget: String, input: Value, data: Value) -> MiniResult<Value> {
+        self.env
+            .widget_push(&self.app_id, &self.context, &widget, &input, data)
     }
 
     async fn sleep(&self, ms: f64) {
-        let ms = if ms.is_finite() && ms > 0.0 { ms as u64 } else { 0 };
+        let ms = if ms.is_finite() && ms > 0.0 {
+            ms as u64
+        } else {
+            0
+        };
         let d = Duration::from_millis(ms);
         if d >= self.remaining() {
             // Would fire after the call's deadline: never fire; the call times out instead.
@@ -624,73 +1053,162 @@ impl Bridge {
         // What an app prints can be the person's own content (a chat, a page). The host log gets the text only
         // when asked for (`MINI_LOG_APP_CONSOLE=1`, developing an app); otherwise a line with the length. The
         // caller still receives the full `logs` of the call (data protection, log hygiene).
-        let shown: &str = if app_console_in_log() { &text } else { "(text withheld from the host log)" };
+        let shown: &str = if app_console_in_log() {
+            &text
+        } else {
+            "(text withheld from the host log)"
+        };
         let len = text.chars().count();
         match level {
-            "error" => tracing::error!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
-            "warn" => tracing::warn!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
-            "debug" => tracing::debug!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
+            "error" => {
+                tracing::error!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
+            }
+            "warn" => {
+                tracing::warn!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
+            }
+            "debug" => {
+                tracing::debug!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}")
+            }
             _ => tracing::info!(target: "mini_worker", app = %self.app_id, chars = len, "{shown}"),
         }
-        if let Ok(mut logs) = self.logs.lock() {
-            if logs.len() < self.max_log_lines {
-                logs.push(LogLine { level: level.to_string(), text, at: now_ms() });
-            }
+        let mut logs = lock(&self.logs);
+        if logs.len() < self.max_log_lines {
+            logs.push(LogLine {
+                level: level.to_string(),
+                text,
+                at: now_ms(),
+            });
         }
     }
 }
 
-fn install_bridges<'js>(ctx: &Ctx<'js>, b: &Bridge) -> rquickjs::Result<()> {
+/// Installs the private bridge functions the prelude captures. They belong to the context, not to a call: each
+/// reads the running call from `slot` when it is called.
+fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     let g = ctx.globals();
-    let bl = b.clone();
+    let s = slot.clone();
     g.set(
         "__mini_log",
         Function::new(ctx.clone(), move |level: String, text: String| {
-            bl.log(&level, &text);
+            if let Ok(b) = active(&s) {
+                b.log(&level, &text);
+            }
         })?,
     )?;
-    let bc = b.clone();
+    let s = slot.clone();
     g.set(
         "__mini_cap",
         Function::new(
             ctx.clone(),
-            Async(move |capability: String, op: String, args: String| {
-                let b = bc.clone();
-                async move { b.cap(capability, op, args).await }
-            }),
+            Async(
+                move |ctx: Ctx<'js>, capability: String, op: String, args: JsValue<'js>| {
+                    // The args are read now, while the worker's statement runs, as `JSON.stringify(args)` was.
+                    let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
+                    async move {
+                        match call {
+                            Ok((Ok(args), b)) => envelope(&ctx, b.cap(capability, op, args).await),
+                            Ok((Err(stop), _)) => arg_stopped(&ctx, stop, "capability args"),
+                            Err(e) => envelope(&ctx, Err(e)),
+                        }
+                    }
+                },
+            ),
         )?,
     )?;
-    let bi = b.clone();
+    let s = slot.clone();
     g.set(
         "__mini_invoke",
         Function::new(
             ctx.clone(),
-            Async(move |action: String, input: String| {
-                let b = bi.clone();
-                async move { b.invoke(action, input).await }
+            Async(move |ctx: Ctx<'js>, action: String, input: JsValue<'js>| {
+                let call = active(&s).map(|b| (read_arg(&ctx, input, b.max_value_bytes), b));
+                async move {
+                    match call {
+                        Ok((Ok(input), b)) => envelope(&ctx, b.invoke(action, input).await),
+                        Ok((Err(stop), _)) => arg_stopped(&ctx, stop, "action input"),
+                        Err(e) => envelope(&ctx, Err(e)),
+                    }
+                }
             }),
         )?,
     )?;
-    let bw = b.clone();
+    let s = slot.clone();
     g.set(
         "__mini_widget_update",
-        Function::new(ctx.clone(), move |widget: String, input: String, data: String| bw.widget_update(widget, input, data))?,
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, widget: String, input: JsValue<'js>, data: JsValue<'js>| {
+                let b = match active(&s) {
+                    Ok(b) => b,
+                    Err(e) => return envelope(&ctx, Err(e)),
+                };
+                let input = match read_arg(&ctx, input, b.max_value_bytes) {
+                    Ok(v) => v,
+                    Err(stop) => return arg_stopped(&ctx, stop, "widget input"),
+                };
+                let data = match read_arg(&ctx, data, b.max_value_bytes) {
+                    Ok(v) => v,
+                    Err(stop) => return arg_stopped(&ctx, stop, "widget data"),
+                };
+                envelope(&ctx, b.widget_update(widget, input, data))
+            },
+        )?,
     )?;
-    let bs = b.clone();
+    let s = slot.clone();
     g.set(
         "__mini_sleep",
         Function::new(
             ctx.clone(),
             Async(move |ms: f64| {
-                let b = bs.clone();
-                async move { b.sleep(ms).await }
+                let b = active(&s);
+                async move {
+                    match b {
+                        Ok(b) => b.sleep(ms).await,
+                        // No call is running: a timer of nobody's never fires.
+                        Err(_) => std::future::pending::<()>().await,
+                    }
+                }
             }),
         )?,
     )?;
     // Time-zone questions for the `Intl` shim (intl.js): undefined for a name that is not an IANA zone.
-    g.set("__mini_tz", Function::new(ctx.clone(), |zone: String, epoch_ms: f64| tz::lookup(&zone, epoch_ms))?)?;
-    g.set("__mini_tz_default", Function::new(ctx.clone(), tz::default_zone)?)?;
-    g.set("__mini_uuid", Function::new(ctx.clone(), || uuid::Uuid::new_v4().to_string())?)?;
+    g.set(
+        "__mini_tz",
+        Function::new(ctx.clone(), |zone: String, epoch_ms: f64| {
+            tz::lookup(&zone, epoch_ms)
+        })?,
+    )?;
+    g.set(
+        "__mini_tz_default",
+        Function::new(ctx.clone(), tz::default_zone)?,
+    )?;
+    // The `Intl` shim itself, evaluated the first time the worker asks: answers its `installIntl` function.
+    g.set(
+        "__mini_intl",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>| -> rquickjs::Result<JsValue<'js>> {
+                let module = match INTL_BYTECODE.get() {
+                    // SAFETY: produced by `Module::write` of this same QuickJS build in this process.
+                    Some(bc) => unsafe { Module::load(ctx.clone(), bc)? },
+                    None => {
+                        let m = Module::declare(ctx.clone(), "__mini_intl.js", INTL)?;
+                        if let Ok(bc) = m.write(rquickjs::module::WriteOptions::default()) {
+                            let _ = INTL_BYTECODE.set(bc);
+                        }
+                        m
+                    }
+                };
+                // No imports and no top-level await: the module is evaluated when `eval` returns.
+                let (module, _done) = module.eval()?;
+                module.namespace()?.get("default")
+            },
+        )?,
+    )?;
+    g.set(
+        "__mini_uuid",
+        Function::new(ctx.clone(), || uuid::Uuid::new_v4().to_string())?,
+    )?;
     g.set(
         "__mini_random",
         Function::new(ctx.clone(), |n: usize| {
@@ -704,12 +1222,21 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, b: &Bridge) -> rquickjs::Result<()> {
         })?,
     )?;
     g.set(
-        "__mini_utf8",
+        "__miniUtf8Decode",
         Function::new(ctx.clone(), |bytes: TypedArray<'js, u8>| {
             // SAFETY: no JS executes while `slice` is borrowed inside `from_utf8_lossy`.
             let slice = unsafe { bytes.as_bytes() }.unwrap_or(&[]);
             String::from_utf8_lossy(slice).into_owned()
         })?,
+    )?;
+    g.set(
+        "__miniUtf8Encode",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, text: rquickjs::String<'js>| -> rquickjs::Result<TypedArray<'js, u8>> {
+                TypedArray::new(ctx, utf8_bytes(&text)?)
+            },
+        )?,
     )?;
     Ok(())
 }
@@ -717,7 +1244,9 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, b: &Bridge) -> rquickjs::Result<()> {
 fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
     match e {
         CaughtError::Exception(exc) => {
-            let message = exc.message().unwrap_or_else(|| "worker threw an error".into());
+            let message = exc
+                .message()
+                .unwrap_or_else(|| "worker threw an error".into());
             let stack = exc.stack();
             let obj: &Object<'js> = exc.as_object();
             let name: Option<String> = obj.get::<_, Option<String>>("name").ok().flatten();
@@ -743,7 +1272,8 @@ fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
             if let Some(d) = detail_in {
                 detail.insert("detail".into(), d);
             }
-            MiniError::new(code.unwrap_or(ErrorCode::WorkerError), message).with_detail(Value::Object(detail))
+            MiniError::new(code.unwrap_or(ErrorCode::WorkerError), message)
+                .with_detail(Value::Object(detail))
         }
         CaughtError::Value(v) => {
             let text = ctx
@@ -784,55 +1314,251 @@ fn settings_defaults(app: &InstalledApp) -> Value {
     Value::Object(m)
 }
 
-async fn run_job(job: Job, limits: &Limits, rt_pool: &Rc<RefCell<Vec<(AsyncRuntime, Instant)>>>) {
-    let Job { app, action, input, actor, context, task, env, rel_worker, timeout, cancel, host, reply, inner } = job;
-    let immutable = app.source != "dev" && !app.sha256.is_empty();
-    let (code, cache_key) = if let Some(bc) = immutable
-        .then(|| inner.lookup_immutable(&app.id, &rel_worker, &app.version, &app.sha256))
-        .flatten()
-    {
-        (Code::Bytecode(bc), None)
-    } else {
-        let path = match inner.resolve_worker_path(&app, &rel_worker) {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = reply.send(Err(e));
-                return;
-            }
-        };
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) => m,
-            Err(e) => {
-                let _ = reply.send(Err(MiniError::not_found(format!("worker file missing for {}: {e}", app.id))));
-                return;
-            }
-        };
-        if meta.len() > limits.max_source_bytes {
-            let _ = reply.send(Err(MiniError::invalid("worker file is too large")));
-            return;
+/// A runtime with one context no call has run in: the bridges are installed and the prelude is evaluated, so a
+/// call only has to load the worker module and run. A context serves exactly one call and is then dropped.
+struct Pristine {
+    ctx: AsyncContext,
+    rt: AsyncRuntime,
+    slot: Slot,
+    since: Instant,
+}
+
+/// The pristine runtimes of one pool thread, the newest last, and the executor's count of all its threads'.
+/// Trimmed by the thread's sweep, so a thread nobody calls keeps none.
+#[derive(Clone)]
+struct RuntimePool {
+    waiting: Rc<RefCell<Vec<Pristine>>>,
+    count: Arc<AtomicUsize>,
+    /// The executor's count of runtimes created.
+    started: Arc<AtomicUsize>,
+    /// The thread's "in JS" count (see [`PoolThread::in_js`]).
+    in_js: Arc<AtomicUsize>,
+}
+
+impl RuntimePool {
+    fn new(count: Arc<AtomicUsize>, started: Arc<AtomicUsize>, in_js: Arc<AtomicUsize>) -> Self {
+        Self {
+            waiting: Rc::new(RefCell::new(Vec::with_capacity(
+                MAX_POOLED_RUNTIMES_PER_THREAD,
+            ))),
+            count,
+            started,
+            in_js,
         }
-        let cache_key = CacheKey {
-            version: app.version.clone(),
-            sha256: app.sha256.clone(),
-            path: path.clone(),
-            len: meta.len(),
-            mtime: meta.modified().ok(),
+    }
+
+    fn take(&self) -> Option<Pristine> {
+        let taken = self.waiting.borrow_mut().pop();
+        if taken.is_some() {
+            self.count.fetch_sub(1, Ordering::Relaxed);
+        }
+        taken
+    }
+
+    fn has_room(&self) -> bool {
+        self.waiting.borrow().len() < MAX_POOLED_RUNTIMES_PER_THREAD
+    }
+
+    /// Keeps `p` for a later call, unless the pool filled up meanwhile.
+    fn put(&self, p: Pristine) {
+        if self.has_room() {
+            self.waiting.borrow_mut().push(p);
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Drops the runtimes that have waited `age` or longer.
+    fn trim(&self, age: Duration) {
+        let old: Vec<Pristine> = {
+            let mut waiting = self.waiting.borrow_mut();
+            let (keep, old) = waiting.drain(..).partition(|p| p.since.elapsed() < age);
+            *waiting = keep;
+            old
         };
-        let code = match inner.lookup(&app.id, &rel_worker, &cache_key) {
-            Some(bc) => Code::Bytecode(bc),
-            None => match std::fs::read_to_string(&cache_key.path) {
-                Ok(src) => Code::Source(src),
+        self.count.fetch_sub(old.len(), Ordering::Relaxed);
+    }
+}
+
+impl Drop for RuntimePool {
+    fn drop(&mut self) {
+        // The last handle of a thread that is ending: its runtimes go with it.
+        if Rc::strong_count(&self.waiting) == 1 {
+            self.count
+                .fetch_sub(self.waiting.borrow().len(), Ordering::Relaxed);
+        }
+    }
+}
+
+/// Builds a pristine context, on `rt` when one is given (a runtime whose last context is gone and collected).
+async fn pristine(
+    rt: Option<AsyncRuntime>,
+    limits: &Limits,
+    rt_pool: &RuntimePool,
+) -> MiniResult<Pristine> {
+    let rt = match rt {
+        Some(rt) => rt,
+        None => {
+            let rt = AsyncRuntime::new()
+                .map_err(|e| MiniError::internal(format!("cannot start worker runtime: {e}")))?;
+            rt_pool.started.fetch_add(1, Ordering::Relaxed);
+            rt.set_gc_threshold(GC_THRESHOLD_BYTES).await;
+            rt.set_memory_limit(limits.heap_bytes).await;
+            rt.set_max_stack_size(limits.stack_bytes).await;
+            rt
+        }
+    };
+    let ctx = AsyncContext::full(&rt)
+        .await
+        .map_err(|e| MiniError::internal(format!("cannot create worker context: {e}")))?;
+    let slot: Slot = Arc::new(Mutex::new(None));
+    let s = slot.clone();
+    ctx.async_with(async move |ctx| -> MiniResult<()> {
+        let r: rquickjs::Result<()> = async {
+            install_bridges(&ctx, &s)?;
+            let prelude = match PRELUDE_BYTECODE.get() {
+                // SAFETY: produced by `Module::write` of this same QuickJS build in this process.
+                Some(bc) => unsafe { Module::load(ctx.clone(), bc)? },
+                None => {
+                    let m = Module::declare(ctx.clone(), "__mini_prelude.js", PRELUDE)?;
+                    if let Ok(bc) = m.write(rquickjs::module::WriteOptions::default()) {
+                        let _ = PRELUDE_BYTECODE.set(bc);
+                    }
+                    m
+                }
+            };
+            let (_, done) = prelude.eval()?;
+            done.into_future::<()>().await
+        }
+        .await;
+        r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
+    })
+    .await
+    .map_err(|e| MiniError::internal(format!("cannot prepare worker context: {}", e.message)))?;
+    Ok(Pristine {
+        ctx,
+        rt,
+        slot,
+        since: Instant::now(),
+    })
+}
+
+/// What a call leaves behind, to be cleaned up after the caller has its answer. Fields drop in this order: the
+/// context before its runtime, the bytecode last.
+struct Used {
+    ctx: AsyncContext,
+    rt: AsyncRuntime,
+    /// The call ran to its end (a result or an ordinary error) without hitting a limit: the runtime may serve
+    /// another context.
+    reusable: bool,
+    /// The call ended in an error.
+    failed: bool,
+    /// The worker's bytecode, kept until the context that loaded it is gone.
+    bytecode: Option<Arc<Vec<u8>>>,
+}
+
+/// Frees what a call left and puts a pristine context in the pool for the next one. Runs after the reply is
+/// sent, so none of it (dropping the context, the collection, a new context, the prelude) is time a caller
+/// waits for; the thread still counts as loaded meanwhile, so the next call prefers another thread.
+async fn retire(used: Used, limits: &Limits, rt_pool: &RuntimePool) {
+    let Used {
+        ctx,
+        rt,
+        reusable,
+        failed,
+        bytecode,
+    } = used;
+    if reusable && failed {
+        // Nothing of the failed call may stay reachable from the runtime: drop a pending exception, if any.
+        ctx.with(|ctx| drop(ctx.catch())).await;
+    }
+    drop(ctx);
+    let rt = if reusable {
+        rt.set_interrupt_handler(None).await;
+        // A timer or a host call the worker did not wait for is still queued in the runtime and would run
+        // inside whichever call came next: such a runtime is not used again, and they die with it.
+        if rt.is_job_pending().await {
+            drop(rt);
+            None
+        } else {
+            // The context is a cycle of its own globals: only a collection frees it. Done here, every time, the
+            // collector has nothing to do in the middle of a call and what the call allocated is given back now.
+            rt.run_gc().await;
+            Some(rt)
+        }
+    } else {
+        drop(rt);
+        None
+    };
+    drop(bytecode);
+    if !rt_pool.has_room() {
+        return;
+    }
+    if let Ok(p) = pristine(rt, limits, rt_pool).await {
+        rt_pool.put(p);
+    }
+}
+
+async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: LoadShare) {
+    let (limits, rt_pool) = (&limits, &rt_pool);
+    let Job {
+        app,
+        action,
+        input,
+        actor,
+        context,
+        task,
+        env,
+        rel_worker,
+        timeout,
+        cancel,
+        host,
+        reply,
+        inner,
+        permit,
+    } = job;
+    let deadline = Instant::now() + timeout;
+    // The context first: a call that compiles the worker then holds the compile lock only while it compiles.
+    // (Taken in its own statement: the pool's borrow must end before the `await` below.)
+    let pooled = rt_pool.take();
+    let fresh = match pooled {
+        Some(p) => p,
+        None => {
+            inner.cold_starts.fetch_add(1, Ordering::Relaxed);
+            match pristine(None, limits, rt_pool).await {
+                Ok(p) => p,
                 Err(e) => {
-                    let _ = reply.send(Err(MiniError::internal(format!("cannot read worker for {}: {e}", app.id))));
+                    drop(permit);
+                    share.answered();
+                    let _ = reply.send(Err(e));
                     return;
                 }
-            },
-        };
-        (code, Some(cache_key))
+            }
+        }
+    };
+    let code = match resolve_code(
+        &inner,
+        &app,
+        &rel_worker,
+        limits,
+        deadline,
+        timeout,
+        &cancel,
+    )
+    .await
+    {
+        Ok(code) => code,
+        Err(e) => {
+            // No call ran in the context: it waits for the next one.
+            rt_pool.put(fresh);
+            drop(permit);
+            share.answered();
+            let _ = reply.send(Err(e));
+            return;
+        }
     };
 
     let logs = Arc::new(Mutex::new(Vec::new()));
-    let bridge = Bridge {
+    let bridge = Arc::new(Bridge {
         env: env.clone(),
         actor: actor.clone(),
         app_id: app.id.clone(),
@@ -840,10 +1566,11 @@ async fn run_job(job: Job, limits: &Limits, rt_pool: &Rc<RefCell<Vec<(AsyncRunti
         context: context.clone(),
         task: task.clone(),
         host,
-        deadline: Instant::now() + timeout,
+        deadline,
         logs: logs.clone(),
         max_log_lines: limits.max_log_lines,
-    };
+        max_value_bytes: limits.heap_bytes,
+    });
     let meta_val = json!({
         "actor": actor,
         "context": context,
@@ -855,21 +1582,35 @@ async fn run_job(job: Job, limits: &Limits, rt_pool: &Rc<RefCell<Vec<(AsyncRunti
         "app": { "id": app.id, "version": app.version, "name": app.manifest.name },
     });
     let stats = Arc::new(Mutex::new(RunStats::default()));
-    let res = execute(&bridge, limits, rt_pool, code, &rel_worker, &action, &input, &meta_val, timeout, cancel, stats.clone()).await;
-    let res = match res {
-        Ok((out, compiled)) => {
-            if let (Some(bc), Some(key)) = (compiled, cache_key) {
-                inner.store_bytecode(app.id.clone(), rel_worker.clone(), key, bc);
-            }
-            Ok(out)
-        }
-        Err(e) => Err(e),
-    };
-    let measured = stats.lock().map(|s| *s).unwrap_or_default();
+    let (res, used) = execute(
+        &bridge,
+        limits,
+        rt_pool,
+        fresh,
+        code,
+        &rel_worker,
+        &action,
+        &input,
+        &meta_val,
+        timeout,
+        cancel,
+        stats.clone(),
+    )
+    .await;
+    let measured = *lock(&stats);
 
-    let lines = logs.lock().map(|l| l.clone()).unwrap_or_default();
+    // The lines are moved out (the call is over, nothing logs to them any more) and made JSON once: the error detail
+    // gets a copy only when there is an error to attach them to; the activity event takes them.
+    let lines = std::mem::take(&mut *lock(&logs));
+    let line_count = lines.len();
+    let lines = Value::Array(
+        lines
+            .into_iter()
+            .map(|l| json!({ "level": l.level, "text": l.text, "at": l.at }))
+            .collect(),
+    );
     let res = match res {
-        Err(mut e) if !lines.is_empty() => {
+        Err(mut e) if line_count > 0 => {
             let mut d = match e.detail.take() {
                 Some(Value::Object(m)) => m,
                 Some(other) => {
@@ -879,13 +1620,13 @@ async fn run_job(job: Job, limits: &Limits, rt_pool: &Rc<RefCell<Vec<(AsyncRunti
                 }
                 None => serde_json::Map::new(),
             };
-            d.insert("logs".into(), json!(lines));
+            d.insert("logs".into(), lines.clone());
             e.detail = Some(Value::Object(d));
             Err(e)
         }
         other => other,
     };
-    if !lines.is_empty() {
+    if line_count > 0 {
         env.log_activity(ActivityEvent {
             id: mini_contract::new_id("act"),
             at: now_ms(),
@@ -893,21 +1634,120 @@ async fn run_job(job: Job, limits: &Limits, rt_pool: &Rc<RefCell<Vec<(AsyncRunti
             app_id: Some(app.id.clone()),
             kind: "worker.log".into(),
             action: Some(action.clone()),
-            summary: format!("{} worker logged {} line{}", bridge.app_name, lines.len(), if lines.len() == 1 { "" } else { "s" }),
-            result: if res.is_ok() { "ok".into() } else { "error".into() },
+            summary: format!(
+                "{} worker logged {line_count} line{}",
+                bridge.app_name,
+                if line_count == 1 { "" } else { "s" }
+            ),
+            result: if res.is_ok() {
+                "ok".into()
+            } else {
+                "error".into()
+            },
             detail: json!({ "logs": lines }),
             task: task.clone(),
             context: Some(context.clone()),
         });
     }
+    // The call's slot is given back before its answer, not after: a caller that calls again the moment it has
+    // the answer is not told the app is still busy with the call it just finished.
+    // So is the thread's load: from here the thread is only cleaning up.
+    drop(permit);
+    share.answered();
     let _ = reply.send(res.map(|v| (v, measured)));
+    if let Some(used) = used {
+        retire(used, limits, rt_pool).await;
+    }
 }
 
+/// The worker's code for a call: its cached bytecode, or its source for the call to compile. Concurrent first calls
+/// of one worker version compile it once: one holds the version's compile lock until its bytecode is cached (see
+/// [`CompileSink`]); the others wait for that, within their deadline and until stopped, then load the bytecode.
+async fn resolve_code(
+    inner: &Arc<Inner>,
+    app: &InstalledApp,
+    rel_worker: &str,
+    limits: &Limits,
+    deadline: Instant,
+    timeout: Duration,
+    cancel: &CancelToken,
+) -> MiniResult<Code> {
+    if app.source != "dev" && !app.sha256.is_empty() {
+        if let Some(bc) = inner.lookup_immutable(&app.id, rel_worker, &app.version, &app.sha256) {
+            return Ok(Code::Bytecode(bc));
+        }
+    }
+    let path = inner.resolve_worker_path(app, rel_worker)?;
+    let meta = std::fs::metadata(&path)
+        .map_err(|e| MiniError::not_found(format!("worker file missing for {}: {e}", app.id)))?;
+    if meta.len() > limits.max_source_bytes {
+        return Err(MiniError::invalid("worker file is too large"));
+    }
+    let key = CacheKey {
+        version: app.version.clone(),
+        sha256: app.sha256.clone(),
+        path,
+        len: meta.len(),
+        mtime: meta.modified().ok(),
+    };
+    if let Some(bc) = inner.lookup(&app.id, rel_worker, &key) {
+        return Ok(Code::Bytecode(bc));
+    }
+    let flight = inner.flight(&app.id, rel_worker, &app.version).lock_owned();
+    let flight = tokio::select! {
+        guard = flight => guard,
+        _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => return Err(timeout_error(timeout)),
+        _ = cancel.wait() => return Err(stopped_error()),
+    };
+    if let Some(bc) = inner.lookup(&app.id, rel_worker, &key) {
+        return Ok(Code::Bytecode(bc));
+    }
+    let src = std::fs::read_to_string(&key.path)
+        .map_err(|e| MiniError::internal(format!("cannot read worker for {}: {e}", app.id)))?;
+    inner.compiles.fetch_add(1, Ordering::Relaxed);
+    let sink = CompileSink {
+        inner: inner.clone(),
+        app_id: app.id.clone(),
+        rel_worker: rel_worker.to_owned(),
+        key,
+        _flight: flight,
+    };
+    Ok(Code::Source(src, sink))
+}
+
+fn timeout_error(timeout: Duration) -> MiniError {
+    MiniError::new(
+        ErrorCode::Timeout,
+        format!("The action took longer than {} ms", timeout.as_millis()),
+    )
+    .with_detail(json!({ "timeoutMs": timeout.as_millis() as u64 }))
+}
+
+fn stopped_error() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "The app was stopped.")
+}
+
+/// The message for an error that is QuickJS running out of heap or stack (judged on its own message), if it is one.
+fn exhaustion_message(e: &MiniError, heap_mb: usize) -> Option<String> {
+    let lower = e.message.to_ascii_lowercase();
+    if lower.contains("out of memory") {
+        Some(format!("The worker ran out of memory (limit {heap_mb} MB)"))
+    } else if lower.contains("stack overflow") || lower.contains("maximum call stack size exceeded")
+    {
+        Some("The worker overflowed its stack (too much recursion)".into())
+    } else {
+        None
+    }
+}
+
+/// Runs one call in a pristine context. Answers the result and what the call used, which the caller retires once
+/// the reply is sent.
 #[allow(clippy::too_many_arguments)]
 async fn execute(
-    bridge: &Bridge,
+    bridge: &Arc<Bridge>,
     limits: &Limits,
-    rt_pool: &Rc<RefCell<Vec<(AsyncRuntime, Instant)>>>,
+    rt_pool: &RuntimePool,
+    fresh: Pristine,
     code: Code,
     module_name: &str,
     action: &str,
@@ -916,40 +1756,28 @@ async fn execute(
     timeout: Duration,
     cancel: Arc<CancelToken>,
     stats: Arc<Mutex<RunStats>>,
-) -> MiniResult<(Value, Option<Vec<u8>>)> {
-    let timeout_err = || {
-        MiniError::new(ErrorCode::Timeout, format!("The action took longer than {} ms", timeout.as_millis()))
-            .with_detail(json!({ "timeoutMs": timeout.as_millis() as u64 }))
-    };
+) -> (MiniResult<Value>, Option<Used>) {
     let deadline = bridge.deadline;
     let timed_out = Arc::new(AtomicBool::new(false));
-    // Bytecode is loaded with JS_READ_OBJ_ROM_DATA (QuickJS may reference it): keep it alive
-    // until after the context is gone. Declared before the runtime/context so it drops after them.
-    let _keep_bytecode = match &code {
+    let bytecode = match &code {
         Code::Bytecode(b) => Some(b.clone()),
-        Code::Source(_) => None,
+        Code::Source(..) => None,
     };
-    let prelude_bc = PRELUDE_BYTECODE.get().cloned();
-    // Taken in its own statement: the pool's borrow must end before the `await` below.
-    let pooled = rt_pool.borrow_mut().pop();
-    let rt = match pooled {
-        Some((rt, _)) => rt,
-        None => {
-            let rt = AsyncRuntime::new().map_err(|e| MiniError::internal(format!("cannot start worker runtime: {e}")))?;
-            rt.set_gc_threshold(GC_THRESHOLD_BYTES).await;
-            rt
-        }
-    };
-    rt.set_memory_limit(limits.heap_bytes).await;
-    rt.set_max_stack_size(limits.stack_bytes).await;
+    let in_js = rt_pool.in_js.clone();
+    let Pristine { ctx, rt, slot, .. } = fresh;
+    *lock(&slot) = Some(bridge.clone());
     {
         let to = timed_out.clone();
         let c = cancel.clone();
+        let mut ticks: u32 = 0;
         rt.set_interrupt_handler(Some(Box::new(move || {
             if c.is_cancelled() {
                 return true;
             }
-            if Instant::now() >= deadline {
+            // QuickJS invokes this handler every ~10k bytecode ops; sample `Instant::now()` every 32 ticks to avoid
+            // excessive clock syscalls in tight loops while keeping deadline accuracy within a few milliseconds.
+            ticks = ticks.wrapping_add(1);
+            if (ticks & 31) == 0 && Instant::now() >= deadline {
                 to.store(true, Ordering::Relaxed);
                 return true;
             }
@@ -957,116 +1785,125 @@ async fn execute(
         })))
         .await;
     }
-    let ctx = AsyncContext::full(&rt).await.map_err(|e| MiniError::internal(format!("cannot create worker context: {e}")))?;
 
-    let b = bridge.clone();
-    let input_json = serde_json::to_string(input).unwrap_or_else(|_| "null".into());
-    let meta_json = serde_json::to_string(meta).unwrap_or_else(|_| "{}".into());
     let name = module_name.to_string();
     let action = action.to_string();
     let heap_mb = limits.heap_bytes / (1024 * 1024);
+    let max_value_bytes = limits.heap_bytes;
 
-    let fut = ctx.async_with(async move |ctx| -> MiniResult<(String, Option<Vec<u8>>)> {
-        let r: rquickjs::Result<(String, Option<Vec<u8>>)> = async {
-            install_bridges(&ctx, &b)?;
-            let prelude_mod = match &prelude_bc {
-                // SAFETY: produced by `Module::write` of this same QuickJS build in this process.
-                Some(bc) => unsafe { Module::load(ctx.clone(), bc)? },
-                None => {
-                    let m = Module::declare(ctx.clone(), "__mini_prelude.js", PRELUDE)?;
-                    if let Ok(bc) = m.write(rquickjs::module::WriteOptions::default()) {
-                        let _ = PRELUDE_BYTECODE.set(Arc::new(bc));
-                    }
-                    m
-                }
-            };
-            let (_, prelude_done) = prelude_mod.eval()?;
-            prelude_done.into_future::<()>().await?;
-            let (module, compiled) = match code {
+    let fut = ctx.async_with(async move |ctx| -> MiniResult<Value> {
+        let r: Result<Value, ConvertError> = async {
+            let module = match code {
                 // SAFETY: the bytes were produced by `Module::write` of this same QuickJS build
                 // in this process (never read from disk or the network).
-                Code::Bytecode(bc) => (unsafe { Module::load(ctx.clone(), &bc)? }, None),
-                Code::Source(src) => {
+                Code::Bytecode(bc) => unsafe { Module::load(ctx.clone(), &bc)? },
+                Code::Source(src, sink) => {
                     let m = Module::declare(ctx.clone(), name.as_str(), src)?;
-                    let bc = m.write(rquickjs::module::WriteOptions::default())?;
-                    (m, Some(bc))
+                    // Cached now, before the module runs: a worker whose evaluation or action throws still compiles once.
+                    sink.store(m.write(rquickjs::module::WriteOptions::default())?);
+                    m
                 }
             };
             let (module, done) = module.eval()?;
             done.into_future::<()>().await?;
             let ns = module.namespace()?;
             let run: Function = ctx.globals().get("__miniRun")?;
-            let p: Promise = run.call((ns, action.as_str(), input_json.as_str(), meta_json.as_str()))?;
-            let out: String = p.into_future::<String>().await?;
-            Ok((out, compiled))
+            let meta = convert::json_to_js(&ctx, meta)?;
+            let input = convert::json_to_js(&ctx, input)?;
+            let p: Promise = run.call((ns, action.as_str(), input, meta))?;
+            let out: Array = p.into_future::<Array>().await?;
+            // What `JSON.stringify(out === undefined ? null : out)` said, `null` when it said nothing.
+            Ok(convert::js_to_json(&ctx, out.get(0)?, max_value_bytes)?.unwrap_or(Value::Null))
         }
         .await;
-        r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
+        r.map_err(|e| match e {
+            ConvertError::Js(e) => caught_to_error(&ctx, CaughtError::from_error(&ctx, e)),
+            ConvertError::Invalid(m) => MiniError::new(
+                ErrorCode::WorkerError,
+                format!("worker returned invalid JSON: {m}"),
+            ),
+            ConvertError::TooLarge => MiniError::new(
+                ErrorCode::WorkerError,
+                format!("The worker's result is too large (limit {heap_mb} MB)"),
+            ),
+        })
     });
     // The time spent *running* the worker's JavaScript: the sum of this future's polls. Awaiting the host (a capability, an
     // action, a timer) is not counted, so it is the CPU the widget runtime budgets (AK19), not the wall time of the call.
-    let fut = budget::Timed::new(fut, stats.clone());
-    let res = tokio::select! {
-        r = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), fut) => match r {
-            Ok(r) => r,
-            Err(_) => Err(timeout_err()),
-        },
-        _ = cancel.wait() => Err(MiniError::internal("the call was cancelled")),
+    let fut = budget::Timed::new(fut, stats.clone(), in_js);
+    // `Some` when the call ran to its end; `None` when the deadline or a stop cut it off mid-flight.
+    let ended = tokio::select! {
+        r = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), fut) => r.ok(),
+        _ = cancel.wait() => None,
     };
+    // The call is over: whatever it left in the runtime no longer reaches the host through the bridges.
+    *lock(&slot) = None;
+    // Measured before the reply on purpose: the host judges this call's heap against the app's budget from it.
     let heap_used = rt.memory_usage().await.memory_used_size.max(0) as u64;
-    if let Ok(mut st) = stats.lock() {
-        st.heap_bytes = heap_used;
-    }
-    drop(ctx);
+    lock(&stats).heap_bytes = heap_used;
 
-    let was_timed_out = timed_out.load(Ordering::Relaxed);
+    let was_timed_out =
+        timed_out.load(Ordering::Relaxed) || (ended.is_none() && !cancel.is_cancelled());
     let was_cancelled = cancel.is_cancelled();
-    let res_ok = res.is_ok();
-    // Return healthy runtimes to the per-thread pool so warm calls reuse QuickJS runtime state while
-    // still getting a fresh isolated AsyncContext. The pool thread trims them even when work stops.
-    if res_ok && !was_timed_out && !was_cancelled && rt_pool.borrow().len() < MAX_POOLED_RUNTIMES_PER_THREAD {
-        rt.set_interrupt_handler(None).await;
-        if heap_used > GC_TRIGGER_BYTES {
-            rt.run_gc().await;
-        }
-        rt_pool.borrow_mut().push((rt, Instant::now()));
-    } else {
-        drop(rt);
-    }
+    let exhausted = matches!(&ended, Some(Err(e)) if exhaustion_message(e, heap_mb).is_some());
+    // A runtime serves the next context only after a call that ran to its end without hitting a limit: a result or
+    // an ordinary JS error. Out of heap or stack, a deadline, or a stop leave QuickJS in a state not worth trusting.
+    let reusable = ended.is_some() && !was_timed_out && !was_cancelled && !exhausted;
+    let failed = !matches!(ended, Some(Ok(_)));
+    let used = Used {
+        ctx,
+        rt,
+        reusable,
+        failed,
+        bytecode,
+    };
 
     if was_timed_out {
-        return Err(timeout_err());
+        return (Err(timeout_error(timeout)), Some(used));
     }
     if was_cancelled {
-        return Err(MiniError::new(ErrorCode::Conflict, "The app was stopped."));
+        return (Err(stopped_error()), Some(used));
     }
-    let (out, compiled) = res.map_err(|mut e| {
-        let lower = e.message.to_ascii_lowercase();
-        if lower.contains("out of memory") {
-            e.code = ErrorCode::WorkerError;
-            e.message = format!("The worker ran out of memory (limit {heap_mb} MB)");
-        } else if lower.contains("stack overflow") {
-            e.code = ErrorCode::WorkerError;
-            e.message = "The worker overflowed its stack (too much recursion)".into();
-        }
-        e
-    })?;
-    let value: Value = serde_json::from_str(&out)
-        .map_err(|e| MiniError::new(ErrorCode::WorkerError, format!("worker returned invalid JSON: {e}")))?;
-    Ok((value, compiled))
+    let res = ended
+        .unwrap_or_else(|| Err(timeout_error(timeout)))
+        .map_err(|mut e| {
+            if let Some(message) = exhaustion_message(&e, heap_mb) {
+                e.code = ErrorCode::WorkerError;
+                e.message = message;
+            }
+            e
+        });
+    (res, Some(used))
+}
+
+/// Locks `m`, also when a panicking holder poisoned it: the maps, lists and counters behind these locks stay
+/// consistent across a panic, and refusing them would silently switch off caching, `stop()` and the call logs.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `MINI_LOG_APP_CONSOLE=1`: let worker `console.*` text reach the host log (off by default, see `log`).
 fn app_console_in_log() -> bool {
-    std::env::var("MINI_LOG_APP_CONSOLE").is_ok_and(|v| v == "1")
+    static CACHED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHED.get_or_init(|| std::env::var("MINI_LOG_APP_CONSOLE").is_ok_and(|v| v == "1"))
 }
 
 #[cfg(test)]
 #[test]
 fn bytecode_expires_without_another_worker_call() {
-    let executor = QuickJsExecutor::new(Limits { threads: 1, idle_ms: 25, ..Limits::default() });
+    let executor = QuickJsExecutor::new(Limits {
+        threads: 1,
+        idle_ms: 25,
+        ..Limits::default()
+    });
     let inner = &executor.inner;
-    let key = CacheKey { version: "1".into(), sha256: String::new(), path: PathBuf::new(), len: 1, mtime: None };
+    let key = CacheKey {
+        version: "1".into(),
+        sha256: String::new(),
+        path: PathBuf::new(),
+        len: 1,
+        mtime: None,
+    };
     inner.store_bytecode("fixture".into(), "worker.js".into(), key, vec![0]);
     assert_eq!(inner.cache.lock().unwrap().len(), 1);
     inner.pool();
@@ -1075,5 +1912,89 @@ fn bytecode_expires_without_another_worker_call() {
     while !inner.cache.lock().unwrap().is_empty() {
         assert!(Instant::now() < deadline, "idle bytecode remained resident");
         std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn admission_counts_running_and_releases_exactly_once() {
+    let executor = QuickJsExecutor::new(Limits {
+        max_outstanding: 2,
+        max_outstanding_per_app: 1,
+        ..Limits::default()
+    });
+    let a = executor.inner.admit("a").unwrap();
+    assert_eq!(
+        executor.inner.admit("a").err().unwrap().code,
+        ErrorCode::RateLimited
+    );
+    let b = executor.inner.admit("b").unwrap();
+    assert_eq!(
+        executor.inner.admit("c").err().unwrap().code,
+        ErrorCode::RateLimited
+    );
+    drop(a);
+    let c = executor.inner.admit("c").unwrap();
+    assert_eq!(
+        executor.inner.admit("a").err().unwrap().code,
+        ErrorCode::RateLimited
+    );
+    drop(c);
+    drop(b);
+    assert_eq!(executor.inner.admission.lock().unwrap().total, 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_pool_thread_that_is_down_is_skipped_and_restarted() {
+    let executor = QuickJsExecutor::new(Limits {
+        threads: 2,
+        ..Limits::default()
+    });
+    let inner = executor.inner.clone();
+    inner.fail_spawns.store(1, Ordering::SeqCst);
+    let pool = inner.pool();
+    assert!(
+        pool[0].sender().is_none(),
+        "the injected failure leaves thread 0 down"
+    );
+    assert!(pool[1].sender().is_some(), "the other thread starts");
+    // Not before the restart interval…
+    pool[0].revive(&inner);
+    assert!(pool[0].sender().is_none());
+    // …then it comes back.
+    *lock(&pool[0].started_at) = Instant::now() - POOL_THREAD_RESTART_EVERY;
+    pool[0].revive(&inner);
+    assert!(pool[0].sender().is_some());
+
+    // A thread whose queue closed (it stopped) is noticed and restarted the same way.
+    let (closed, rx) = mpsc::unbounded_channel::<Job>();
+    drop(rx);
+    *lock(&pool[1].tx) = Some(closed);
+    assert!(
+        pool[1].sender().is_none(),
+        "a closed queue marks the thread down"
+    );
+    *lock(&pool[1].started_at) = Instant::now() - POOL_THREAD_RESTART_EVERY;
+    inner.fail_spawns.store(1, Ordering::SeqCst);
+    pool[1].revive(&inner);
+    assert!(
+        pool[1].sender().is_none(),
+        "a failed restart leaves it down, without a panic"
+    );
+    *lock(&pool[1].started_at) = Instant::now() - POOL_THREAD_RESTART_EVERY;
+    pool[1].revive(&inner);
+    assert!(pool[1].sender().is_some());
+}
+
+#[cfg(test)]
+#[test]
+fn json_len_counts_the_json_text() {
+    for v in [
+        json!(null),
+        json!("héllo \"q\""),
+        json!({"a": [1, 2.5, true], "b": {"c": "d"}}),
+    ] {
+        assert_eq!(json_len(&v), serde_json::to_vec(&v).unwrap().len());
     }
 }

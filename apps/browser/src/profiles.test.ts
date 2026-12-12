@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
+const context = { workspace: "fixture-workspace" };
+const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, structuredClone(v)); });
 const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<any> => ({}));
 const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }));
 const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
@@ -16,12 +18,13 @@ vi.mock("./mini", () => ({
   viewParams: () => ({}),
   openBrowserView: vi.fn(),
   mini: {
+    context,
     on: () => () => {},
     cap,
     request,
     kv: {
       get: async (k: string) => store.get(k),
-      set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
+      set: kvSet,
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
     },
@@ -34,12 +37,14 @@ const PS = await import("./profileState");
 const P = await import("./profiles");
 const { openTab } = await import("./tabActions");
 const { KV } = await import("./core/types");
+const { snapshots } = await import("./lookAgain");
+const forgetProfile = vi.spyOn(snapshots(), "forgetProfile");
 
 const acme = { key: "prj-acme-1", projectId: "prj_acme", name: "Acme", createdAt: 1 };
 const beta = { key: "prj-beta-1", projectId: "prj_beta", name: "Beta", createdAt: 2 };
 
 beforeEach(async () => {
-  store.clear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
+  context.workspace = "fixture-workspace"; store.clear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear(); forgetProfile.mockClear();
   store.set(KV.profiles, [acme, beta]);
   await P.loadProfiles();
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -94,6 +99,8 @@ describe("clearing one project profile", () => {
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key, beta.key]);
     await P.clearProfile(beta.key, { remove: true });
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key]);
+    // Look again: the page text kept in each cleared profile goes with its history (and only that profile's).
+    expect(forgetProfile.mock.calls.map((c) => c[0])).toEqual([`project-${acme.key}`, `project-${beta.key}`]);
     expect(store.get(KV.profiles)).toEqual([acme]);
   });
 
@@ -134,4 +141,55 @@ describe("where a link from another app opens", () => {
     expect((store.get(KV.profiles) as any[]).some((x) => x.key === p.key)).toBe(true);
     expect(await P.ensureProfile({ id: "prj_new", name: "New again" })).toEqual(p);
   });
+});
+
+it("does not offer a new project profile after its save fails, and explicit retry can save it", async () => {
+  kvSet.mockRejectedValueOnce(new Error("Could not save profile"));
+  const input = { id: "prj_fixture_pending", name: "Pending profile" };
+  await expect(P.ensureProfile(input)).rejects.toThrow("Could not save profile");
+  expect(PS.profiles.value).toEqual([acme, beta]);
+  expect(P.planFor({ url: "https://site.test/", project: input })).toHaveProperty("ask");
+  const profile = await P.ensureProfile(input);
+  expect(PS.profiles.value).toEqual([acme, beta, profile]);
+  expect(store.get(KV.profiles)).toEqual([acme, beta, profile]);
+  expect(kvSet).toHaveBeenCalledTimes(2);
+});
+
+it("waits for one save before returning the profile to either link action", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  kvSet.mockImplementationOnce(async (key, value) => { await gate; store.set(key, structuredClone(value)); });
+  const input = { id: "prj_fixture_concurrent", name: "Concurrent profile" };
+  const first = P.ensureProfile(input);
+  let pending = true;
+  const second = P.ensureProfile(input).finally(() => { pending = false; });
+  try {
+    await vi.waitFor(() => expect(kvSet).toHaveBeenCalledTimes(1));
+    expect(pending).toBe(true);
+    expect(PS.profiles.value).toEqual([acme, beta]);
+  } finally {
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+  }
+  expect(kvSet).toHaveBeenCalledTimes(1);
+});
+
+it("does not put a queued old-workspace profile into the newly active workspace", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  kvSet.mockImplementationOnce(async (key, value) => { await gate; store.set(key, structuredClone(value)); });
+  const first = P.ensureProfile({ id: "prj_pending", name: "Pending" });
+  const next = P.ensureProfile({ id: "prj_other", name: "Old queued" });
+  const firstRefused = expect(first).rejects.toThrow("The workspace changed");
+  const nextRefused = expect(next).rejects.toThrow("The workspace changed");
+  try {
+    await vi.waitFor(() => expect(kvSet).toHaveBeenCalledTimes(1));
+    context.workspace = "elsewhere";
+  } finally {
+    release();
+    await Promise.all([firstRefused, nextRefused]);
+  }
+  expect(kvSet).toHaveBeenCalledTimes(1);
+  expect(PS.profiles.value).toEqual([acme, beta]);
 });

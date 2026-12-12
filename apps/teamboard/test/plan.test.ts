@@ -5,6 +5,7 @@ import { explain } from "../src/core";
 import {
   MAX_TIMELINE_DAYS, PILL_DAYS, addDays, adjustProgress, agentGate, applyMilestone, approvalError, approverName, blockedGate, blockerCandidates, buildAgenda, buildTimeline,
   canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, weekStart,
+  dragDays,
 } from "../src/plan";
 import { agentHandoff, buildTaskPrompt, reviewColumn, runBlockedReason } from "../src/handoff";
 import { DEFAULT_PREFS, nextView, parsePrefs, sortTasks } from "../src/table";
@@ -19,6 +20,16 @@ const task = (id: string, p: Partial<Task> = {}): Task => ({
 const ms = (id: string, p: Partial<Milestone> = {}): Milestone => ({ id, title: `Milestone ${id}`, dueDate: null, status: "open", ...p });
 
 describe("days", () => {
+  it("turns a timeline drag into whole days, ignoring a wobble", () => {
+    expect(dragDays(0, 40)).toBe(0);
+    expect(dragDays(15, 40)).toBe(0);
+    expect(dragDays(-15, 40)).toBe(0);
+    expect(Object.is(dragDays(-15, 40), -0)).toBe(false);
+    expect(dragDays(85, 40)).toBe(2);
+    expect(dragDays(-41, 40)).toBe(-1);
+    expect(dragDays(80, 0)).toBe(0);
+    expect(dragDays(NaN, 40)).toBe(0);
+  });
   it("adds days on the calendar and finds the Monday of a week", () => {
     expect(addDays("2026-11-30", 1)).toBe("2026-12-01");
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");

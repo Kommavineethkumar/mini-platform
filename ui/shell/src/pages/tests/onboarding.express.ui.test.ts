@@ -9,6 +9,7 @@ import { HostError, api, normalizeDiscovery, type DataProtectionStatus, type Det
 import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 import { setupDraft } from "../../state/setupDraft";
+import { apps as appsSignal } from "../../state";
 
 const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
@@ -29,6 +30,8 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 
 const text = () => document.body.textContent ?? "";
 const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
+/** The element `sel` finds, failing the test when there is none. */
+const need = <T extends Element = HTMLElement>(sel: string): T => { const e = document.querySelector<T>(sel); if (!e) throw new Error(`nothing matches ${sel}`); return e; };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(() => { (el as HTMLElement).click(); }); };
 /** Let loads, effects and the batched installs run (a few rounds: an effect can schedule more work). */
 const settle = async (ms = 20) => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -63,15 +66,96 @@ function mockHost(o: { providers?: unknown[]; detected?: DetectedView; discovery
 }
 
 describe("Welcome and the opening steps", () => {
-  it("opens with one way in and Quick start beside it", async () => {
+  it("opens on three path cards with For me as the open lead card and Quick start inside it", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     expect(text()).toContain("Welcome to Mini");
-    expect(button(/^Get started/)).toBeTruthy();
-    expect(button("Quick start")).toBeTruthy();
-    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
+    const group = document.querySelector('[role="radiogroup"][aria-label="How do you want to use Mini"]');
+    const radios = [...(group?.querySelectorAll('[role="radio"]') ?? [])];
+    expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("For me"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(need('[data-path="me"]').classList.contains("lead")).toBe(true);
+    expect(need('[data-path="me"]').textContent).toContain("Recommended");
+    expect(document.querySelector('[data-path="me"] [data-onb-quick]')).toBe(button("Quick start"));
+    expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Get started/));
     expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
     auditAria();
+  });
+
+  it("moves between the cards with the arrow keys, and Enter or a click opens the chosen one in place", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    const radio = (v: string) => need<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`);
+    const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await key(radio("me"), "ArrowDown");
+    expect(radio("org").getAttribute("aria-checked")).toBe("true");
+    expect(radio("me").getAttribute("aria-checked")).toBe("false");
+    expect([radio("me"), radio("org"), radio("portal")].map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    expect(document.activeElement).toBe(radio("org"));
+    // Moving does not open: For me's buttons are gone, and Join has none yet.
+    expect(button("Quick start")).toBeUndefined();
+    expect(document.querySelector("[data-onb-path-open]")).toBeNull();
+    await key(radio("org"), "Enter");
+    expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
+    expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
+    expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
+    expect(text()).toContain("Welcome to Mini");
+    await key(radio("org"), "End");
+    expect(radio("portal").getAttribute("aria-checked")).toBe("true");
+    await click(radio("portal"));
+    expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("portal");
+    await key(radio("portal"), "Home");
+    expect(radio("me").getAttribute("aria-checked")).toBe("true");
+    expect(button("Quick start")).toBeUndefined(); // one card is open at a time: Team portal was the last one opened
+    await key(radio("me"), " ");
+    expect(button("Quick start")).toBeTruthy();
+    auditAria();
+  });
+
+  it("Continue on Join my organisation walks that path: the name first, then the team step with Join chosen", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    await click(document.querySelector('[data-path="org"] [role="radio"]'));
+    await click(document.querySelector('[data-onb-continue="org"]'));
+    expect(text()).not.toContain("Welcome to Mini");
+    expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
+    await click(button(/^Continue/));
+    await settle();
+    expect(text()).toContain("Working with a team?");
+    expect(need('[data-mode="org"] [role="radio"]').getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("Enter on an open card runs its button: Set up a team portal continues", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    const radio = need<HTMLButtonElement>('[data-path="portal"] [role="radio"]');
+    const enter = () => act(() => { radio.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await enter();
+    expect(text()).toContain("Welcome to Mini");
+    await enter();
+    expect(text()).not.toContain("Welcome to Mini");
+    expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
+  });
+
+  it("makes Quick start the default: it is the primary action, Enter runs it, and the guided path stays named", async () => {
+    const m = mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    expect(document.querySelector("[data-onb-primary]")).toBe(button("Quick start"));
+    expect(button(/^Get started/)?.classList.contains("primary")).toBe(false);
+    expect(text()).toContain("Get started walks you through the workspace name, browser engine, starter apps and model");
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(60);
+    expect(m.seed).toHaveBeenCalledWith("local:ws_1");
+    expect(m.install).toHaveBeenCalled();
+  });
+
+  it("Get started still opens the guided flow, and the Welcome copy names Quick start as the default", async () => {
+    mockHost();
+    await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+    expect(text()).toContain("Quick start sets everything up in one step");
+    await click(button(/^Get started/));
+    expect(text()).not.toContain("Welcome to Mini");
+    expect(document.querySelector('input[name="workspace-name"]')).not.toBeNull();
   });
 
   it("asks about a team after the name: three choices as a radio group, moved with the arrow keys", async () => {
@@ -369,6 +453,34 @@ describe("Relay after setup", () => {
     expect(c.navigate).toHaveBeenCalledWith("relay");
     expect(start).not.toHaveBeenCalled();
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+  });
+
+  it("offers the Library on the last screen when no app is installed, beside the one primary button", async () => {
+    mockHost();
+    const c = ctx();
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done" }));
+    await act(() => { render(h(Done, { ...c, picked: [] }), root); });
+    await settle();
+    expect(text()).toContain("No apps yet. Add some from the Library.");
+    const library = button("Open Library");
+    expect(library?.className).not.toContain("primary");
+    expect([...document.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Start using Mini"]);
+    await click(library);
+    expect(c.navigate).toHaveBeenCalledWith("library");
+    expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+    auditAria();
+  });
+
+  it("leaves the Library button out once an app is installed: Open Dashboard is the next step", async () => {
+    mockHost();
+    const before = appsSignal.value;
+    appsSignal.value = [{ id: "dev.mini.dashboard", enabled: true, manifest: { name: "Dashboard" } }] as never;
+    try {
+      await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });
+      await settle();
+      expect(button("Open Dashboard")).toBeTruthy();
+      expect(button("Open Library")).toBeUndefined();
+    } finally { appsSignal.value = before; }
   });
 });
 

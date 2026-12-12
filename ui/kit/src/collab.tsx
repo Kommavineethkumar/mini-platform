@@ -11,6 +11,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Icon, Portal, useFocusScope } from "./components";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
+import { minTopBelowTraffic } from "./trafficZone";
 
 // ---------------------------------------------------------------- structural types
 
@@ -259,7 +260,8 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
       const w = Math.min(POP_WIDTH, window.innerWidth - 16);
-      setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), top: r.bottom + 6 });
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      setPos({ left, top: Math.max(r.bottom + 6, minTopBelowTraffic(left, w)) });
     };
     place();
     window.addEventListener("resize", place);
@@ -327,7 +329,9 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
  * Who is here: a list of marks, each initials plus the peer's shape glyph, named "Asha (manager)". Peers past `max`
  * fold into a "+N" button; `onOverflow` opens the full list (the pill popover).
  */
-export function PresenceStack({ peers, max = 4, onOverflow }: { peers: CollabPeerLike[]; max?: number; onOverflow?: () => void }): JSX.Element {
+export function PresenceStack({ peers, max = 4, onOverflow }: { peers: CollabPeerLike[]; max?: number; onOverflow?: () => void }): JSX.Element | null {
+  // Nobody else here: draw nothing, so an empty list never adds a gap to the column it sits in.
+  if (!peers.length) return null;
   const limit = Math.max(0, Math.floor(max));
   const shown = peers.slice(0, limit);
   const more = peers.length - shown.length;
@@ -424,7 +428,9 @@ export function PeerCursor({ peer, x, y }: { peer: CollabPeerLike; x?: number; y
 export const CollabAvatarStack = PresenceStack;
 
 /** Advisory field presence; the server still detects concurrent writes. */
-export function CollabFieldLock({ peers, field, children }: { peers: CollabPeerLike[]; field: string; children?: ComponentChildren }): JSX.Element {
+export function CollabFieldLock({ peers, field, children }: { peers: CollabPeerLike[]; field: string; children?: ComponentChildren }): JSX.Element | null {
   const peer = peers.find(p => p.editing === field);
-  return <div class="collab-field-lock">{children}{peer && <small role="status" style={{display:"block",color:"var(--muted)",marginTop:4}}>{peer.name} is editing this field. Conflicting changes will need review.</small>}</div>;
+  // No field and nobody editing it: draw nothing rather than an empty box that takes a gap.
+  if (!peer && (children == null || children === false || (Array.isArray(children) && children.length === 0))) return null;
+  return <div class="collab-field-lock">{children}{peer && <small role="status" style={{display:"block",color:"var(--muted)",marginTop:"var(--sp-1)"}}>{peer.name} is editing this field. Conflicting changes will need review.</small>}</div>;
 }

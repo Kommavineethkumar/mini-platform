@@ -1,6 +1,8 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
 import { glanceAllows, parseGlanceAct, type GlanceModel, type GlanceTarget } from "./glanceModel";
+import { refusalWords } from "./refusalWords";
+import { decideRefusal, type OfferId } from "./trustModel";
 
 /** A burst of changes (an activity ticking, several requests arriving) becomes one message. A timer, not a frame: the main window may be hidden. */
 export const GLANCE_PUBLISH_MS = 100;
@@ -33,10 +35,23 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
   };
 }
 
+/** The surface a decision was made on, as the host records it (`via`, TRUST-HOST.md "Surfaces"). */
+export type GlanceSurface = "menubar" | "island";
+/**
+ * The surface of a presenter window. `from` is the desktop's own name for the window that sent the press (the menu bar popover
+ * or the notch island), never something the presenter says about itself. Anything else counts as the menu bar.
+ */
+export const glanceSurface = (from: string | undefined): GlanceSurface => (from === "island" ? "island" : "menubar");
+
 /** What the main shell can do for a presenter. Each one is an existing shell function; see glanceBoot.ts. */
 export interface GlanceEnv {
-  /** Rejects with a message the person can read. */
-  decide(id: string, decision: "allow" | "deny"): Promise<void>;
+  /**
+   * Allow once (`allow`) or Don't allow, sent `via` the surface it was pressed on. Never a task or lasting yes: the host refuses
+   * those from here (`once_only_here`, safety rule 7). Rejects with a message the person can read.
+   */
+  decide(id: string, decision: "allow" | "deny", via: GlanceSurface): Promise<void>;
+  /** The host refused a decision on this request and left these offers; the row narrows to them. */
+  refused?(id: string, keep: readonly OfferId[]): void;
   routeActivity(key: string, action: string): "ok" | "ignored";
   invokeAction(appId: string, id: string): Promise<void>;
   open(target: GlanceTarget): void;
@@ -44,19 +59,24 @@ export interface GlanceEnv {
 
 export interface GlanceResult { ok: boolean; message?: string }
 
-/** Check the press against the model the person was looking at, then do it. Never throws. */
-export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv): Promise<GlanceResult> {
+/** Check the press against the model the person was looking at, then do it. `from` is the window it came from. Never throws. */
+export async function performGlanceAct(model: GlanceModel, raw: unknown, env: GlanceEnv, from?: string): Promise<GlanceResult> {
   const act = parseGlanceAct(raw);
   if (!act || !glanceAllows(model, act)) return { ok: false, message: GONE };
   try {
     switch (act.kind) {
-      case "decide": await env.decide(act.id, act.decision); break;
+      case "decide": await env.decide(act.id, act.decision, glanceSurface(from)); break;
       case "activity": if (env.routeActivity(act.key, act.action) !== "ok") return { ok: false, message: GONE }; break;
       case "action": await env.invokeAction(act.appId, act.id); break;
       case "open": env.open(act.target); break;
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: e instanceof Error && e.message ? e.message.slice(0, 200) : "That did not work" };
+    // A decision the host refused is said in the card's own plain words (TRUST-HOST.md "Decide"), and the row keeps only the
+    // offers the refusal leaves: a refused Allow once leaves Review.
+    const plain = (x: unknown) => (x instanceof Error && x.message ? x.message : "That did not work");
+    const no = act.kind === "decide" ? decideRefusal(e) : undefined;
+    if (no && act.kind === "decide") env.refused?.(act.id, no.keep);
+    return { ok: false, message: (act.kind === "decide" ? refusalWords(e, plain) : plain(e)).slice(0, 200) };
   }
 }

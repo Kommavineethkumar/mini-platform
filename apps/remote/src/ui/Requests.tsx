@@ -1,17 +1,28 @@
-// Needs You: approvals and questions, decided from Remote.
+// Needs You: approvals and questions, decided from Remote. On a phone the card is stacked, 2 x 2, and offers Don't allow and
+// Allow once only (TRUST-SPEC.md 5.11, safety rule 7); Allow once asks for Face ID or a fingerprint first, Don't allow never.
 import { useState } from "preact/hooks";
-import { Badge, Button, Icon } from "@mini/kit";
-import type { RemotePendingRequest, RemoteRequestDecision } from "../protocol";
+import { Badge, Button, Chip, EmptyPanel, Icon } from "@mini/kit";
+import type { RemoteCommandResult, RemotePendingRequest, RemoteRequestDecision } from "../protocol";
 import { fmtCountdown } from "../model";
+import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
 import { FeedbackIcon, riskKind, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
-export async function decide(ctl: RemoteCtl, req: RemotePendingRequest, decision: RemoteRequestDecision, answer?: { choiceId?: string; text?: string }) {
+const RISK_RANK = { low: 0, medium: 1, high: 2 } as const;
+
+/** Remote on a paired phone, as opposed to Remote inside Mini on the Mac. */
+const onPhone = (ctl: RemoteCtl) => ctl.via !== "mini";
+
+export async function decide(ctl: RemoteCtl, req: RemotePendingRequest, decision: RemoteRequestDecision, answer?: { choiceId?: string; text?: string }): Promise<RemoteCommandResult> {
   ctl.haptic();
+  if (needsPresence(decision) && onPhone(ctl) && !(await ctl.confirmPerson(presenceReason(req)))) {
+    ctl.say("Nothing was allowed. It still needs you.", "info");
+    return { ok: false, error: { code: "cancelled", message: "Face ID or your fingerprint did not confirm it." } };
+  }
   const r = await ctl.send({ op: "decide_request", requestId: req.id, decision, ...(answer ? { answer } : {}) }, `req:${req.id}:${decision}${answer?.choiceId ? `:${answer.choiceId}` : ""}`);
   if (r.ok) {
     ctl.patchSnapshot((s) => ({ ...s, requests: s.requests.filter((x) => x.id !== req.id) }));
-    ctl.say(decision === "deny" ? "Denied" : decision === "answer" ? "Answered" : "Approved", "ok");
+    ctl.say(decision === "deny" ? "Not allowed" : decision === "answer" ? "Answered" : "Allowed once", "ok");
   }
   return r;
 }
@@ -25,19 +36,68 @@ export function actorName(ctl: RemoteCtl, req: RemotePendingRequest): string {
   return a.kind === "user" ? "You" : a.kind === "external" ? "External agent" : a.kind;
 }
 
-/** A pending request with every decision. `compact`: one row for the strip. */
+/**
+ * The form a request takes here, and Review for the lock form. Details are always shown inside Mini; on a phone with
+ * details off, the card says only that something needs you until Review, which asks for Face ID or a fingerprint first.
+ */
+export function useRequestForm(ctl: RemoteCtl, req: RemotePendingRequest): { form: PhoneForm; review: () => Promise<void> } {
+  const [revealed, setRevealed] = useState(false);
+  const form = phoneForm(req, { details: revealed || !onPhone(ctl) || ctl.settings.requestDetails });
+  const review = async () => {
+    ctl.haptic();
+    if (await ctl.confirmPerson("Show what this request does")) setRevealed(true);
+    else ctl.say("The details stay hidden.", "info");
+  };
+  return { form, review };
+}
+
+/** The buttons a form offers, the safest first; Don't allow is never the primary button. */
+function OfferButtons({ ctl, req, form, review, compact }: { ctl: RemoteCtl; req: RemotePendingRequest; form: PhoneForm; review: () => Promise<void>; compact?: boolean }) {
+  const fb = (d: string) => ctl.feedback[`req:${req.id}:${d}`];
+  const label = (o: string) => (compact ? `${o}: ${form.title}` : undefined);
+  return (
+    <>
+      {form.offers.map((o) => o === "review" ? (
+        compact
+          ? <button type="button" class="tb-btn sm" aria-label={label(OFFER_LABEL.review)} onClick={() => void review()}><Icon name="eye" size={12} />{OFFER_LABEL.review}</button>
+          : <Button kind="primary" size="sm" onClick={() => void review()}>{OFFER_LABEL.review}</Button>
+      ) : o === "deny" ? (
+        compact
+          ? <button type="button" class="tb-btn sm danger" aria-label={label(OFFER_LABEL.deny)} onClick={() => void decide(ctl, req, "deny")}><FeedbackIcon state={fb("deny")} icon="x" size={12} />{OFFER_LABEL.deny}</button>
+          : <Button kind="danger" size="sm" onClick={() => void decide(ctl, req, "deny")}><FeedbackIcon state={fb("deny")} />{OFFER_LABEL.deny}</Button>
+      ) : (
+        compact
+          ? <button type="button" class="tb-btn sm ok" aria-label={label(OFFER_LABEL.once)} onClick={() => void decide(ctl, req, "allow_once")}><FeedbackIcon state={fb("allow_once")} icon="check" size={12} />{OFFER_LABEL.once}</button>
+          : <Button kind="primary" size="sm" onClick={() => void decide(ctl, req, "allow_once")}><FeedbackIcon state={fb("allow_once")} />{OFFER_LABEL.once}</Button>
+      ))}
+    </>
+  );
+}
+
+/** The first request's buttons beside the Needs you pill in the strip: the same offers as its card. */
+export function QuickOffers({ ctl, req }: { ctl: RemoteCtl; req: RemotePendingRequest }) {
+  const { form, review } = useRequestForm(ctl, req);
+  return <OfferButtons ctl={ctl} req={req} form={form} review={review} compact />;
+}
+
+/** A pending request. Actions get the stacked card with Don't allow and Allow once. `compact`: one row for the strip. */
 export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: RemotePendingRequest; compact?: boolean }) {
-  const now = useNow(true, 1000);
+  const now = useNow(ctl.visible, 1000);
   const [text, setText] = useState("");
+  const { form, review } = useRequestForm(ctl, req);
   const fb = (d: string) => ctl.feedback[`req:${req.id}:${d}`];
   const left = req.expiresAt - now;
   const question = req.kind === "question";
   const prompt = req.prompt || req.summary;
+  const lock = !question && form.form === "lock";
+  const risk = req.card?.risk && RISK_RANK[req.card.risk] > RISK_RANK[req.risk] ? req.card.risk : req.risk;
 
   if (compact) {
     return (
-      <div class="req-row" role="group" aria-label={req.summary}>
-        <span class="req-sum" title={prompt}>{question ? <Icon name="info" size={12} /> : <Icon name="shield" size={12} />}{question ? prompt : req.summary}</span>
+      <div class="req-row" role="group" aria-label={question ? req.summary : form.stain ? `${form.title}. ${form.stain}` : form.title}>
+        <span class="req-sum" title={question ? prompt : form.title}>{question ? <Icon name="info" size={12} /> : <Icon name="shield" size={12} />}{question ? prompt : form.title}</span>
+        {/* Labs Stain: in the strip's one row, a small mark whose name is the hint; the full card says it in words. */}
+        {!question && form.stain && <span class="req-stain-mark" role="img" aria-label={form.stain} title={form.stain} data-stain-hint="" />}
         {question && req.choices?.length ? req.choices.slice(0, 3).map((c) => (
           <button type="button" class="tb-btn sm" onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}><FeedbackIcon state={fb(`answer:${c.id}`)} />{c.label}</button>
         )) : question ? (
@@ -45,25 +105,20 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
             <input type="text" aria-label="Your answer" placeholder="Answer…" value={text} onInput={(e) => setText(e.currentTarget.value)} />
             <button type="submit" class="tb-btn sm ok" disabled={!text.trim()}><FeedbackIcon state={fb("answer")} icon="send" size={12} />Answer</button>
           </form>
-        ) : (
-          <>
-            <button type="button" class="tb-btn sm ok" onClick={() => void decide(ctl, req, "allow_once")}><FeedbackIcon state={fb("allow_once")} icon="check" size={12} />Approve</button>
-            <button type="button" class="tb-btn sm danger" onClick={() => void decide(ctl, req, "deny")}><FeedbackIcon state={fb("deny")} icon="x" size={12} />Deny</button>
-          </>
-        )}
+        ) : <OfferButtons ctl={ctl} req={req} form={form} review={review} compact />}
       </div>
     );
   }
 
   return (
-    <article class={`req card risk-${req.risk}`} aria-label={req.summary}>
+    <article class={`req card${lock ? "" : ` risk-${risk}`}`} aria-label={question ? req.summary : form.title}>
       <header class="req-head">
         <span class="req-kind"><Icon name={question ? "info" : req.kind === "capability" ? "key" : "shield"} size={14} /></span>
         <div class="req-title">
-          <strong>{question ? prompt : req.summary}</strong>
-          <span class="muted">{actorName(ctl, req)}{req.action ? ` · ${req.action}` : ""}</span>
+          <strong>{question ? prompt : form.title}</strong>
+          {!lock && <span class="muted">{actorName(ctl, req)}</span>}
         </div>
-        {!question && <Badge kind={riskKind(req.risk)}>{req.risk} risk</Badge>}
+        {!question && !lock && <Badge kind={riskKind(risk)}>{risk} risk</Badge>}
         <span class={`req-exp${left < 60_000 ? " soon" : ""}`} title="Expires in">{left > 0 ? fmtCountdown(left) : "Expired"}</span>
       </header>
       {question ? (
@@ -71,9 +126,7 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
           {req.choices?.length ? (
             <div class="chips">
               {req.choices.map((c) => (
-                <button type="button" class="chip" title={c.description} onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}>
-                  <FeedbackIcon state={fb(`answer:${c.id}`)} />{c.label}
-                </button>
+                <Chip title={c.description} lead={<FeedbackIcon state={fb(`answer:${c.id}`)} />} onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}>{c.label}</Chip>
               ))}
             </div>
           ) : null}
@@ -86,12 +139,28 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
           <div class="req-btns"><Button kind="ghost" size="sm" onClick={() => void decide(ctl, req, "deny")}>Dismiss</Button></div>
         </div>
       ) : (
-        <div class="req-btns">
-          <Button kind="primary" size="sm" onClick={() => void decide(ctl, req, "allow_once")}><FeedbackIcon state={fb("allow_once")} />Approve Once</Button>
-          <Button size="sm" onClick={() => void decide(ctl, req, "allow_task")}><FeedbackIcon state={fb("allow_task")} />Allow Task</Button>
-          <Button size="sm" onClick={() => void decide(ctl, req, "allow_always")}><FeedbackIcon state={fb("allow_always")} />Allow Always</Button>
-          <Button kind="danger" size="sm" onClick={() => void decide(ctl, req, "deny")}><FeedbackIcon state={fb("deny")} />Deny</Button>
-        </div>
+        <>
+          {lock ? (
+            <p class="muted req-hidden">Details are hidden on this phone. Review asks for Face ID or your fingerprint.</p>
+          ) : (
+            <dl class="req-cells">
+              {form.cells.map((c) => (
+                <div key={c.label} class={`req-cell${c.unknown ? " unknown" : ""}`}>
+                  <dt>{c.label}</dt>
+                  <dd>{c.text}{c.fromAgent && <span class="muted"> (from the agent)</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {!lock && form.agentId && (
+            <p class="req-agent-id" data-outside={form.agentId.outside ? "" : undefined} title={form.agentId.agent}>
+              <span class="sr-only">Agent ID: </span>{form.agentId.text}
+            </p>
+          )}
+          {!lock && form.stain && <p class="req-stain" data-stain-hint=""><span class="req-stain-mark" aria-hidden="true" />{form.stain}</p>}
+          {form.note && <p class="req-note" role="note">{form.note}</p>}
+          <div class="req-btns"><OfferButtons ctl={ctl} req={req} form={form} review={review} /></div>
+        </>
       )}
     </article>
   );
@@ -99,7 +168,7 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
 
 export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boolean }) {
   const reqs = ctl.snapshot.requests;
-  if (!reqs.length) return empty ? <p class="muted empty-line"><Icon name="check" size={14} /> Nothing needs you right now.</p> : null;
+  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
   const focused = ctl.target.app?.id;
   const sorted = [...reqs].sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused) || a.createdAt - b.createdAt);
   return <div class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>;

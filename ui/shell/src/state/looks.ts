@@ -7,7 +7,9 @@
 import { computed, signal } from "@preact/signals";
 import { getTextSize, onTextSize, setMotion, setTextSize, type MotionPref, type TextSize } from "@mini/kit";
 import { BUILTIN_LOOKS, accentPref, contrastPref, densityPref, saveLook, setAccent, setContrast, setDensity, setTransparency, transparencyPref, userLooks, type Look } from "./appearance";
-import { motionPref, setSidebarTint, setTheme, sidebarTint, themePref } from "./store";
+import { motionPref, setSidebarTint, sidebarTint, themePref } from "./store";
+import { switchTheme } from "./themeWipeShell";
+import { crossfade } from "./crossfade";
 import { saveSetting } from "../pages/settings/core";
 
 /** The text size in this window, live (the kit keeps it per device and tells us when it changes). */
@@ -39,12 +41,17 @@ export const activeLook = computed<string | null>(() => {
 /** Apply a Look: only what differs is set (and saved), so applying the one on screen writes nothing. */
 export function applyLook(look: Fields): void {
   const c = currentLook.peek();
-  if (look.theme !== c.theme) setTheme(look.theme);
-  if (look.accent !== c.accent) setAccent(look.accent);
-  if (look.density !== c.density) setDensity(look.density);
-  if (look.textSize !== c.textSize) setTextSize(look.textSize);
-  if (look.motion !== c.motion) chooseMotion(look.motion);
-  if (look.tint !== c.tint) setSidebarTint(look.tint);
+  if (same(look, c)) return;
+  // One fade for the whole Look (state/crossfade.ts), not one per setting.
+  crossfade(() => {
+    // With the wipe lab on, a Look that changes the theme sweeps it in (a plain setTheme when the lab is off).
+    if (look.theme !== c.theme) switchTheme(look.theme);
+    if (look.accent !== c.accent) setAccent(look.accent);
+    if (look.density !== c.density) setDensity(look.density);
+    if (look.textSize !== c.textSize) setTextSize(look.textSize);
+    if (look.motion !== c.motion) chooseMotion(look.motion);
+    if (look.tint !== c.tint) setSidebarTint(look.tint);
+  });
 }
 export function applyLookById(id: string): boolean {
   const l = allLooks.peek().find((x) => x.id === id);

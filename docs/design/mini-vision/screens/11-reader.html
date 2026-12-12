@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 11 Typeset Reader</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Browser Reader (apps/browser/src/ui/styles.css .reader*, .swatch, .rng, verbatim). */
+.reader { position: absolute; inset: 0; overflow: auto; }
+.reader.light { background: #fff; color: #1a1a1d; }
+.reader.sepia { background: #f4ecd8; color: #3b2f1e; }
+.reader.dark { background: #17171a; color: #e6e6ea; }
+.reader-in { margin: 0 auto; padding: 36px 28px 72px; max-width: 680px; }
+.reader.serif .reader-in { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; }
+.reader h1.rt { font-size: 1.9em; line-height: 1.15; margin: 0 0 6px; letter-spacing: -.01em; }
+.reader .rm { opacity: .62; font-size: .82em; margin-bottom: 1.4em; }
+.reader p { line-height: 1.7; margin: 0 0 1.05em; }
+.swatch { width: 26px; height: 26px; border-radius: 6px; border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3.5px var(--ink); }
+input[type="range"].rng { flex: 1; accent-color: var(--ink); }
+.cap { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+
+/* Screen only: the typeset spread. Same .reader surface and theme classes; the article is set as two pages with a margin for the agent. */
+.reader.light.mk-paper { background: #f6f3ec; }
+.reader .mk-book { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px 24px; }
+.reader .mk-spread { display: grid; grid-template-columns: 1fr 1fr var(--mw, 210px); gap: 0; width: min(100%, 1100px); height: calc(100% - 48px); }
+.reader .mk-spread.nomargin { --mw: 0px; width: min(100%, 900px); }
+.reader .mk-page { position: relative; overflow: hidden; padding: 44px 40px 46px; background: #fffdf8; box-shadow: 0 1px 2px rgba(60,40,10,.08), 0 6px 22px rgba(60,40,10,.08);
+  font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
+.reader .mk-page.l { border-radius: 4px 0 0 4px; box-shadow: inset -14px 0 18px -16px rgba(60,40,10,.22), 0 6px 22px rgba(60,40,10,.08); }
+.reader .mk-page.r { border-radius: 0 4px 4px 0; box-shadow: inset 14px 0 18px -16px rgba(60,40,10,.22), 0 6px 22px rgba(60,40,10,.08); }
+.reader.sepia .mk-page { background: #f8f0dc; } .reader.dark .mk-page { background: #1f1f23; box-shadow: 0 0 0 1px rgba(255,255,255,.06); }
+.reader .mk-page p { margin: 0; text-indent: 1.4em; line-height: 1.62; }
+.reader .mk-page p.first { text-indent: 0; }
+.reader .mk-page p.first::first-letter { float: left; font-size: 3.6em; line-height: .82; padding: .06em .08em 0 0; font-weight: 600; }
+.reader .mk-page h1.rt { text-align: left; font-size: 1.75em; margin-bottom: 4px; }
+.reader .mk-page .rm { text-align: left; font-family: var(--font); font-size: .7em; letter-spacing: .02em; }
+.reader .mk-page .rule { width: 40px; height: 1px; background: currentColor; opacity: .3; margin: 0 0 1.2em; }
+.reader .mk-folio { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: .72em/1 var(--font); letter-spacing: .08em; opacity: .55; }
+.reader .mk-page p.lit { background: var(--agent-wash); box-shadow: 0 0 0 4px var(--agent-wash); border-radius: 2px; }
+.reader .mk-margin { padding: 30px 0 30px 22px; font-family: var(--font); font-size: 12px; line-height: 1.45; display: flex; flex-direction: column; gap: 10px; overflow: hidden; color: var(--ink); }
+.reader.dark .mk-margin { color: #e6e6ea; }
+.reader.light .mk-margin, .reader.sepia .mk-margin { color: #2a2a2e; --agent-ink: #b4530f; --agent-wash: rgba(232,118,32,.13); }
+.reader.light .mk-page, .reader.sepia .mk-page { --agent-wash: rgba(232,118,32,.13); }
+.reader .mk-margin .mh { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--agent-ink); font-size: 11.5px; }
+.reader .mk-note { border: 0; text-align: left; font: inherit; color: inherit; background: transparent; padding: 6px 8px 6px 10px; border-radius: 6px; box-shadow: inset 2px 0 0 var(--agent); cursor: default; }
+.reader .mk-note:hover, .reader .mk-note:focus-visible { background: var(--agent-wash); outline: none; }
+.reader .mk-note .nk { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; color: var(--agent-ink); margin-bottom: 2px; }
+.reader .mk-sum { padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--agent) 8%, transparent); }
+.reader .mk-turn { display: flex; align-items: center; gap: 10px; font: 12px/1 var(--font); color: var(--muted); }
+.reader.dark .mk-turn { color: #a0a0a8; }
+.reader.light .mk-turn, .reader.sepia .mk-turn { color: #6b6b70; }
+.reader .mk-turn .ib { color: inherit; }
+@media (prefers-reduced-motion: reduce) { .reader .mk-page p { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const A = {
+    title: "The last wooden ferry", byline: "By Marta Quell", site: "Harbourline Times", minutes: 9,
+    paras: [
+      "Every morning at twenty to seven the Saltmarsh leaves the island slip with her engine coughing twice, as it has for sixty-one winters. She is the last wooden ferry on the estuary, and from March she will carry no one.",
+      "The harbour board voted in the autumn to retire her. The reasons are sensible ones: insurance, spare parts, a hull that needs more care each year than the yard can give. A steel boat built in the north will take the crossing, faster and drier, with room for bicycles.",
+      "Nobody on the island argues with the reasons. They argue with the timing. The new boat is late, and for six weeks the crossing will run on a hired launch that seats twelve.",
+      "Her skipper, Ansel Ward, has worked the crossing for twenty-two years. He keeps a ledger of every sailing he has missed. There are nine entries, all for fog, and one for a seal that would not leave the slip.",
+      "The yard that built her closed in 1971. Two of its shipwrights still live on the island, and both have offered to help keep her afloat as a museum boat if the board will let her stay at the old quay.",
+      "That question goes to a public meeting in February. The board says a floating museum would cost about forty thousand a year to keep. The island's own estimate is a third of that, mostly paint and volunteers.",
+      "Children who grew up on the island learned to read the tide from her deck. Ward still lets them ring the bell on the last crossing of the day, a habit the board has never written down and never stopped.",
+      "In the end the Saltmarsh is a boat, not a monument, and boats wear out. But the island has asked for one thing the board can give for free: a last crossing in daylight, with the bell, before the steel boat comes.",
+      "The board has not answered yet. Ward says he will sail the last one either way, fog or no fog, and that he has already written it into the ledger.",
+    ],
+    summary: "The island's last wooden ferry retires in March. The board cites cost and upkeep; islanders object to a six-week gap and ask to keep her as a museum boat. A public meeting decides in February.",
+    notes: [
+      { p: 1, k: "Why she retires", t: "Insurance, parts and hull care. The replacement is steel, faster, takes bikes." },
+      { p: 2, k: "The real dispute", t: "Not the retirement but the six-week gap on a 12-seat launch." },
+      { p: 5, k: "Two numbers disagree", t: "Board: 40,000 a year. Islanders: about a third. Neither source is linked." },
+      { p: 7, k: "What is asked", t: "A last crossing in daylight, with the bell. Costs the board nothing." },
+    ],
+  };
+  // Pages: title page holds 2 paragraphs, the others 2 to 3. A narrow pane would set one page with notes as footnotes.
+  const PAGES = [[0, 1], [2, 3, 4], [5, 6], [7, 8]];
+  let spread = 0, theme = "light", size = 17, margin = true, mode = "reader";
+
+  const webHtml = `<div class="mk-web" role="document" aria-label="Web page: The last wooden ferry"><div class="w-nav"><b>Harbourline Times</b><span>News</span><span>Ferries</span><span>Weather</span><span style="color:#c33">Subscribe</span></div>
+    <div style="margin:14px 40px;height:90px;border-radius:4px;background:repeating-linear-gradient(90deg,#eee 0 12px,#f6f6f6 12px 24px);display:flex;align-items:center;justify-content:center;font:12px system-ui;color:#999">Advertisement</div>
+    <article><div class="w-kicker">Island life</div><h1>${esc(A.title)}</h1><div class="w-by">${esc(A.byline)} · ${A.minutes} min read · 214 comments</div><div class="w-fig" role="img" aria-label="Photo of a wooden ferry"></div>${A.paras.slice(0, 3).map((p) => `<p>${esc(p)}</p>`).join("")}<div style="padding:14px;border:1px solid #eee;border-radius:6px;font:13px system-ui;color:#666;margin:10px 0 16px">Read more: Ten best harbour walks · Tide tables for the week · Letters</div>${A.paras.slice(3).map((p) => `<p>${esc(p)}</p>`).join("")}</article></div>`;
+
+  function page(idx, side) {
+    const ps = PAGES[idx]; if (!ps) return `<div class="mk-page ${side}" aria-hidden="true"></div>`;
+    const head = idx === 0 ? `<h1 class="rt">${esc(A.title)}</h1><div class="rm">${esc(A.byline)} · ${esc(A.site)} · ${A.minutes} min read</div><div class="rule"></div>` : "";
+    return `<section class="mk-page ${side}" aria-label="Page ${idx + 1}">${head}${ps.map((n) => `<p data-p="${n}" class="${n === 0 ? "first" : ""}">${esc(A.paras[n])}</p>`).join("")}<div class="mk-folio" aria-hidden="true">${idx + 1}</div></section>`;
+  }
+  function marginHtml() {
+    if (!margin) return "";
+    const shown = [...(PAGES[spread * 2] || []), ...(PAGES[spread * 2 + 1] || [])];
+    const notes = A.notes.filter((n) => shown.includes(n.p));
+    return `<aside class="mk-margin" aria-label="Agent margin">
+      <div class="mh">${I("agent", 12)}Agent margin</div>
+      ${spread === 0 ? `<div class="mk-sum"><span class="nk" style="display:block;font-size:10.5px;font-weight:600;color:var(--agent-ink);margin-bottom:2px">SUMMARY</span>${esc(A.summary)}</div>` : ""}
+      ${notes.map((n) => `<button type="button" class="mk-note" data-ref="${n.p}" aria-label="${esc(n.k)}: ${esc(n.t)}. Shows the passage"><span class="nk">${esc(n.k.toUpperCase())}</span>${esc(n.t)}</button>`).join("")}
+      ${notes.length ? "" : `<div class="muted" style="font-size:11.5px">No notes on these pages.</div>`}
+    </aside>`;
+  }
+  function readerHtml() {
+    const total = PAGES.length, last = Math.ceil(total / 2) - 1;
+    return `<div class="reader ${theme} serif${theme === "light" ? " mk-paper" : ""}" role="article" aria-label="${esc(A.title)}, typeset">
+      <div class="mk-book" style="font-size:${size}px">
+        <div class="mk-spread${margin ? "" : " nomargin"}">${page(spread * 2, "l")}${page(spread * 2 + 1, "r")}${marginHtml()}</div>
+        <div class="mk-turn" role="group" aria-label="Pages"><button type="button" class="ib" id="rd-prev" aria-label="Previous pages (←)" title="Previous pages (←)" ${spread === 0 ? "disabled" : ""}>${I("left", 15)}</button><span class="num" aria-live="polite">Pages ${spread * 2 + 1}–${Math.min(total, spread * 2 + 2)} of ${total}</span><button type="button" class="ib" id="rd-next" aria-label="Next pages (→)" title="Next pages (→)" ${spread >= last ? "disabled" : ""}>${I("right", 15)}</button></div>
+      </div></div>`;
+  }
+
+  const bandRight = `<div class="bb-right nodrag" role="toolbar" aria-label="Page"><span class="bb-it"><button type="button" class="ib bb-btn on" id="rd-toggle" aria-label="Reader" aria-pressed="true" title="Reader (⌥⌘R)">${I("reader", 15)}</button></span><span class="bb-it"><button type="button" class="ib bb-btn chip" id="rd-aa" aria-label="Reader settings" aria-haspopup="dialog" title="Reader settings">${I("edit", 12)}<span class="num">Aa</span></button></span><button type="button" class="ib bb-btn" aria-label="More" title="More">${I("more", 15)}</button></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      user: "Sam Rivera",
+      pins: ["browser", "reader", "notes", "files"],
+      sections: [
+        { title: "Tabs", rows: [{ icon: "globe", title: "The last wooden ferry", sub: "harbourline.example", sel: true }, { icon: "globe", title: "Winter ferry timetable", sub: "harbourline.example" }] },
+        { title: "Reading list", count: 3, rows: [{ icon: "book", title: "The slow web" }, { icon: "book", title: "Notes on attention" }] },
+      ],
+    },
+    band: { url: "harbourline.example/island/last-wooden-ferry", secure: true, width: 330 },
+    bandRight,
+    island: null,
+    panes: [{ app: "browser", title: "The last wooden ferry", html: `<div class="mk-app" id="rd-host"></div>` }],
+  });
+
+  const host = f.bodies[0].querySelector("#rd-host");
+  function draw() {
+    host.innerHTML = mode === "reader" ? readerHtml() : webHtml;
+    const t = f.band.querySelector("#rd-toggle"); t.classList.toggle("on", mode === "reader"); t.setAttribute("aria-pressed", String(mode === "reader"));
+  }
+  host.addEventListener("click", (e) => {
+    if (e.target.closest("#rd-prev")) { spread = Math.max(0, spread - 1); draw(); }
+    else if (e.target.closest("#rd-next")) { spread = Math.min(Math.ceil(PAGES.length / 2) - 1, spread + 1); draw(); }
+  });
+  // Hover or focus a margin note: the passage it speaks about lights up.
+  const lit = (n) => host.querySelectorAll(".mk-page p").forEach((p) => p.classList.toggle("lit", n != null && p.dataset.p === String(n)));
+  host.addEventListener("mouseover", (e) => { const n = e.target.closest(".mk-note"); lit(n ? n.dataset.ref : null); });
+  host.addEventListener("focusin", (e) => { const n = e.target.closest(".mk-note"); lit(n ? n.dataset.ref : null); });
+  host.addEventListener("mouseleave", () => lit(null));
+
+  f.band.querySelector("#rd-toggle").addEventListener("click", () => { mode = mode === "reader" ? "page" : "reader"; draw(); });
+  // Reader settings (ReaderControls in apps/browser/src/ui/Reader.tsx, plus the agent margin switch).
+  f.band.querySelector("#rd-aa").addEventListener("click", (e) => {
+    const sw = (k, bg, label) => `<button type="button" class="swatch" data-theme="${k}" aria-label="${label}" aria-pressed="${theme === k}" style="background:${bg}"></button>`;
+    const p = Mini.popover({ anchor: e.currentTarget, width: 284, role: "dialog", label: "Reader settings",
+      html: `<div style="display:flex;flex-direction:column;gap:12px;padding:8px">
+        <div class="cap">Reader</div>
+        <div role="tablist" aria-label="View" class="mini-seg"><button type="button" role="tab" data-mode="page" aria-selected="${mode === "page"}" ${mode === "page" ? 'style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Page</button><button type="button" role="tab" data-mode="reader" aria-selected="${mode === "reader"}" ${mode === "reader" ? 'style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Reader</button></div>
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px" aria-hidden="true">A</span><input class="rng" id="rd-size" type="range" min="14" max="22" step="1" value="${size}" aria-label="Text size"><span style="font-size:17px" aria-hidden="true">A</span></div>
+        <div style="display:flex;gap:10px;align-items:center">${sw("light", "#f6f3ec", "Paper")}${sw("sepia", "#f4ecd8", "Sepia")}${sw("dark", "#17171a", "Night")}<span class="muted" style="font-size:var(--fs-meta)" id="rd-theme-name">${{ light: "Paper", sepia: "Sepia", dark: "Night" }[theme]}</span></div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:var(--fs-sm)"><input type="checkbox" id="rd-margin" ${margin ? "checked" : ""}>Agent margin <span class="muted" style="font-size:var(--fs-meta)">summary and notes beside the text</span></label>
+        <button type="button" class="btn sm" data-ask>${I("agent", 13)}Ask the agent about this article</button>
+      </div>` });
+    p.el.addEventListener("click", (ev) => {
+      const m = ev.target.closest("[data-mode]"); if (m) { mode = m.dataset.mode; draw(); p.el.querySelectorAll("[data-mode]").forEach((b) => { const on = b.dataset.mode === mode; b.setAttribute("aria-selected", String(on)); b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); }
+      const s = ev.target.closest("[data-theme]"); if (s) { theme = s.dataset.theme; draw(); p.el.querySelectorAll("[data-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b === s))); p.el.querySelector("#rd-theme-name").textContent = s.getAttribute("aria-label"); }
+      if (ev.target.closest("[data-ask]")) { p.close(); Mini.toast({ text: "Asked the agent about “The last wooden ferry”", sub: "It answers in the margin", kind: "agent", icon: "agent", ms: 3500 }); }
+    });
+    p.el.querySelector("#rd-size").addEventListener("input", (ev) => { size = +ev.target.value; draw(); });
+    p.el.querySelector("#rd-margin").addEventListener("change", (ev) => { margin = ev.target.checked; draw(); });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const t = e.target; if (t && /^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
+    if (mode !== "reader") return;
+    if (e.key === "ArrowRight" || e.key === "PageDown") { const b = host.querySelector("#rd-next"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { const b = host.querySelector("#rd-prev"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+    else if (e.altKey && e.metaKey && (e.key === "r" || e.key === "R")) { e.preventDefault(); f.band.querySelector("#rd-toggle").click(); }
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ beforeEach(() => {
   apps.value = [{
     id: item.appId, version: "1.0.0", scope: { kind: "user" }, enabled: true, required: false,
     source: "test", sha256: "", installedAt: 0, dir: "",
-    manifest: { schema: "mini.app/v1", id: item.appId, name: "Test", version: "1.0.0", publisher: { id: "test", name: "Test" }, entry: { ui: "index.html" }, views: [{ id: "main", title: "Test", slots: ["pane"] }], actions: [], capabilities: [] },
+    manifest: { id: item.appId, name: "Test", version: "1.0.0", publisher: { id: "test", name: "Test" }, entry: { ui: "index.html" }, views: [{ id: "main", title: "Test", slots: ["pane"] }], actions: [], capabilities: [] },
   }];
   layout.value = { mode: 1, items: [item] };
   focusedId.value = null;
@@ -109,4 +109,12 @@ it("restores the render scheduler when navigation throws", () => {
   const previous = options.debounceRendering;
   expect(() => openOnStage(() => { throw new Error("navigation failed"); })).toThrow("navigation failed");
   expect(options.debounceRendering).toBe(previous);
+});
+
+it("does not mount an incompatible app and shows why in its kept slot", () => {
+  act(() => {
+    apps.value = [{ ...apps.peek()[0]!, enabled: false, notices: [{ kind: "host_range", keepSlot: true, message: "Update Mini to open Test." }] } as never];
+  });
+  expect(root.querySelector("iframe")).toBeNull();
+  expect(root.querySelector('[role="status"]')?.textContent).toBe("Update Mini to open Test.");
 });

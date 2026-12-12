@@ -120,6 +120,16 @@ impl PressureMonitor {
     pub fn level(&self) -> PressureLevel {
         self.level
     }
+
+    /// How long to wait for the next sample: `quiet` while memory is normal and no change is being confirmed,
+    /// `busy` otherwise (a change is confirmed, and a raised level watched, at the faster pace).
+    pub fn next_sample(&self, quiet: Duration, busy: Duration) -> Duration {
+        if self.level == PressureLevel::Normal && self.samples == 0 {
+            quiet
+        } else {
+            busy
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -169,6 +179,46 @@ pub fn sample() -> PressureLevel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sampling_slows_down_only_while_memory_is_normal_and_settled() {
+        let (quiet, busy) = (Duration::from_secs(30), Duration::from_secs(5));
+        let t = Instant::now();
+        let mut m = PressureMonitor::new(t);
+        assert_eq!(m.next_sample(quiet, busy), quiet);
+        // A first warning sample: confirm it at the faster pace.
+        assert_eq!(
+            m.observe(PressureLevel::Warning, t + Duration::from_secs(30)),
+            None
+        );
+        assert_eq!(m.next_sample(quiet, busy), busy);
+        assert_eq!(
+            m.observe(PressureLevel::Warning, t + Duration::from_secs(35)),
+            Some(PressureLevel::Warning)
+        );
+        // Raised: keep watching closely until it is back to normal.
+        assert_eq!(m.next_sample(quiet, busy), busy);
+        assert_eq!(
+            m.observe(PressureLevel::Normal, t + Duration::from_secs(40)),
+            None
+        );
+        assert_eq!(
+            m.observe(PressureLevel::Normal, t + Duration::from_secs(50)),
+            Some(PressureLevel::Normal)
+        );
+        assert_eq!(m.next_sample(quiet, busy), quiet);
+        // A one-off blip that goes away: back to the slow pace.
+        assert_eq!(
+            m.observe(PressureLevel::Critical, t + Duration::from_secs(80)),
+            None
+        );
+        assert_eq!(m.next_sample(quiet, busy), busy);
+        assert_eq!(
+            m.observe(PressureLevel::Normal, t + Duration::from_secs(85)),
+            None
+        );
+        assert_eq!(m.next_sample(quiet, busy), quiet);
+    }
 
     #[test]
     fn parses_linux_psi_and_meminfo_fixture() {

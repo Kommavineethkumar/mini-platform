@@ -91,7 +91,7 @@ fn validate(files: &[String], m: &Value) -> Result<()> {
 
 /// The folder that is the package root: `dir` itself, or its `dist/` when `dir` is an app's source project (it has a
 /// `package.json`) that has been built, or when `dir` has no manifest of its own.
-fn package_root(dir: &Path) -> PathBuf {
+pub fn package_root(dir: &Path) -> PathBuf {
     let built = dir.join("dist/manifest.json").is_file();
     if built && (dir.join("package.json").is_file() || !dir.join("manifest.json").is_file()) {
         dir.join("dist")
@@ -217,6 +217,8 @@ pub struct NewApp {
     pub surfaces: Vec<String>,
     /// Packs only: `language` (default), `theme` or `skills`.
     pub pack_type: Option<String>,
+    /// Services only (`--script`): one plain `worker.js` and a manifest, nothing to install or build.
+    pub script: bool,
 }
 
 fn title_case(name: &str) -> String {
@@ -355,6 +357,16 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
         }
     }
 
+    // --script: a service as one plain worker.js (the template named by the kind's `script` entry).
+    if app.script {
+        if kc["script"].is_null() {
+            bail!("--script only applies to a service: {} {kind} needs a build step of its own.", if kind == AppKind::App || kind == AppKind::Extension { "an" } else { "a" });
+        }
+        if !app.surfaces.is_empty() {
+            bail!("--surfaces does not apply to a --script service: add the widget or status action to worker.js and manifest.json by hand.");
+        }
+    }
+
     // --pack-type
     let pack_type = match (&app.pack_type, kind) {
         (Some(t), AppKind::Pack) => t.clone(),
@@ -411,8 +423,9 @@ pub fn scaffold(app: &NewApp, parent: &Path) -> Result<(PathBuf, Vec<String>)> {
     if target.exists() {
         bail!("{} already exists; pick another name.", target.display());
     }
+    let template = if app.script { string_of(&kc["script"], "dir") } else { string_of(kc, "dir") };
     let dir = TEMPLATES
-        .get_dir(string_of(kc, "dir"))
+        .get_dir(template)
         .ok_or_else(|| anyhow!("the embedded templates have no folder for {kind}"))?;
     fn walk(d: &'static Dir<'static>, out: &mut Vec<&'static include_dir::File<'static>>) {
         out.extend(d.files());
@@ -528,11 +541,11 @@ pub fn check(path: &Path) -> Result<CheckReport> {
         bail!("{} is not a folder or a .minipkg file.", path.display());
     };
 
-    // Unknown fields are not errors (an older host ignores what it does not know), but a typo looks the same.
+    // Keep unknown fields advisory in the developer check.
     if let Some(m) = manifest_in(&bytes) {
         if let Some(o) = m.as_object() {
             for k in o.keys().filter(|k| !schema::KNOWN_FIELDS.contains(&k.as_str())) {
-                report.warnings.push(format!("manifest.json has a field this version of Mini does not know: \"{k}\". Hosts ignore it; check the spelling."));
+                report.warnings.push(format!("manifest.json has a field this version of Mini does not know: \"{k}\". Third-party installs refuse this field. Check the spelling."));
             }
             if o.get("icon").is_none() {
                 report.warnings.push("manifest.json has no icon: the app gets a default one.".into());
@@ -735,6 +748,33 @@ mod tests {
         assert!(err(&|a| { a.kind = Some(AppKind::Pack); a.host = Some("dev.mini.editor".into()); a.surfaces = vec!["widget".into()]; }).contains("does not apply"));
         assert!(err(&|a| { a.kind = Some(AppKind::Pack); a.host = Some("dev.mini.editor".into()); a.pack_type = Some("engine".into()); }).contains("unknown pack type"));
         assert!(err(&|a| a.title = Some("Say \"hi\"".into())).contains("quotes"));
+        assert!(err(&|a| a.script = true).contains("only applies to a service"));
+        assert!(err(&|a| { a.kind = Some(AppKind::Service); a.script = true; a.surfaces = vec!["widget".into()]; }).contains("does not apply to a --script service"));
+    }
+
+    /// `--script` is a service that is one plain worker.js: no project files, checks, packs and loads as it is.
+    #[test]
+    fn script_service_is_a_folder_you_can_check_and_pack_without_building() {
+        let (tmp, dir, files) = make(|a| { a.kind = Some(AppKind::Service); a.script = true; });
+        assert_eq!(files, ["README.md", "icon.svg", "manifest.json", "worker.js"]);
+        let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(manifest["entry"]["worker"], "worker.js");
+        assert_eq!(manifest["kind"], "service");
+        let worker = std::fs::read_to_string(dir.join("worker.js")).unwrap();
+        assert!(worker.contains("\"thing.run.v1\"") && !worker.contains("import "), "{worker}");
+        assert!(!worker.contains("__"), "placeholder left in worker.js");
+
+        let r = check(&dir).unwrap();
+        assert!(r.ok(), "{:?}", r.errors);
+        assert_eq!(r.mode, "built");
+
+        let out = tmp.path().join("thing.minipkg");
+        let packed = pack(&dir, Some(&out)).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        assert!(names.iter().any(|n| n == "worker.js") && names.iter().any(|n| n == "manifest.json"), "{names:?}");
+        assert_eq!(packed.id, "dev.acme.thing");
+        assert!(check(&out).unwrap().ok());
     }
 
     /// `check` answers with the host's own install errors, word for word.

@@ -5,13 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
+import type { LifecycleInfo } from "@mini/sdk";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
+import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
+import { buildModel } from "../src/reading/model";
 
 const h = vi.hoisted(() => ({
-  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void; setRotation(r: 0 | 90 | 180 | 270): void }[],
+  sessions: [] as ReaderSession[],
+  lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
   saved: [] as Prefs[],
   /** Every `scrollToPage` the page view was sent, in order. */
   jumps: [] as number[],
@@ -20,21 +24,24 @@ const h = vi.hoisted(() => ({
   /** Every toast the shell was asked to show. */
   toasts: [] as string[],
   /** What sending an intent gives back; a test may replace it. */
-  send: (async () => ({ ok: true })) as () => Promise<unknown>,
+  send: (async () => ({ ok: true })) as (_input?: unknown) => Promise<unknown>,
   /** Every page the page view reported, in order. */
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
   onLink: null as ((t: LinkTarget) => void) | null,
 }));
 
-// Mini's shell, as the browser suite mocks it: nothing arrives, handlers register and go.
 vi.mock("@mini/sdk", () => ({
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" },
-    on: () => () => {},
+    on: (name: string, cb: (info: LifecycleInfo) => void) => {
+      if (name !== "lifecycle") return () => {};
+      h.lifecycle = cb;
+      return () => { h.lifecycle = undefined; };
+    },
     handle: () => () => {},
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
-    intents: { initial: () => null, send: () => h.send() },
+    intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
   },
 }));
@@ -103,6 +110,35 @@ beforeEach(async () => {
   h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
+
+it("flushes reading progress when the Shell parks the view or the document hides", async () => {
+  const flush = vi.spyOn(session(), "flushSave");
+  const hidden = vi.spyOn(document, "hidden", "get");
+  try {
+    const notify = h.lifecycle;
+    if (!notify) throw new Error("Reader did not subscribe to the frame lifecycle");
+    notify({ state: "active" });
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).not.toHaveBeenCalled();
+
+    notify({ state: "hidden" });
+    expect(flush).toHaveBeenCalledTimes(1);
+    notify({ state: "discarding" });
+    expect(flush).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).toHaveBeenCalledTimes(3);
+
+    await act(async () => { render(null, host); });
+    expect(h.lifecycle).toBeUndefined();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).toHaveBeenCalledTimes(3);
+  } finally {
+    hidden.mockRestore();
+    flush.mockRestore();
+  }
+});
 
 describe("App keys act on the state the previous key left", () => {
   it("r pressed twice with no render in between ends in the starting view", async () => {
@@ -277,6 +313,169 @@ describe("a link to a destination", () => {
   });
 });
 
+const prepareNotesPage = async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [
+    { str: "A synthetic passage", width: 90, transform: [12, 0, 0, 12, 20, 700] },
+  ] }]);
+  await act(() => {
+    session().state = { ...session().state, model, title: "Long" };
+    session().goto(1);
+  });
+};
+const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
+
+it.each(["same page", "next page", "different PDF"])("keeps the reopened menu after clipboard refusal (%s)", async (destination) => {
+  await prepareNotesPage();
+  let refuse!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(pending);
+  const copyItem = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Copy citation"));
+  try {
+    await act(() => more().click());
+    await act(() => { copyItem()!.click(); });
+    expect(write).toHaveBeenCalledExactlyOnceWith("[Long, p. 1]");
+    if (destination !== "same page") await act(() => {
+      if (destination === "different PDF") {
+        session().state = { ...session().state, title: "Replacement PDF", generation: session().state.generation + 1 };
+      }
+      session().goto(2);
+    });
+    if (!copyItem()) await act(() => more().click());
+    expect(copyItem()).toBeDefined();
+    await act(async () => { refuse(new Error("Clipboard not available")); await pending.catch(() => {}); });
+    expect(copyItem()).toBeDefined();
+    if (destination === "same page") expect(host.textContent).toContain("[Long, p. 1]");
+    else expect(host.textContent).not.toContain("[Long, p. 1]");
+    expect(h.toasts).toEqual([]);
+  } finally {
+    refuse(new Error("Fixture cleanup"));
+    write.mockRestore();
+  }
+});
+
+it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(false);
+  await act(() => { const item = saveToNotes(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "create.note", data: { title: "Reader: Long", text: "[Long, p. 1]\n\nA synthetic passage" } });
+  expect(saveToNotes()).toBeUndefined();
+
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(true);
+  await act(async () => { finish({ ok: true }); await pending; });
+  expect(saveToNotes().disabled).toBe(false);
+  expect(h.toasts).toEqual(["Saved to Notes"]);
+});
+
+it.each([false, true])("does not claim a save or retry when its reply is lost (new document: %s)", async (replace) => {
+  await prepareNotesPage();
+  let fail!: (e: Error) => void;
+  const send = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
+  h.send = send;
+  await act(() => more().click());
+  await act(() => saveToNotes().click());
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  await act(async () => { fail(new Error("reply dropped")); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  const warning = "Could not confirm the save. Check Notes before trying again.";
+  if (replace) expect(host.textContent).not.toContain(warning);
+  else expect(host.textContent).toContain(warning);
+  expect(saveToNotes().disabled).toBe(false);
+});
+
+it.each([
+  ["cancelled", ""],
+  ["pending", "Saving to Notes is waiting for approval in Requests."],
+  ["none", "No Notes app is installed to save this to."],
+  ["error", "Could not confirm the save. Check Notes before trying again."],
+])("uses the Shell's %s outcome without claiming that Notes saved", async (status, message) => {
+  await prepareNotesPage();
+  const response = Promise.resolve({ ok: false, status });
+  const send = vi.fn(() => response);
+  h.send = send;
+  await act(() => more().click());
+  await act(async () => { saveToNotes().click(); await response; });
+  await act(async () => {});
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  if (message) expect(host.textContent).toContain(message);
+  if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
+  if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
+});
+
+const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;
+
+it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %s)", async replace => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean; status: string }) => void;
+  const pending = new Promise<{ ok: boolean; status: string }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  await act(() => { const item = askFromPage(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Summarize page 1 of “Long”.",
+    attachments: [{ kind: "text", title: "Long, p. 1", text: "A synthetic passage" }],
+  } });
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  expect(askFromPage().disabled).toBe(!replace);
+  expect(saveToNotes().disabled).toBe(false);
+  await act(async () => { finish({ ok: false, status: "pending" }); await pending; });
+  expect(askFromPage().disabled).toBe(false);
+  const waiting = "Sending to Agent is waiting for approval in Requests.";
+  if (replace) expect(host.textContent).not.toContain(waiting);
+  else expect(host.textContent).toContain(waiting);
+  expect(host.textContent).not.toContain("No Agent is installed");
+});
+
+it.each(["Agent", "Notes"] as const)("lets the new PDF use %s while the earlier handoff is pending", async target => {
+  await prepareNotesPage();
+  const control = target === "Agent" ? askFromPage : saveToNotes;
+  const replies: ((result: { ok: boolean; status: string }) => void)[] = [];
+  const send = vi.fn(() => new Promise(resolve => { replies.push(resolve); }));
+  h.send = send;
+  await act(() => more().click());
+  await act(() => control().click());
+  await act(() => {
+    session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+    session().goto(2);
+  });
+  await act(() => more().click());
+  expect(control().disabled).toBe(false);
+  await act(() => { const handoff = control(); handoff.click(); handoff.click(); });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ data: target === "Agent"
+    ? expect.objectContaining({ prompt: "Summarize page 2 of “Next PDF”." })
+    : expect.objectContaining({ title: "Reader: Next PDF" }) }));
+  await act(() => more().click());
+  expect(control().disabled).toBe(true);
+  await act(async () => { replies[0]?.({ ok: false, status: "none" }); });
+  expect(control().disabled).toBe(true);
+  expect(host.textContent).not.toContain(`No ${target}`);
+  await act(async () => { replies[1]?.({ ok: true, status: "handled" }); });
+  expect(control().disabled).toBe(false);
+});
+
 describe("a web link", () => {
   it("whose send fails after another document has opened is neither copied nor toasted", async () => {
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
@@ -290,5 +489,160 @@ describe("a web link", () => {
     expect(write).not.toHaveBeenCalled();
     expect(h.toasts).toEqual([]);
     write.mockRestore();
+  });
+});
+
+it("keeps Reader Find open and on the same match for composition or held Enter", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockReturnValue({
+    hits: [{ page: 1, ordinal: 0, snippet: "fixture" }, { page: 2, ordinal: 0, snippet: "fixture" }],
+    searched: 300, total: 300, truncated: false,
+  });
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    const typeKey = (pressed: string, init: KeyboardEventInit = {}, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: pressed, bubbles: true, cancelable: true, ...init });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      input.dispatchEvent(event);
+      return event;
+    };
+    await act(() => { expect(typeKey("Enter", { isComposing: true }).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", {}, true).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", { repeat: true }).defaultPrevented).toBe(true); });
+    expect(count()).toBe("1 of 2");
+    await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
+    expect(host.contains(input)).toBe(true);
+    await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
+    // Stepping to the next match settles after the keydown returns; a loaded machine can take longer than act's flush.
+    await vi.waitFor(() => expect(count()).toBe("2 of 2"));
+    await act(() => { typeKey("Escape"); });
+    expect(host.contains(input)).toBe(false);
+  } finally { search.mockRestore(); }
+});
+
+it("does not show or step through the previous Find results while newer text debounces", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],
+    searched: 300, total: 300, truncated: false,
+  }));
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+    await act(() => { type("first"); });
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await act(() => {
+      type("second");
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(count()).toBe("");
+    expect(next().disabled).toBe(true);
+    expect(host.querySelector(".findbar")?.textContent).toContain("Searching");
+    await vi.waitFor(() => expect(count()).toBe("1 of 1"));
+    expect(next().disabled).toBe(false);
+    expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second"]);
+  } finally { search.mockRestore(); }
+});
+
+it("steps through every quick Reader Find action in reflow", async () => {
+  const model = buildModel([1, 2, 3].map(pageNumber => ({ pageNumber, width: 612, height: 792, items: [
+    { str: "Distinct fixture passage", width: 180, transform: [12, 0, 0, 12, 20, 700] },
+  ] })));
+  await act(() => {
+    session().state = { ...session().state, model };
+    session().goto(1);
+    key("r");
+  });
+  expect(view()).toBe("reflow");
+  await act(() => { key("f", { ctrlKey: true }); });
+  const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+  if (!field) throw new Error("Missing Find field");
+  await act(() => {
+    field.value = "fixture";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const count = () => host.querySelector(".findbar .count")?.textContent;
+  await vi.waitFor(() => expect(count()).toBe("1 of 3"));
+  const step = (previous = false) => field.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "Enter", bubbles: true, cancelable: true, shiftKey: previous,
+  }));
+  await act(() => { step(); step(); });
+  expect(count()).toBe("3 of 3");
+  expect(session().state.page).toBe(3);
+  await act(() => { step(true); step(true); });
+  expect(count()).toBe("1 of 3");
+  expect(session().state.page).toBe(1);
+});
+
+describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
+  const SHEET = '[role="dialog"][aria-label="Keyboard shortcuts"]';
+  const sheet = () => document.querySelector<HTMLElement>(SHEET);
+  /** The element `sel` names, or a failure that says which was missing. */
+  const one = <T extends Element>(sel: string, root: ParentNode = document): T => {
+    const el = root.querySelector<T>(sel);
+    if (!el) throw new Error(`no ${sel}`);
+    return el;
+  };
+  const field = () => one<HTMLInputElement>(`${SHEET} input[aria-label="Find a shortcut"]`);
+  /** The sheet is loaded on first open: wait for it, and for its focus scope to place focus. */
+  const opened = async () => {
+    for (let i = 0; i < 50 && !sheet(); i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    return sheet();
+  };
+  const press = async (target: EventTarget, k: string, over: KeyboardEventInit = {}) => {
+    await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over })); });
+  };
+  const more = () => one<HTMLButtonElement>('button[aria-label="More"]', host);
+
+  it("? opens it with focus in Find a shortcut; Escape closes it and gives focus back", async () => {
+    more().focus();
+    await press(window, "?", { shiftKey: true });
+    expect(await opened()).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+    await press(field(), "Escape");
+    expect(sheet()).toBeNull();
+    expect(document.activeElement).toBe(more());
+  });
+
+  it("keys typed into Find a shortcut find rows and do nothing in the Reader, ? included", async () => {
+    await press(window, "?", { shiftKey: true });
+    await opened();
+    for (const k of ["n", "r", "?", "]", "s"]) await press(field(), k, k === "?" ? { shiftKey: true } : {});
+    expect(sheet()).toBeTruthy();
+    expect(session().state.page).toBe(150);
+    expect(view()).toBe("page");
+    expect(host.querySelector(".side")).toBeNull();
+    await act(async () => { field().value = "pres"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...one(SHEET).querySelectorAll("dl > div > dt")].map((d) => d.textContent)).toEqual(["Present Page view"]);
+  });
+
+  it("? typed into another field does not open it", async () => {
+    const other = document.createElement("input");
+    document.body.append(other);
+    try {
+      await press(other, "?", { shiftKey: true });
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(sheet()).toBeNull();
+    } finally { other.remove(); }
+  });
+
+  it("More → Keyboard shortcuts opens it, and the query starts empty each time it opens", async () => {
+    await act(async () => { more().click(); });
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')].find((b) => b.textContent === "Keyboard shortcuts");
+    expect(item?.getAttribute("aria-keyshortcuts")).toBe("?");
+    await act(async () => { item?.click(); });
+    expect(await opened()).toBeTruthy();
+    await act(async () => { field().value = "zoom"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+    await press(field(), "Escape");
+    expect(sheet()).toBeNull();
+    await press(window, "?", { shiftKey: true });
+    await opened();
+    expect(field().value).toBe("");
   });
 });

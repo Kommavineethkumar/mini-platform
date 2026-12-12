@@ -14,13 +14,20 @@ caps = []
 # Tests only, through the dev-dependency on this crate below (no binary turns it on): the embedded catalog carries the
 # checksums of the packages/*.minipkg actually embedded, so tests do not depend on when they were last built (build.rs).
 bundled-catalog-from-disk = []
+# Read-only verification used by the first-party release rehearsal; does not enable an install source.
+first-party-release-review = ["dep:mini-trust"]
+# Local rehearsal of one scoped, read-only Agent progress request.
+agent-progress-checkpoints = []
 
 [build-dependencies]
 sha2 = { workspace = true }
 hex = { workspace = true }
 serde_json = { workspace = true }
+# The embedded shell and licences are gzipped at build time (already in the tree: the same flate2 the host decodes with).
+flate2 = "1"
 
 [dependencies]
+mini-trust = { path = "../mini-trust", optional = true }
 mini-contract = { workspace = true }
 mini-store = { workspace = true }
 mini-caps = { workspace = true }
@@ -31,6 +38,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
+# channels/imessage.rs: read the Mac's Messages database, read-only (already in the tree via mini-store).
+rusqlite = { workspace = true }
 axum = { workspace = true, features = ["original-uri"] }
 tower-http = { workspace = true }
 # relay/rpc.rs: dispatch one socket frame into the host router (already in the tree via axum).
@@ -45,6 +54,8 @@ semver = { workspace = true }
 include_dir = { workspace = true }
 mime_guess = { workspace = true }
 ureq = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+webpki-roots = "1"
 glob = { workspace = true }
 tracing = { workspace = true }
 # logfile.rs: the rotating, scrubbed log file layer (already in the tree through `mini`).
@@ -65,9 +76,13 @@ tar = "0.4"
 aes-gcm = "0.11.1"
 time = { version = "0.3", features = ["parsing"] }
 tempfile = { workspace = true }
+# Agent IDs (wag.rs): signs Workload Authorization Grants (already in the lock file).
+ed25519-dalek = { workspace = true }
 
 [dev-dependencies]
-mini-host = { path = ".", features = ["bundled-catalog-from-disk"] }
+mini-portal = { path = "../mini-portal" }
+
+mini-host = { path = ".", features = ["bundled-catalog-from-disk", "first-party-release-review"] }
 tracing-subscriber = { workspace = true }
 # Paused virtual time for the link multiplexer's liveness and flow-control tests.
 tokio = { workspace = true, features = ["test-util"] }

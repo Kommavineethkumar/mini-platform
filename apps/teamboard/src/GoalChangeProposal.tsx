@@ -1,0 +1,212 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button, Checkbox, Dialog, ErrorNote, TextArea } from "@mini/kit";
+import { viewClient } from "./api";
+import { GoalProposalSharing } from "./GoalProposalSharing";
+import { bare, explain, type Ctx } from "./core";
+
+type Recipient = { id: string; name: string };
+type Choice = { workOrderId: string; label: string; status: string; recipient: Recipient };
+type Options = { portfolioId: string; requestingWorkspaceId: string; orders: Choice[]; next: string | null };
+type Draft = { proposedGoal: string; requestingWorkspaceId: string; workOrderIds: string[] };
+type Preview = {
+  portfolioId: string; requestingWorkspaceId: string; proposedGoal: string; latestProposalRevision: number; reviewBinding: string;
+  changesApplied: false; approvalsCarriedForward: false;
+  impact: { workOrderId: string; recipient: Recipient; status: string; disposition: string; reusableUnderProposedGoal: false }[];
+};
+type Proposal = { proposalRevision: number; requestId: string; state: "proposed"; preview: Preview };
+type Pending = { requestId: string; binding: string; revision: number };
+const words: Record<string, string> = {
+  review_before_dispatch: "Review before dispatch",
+  fresh_team_confirmation: "Needs fresh team confirmation",
+  historical_evidence_only: "Historical evidence only",
+  closed_no_carry_forward: "Closed; nothing carries forward",
+};
+const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+
+export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
+  const [options, setOptions] = useState<Options>();
+  const [selected, setSelected] = useState<Choice[]>([]);
+  const currentSelection = useRef<Choice[]>([]);
+  const changeSelection = (row: Choice, on: boolean) => {
+    const old = currentSelection.current;
+    if (on && (old.length >= 24 || old.some(r => r.workOrderId === row.workOrderId))) return;
+    const next = on ? [...old, row] : old.filter(r => r.workOrderId !== row.workOrderId);
+    currentSelection.current = next;
+    setSelected(next);
+  };
+  const [text, setText] = useState("");
+  const currentText = useRef("");
+  const changeText = (value: string) => { currentText.current = value; setText(value); };
+  const [review, showReview] = useState<{ draft: Draft; preview: Preview }>();
+  const activeReview = useRef<typeof review>();
+  const setReview = (next: typeof review) => {
+    activeReview.current = next;
+    showReview(next);
+  };
+  const [pending, setPending] = useState<Pending>();
+  const [result, setResult] = useState<Proposal>();
+  const [missing, setMissing] = useState(false);
+  const [dismiss, setDismiss] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const lock = useRef(false);
+  const live = useRef(false);
+  const ctxKey = useRef(JSON.stringify([mini.context?.account, mini.context?.workspace, mini.context?.org])).current;
+  const current = () => live.current && ctxKey === JSON.stringify([mini.context?.account, mini.context?.workspace, mini.context?.org]);
+  const checkScope = () => { if (!current()) throw new Error("Return to the original workspace to manage this proposal."); };
+  const account = ctx.account ?? "";
+  const workspace = bare(ctx.workspace);
+  const client = viewClient(account);
+  const root = `/portfolios/${encodeURIComponent(portfolio)}`;
+  const proposals = `${root}/goal-proposals`;
+  const slot = `teamboard.goal-proposal-pending.v1:${JSON.stringify([account,ctx.workspace,portfolio,owner])}`;
+
+  const readPending = async () => {
+    checkScope();
+    const value = await mini.kv.get<Pending>(slot, ctx.workspace);
+    checkScope();
+    if (value == null) return undefined;
+    if (!/^[a-zA-Z0-9_-]{16,80}$/.test(value.requestId) || !hash(value.binding) ||
+        !Number.isSafeInteger(value.revision) || value.revision < 1) throw new Error("Mini could not read the saved goal proposal check.");
+    return value;
+  };
+  const showOptions = async (after?: string) => {
+    checkScope();
+    const page = await client.request<Options>("GET", `${root}/goal-change-options?requestingWorkspaceId=${encodeURIComponent(workspace)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+    checkScope();
+    if (page?.portfolioId !== portfolio || page.requestingWorkspaceId !== workspace || !Array.isArray(page.orders)) {
+      throw new Error("Portal did not return work orders for this portfolio and workspace.");
+    }
+    setOptions(page);
+  };
+  const run = async (operation: () => Promise<void>) => {
+    if (lock.current || !current()) return;
+    lock.current = true; setBusy(true); setError(undefined);
+    try { await operation(); }
+    catch (err) { if (current()) setError(explain(err)); }
+    finally { lock.current = false; if (current()) setBusy(false); }
+  };
+  useEffect(() => {
+    live.current = true;
+    void run(async () => {
+      const saved = await readPending();
+      setPending(saved); setReady(true);
+      if (!saved) await showOptions();
+    });
+    return () => { live.current = false; };
+  }, []);
+
+  const matches = (v: Proposal | undefined, r: Pending): v is Proposal =>
+    v?.requestId === r.requestId && v.proposalRevision === r.revision && v.state === "proposed" &&
+    v.preview?.reviewBinding === r.binding && v.preview.portfolioId === portfolio &&
+    v.preview.requestingWorkspaceId === workspace && v.preview.changesApplied === false;
+
+  const complete = async (v: Proposal, r: Pending) => {
+    checkScope();
+    if (!matches(v, r)) throw new Error("Portal did not confirm the exact goal proposal.");
+    await mini.kv.compareExchange?.(slot, r, undefined, ctx.workspace);
+    checkScope();
+    if (await readPending()) throw new Error("Mini could not clear the local check. Check the saved proposal again without resubmitting.");
+    setPending(undefined); setResult(v); setReview(undefined); setMissing(false); setDismiss(false);
+  };
+  const lookup = async (r: Pending) => {
+    const path = `${proposals}/${encodeURIComponent(workspace)}/receipts/${encodeURIComponent(r.requestId)}?reviewBinding=${r.binding}`;
+    const value = await client.request<{ state: string; proposal?: Proposal }>("GET", path);
+    checkScope();
+    if (value?.state === "unconfirmed") return undefined;
+    if (value?.state !== "recorded" || !matches(value.proposal, r)) throw new Error("Portal did not return the exact proposal status.");
+    return value.proposal;
+  };
+  const preview = () => run(async () => {
+    setReview(undefined);
+    const draft = { proposedGoal: currentText.current.trim(), requestingWorkspaceId: workspace, workOrderIds: currentSelection.current.map(r => r.workOrderId).sort() };
+    if (!draft.proposedGoal || !draft.workOrderIds.length) return;
+    const found = await client.request<Preview>("POST", `${root}/goal-change-preview`, draft);
+    checkScope();
+    if (found?.portfolioId !== portfolio || found.requestingWorkspaceId !== workspace || found.proposedGoal !== draft.proposedGoal ||
+        !hash(found.reviewBinding) || !Number.isSafeInteger(found.latestProposalRevision) || found.latestProposalRevision < 0 ||
+        found.changesApplied !== false || found.approvalsCarriedForward !== false || !Array.isArray(found.impact) ||
+        JSON.stringify(found.impact.map(i => i.workOrderId).sort()) !== JSON.stringify(draft.workOrderIds)) {
+      throw new Error("Portal did not return the exact impact of this goal draft.");
+    }
+    setReview({ draft, preview: found });
+  });
+  const submit = (reviewed: NonNullable<typeof review>) => run(async () => {
+    if (activeReview.current !== reviewed) return;
+    const receipt: Pending = { requestId: crypto.randomUUID(), binding: reviewed.preview.reviewBinding, revision: reviewed.preview.latestProposalRevision + 1 };
+    if (await mini.kv.compareExchange?.(slot, undefined, receipt, ctx.workspace) !== true) {
+      setPending(await readPending());
+      throw new Error("Mini could not save a private proposal check. Nothing was submitted.");
+    }
+    checkScope();
+    setPending(receipt); setReview(undefined);
+    const v = await client.request<Proposal>("POST", proposals, { draft: reviewed.draft, requestId: receipt.requestId,
+      reviewBinding: receipt.binding, expectedProposalRevision: reviewed.preview.latestProposalRevision });
+    await complete(v, receipt);
+  });
+
+  const close = () => {
+    if (lock.current || !live.current) return;
+    live.current = false;
+    onClose();
+  };
+
+  return <Dialog title="Propose a goal change" sub="Review selected work orders for this workspace before recording a proposal." width={720}
+    onClose={close} footer={<Button disabled={busy} onClick={close}>Close</Button>}>
+    <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
+    <ErrorNote error={error} />
+    {busy && <p role="status">Checking Portal…</p>}
+    {result ? <>
+        <p role="status">Proposal revision {result.proposalRevision} recorded: {result.preview.proposedGoal}</p>
+        <GoalProposalSharing key={result.proposalRevision} account={account} portfolio={portfolio} workspace={workspace}
+          revision={result.proposalRevision} goal={result.preview.proposedGoal} checkScope={checkScope} />
+      </>
+      : pending ? <>
+        <Button disabled={busy} onClick={() => void run(async () => {
+          const found = await lookup(pending);
+          if (found) await complete(found, pending); else setMissing(true);
+        })}>Check proposal status</Button>
+        {missing && <p>No proposal is recorded yet. The original send could still arrive.</p>}
+        {missing && !dismiss && <Button disabled={busy} onClick={() => setDismiss(true)}>Dismiss local check</Button>}
+        {dismiss && <>
+          <p>This does not cancel the original send.</p>
+          <Button disabled={busy} onClick={() => void run(async () => {
+            const found = await lookup(pending);
+            if (found) { await complete(found, pending); return; }
+            if (await mini.kv.compareExchange?.(slot, pending, undefined, ctx.workspace) !== true) throw new Error("The local check changed.");
+            checkScope(); setPending(undefined); setMissing(false); setDismiss(false); await showOptions();
+          })}>Confirm local dismissal</Button>
+        </>}
+      </> : review ? <>
+        <h4>{review.preview.proposedGoal}</h4>
+        <ul>{review.preview.impact.map(i => <li key={i.workOrderId}>
+          {selected.find(s => s.workOrderId === i.workOrderId)?.label} · {i.recipient.name} · {words[i.disposition] ?? "Needs review"}
+        </li>)}</ul>
+        <Button disabled={busy} onClick={() => setReview(undefined)}>Edit goal proposal</Button>
+        <Button disabled={busy} kind="primary" onClick={() => void submit(review)}>Record reviewed proposal</Button>
+      </> : ready && <>
+        <Button disabled={busy} onClick={() => void run(async () => {
+          const answer = await client.request<{ proposal: Proposal | null }>("GET", `${proposals}/${encodeURIComponent(workspace)}/latest`);
+          checkScope();
+          if (answer?.proposal === null) throw new Error("No goal proposal has been recorded for this workspace.");
+          const saved = answer?.proposal;
+          if (!saved || !Number.isSafeInteger(saved.proposalRevision) || saved.proposalRevision < 1 ||
+              !/^[a-zA-Z0-9_-]{16,80}$/.test(saved.requestId) || !hash(saved.preview?.reviewBinding) ||
+              !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
+          setResult(saved);
+        })}>Open latest proposal</Button>
+        <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy} maxLength={1800} />
+        <p>{selected.length} selected (up to 24)</p>
+        {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
+          <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
+            checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy}
+            onChange={on => changeSelection(row, on)} />
+        </li>)}</ul>}
+        {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
+        <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
+        <Button disabled={busy || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
+      </>}
+  </Dialog>;
+}

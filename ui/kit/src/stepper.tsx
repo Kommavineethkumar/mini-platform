@@ -38,14 +38,20 @@ export interface StepperProps {
   labels?: boolean;
   /** Accessible name of the list. */
   label?: string;
+  /** `horizontal` (default) is a row that falls back as it gets narrow; `vertical` is a column that always has room for every name. */
+  orientation?: "horizontal" | "vertical";
 }
 
-export function Stepper({ steps, current, labels = true, label = "Progress" }: StepperProps) {
+export function Stepper({ steps, current, labels = true, label = "Progress", orientation = "horizontal" }: StepperProps) {
   const ref = useRef<HTMLOListElement>(null);
+  const vertical = orientation === "vertical";
   const names = steps.map((s) => (typeof s === "string" ? s : s.label)).join("|");
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !labels) return;
+    if (!el) return;
+    // A column never needs a fit; drop one left over from when it was a row.
+    if (vertical) { delete el.dataset.fit; return; }
+    if (!labels) return;
     const run = () => {
       el.dataset.fit = fitStepper((fit) => { el.dataset.fit = fit; return el.scrollWidth > el.clientWidth + 1; });
     };
@@ -55,9 +61,9 @@ export function Stepper({ steps, current, labels = true, label = "Progress" }: S
     const ro = new ResizeObserver(() => { if (el.clientWidth !== width) { width = el.clientWidth; run(); } });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [names, current, labels]);
+  }, [names, current, labels, vertical]);
   return (
-    <ol ref={ref} class="stepper" aria-label={label} data-labels={labels ? "true" : "false"}>
+    <ol ref={ref} class="stepper" aria-label={label} data-labels={labels ? "true" : "false"} data-orientation={vertical ? "vertical" : undefined}>
       {steps.map((s, i) => {
         const def = typeof s === "string" ? { label: s } : s;
         const state = stepState(i, current);

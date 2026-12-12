@@ -31,6 +31,9 @@ export interface HostSchedule { id: string; nextAt: number | null; lastAt?: numb
 
 export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
 
+/** A routine deleted from its row, held for the toast's Undo. */
+export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
+
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
   /**
@@ -47,8 +50,9 @@ export const api = {
   },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
-  run: (id: string, inputs: Record<string, string>, headless = false): Promise<RunOutput> =>
-    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset() }),
+  /** `confirmed`: the steps that ask first which the person said yes to for this run. */
+  run: (id: string, inputs: Record<string, string>, headless = false, confirmed: number[] = []): Promise<RunOutput> =>
+    recipes.call("recipes.run.v1", { id, inputs, headless, tzOffsetMinutes: deviceTzOffset(), ...(confirmed.length ? { confirmed } : {}) }),
   /** Run a routine here and now, as you (a failure is recorded but does not count towards auto-pause). */
   fire: (routineId: string) => recipes.call(FIRE_ACTION as "recipes.routine.fire.v1", { routineId, manual: true }),
 
@@ -62,9 +66,8 @@ export const api = {
   },
 
   routines: async (): Promise<RoutineRow[]> => {
-    const [{ routines }, sched] = await Promise.all([recipes.call("recipes.routines.list.v1", {}), schedules().catch(() => null)]);
-    const byId = new Map((sched ?? []).map((s) => [s.id, s]));
-    return routines.map((r) => ({ ...r, host: byId.get(r.id) }));
+    const { routines } = await recipes.call("recipes.routines.list.v1", {});
+    return routines as RoutineRow[];
   },
 
   /**
@@ -76,7 +79,9 @@ export const api = {
     // Rows carry their history and host entry for display; only the routine itself is stored.
     const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
     if (r.enabled) delete r.pausedReason;
-    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => undefined);
+    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
+      throw new Error("Could not check the saved routine. No schedule was changed.");
+    });
     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
     if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
     else delete r.nextSlot;
@@ -108,6 +113,24 @@ export const api = {
   botPictures: (bots: BotInfo[], have?: Record<string, string>): Promise<Record<string, string>> =>
     readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {}),
 
+  /**
+   * Delete a routine from its row (flow AGT-64) and keep what Undo needs: the routine as stored and its whole history (the
+   * list shows only the latest runs). Nothing is kept if the delete fails.
+   */
+  deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
+    const { history: _h, host: _s, ...shown } = row;
+    const stored = await mini.kv.get<Routine>(KEY.routine + row.id).catch(() => null);
+    const history = (await mini.kv.get<RunRecord[]>(KEY.history + row.id).catch(() => null)) ?? row.history;
+    await api.removeRoutine(row.id);
+    return { routine: stored ?? shown, history };
+  },
+
+  /** Undo a delete: schedule the routine again as it was (paused stays paused) and put its history back. */
+  restoreRoutine: async (d: DeletedRoutine) => {
+    await api.saveRoutine({ ...d.routine, updatedAt: Date.now() });
+    if (d.history.length) await mini.kv.set(KEY.history + d.routine.id, d.history);
+  },
+
   removeRoutine: async (id: string) => {
     await mini.cap("schedule", "remove", { id });
     await mini.cap("schedule", "remove", { id: `${id}:retry` }).catch(() => {}); // a run held back by Focus
@@ -131,11 +154,6 @@ function hostSchedule(r: Routine) {
     enabled: r.enabled,
     pauseAfterFailures: PAUSE_AFTER_FAILURES,
   };
-}
-
-async function schedules(): Promise<HostSchedule[]> {
-  const r = await mini.cap<{ schedules?: HostSchedule[] }>("schedule", "list", {});
-  return r?.schedules ?? [];
 }
 
 /** Open Mini's agent with the recipe's prompt (apps/agent/src/core/launch.ts reads these params). */

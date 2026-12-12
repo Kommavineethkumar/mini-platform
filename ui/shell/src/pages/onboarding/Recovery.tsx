@@ -2,11 +2,12 @@
 // it was saved; also the Locked screen (passphrase, recovery key, retry) and the passphrase setup used when this
 // computer has no keychain. Shared by the onboarding step and Settings, Privacy and data.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Spinner, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Spinner, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyLines, lockText, passphraseProblem, recoveryView } from "./recoveryModel";
+import { canContinue, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
 export function downloadText(name: string, text: string, mime = "text/plain") {
@@ -39,10 +40,10 @@ export function RecoveryKeyBox({ doc, onCopied }: { doc: RecoveryDoc; onCopied?:
   };
   return (
     <div>
-      <div class="card" role="group" aria-label="Your recovery key" style={{ padding: "14px 16px", fontFamily: 'ui-monospace,"SF Mono",Menlo,monospace', fontSize: "var(--fs-title)", lineHeight: 1.7, letterSpacing: "0.04em", userSelect: "all", background: "var(--raised)" }}>
+      <div class="card" role="group" aria-label="Your recovery key" style={{ padding: "var(--sp-35) var(--sp-4)", fontFamily: 'ui-monospace,"SF Mono",Menlo,monospace', fontSize: "var(--fs-title)", lineHeight: 1.7, letterSpacing: "0.04em", userSelect: "all", background: "var(--raised)" }}>
         {keyLines(doc.key).map((l) => <div>{l}</div>)}
       </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-25)", flexWrap: "wrap", alignItems: "center" }}>
         <Button icon="copy" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
         <Button icon="download" onClick={() => downloadText(doc.fileName, doc.sheet, doc.mime)}>Download</Button>
         <Button onClick={() => printSheet(doc.sheet)}>Print</Button>
@@ -65,11 +66,11 @@ export function PassphraseSetup({ why, onDone, cta = "Set passphrase" }: { why?:
     if (st) onDone(st);
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <div class="muted" style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{why ? `Mini cannot use a keychain on this computer (${why}). ` : ""}Choose a passphrase. Mini asks for it every time it starts, and it protects your chats, terminal text and history. It cannot be recovered; the recovery key on the next step can.</div>
       <Field label="Passphrase" type={shown ? "text" : "password"} value={p} onInput={setP} autoFocus />
       <Field label="Repeat passphrase" type={shown ? "text" : "password"} value={p2} onInput={setP2} onEnter={() => void go()} error={problem && p2 ? problem : undefined} />
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: textPx(12.5) }}><input type="checkbox" checked={shown} onChange={(e) => setShown((e.target as HTMLInputElement).checked)} />Show passphrase</label>
+      <Checkbox checked={shown} onChange={setShown} label="Show passphrase" />
       <ErrorNote error={act.error} />
       <div><Button kind="primary" onClick={() => void go()} disabled={act.busy || !!passphraseProblem(p, p2)}>{act.busy ? "Working..." : cta}</Button></div>
     </div>
@@ -82,41 +83,54 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   const [mode, setMode] = useState<"pass" | "key">((st.reason === "needs_passphrase" || st.reason === "user_locked") && st.canUsePassphrase ? "pass" : "key");
   const [suggest, setSuggest] = useState<string | undefined>();
   const [erase, setErase] = useState(false);
+  // A refusal of what was typed sits under that field; a refused keychain retry or erase sits above the buttons.
+  const [typed, setTyped] = useState(true);
   const act = useAction();
   const t = lockText(st.reason, st.why);
+  // The shape only (length and characters): the hint and the mark under the field. Unlock stays as it was.
+  const shape = recoveryKeyShape(rk);
+  const show = (m: "pass" | "key") => { act.setError(undefined); setMode(m); };
   const unlock = async (b: Parameters<typeof api.dpUnlock>[0]) => {
     setSuggest(undefined);
+    setTyped(!b.retryOs && !b.touchId);
     try { const r = await act.run(() => api.dpUnlock(b)); setPass(""); setRk(""); if (r) onUnlocked(r); }
     catch { /* act shows it */ }
   };
   useEffect(() => { setSuggest(undefined); }, [rk]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div class="rk-lock" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
       {st.canUsePassphrase && st.canUseRecovery && (
-        <div role="tablist" style={{ display: "flex", gap: 8 }}>
-          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => setMode("pass")}>Passphrase</Button>
-          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => setMode("key")}>Recovery key</Button>
+        <div role="tablist" style={{ display: "flex", gap: "var(--sp-2)" }}>
+          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => show("pass")}>Passphrase</Button>
+          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => show("key")}>Recovery key</Button>
         </div>
       )}
       {mode === "pass" && st.canUsePassphrase
-        ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus />
+        ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus error={typed ? act.error : undefined} />
         : st.canUseRecovery
-          ? <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus hint="Capitals, dashes and spaces do not matter." />
+          ? (
+            <div class="rk-keyfield" data-shape={shape.state}>
+              <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus error={typed ? act.error : undefined}
+                hint={<span class="rk-hint">{shape.state === "ok" && <Icon name="check" size={12} />}<span>{recoveryKeyHint(shape)}</span></span>} />
+              <span class="sr-only" role="status">{shape.state === "ok" && !(typed && act.error) ? "The key has the right shape." : ""}</span>
+            </div>
+          )
           : null}
-      <ErrorNote error={act.error} />
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {!typed && <ErrorNote error={act.error} />}
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {mode === "pass" && st.canUsePassphrase
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
           : st.canUseRecovery && <Button kind="primary" onClick={() => void unlock({ recoveryKey: rk })} disabled={act.busy || !rk.trim()}>{act.busy ? "Unlocking..." : "Unlock with recovery key"}</Button>}
+        {st.touchId?.canUnlock && <Button icon="lock" onClick={() => void unlock({ touchId: true })} disabled={act.busy}>Unlock with Touch ID</Button>}
         {st.canRetryOs && <Button onClick={() => void unlock({ retryOs: true })} disabled={act.busy}>Try the keychain again</Button>}
         {allowErase && <Button kind="ghost" onClick={() => setErase(!erase)}>Erase sealed data</Button>}
       </div>
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}
       {erase && (
-        <div class="card" style={{ padding: 12, borderColor: "var(--danger)" }}>
+        <div class="card" style={{ padding: "var(--sp-3)", borderColor: "var(--danger)" }}>
           <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
-          <div style={{ marginTop: 8 }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
+          <div style={{ marginTop: "var(--sp-2)" }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
         </div>
       )}
     </div>
@@ -140,17 +154,15 @@ export function RecoveryBody({ toast, onReady }: { toast: (m: string) => void; o
   const view = recoveryView(st, !!doc);
   useEffect(() => onReady(canContinue(view, confirmed)), [view, confirmed]);
   if (err) return <ErrorNote error={err} />;
-  if (view === "loading") return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file...</span></div>;
+  if (view === "loading") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> <span class="muted">Opening your key file...</span></div>;
   if (view === "setup") return <PassphraseSetup why={st?.why} onDone={() => void load()} />;
   if (view === "unlock" && st) return <LockedPanel st={st} onUnlocked={() => void load()} />;
-  if (view === "saved") return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings, Privacy and data.</span></div>;
+  if (view === "saved") return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="check" size={15} /><span>Your recovery key is saved. You can make a new one in Settings, Privacy and data.</span></div>;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {doc && <RecoveryKeyBox doc={doc} onCopied={toast} />}
       <div class="muted" style={{ fontSize: textPx(12.5), lineHeight: 1.5 }}>Keep it somewhere safe, like a password manager or a printed sheet. Anyone with this key and a copy of your Mini data can read it, and Mini cannot show it again. If this computer's keychain ever stops working, this key is the way back in.</div>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: textPx(13.5), fontWeight: 600 }}>
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed((e.target as HTMLInputElement).checked)} />I saved my recovery key
-      </label>
+      <Checkbox checked={confirmed} onChange={setConfirmed} label={<b>I saved my recovery key</b>} />
       <ErrorNote error={act.error} />
       {st?.protection && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protection on this computer: {st.protection}.</div>}
     </div>

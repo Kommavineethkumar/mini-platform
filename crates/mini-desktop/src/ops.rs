@@ -11,6 +11,7 @@ pub const OPS: &[&str] = &[
     "create",
     "adopt",
     "setMuted",
+    "setBlocked",
     "navigate",
     "setBounds",
     "show",
@@ -42,6 +43,12 @@ pub const OPS: &[&str] = &[
     "holdPrompt",
     "inspect",
     "overlay",
+    "watch",
+    "origins",
+    "anchor",
+    "marks",
+    "stored",
+    "docCache",
     "setStorePolicy",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",
@@ -164,6 +171,8 @@ pub enum Op {
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
+    /// Third-party hosts the page may not load from (BRW-20), already checked by `sites::parse_block_hosts`.
+    SetBlocked { id: String, hosts: Vec<String> },
     Navigate { id: String, url: String },
     SetBounds { id: String, bounds: Bounds },
     Show { id: String },
@@ -306,6 +315,10 @@ impl Op {
                 let (area, format, quality) = crate::automation::parse_capture(args)?;
                 Ok(Op::Capture { id: id_of(args)?, area, format, quality })
             }
+            "setBlocked" => Ok(Op::SetBlocked {
+                id: id_of(args)?,
+                hosts: mini_host::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?,
+            }),
             "setMuted" => Ok(Op::SetMuted { id: id_of(args)?, muted: opt_bool(args, "muted")?.ok_or_else(|| MiniError::invalid("muted is required."))? }),
             "devtools.close" => Ok(Op::DevtoolsClose { page_id: req_str(args, "pageId")?.to_string() }),
             "devtools.window" => {
@@ -349,6 +362,7 @@ impl Op {
             Op::Adopt { id, .. }
             | Op::Navigate { id, .. }
             | Op::SetMuted { id, .. }
+            | Op::SetBlocked { id, .. }
             | Op::SetBounds { id, .. }
             | Op::Show { id }
             | Op::Hide { id }

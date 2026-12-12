@@ -19,6 +19,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
+    kv: { get: async () => undefined, list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: mocks.toast, openView: vi.fn() },
@@ -26,6 +27,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
+import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
 import type { NotesArrangement, NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
 
@@ -42,8 +44,10 @@ function relay() {
   let head = 0;
   const members = new Set<{ deliver: (m: CollabDriverEvent) => void }>();
   const log: WireOp[] = [];
+  let refuseNext = false;
   return {
     log,
+    refuseNextWrite() { refuseNext = true; },
     driver: (ctx: CollabDriverContext): CollabDriver => {
       const listeners = new Set<(m: CollabDriverEvent) => void>();
       const me = { deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))) };
@@ -52,6 +56,10 @@ function relay() {
       return {
         async load() { return { ops: copy(log), head }; },
         async send(ops) {
+          if (refuseNext) {
+            refuseNext = false;
+            return { head, applied: [], rejected: ops.map((_, i) => ({ i, code: "storage", message: "Test write refused" })) };
+          }
           const numbered = ops.map((op) => ({ ...copy(op), seq: ++head }) as WireOp);
           log.push(...numbered);
           others({ k: "ops", head, session: ctx.session, ops: numbered, origin: "remote" });
@@ -133,6 +141,25 @@ const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy();
 const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
 
 describe("Notes in a team workspace", () => {
+  it("does not announce that a conflict choice was kept when its save was refused", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My private edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate edit"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    net.refuseNextWrite();
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe("Teammate edit");
+    expect(textarea().value).toBe("My private edit");
+    expect(polite()).not.toContain("Kept your version.");
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));
@@ -337,4 +364,39 @@ describe("Personal isolation", () => {
     expect(titles()).toEqual(["Only mine"]);
     expect(polite()).toBe("Personal space. Only you can see changes here.");
   });
+});
+
+it("closes a project brief and its open editor when Notes changes project", async () => {
+  const initial = teamScope("member");
+  const c = await mount(initial);
+  const seeded = await c.collab.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection });
+  await seeded.update("sec_first_project", { id:"sec_first_project", heading:"Original project plan", body:"Only this first project." });
+  seeded.close();
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
+  await click(byLabel("Edit Original project plan"));
+  const draft = "Private unsent text from the original project.";
+  const area = host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")!;
+  await act(() => { area.value = draft; area.dispatchEvent(new Event("input", { bubbles:true })); });
+  const ids = { account: initial.account, orgId: initial.orgId!, workspaceId: initial.workspaceId!, projectId: "other-project" };
+  const changed = { ...initial, ...ids, kind:"project" as const, key: collabScopeKey("project", ids), label:{ workspace: "Design", project:"Other project" } };
+  await act(() => { c.setScope(changed); });
+  await tick();
+  expect(host.querySelector('[aria-label="Project brief"]')).toBeNull();
+  expect(host.textContent).not.toContain("Only this first project.");
+  expect(host.querySelector("textarea")?.value).not.toBe(draft);
+  expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(host.querySelector(".brief h2")).not.toBeNull());
+  expect(host.querySelector(".brief-editor textarea")).toBeNull();
+  await act(() => { c.setScope(initial); });
+  await vi.waitFor(() => expect(host.querySelector(".brief")).toBeNull());
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")?.value).toBe(draft));
+  expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
+  await click(byText("Cancel"));
+  await click(byText("Back to notes"));
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
+  expect(host.querySelector(".brief-editor textarea")).toBeNull();
 });

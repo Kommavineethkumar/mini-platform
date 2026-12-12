@@ -16,6 +16,8 @@ pub mod evidence_grant;
 pub mod external_review;
 pub mod gateway;
 pub mod handoffs;
+#[cfg(feature = "agent-progress-checkpoints")]
+pub mod agent_progress;
 pub mod gateway_log;
 pub mod joint_run;
 pub mod messages;
@@ -37,10 +39,20 @@ pub mod knowledge;
 pub mod knowledge_read;
 pub mod release_decision;
 pub mod rollouts;
+pub mod restore_proof;
 pub mod skills;
 pub mod snapshots;
+pub mod playbooks;
+pub mod review_coverage;
+pub mod research_packets;
+pub mod webhook_inbox;
 pub mod webhooks;
+pub mod agent_services;
+pub mod shared_action_fixture;
 pub mod work_orders;
+pub mod p107_fixture_dispatch;
+pub mod workspace_access;
+pub mod project_access_request;
 
 pub use crate::crypto::hmac_sha256;
 
@@ -274,6 +286,15 @@ pub enum SetupGate<'a> {
     Code(Option<&'a str>),
 }
 
+/// The account details a registration is made from.
+#[derive(Clone, Copy)]
+pub struct Signup<'a> {
+    pub email: &'a str,
+    pub name: &'a str,
+    pub password_hash: &'a str,
+    pub invite_token: Option<&'a str>,
+}
+
 /// [`register`], with the operator bootstrap check. The setup code is checked and used up in the same
 /// transaction that creates the operator, so two requests cannot both win.
 pub fn register_with_setup(
@@ -285,6 +306,25 @@ pub fn register_with_setup(
     closed: bool,
     gate: SetupGate<'_>,
 ) -> MiniResult<(User, String, Option<Value>)> {
+    let (user, token, accepted, _) = register_with_setup_and_device(
+        tx,
+        &Signup { email, name, password_hash, invite_token },
+        closed,
+        gate,
+        None,
+    )?;
+    Ok((user, token, accepted))
+}
+
+/// For a new Mini device, establish organisation membership before applying the device policy.
+pub fn register_with_setup_and_device(
+    tx: &mut dyn Tx,
+    signup: &Signup<'_>,
+    closed: bool,
+    gate: SetupGate<'_>,
+    device: Option<DeviceIn>,
+) -> MiniResult<(User, String, Option<Value>, Option<Device>)> {
+    let Signup { email, name, password_hash, invite_token } = *signup;
     let email = normalize_email(email)?;
     let name = clean_name(name, "Name")?;
     if tx.user_by_email(&email)?.is_some() {
@@ -332,13 +372,13 @@ pub fn register_with_setup(
         &user.id,
         json!({"operator": first}),
     )?;
-    let (token, _) = create_session(tx, &user, None)?;
     let accepted = match invite_token {
         Some(t) => Some(orgs::accept_invite(tx, &user, t)?),
         None => None,
     };
     access::auto_join(tx, &user)?;
-    Ok((user, token, accepted))
+    let (token, device) = create_session(tx, &user, device)?;
+    Ok((user, token, accepted, device))
 }
 
 /// Issues a token; registers (or refreshes) a device when `device` is given.
@@ -618,7 +658,7 @@ pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
             "role": m.role, "status": m.status, "workspaces": wss,
         }));
     }
-    Ok(json!({"user": user, "orgs": orgs}))
+    Ok(json!({"user": user, "orgs": orgs, "researchPacketRevisions": true, "researchPacketClosure": 1, "researchPacketPrepareReceipt": 1, "projectAnswerSharing": 1, "workshopPublication": 1, "workshopPublicationReceipt": 1, "rolloutPortalChecks": 2}))
 }
 
 pub fn my_devices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {

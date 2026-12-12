@@ -55,6 +55,8 @@ where
         let tx = tx.clone();
         tokio::spawn(async move {
             let mut last: Option<Vec<String>> = None;
+            // Revision of the list `last` was read from; an unchanged revision skips parsing the list.
+            let mut revision: Option<u64> = None;
             loop {
                 let forced = tokio::select! {
                     _ = tokio::time::sleep(every) => false,
@@ -68,10 +70,16 @@ where
                     if tx.send(n.to_string()).is_err() {
                         break;
                     }
-                    last = server.tool_names(&actor).await.ok();
+                    (revision, last) = match server.tool_names_if_changed(&actor, None).await {
+                        Ok((rev, names)) => (rev, names),
+                        Err(_) => (None, None),
+                    };
                     continue;
                 }
-                if let Ok(names) = server.tool_names(&actor).await {
+                let known = if last.is_some() { revision } else { None };
+                if let Ok((rev, names)) = server.tool_names_if_changed(&actor, known).await {
+                    revision = rev;
+                    let Some(names) = names else { continue };
                     if last.as_ref().is_some_and(|l| l != &names) {
                         let n = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
                         if tx.send(n.to_string()).is_err() {

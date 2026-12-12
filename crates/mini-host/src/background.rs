@@ -29,7 +29,7 @@ use crate::state::{HostState, S};
 use axum::extract::{Extension, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mini_contract::{now_ms, Context, ErrorCode, Event, MiniError, MiniResult, RequestStatus};
+use mini_contract::{now_ms, Context, ErrorCode, Event, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,6 +46,16 @@ pub const ISLAND_SETTING: &str = "island.notch";
 pub const POLICY_KEY: &str = "background.allow";
 /// `detail.reason` of the refusals below.
 pub const REASON_LOCKED: &str = "background_locked";
+
+/// Host event: a count in the [`Glance`] may have moved. A helper started or exited (`what: "service"`), a schedule was set,
+/// removed, switched on or off (`"schedule"`), or background work was switched on, off, paused or resumed (`"work"`).
+/// Host-wide, and it names no app. The desktop's snapshot watcher reads on it instead of on activity-log wording.
+pub const CHANGED_EVENT: &str = "background.changed";
+
+/// Emit [`CHANGED_EVENT`].
+pub fn announce_changed(state: &HostState, what: &str) {
+    state.emit(Event::new(CHANGED_EVENT, json!({ "what": what })));
+}
 pub const REASON_NO_TRAY: &str = "background_no_tray";
 pub const REASON_NOT_DESKTOP: &str = "background_not_desktop";
 /// How long "Pause background work" lasts when nobody says.
@@ -220,7 +230,7 @@ impl Background {
             // Locked means locked: not even counts.
             return Glance { locked: true, paused_until: self.state.background.paused_until(), ..Default::default() };
         }
-        let pending_approvals = self.state.store.request_list(Some(RequestStatus::Pending), COUNT_CAP + 1).map(|v| v.len().min(COUNT_CAP)).unwrap_or(0);
+        let pending_approvals = self.state.store.request_count_pending().map(|n| n.min(COUNT_CAP)).unwrap_or(0);
         Glance {
             locked: false,
             pending_approvals,
@@ -235,7 +245,7 @@ impl Background {
     }
 
     /// Host events (`settings.changed`, `request.*`, `apps.changed` …): the desktop re-reads the snapshot when one arrives.
-    pub fn events(&self) -> broadcast::Receiver<Event> {
+    pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {
         self.state.events.subscribe()
     }
 
@@ -247,6 +257,12 @@ impl Background {
     /// Ask the desktop to show a window, as if the icon had been clicked.
     pub fn request_open(&self) {
         let _ = self.state.background.open.send(());
+    }
+
+    /// A `mini://` link the operating system gave the desktop (links.rs): held for the shell, and a window is asked
+    /// for. `false` when the text is not carried at all.
+    pub fn open_link(&self, url: &str) -> bool {
+        crate::links::arrived(&self.state, self, url)
     }
 
     /// The desktop says what this computer can do (`{os, tray: {available, reason?, name}, login: {supported, status, note?}, dock?}`).

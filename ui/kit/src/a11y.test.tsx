@@ -46,6 +46,28 @@ describe("Sheet", () => {
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+  it("lets the input method handle Escape without dismissing the sheet", () => {
+    mount(<Host />);
+    const opener = root.querySelector<HTMLButtonElement>("#opener")!;
+    opener.focus();
+    act(() => opener.click());
+    const input = root.querySelector<HTMLInputElement>("#name")!;
+    input.value = "設計レビュー";
+    const escape = (composing: boolean, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: composing });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      act(() => { input.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(root.contains(input)).toBe(true);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("設計レビュー");
+    };
+    escape(true);
+    escape(false, true);
+    key(input, "Escape");
+    expect(root.querySelector(".mini-sheet")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
   it("can be a non-modal panel, and its scrim closes it", () => {
     mount(<Host modal={false} scrim />);
     act(() => { root.querySelector<HTMLButtonElement>("#opener")!.click(); });
@@ -139,7 +161,7 @@ describe("density, contrast and motion tokens", () => {
   });
   it("dialogs and sheets fit a phone screen", () => {
     expect(tokens).toMatch(/@media \(max-width: 560px\)[\s\S]*\.mini-sheet \{[^}]*bottom: 0[^}]*padding-bottom: var\(--bottom-inset\)/);
-    expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: calc\(12 \* var\(--dvh\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
+    expect(tokens).toMatch(/\.mini-dialog \{ --dlg-top: max\(calc\(12 \* var\(--dvh\)\), var\(--traffic-clear\)\);[^}]*max-height: min\(calc\(76 \* var\(--dvh\)\), calc\(100 \* var\(--dvh\) - var\(--dlg-top\) - 12px - var\(--bottom-inset\)\)\)/);
   });
 });
 

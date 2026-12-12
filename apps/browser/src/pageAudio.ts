@@ -46,6 +46,7 @@ interface MuteOp {
   ambiguous: boolean;
   /** Not yet answered by the host. */
   inFlight: boolean;
+  confirmed?: boolean;
   early?: MuteStateEvent;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -119,7 +120,14 @@ export function forgetPageAudio(id: string) {
   if (op) clearTimeout(op.timer);
   const had = pageStatus.get(id);
   pageStatus.delete(id);
-  if (had) { dropTabPage(had.tabId, id); showStatus(had.tabId); }
+  if (had) {
+    const wasCurrent = tabPages.get(had.tabId)?.at(-1) === id;
+    dropTabPage(had.tabId, id);
+    showStatus(had.tabId);
+    const restored = tabPages.get(had.tabId)?.at(-1);
+    const applied = restored === undefined ? undefined : ops.get(restored);
+    if (wasCurrent && applied?.confirmed && applied.muted) dropAudible(had.tabId);
+  }
 }
 
 /**
@@ -136,9 +144,9 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
 }
 
 function confirm(id: string, op: MuteOp) {
-  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined, confirmed: true });
   setStatus(id, op.tabId, undefined);
-  if (op.muted) dropAudible(op.tabId);
+  if (op.muted && tabPages.get(op.tabId)?.at(-1) === id) dropAudible(op.tabId);
 }
 
 function fail(id: string, op: MuteOp, error: string) {
@@ -147,8 +155,12 @@ function fail(id: string, op: MuteOp, error: string) {
 }
 
 function showFailure(id: string, op: MuteOp, error: string, toast: string) {
-  setStatus(id, op.tabId, { muted: op.muted, state: "failed", error });
-  quietToast(toast, { label: "Try again", run: () => { if (current(id, op)) void mutePage(id, op.muted, op.tabId, { ask: op.ask }); } }, 8000);
+  const failure: MuteStatus = { muted: op.muted, state: "failed", error };
+  setStatus(id, op.tabId, failure);
+  quietToast(toast, { label: "Try again", run: () => {
+    if (!current(id, op) || pageStatus.get(id)?.status !== failure || tabPages.get(op.tabId)?.at(-1) !== id) return;
+    void mutePage(id, op.muted, op.tabId, { ask: op.ask });
+  } }, 8000);
 }
 
 /**
@@ -174,6 +186,15 @@ function unsupportedOp(e: unknown): boolean {
   const code = (e as { code?: unknown })?.code;
   if (code === "unsupported_role") return true;
   return code === "not_found" && /no operation|unknown op/i.test(String((e as Error)?.message ?? ""));
+}
+
+/**
+ * The host refused because another view instance now holds the page (a tab moved to a pane or window that adopted it
+ * while this view's page record was still around). The holder applies the persisted mute itself, so this is not a
+ * failure of this view's request: nothing is shown, and nothing is sent again for the same state.
+ */
+function heldElsewhere(e: unknown): boolean {
+  return (e as { code?: unknown })?.code === "forbidden" && /belongs to another view instance/i.test(String((e as Error)?.message ?? ""));
 }
 
 export interface MuteOptions {
@@ -204,7 +225,8 @@ export async function mutePage(id: string, muted: boolean, tabId: string, opts: 
     if (!current(id, op)) return; // superseded or the page went away while the host answered
     // Older hosts only expose eval. Any other rejection (the documents refused, a timeout, a lost connection, a refused
     // grant) leaves the outcome unknown or failed: the top-level media-element probe would only hide that.
-    if (unsupportedOp(e)) await evalFallback(id, op);
+    if (heldElsewhere(e)) { settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined }); setStatus(id, op.tabId, undefined); }
+    else if (unsupportedOp(e)) await evalFallback(id, op);
     else fail(id, op, errorText(e));
     return;
   }

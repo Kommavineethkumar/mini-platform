@@ -6,8 +6,12 @@ import { createBridge, watchPortal } from "./bridge";
 import { explain, parseWidgets } from "./client";
 import { createHost } from "./host";
 import { Store } from "./store";
+import { DashWriter } from "./dashWriter";
 import { App } from "./ui/App";
 import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
+import { watchCopyCall } from "./ui/copyCall";
+import { wirePastedTile } from "./ui/pastedTile";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -17,17 +21,30 @@ const root = document.getElementById("app")!;
 mini.ready().then(async () => {
   const host = createHost(bridge);
   const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => !!(mini.context.account || mini.context.org) });
-  render(<App store={store} />, root);
+  // Dashboard that writes itself (labs.dashwrite): the shell's hints in, the person's presses out. It never changes the layout by itself.
+  const writer = new DashWriter(store, mini.kv, { workspace: () => mini.context.workspace, clearShell: () => bridge.send("dashwrite.clear", {}) });
+  store.writer = writer;
+  bridge.onDashWrite((v) => writer.fromShell(v));
+  render(<App store={store} writer={writer} />, root);
+  // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
+  watchPointParts();
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
+  // Copy as call (labs.copycall): the shell says whether the lab is on and calls are shown; the tiles tell their line, never run it.
+  watchCopyCall({ on: (ev, fn) => mini.on(ev, fn), actions: () => host.actions(), send: (show) => bridge.send("calls.show", { show }) });
+  // ...and a pasted line's confirm step may name a pinned tile here: the shell asks which, and marks it; nothing here runs it.
+  wirePastedTile({ handle: (name, fn) => mini.handle(name, fn), on: (ev, fn) => mini.on(ev, fn), send: (tile, rect) => bridge.send("calls.tile", { tile, rect }), store });
   // The catalog: Library widgets come from the shell; "Add to sidebar" and "Get app" go back to it (`widget.place`).
   bridge.onLibrary((w) => { store.library.value = parseWidgets({ widgets: Array.isArray(w) ? w : [] }).map((d) => ({ ...d, library: true })); });
   if (window.parent !== window) store.toShell = (m) => bridge.send("widget.place", m);
 
   const portalWatch = watchPortal((type, fn) => mini.on(type, fn), () => void store.portalChanged());
   let minuteTimer: ReturnType<typeof setInterval> | undefined;
+  // Work an event asks for while hidden is owed, not done. Showing the Dashboard again reloads if the workspace changed,
+  // and otherwise pulls the inbox and asks for widgets once (past the throttle when owed), so events here only mark that.
   const setHidden = (reason: string, hidden: boolean) => {
     store.setHidden(reason, hidden);
+    if (!store.hidden) writer.visible();
     portalWatch(!store.hidden);
     if (store.hidden && minuteTimer !== undefined) { clearInterval(minuteTimer); minuteTimer = undefined; }
     else if (!store.hidden && minuteTimer === undefined) minuteTimer = setInterval(() => { store.minute.value = Date.now(); }, 30_000);
@@ -41,10 +58,10 @@ mini.ready().then(async () => {
   document.addEventListener("visibilitychange", () => setHidden("document", document.visibilityState === "hidden"));
   window.addEventListener("focus", () => store.focused());
   window.addEventListener("pagehide", () => void store.flush());
-  mini.on("context", () => void store.load());
+  mini.on("context", () => { if (store.hidden) store.oweDecls(); else void store.load(); });
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
-  mini.on("apps.changed", () => void store.refreshDecls());
-  mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard") void store.pullInbox(); });
+  mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

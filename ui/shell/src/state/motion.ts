@@ -1,10 +1,10 @@
-// Settings › General › Motion (Full / Reduced / System) lives in two places: the kit remembers it in `localStorage`
+// Settings › General › Motion (System / Full / Reduced / Off) lives in two places: the kit remembers it in `localStorage`
 // (so the first paint is right), and the page saves it as the core setting `general.motion` (so it follows the person
 // to a new profile or device). This module reads the core setting back and applies it; the store posts the result to
 // every app frame (`motion` message, CONTRACT § 5). Pure: the kit is passed in.
 import type { MotionPref } from "@mini/kit";
 
-const PREFS: readonly string[] = ["system", "full", "reduced"];
+const PREFS: readonly string[] = ["system", "full", "reduced", "off"];
 const isPref = (v: unknown): v is MotionPref => typeof v === "string" && PREFS.includes(v);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -15,6 +15,15 @@ export function motionFromSettings(s: unknown): MotionPref | null {
   if (isPref(flat)) return flat;
   const g = s.general;
   return isObj(g) && isPref(g.motion) ? g.motion : null;
+}
+
+/**
+ * What an app frame is told (`motion` message and `init`, CONTRACT § 5). Apps know "system", "full" and "reduced"; an app
+ * built before "off" existed must still calm down, so "off" is sent as "reduced" and the `motion` message adds `off: true`,
+ * which the kit of a newer app reads (ui/kit/src/motion.ts).
+ */
+export function appMotion(p: MotionPref): "system" | "full" | "reduced" {
+  return p === "off" ? "reduced" : p;
 }
 
 /** How long a choice made in this window is left alone: its save is on the way and an older copy must not undo it. */

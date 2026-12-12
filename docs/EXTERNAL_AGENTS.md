@@ -6,7 +6,7 @@ Two transports are available:
 
 | Transport | Use it when | Endpoint |
 | --- | --- | --- |
-| stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"]` |
+| stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"] [--compact]` |
 | Streamable HTTP | The client connects to a URL | `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <agent token>` |
 
 Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it through `<profile>/runtime.json`. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
@@ -17,7 +17,7 @@ Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it thro
 claude mcp add mini -- mini mcp --name "Claude Code"
 ```
 
-The first time Claude Code starts the server, Mini shows the request (kind `agent_connect`) **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
+The first time Claude Code starts the server, Mini shows the request (kind `agent_connect`) **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Its card reads **Connect Claude Code as a guest**: Where "Mini · lists apps only until you allow each pane", Cost "Free", Undo "Revoke any time", with the buttons **Connect** and **Don't connect**. Connecting makes nothing else lasting: the agent's token is the only thing it keeps (see [Guests](#guests-what-lasts-and-how-it-ends)). Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
 
 To use HTTP instead, pass the agent token in a header:
 
@@ -50,6 +50,7 @@ args = ["mcp", "--name", "Codex"]
 ## Any other MCP client
 
 * **stdio:** run `mini mcp --name "<agent name>"`. It reads newline-delimited JSON-RPC on stdin and writes responses on stdout. Diagnostics go to stderr only.
+* **Compact tool list:** with many apps installed, one tool per action fills the agent's context. Add `--compact` (`claude mcp add mini -- mini mcp --name "Claude Code" --compact`) and the list holds only `mini_list_apps`, `mini_list_actions`, `mini_recent_activity`, `mini_wait_request` and `mini_call`. The agent finds an action with `mini_list_actions` and a `query` (up to `limit` best matches, each with its description and input schema) and runs it with `mini_call` (`action`, `arguments`). Grants, rules and approvals apply exactly as for a direct call, and an action's own tool name still works. It is off by default because some clients let the person pick tools from the list. In compact mode a per-tool allowlist or auto-approve setting in the client applies to `mini_call` as a whole, so it can no longer allow only the read-only actions; the person's rules in Mini still decide each action. Compact mode is for stdio (`mini mcp --compact`); the HTTP `/mcp` endpoint always lists one tool per action.
 * **HTTP:** `POST http://127.0.0.1:<port>/mcp` with `Content-Type: application/json` and `Authorization: Bearer <agent token>`. Responses are JSON (`application/json`). `initialize` returns an `Mcp-Session-Id` header; send it on later requests and `DELETE /mcp` with it to end the session. Sessionless requests are also accepted. `GET /mcp` (a server-sent event stream) is not offered in v1 and returns 405. Requests with an `Origin` header are accepted only from `localhost`, `127.0.0.1` or `[::1]`.
 * **Getting a token for HTTP:** add the agent in **Settings › Connected agents**, or run `mini mcp --name "<agent name>"` once and approve it. The token is then saved in `<profile>/agents/<name>.token` (mode 0600). Treat it like a password.
 
@@ -65,16 +66,30 @@ args = ["mcp", "--name", "Codex"]
 
 ### When an action needs your approval
 
-A call waits up to 2 minutes for your decision. The agent then gets one of three results:
+A call waits up to 2 minutes for your decision. The request carries `via: "mcp"`, and its task is the MCP session. The agent may say what the call is for in the tool call's `params._meta.reason`: Mini keeps it as one line of at most 300 characters and quotes it on the card as the agent's words (`Claude Code says: "…"`). It decides nothing, and no cell of the card comes from it.
+
+An agent that may send the same call twice (its connection dropped before the answer arrived) can give the call a retry key in `params._meta.idempotencyKey` (up to 200 bytes, no control characters; anything else is ignored). Mini remembers the key for 7 days and never runs an action that changes something twice for it: the repeat gets an error result saying that the call already ran, is still running, or was started with an outcome Mini does not know, and nothing runs. The same key with another tool or other arguments is refused too. Reads ignore the key. `mini call --key KEY` does the same from the command line.
+
+The agent then gets one of three results:
 
 * **You allowed it:** the action's result, as text (pretty JSON) plus `structuredContent`.
 * **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result.
 * **You denied it,** or a rule blocks it: an error result with the reason.
 
-If you choose **Allow for this task**, the approval covers the agent's MCP session (the session is the task).
+If you choose **Allow for this task**, the approval covers the agent's MCP session (the session is the task), and ends with it or after 8 hours, whichever is first.
+
+## Guests: what lasts and how it ends
+
+A connected agent is a guest. Its card shows the violet badge **Guest · {agent} · via MCP**, "{agent} is waiting" with the time left and how long the MCP session has run, and the title "Let {agent} edit in {Pane}" (or "read in"), with the action's own title under it. The buttons follow the same rules as every card: Allow once, Allow for this task and Always for this… at low risk; at medium risk the task yes only where the card names a place; at high risk only Allow once and Don't allow.
+
+* **Always for this… is a pane scope.** It is a rule for that one agent (`constraints.agent`) covering the pane's app (`notes.*`) in the project or workspace the call came from, ending in 90 days at low risk and 30 at medium. It covers a later call only when the call is not destructive, is no riskier than the risk it was given at, and is not a send, pay, delete, share, install, credential or run. Any other call in the pane still asks. Another agent's calls never match it. High risk never gets a lasting yes from a card.
+* **In Settings › Agent and access › Trust**, the connection is a line of its own, "Until you disconnect it", with a **Disconnect** button and no Restore. Pane scopes and task yeses given over MCP show the agent, "via MCP" and the MCP session.
+* **Striking a pane scope** removes that rule. The session goes on and the token still works; the next call in that pane asks. Restore puts the same rule back for the same agent within 30 days.
+* **Disconnect** (on the connection line, or in Settings › Connected agents) deletes the agent's tokens at once, so its next call is refused, marks the agent revoked and strikes its pane scopes. It cannot be undone: the next `mini mcp` start asks to connect again.
 
 ## What you see in Mini
 
 * **Requests:** the one-time connection request (“… wants to connect to Mini”), then any action that needs your approval. Each request names the agent, the app, the action and its inputs.
 * **Activity:** every action an external agent calls, with its result. You can filter by agent.
-* **Settings › Connected agents:** the agents that have connected, when they were last seen, and **Revoke**. Revoking takes effect at once. The agent's next call fails with a message saying access was revoked, and the next `mini mcp` start asks you again.
+* **Settings › Connected agents:** a connect block per client (Claude Code, Codex, Cursor, any client), the agents that have connected, when they were last seen, and **Disconnect**. A row opens its detail: the tools it may use, its calls this week from the local log and its pane scopes. Disconnecting takes effect at once. The agent's next call fails with a message saying access was revoked, and the next `mini mcp` start asks you again.
+* **Settings › Agent and access › Trust:** the agent's connection, its pane scopes and its task yeses (above).

@@ -286,3 +286,31 @@ test('main --update off macOS refuses to create a baseline', () => {
   assert.notEqual(r.code, 0);
   assert.equal(r.exists, false);
 });
+
+test('main --biome-only never runs clippy, compares Biome, and leaves the clippy section as recorded, on macOS too', () => {
+  const file = tmpFile('baseline.json');
+  fs.writeFileSync(file, baseText);
+  const code = main({
+    argv: ['--biome-only'],
+    baselinePath: file,
+    collectBiome: () => ({ a: 2 }),
+    collectClippy: () => {
+      throw new Error('clippy must not run');
+    },
+    platform: 'darwin',
+    out: { log() {}, error() {} },
+  });
+  assert.equal(code, 0);
+  const bad = harness({ baseline: base, argv: ['--biome-only'], biome: { a: 3 } });
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.err, /biome:a/);
+  const up = harness({ baseline: base, argv: ['--biome-only', '--update'], biome: { a: 1 }, clippy: { 'clippy::c': 9 } });
+  assert.equal(up.code, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(up.file, 'utf8')), { biome: { a: 1 }, clippy: { 'clippy::c': 1 } });
+});
+
+test('main --biome-only --update refuses to create a baseline (the clippy section comes from macOS)', () => {
+  const r = harness({ argv: ['--biome-only', '--update'], biome: { a: 1 } });
+  assert.notEqual(r.code, 0);
+  assert.equal(r.exists, false);
+});

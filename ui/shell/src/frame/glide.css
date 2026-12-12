@@ -1,0 +1,88 @@
+/* Glide (frame/Glide.tsx, lab `labs.glide`): the canvas of open views, the app rail, the minimap and the hint. The
+   camera's transform is written on .gl-canvas every frame, and --glide-p (0: a view fills the panes, 1: pulled back)
+   on .glide, so the backdrop and the cards fade with the pull-back instead of on a timer. */
+.glide { --glide-p: 0; position: fixed; inset: 0; z-index: 86; /* style-ok: above panes and the Hyper map (85), below dialogs (overlay stack) */ outline: none; overflow: hidden; }
+.glide .gl-backdrop {
+  position: absolute; inset: 0; opacity: var(--glide-p);
+  /* A theme pack's own token `x-glide` (state/themePack.ts) colours the backdrop; else the theme's desk. */
+  background: color-mix(in srgb, var(--x-glide, var(--desk, var(--ink))) 34%, transparent);
+  backdrop-filter: blur(var(--blur)) saturate(1.2); -webkit-backdrop-filter: blur(var(--blur)) saturate(1.2);
+}
+.glide .gl-canvas { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+
+/* A view on the canvas: a window drawn in the app's own hue. See-through while it fills the panes, solid once pulled back. */
+.glide .gl-card {
+  position: absolute; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; cursor: default;
+  border-radius: var(--r-2xl); opacity: var(--glide-p);
+  background: color-mix(in srgb, hsl(var(--gl-hue) 55% 50%) 10%, var(--raised));
+  box-shadow: var(--canvas-shadow), 0 0 0 1px var(--hair);
+}
+.glide .gl-card.sel { box-shadow: var(--canvas-shadow), 0 0 0 3px var(--sys-accent); /* style-ok: selection ring drawn outside the card, as wide at the overview's scale */ }
+.glide .gl-bar {
+  display: flex; align-items: center; gap: var(--sp-15); flex: none; padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--hair); font-size: var(--fs-body); color: var(--ink); white-space: nowrap; min-width: 0;
+}
+.glide .gl-app { font-weight: var(--fw-semibold); }
+.glide .gl-ttl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.glide .gl-body {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3);
+  background: radial-gradient(120% 90% at 50% 40%, color-mix(in srgb, hsl(var(--gl-hue) 70% 55%) 22%, transparent), transparent 70%);
+}
+.glide .gl-mark { display: grid; place-items: center; padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.glide .gl-name { font-size: var(--fs-head); font-weight: var(--fw-semibold); color: var(--ink); max-width: 70%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The app rail: one tile per view, the chosen one lit, its name beside it. Fades in with the pull-back. */
+.glide .gl-rail {
+  position: absolute; translate: 0 -50%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15);
+  border-radius: var(--r-2xl); background: color-mix(in srgb, var(--raised) 82%, transparent); box-shadow: var(--win-shadow);
+  backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
+  opacity: var(--glide-p); max-height: calc(80 * var(--dvh));
+}
+.glide .gl-tile {
+  position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: var(--r-xl); cursor: default;
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease);
+}
+.glide .gl-tile.sel { background: color-mix(in srgb, var(--ink) 12%, transparent); transform: scale(1.06); }
+.glide .gl-label {
+  position: absolute; left: calc(100% + var(--sp-2)); top: 50%; translate: 0 -50%; display: flex; flex-direction: column; gap: var(--sp-05);
+  padding: var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--win-shadow);
+  white-space: nowrap; pointer-events: none; max-width: 340px; animation: mini-fade var(--dur-fast) var(--ease);
+}
+.glide .gl-label-app { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.glide .gl-label-ttl { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* The minimap: every view as a small block, and a frame for the part the camera shows. */
+.glide .gl-map {
+  position: absolute; box-sizing: border-box; border-radius: var(--r-lg); background: color-mix(in srgb, var(--raised) 70%, transparent);
+  box-shadow: var(--win-shadow); opacity: var(--glide-p); pointer-events: none; overflow: hidden;
+}
+.glide .gl-map-card { position: absolute; border-radius: var(--r-2xs); background: color-mix(in srgb, hsl(var(--gl-hue) 60% 50%) 55%, var(--raised)); }
+.glide .gl-map-card.sel { background: var(--sys-accent); }
+.glide .gl-map-view { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 1px solid var(--ink); border-radius: var(--r-2xs); }
+
+.glide .gl-hint {
+  position: absolute; translate: -50% -100%; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-25);
+  border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--win-shadow); font-size: var(--fs-sm); color: var(--muted);
+  white-space: nowrap; pointer-events: none; opacity: var(--glide-p);
+}
+.glide .gl-hint .kbd { color: var(--ink); font-weight: var(--fw-semibold); margin-left: var(--sp-1); }
+/* The live line: what the app is doing now. */
+.glide .gl-status {
+  display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill);
+  background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-lg); color: var(--ink); max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.glide .gl-status-dot, .glide .gl-dot { flex: none; width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--progress); }
+.glide .gl-status.needs .gl-status-dot, .glide .gl-dot.needs { background: var(--warn); }
+.glide .gl-status.listening .gl-status-dot, .glide .gl-dot.listening { background: var(--sys-accent); }
+.glide .gl-status.working .gl-status-dot, .glide .gl-dot.working { animation: gl-pulse 1.4s var(--ease) infinite; }
+.glide .gl-progress { flex: none; width: 80px; height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }
+.glide .gl-progress > span { display: block; height: 100%; background: var(--progress); }
+.glide .gl-dot { position: absolute; right: var(--sp-1); top: var(--sp-1); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a ring that lifts the dot off the icon */ }
+.glide .gl-label-st { font-size: var(--fs-sm); color: var(--ink); }
+.glide .gl-label-st.needs { color: var(--warn-ink, var(--ink)); }
+@keyframes gl-pulse { 50% { opacity: .35; } }
+
+.glide[data-phase="landing"], .glide[data-phase="leaving"] { pointer-events: none; }
+
+:root[data-motion="reduced"] .glide .gl-tile, :root[data-motion="reduced"] .glide .gl-label, :root[data-motion="reduced"] .glide .gl-dot, :root[data-motion="reduced"] .glide .gl-status-dot { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .glide .gl-tile, :root:not([data-motion="full"]) .glide .gl-label, :root:not([data-motion="full"]) .glide .gl-dot, :root:not([data-motion="full"]) .glide .gl-status-dot { transition: none; animation: none; } }

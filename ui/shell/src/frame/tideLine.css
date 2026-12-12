@@ -1,0 +1,69 @@
+/* The tide line (Tide lab, frame/TideLine.tsx): missed toasts gather in a quiet line along the window's bottom edge.
+   2 px for the first, 1 px more for each of the next four (`--tide-lv`, 1 to 5). The line itself never takes the
+   pointer; only the small count above it does, so nothing at the bottom of a pane is covered. Just under the toasts. */
+.tide {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none;
+  z-index: 79; /* style-ok: just under the toasts (80), above the panes */
+  --tide-h: calc(1px + var(--tide-lv, 1) * 1px);
+}
+.tide-line {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--tide-h);
+  background: color-mix(in srgb, var(--sys-accent) 45%, transparent);
+  transition: height var(--dur-slow) var(--ease);
+}
+.tide-count {
+  position: absolute; left: var(--tide-x, 50%); bottom: var(--tide-h); transform: translateX(-50%); pointer-events: auto;
+  min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0;
+  background: var(--pop); color: var(--muted); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1px var(--hair); cursor: default;
+  transition: bottom var(--dur-slow) var(--ease);
+}
+.tide-count:hover, .tide.open .tide-count { color: var(--ink); }
+/* Urgency (TideLine.tsx `tideTone`): the count, and the line under it, take the tone of the most urgent missed notice. */
+.tide[data-tone="act"] .tide-count { color: var(--sys-accent); }
+.tide[data-tone="warn"] .tide-count { color: var(--danger); }
+.tide[data-tone="warn"] .tide-line { background: color-mix(in srgb, var(--danger) 55%, transparent); }
+.tide-count:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+
+.tide-tray {
+  position: absolute; left: 50%; bottom: calc(var(--tide-h) + var(--hit-sm) + var(--sp-1)); transform: translateX(-50%);
+  box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-height: min(420px, calc(60 * var(--dvh))); overflow-y: auto; pointer-events: auto;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2);
+  border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+  animation: mini-fade var(--dur-base) var(--ease);
+}
+.tide-tray:focus { outline: none; }
+/* Until the native pages under it have made way (TideLine.tsx), so it is never seen behind one. */
+.tide-tray[data-waiting] { visibility: hidden; }
+.tide-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05) 0 var(--sp-1); }
+.tide-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.tide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.tide-item { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15); border-radius: var(--r-md); background: var(--fill); }
+.tide-ic { display: flex; flex: none; color: var(--muted); }
+.tide-item.warn .tide-ic { color: var(--danger); }
+.tide-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tide-text { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.tide-when, .tide-why { color: var(--muted); font-size: var(--fs-meta); }
+.tide-item:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }
+.tide-keep[aria-pressed="true"] { color: var(--sys-accent); }
+.tide-item.kept .tide-ic { color: var(--sys-accent); }
+/* Swiping a row (TideLine.tsx `tideSwipe`): the row follows the gesture and springs back when let go short. Vertical
+   touch still scrolls the tray; past the threshold the row takes the colour of what letting go will do. */
+.tide-item { touch-action: pan-y; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.tide-item.swiping { transition: none; user-select: none; }
+.tide-item[data-swipe="done"] { background: var(--ok-wash); }
+.tide-item[data-swipe="keep"] { background: color-mix(in srgb, var(--sys-accent) 14%, var(--fill)); }
+.tide-cue { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink); }
+.tide-item[data-swipe="done"] .tide-cue { color: var(--ok-ink); }
+.tide-item[data-swipe="keep"] .tide-cue { color: var(--sys-accent); }
+/* "Bring back" after a notice was marked Done. */
+.tide-back { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-05) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.tide-back > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tide-hint { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+
+/* Reduced motion: the line and the count just change height, with no rise. */
+:root[data-motion="reduced"] .tide-line, :root[data-motion="reduced"] .tide-count, :root[data-motion="reduced"] .tide-tray, :root[data-motion="reduced"] .tide-item { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .tide-line, :root:not([data-motion="full"]) .tide-count, :root:not([data-motion="full"]) .tide-tray, :root:not([data-motion="full"]) .tide-item { transition: none; animation: none; }
+}

@@ -298,7 +298,7 @@ try {
     await frame.click('.segments button:has-text("Passphrase")');
     await frame.click('button[aria-label="Reveal generated secret"]');
     assert.match(await field(frame, "Generated secret").inputValue(), /^([a-z]+-){5}[a-z]+$/);
-    assert.equal(await frame.locator(".strength-badge").count(), 1);
+    assert.equal(await frame.locator(".strength .mini-chip").count(), 1);
     await snap(page, "vault-passphrase-light");
   });
   await check("the host never asked for approval for any of the Vault's own calls in the whole run", async () => {

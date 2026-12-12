@@ -1,8 +1,137 @@
 // Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
-import { defineWorker } from "@mini/sdk/worker";
-import type { WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, NotesActions, Note, REV_PREFIX, Revision, captureText, clampLimit, isTrashed, liveNotes, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, sidebarEntries, sortNotes, view } from "./core";
+import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
+import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
+import { heldKey } from "./baton";
+import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
+
+/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
+const MANY_BATCH = 16;
+/** `getMany` batches in flight once the first has shown the host has it. */
+const MANY_CONCURRENCY = 2;
+/** One-key `get`s in flight on hosts without `getMany`. */
+const GET_CONCURRENCY = 8;
+/**
+ * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
+ * text if each note is full length and uses two bytes per character.
+ */
+const SEARCH_WINDOW = MANY_BATCH * MANY_CONCURRENCY;
+/** Times a search or a list reads the library before giving up on notes that keep changing under it. */
+const SEARCH_ATTEMPTS = 2;
+
+/** The host lacks the operation (an older host, or a test double): the only error a read may fall back from. */
+const unsupported = (e: unknown) => /has no operation|unknown op/i.test(String((e as Error)?.message ?? e));
+
+/** Run `fn` over `items` with at most `limit` in flight; the first failure stops new work and rejects. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const run = async () => {
+    while (!failed && next < items.length) {
+      const item = items[next++];
+      try { await fn(item); } catch (e) { failed = true; throw e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+}
+
+/**
+ * The stored values of `keys` (full storage keys), by `getMany` in small batches, or one `get` at a time on hosts
+ * without it. A key that is gone by now is absent from the result. A reply that names nothing is not taken as
+ * "all deleted": those keys are read one by one.
+ */
+const readMany = (ctx: WorkerCtx, keys: string[]): Promise<Map<string, unknown>> => manyReader(ctx)(keys);
+
+/** `readMany` for a caller that reads in several rounds: what the first batch showed about the host holds for the later ones. */
+function manyReader(ctx: WorkerCtx): (keys: string[]) => Promise<Map<string, unknown>> {
+  let many = true;
+  let probed = false;
+  return async (keys) => {
+    const found = new Map<string, unknown>();
+    const oneByOne: string[] = [];
+    const batch = async (b: string[]) => {
+      if (!many) { oneByOne.push(...b); return; }
+      let values: unknown;
+      try {
+        values = (await ctx.cap<{ values?: unknown }>("storage.kv", "getMany", { keys: b }))?.values;
+      } catch (e) {
+        if (!unsupported(e)) throw e;
+        many = false;
+        oneByOne.push(...b);
+        return;
+      }
+      if (Array.isArray(values)) b.forEach((k, i) => { if (values[i] != null) found.set(k, values[i]); });
+      else if (values && typeof values === "object") for (const k of b) { const v = (values as Record<string, unknown>)[k]; if (v != null) found.set(k, v); }
+      else oneByOne.push(...b);
+    };
+    const batches: string[][] = [];
+    for (let i = 0; i < keys.length; i += MANY_BATCH) batches.push(keys.slice(i, i + MANY_BATCH));
+    if (!probed) {
+      const head = batches.shift();
+      if (head) { await batch(head); probed = true; }
+    }
+    await pool(batches, MANY_CONCURRENCY, batch);
+    await pool(oneByOne, GET_CONCURRENCY, async (key) => {
+      const v = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
+      if (v != null) found.set(key, v);
+    });
+    return found;
+  };
+}
+
+type Row = { key: string; value: unknown };
+
+/**
+ * The first `limit` notes in key order by one `getPrefix`; `whole` when the reply came back short of `limit`, so it
+ * is the entire library. A host without the operation gives no rows; any other storage error rejects.
+ */
+async function firstPage(ctx: WorkerCtx, limit: number): Promise<{ rows: Row[]; whole: boolean }> {
+  try {
+    const r = await ctx.cap<{ entries?: Row[] }>("storage.kv", "getPrefix", { prefix: KEY_PREFIX, limit });
+    if (r && Array.isArray(r.entries)) return { rows: r.entries, whole: r.entries.length < limit };
+  } catch (e) { if (!unsupported(e)) throw e; }
+  return { rows: [], whole: false };
+}
+
+/** Every note key, sorted, as `list` names them. */
+async function listKeys(ctx: WorkerCtx): Promise<string[]> {
+  const r = await ctx.cap<{ keys?: unknown }>("storage.kv", "list", { prefix: KEY_PREFIX });
+  if (!Array.isArray(r?.keys)) throw new Error("Notes could not be read: storage did not list its keys.");
+  return r.keys.filter((k): k is string => typeof k === "string");
+}
+
+const isNote = (n: unknown): n is Note => !!n;
+
+/** Where a read of the library starts: every key in order, and the values the first reply already carried. */
+type Opening = { keys: string[]; have: Map<string, unknown>; whole: boolean };
+
+/**
+ * One `getPrefix` for the first window, then `list` for every key unless that reply came back short and so was the
+ * library. `whole` when the values in hand are every note: a library within one window, or a host that ignores
+ * `limit` and has sent everything already. A host without `getPrefix` starts from the keys alone.
+ */
+async function opening(ctx: WorkerCtx): Promise<Opening> {
+  const first = await firstPage(ctx, SEARCH_WINDOW);
+  const have = new Map(first.rows.map(({ key, value }) => [key, value]));
+  const keys = first.whole ? [...have.keys()] : await listKeys(ctx);
+  return { keys, have, whole: first.whole || keys.every((k) => have.has(k)) };
+}
+
+/**
+ * Every stored value in key order, a window at a time. `each` is given one window's rows and they are let go before
+ * the next is read, so what is held does not grow with the library. A value the opening carried is not read again.
+ */
+async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: Opening, each: (rows: Row[]) => void): Promise<void> {
+  for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
+    const window = keys.slice(i, i + SEARCH_WINDOW);
+    const got = await read(window.filter((k) => !have.has(k)));
+    // In key order, not in the order the replies came back: that is what keeps ties where a whole read puts them.
+    each(window.map((key) => ({ key, value: have.has(key) ? have.get(key) : got.get(key) })));
+    for (const k of window) have.delete(k);
+  }
+}
 
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
@@ -10,14 +139,170 @@ const kv = {
     return r?.value ?? null;
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
-  all: async (ctx: WorkerCtx): Promise<Note[]> => {
-    const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: KEY_PREFIX });
-    const got = await Promise.all((r?.keys ?? []).map((k) => kv.get(ctx, k.slice(KEY_PREFIX.length))));
-    return got.filter((n): n is Note => !!n);
-  },
-  /** Everything not in Trash: what lists, search, widgets and the sidebar read. */
-  live: async (ctx: WorkerCtx): Promise<Note[]> => liveNotes(await kv.all(ctx)),
 };
+
+/** Which notes a list shows and in what order: the live ones by `recent` or `title`, or the ones in `trash`. */
+type Listing = "recent" | "title" | "trash";
+
+/**
+ * What a list ranks a note by, kept in place of the note: its title when titles order the list, never its text.
+ * `at` is its place in key order, which settles whatever the list's rule leaves equal.
+ */
+type Rank = { key: string; at: number; id: string; pinned: boolean; updatedAt: number; trashedAt?: number; title: string };
+
+/** `sortNotes`' or `trashedNotes`' own comparison, on ranks. */
+const rankOrder = (listing: Listing): ((a: Rank, b: Rank) => number) => (listing === "trash" ? trashOrder : noteOrder(listing, (r) => r.title));
+
+/**
+ * Fetch the indexed rows in order. The full list breaks a cutoff tie by id where the index does by key; a row
+ * already says everything the list's rule asks, so the rows are put in the list's order first and only the listed
+ * ones are read, however many notes tie at the cutoff. Widgets and the sidebar keep key order on ties. `undefined`
+ * if the index cannot answer or a selected note changed ranks between the index lookup and the value read: the
+ * library is then read a window at a time (`listNotes`, `newestLive`).
+ */
+async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, ties: boolean): Promise<{ notes: Note[]; total: number } | undefined> {
+  const page = await indexedDocumentList(ctx, order, limit);
+  if (!page) return undefined;
+  const listed = ties ? page.rows.map((row, at) => ({ ...row, at, id: row.key.slice(KEY_PREFIX.length), title: "" })).sort(rankOrder("recent")) : page.rows;
+  const rows = listed.slice(0, limit);
+  if (!rows.length) return { notes: [], total: page.total };
+  const got = await readMany(ctx, rows.map((row) => row.key));
+  const notes: Note[] = [];
+  for (const row of rows) {
+    const n = got.get(row.key) as Note | undefined;
+    if (!n || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
+        || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt) return undefined;
+    notes.push(n);
+  }
+  return { notes, total: page.total };
+}
+
+/**
+ * What a widget or the sidebar shows when the index cannot answer: the `limit` most recently edited live notes
+ * (pinned ones only when `pinnedOnly`), newest first, and how many such notes there are. The library is read one
+ * window at a time in key order, and only the notes that would be shown are carried from one window to the next,
+ * so what is held does not grow with the library. Equal edit times keep key order, as one stable sort of the whole
+ * library would.
+ */
+async function newestLive(ctx: WorkerCtx, limit: number, pinnedOnly: boolean): Promise<{ notes: Note[]; total: number }> {
+  let notes: Note[] = [];
+  let total = 0;
+  await eachWindow(manyReader(ctx), await opening(ctx), (rows) => {
+    const fresh = rows.map((row) => row.value).filter((n): n is Note => isNote(n) && !isTrashed(n) && (!pinnedOnly || n.pinned));
+    total += fresh.length;
+    notes = [...notes, ...fresh].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+  });
+  return { notes, total };
+}
+
+/**
+ * The first `limit` notes of a list while the index cannot answer it (an older host, a title sort, Trash, or a row
+ * that changed under the index): what `sortNotes` or `trashedNotes` give over the whole library, without holding
+ * it. Each window is ranked and let go, and only the ranks of the notes that would be listed are carried on; those
+ * notes are then read again, and only they. A library within one window is answered from its one reply.
+ *
+ * A listed note that is gone by then, or has moved later in the order, means a note that was passed over may now
+ * belong, so the library is ranked again; one that moved earlier is still listed, in its new place.
+ *
+ * The reply is not capped here. `limit` notes with more text than the worker or its result may hold still fail
+ * with the host's own error, as they always did; no note outside the reply is held on the way to it.
+ */
+async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinnedOnly = false): Promise<Note[]> {
+  const read = manyReader(ctx);
+  const shown = (v: unknown): v is Note => isNote(v) && isTrashed(v) === (listing === "trash") && (!pinnedOnly || v.pinned);
+  const sorted = (notes: Note[]) => (listing === "trash" ? trashedNotes(notes) : sortNotes(notes, listing)).slice(0, limit);
+  const order = rankOrder(listing);
+  const rank = (key: string, at: number, n: Note): Rank => ({
+    key, at, id: n.id, pinned: n.pinned, updatedAt: n.updatedAt, trashedAt: n.trashedAt,
+    title: listing === "title" && typeof n.text === "string" ? titleOf(n.text) : "",
+  });
+  for (let attempt = 1; ; attempt++) {
+    const from = await opening(ctx);
+    if (from.whole) return sorted(from.keys.map((k) => from.have.get(k)).filter(shown));
+    const picks: Rank[] = [];
+    let at = 0;
+    await eachWindow(read, from, (rows) => {
+      for (const { key, value } of rows) {
+        at++;
+        if (!shown(value)) continue;
+        const r = rank(key, at, value);
+        // After every pick it does not come before: one it equals was met earlier in key order, and stays ahead.
+        let lo = 0;
+        let hi = picks.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          const there = picks[mid];
+          if (there && order(r, there) < 0) hi = mid; else lo = mid + 1;
+        }
+        if (lo < limit) picks.splice(lo, 0, r);
+        if (picks.length > limit) picks.pop();
+      }
+    });
+    const got = await read(picks.map((p) => p.key));
+    const notes: Note[] = [];
+    // In key order, so `sorted` settles equal notes as it would over the whole library.
+    for (const p of picks.sort((a, b) => a.at - b.at)) {
+      const n = got.get(p.key);
+      if (shown(n) && !(order(rank(p.key, p.at, n), p) > 0)) notes.push(n);
+    }
+    if (notes.length === picks.length) return sorted(notes);
+    if (attempt === SEARCH_ATTEMPTS) throw new Error("Notes changed while they were being listed. List them again.");
+  }
+}
+
+/**
+ * Rank and verify native candidates, or use the same rule over the whole library while the index is unavailable.
+ * A blank query reads nothing. When input takes more than a window, keep ranks for the best matches and fetch only
+ * those notes for the reply. If a selected note changed between the reads, retry from the full set of keys.
+ */
+async function search(ctx: WorkerCtx, query: string, limit: number): Promise<SearchHit[]> {
+  const terms = words(query);
+  if (!terms.length) return [];
+  const read = manyReader(ctx);
+  let keys = await indexedSearchKeys(ctx, "notes", terms);
+  const have = new Map<string, unknown>();
+  if (keys !== undefined) {
+    keys = keys.filter((key) => key.startsWith(KEY_PREFIX));
+    if (keys.length <= SEARCH_WINDOW) {
+      const values = await read(keys);
+      return searchNotes(liveNotes(keys.map((key) => values.get(key)).filter(isNote)), query, limit);
+    }
+  } else {
+    const first = await firstPage(ctx, SEARCH_WINDOW);
+    if (first.whole) return searchNotes(liveNotes(first.rows.map((e) => e.value).filter(isNote)), query, limit);
+    keys = await listKeys(ctx);
+    for (const { key, value } of first.rows) have.set(key, value);
+    // A host that ignores `limit`, or a library of exactly one window: nothing is left to read.
+    if (keys.every((key) => have.has(key))) return searchNotes(liveNotes(keys.map((key) => have.get(key)).filter(isNote)), query, limit);
+  }
+  for (let attempt = 1; ; attempt++) {
+    const ranker = searchRanker(terms, limit);
+    for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW);
+      const got = await read(window.filter((k) => !have.has(k)));
+      for (const k of window) {
+        const n = have.has(k) ? have.get(k) : got.get(k);
+        have.delete(k);
+        if (isNote(n) && !isTrashed(n)) ranker.offer(k, n);
+      }
+    }
+    have.clear();
+    const hits: SearchHit[] = [];
+    let changed = false;
+    for (let i = 0; i < ranker.picks.length && !changed; i += SEARCH_WINDOW) {
+      const picks = ranker.picks.slice(i, i + SEARCH_WINDOW);
+      const got = await read(picks.map((p) => p.key));
+      for (const p of picks) {
+        const hit = ranker.confirm(p, got.get(p.key) as Note | undefined);
+        if (!hit) { changed = true; break; }
+        hits.push(hit);
+      }
+    }
+    if (!changed) return hits;
+    if (attempt === SEARCH_ATTEMPTS) throw new Error("Notes changed while they were being searched. Search again.");
+    keys = await listKeys(ctx);
+  }
+}
 
 /** Each note's earlier versions: one key per note, a bounded list, guarded like the note itself. */
 const revs = {
@@ -26,20 +311,113 @@ const revs = {
     return Array.isArray(r?.value) ? r.value : [];
   },
   set: (ctx: WorkerCtx, id: string, list: Revision[], expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: REV_PREFIX + id, value: list, expectedWorkspace }),
-  /** Set the old text aside before it is overwritten. Never fails the save: history is a convenience, the note is the data. */
-  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false) {
+  /**
+   * Set the old text aside before it is overwritten. Ordinary edits can save if history fails. A restore must be
+   * reversible. `always` keeps it however recently the last one was kept, without failing the edit (Baton: an agent's text).
+   * Answers the versions as they stand afterwards (for the change's undo), or null when they could not be read or kept.
+   */
+  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
-      const next = recordRevision(await revs.get(ctx, prev.id, expectedWorkspace), prev, nextText, Date.now(), { force });
+      const list = await revs.get(ctx, prev.id, expectedWorkspace);
+      const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
-    } catch (e) { ctx.log("revision not kept", String((e as Error)?.message ?? e)); }
+      return next ?? list;
+    } catch (e) {
+      ctx.log("revision not kept", String((e as Error)?.message ?? e));
+      if (force) throw new Error("Could not keep the current text in version history.");
+      return null;
+    }
   },
 };
 
-const IN_TRASH = "That note is in Trash. Restore it to change it.";
+/**
+ * The one app whose capture names the entry it came from (Kin `cites`): Mini's Browser, whose "Save page to Notes" and "Save
+ * selection to Notes" send `create.note` with the tab's sidebar id (apps/browser/src/core/kinCited.ts). Notes knows what a tab
+ * id is and the shell can draw and reopen a closed one; any other sender's id would be a guess about another app's rows.
+ */
+export const CAPTURE_SOURCE_APP = "dev.mini.browser";
 
-/** Keep Mini's sidebar showing the pinned notes. Never fails the action: the sidebar is a view, not the data. */
-async function publishPinned(ctx: WorkerCtx) {
-  try { await ctx.cap("shell.sidebar", "set", { entries: sidebarEntries(await kv.live(ctx)) }); } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
+/**
+ * The source a capture may keep (CONTRACT § 3.4 `kinFrom`): only when the host delivered it from the Browser
+ * (`actor.kind === "app"` with `actor.appId` the Browser's, which the host sets to the sender, as it does for an `open.url`
+ * the Browser trusts in apps/browser/src/core/kinOpened.ts) and the data named an entry id. The sender is never taken from the
+ * data. An agent (`makerOf`), a person, another app or Notes itself names none, and an id the host's rule refuses
+ * (`kinSourceOf`) is dropped, so a capture never fails over it. With the id, `kinPage` (the page the tab showed, origin and
+ * path) is kept as `page` under the same conditions, checked as the host checks a `cites` link's page (`kinCitedPage`: an
+ * http(s) address, any query or fragment cut, at most 2048 bytes); a bad one is dropped and the source kept without it.
+ */
+export function captureSource(kinFrom: unknown, actor: unknown, kinPage?: unknown): NoteSource | undefined {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "app" || typeof a.appId !== "string" || a.appId.trim() !== CAPTURE_SOURCE_APP) return undefined;
+  const link = kinSourceOf({ intent: "create.note", data: { [KIN_SOURCE_FIELD]: kinFrom }, from: a.appId });
+  if (link?.appId !== CAPTURE_SOURCE_APP) return undefined;
+  const page = kinCitedPage(kinPage);
+  return page ? { appId: link.appId, id: link.id, page } : { appId: link.appId, id: link.id };
+}
+
+/**
+ * The chat a note an agent run creates was made by (Kin `made`): only when the host delivered the call from an agent run
+ * (`actor.kind === "agent"`, with the app the host stamped) and `kinFrom` named an entry id of that app. Mini's Agent fills
+ * it in from its guard with the run's own chat, never from what the model wrote; the app is never taken from the data. A
+ * person, another app (a capture, `captureSource`) or Notes itself names none, and an id the host's rule refuses is dropped,
+ * so a create never fails over it. The same rule as the Browser's `found` tabs (apps/browser/src/core/kinFound.ts).
+ */
+export function makerOf(kinFrom: unknown, actor: unknown): NoteSource | undefined {
+  const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
+  const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
+  return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
+/**
+ * The note a new note is a copy of (Kin `forked`): only when Notes itself made the call (its own view answering Passing paper's
+ * Copy, `actor` the app the host stamped as Notes) and `forkOf` names a note of this workspace that is not in Trash. A person,
+ * another app or an agent names none (an agent may not even pass the key: the manifest does not declare it), and a note that
+ * is not there is dropped, so a create never fails over it.
+ */
+export async function forkedFromOf(ctx: WorkerCtx, forkOf: unknown, expectedWorkspace?: string): Promise<string | undefined> {
+  const a = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  if (a?.kind !== "app" || a.appId !== APP_ID || typeof forkOf !== "string" || !/^n_[a-z0-9]{1,40}$/.test(forkOf)) return undefined;
+  const original = await kv.get(ctx, forkOf, expectedWorkspace).catch(() => null);
+  return original && original.id === forkOf && !isTrashed(original) ? forkOf : undefined;
+}
+
+const IN_TRASH = "That note is in Trash. Restore it to change it.";
+/** Entries `sidebarEntries` keeps. */
+const SIDEBAR_LIMIT = 50;
+
+/** Drop a note's kept spot and its more places (place.ts). Never fails the action: a stale spot is only ever read to say "moved". */
+async function forgetSpot(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: spotKey(id) }); } catch (e) { ctx.log("spot not removed", String((e as Error)?.message ?? e)); }
+  try { await ctx.cap("storage.kv", "delete", { key: placesKey(id) }); } catch (e) { ctx.log("places not removed", String((e as Error)?.message ?? e)); }
+}
+
+/** Baton (labs): a note deleted for good takes the Agent's edits its pane was holding with it. */
+async function forgetHeld(ctx: WorkerCtx, id: string) {
+  try { await ctx.cap("storage.kv", "delete", { key: heldKey(id) }); } catch (e) { ctx.log("held edits not removed", String((e as Error)?.message ?? e)); }
+}
+
+/**
+ * Keep Mini's sidebar showing the pinned notes, then a handful of recently edited ones (titles only, flow TAB-30). Called
+ * after every change to a note, so the rows follow the list. Never fails the action: the sidebar is a view, not the data.
+ */
+async function publishSidebar(ctx: WorkerCtx) {
+  try {
+    const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
+    const shown = pinned.notes.filter((n) => n.pinned);
+    // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
+    let spots = new Map<string, unknown>();
+    try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    // The recent rows are a glance: if they cannot be read, the pinned rows still go out.
+    let recent: Note[] = [];
+    try { recent = ((await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))).notes; } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
+    await ctx.cap("shell.sidebar", "set", {
+      entries: [
+        ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+        ...recentEntries(recent),
+      ],
+    });
+  } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
 }
 
 export default defineWorker<NotesActions>({
@@ -48,24 +426,31 @@ export default defineWorker<NotesActions>({
     // A capture (an intent with a source) keeps where it came from as a citation footer.
     const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
     const now = Date.now();
-    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now };
+    // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
+    const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage);
+    // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
+    const madeBy = makerOf(input?.kinFrom, ctx.actor);
+    // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).
+    const forkedFrom = await forkedFromOf(ctx, input?.forkOf, input.expectedWorkspace);
+    const note: Note = { id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) };
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
-    if (note.pinned) await publishPinned(ctx);
-    return { id: note.id, note: view(note) };
+    await publishSidebar(ctx);
+    return { id: note.id, note: view(note), undo: undoCreate(note) };
   },
 
   async "notes.list.v1"(input, ctx) {
     const limit = clampLimit(input?.limit, 200, 500);
-    let notes = await kv.live(ctx);
-    if (input?.pinned === true) notes = notes.filter((n) => n.pinned);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
-    return { notes: sortNotes(notes, by).slice(0, limit).map(view) };
+    const pinnedOnly = input?.pinned === true;
+    // The index orders by recency only; a title sort ranks the library itself.
+    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true) : undefined;
+    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly))).map(view) };
   },
 
   async "notes.search.v1"(input, ctx) {
     if (typeof input?.query !== "string") throw new Error('"query" must be a string');
-    return { notes: searchNotes(await kv.live(ctx), input.query, clampLimit(input.limit, 50, 200)) };
+    return { notes: await search(ctx, input.query, clampLimit(input.limit, 50, 200)) };
   },
 
   async "notes.update.v1"(input, ctx) {
@@ -74,24 +459,39 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
-    const next: Note = { ...cur };
+    // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
+    let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
     if (next.text !== cur.text || next.pinned !== cur.pinned) {
-      if (next.text !== cur.text) await revs.keep(ctx, cur, next.text, input.expectedWorkspace);
+      // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
+      // else writes over is always kept in History, so an edit a pane held and never took is not lost.
+      const agent = byAgent(ctx.actor);
+      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, cur.editedBy === "agent" && !agent) : null;
       next.updatedAt = Date.now();
+      next = stampWriter(cur, next, agent);
       await kv.set(ctx, next, input.expectedWorkspace);
-      if (next.pinned || cur.pinned) await publishPinned(ctx);
+      // A pin is a place: unpinning ends it, so the kept spot goes with it.
+      if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
+      await publishSidebar(ctx);
+      // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
+      const undo = kept && next.pinned === cur.pinned ? undoText(kept, cur.text, next) : null;
+      if (undo) return { note: view(next), undo };
     }
     return { note: view(next) };
   },
 
   async "notes.widget.pinned.v1"(input, ctx) {
-    return pinnedWidget(await kv.live(ctx), clampLimit(input?.limit, 5, 20));
+    const limit = clampLimit(input?.limit, 5, 20);
+    const { notes, total } = (await indexedLive(ctx, "pinnedOnly", limit, false)) ?? (await newestLive(ctx, limit, true));
+    return pinnedWidget(notes, limit, undefined, total);
   },
 
   async "notes.widget.recent.v1"(input, ctx) {
-    return recentWidget(await kv.live(ctx), clampLimit(input?.limit, 5, 20));
+    const limit = clampLimit(input?.limit, 5, 20);
+    const { notes, total } = (await indexedLive(ctx, "updated", limit, false)) ?? (await newestLive(ctx, limit, false));
+    return recentWidget(notes, limit, undefined, total);
   },
 
   async "notes.revisions.list.v1"(input, ctx) {
@@ -107,16 +507,18 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note.");
     if (rev.text === cur.text) return { note: view(cur), restored: false };
     // the text being replaced becomes a revision too, so a restore can itself be undone
-    await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
-    const next: Note = { ...cur, text: rev.text, updatedAt: Date.now() };
+    const kept = await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
+    const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored revision", id, revisionId);
-    if (next.pinned) await publishPinned(ctx);
-    return { note: view(next), restored: true };
+    await publishSidebar(ctx);
+    const undo = kept ? undoText(kept, cur.text, next) : null;
+    return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
   },
 
   async "notes.delete.v1"(input, ctx) {
@@ -124,19 +526,39 @@ export default defineWorker<NotesActions>({
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) return { deleted: false };
+    // An undo from the bar names the note as the change left it: one edited since is left alone.
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
+    if (input.expectedTrashedAt !== undefined) {
+      const expected = input.expectedTrashedAt;
+      if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
+      if (cur.trashedAt !== expected) return { deleted: false };
+      const key = KEY_PREFIX + id;
+      const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
+        expectedWorkspace: input.expectedWorkspace,
+        checks: { [key]: { present: true, value: cur } },
+        deleteKeys: [key, REV_PREFIX + id],
+      }).catch(e => {
+        if (unsupported(e)) throw new Error("Update Mini before permanently deleting a reviewed note.");
+        throw e;
+      });
+      if (result?.swapped === true) { await forgetSpot(ctx, id); await forgetHeld(ctx, id); }
+      return { deleted: result?.swapped === true };
+    }
     if (input.permanent !== true) {
       // Deleting moves the note to Trash. A note already there is not deleted again: only `permanent` removes it for good.
       if (isTrashed(cur)) return { deleted: false };
       await kv.set(ctx, { ...cur, trashedAt: Date.now() }, input.expectedWorkspace);
       ctx.log("trashed", id);
-      if (cur.pinned) await publishPinned(ctx);
-      return { deleted: true };
+      await publishSidebar(ctx);
+      return { deleted: true, undo: undoTrash(cur) };
     }
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
     try { await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: REV_PREFIX + id, expectedWorkspace: input.expectedWorkspace }); }
     catch (e) { ctx.log("revisions not removed", String((e as Error)?.message ?? e)); }
+    await forgetSpot(ctx, id);
+    await forgetHeld(ctx, id);
     ctx.log("deleted", id);
-    if (cur.pinned && !isTrashed(cur)) await publishPinned(ctx);
+    if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
   },
 
@@ -150,11 +572,11 @@ export default defineWorker<NotesActions>({
     const { trashedAt: _trashedAt, ...next } = cur;
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored", id);
-    if (next.pinned) await publishPinned(ctx);
-    return { note: view(next), restored: true };
+    await publishSidebar(ctx);
+    return { note: view(next), restored: true, undo: undoRestore(next) };
   },
 
   async "notes.trash.list.v1"(input, ctx) {
-    return { notes: trashedNotes(await kv.all(ctx)).slice(0, clampLimit(input?.limit, 200, 500)).map(view) };
+    return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500))).map(view) };
   },
 });

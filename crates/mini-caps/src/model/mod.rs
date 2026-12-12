@@ -1,7 +1,7 @@
-//! `model` — `models`, `complete` (streaming) and `transcribe` (speech to text) for Anthropic, OpenAI, Ollama and OpenAI-compatible servers.
+//! `model` — `models`, `complete` (streaming), `transcribe` (speech to text) and `speak` (text to speech) for Anthropic, OpenAI, Ollama and OpenAI-compatible servers.
 //!
 //! Providers live in the host's key-value store: namespace `core:models`, key `providers`
-//! (`[{id, kind, baseUrl?, apiKeyItem?, models:[…], default?}]`) and optional `routing`
+//! (`[{id, kind, baseUrl?, apiKeyItem?, models:[…], default?, speech?: {transcribe?, speak?, voice?}}]`) and optional `routing`
 //! (`{ "<task>": "<providerId>/<model>" | {provider, model}, "default": … }`). API keys are read from the vault
 //! inside this process and never leave it.
 //!
@@ -28,10 +28,13 @@
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
 //! * `models` lists `contextWindow` per model: the provider's `contextWindows` / `contextWindow`, else a table of
-//!   well-known families ([`context`]).
+//!   well-known families ([`context`]). An Ollama model the provider list gives no window for reports the window the
+//!   server has loaded it with ([`loaded`]), once it has been loaded.
 pub mod context;
+pub mod loaded;
 pub mod policy;
 pub mod retry;
+pub mod speak;
 pub mod transcribe;
 pub mod wire;
 
@@ -48,12 +51,16 @@ use wire::*;
 const KV_NS: &str = "core:models";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_ERROR_BODY: u64 = 64 * 1024;
+/// Where an Ollama provider without a `baseUrl` is reached.
+const OLLAMA_DEFAULT_URL: &str = "http://127.0.0.1:11434";
 
 #[derive(Default)]
 pub struct ModelCap {
     pub retry: retry::RetryPolicy,
     /// Tokens used per agent run, for the org's `models.maxTokensPerRun`.
     pub runs: std::sync::Arc<policy::RunTokens>,
+    /// The windows local Ollama servers have loaded their models with, for `models`.
+    pub loaded: std::sync::Arc<loaded::LoadedWindows>,
 }
 
 impl ModelCap {
@@ -94,6 +101,35 @@ impl Kind {
     }
 }
 
+/// The speech models a provider declares (`speech: {transcribe?, speak?, voice?}`). A declared model is used as
+/// written; nothing is inferred from its name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Speech {
+    /// The speech-to-text model (`/audio/transcriptions`).
+    pub transcribe: Option<String>,
+    /// The text-to-speech model (`/audio/speech`).
+    pub speak: Option<String>,
+    /// The voice `speak` uses when the caller names none.
+    pub voice: Option<String>,
+}
+
+impl Speech {
+    fn parse(v: &Value) -> Speech {
+        let field = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+        Speech { transcribe: field("transcribe"), speak: field("speak"), voice: field("voice") }
+    }
+
+    fn to_json(&self) -> Option<Value> {
+        let mut o = serde_json::Map::new();
+        for (k, v) in [("transcribe", &self.transcribe), ("speak", &self.speak), ("voice", &self.voice)] {
+            if let Some(v) = v {
+                o.insert(k.into(), json!(v));
+            }
+        }
+        (!o.is_empty()).then_some(Value::Object(o))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Provider {
     pub id: String,
@@ -117,6 +153,8 @@ pub struct Provider {
     /// The environment variable the key is read from, live, on every call (`apiKeyEnv`). Only the host's
     /// own env-key providers carry it; nothing is copied into the vault.
     pub api_key_env: Option<String>,
+    /// The speech models this provider declares; empty when it declares none.
+    pub speech: Speech,
 }
 
 impl Provider {
@@ -133,6 +171,39 @@ impl Provider {
             .get(model)
             .copied()
             .or(self.context_window)
+    }
+
+    /// The provider's secret, read where it lives (a vault item, or an environment variable read on every call).
+    /// `None` for a local server that needs none.
+    pub(crate) fn credential(&self, env: &dyn HostEnv) -> MiniResult<Option<String>> {
+        match (&self.api_key_item, &self.api_key_env, self.kind) {
+            (Some(item), _, _) => Ok(Some(env.vault_secret(item, self.api_key_field.as_deref().unwrap_or("key"))?)),
+            (None, Some(var), _) => Ok(Some(env.env_secret(var)?)),
+            (None, None, Kind::Ollama | Kind::OpenAiCompatible) => Ok(None),
+            (None, None, _) => Err(MiniError::invalid(format!(
+                "provider `{}` has no API key; add one in Settings → Models",
+                self.id
+            ))),
+        }
+    }
+
+    /// Can this provider serve OpenAI's `/audio/*` endpoints at all?
+    pub(crate) fn speaks_openai_audio(&self) -> bool {
+        matches!(self.kind, Kind::OpenAi | Kind::OpenAiCompatible)
+    }
+
+    /// The full URL of one of the provider's OpenAI-style audio endpoints (`path` such as `/audio/speech`).
+    pub(crate) fn audio_url(&self, path: &str) -> MiniResult<String> {
+        let base = match (&self.base_url, self.kind) {
+            (Some(b), _) => b.clone(),
+            (None, Kind::OpenAi) => "https://api.openai.com/v1".to_string(),
+            _ => return Err(MiniError::invalid(format!("provider `{}` needs a baseUrl", self.id))),
+        };
+        let url = format!("{base}{path}");
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return Err(MiniError::invalid(format!("provider `{}` has an invalid baseUrl", self.id)));
+        }
+        Ok(url)
     }
 }
 
@@ -183,6 +254,7 @@ pub fn parse_providers(v: Option<Value>) -> MiniResult<Vec<Provider>> {
                 .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
                 .unwrap_or_default(),
             api_key_env: p["apiKeyEnv"].as_str().filter(|s| !s.is_empty()).map(String::from),
+            speech: Speech::parse(&p["speech"]),
         });
     }
     Ok(out)
@@ -312,17 +384,7 @@ struct Plan {
 }
 
 fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> MiniResult<Plan> {
-    let key = match (&p.api_key_item, p.kind) {
-        (Some(item), _) => Some(env.vault_secret(item, p.api_key_field.as_deref().unwrap_or("key"))?),
-        (None, _) if p.api_key_env.is_some() => Some(env.env_secret(p.api_key_env.as_deref().unwrap_or_default())?),
-        (None, Kind::Ollama | Kind::OpenAiCompatible) => None,
-        (None, _) => {
-            return Err(MiniError::invalid(format!(
-                "provider `{}` has no API key; add one in Settings → Models",
-                p.id
-            )))
-        }
-    };
+    let key = p.credential(env)?;
     let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
     let mut fallbacks: Vec<Value> = Vec::new();
@@ -373,10 +435,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                 push("authorization", format!("Bearer {k}"));
             }
             (
-                format!(
-                    "{}/api/chat",
-                    p.base_url.as_deref().unwrap_or("http://127.0.0.1:11434")
-                ),
+                format!("{}/api/chat", p.base_url.as_deref().unwrap_or(OLLAMA_DEFAULT_URL)),
                 {
                     let body = ollama_body(req, model, p.configured_window(model));
                     if body.get("think").is_some() {
@@ -410,31 +469,53 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
     })
 }
 
-fn build_agent(proxy_from_env: bool) -> ureq::Agent {
+fn build_config(proxy_from_env: bool) -> ureq::config::Config {
     let b = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_per_read(Some(Duration::from_secs(300)))
         .timeout_global(Some(Duration::from_secs(1800)))
         .user_agent("Mini/0.1");
-    if proxy_from_env { b } else { b.proxy(None) }
-        .build()
-        .into()
+    if proxy_from_env { b } else { b.proxy(None) }.build()
 }
 
+/// An agent for one provider call, so [`Hangup`] can close that call's connection and no other.
 /// Loopback and LAN servers (Ollama, LM Studio) are reached directly; everything else honours the system proxy.
-fn agent_for(url: &str) -> &'static ureq::Agent {
-    static PROXIED: OnceLock<ureq::Agent> = OnceLock::new();
-    static DIRECT: OnceLock<ureq::Agent> = OnceLock::new();
+fn agent_for(url: &str) -> ureq::Agent {
+    static PROXIED: OnceLock<ureq::config::Config> = OnceLock::new();
+    static DIRECT: OnceLock<ureq::config::Config> = OnceLock::new();
     let host = url
         .parse::<ureq::http::Uri>()
         .ok()
         .and_then(|u| u.host().map(String::from))
         .unwrap_or_default();
     if crate::net::is_local_host(host.trim_matches(|c| c == '[' || c == ']')) {
-        DIRECT.get_or_init(|| build_agent(false))
+        DIRECT.get_or_init(|| build_config(false))
     } else {
-        PROXIED.get_or_init(|| build_agent(true))
+        PROXIED.get_or_init(|| build_config(true))
+    }
+    .new_agent()
+}
+
+/// Closes a provider call's connection when dropped. The call itself runs on a blocking thread, which cannot be
+/// cancelled and, while the provider is silent, sits in a socket read that never looks at whether anyone still wants
+/// the answer. The caller's side (the future awaiting the call, then the stream it returned) holds this, so a caller
+/// that cancels, disconnects or is dropped as the host stops ends that read at once instead of after the read timeout.
+/// A name lookup or TCP connect in progress is not interrupted: the connect timeout bounds those.
+struct Hangup(ureq::Agent);
+
+impl Hangup {
+    /// The agent to make the call with (hand it to the blocking thread) and the guard to keep on the caller's side.
+    fn for_call(url: &str) -> (ureq::Agent, Self) {
+        let agent = agent_for(url);
+        (agent.clone(), Self(agent))
+    }
+}
+
+impl Drop for Hangup {
+    fn drop(&mut self) {
+        // After an answer that ran to its end this finds nothing in flight.
+        self.0.clone().shutdown();
     }
 }
 
@@ -554,8 +635,9 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
 
 /// Send the request and pump parsed chunks into `tx`, trying again on the failures `retry` lists.
 /// `ready` reports whether the response started successfully; it stays unanswered while we wait to retry,
-/// and the wait ends as soon as its receiver (the caller) is gone.
-fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
+/// and the wait ends as soon as its receiver (the caller) is gone. A read from a silent provider ends when the
+/// caller drops the [`Hangup`] made with `agent`.
+fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
     let mut ready = Some(ready);
     let gone = |ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| match ready {
         Some(r) => r.is_closed(),
@@ -593,7 +675,7 @@ fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: 
                 _ => false,
             }
         };
-        let mut resp = match agent_for(&plan.url).run(req) {
+        let mut resp = match agent.run(req) {
             Ok(r) => r,
             Err(e) => {
                 if retry::retriable_transport(&e) && wait(None, &ready) {
@@ -730,11 +812,11 @@ impl Capability for ModelCap {
         "model"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["models", "complete", "transcribe"]
+        &["models", "complete", "transcribe", "speak"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
-        // `complete` and `transcribe` send the person's text or voice to a model provider.
-        if op == "complete" || op == "transcribe" {
+        // `complete`, `transcribe` and `speak` send the person's text or voice to a model provider.
+        if matches!(op, "complete" | "transcribe" | "speak") {
             SideEffect::External
         } else {
             SideEffect::None
@@ -743,29 +825,54 @@ impl Capability for ModelCap {
     fn call(&self, call: CapCall) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let retry = self.retry.clone();
         let runs = self.runs.clone();
+        let loaded = self.loaded.clone();
         Box::pin(async move {
             // The organization's policy (and, in an org with a portal gateway, its gateway providers) applies to every op.
-            let org = call.env.org_policy(&call.context);
-            let mut providers = active_providers(call.env.kv_get(KV_NS, "providers")?, &org)?;
-            if call.context.is_local() && call.op != "transcribe" {
-                providers.extend(parse_providers(Some(json!(call.env.local_model_providers()?)))?);
-            }
-            let routing = call.env.kv_get(KV_NS, "routing")?;
+            // These are synchronous store reads: off the async threads.
+            let (env, ctx, op) = (call.env.clone(), call.context.clone(), call.op.clone());
+            let (org, providers, routing) = blocking(move || {
+                let org = env.org_policy(&ctx);
+                let mut providers = active_providers(env.kv_get(KV_NS, "providers")?, &org)?;
+                if ctx.is_local() && !matches!(op.as_str(), "transcribe" | "speak") {
+                    providers.extend(parse_providers(Some(json!(env.local_model_providers()?)))?);
+                }
+                Ok((org, providers, env.kv_get(KV_NS, "routing")?))
+            })
+            .await?;
             match call.op.as_str() {
                 "models" => {
                     let org_default = policy::default_route(&org, &providers);
                     let default = select_with(&providers, routing.as_ref(), &Request::default(), org_default.as_ref())
                         .ok()
                         .map(|(p, m)| (p.id.clone(), m));
+                    // What each Ollama server has loaded, for the models the provider list gives no window for.
+                    let ask: Vec<(String, String, Option<String>)> = providers
+                        .iter()
+                        .filter(|p| p.kind == Kind::Ollama && p.models.iter().any(|m| p.configured_window(m).is_none()))
+                        .map(|p| {
+                            let base = p.base_url.clone().unwrap_or_else(|| OLLAMA_DEFAULT_URL.to_string());
+                            (p.id.clone(), base, p.credential(call.env.as_ref()).ok().flatten())
+                        })
+                        .collect();
+                    let loaded_by_provider: BTreeMap<String, BTreeMap<String, u64>> = if ask.is_empty() {
+                        BTreeMap::new()
+                    } else {
+                        blocking(move || Ok(ask.into_iter().map(|(id, base, key)| (id, loaded.of(&base, key.as_deref()))).collect())).await?
+                    };
+                    let loaded_by_provider = &loaded_by_provider;
                     let models: Vec<Value> = providers
                         .iter()
                         .flat_map(|p| {
                             let default = default.clone();
                             p.models.iter().map(move |m| {
+                                let window = p
+                                    .configured_window(m)
+                                    .or_else(|| loaded_by_provider.get(&p.id).and_then(|w| loaded::window_for(w, m)))
+                                    .or_else(|| context::known_window(m));
                                 let mut row = json!({
                                     "provider": p.id, "kind": p.kind.as_str(), "id": m,
                                     "default": default.as_ref().map(|(dp, dm)| dp == &p.id && dm == m).unwrap_or(false),
-                                    "contextWindow": p.window_of(m),
+                                    "contextWindow": window,
                                 });
                                 if let Some(name) = &p.name {
                                     if p.kind == Kind::LocalAgent {
@@ -791,6 +898,9 @@ impl Capability for ModelCap {
                             if p.gateway {
                                 row["gateway"] = json!(true);
                             }
+                            if let Some(speech) = p.speech.to_json() {
+                                row["speech"] = speech;
+                            }
                             row
                         })
                         .collect();
@@ -799,14 +909,35 @@ impl Capability for ModelCap {
                             row["available"] = json!(false);
                             row
                         }));
+                        // The speech models installed on this computer, as a provider of their own.
+                        let (transcribe, speak) = crate::speech::local_models(&call.env.profile_dir());
+                        if transcribe.is_some() || speak.is_some() {
+                            let mut speech = serde_json::Map::new();
+                            if let Some(id) = transcribe {
+                                speech.insert("transcribe".into(), json!(id));
+                            }
+                            if let Some(id) = speak {
+                                speech.insert("speak".into(), json!(id));
+                            }
+                            groups.push(json!({
+                                "id": crate::speech::LOCAL_PROVIDER, "kind": crate::speech::LOCAL_KIND, "name": "On this device",
+                                "available": true, "speech": speech,
+                            }));
+                        }
                     }
-                    json(json!({ "models": models, "providers": groups }))
+                    json(json!({ "models": models, "providers": groups, "textOnlyOnce": true }))
                 }
                 "complete" => {
                     let mut req = Request::parse(&call.args)?;
                     // The organization's limits (models.*), read from the published policy.
                     let org_default = policy::default_route(&org, &providers);
                     let (provider, model) = select_with(&providers, routing.as_ref(), &req, org_default.as_ref())?;
+                    let text_only = call.args["textOnly"].as_bool() == Some(true);
+                    if text_only && (provider.kind == Kind::LocalAgent || !req.tools.is_empty()
+                        || req.provider.as_deref() != Some(provider.id.as_str()) || req.model.as_deref() != Some(model.as_str()))
+                    {
+                        return Err(MiniError::invalid("Choose an exact text model. This step cannot use a coding-agent provider or tools."));
+                    }
                     policy::check_use(&org, provider, &model)?;
                     // data.blockSecretsInPrompts: credentials never leave in a prompt.
                     if policy::block_secrets(&org) {
@@ -845,22 +976,25 @@ impl Capability for ModelCap {
                         let CapOutput::Stream(stream) = result else { return Ok(result) };
                         return json(collect(stream.collect().await)?);
                     }
-                    let plan = plan_for(provider, &model, &req, call.env.as_ref())?;
+                    let mut plan = plan_for(provider, &model, &req, call.env.as_ref())?;
+                    if text_only { plan.fallbacks.clear(); }
 
+                    // Held here while the answer starts, then by the stream: whichever the caller drops closes the connection.
+                    let (agent, hangup) = Hangup::for_call(&plan.url);
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-                    let policy = retry.clone();
-                    tokio::task::spawn_blocking(move || pump(plan, policy, tx, ready_tx));
+                    let policy = if text_only { retry::RetryPolicy::none() } else { retry.clone() };
+                    tokio::task::spawn_blocking(move || pump(agent, plan, policy, tx, ready_tx));
                     ready_rx
                         .await
                         .map_err(|_| MiniError::internal("the model request was dropped"))??;
 
-                    let stream = futures_util::stream::unfold((rx, run, runs), |(mut rx, run, runs)| async move {
+                    let stream = futures_util::stream::unfold((rx, run, runs, hangup), |(mut rx, run, runs, hangup)| async move {
                         let v = rx.recv().await?;
                         if let (Some(r), Some(u)) = (&run, v.get("usage").filter(|_| v["type"] == "done")) {
                             runs.add(r, u["inputTokens"].as_u64().unwrap_or(0).saturating_add(u["outputTokens"].as_u64().unwrap_or(0)));
                         }
-                        Some((v, (rx, run, runs)))
+                        Some((v, (rx, run, runs, hangup)))
                     });
                     if streaming {
                         Ok(CapOutput::Stream(Box::pin(stream)))
@@ -872,17 +1006,70 @@ impl Capability for ModelCap {
                 }
                 "transcribe" => {
                     let req = transcribe::TranscribeRequest::parse(&call.args)?;
+                    let english = req.language.as_deref().is_none_or(|l| l == "en" || l.starts_with("en-"));
+                    let here = call.context.is_local() && english && crate::speech::local_models(&call.env.profile_dir()).0.is_some();
+                    if on_device(req.provider.as_deref(), routing.as_ref(), "transcribe", here) {
+                        if !call.context.is_local() {
+                            return Err(MiniError::not_found("Speech on this device is not available in this environment."));
+                        }
+                        if !english {
+                            return Err(MiniError::invalid("The speech model on this device understands English only; pick another provider for other languages."));
+                        }
+                        let profile = call.env.profile_dir();
+                        let cancel = crate::speech::CancelOnDrop::default();
+                        let flag = cancel.flag();
+                        let text = blocking(move || crate::speech::transcribe(&profile, &req.audio, &flag)).await?;
+                        return json(json!({ "text": text }));
+                    }
                     // A gateway proxies chat only: transcription goes to the person's own providers.
                     let own: Vec<Provider> = providers.iter().filter(|p| !p.gateway).cloned().collect();
                     let (provider, model) = transcribe::select_transcriber(&own, routing.as_ref(), &req)?;
                     policy::check_use(&org, provider, &model)?;
                     let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let text = blocking(move || transcribe::run(plan)).await?;
+                    let (agent, _hangup) = Hangup::for_call(&plan.url);
+                    let text = blocking(move || transcribe::run(&agent, plan)).await?;
                     json(json!({ "text": text }))
+                }
+                "speak" => {
+                    let req = speak::SpeakRequest::parse(&call.args)?;
+                    let here = call.context.is_local() && crate::speech::local_models(&call.env.profile_dir()).1.is_some();
+                    if on_device(req.provider.as_deref(), routing.as_ref(), "speak", here) {
+                        if !call.context.is_local() {
+                            return Err(MiniError::not_found("Speech on this device is not available in this environment."));
+                        }
+                        // The engine writes WAV whatever `format` asks for; `mime` in the answer says so.
+                        let profile = call.env.profile_dir();
+                        let cancel = crate::speech::CancelOnDrop::default();
+                        let flag = cancel.flag();
+                        let audio = blocking(move || crate::speech::speak(&profile, &req.text, req.speed, &flag)).await?;
+                        return json(speak::Clip { audio, mime: "audio/wav".into() }.to_json());
+                    }
+                    // As with transcription, a gateway proxies chat only.
+                    let own: Vec<Provider> = providers.iter().filter(|p| !p.gateway).cloned().collect();
+                    let (provider, model) = speak::select_speaker(&own, routing.as_ref(), &req)?;
+                    policy::check_use(&org, provider, &model)?;
+                    let plan = speak::plan_for(provider, &model, &req, call.env.as_ref())?;
+                    let (agent, _hangup) = Hangup::for_call(&plan.url);
+                    let clip = blocking(move || speak::run(&agent, plan)).await?;
+                    json(clip.to_json())
                 }
                 other => Err(unknown_op("model", other)),
             }
         })
+    }
+}
+
+/// Does this speech request run on this computer? Yes when it names the on-device provider, or when the
+/// routing task does. With neither a name nor a routing choice, yes when a model for it is installed:
+/// speech that stays on the computer is preferred over a provider it would be sent to.
+pub(crate) fn on_device(named: Option<&str>, routing: Option<&Value>, task: &str, installed: bool) -> bool {
+    let local = crate::speech::LOCAL_PROVIDER;
+    match named {
+        Some(p) => p == local,
+        None => match routing.and_then(|r| r.get(task)).and_then(route_of) {
+            Some((p, _)) => p.as_deref() == Some(local),
+            None => installed,
+        },
     }
 }
 

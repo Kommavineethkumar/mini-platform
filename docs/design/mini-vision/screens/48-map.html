@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 48 Map</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Map is a core page: ui/shell/src/pages/map/index.tsx (MapPage, WorkspaceFrame) and logic.ts, with kit PageHead, Pill, Stat.
+   Its inline styles are the classes below; .dotbg, .cap, .chip and .btn come from mini-ui.css. */
+.mp-page { position: relative; height: 100%; display: flex; overflow: hidden; background: var(--ground); }
+.mp-left { flex: 1; min-width: 0; overflow: auto; }
+.mp-in { padding: 22px 24px 32px; display: flex; flex-direction: column; gap: 22px; }
+.mp-head { display: flex; align-items: center; gap: 12px; }
+.mp-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.mp-frames { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.mp-frame { width: 360px; max-width: 100%; border-radius: 14px; background: var(--ground); padding: 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease); cursor: default; }
+.mp-frame.sel { box-shadow: 0 0 0 1.5px var(--hair3), var(--card-shadow); }
+.mp-frame[aria-current="true"] { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+.mp-frame:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.mp-fh { display: flex; align-items: baseline; gap: 8px; }
+.mp-fh b { font-weight: 650; font-size: calc(13.5px * var(--text-scale)); }
+.mp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mp-v { border-radius: 9px; background: var(--raised); box-shadow: var(--pill-shadow); padding: 8px 10px; min-height: 52px; min-width: 0; }
+.mp-v .a { display: flex; align-items: center; gap: 6px; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
+.mp-v .a span, .mp-v .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-v .t { font-size: var(--fs-sm); font-weight: 600; margin-top: 3px; }
+.mp-v .s { font-size: var(--fs-meta); color: var(--muted); }
+.mp-side { width: 290px; flex: none; border-left: 1px solid var(--hair); padding: 20px 18px; display: flex; flex-direction: column; gap: 16px; overflow: auto; background: var(--ground); }
+.mp-stat .n { font-size: calc(26px * var(--text-scale)); font-weight: 600; line-height: 1.05; }
+.mp-stat .l { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: reduce) { .mp-frame { transition: none; } }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Workspaces (fictional): local ones "On this Mac", then each organisation's. A tile: [app, title, slot].
+  const W = [
+    { id: "personal", name: "Personal", group: "On this Mac", projects: [], tiles: [["Notes", "Trip plan", "pane"], ["Browser", "Ferry timetable", "pane"], ["Schedule", "", "sidebar-panel"]] },
+    { id: "music", name: "Music", group: "On this Mac", projects: [], tiles: [["Creative", "Session 14", "pane"]] },
+    { id: "sandbox", name: "Sandbox", group: "On this Mac", projects: [], tiles: [] },
+    { id: "studio", name: "Northwind Studio", group: "Northwind", projects: ["Harbour site", "Winter campaign"], tiles: [["Notes", "Studio handbook", "pane"], ["Schedule", "Thursday", "pane"], ["Teamboard", "Front desk", "pane"], ["Terminal", "~/harbour-site", "dock"]] },
+    { id: "ops", name: "Operations", group: "Northwind", projects: ["Office move"], tiles: [["Dashboard", "Week at a glance", "pane"], ["Files", "Contracts", "pane"]] },
+    { id: "guild", name: "Makers Guild", group: "Riverside Makers", projects: [], tiles: [["Teamboard", "Workshop rota", "pane"], ["Agent", "Order list", "pane"]] },
+  ];
+  let active = "studio", sel = "studio";
+  const ic = (app) => app === "Agent" ? "agent" : app === "Terminal" ? "term" : app === "Browser" ? "globe" : "box";
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const summary = (w) => {
+    if (!w.tiles.length) return "Empty. Open an app to start.";
+    const panes = w.tiles.filter((t) => t[2] === "pane");
+    const cols = panes.length === 1 ? "One pane" : panes.length === 2 ? "Two panes" : panes.length ? `${panes.length} panes` : "No panes";
+    const extra = [w.tiles.some((t) => t[2] === "dock") && "a dock", w.tiles.some((t) => t[2] === "sidebar-panel") && "a sidebar panel"].filter(Boolean).join(" and ");
+    return `${cols}: ${panes.map((t) => t[0]).join(", ") || "none"}${extra ? `, plus ${extra}` : ""}. Saved with the workspace.`;
+  };
+  const frameHtml = (w) => `<div role="button" tabindex="0" class="mp-frame${sel === w.id ? " sel" : ""}" data-w="${w.id}" aria-label="Open ${esc(w.name)}"${active === w.id ? ' aria-current="true"' : ""}>
+    <div class="mp-fh"><b>${esc(w.name)}</b><span class="muted" style="font-size:var(--fs-sm)">${plural(w.tiles.length, "view")}</span><span style="flex:1"></span>${active === w.id ? `<span class="pill ok"><span class="dot"></span>Open</span>` : ""}</div>
+    ${w.tiles.length ? `<div class="mp-grid">${w.tiles.map(([a, t, s]) => `<div class="mp-v"><div class="a">${I(ic(a), 12)}<span>${esc(a)}</span></div><div class="t">${esc(t || s)}</div>${t ? `<div class="s">${esc(s)}</div>` : ""}</div>`).join("")}</div>` : `<div class="muted" style="font-size:var(--fs-sm);padding:14px 4px">Empty workspace</div>`}
+    ${w.projects.length ? `<div class="muted" style="font-size:calc(11.5px * var(--text-scale))">${w.projects.map(esc).join(" · ")}</div>` : ""}
+  </div>`;
+  const pageHtml = `<div class="mk-app"><div class="mp-page"><div class="mp-left dotbg"><div class="mp-in" id="mp-in"></div></div><aside class="mp-side" aria-label="Selected workspace" id="mp-side"></aside><span class="mk-sr" role="status" aria-live="polite" id="mp-live"></span></div></div>`;
+
+  let f, B;
+  function frame() {
+    const w = W.find((x) => x.id === active);
+    f = Mini.frame({
+      sidebar: { workspace: w.name, user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+        sections: [{ title: "Today", rows: [{ icon: "map", title: "Map", sel: true }].concat(w.tiles.slice(0, 3).map(([a, t]) => ({ app: a.toLowerCase(), title: t || a }))) }] },
+      title: "Map", sub: w.name,
+      panes: [{ icon: "map", appName: "Map", app: "map", html: pageHtml }],
+    });
+    B = f.bodies[0];
+    draw();
+  }
+  function draw(focusId) {
+    const groups = [...new Set(W.map((w) => w.group))];
+    B.querySelector("#mp-in").innerHTML = `<div class="mp-head"><span class="mp-tile">${I("map", 18)}</span><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Map</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Every workspace at once. Click one to open it.</div></div></div>`
+      + groups.map((g) => `<div><div class="cap" style="margin-bottom:8px">${esc(g)}</div><div class="mp-frames">${W.filter((w) => w.group === g).map(frameHtml).join("")}</div></div>`).join("");
+    const c = W.find((x) => x.id === sel), panes = c.tiles.filter((t) => t[2] === "pane").length;
+    B.querySelector("#mp-side").innerHTML = `<div><div class="cap">Selected workspace</div><div style="font-size:var(--fs-head);font-weight:650;margin-top:4px">${esc(c.name)}</div><div class="muted" style="font-size:calc(12.5px * var(--text-scale))">${esc(c.group)}</div></div>
+      <div style="display:flex;gap:22px">${[[c.tiles.length, c.tiles.length === 1 ? "view" : "views"], [panes, "panes"], [c.projects.length, c.projects.length === 1 ? "project" : "projects"]].map(([n, l]) => `<div class="mp-stat"><div class="n num">${n}</div><div class="l">${l}</div></div>`).join("")}</div>
+      <div><div class="cap" style="margin-bottom:6px">Layout</div><div style="font-size:calc(12.5px * var(--text-scale))">${esc(summary(c))}</div></div>
+      ${c.projects.length ? `<div><div class="cap" style="margin-bottom:6px">Projects</div><div style="display:flex;flex-wrap:wrap;gap:6px">${c.projects.map((p) => `<button type="button" class="chip" style="border:0" data-p="${esc(p)}">${esc(p)}</button>`).join("")}</div></div>` : ""}
+      <div style="flex:1"></div><button type="button" class="btn primary" id="mp-open"${active === c.id ? " disabled" : ""}>${active === c.id ? "Open now" : "Open workspace"}</button>`;
+    B.querySelectorAll("#mp-side [data-p]").forEach((b) => b.addEventListener("click", () => open(c.id, b.dataset.p)));
+    B.querySelector("#mp-open").addEventListener("click", () => open(c.id));
+    if (focusId) { const t = B.querySelector(`[data-w="${focusId}"]`); t && t.focus(); }
+  }
+  // MapPage.open: select it; if it is not the open one (or a project was picked), switch to it.
+  function open(id, project) {
+    sel = id;
+    if (active === id && !project) { draw(id); return; }
+    const prev = active; active = id;
+    const w = W.find((x) => x.id === id);
+    frame();
+    const t = B.querySelector(`[data-w="${id}"]`); t && t.focus();
+    B.querySelector("#mp-live").textContent = `Switched to ${w.name}`;
+    Mini.toast({ text: `Switched to ${project ? project : w.name}`, sub: project ? `A project in ${w.name}` : w.group, undo: () => { active = prev; sel = prev; frame(); } , ms: 10000 });
+  }
+  frame();
+  // Delegated on the stage so it survives re-rendering the frame.
+  document.addEventListener("click", (e) => { const fr = e.target.closest && e.target.closest(".mp-frame"); if (fr) open(fr.dataset.w); });
+  document.addEventListener("keydown", (e) => {
+    const fr = e.target.closest && e.target.closest(".mp-frame"); if (!fr || e.target !== fr) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(fr.dataset.w); return; }
+    const all = [...B.querySelectorAll(".mp-frame")], i = all.indexOf(fr);
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? i + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? i - 1 : null;
+    if (n === null || n < 0 || n >= all.length) return; e.preventDefault(); sel = all[n].dataset.w; draw(sel);
+  });
+})();
+</script>
+</body>
+</html>

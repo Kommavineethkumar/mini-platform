@@ -1,0 +1,199 @@
+// @vitest-environment happy-dom
+// Review round's next version in the Inspect panel: ask for a draft, see it beside the frame before anything is written,
+// place or discard it, and walk a frame's versions.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { NextVersion, type NextVersionProps } from "../src/ReviewPanel";
+import type { Brief, Compare } from "../src/nextVersion";
+import { useNextVersion } from "../src/useVersions";
+import type { Doc, ShapeId } from "../src/model";
+
+const F = "c1:1" as ShapeId, V2 = "c1:5" as ShapeId;
+const compare: Compare = {
+  before: { w: 200, h: 100, pieces: [{ id: "c1:2" as ShapeId, kind: "rect", x: 0, y: 0, w: 50, h: 20, rot: 0, fill: "accent", stroke: "none" }], removed: new Set(["c1:2" as ShapeId]) },
+  after: { w: 200, h: 100, pieces: [{ id: "d:1" as ShapeId, kind: "text", x: 0, y: 0, w: 80, h: 20, rot: 15, fill: "none", stroke: "none", text: "Hello", change: "new" }] },
+  counts: { added: 1, changed: 0, removed: 1 },
+};
+
+let host: HTMLElement | null = null;
+const unmount = () => { if (host) { render(null, host); host.remove(); host = null; } };
+afterEach(unmount);
+
+function mount(o: Partial<NextVersionProps> = {}) {
+  const props: NextVersionProps = {
+    frame: F, label: "Sign up", open: 2, chain: [{ id: F, label: "Sign up", exists: true }], draft: null, busyElsewhere: false,
+    blocked: null, compare: null, answers: [], placing: false, onDraft: vi.fn(), onPlace: vi.fn(), onDiscard: vi.fn(), onShow: vi.fn(), ...o,
+  };
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  act(() => { render(<NextVersion {...props} />, el); });
+  return { el, props };
+}
+const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement | undefined;
+
+describe("NextVersion", () => {
+  it("offers a draft when the frame has open comments, and not without them or on a view-only board", () => {
+    const { el, props } = mount();
+    expect(el.textContent).toContain("2 open comments on Sign up");
+    act(() => button(el, "Draft next version")!.click());
+    expect(props.onDraft).toHaveBeenCalled();
+    unmount();
+    expect(button(mount({ open: 0 }).el, "Draft next version")!.disabled).toBe(true);
+    unmount();
+    const blocked = mount({ blocked: "Your access to this canvas is view only, so Mini cannot add a version to it." });
+    expect(button(blocked.el, "Draft next version")!.disabled).toBe(true);
+    expect(blocked.el.textContent).toContain("view only");
+  });
+
+  it("shows progress, then a problem with a retry", () => {
+    expect(mount({ draft: { frame: F, status: "drafting" } }).el.querySelector('[role="status"]')?.textContent).toContain("from 2 comments");
+    unmount();
+    const { el } = mount({ draft: { frame: F, status: "problem", problem: "Mini's agent gave no answer. Try again." } });
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain("gave no answer");
+    expect(button(el, "Try again")).toBeTruthy();
+  });
+
+  it("shows a ready draft privately with its changes and receipts, and only Place writes it", () => {
+    const { el, props } = mount({
+      draft: { frame: F, status: "ready", proposal: { frame: F, summary: "Added a greeting", w: 200, h: 100, shapes: [], answers: [] } },
+      compare, answers: [{ comment: "say hello", done: true, note: "Added Hello" }, { comment: "make it pink", done: false, note: "No pink in the theme" }],
+    });
+    expect(el.textContent).toContain("Added a greeting");
+    expect(el.textContent).toContain("Only you can see this draft");
+    expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toBe("Now and Draft: 1 added, 1 removed");
+    expect(el.querySelectorAll("[data-mark]")).toHaveLength(2);
+    expect(el.textContent).toContain("Left as is");
+    act(() => button(el, "Place beside Sign up")!.click());
+    expect(props.onPlace).toHaveBeenCalled();
+    act(() => button(el, "Discard")!.click());
+    expect(props.onDiscard).toHaveBeenCalled();
+  });
+
+  it("fades between Then and Next with the slider", () => {
+    const { el } = mount({ draft: { frame: F, status: "ready", proposal: { frame: F, summary: "", w: 1, h: 1, shapes: [], answers: [] } }, compare });
+    const slider = el.querySelector('input[type="range"]') as HTMLInputElement;
+    const next = () => el.querySelector('[data-layer="next"]')!.getAttribute("opacity");
+    expect(next()).toBe("1");
+    act(() => { slider.value = "25"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(next()).toBe("0.25");
+    expect(el.querySelector('[data-layer="then"]')!.getAttribute("opacity")).toBe("0.75");
+  });
+
+  it("lists the versions, marks this one, and shows one when picked", () => {
+    const { el, props } = mount({ frame: V2, label: "Sign up · v2", chain: [{ id: F, label: "Sign up", exists: true }, { id: V2, label: "Sign up · v2", exists: true }, { id: "c1:9" as ShapeId, label: "Sign up · v3", exists: false }], compare });
+    const rounds = [...el.querySelectorAll(".review-round")] as HTMLButtonElement[];
+    expect(rounds.map((b) => b.textContent)).toEqual(["v1", "v2", "v3"]);
+    expect(rounds[1]!.getAttribute("aria-current")).toBe("true");
+    expect(rounds[2]!.disabled).toBe(true);
+    act(() => rounds[0]!.click());
+    expect(props.onShow).toHaveBeenCalledWith(F);
+    expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
+  });
+
+  it("waits while another frame's draft is in progress", () => {
+    const { el } = mount({ busyElsewhere: true });
+    expect(button(el, "Draft next version")!.disabled).toBe(true);
+    expect(el.textContent).toContain("already drafting");
+  });
+});
+
+it("asks the agent once on a rapid double-click and allows a deliberate retry after refusal", async () => {
+  let finish!: (answer: unknown) => void;
+  const call = vi.fn((_action: string, _input: unknown) => new Promise<unknown>(resolve => { finish = resolve; }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness() {
+    const next = useNextVersion(call);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={false} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  const draft = button(el, "Draft next version");
+  if (!draft) throw new Error("Missing canvas draft button");
+  await act(() => { draft.click(); draft.click(); });
+  expect(call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
+    prompt: brief.prompt, mode: "read", interactionMode: "plan", maxSteps: 1,
+  });
+  await act(async () => { finish({ status: "refused" }); });
+  await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain("refused"));
+  const retry = button(el, "Try again");
+  if (!retry) throw new Error("Missing canvas draft retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("Only you can see this draft"));
+});
+
+it("places one frame and one receipt when the same reviewed draft is submitted twice", async () => {
+  const call = vi.fn(async () => ({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  let finish!: () => void;
+  const receipt = vi.fn();
+  const write = vi.fn(async () => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    receipt();
+    return { frame: V2, receipts: 1 };
+  });
+  function Harness() {
+    const next = useNextVersion(call);
+    const review = next.draft;
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={review} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={next.placing} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => { if (review) void next.place(review, write); }} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  await act(async () => { button(el, "Draft next version")?.click(); });
+  await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
+  const place = button(el, "Place beside Sign up");
+  expect(place).toBeTruthy();
+  if (!place) return;
+  await act(() => { place.click(); place.click(); });
+  expect(write).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  expect(receipt).toHaveBeenCalledTimes(1);
+  await act(() => { place.click(); });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+});
+
+it("does not show a delayed Agent draft from another board even when the frame ID matches", async () => {
+  const oldBoard = {}, newBoard = {};
+  const finish: ((answer: unknown) => void)[] = [];
+  const call = vi.fn(() => new Promise<unknown>(resolve => { finish.push(resolve); }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness({ board }: { board: object }) {
+    const next = useNextVersion(call, board);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={next.placing} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div"); host = el; document.body.append(el);
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  await act(() => { button(el, "Draft next version")?.click(); });
+  await act(() => { render(<Harness board={newBoard} />, el); });
+  expect(button(el, "Draft next version")?.disabled).toBe(false);
+  await act(async () => { finish[0]?.({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  expect(el.textContent).not.toContain("Old board answer");
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+  await act(() => { button(el, "Draft next version")?.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish[1]?.({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("New board answer"));
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  expect(el.textContent).not.toContain("New board answer");
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+});

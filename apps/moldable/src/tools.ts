@@ -1,12 +1,13 @@
 // Saved tools in storage.kv, one key per tool: the UI and the Agent worker both write, so each writes only what it changed.
 import type { Tool } from "./core/session";
 import type { Store } from "./services";
+import { readPrefix } from "./store";
 
 const key = (id: string) => `tool:${id}`;
 
 export async function listTools(store: Store): Promise<Tool[]> {
-  const tools = await Promise.all((await store.list("tool:")).map((k) => store.get<Tool>(k)));
-  return tools.filter((t): t is Tool => !!t).sort((a, b) => a.title.localeCompare(b.title));
+  const tools = await readPrefix<Tool>(store, "tool:");
+  return tools.sort((a, b) => a.title.localeCompare(b.title));
 }
 
 /** Writes the tools that differ between `before` and `after`, and deletes the ones that are gone. */

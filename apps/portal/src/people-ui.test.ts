@@ -79,11 +79,11 @@ describe("person sheet", () => {
     act(() => render(h(SessionProvider, { session: s }, h(PersonSheet, { person, people, onOpen: vi.fn(), onClose: vi.fn(), onSaved })), root));
     return onSaved;
   };
-  const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.nextElementSibling!.querySelector("select") as HTMLSelectElement;
+  const select = (label: string) => [...root.querySelectorAll("label")].find((l) => l.textContent === label)!.parentElement!.querySelector("select") as HTMLSelectElement;
   const input = (label: string) => root.querySelector(`#${[...root.querySelectorAll("label")].find((l) => l.textContent === label)!.getAttribute("for")}`) as HTMLInputElement;
 
   it("lets an admin pick a manager from everyone not below the person, and shows a loop the portal refuses", async () => {
-    await mount(session("dee", "admin"), people[0]!);
+    await mount(session("dee", "admin"), people[0] as Person);
     expect(root.textContent).toContain("Reports toNobody");
     expect([...select("Manager").options].map((o) => o.value)).toEqual(["", "dee"]);
     const { PortalError } = await import("./host");
@@ -102,6 +102,45 @@ describe("person sheet", () => {
     await act(async () => { button(/^Save your details/).click(); });
     expect(calls.patch).toEqual([{ user: "cal", body: { title: "Senior designer" } }]);
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("saves the latest title and manager once when input, Enter and Save arrive before repaint", async () => {
+    const saved = await mount(session("dee", "admin"), people[0] as Person);
+    act(() => {
+      const field = input("Title");
+      const manager = select("Manager");
+      field.value = "Founder";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      manager.value = "dee";
+      manager.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      const field = input("Title");
+      field.value = "Executive chair";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      const manager = select("Manager");
+      manager.value = "";
+      manager.dispatchEvent(new Event("change", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      button(/^Save Amy/).click();
+    });
+    expect(calls.patch).toEqual([{ user: "amy", body: { title: "Executive chair" } }]);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save a stale enabled button after Close or after entering an invalid title", async () => {
+    await mount(session("dee", "admin"), people[0] as Person);
+    const typeTitle = (value: string) => {
+      const field = input("Title");
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    act(() => typeTitle("Founder"));
+    await act(async () => { typeTitle("a".repeat(81)); button(/^Save Amy/).click(); });
+    expect(calls.patch).toEqual([]);
+    act(() => typeTitle("Founder"));
+    await act(async () => { button(/^Close$/).click(); button(/^Save Amy/).click(); });
+    expect(calls.patch).toEqual([]);
   });
 
   it("is read-only for someone else", async () => {

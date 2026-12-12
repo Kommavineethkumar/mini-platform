@@ -100,20 +100,54 @@ export function isAppShortcut(e: ModsLike & { key: string; code?: string }): boo
 
 // ---------------------------------------------------------------- batching
 
-type Send = (events: InputEvent[]) => Promise<unknown>;
+/** A scroll gesture's bounds, sent with `input` so the host streams cheaper frames in between. */
+export type ScrollMark = "start" | "end";
+
+type Send = (events: InputEvent[], scroll?: ScrollMark) => Promise<unknown>;
+
+/** How long after its last wheel step a scroll gesture ends (and the page streams at full quality again). */
+export const SCROLL_END_MS = 150;
+
+/**
+ * One start and one end per scroll gesture: the gesture starts with its first wheel step and ends `quietMs` after its
+ * last, however many steps come in between.
+ */
+export class ScrollGesture {
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  constructor(private onEnd: () => void, private quietMs = SCROLL_END_MS) {}
+
+  get active() { return this.timer !== null; }
+
+  /** A wheel step. Returns true when it starts a gesture. */
+  step(): boolean {
+    const starts = this.timer === null;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; this.onEnd(); }, this.quietMs);
+    return starts;
+  }
+
+  /** Forgets the gesture without ending it (the surface is going away). */
+  cancel() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+}
 
 /**
  * Collects events and sends them in order, one request at a time. Mouse moves and wheel steps that follow each other are merged
  * (only the last move, the sum of wheel deltas), so a fast pointer does not flood the host. The queue is capped.
+ * Wheel steps also mark a scroll gesture ([`ScrollGesture`]): its `start` rides on the request that carries its first step,
+ * its `end` on the first request after it ended (an empty one when nothing else is queued).
  */
 export class InputQueue {
   private q: InputEvent[] = [];
   private flying = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private startPending = false;
+  private endPending = false;
+  private gesture = new ScrollGesture(() => { this.endPending = true; this.schedule(); });
   sent = 0;
   constructor(private send: Send, private max = 256, private delayMs = 4) {}
 
   push(ev: InputEvent) {
+    if (ev.type === "wheel" && this.gesture.step()) this.startPending = true;
     const last = this.q[this.q.length - 1];
     if (last && ev.type === "mouse" && ev.action === "move" && last.type === "mouse" && last.action === "move") this.q[this.q.length - 1] = ev;
     else if (last && ev.type === "wheel" && last.type === "wheel" && last.x === ev.x && last.y === ev.y && last.modifiers === ev.modifiers) {
@@ -131,13 +165,23 @@ export class InputQueue {
   /** Send now (a click or a key should not wait for the timer). */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    if (this.flying || !this.q.length) return Promise.resolve();
+    if (this.flying || !(this.q.length || this.startPending || this.endPending)) return Promise.resolve();
     const events = this.q.splice(0, 128);
+    // A start goes first; an end that is due as well waits for the next request, so it never precedes its start.
+    const scroll = this.takeMark(this.q.length === 0);
     this.flying = true;
-    return this.send(events).then(() => { this.sent += events.length; }, () => {}).finally(() => {
+    return (scroll ? this.send(events, scroll) : this.send(events)).then(() => { this.sent += events.length; }, () => {}).finally(() => {
       this.flying = false;
-      if (this.q.length) void this.flush(); // what piled up while the last request was out goes at once
+      // What piled up while the last request was out goes at once.
+      if (this.q.length || this.startPending || this.endPending) void this.flush();
     });
+  }
+
+  /** The scroll mark for the next request; an end only once nothing queued is left to go before it. */
+  private takeMark(drained: boolean): ScrollMark | undefined {
+    if (this.startPending) { this.startPending = false; return "start"; }
+    if (this.endPending && drained) { this.endPending = false; return "end"; }
+    return undefined;
   }
 
   private schedule() {
@@ -146,5 +190,16 @@ export class InputQueue {
   }
 
   get pending() { return this.q.length; }
-  clear() { this.q = []; if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+
+  /**
+   * Drops what is queued. With `endScroll`, a scroll gesture whose start went out is ended at once (the canvas is
+   * detached but the page may still stream); otherwise it is forgotten and the host's lease ends it.
+   */
+  clear(endScroll = false) {
+    if (endScroll && this.gesture.active && !this.startPending) void this.send([], "end").catch(() => {});
+    this.q = [];
+    this.startPending = this.endPending = false;
+    this.gesture.cancel();
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  }
 }

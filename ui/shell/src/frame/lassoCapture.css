@@ -1,0 +1,6 @@
+/* Lasso region capture (LassoCapture.tsx): the layer you drag an area on. Kit tokens only. */
+.lc { position: fixed; inset: 0; z-index: 72; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-app-region: no-drag; background: rgba(0, 0, 0, .12); outline: none; }
+.lc.dragging { background: transparent; }
+.lc-box { position: fixed; box-sizing: border-box; border: 1.5px solid var(--accent); border-radius: var(--r-2xs); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); pointer-events: none; }
+.lc-size { position: absolute; left: 0; top: 100%; margin-top: var(--sp-1); padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--menu-bg); color: var(--ink); font-size: var(--fs-meta); white-space: nowrap; box-shadow: var(--mat-rim); }
+.lc-hint { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow); color: var(--ink); font-size: var(--fs-body); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

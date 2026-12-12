@@ -17,14 +17,18 @@ import { toLayout } from "../../state/layout";
 import { openApp } from "../../state/launcher";
 import { AppFrame, frameSrc } from "../../frame/AppFrame";
 import { frameById } from "../../frame/bridge";
+import { parseAppMessage } from "../../state/bridgeMsg";
+import { answerLaunch } from "../../../../../apps/portal/src/answerLaunch";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
 import { Appearance } from "../settings/Appearance";
-import { ShortcutsSheet } from "../../frame/Overlays";
+import { SHORTCUTS, ShortcutsSheet, findShortcuts } from "../../frame/Overlays";
 import { shortcutLabel } from "../../frame/TopbarActions";
+import { labA11yPreview } from "../../state/labSignals";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 beforeEach(() => {
+  labA11yPreview.value = false; // the plain rows are what shows with the previewing lab (on by default) turned off
   root = document.createElement("div"); document.body.appendChild(root);
   // Sections of General this file does not look at still ask the host for things: answer with nothing.
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));
@@ -39,7 +43,7 @@ describe("motion follows the profile (PL-20)", () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     const selected = () => root.querySelector('[role="tablist"][aria-label="Motion"] [aria-selected="true"]')?.textContent;
-    expect(selected()).toBe("Full");
+    expect(selected()).toBe("System"); // nothing chosen yet: Motion follows the system (D-05)
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.motion": "reduced" });
     handleEvent(ev("settings.changed"));
     await settle(250); // the store debounces settings reads
@@ -97,7 +101,12 @@ function stubAppLists(list: (query: URLSearchParams) => InstalledApp[] | Promise
   const read = vi.fn(list);
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input, "http://localhost");
-    const payload = url.pathname === "/api/v1/apps" ? await read(url.searchParams) : {};
+    const query = new URLSearchParams(url.searchParams);
+    // The shell's app list is always slim rows: `read` sees only the context part of the query.
+    const slim = query.get("view") === "slim";
+    query.delete("view");
+    if (url.pathname === "/api/v1/apps" && !slim) return { ok: false, status: 400, statusText: "Bad Request", text: async () => "{}" };
+    const payload = url.pathname === "/api/v1/apps" ? await read(query) : {};
     return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(payload) };
   });
   return read;
@@ -200,6 +209,26 @@ describe("workspace identity", () => {
     await frameById(firstId)?.handler({ type: "openView", app: "dev.test.other", view: "main" });
     expect(openAs).toHaveBeenCalledWith("token-3", expect.objectContaining({ appId: "dev.test.other" }));
 
+    // A resumed project frame can request the exact confirmed answer without a context switch.
+    openAs.mockClear();
+    const answerSnapshot = `snap_${"f".repeat(64)}`;
+    const params = { section: "shared", account: project.account, org: project.org, workspace: project.workspace, project: project.project, answerSnapshot };
+    const source = firstFrame instanceof HTMLIFrameElement ? firstFrame.contentWindow : null;
+    if (!source) throw new Error("Expected original project frame");
+    const packet = parseAppMessage({
+      source, origin: "http://localhost",
+      data: { mini: 1, type: "openView", app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true, params },
+    }, source, "http://localhost");
+    if (!packet) throw new Error("Portal answer launch was not accepted by the frame bridge");
+    await frameById(firstId)?.handler(packet);
+    expect(openAs).toHaveBeenCalledExactlyOnceWith("token-3", {
+      appId: "dev.mini.portal", viewId: "main", slot: "pane", newInstance: true, instance: undefined, params,
+    });
+    const forwarded = openAs.mock.calls[0]?.[1];
+    expect(answerLaunch(forwarded?.params, project)).toEqual({ id: answerSnapshot, org: project.org });
+    expect(answerLaunch(forwarded?.params, personal)).toBeUndefined();
+    expect(shell.contexts.value?.active).toEqual(personal);
+
     contextRead.mockResolvedValue(workspaceTree(project));
     await act(async () => { await shell.refreshContexts(); openApp(app); });
     expect(shell.focusedId.value).toBe(firstId);
@@ -294,6 +323,20 @@ describe("shortcuts are written the platform's way", () => {
     if (!isApplePlatform()) expect(text).not.toContain("⌘");
     expect(shortcutLabel("Mod+Shift+N")).toBe(formatShortcut("Mod+Shift+N"));
   });
+
+  it("finds a binding by name and says so when nothing matches", async () => {
+    expect(findShortcuts("").length).toBe(SHORTCUTS.length);
+    expect(findShortcuts("PANE").map(([g]) => g)).toEqual(["Layout", "Arrange"]);
+    await act(() => { render(h(ShortcutsSheet, {}), root); });
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a binding"]')!;
+    expect(input).toBeTruthy();
+    await act(() => { input.value = "sidebar"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const grid = document.querySelector(".sc-grid")?.textContent ?? "";
+    expect(grid).toContain("Toggle sidebar");
+    expect(grid).not.toContain("Command palette");
+    await act(() => { input.value = "zzz"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
+  });
 });
 
 describe("frame CSS for every platform", () => {
@@ -309,6 +352,8 @@ describe("frame CSS for every platform", () => {
     expect(styles).toMatch(/@media \(max-width: 720px\)[\s\S]*\.tb-layouts \{ display: none; \}/);
     // Finger-sized rows come from the kit's density tokens (32 px under a mouse, --row's 40 under a finger), not a media query.
     for (const sel of [".sb-item", ".sb-loose", ".search-pill"]) expect(sidebar).toMatch(new RegExp(`\\${sel} \\{[^}]*min-height: max\\(32px, var\\(--row, 28px\\)\\)`));
+    // the loose-tabs label is a button: it takes the row's height, not its text's (15px at Text size Small)
+    expect(sidebar).toMatch(/\.sb-loose \.t \{[^}]*align-self: stretch/);
     expect(sidebar).not.toMatch(/@media \(pointer: coarse\)/);
     expect(sidebar).toMatch(/\.sidebar\.sheet \{ padding: 0; left: calc\(8px \+ var\(--safe-left\)\)/);
     expect(launcher).toMatch(/@media \(max-width: 720px\)[\s\S]*\.lc-panel \{[^}]*calc\(100 \* var\(--dvh\) - var\(--lc-top\) - 8px - var\(--bottom-inset\)\)/);

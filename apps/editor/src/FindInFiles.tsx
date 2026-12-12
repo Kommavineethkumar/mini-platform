@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
 import { Button, Icon, Kbd, Spinner } from "@mini/kit";
 import { basename, dirname } from "./paths";
@@ -22,14 +22,49 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   onPick(target: ResultTarget): void;
   onClose(): void;
 }) {
-  const [q, setQ] = useState(initial);
-  const [caseSensitive, setCase] = useState(false);
-  const [res, setRes] = useState<SearchResult | null>(null);
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: false });
+  const currentCriteria = useRef(criteria);
+  const { q, caseSensitive } = criteria;
+  const [composition, setComposition] = useState<string | null>(null);
+  const composing = useRef(false);
+  const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [i, setI] = useState(0);
+  const [i, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (next: number) => { selection.current = next; renderSelection(next); };
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const retired = useRef(false);
   const seq = useRef(0);
+  const renderedSeq = seq.current;
+  const res = composition === null && answer?.seq === seq.current ? answer.result : null;
+  const invalidate = () => { seq.current++; setErr(null); };
+  const changeCriteria = (change: Partial<typeof criteria>) => {
+    invalidate();
+    currentCriteria.current = { ...currentCriteria.current, ...change };
+    paintCriteria(currentCriteria.current);
+  };
+  const changeQuery = (next: string) => { if (next !== currentCriteria.current.q) changeCriteria({ q: next }); };
+  const pick = (target: ResultTarget) => {
+    if (retired.current || composing.current || answer?.seq !== seq.current) return;
+    retired.current = true;
+    onPick(target);
+  };
+
+  const retry = () => {
+    if (!err || retired.current || composing.current || seq.current !== renderedSeq) return;
+    changeCriteria({});
+    input.current?.focus({ preventScroll: true });
+  };
+
+  const dismiss = () => {
+    if (retired.current) return;
+    retired.current = true;
+    seq.current++;
+    onClose();
+  };
 
   useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
 
@@ -37,28 +72,34 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     const mine = ++seq.current;
     const query = q.trim();
     onQuery?.(q);
-    if (query.length < MIN_QUERY) { setRes(null); setBusy(false); setErr(null); return; }
+    if (query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
     setBusy(true);
     const id = setTimeout(() => {
+      if (retired.current || seq.current !== mine) return;
       run(query, { caseSensitive }, () => seq.current !== mine)
-        .then((r) => { if (seq.current !== mine || !r) return; setRes(r); setI(0); setErr(null); setBusy(false); })
+        .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(0); setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
-  }, [q, caseSensitive]);
+  }, [criteria]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
-  useEffect(() => { document.getElementById(`fif-${i}`)?.scrollIntoView({ block: "nearest" }); }, [i, res]);
+  const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
+  const selected = indexOf(i);
+  const activeId = selected < 0 ? undefined : `${listId}-${selected}`;
+  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(targets.length - 1, x + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
-    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); const t = targets[i]; if (t) onPick(t); }
+    if (retired.current || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    const index = indexOf(selection.current);
+    if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) dismiss(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); if (index >= 0) setI(indexOf(index + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (index >= 0) setI(indexOf(index - 1)); }
+    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[index]; if (t) pick(t); }
   };
 
   const short = q.trim().length < MIN_QUERY;
-  const status = short ? `Type at least ${MIN_QUERY} characters.`
+  const status = composition !== null ? "" : short ? `Type at least ${MIN_QUERY} characters.`
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
@@ -68,21 +109,25 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   let row = 0;
   return (
     <>
-      <div class="qo-scrim" onClick={onClose} />
+      <div class="qo-scrim" onClick={dismiss} />
       <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner /> : <Icon name="search" size={14} />}
-          <input ref={input} role="combobox" aria-expanded="true" aria-controls="fif-list" aria-activedescendant={targets.length ? `fif-${i}` : undefined} aria-label="Find in files" placeholder="Find text in the workspace folder" value={q} spellcheck={false} autocomplete="off" onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => setCase((c) => !c)}>Aa</Button>
+          <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"
+            onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
+            onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
+            onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive })}>Aa</Button>
         </div>
         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
-        <div class="qo-list" id="fif-list" role="listbox" aria-label="Results">
+        {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
+        <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
             const name = basename(g.path), dir = dirname(g.path);
             if (g.nameOnly) {
               const n = row++;
               return (
-                <div key={g.path} id={`fif-${n}`} class="fif-file pick" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => onPick({ path: g.path, line: 1, column: 1 })}>
+                <div key={g.path} id={`${listId}-${n}`} class="fif-file pick" role="option" aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: 1, column: 1 })}>
                   <Icon name="file" size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">name matches</span>
                 </div>
               );
@@ -93,7 +138,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
                 {g.hits.map((h) => {
                   const n = row++;
                   return (
-                    <div key={h.line} id={`fif-${n}`} class="fif-hit" role="option" aria-selected={n === i} aria-label={`${g.path} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => onPick({ path: g.path, line: h.line, column: h.col })}>
+                    <div key={h.line} id={`${listId}-${n}`} class="fif-hit" role="option" aria-selected={n === selected} aria-label={`${g.path} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: h.line, column: h.col })}>
                       <span class="ln">{h.line}</span><span class="tx"><Marked text={h.text} ranges={h.ranges} /></span>
                     </div>
                   );

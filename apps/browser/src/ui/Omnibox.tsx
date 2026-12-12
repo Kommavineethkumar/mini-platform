@@ -1,6 +1,6 @@
 import { historyFor } from "../core/identity";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
 import { enterPick, resolveCommit } from "../core/omnibox";
@@ -8,70 +8,194 @@ import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
+import { TaskMarks } from "./AskMarks";
+import { CutMark } from "./CutMark";
+import { KeptMark } from "./KeptMark";
+import { LensRing } from "./EngineLens";
+import type { LensView } from "../lens";
+import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
+import { barChangeFor, lookUpBarChanges, resetBarChanges, tabChangeFor } from "../lookAgainBar";
 
 export interface OmniApi { focus(): void }
 
-export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
+/** Fast typing is searched at most this often (the first key of a burst at once, the last when it settles). */
+const SUGGEST_MS = 80;
+
+/** `value`, changing at most once per `ms`: a change after a quiet spell shows at once, a burst after it when it settles. */
+function useThrottled<T>(value: T, ms: number): T {
+  const s = useRef<{ v: T; at: number; timer?: ReturnType<typeof setTimeout> }>({ v: value, at: 0 }).current;
+  const [, wake] = useState(0);
+  useEffect(() => () => clearTimeout(s.timer), [s]);
+  if (s.v !== value && s.timer === undefined) {
+    const wait = s.at + ms - Date.now();
+    if (wait <= 0) { s.v = value; s.at = Date.now(); }
+    else s.timer = setTimeout(() => { s.timer = undefined; wake((n) => n + 1); }, wait);
+  }
+  return s.v;
+}
+
+interface OmniboxProps {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
-  onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
-}) {
+  /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
+  /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
+  onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
+}
+
+export function Omnibox(props: OmniboxProps) {
+  return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
+}
+
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [edited, setEdited] = useState(false);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
+  const suggestionsDismissed = useRef(false);
+  const dismissSuggestions = () => {
+    suggestionsDismissed.current = true;
+    moved.current = false;
+    setEdited(false);
+  };
+  const committed = useRef(false);
+  const composing = useRef(false);
+  const [composingText, setComposingText] = useState(false);
   const url = tab?.url ?? "";
   const blank = !url || url === "mini://newtab";
 
+  // The lens turned (the engine of the shown tab changed): the ring pulses once, unless motion is reduced (styles.css).
+  const lensKey = lens ? `${tab?.id}:${lens.kind}` : "";
+  const lastLens = useRef(lensKey);
+  const [turned, setTurned] = useState(false);
+  useEffect(() => {
+    const prev = lastLens.current; lastLens.current = lensKey;
+    if (!lens || !prev || prev.split(":")[0] !== lensKey.split(":")[0] || prev === lensKey) return;
+    setTurned(true);
+    const t = setTimeout(() => setTurned(false), 700);
+    return () => clearTimeout(t);
+  }, [lensKey]);
+
   useEffect(() => { if (apiRef) apiRef.current = { focus: () => { input.current?.focus(); input.current?.select(); } }; return () => { if (apiRef) apiRef.current = null; }; }, []);
 
-  const rows = useMemo<Suggestion[]>(() => {
-    if (!focused || !edited || !text.trim()) return [];
-    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
-  }, [focused, edited, text, tabs.value, history.value, bookmarks.value, settings.value.searchEngine]);
+  // One list per edit, history change and profile, so the suggester's per-list cache holds across keystrokes.
+  const hist = useMemo(() => (focused && edited ? historyFor(history.value, tab) : []), [focused, edited, history.value, !tab, tab?.private, tab?.agent, tab?.profile]);
+  const listFor = (q: string): Suggestion[] => {
+    if (composingText || !focused || !edited || !q.trim()) return [];
+    return suggest(q, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: hist, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
+  };
+  const query = useThrottled(composingText ? "" : text, SUGGEST_MS);
+  const rows = useMemo(() => listFor(query), [composingText, focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
+  /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
+  const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === query ? rows : listFor(value);
   const open = rows.length > 0;
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
   useEffect(() => { setSel(0); moved.current = false; }, [rows.length, text]);
+  // Labs, Look again: each page row shown gets one local read of what Mini kept for it (never a request to the site).
+  useEffect(() => { if (focused) resetBarChanges(); }, [focused]);
+  useEffect(() => { lookUpBarChanges(rows.filter((r) => r.kind !== "tab" && r.kind !== "search" && rowMayCarry(r.kind)).map((r) => r.url), tab); }, [rows, tab?.id, tab?.profile, tab?.private, tab?.agent]);
+  const changeOf = (r: Suggestion | undefined): BarChange | undefined => !r || !rowMayCarry(r.kind) ? undefined : r.kind === "tab" ? tabChangeFor(r.tabId, tab) : barChangeFor(r.url, tab);
   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
   const selectAfterFocus = useRef(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    const region = box.current;
+    if (!region) return;
+    const reset = () => {
+      clearTimeout(blurTimer.current);
+      selectAfterFocus.current = false;
+      setFocused(false);
+      dismissSuggestions();
+    };
+    const dismiss = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && region.contains(active)) active.blur();
+      reset();
+    };
+    // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.
+    const leave = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      if (next instanceof Node) {
+        if (!region.contains(next)) reset();
+      } else {
+        clearTimeout(blurTimer.current);
+        blurTimer.current = setTimeout(() => {
+          if (!region.contains(document.activeElement)) reset();
+        }, 120);
+      }
+    };
+    const outside = (event: PointerEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) dismiss();
+    };
+    region.addEventListener("focusout", leave);
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      window.removeEventListener("blur", dismiss);
+      document.removeEventListener("pointerdown", outside, true);
+      region.removeEventListener("focusout", leave);
+      clearTimeout(blurTimer.current);
+    };
+  }, []);
   useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
 
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
 
-  const commit = (r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
-    const raw = text.trim();
-    input.current?.blur();
-    const c = resolveCommit(text, r, mods, settings.value.searchEngine, tab?.id);
+  const commit = (value: string, r: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }) => {
+    const el = input.current;
+    const active = document.activeElement;
+    if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active)) return;
+    committed.current = true;
+    const raw = value.trim();
+    active.blur();
+    const c = resolveCommit(value, r, mods, settings.value.searchEngine, tab?.id);
     if (!c) return;
+    const at = opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
-    else if (c.kind === "switch") onSwitch(c.tabId);
-    else if (c.beside) onBeside(c.url); else onGo(c.url);
+    else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
+    else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
-    else if (e.key === "Tab" && open && !e.shiftKey) {
-      const c = completion(text, rows[sel] ?? rows[0]);
-      if (c) { e.preventDefault(); setText(c); setEdited(true); }
+    if (composing.current || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
+    else if (e.key === "Tab" && open && !suggestionsDismissed.current && !e.shiftKey) {
+      const el = input.current;
+      const value = el?.value ?? text;
+      const now = rowsNow(value);
+      const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
+      if (c && el) {
+        e.preventDefault();
+        el.value = c; // Enter can read this completion before Preact paints again.
+        setText(c); setEdited(true);
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const pick = enterPick(text, rows, sel, moved.current, settings.value.searchEngine);
-      commit(pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+      const value = input.current?.value ?? text;
+      const liveRows = rowsNow(value);
+      const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
+      commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
-      if (open) { setEdited(false); } else { input.current?.blur(); }
+      e.preventDefault();
       e.stopPropagation();
+      if (e.repeat) return;
+      if (open && !suggestionsDismissed.current) { dismissSuggestions(); } else { input.current?.blur(); }
     }
   };
 
+  /** What the footer says Enter does: ask Mini on the "Ask Mini" row (BRW-02), open at the change on a row that has one, else go. */
+  const enterWord = (r: Suggestion | undefined) => r?.kind === "ask" ? "ask Mini" : changeOf(r) ? "open at the change" : "go";
   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
-    <div class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
-      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}`}>
+    <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
+      <div class={`omni-field ${focused ? "focused" : ""} ${tab?.private ? "private" : ""} ${tab?.agent && tab.control !== "person" ? "agent" : ""} ${sec}${lens ? ` lens lens-${lens.kind}` : ""}${turned ? " lens-turn" : ""}`}>
         {focused || sec === "none" || blank
           ? <span class="omni-ind" aria-hidden="true"><Icon name={tab?.private && !focused ? "eyeoff" : "search"} size={13} /></span>
           : <button type="button" class={`omni-ind sec-${sec}`} aria-label={lockLabel} title={lockLabel} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onSite(e.currentTarget as HTMLElement)}>
@@ -82,25 +206,49 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
-          onFocus={(e) => { selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
-          onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
-          onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
+          onFocus={(e) => {
+            clearTimeout(blurTimer.current);
+            if (focused && e.relatedTarget instanceof Node && box.current?.contains(e.relatedTarget)) return;
+            composing.current = false; setComposingText(false); committed.current = false; suggestionsDismissed.current = false;
+            selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false);
+            e.currentTarget.select();
+          }}
+          onInput={(e) => { suggestionsDismissed.current = false; setText((e.target as HTMLInputElement).value); setEdited(true); }}
+          onCompositionStart={() => { composing.current = true; setComposingText(true); }}
+          onCompositionEnd={(e) => {
+            composing.current = false;
+            setComposingText(false);
+            if (document.activeElement !== e.currentTarget) return;
+            suggestionsDismissed.current = false;
+            setText(e.currentTarget.value);
+            setEdited(true);
+          }}
           onKeyDown={onKey} />
-        {tab?.private && !focused && <span class="omni-tag">Private</span>}
-        {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
+        {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
+        {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
+        {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
+        {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
+        {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
+        {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
+        {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
+        {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
+          : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
-        <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
-          {rows.map((r, i) => (
-            <div key={r.kind + r.url + i} id={`sug-${i}`} class="sug-row" role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}>
-              <span style={{ display: "flex", color: "var(--muted)" }}>
-                {r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
-              </span>
-              <span class="t"><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: 6 }}>{r.kind === "url" ? "" : r.sub}</span>}</span>
-              <span class="l">{r.label}</span>
-            </div>
-          ))}
-          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> go</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
+        <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => {
+          if (e.key !== "Escape" || composing.current || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
+        }}>
+          {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
+              meta={r.label}
+              trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
+          ); })}
+          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {enterWord(enterPick(text, rows, sel, moved.current && query === text, settings.value.searchEngine))}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>
       )}
     </div>

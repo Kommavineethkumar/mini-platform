@@ -5,6 +5,13 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import type { ViewItem } from "../state/layout";
+/** The address without the scheme and pack the shell adds for the app's first frame (`withBoot`, `mb`). */
+const noBoot = (u: string | null | undefined) => u?.replace(/&mb=[^&]*$/, "");
+
+vi.mock("../state/events", async (original) => ({
+  ...await original<typeof import("../state/events")>(),
+  createEventClient: vi.fn(),
+}));
 
 const HOST = "http://127.0.0.1:7410";
 const mk = (id: string, name: string): InstalledApp => ({
@@ -170,4 +177,46 @@ it("⌘⇧L opens the Look panel here too, under the window's bar, without the l
   expect(p).not.toBeNull();
   expect(p.textContent).not.toContain("Edit layout");
   act(() => { qs.closeQuickStyle(); });
+});
+
+it("waits for the granted entry when booting a pop-out", async () => {
+  const { api } = await import("../api/client");
+  const { RUNTIME_KEY } = await import("../state/runtimeStore");
+  const app = mk("dev.test.app", "Test app");
+  const workspace = { id: "ws_1", name: "Workspace" };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (url) => {
+    expect(String(url)).toBe(`${HOST}/api/v1/bootstrap?apps=slim`);
+    return Response.json({
+      status: { version: "1.0.0", role: "desktop", relaySession: null },
+      contexts: { active: { workspace: workspace.id }, local: [workspace], accounts: [] },
+      apps: [app], layout: null, settings: {}, requests: [], sessions: [], sidebar: { entries: [] },
+    });
+  });
+  let issueToken: (token: Awaited<ReturnType<typeof api.appToken>>) => void = () => {};
+  const response = new Promise<Awaited<ReturnType<typeof api.appToken>>>((resolve) => { issueToken = resolve; });
+  vi.mocked(api.appToken).mockReturnValueOnce(response);
+  const frameWindow = vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockReturnValue(window);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    localStorage.removeItem(RUNTIME_KEY(m.store.runtime.peek().id));
+    m.store.layout.value = { mode: 1, items: [] };
+    await m.store.init();
+    expect(m.store.boot.value.state).toBe("ready");
+    expect(m.store.layout.value.items).toHaveLength(1);
+    const instance = m.store.layout.value.items[0]?.id;
+    const el = await show(m.store.layout.value.items);
+    const iframe = el.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute("src")).toBeNull();
+    expect(api.appToken).toHaveBeenLastCalledWith(app.id, expect.objectContaining({ id: "main", instance }));
+
+    const entryUrl = "/_grant/g_test/apps/dev.test.app/1.0.0/ui/index.html";
+    await act(async () => { issueToken({ token: "app-token", entryUrl }); });
+    expect(noBoot(iframe?.getAttribute("src"))).toBe(`${HOST}${entryUrl}?view=main&instance=${instance}`);
+  } finally {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    frameWindow.mockRestore();
+    fetch.mockRestore();
+  }
 });

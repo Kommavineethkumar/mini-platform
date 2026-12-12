@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 56 Living seams</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Living seams (hub: shell.html#living-seams). The seam is the real pane grip (.grip.v, ui/shell/src/frame/*.css):
+   at rest one hairline; when something crosses it lights (.grip.on, the app's own hover colour) and grows a small count.
+   The ledger is a kit menu (.mini-menu rows) with Undo per item. Agent items carry the agent colour. */
+.grip.v .seam-n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: calc(11.5px * var(--text-scale)); display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.grip.v .seam-n[data-agent="1"] { color: var(--agent-ink); }
+.grip.v.glow::before { background: var(--sys-accent); width: 2px; left: 4.5px; box-shadow: 0 0 10px var(--sys-accent); }
+.grip.v.glow.ag::before { background: var(--agent); box-shadow: 0 0 10px var(--agent); }
+@media (prefers-reduced-motion: no-preference) { .grip.v::before { transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); } }
+.bead { position: absolute; z-index: 30; width: 9px; height: 9px; border-radius: 50%; background: var(--sys-accent); pointer-events: none; transition: transform 520ms var(--ease), opacity 520ms var(--ease); }
+.bead.ag { background: var(--agent); }
+.ledger .lg-h { padding: 6px 8px 4px; font-size: var(--fs-sm); color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.ledger .lg-r { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); font-size: calc(13px * var(--text-scale)); }
+.ledger .lg-r:hover { background: var(--hover); }
+.ledger .lg-r .t { flex: 1; min-width: 0; }
+.ledger .lg-r .s { display: block; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ledger .lg-r[data-agent="1"] .k { color: var(--agent-ink); }
+.ledger .lg-empty { padding: 8px; color: var(--muted); font-size: var(--fs-sm); }
+.ledger .lg-f { padding: 6px 8px 4px; border-top: 1px solid var(--hair); margin-top: 4px; font-size: var(--fs-sm); color: var(--muted); }
+/* the page side */
+.mk-web .chip-link { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid #d8d4cb; background: #f6f3ec; font: 13px/1.4 system-ui, sans-serif; color: #1a5fb4; cursor: grab; text-decoration: none; }
+.mk-web p.pick { cursor: text; border-radius: 3px; }
+.mk-web p.pick[data-sel="1"] { background: #cfe3ff; }
+.mk-web table { border-collapse: collapse; font: 13px/1.4 system-ui, sans-serif; margin: 6px 0 16px; width: 100%; }
+.mk-web th, .mk-web td { border-bottom: 1px solid #e6e3dc; text-align: left; padding: 5px 8px; }
+/* the note side (Notes body as 01-home) */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; margin: 0 0 10px; } .notes .md-body p { margin: 0 0 12px; }
+.notes .md-body blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--ink2); }
+.notes .md-body .x-in { border-radius: 4px; }
+@media (prefers-reduced-motion: no-preference) { .notes .md-body .x-in { animation: seam-in 1.2s var(--ease); } }
+@keyframes seam-in { from { background: color-mix(in srgb, var(--sys-accent) 18%, transparent); } to { background: transparent; } }
+.notes .drop[data-over="1"] { outline: 2px dashed var(--sys-accent); outline-offset: -6px; border-radius: var(--r-lg); }
+.mk-help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; display: flex; gap: 6px; align-items: center; padding: 6px 8px 6px 12px; background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const webHtml = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Estuary field report">
+  <div class="w-nav"><b>Field Notes</b><span>Reports</span><span>Data</span></div>
+  <article><div class="w-kicker">Report · Q3</div><h1>Estuary field report</h1><div class="w-by">Harbour Survey Group</div>
+  <p>Raw readings: <a class="chip-link" id="ls-link" href="#" draggable="true" aria-label="Link: estuary-sites.csv. Drag into the note, or press Enter to send it across">${I("link", 12)}estuary-sites.csv</a></p>
+  <p class="pick" id="ls-p1" tabindex="0">Salinity held steady through August, then fell sharply after the September rains, most at the three upstream sites.</p>
+  <p class="pick" id="ls-p2" tabindex="0">The drop recovered within nine days, faster than in any year since sampling began.</p>
+  <table aria-label="Sites"><thead><tr><th>Site</th><th>Aug</th><th>Sep</th></tr></thead><tbody><tr><td>Mill Reach</td><td>14.2</td><td>8.1</td></tr><tr><td>Old Ferry</td><td>16.0</td><td>11.4</td></tr><tr><td>Salt Marsh</td><td>21.7</td><td>19.9</td></tr></tbody></table>
+  </article></div></div>`;
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><div class="md-body drop" id="ls-note" role="document" aria-label="Note: Talk outline" tabindex="0"><h1>Talk outline</h1><p>Open with the September drop, then show how fast it came back.</p><div id="ls-landed"></div></div><div class="foot" role="status" id="ls-live" aria-live="polite">Saved</div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"],
+      sections: [{ title: "Open", rows: [{ icon: "globe", title: "Estuary field report", sel: true, sub: "fieldnotes.example" }, { app: "notes", title: "Talk outline" }] },
+        { title: "Chats and runs", rows: [{ icon: "agent", title: "Copy the site table", agent: true, meta: "Ready" }] }] },
+    band: { url: "fieldnotes.example/reports/estuary-q3", secure: true, width: 320 },
+    panes: [
+      { app: "browser", title: "Estuary field report", html: webHtml, width: 1.1, actions: `<button type="button" class="btn sm ghost" id="ls-quote" title="Quote the selection into the note (⌥⌘Q)">${I("send", 13)}Quote</button>` },
+      { app: "notes", title: "Talk outline", html: noteHtml },
+    ],
+    focus: 0,
+  });
+  const grip = f.main.querySelector(".grip.v");
+  const note = f.bodies[1].querySelector("#ls-landed"), live = f.bodies[1].querySelector("#ls-live"), web = f.bodies[0];
+  const ledger = [];
+  let clock = 2; // minutes past 4:00 PM, for the ledger times
+  const help = document.createElement("div");
+  help.className = "mk-help"; help.setAttribute("role", "group"); help.setAttribute("aria-label", "Try it");
+  help.innerHTML = `<span>Try:</span><button type="button" class="btn sm" id="ls-t1">Send the link</button><button type="button" class="btn sm" id="ls-t2">Quote a paragraph</button><button type="button" class="btn sm" id="ls-t3" style="color:var(--agent-ink)">${I("agent", 13)}Let the agent copy</button><button type="button" class="btn sm ghost" id="ls-t4">Reset</button>`;
+  f.main.appendChild(help);
+
+  function seamBadge() {
+    let b = grip.querySelector(".seam-n");
+    if (!ledger.length) { if (b) b.remove(); grip.classList.remove("glow", "ag"); return; }
+    if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "seam-n"; b.setAttribute("aria-haspopup", "menu"); grip.appendChild(b); b.addEventListener("click", (e) => { e.stopPropagation(); openLedger(b); }); b.addEventListener("pointerdown", (e) => e.stopPropagation()); }
+    const ag = ledger.some((x) => x.agent);
+    b.dataset.agent = ag ? "1" : "";
+    b.innerHTML = `${I("move", 11)}<span class="num">${ledger.length}</span>`;
+    b.setAttribute("aria-label", `Seam between Browser and Notes: ${ledger.length} item${ledger.length > 1 ? "s" : ""} crossed. Open the ledger`);
+    b.title = "What crossed this seam";
+  }
+  function cross(item) {
+    const id = "ls-x" + (ledger.length + 1) + "-" + Date.now() % 100000;
+    const wrap = document.createElement("div"); wrap.className = "x-in"; wrap.id = id; wrap.innerHTML = item.html;
+    note.appendChild(wrap);
+    item.node = wrap; item.at = `4:${String(clock++).padStart(2, "0")} PM`;
+    ledger.unshift(item);
+    // the glow, and the bead when motion is allowed
+    grip.classList.add("glow"); grip.classList.toggle("ag", !!item.agent);
+    setTimeout(() => grip.classList.remove("glow", "ag"), 1600);
+    if (!Mini.reduced) {
+      const m = Mini.rect(f.main), g = Mini.rect(grip);
+      const bead = document.createElement("div"); bead.className = "bead" + (item.agent ? " ag" : "");
+      const y = g.top - m.top + (g.height * 0.38);
+      bead.style.left = (g.left - m.left - 120) + "px"; bead.style.top = y + "px";
+      f.main.appendChild(bead);
+      requestAnimationFrame(() => { bead.style.transform = "translateX(240px)"; bead.style.opacity = "0"; });
+      setTimeout(() => bead.remove(), 600);
+    }
+    seamBadge();
+    live.textContent = `${item.kind} crossed into Talk outline: ${item.label}`;
+  }
+  function undo(item) {
+    const i = ledger.indexOf(item); if (i < 0) return;
+    ledger.splice(i, 1); item.node && item.node.remove(); seamBadge();
+    live.textContent = `Took back ${item.kind.toLowerCase()}: ${item.label}`;
+  }
+  function openLedger(anchor) {
+    const rows = ledger.map((x, i) => `<div class="lg-r" data-agent="${x.agent ? 1 : ""}"><span class="k" style="display:flex">${I(x.icon, 14)}</span><span class="t">${esc(x.kind)} · ${esc(x.label)}<span class="s">${esc(x.who)} · ${esc(x.at)} · ${esc(x.from)}</span></span><button type="button" class="btn sm ghost" data-undo="${i}">Undo</button></div>`).join("");
+    const p = Mini.popover({ anchor, width: 340, label: "Seam ledger", html: `<div class="ledger"><div class="lg-h">${I("move", 12)}Browser → Notes · this seam</div>${rows || `<div class="lg-empty">Nothing has crossed yet.</div>`}<div class="lg-f">Labels only, never page content. Undo for 1 day.</div></div>` });
+    p.el.querySelectorAll("[data-undo]").forEach((b) => b.addEventListener("click", () => {
+      const it = ledger[+b.dataset.undo]; p.close(); undo(it);
+      Mini.toast({ text: `Took back “${it.label}”`, sub: "Removed from Talk outline", icon: "check", undo: () => { cross(it); } });
+    }));
+    const first = p.el.querySelector("button"); first && first.focus();
+  }
+
+  const sendLink = () => cross({ kind: "Link", icon: "link", label: "estuary-sites.csv", who: "You", from: "Estuary field report", html: `<p>Data: <span style="color:var(--link);text-decoration:underline">estuary-sites.csv</span> (fieldnotes.example)</p>` });
+  let selP = null;
+  web.querySelectorAll("p.pick").forEach((p) => {
+    const sel = () => { web.querySelectorAll("p.pick").forEach((q) => q.dataset.sel = q === p ? "1" : ""); selP = p; };
+    p.addEventListener("click", sel); p.addEventListener("focus", sel);
+  });
+  const quote = () => {
+    const p = selP || web.querySelector("#ls-p1"); if (!selP) { p.dataset.sel = "1"; selP = p; }
+    const words = p.textContent.split(" ").slice(0, 6).join(" ") + "…";
+    cross({ kind: "Quote", icon: "send", label: words, who: "You", from: "Estuary field report, paragraph " + (p.id === "ls-p1" ? 1 : 2), html: `<blockquote>${esc(p.textContent)}</blockquote>` });
+  };
+  const agentCopy = () => {
+    Mini.island.set({ kind: "agent", text: "Copying the site table" });
+    setTimeout(() => {
+      cross({ kind: "Agent copied", icon: "agent", agent: true, label: "Sites table, 3 rows", who: "Agent, for “Copy the site table”", from: "Estuary field report, the Sites table", html: `<p><b>Sites (Aug → Sep):</b> Mill Reach 14.2 → 8.1 · Old Ferry 16.0 → 11.4 · Salt Marsh 21.7 → 19.9</p>` });
+      Mini.island.set({ kind: "done", text: "Table copied into Talk outline" });
+    }, Mini.reduced ? 300 : 1200);
+  };
+
+  // Drag the link chip across the seam (HTML5 drag and drop), or press Enter on it.
+  const link = web.querySelector("#ls-link"), drop = f.bodies[1].querySelector("#ls-note");
+  link.addEventListener("click", (e) => e.preventDefault());
+  link.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendLink(); } });
+  link.addEventListener("dragstart", (e) => { e.dataTransfer && e.dataTransfer.setData("text/plain", "estuary-sites.csv"); grip.classList.add("glow"); });
+  link.addEventListener("dragend", () => grip.classList.remove("glow"));
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.dataset.over = "1"; });
+  drop.addEventListener("dragleave", () => { drop.dataset.over = ""; });
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.dataset.over = ""; sendLink(); });
+
+  f.panes[0].querySelector("#ls-quote").addEventListener("click", quote);
+  help.querySelector("#ls-t1").addEventListener("click", sendLink);
+  help.querySelector("#ls-t2").addEventListener("click", quote);
+  help.querySelector("#ls-t3").addEventListener("click", agentCopy);
+  help.querySelector("#ls-t4").addEventListener("click", () => { ledger.slice().forEach(undo); Mini.island.set(null); live.textContent = "Saved"; });
+  document.addEventListener("keydown", (e) => { if (e.altKey && (e.metaKey || e.ctrlKey) && (e.code === "KeyQ" || e.key === "q")) { e.preventDefault(); quote(); } });
+})();
+</script>
+</body>
+</html>

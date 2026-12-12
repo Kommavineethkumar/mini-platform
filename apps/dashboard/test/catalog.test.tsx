@@ -7,8 +7,9 @@ import { WIDGET_PRESETS } from "@mini/types";
 import { WG_TOKENS } from "@mini/kit";
 import { Store } from "../src/store";
 import { App, catalogOpen } from "../src/ui/App";
+import { Builder } from "../src/ui/Builder";
 import { catalogEntries, filterCatalog } from "../src/ui/Catalog";
-import { catalogDrag, editing, modal } from "../src/ui/ctx";
+import { StoreCtx, catalogDrag, editing, modal } from "../src/ui/ctx";
 import { GridCtl, cellAtPoint } from "../src/ui/gridctl";
 import { DOC_KEY } from "../src/core/doc";
 import { insertIndexForCell } from "../src/core/grid";
@@ -117,7 +118,7 @@ describe("the Catalog panel", () => {
     await act(async () => { input.value = "runs widget"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.agent:runs"]);
     await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".cat-chip")].find((b) => b.textContent === "notes")!.click(); });
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Show widgets from"] button')].find((b) => b.textContent === "notes")!.click(); });
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
   });
 
@@ -240,6 +241,7 @@ describe("Edit widget", () => {
     const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }, { id: "u", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
     const tile = root.querySelector<HTMLElement>('section.w[data-id="t"]')!;
     await act(async () => { tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 300, clientY: 200 })); });
+    await vi.waitFor(() => { expect(document.querySelector('[data-testid="edit-widget"]')).not.toBeNull(); });
     const pop = document.querySelector('[data-testid="edit-widget"]')!;
     expect(pop).not.toBeNull();
     const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0]!;
@@ -277,5 +279,86 @@ describe("what the catalog reads", () => {
     expect(got).toHaveBeenCalledWith([{ appId: "x", id: "y" }]);
     b.send("widget.place", { target: "sidebar", app: "a", widget: "w", size: "s" });
     expect(sent).toEqual([{ target: "sidebar", app: "a", widget: "w", size: "s", mini: 1, type: "widget.place" }]);
+  });
+});
+
+
+describe("custom widget preview", () => {
+  const actions = [
+    { id:"notes.read", appId:"dev.mini.notes", title:"Sample notes", sideEffect:"none" as const },
+    { id:"tasks.read", appId:"dev.mini.teamboard", title:"Sample tasks", sideEffect:"none" as const,
+      input:{ type:"object", properties:{ project:{ type:"string", title:"Project name" } } } },
+  ];
+  const pick = (name: string) => act(() => {
+    const option = [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el => el.textContent?.includes(name))!;
+    option.click();
+  });
+  const openBuilder = async (invokeRead: HostApi["invokeRead"], askAgent?: HostApi["askAgent"]) => {
+    const s = new Store({ host:host({ actions:async () => actions, ...(askAgent ? { askAgent } : {}),
+      invokeRead:(id, value) => actions.some(action => action.id === id) ? invokeRead(id, value) : Promise.resolve({}) }),
+      kv:{ async get() { return null; }, async set() {} } });
+    await s.load();
+    await act(() => render(<StoreCtx.Provider value={s}><Builder /></StoreCtx.Provider>, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Sample notes"));
+    return s;
+  };
+  const read = () => act(() => btn("Run and see the output")!.click());
+
+  it("sends a widget-building request to the Agent only once while the chooser waits", async () => {
+    let finish!: (value: "pending") => void;
+    const ask = vi.fn((_prompt: string) => new Promise<"pending">(resolve => { finish = resolve; }));
+    const s = await openBuilder(async () => ({}), ask);
+    try {
+      await act(() => btn("Ask the agent to build this widget")!.click());
+      const input = root.querySelector("textarea")!;
+      await act(() => { input.value = "List the pinned notes"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+      try {
+        await act(() => { const button = btn("Ask the agent")!; button.click(); button.click(); });
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(root.textContent).toContain("Asking the Agent");
+      } finally { await act(async () => { finish("pending"); await Promise.resolve(); }); }
+      expect(ask.mock.calls[0]?.[0]).toContain("List the pinned notes");
+      expect(root.textContent).toContain("Waiting for your approval in Requests");
+    } finally { s.dispose(); }
+  });
+
+  it("does not show a completed preview for a previously selected action", async () => {
+    let finish!: (value: unknown) => void;
+    const invoke = vi.fn(() => new Promise<unknown>(resolve => { finish = resolve; }));
+    const s = await openBuilder(invoke);
+    try {
+      await pick("Sample notes");
+      await read();
+      await pick("Sample tasks");
+      await act(async () => { finish({ items:[{ title:"Notes result from a previous selection" }] }); });
+      await settle();
+      expect(root.querySelector("details.raw")).toBeNull();
+      expect(btn("Add to dashboard")?.disabled).toBe(true);
+      expect(invoke.mock.calls).toEqual([["notes.read", {}]]);
+      await read();
+      await act(async () => { finish({ items:[{ title:"Current tasks result" }] }); });
+      await vi.waitFor(() => expect(root.querySelector("details.raw")?.textContent).toContain("Current tasks result"));
+      expect(btn("Add to dashboard")?.disabled).toBe(false);
+    } finally { s.dispose(); }
+  });
+
+  it("keeps an old preview or error from appearing after the action input changes", async () => {
+    let fail!: (error: Error) => void;
+    const invoke = vi.fn(() => new Promise<unknown>((_resolve, reject) => { fail = reject; }));
+    const s = await openBuilder(invoke);
+    try {
+      await pick("Sample tasks");
+      const input = [...root.querySelectorAll<HTMLInputElement>("input")].find(el => el.labels?.[0]?.textContent?.includes("Project name"))!;
+      const fill = (value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+      await fill("First project");
+      await read();
+      await fill("Second project");
+      await act(async () => { fail(new Error("Read failed for my first project")); });
+      await settle();
+      expect(input.value).toBe("Second project");
+      expect(root.textContent).not.toContain("Read failed for my first project");
+      expect(btn("Run and see the output")?.disabled).toBe(false);
+      expect(invoke.mock.calls).toEqual([["tasks.read", { project:"First project" }]]);
+    } finally { s.dispose(); }
   });
 });

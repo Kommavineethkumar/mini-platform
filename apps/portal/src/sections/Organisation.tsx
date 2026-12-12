@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
@@ -18,37 +18,53 @@ export function Organisation() {
   const org = bare(s.org.id);
   const info = s.orgInfo;
   const editable = can(s.role, "members.manage");
-  const [name, setName] = useState(s.org.name);
-  const [color, setColor] = useState(info?.color ?? "");
-  const [logo, setLogo] = useState(info?.logoSvg ?? "");
+  const savedName = info?.name ?? s.org.name, savedColor = info?.color ?? "", savedLogo = info?.logoSvg ?? "";
+  const [draft, paintDraft] = useState({ name: savedName, color: savedColor, logo: savedLogo });
+  const currentDraft = useRef(draft);
+  const writing = useRef(false);
   const [busy, wrap] = useBusy();
-  useEffect(() => { setName(info?.name ?? s.org.name); setColor(info?.color ?? ""); setLogo(info?.logoSvg ?? ""); }, [info?.name, info?.color, info?.logoSvg, s.org.name]);
+  const setDraft = (next: typeof draft) => { currentDraft.current = next; paintDraft(next); };
+  const edit = (next: Partial<typeof draft>) => {
+    if (!writing.current) setDraft({ ...currentDraft.current, ...next });
+  };
+  useEffect(() => { setDraft({ name: savedName, color: savedColor, logo: savedLogo }); }, [org, savedName, savedColor, savedLogo]);
 
-  const colorBad = color !== "" && !HEX.test(color);
+  const { name, color, logo } = draft;
+  const badColor = (color: string) => color !== "" && !HEX.test(color);
+  const dirty = (d: typeof draft) => d.name.trim() !== savedName || d.color !== savedColor || d.logo.trim() !== savedLogo;
+  const colorBad = badColor(color);
   const logoBad = logoProblem(logo);
-  const dirty = name.trim() !== (info?.name ?? s.org.name) || color !== (info?.color ?? "") || logo.trim() !== (info?.logoSvg ?? "");
-  const save = () => wrap(() => run({ done: "Organisation saved" }, () => api.patchOrg(org, { name: name.trim(), color: color || null, logoSvg: logo.trim() || null }), async () => { await s.reloadOrg(); await s.reloadMe(); }));
+  const save = async () => {
+    const next = currentDraft.current;
+    if (!editable || writing.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
+    writing.current = true;
+    try {
+      await wrap(() => run({ done: "Organisation saved" }, () => api.patchOrg(org, {
+        name: next.name.trim(), color: next.color || null, logoSvg: next.logo.trim() || null,
+      }), async () => { await s.reloadOrg(); await s.reloadMe(); }));
+    } finally { writing.current = false; }
+  };
 
   return (
     <Page>
-      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and in the Portal header." right={editable ? <Button kind="primary" disabled={busy || !dirty || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
+      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and in the Portal header." right={editable ? <Button kind="primary" disabled={busy || !dirty(draft) || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
-          <Field label="Name" value={name} disabled={!editable} onInput={setName} error={!name.trim() ? "An organisation needs a name." : undefined} />
+          <Field label="Name" value={name} disabled={!editable || busy} onInput={name => edit({ name })} error={!name.trim() ? "An organisation needs a name." : undefined} />
           <div>
             <div class="lbl">Colour</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => setColor(c)} style={{ width: 24, height: 24, borderRadius: "50%", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable} value={color} onInput={(e) => setColor((e.target as HTMLInputElement).value.trim())} style={{ width: 110, fontSize: 12, boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
-              {color && editable && <Button size="sm" kind="ghost" onClick={() => setColor("")}>Clear</Button>}
+            <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
+              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
+              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
+              {color && editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ color: "" })}>Clear</Button>}
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>
           <div>
-            <TextArea label="Logo (SVG)" rows={5} mono value={logo} onInput={setLogo} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
+            <TextArea label="Logo (SVG)" rows={5} mono value={logo} disabled={!editable || busy} onInput={logo => edit({ logo })} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
             {logoBad ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad}</div> : <div class="hint">Optional. Square works best. Scripts are not allowed.</div>}
-            {logo.trim() && !logoBad && <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: 12 }}>Preview</span>{editable && <Button size="sm" kind="ghost" onClick={() => setLogo("")}>Remove logo</Button>}</div>}
+            {logo.trim() && !logoBad && <div style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Preview</span>{editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ logo: "" })}>Remove logo</Button>}</div>}
           </div>
         </div>
 
@@ -58,7 +74,7 @@ export function Organisation() {
           </Section>
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: 20 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
         <AccessSettings />
         <BotSharing editable={editable} />
         <FederationSettings />

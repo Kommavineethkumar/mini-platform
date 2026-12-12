@@ -146,9 +146,9 @@ describe("two writers", () => {
   });
 
   it("keeps an edit to a section someone deleted meanwhile as a draft", async () => {
-    const { a, b, roomB, goal } = await twoWriters();
+    const { a, b, roomA, roomB, goal } = await twoWriters();
     const base = roomB.get(goal)!.value;
-    await a.remove(goal);
+    await a.remove(goal, roomA.get(goal)!.seq);
     await settle();
     const r = await b.save(goal, { heading: "Goal", body: "Still needed." }, base);
     expect(r.ok).toBe(false);

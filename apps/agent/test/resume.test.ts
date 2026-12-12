@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { readStepOutput } from "../src/core/output-spill";
 import { createGoal } from "../src/core/goal";
 import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
-import { AgentStore, K, MemoryKv } from "../src/core/store";
+import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
 import type { ContentBlock, Conversation, Run, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -122,7 +126,7 @@ describe("resuming interrupted runs", () => {
     expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
   });
 
-  it("re-attaches a retry to the approval request the interrupted call was still waiting on", async () => {
+  it.each([0, 500])("re-attaches the original approval after %i newer runs", async (newer) => {
     const waiting = deferred();
     const release = deferred();
     const p = new FakePlatform({
@@ -137,6 +141,7 @@ describe("resuming interrupted runs", () => {
     const disk = cloneStore(p.store);
     const before = await new AgentStore(disk).getRun(runId);
     expect(before?.status).toBe("waiting");
+    if (!before?.resume) throw new Error("Expected the waiting run with its resume record");
     expect(before?.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({ status: "waiting", request: "req_original" });
     release.resolve();
     await original;
@@ -145,7 +150,22 @@ describe("resuming interrupted runs", () => {
     p.invocations = [];
     p.waits = [];
     p.script = [[text("Finished after resume."), done()]];
-    expect((await findInterruptedRuns(new AgentStore(disk), before!.resume!.heartbeatAt + 30_001)).map((run) => run.id)).toEqual([runId]);
+    const reopened = new AgentStore(disk);
+    if (newer) {
+      const bulk: Conversation = { id: "newer-runs", title: "Newer runs", createdAt: 1, updatedAt: 1, items: [], history: [] };
+      await reopened.saveConversation(bulk);
+      for (let i = 1; i <= newer; i++) {
+        await reopened.saveRun({ ...before, id: `newer-${i}`, conversationId: bulk.id,
+          startedAt: before.startedAt + i, status: "done", resume: undefined });
+      }
+      const recent = await reopened.listRuns();
+      expect(recent).toHaveLength(newer);
+      expect(recent.some(run => run.id === runId)).toBe(false);
+    }
+    const now = before.resume.heartbeatAt + 30_001;
+    expect((await findInterruptedRuns(reopened, now)).map((run) => run.id)).toEqual([runId]);
+    expect(await findInterruptedRuns(new AgentStore(disk), now)).toEqual([]);
+    if (newer) expect(await reopened.listRuns()).toHaveLength(newer);
     p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
     p.waitImpl = () => ({ status: "allowed", execution: "not_run" });
     p.invokeImpl = () => ({ status: "ok", output: "approved output" });
@@ -226,6 +246,125 @@ describe("resuming interrupted runs", () => {
     await resumeRun(p, runId);
     expect(p.invocations).toHaveLength(1);
     expect(results(p.requests[0].messages.at(-1)!.content)[0].content).toContain("previous dispatch had an unknown outcome");
+  });
+
+  it("stores each side-effecting call's retry key with its intent and sends it", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "local");
+    const key = before.resume?.pendingTool?.idempotencyKey;
+    expect(key).toMatch(new RegExp(`^${runId}:\\d+:call-1$`));
+    expect(before.resume?.pendingTools?.map((tool) => tool.idempotencyKey)).toEqual([key]);
+    // The call that was interrupted went out with that key.
+    expect(p.extras).toEqual([{ idempotencyKey: key }]);
+  });
+
+  it("sends the stored key again when an interrupted call is retried", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toEqual({ idempotencyKey: before.resume?.pendingTool?.idempotencyKey });
+    expect(p.extras.at(-1)).toEqual(p.extras[0]);
+  });
+
+  it("sends the stored key when an undispatched intent runs after a restart", async () => {
+    const { p, runId, before } = await interrupted("intent", "local");
+    expect(before.resume?.pendingTool?.idempotencyKey).toBeTruthy();
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toEqual({ idempotencyKey: before.resume?.pendingTool?.idempotencyKey });
+  });
+
+  it("reports a retried call the host already ran instead of running it again", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call already ran once and finished. It was not run again.", detail: { reason: "already_ran", outcome: "ok" } } });
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(1);
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
+    expect(block.isError).toBeUndefined();
+    expect(block.content).toContain("This action already ran once and finished. It was not run again; do not repeat it.");
+    expect(result.run.steps.find((step) => step.toolUseId === "call-1" && step.status === "ok")).toMatchObject({ invocation: "inv_first", summary: "Already ran; not run again" });
+  });
+
+  it("reports a retried call that already ran and failed as an error", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call already ran once and failed. It was not run again.", detail: { reason: "already_ran", outcome: "error", errorCode: "upstream_error" } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("already ran once and failed (upstream_error)") });
+  });
+
+  it("runs a retried call under a new key when the host cannot tell how the first attempt ended", async () => {
+    const { p, runId, before, store } = await interrupted("dispatched", "local");
+    const key = need(before.resume?.pendingTool?.idempotencyKey, "key");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    const stored: (string | undefined)[] = [];
+    p.invokeImpl = async () => {
+      // What a second interruption would find: the key this attempt went out with.
+      stored.push((await store.getRun(runId))?.resume?.pendingTool?.idempotencyKey);
+      return p.extras.at(-1)?.idempotencyKey === key
+        ? { status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } }
+        : { status: "ok", output: "ran on retry" };
+    };
+    const result = await resumeRun(p, runId);
+    expect(result.run.status).toBe("done");
+    // The stored key first (a call that finished would have been reported, not repeated), then the person's retry.
+    expect(p.extras.slice(-2)).toEqual([{ idempotencyKey: key }, { idempotencyKey: `${key}:retry1` }]);
+    expect(stored).toEqual([key, `${key}:retry1`]);
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
+    expect(block.isError).toBeUndefined();
+    expect(block.content).toContain("ran on retry");
+    expect(block.content).not.toContain("Denied");
+  });
+
+  it("does not send a call again that the host says is still running", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call is still running. It was not started again.", detail: { reason: "in_progress", startedAt: 5 } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+  });
+
+  it("does not take a new key for an unknown outcome the person was never asked about", async () => {
+    const { p, runId } = await interrupted("intent", "local");
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "This call was started and Mini cannot tell whether it finished. It was not run again.", detail: { reason: "outcome_unknown", startedAt: 5 } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(results(p.requests[0].messages.at(-1)?.content ?? [])[0]).toMatchObject({ isError: true, content: expect.stringContaining("Denied (conflict)") });
+  });
+
+  it("says a retried call first went out from another place instead of that nothing ran", async () => {
+    const { p, runId } = await interrupted("dispatched", "local");
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    p.invokeImpl = () => ({ status: "denied", invocation: "inv_first", error: { code: "conflict", message: "That idempotency key was already used for a different call. Nothing was run.", detail: { reason: "idempotency_key_reused" } } });
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    const block = results(p.requests[0].messages.at(-1)?.content ?? [])[0];
+    expect(block.isError).toBe(true);
+    expect(block.content).toContain("first attempt may have run");
+    expect(block.content).not.toContain("Nothing was run");
+  });
+
+  it("sends no key for a checkpoint written before calls had keys", async () => {
+    const { p, runId, store } = await interrupted("dispatched", "local");
+    const run = need(await store.getRun(runId), "run");
+    for (const tool of run.resume?.pendingTools ?? []) delete tool.idempotencyKey;
+    if (run.resume?.pendingTool) delete run.resume.pendingTool.idempotencyKey;
+    await store.saveRun(run);
+    p.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+    await resumeRun(p, runId);
+    expect(p.invocations).toHaveLength(1);
+    expect(p.extras.at(-1)).toBeUndefined();
+  });
+
+  it("sends no key with a read", async () => {
+    const { p, runId, before } = await interrupted("dispatched", "none");
+    expect(before.resume?.pendingTool?.idempotencyKey).toBeUndefined();
+    await resumeRun(p, runId);
+    expect(p.extras.every((extra) => extra === undefined)).toBe(true);
   });
 
   it("keeps an unanswered uncertain action interrupted", async () => {
@@ -550,6 +689,16 @@ describe("resuming interrupted runs", () => {
     expect(result.run).toMatchObject({ status: "stopped", reason: "budget", tokens: { inputTokens: 10, outputTokens: 5 } });
   });
 
+  it("stops discarded steps without inventing the outcome of a dispatched action", async () => {
+    const { store, runId } = await interrupted("dispatched", "local");
+    const discarded = await discardInterruptedRun(store, runId);
+    expect(discarded.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({
+      status: "stopped", endedAt: discarded.endedAt, error: expect.stringContaining("outcome is unknown"),
+    });
+    expect(discarded.resume?.pendingTools).toMatchObject([{ toolUseId: "call-1", state: "dispatched" }]);
+    expect(discarded.resume?.pendingTools?.[0].result).toBeUndefined();
+  });
+
   it("discards an interrupted run as stopped", async () => {
     const { store, runId } = await interrupted("intent");
     await discardInterruptedRun(store, runId);
@@ -558,3 +707,198 @@ describe("resuming interrupted runs", () => {
     expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("stopped");
   });
 });
+
+describe("P18 team skills on explicit resume", () => {
+  const scope = { workspace: "acct/ws", project: "project-a" };
+  const skill = { id: "team:acme:project:project-a:triage", name: "triage", description: "Fixture guidance",
+    source: "team:acme", version: 1, scope: "project" as const, scopeId: "project-a", body: "P18 fixture only" };
+  const markSkill = async (uses: NonNullable<Run["skills"]>[number]["uses"]) => {
+    const setup = await interrupted("intent", "none", { scope });
+    const saved = need(await setup.store.getRun(setup.runId), "saved run");
+    const { body: _, description: _summary, ...ref } = skill;
+    const next = { ...saved, skills: [{ ...ref, uses }], skillsContext: scope };
+    await setup.store.kv.set(K.run(setup.runId), next);
+    return { ...setup, snapshot: next };
+  };
+
+  it.each(["retracted", "superseded", "inventory unavailable", "scope overridden"] as const)(
+    "blocks resume before the claim when an applied skill is %s", async scenario => {
+      const { p, runId, store, snapshot } = await markSkill(["listed", "read"]);
+      const listed = scenario === "retracted" ? [] : [{ ...skill, version: scenario === "superseded" ? 2 : 1 }];
+      p.listSkillsForResume = vi.fn(async () => {
+        if (scenario === "inventory unavailable") throw new Error("Fixture inventory unreachable");
+        return listed;
+      });
+      const options = scenario === "scope overridden" ? { scope: { ...scope, project: "project-b" } } : undefined;
+      await expect(resumeRun(p, runId, { options })).rejects.toThrow(/Start a new run/);
+      expect(await store.getRun(runId)).toEqual(snapshot);
+      expect(p.requests).toEqual([]);
+      expect(p.invocations).toEqual([]);
+      if (scenario === "scope overridden") expect(p.listSkillsForResume).not.toHaveBeenCalled();
+      else expect(p.listSkillsForResume).toHaveBeenCalledExactlyOnceWith(scope);
+    },
+  );
+
+  it("does not treat a matching offline catalog as fresh authorization", async () => {
+    const { p, runId, store, snapshot } = await markSkill(["read"]);
+    p.listSkills = vi.fn(async () => [skill]);
+    await expect(resumeRun(p, runId)).rejects.toThrow(/Start a new run/);
+    expect(await store.getRun(runId)).toEqual(snapshot);
+    expect(p.listSkills).not.toHaveBeenCalled();
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+  });
+
+  it("rechecks applied team skills before execution when the inventory changes after the claim", async () => {
+    const { p, runId, store, snapshot } = await markSkill(["read"]);
+    p.listSkillsForResume = vi.fn()
+      .mockResolvedValueOnce([skill])
+      .mockResolvedValueOnce([]);
+    await expect(resumeRun(p, runId)).rejects.toThrow(/Start a new run/);
+    expect(p.listSkillsForResume).toHaveBeenCalledTimes(2);
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+    expect(await store.getRun(runId)).toMatchObject({ status: "interrupted", skills: snapshot.skills });
+  });
+
+  it("continues unchanged applied versions and does not require a merely listed skill", async () => {
+    for (const uses of [["invoked"], ["listed"]] as const) {
+      const { p, runId } = await markSkill([...uses]);
+      const fresh = vi.fn(async () => [skill]);
+      p.listSkillsForResume = fresh;
+      const result = await resumeRun(p, runId);
+      expect(result.run.status).toBe("done");
+      expect(p.requests).toHaveLength(1);
+      expect(fresh).toHaveBeenCalledTimes(uses[0] === "invoked" ? 2 : 0);
+    }
+  });
+});
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
+it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets only one client resume the original approval after restart", async () => {
+  const { MINI_P774_HOST: binary, MINI_P774_HOST_SHA256: hostHash, MINI_P774_APP_SHA256: appHash } = process.env;
+  if (!binary || !/^[a-f0-9]{64}$/.test(appHash ?? "") ||
+      createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
+    throw new Error("Expected a checksum-pinned disposable Host and Agent package.");
+  }
+  const app = "dev.mini.agent";
+  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
+  type Host = Awaited<ReturnType<typeof fixture.open>>;
+  const verify = async (host: Host) => {
+    expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, firstParty: true, enabled: true });
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+    const workspace = (await host.shell("GET", "/contexts")).active.workspace as string;
+    expect(workspace.startsWith("local:")).toBe(true);
+    return workspace;
+  };
+  const openStore = async (host: Host, workspace: string) => {
+    const guarded = await host.appKv();
+    return new AgentStore({
+      get: (key) => guarded.get(key, workspace),
+      compareExchange: (key, expected, replacement) => guarded.compareExchange(key, expected, replacement, workspace),
+      set: async (key, value) => { await host.appRequest("POST", "/cap/storage.kv/setGuarded", { key, value, expectedWorkspace: workspace }); },
+      delete: async (key) => { await host.appRequest("POST", "/cap/storage.kv/deleteGuarded", { key, expectedWorkspace: workspace }); },
+    });
+  };
+  const finished: Run = { id: "old-answer", conversationId: "answer-chat", title: "Earlier answer", prompt: "Fixture question", status: "done",
+    startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25, steps: [{ id: "step", kind: "tool", title: "Read", status: "ok", startedAt: 1, outputRef: "out:old-answer:step" }],
+    segments: [{ type: "text", text: "The original answer." }], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], sources: [], origin: "ui" };
+  try {
+    const entered = deferred(), release = deferred();
+    const platform = new FakePlatform({
+      actions: [action("files.change.v1", "local")],
+      script: [[tool("call-1", "files__change__v1", { text: "fixture work" }), done("tool_use")], [text("Finished."), done()]],
+      invoke: () => ({ status: "pending", request: "fixture-original-approval", expiresAt: Date.now() + 60_000, invocation: "" }),
+    });
+    platform.waitImpl = async () => { entered.resolve(); await release.promise; return { status: "denied" }; };
+    let waitingId = "";
+    const original = runTurn(platform, { text: "Fixture approval", options: opts(), onRun: run => { waitingId = run.id; } });
+    await entered.promise;
+    const snapshot = new AgentStore(cloneStore(platform.store));
+    release.resolve();
+    await original;
+    const waiting = await snapshot.getRun(waitingId);
+    if (!waiting?.resume || waiting.status !== "waiting") throw new Error("Expected the original waiting checkpoint.");
+    const waitingChat = await snapshot.getConversation(waiting.conversationId);
+    if (!waitingChat) throw new Error("Expected the original waiting chat.");
+    const fixtureRun = (i: number): Run => ({ ...finished, id: `newer-${i}`, conversationId: "recent-fixture",
+      startedAt: waiting.startedAt + i, steps: [], segments: [] });
+    const host = await fixture.open();
+    const install = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+    if (install.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
+    const workspace = await verify(host);
+    const first = await openStore(host, workspace);
+    await first.saveConversation({ id: finished.conversationId, title: finished.title, createdAt: finished.startedAt, updatedAt: finished.startedAt,
+      items: [{ kind: "run", id: "saved-message", runId: finished.id, at: finished.startedAt }], history: [], lastRunId: finished.id, lastStatus: "done" });
+    await first.saveConversation(waitingChat, { raw: true });
+    await first.saveRun(finished);
+    await first.saveRun(waiting);
+    await first.kv.set("out:old-answer:step", "The original full output.");
+    await first.kv.set(K.runIndex, [...Array.from({ length: 498 }, (_, i) => runSummary(fixtureRun(i + 1))).reverse(), runSummary(waiting), runSummary(finished)]);
+    await first.saveRun(fixtureRun(499));
+    await first.saveRun(fixtureRun(500));
+    expect((await first.listRuns()).map(r => r.id)).not.toContain(finished.id);
+
+    const next = await fixture.restart();
+    expect(next.pid).not.toBe(host.pid);
+    expect(await verify(next)).toBe(workspace);
+    const restored = await openStore(next, workspace);
+    const recent = await restored.listRuns();
+    expect(recent).toHaveLength(500);
+    expect(recent.map(r => r.id)).not.toContain(waiting.id);
+    expect((await restored.getConversation(finished.conversationId))?.items[0]).toMatchObject({ runId: finished.id });
+    expect((await restored.getRun(finished.id))?.segments).toEqual(finished.segments);
+    expect((await readStepOutput(restored.kv, "out:old-answer:step"))?.text).toBe("The original full output.");
+    const expired = waiting.resume.heartbeatAt + 30_001;
+    expect((await findInterruptedRuns(restored, expired)).map(r => r.id)).toEqual([waiting.id]);
+    expect(await findInterruptedRuns(restored, expired)).toEqual([]);
+    expect(await restored.getRun(waiting.id)).toMatchObject({ status: "interrupted", resume: { generation: waiting.resume.generation + 1 } });
+
+    const ready = deferred();
+    let contenders = 0;
+    const scriptedClient = async () => {
+      const adapter = (await openStore(next, workspace)).kv;
+      if (!adapter.compareExchange) throw new Error("Expected a store with compare-and-swap");
+      const cas = adapter.compareExchange.bind(adapter);
+      const scripted = Object.assign(new FakePlatform({
+        actions: [action("files.change.v1", "local")],
+        script: [[text("Completed after restarting."), done()]],
+        invoke: () => ({ status: "ok", output: "fixture approved output" }),
+      }), { store: {
+        ...adapter,
+        async compareExchange(key: string, expected: unknown, replacement: unknown) {
+          if (key === K.run(waiting.id) && (expected as Run | null)?.status === "interrupted") {
+            if (++contenders === 2) ready.resolve();
+            await ready.promise;
+          }
+          return cas(key, expected, replacement);
+        },
+      } });
+      scripted.answerWith(() => ({ status: "answered", choiceId: "retry" }));
+      scripted.waitImpl = () => ({ status: "allowed", execution: "not_run" });
+      return scripted;
+    };
+    const clients = await Promise.all([scriptedClient(), scriptedClient()]);
+    const results = await Promise.allSettled(clients.map(client => resumeRun(client, waiting.id)));
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    expect(contenders).toBe(2);
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect(results[winner]).toMatchObject({ status: "fulfilled", value: { run: { id: waiting.id, status: "done" } } });
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: { message: "Another owner already took this run." } });
+    expect(clients[winner].waits).toEqual(["fixture-original-approval"]);
+    expect(clients[winner].invocations).toHaveLength(1);
+    expect(clients[winner].requests).toHaveLength(1);
+    expect(clients[1 - winner].waits).toEqual([]);
+    expect(clients[1 - winner].invocations).toEqual([]);
+    expect(clients[1 - winner].requests).toEqual([]);
+    expect((await restored.getConversation(waiting.conversationId))?.lastStatus).toBe("done");
+    await expect(resumeRun(clients[winner], waiting.id)).rejects.toThrow("This run is not available to resume.");
+    expect(clients[winner].invocations).toHaveLength(1);
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);

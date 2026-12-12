@@ -3,11 +3,13 @@ import { Button, Field } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
 import type { SurfaceProps } from "../services";
 import { Editor } from "./Editor";
+import { TalkedChanges } from "./MoldTalk";
 import { ToolPreview } from "./ToolPreview";
 
-interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; onDuplicate(): void; onDelete(): void }
+/** `talk`: Moldable by talking (Labs) is on. */
+interface Props { tool: Tool; session: Session; inspect: SurfaceProps["inspect"]; talk?: boolean; onDuplicate(): void; onDelete(): void }
 
-export function ToolEditor({ tool, session, inspect, onDuplicate, onDelete }: Props) {
+export function ToolEditor({ tool, session, inspect, talk, onDuplicate, onDelete }: Props) {
   const [title, setTitle] = useState(tool.title);
   const [source, setSource] = useState(tool.source);
   const dirty = title !== tool.title || source !== tool.source;
@@ -22,7 +24,8 @@ export function ToolEditor({ tool, session, inspect, onDuplicate, onDelete }: Pr
         <Button kind="danger" icon="trash" onClick={onDelete}>Delete</Button>
       </div>
       <Editor value={source} onChange={setSource} onRun={save} />
-      <ToolPreview tool={tool} session={session} inspect={inspect} />
+      <ToolPreview tool={tool} session={session} inspect={inspect} talk={talk} />
+      <TalkedChanges tool={tool} session={session} />
     </div>
   );
 }

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { Icon, Pill, Segmented } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
-import { buildAgenda, buildTimeline, isDay, milestoneProgress, shortDay } from "./plan";
+import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
 import type { TimelineGroup } from "./plan";
 import { BlockedPill, RiskPills } from "./parts";
 import { ProgressMark } from "./Milestones";
@@ -10,6 +10,16 @@ import { blockedByServer } from "./triage";
 
 /** Below this width the schedule is a dated list instead of a grid. */
 export const NARROW_PX = 640;
+
+/** The week labels that the Today tag doesn't cover. A label is about two days wide from its week's start and the tag is
+ * centred on today's day, so a week whose first three days hold today loses its label ("Dec 7" read as "De" under the
+ * tag); the tag marks the place, the weeks either side give the dates, and the grid's label still names the range. */
+export function weeksClearOfToday<W extends { offset: number }>(weeks: W[], todayOffset: number | null | undefined): W[] {
+  if (todayOffset == null || todayOffset < 0) return weeks;
+  return weeks.filter((w) => !(todayOffset >= w.offset - 1 && todayOffset < w.offset + 3));
+}
+
+const noAlso = (_taskId: string): string => "";
 
 function useNarrow(force: boolean | undefined): boolean {
   const query = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`) : null);
@@ -30,20 +40,25 @@ function useNarrow(force: boolean | undefined): boolean {
  * Tasks without a due date sit in "Unscheduled" so none is hidden. On a narrow pane it is a dated list.
  */
 export function TimelineView(p: {
-  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; filtered?: boolean; total?: number;
+  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; total?: number;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
+  /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
+  alsoOn?: (taskId: string) => string;
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
+  /** Drag a bar along the days to move its due date; absent on a board you can only view. */
+  onReschedule?: (t: Task, due: string) => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
   const group = p.group ?? ownGroup;
   const setGroup = (g: TimelineGroup) => { setOwnGroup(g); p.onGroup?.(g); };
   const narrow = useNarrow(p.narrow);
-  const doneColumn = p.columns[p.columns.length - 1]?.id;
+  const doneColumn = p.doneColumn ?? p.columns[p.columns.length - 1]?.id;
   const tl = useMemo(() => buildTimeline({ tasks: p.tasks, milestones: p.milestones, columns: p.columns, today: p.today, group, doneColumn }), [p.tasks, p.milestones, p.columns, p.today, group, doneColumn]);
   const agenda = useMemo(() => (narrow ? buildAgenda({ tasks: p.tasks, milestones: p.milestones, today: p.today, doneColumn }) : []), [narrow, p.tasks, p.milestones, p.today, doneColumn]);
   const scheduled = p.tasks.length - tl.unscheduled.length;
   const nothing = p.tasks.length === 0 && p.milestones.length === 0;
+  const alsoOn = p.alsoOn ?? noAlso;
 
   return (
     <div class="tl">
@@ -54,20 +69,20 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>
 
-      {nothing && <div class="tv-none">{p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+      {nothing && <EmptyPanel size="compact" icon={null} title={p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."} />}
 
-      {!nothing && !narrow && <Grid tl={tl} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} />}
+      {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && <div class="tv-none">Nothing is scheduled yet.</div>}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>
               <ul>
                 {s.entries.map((e) => e.kind === "milestone"
                   ? <li key={`m-${e.milestone.id}`}><button type="button" class="tl-ag tl-ag-ms" onClick={() => p.onOpenMilestone(e.milestone)}><Icon name="flag" size={13} /><span class="ell">{e.milestone.title}</span><span class="muted">Milestone target</span></button></li>
-                  : <li key={e.task.id}><AgendaTask task={e.task} done={e.done} today={p.today} selected={p.selected === e.task.id} onOpen={p.onOpen} /></li>)}
+                  : <li key={e.task.id}><AgendaTask task={e.task} also={alsoOn(e.task.id)} done={e.done} today={p.today} selected={p.selected === e.task.id} onOpen={p.onOpen} /></li>)}
               </ul>
             </section>
           ))}
@@ -79,13 +94,17 @@ export function TimelineView(p: {
           <h3 class="tl-un-h">Unscheduled <span class="num muted">{tl.unscheduled.length}</span></h3>
           <p class="muted tl-un-p">These tasks have no due date yet, so they are not on the calendar.</p>
           <ul class="tl-un-list">
-            {tl.unscheduled.map((t) => (
-              <li key={t.id}>
-                <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-unscheduled={t.id} onClick={() => p.onOpen(t)}>
-                  <span class="ell">{t.title}</span>
-                </button>
-              </li>
-            ))}
+            {tl.unscheduled.map((t) => {
+              const also = alsoOn(t.id);
+              return (
+                <li key={t.id}>
+                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
+                    title={also ? `${t.title}. ${also}` : undefined} aria-label={also ? `${t.title}. ${also}` : undefined}>
+                    {also && <Icon name="link" size={11} />}<span class="ell">{t.title}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -93,17 +112,48 @@ export function TimelineView(p: {
   );
 }
 
-function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone }: {
-  tl: ReturnType<typeof buildTimeline>; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
-  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
+function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule }: {
+  tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
 }) {
+  // a bar being dragged: where the pointer went down, a day's width, and how many days it has moved so far
+  const [drag, setDrag] = useState<{ id: string; x: number; dayPx: number; days: number; moved: boolean } | null>(null);
+  const down = (e: PointerEvent, t: Task) => {
+    if (!onReschedule || !isDay(t.due) || e.button !== 0) return;
+    const track = (e.currentTarget as HTMLElement).parentElement;
+    const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag({ id: t.id, x: e.clientX, dayPx, days: 0, moved: false });
+  };
+  const move = (e: PointerEvent) => { if (drag) setDrag({ ...drag, days: dragDays(e.clientX - drag.x, drag.dayPx), moved: drag.moved || Math.abs(e.clientX - drag.x) > 3 }); };
+  const up = (t: Task) => {
+    if (!drag) return;
+    if (drag.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, drag.days));
+    window.setTimeout(() => setDrag(null), 0); // after the click that ends the press, so a drag does not also open the task
+  };
+  // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cue = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  };
+  useEffect(() => {
+    cue();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(cue);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tl.days]);
   return (
-    <div class="tl-scroll">
+    <div class="tl-scroll" ref={scrollRef} onScroll={cue}>
       <div class="tl-grid" style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
         <div class="tl-row tl-head-row">
           <div class="tl-label tl-corner" />
           <div class="tl-track tl-head">
-            {tl.weeks.map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
+            {weeksClearOfToday(tl.weeks, tl.todayOffset).map((w) => <span key={w.date} class="tl-wk num" style={{ left: `calc(${w.offset} * var(--day))` }}>{w.label}</span>)}
             <span class="tl-today-tag" style={{ left: `calc(${tl.todayOffset} * var(--day) + var(--day) / 2)` }}>Today</span>
           </div>
         </div>
@@ -134,12 +184,18 @@ function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpe
                 {r.marker && <Marker milestone={r.marker.milestone} offset={r.marker.offset} onOpen={onOpenMilestone} bare />}
                 {r.items.map((it) => {
                   const due = dueInfo(it.task.due, today);
+                  const dragged = drag?.id === it.task.id ? drag : null;
+                  const also = alsoOn(it.task.id);
+                  const said = `${it.task.title}${due ? `, ${due.label}` : ""}${also ? `. ${also}` : ""}`;
                   return (
                     <button key={it.task.id} type="button" data-task={it.task.id}
-                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}`}
-                      style={{ left: `calc(${it.offset} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
-                      title={`${it.task.title}${due ? `. ${due.label}` : ""}`} aria-label={`${it.task.title}${due ? `, ${due.label}` : ""}`} onClick={() => onOpen(it.task)}>
-                      <span class="ell">{it.task.title}</span>
+                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${dragged?.moved ? " dragging" : ""}`}
+                      style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
+                      title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
+                      aria-label={said}
+                      onPointerDown={(e) => down(e, it.task)} onPointerMove={move} onPointerUp={() => up(it.task)} onPointerCancel={() => setDrag(null)}
+                      onClick={() => { if (!dragged?.moved) onOpen(it.task); }}>
+                      {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
                     </button>
                   );
                 })}
@@ -163,11 +219,12 @@ function Marker({ milestone, offset, onOpen, bare }: { milestone: Milestone; off
   );
 }
 
-function AgendaTask({ task, done, today, selected, onOpen }: { task: Task; done: boolean; today: string; selected: boolean; onOpen: (t: Task) => void }) {
+function AgendaTask({ task, also = "", done, today, selected, onOpen }: { task: Task; also?: string; done: boolean; today: string; selected: boolean; onOpen: (t: Task) => void }) {
   const due = dueInfo(task.due, today);
   return (
     <button type="button" class={`tl-ag${selected ? " sel" : ""}${done ? " done" : ""}`} data-agenda-task={task.id} onClick={() => onOpen(task)}>
       <span class="tl-ag-t">{task.title}</span>
+      {also && <span class="t-also tl-also"><Icon name="link" size={11} /> {also}</span>}
       <span class="tl-ag-m">
         <BlockedPill task={task} />
         <RiskPills task={task} />

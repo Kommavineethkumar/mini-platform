@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "allow": [
+    {
+      "path": "ui/kit/src/tokens.css",
+      "reason": "The design tokens: the one file where raw colour, size, radius, spacing and shadow literals belong. Its own literals outside the theme blocks are allowed too."
+    }
+  ]
+}

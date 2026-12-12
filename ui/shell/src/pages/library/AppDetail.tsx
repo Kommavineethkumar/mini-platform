@@ -1,15 +1,29 @@
-// App detail sheet: description, publisher, slots, permissions in plain sentences, versions.
+// App detail sheet: description, publisher, slots, permissions in plain sentences, versions. With the lab "What it can
+// touch" on, the permissions are the same map the install review shows (portal.html#touch: "approvers read the same map
+// on a listing"), lit for what this version asks for, with an update's new and wider access marked. It only shows: a
+// listing grants nothing, and switching things off stays in the install or update review.
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
+import { CapabilityMap } from "../common/CapabilityMap";
+import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
+import { labLibBlocked, labTouch } from "../../state/labs";
+import { apps as appsSignal } from "../../state";
+import { appById } from "../../state/store";
+import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
+import { blockLine } from "./blockLine";
+import { BlockWords } from "./BlockWords";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { AddOnWarningNote } from "./AddOnLoad";
+import { AddOnDiagram } from "./AddOnParts";
+import { ThemePreview, entryPack } from "./ThemeShelf";
 
-interface VersionRow { version: string; createdAt?: number; sha256?: string }
+interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
 function useVersions(e: RichEntry) {
   return useLoad<VersionRow[]>(async () => {
@@ -17,7 +31,7 @@ function useVersions(e: RichEntry) {
     try {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
-      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256 })).filter((x) => x.version);
+      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
       return rows.length ? rows : [{ version: e.version }];
     } catch {
       return [{ version: e.version }];
@@ -27,82 +41,142 @@ function useVersions(e: RichEntry) {
 
 export function AppDetail(props: {
   entry: RichEntry; all?: RichEntry[]; tree: ContextsTree | undefined; onClose: () => void; onGet: () => void; onUpdate: () => void; onSettings: () => void;
+  /** Add-on performance warning (labs.addonperf): open System Monitor on this app's add-ons, and say an add-on was turned off. */
+  openApp?: (appId: string, viewId?: string, params?: unknown) => void; onChanged?: () => void; toast?: (t: string) => void;
 }) {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
+  // Once installed, the version that matters is the copy on this Mac: after the operator blocks it, the catalog falls back
+  // to an older listed version, which is not what is installed.
+  const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
+  const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
+  // LIB-23 (labs.libblocked): the card's words. The operator's block of the installed copy is already said by the notice
+  // above (from the versions list); the words fill in only before that list has loaded, or for the other two kinds.
+  const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
+  const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
+  const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
+  const themePack = entryPack(e);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
+  // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
+  // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
+  const declared = (manifest as { capabilities?: unknown } | undefined)?.capabilities;
+  const asked: typeof caps | undefined = e.capabilities ?? (Array.isArray(declared) ? (declared as typeof caps).filter((c) => c && typeof c.id === "string") : undefined);
+  const lab = labTouch.value && Boolean(asked);
+  // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
+  const installedApp = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
+  const update: ListingUpdate | undefined = lab && e.installed && e.updateAvailable
+    ? { added: e.permissionsAdded, installed: installedApp?.manifest?.capabilities?.map((c) => c.id) }
+    : undefined;
+  const mapLines = lab ? listingLines(asked ?? [], update) : [];
+  const diff = lab ? listingSentences(mapLines, { version: e.version, installedVersion: e.installedVersion ?? installedApp?.version, update }) : [];
+  // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
+  const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;
+  const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
+  // LIB-02: once installed, the primary button opens it (when it is on and has a screen); an update keeps Update first.
+  const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
+  const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
+        {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && <Button kind="primary" onClick={props.onGet}>Get</Button>}
+        {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+      {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
+        Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
+      </div>}
+      {blockWords && <BlockWords block={blockWords} sheet />}
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
-          {status && <div style={{ marginTop: 4 }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
+          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {ownVersion}</span></div>
+          {block ? <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={block.kind === "yanked" ? "warn" : "danger"}>{block.pill}</Pill></div>
+            : status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
+      {e.installed && props.openApp && <AddOnWarningNote hostId={e.packageId} hostName={e.name} openApp={props.openApp} toast={props.toast} onTurnedOff={props.onChanged} />}
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
-      {e.updateAvailable && (e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0) && (
+      {updateNotes && (
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {e.permissionsAdded!.map((p) => p.id).join(", ")}. You review it before it installs.</div>}
+          {asksMore && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {(e.permissionsAdded ?? []).map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       <KV keyWidth={110} rows={[
         ["Publisher", e.publisher],
-        ["Category", e.category],
+        ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
       ]} />
+      {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
+      {themePack && <div data-testid="theme-detail"><Cap>Preview</Cap><div class="tp-pair">{(["light", "dark"] as const).map((m) => <ThemePreview pack={themePack} mode={m} />)}</div></div>}
+      {/* LIB-14: an add-on's host app, drawn with the parts the add-on fills. */}
+      <AddOnDiagram entry={e} all={props.all ?? []} />
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>
-          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: textPx(12.5) }}>
-            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: 600 }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
-            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: 600 }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
+          <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: textPx(12.5) }}>
+            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
+            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
         </div>
       )}
       {inside.length > 0 && (
         <div data-testid="inside-app">
           <Cap>Inside this app</Cap>
-          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
         </div>
       )}
       {(e.widgets?.length ?? 0) > 0 && (
         <div data-testid="app-widgets">
           <Cap>Widgets</Cap>
-          <div style={{ marginTop: 6 }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
+          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
-      <div>
-        <Cap>What it can do</Cap>
-        {caps.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-          : <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: 600 }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
-            </ul>}
-      </div>
+      {lab ? (
+        <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
+          <CapabilityMap lines={mapLines} appName={e.name} compact title={update ? `What ${e.version} can touch` : "What it can touch"} />
+          {!blockedHere && (
+            <div class="muted" data-testid="listing-touch-note" style={{ fontSize: textPx(12.5) }}>
+              {e.installed
+                ? `This is what version ${e.version} asks for. Settings shows what it can reach on this computer now, with Revoke.`
+                : "Nothing is allowed until you install it. The install review lets you switch off anything not marked Automatic."}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div>
+          <Cap>What it can do</Cap>
+          {caps.length === 0
+            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+            : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+                {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+              </ul>}
+        </div>
+      )}
       <div>
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
-          : <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {(versions.data ?? []).map((v) => (
-                <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5) }}>
-                  <span class="num" style={{ fontWeight: 600 }}>{v.version}</span>
-                  {v.version === e.version && <span class="muted">latest</span>}
-                  {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                <div>
+                  <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+                    <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
+                    {v.version === e.version && <span class="muted">latest</span>}
+                    {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
+                    {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                  </div>
+                  {/* Only the catalogue's current version carries notes (the portal keeps none per version), and the block above already shows them for an update. */}
+                  {v.version === e.version && e.whatsNew && !updateNotes && <div class="muted" data-testid="version-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
                 </div>
               ))}
             </div>}

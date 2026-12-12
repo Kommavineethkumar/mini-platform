@@ -2,7 +2,7 @@
 
 `manifest.json` sits at the root of the package and declares everything the host needs to know before running a line of your code. The schema id is `mini.app/v1`. The Rust definition in `crates/mini-contract` is the source of truth; `@mini/types` mirrors it, and the tables below are generated from `@mini/types` so they cannot drift.
 
-The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Unknown top-level fields are ignored by both, which is how fields added to a newer host stay harmless on an older one.
+The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Third-party packages must use only top-level fields the target host knows. Install refuses unknown fields by name. Bundled packages ignore them, and `mini app check` reports a warning.
 
 ## A complete example
 
@@ -103,15 +103,18 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `description?` | `string` | One or two sentences for the Library. |
 | `icon?` | `string` | Path of an SVG in the package. |
 | `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
+| `audience?` | `"any" \| "person"` |  |
 | `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
 | `views` | `ViewDef[]` | The screens of the app; the first is the main view. |
 | `actions` | `ActionDef[]` | The typed functions the app offers. |
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
+| `needsComputer?` | `boolean` | The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2. |
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
-| `dataVersion?` | `number` | The shape of the stored data this version reads (whole number, default 0). See [Moving your data to a new shape](#moving-your-data-to-a-new-shape). |
+| `dataVersion?` | `number` | The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. The data is shared by every place the app is installed, so it is migrated once per app. A version with a lower number than the data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your data to a new shape. |
+| `hostApi?` | `string` | Supported Mini versions (Rust semver requirement). |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
@@ -127,6 +130,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `background?` | `BackgroundBlock` | Services and background work: triggers, budgets, consent (AK11; `./background`). |
 | `surfaces?` | `SurfaceDef[]` | Where the app shows up (status line, settings page, ...) and what each place may use (AK7; `./surfaces`). |
 | `topbar?` | `TopbarBlock` | Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). |
+| `intro?` | `IntroBlock` | A short note shown once to each person the first time they open this version (Labs: First look; plain text only). |
 | `engine?` | `Record<string, unknown>` | Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. |
 <!-- sdk:end -->
 
@@ -144,6 +148,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
 | `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
 | `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
+
+| `hostApi` | no | Rust semver requirement checked alongside `minHost` against the running Mini version. For example, `>=0.1.1-beta.1, <0.2.0` admits Mini 0.1.1-beta.1. Install refuses invalid or incompatible ranges. |
 
 A pre-release is below its release: Mini `0.1.1-beta.1` is older than `0.1.1`, so `"minHost": "0.1.1"` refuses it. An app that should also run on pre-releases of that version declares the pre-release itself, for example `"minHost": "0.1.1-beta.1"` (this accepts `0.1.1-beta.1`, `0.1.1-beta.2` and `0.1.1`). The range is checked at install, update, developer-mode link and bundled-copy refresh only. An app that is already installed keeps running when Mini is upgraded past its `maxHost`; it is not checked again until its next update.
 
@@ -221,11 +227,13 @@ the installed copy stays and the history says why.
 | `slots` | `Slot[]` | Where the view may live. |
 | `default?` | `Slot` | Where it opens by default. |
 | `keepAlive?` | `boolean` | New: never discard this view's frame while hidden. |
+| `outsideLinks?` | `boolean` | New: a `mini://open` link clicked outside Mini may open this view. Off when absent. |
 <!-- sdk:end -->
 
 - `slots` must come from `full-page`, `pane`, `dock`, `sidebar-panel`, `topbar-island`, `window`. An unknown slot is an install error.
 - The first view (`views[0]`) is the app's **main view**: the shell opens it when someone clicks the app, and it answers UI actions that name no view.
 - `keepAlive: true` (**New**) opts a view out of being discarded while hidden. The shell keeps up to `core.frames.keepAlive` (default 6) hidden frames and discards the least recently used one, after sending it `lifecycle {state: "discarding"}` and waiting 300 ms. Use it for views that cannot rebuild their state: a terminal session, a running recording. Most views should not.
+- `outsideLinks: true` (**New**) lets a `mini://open?app=<id>&view=<view>` link that someone clicked outside Mini (in a browser, a mail, a chat) open this view. Without it such a link opens nothing and the person is told why; the same link pasted into Mini's search still works. Opt in only a view that treats its link params as a place to show: a link from outside is text from a stranger, so the view must not write, send, delete, spend or reveal anything because of it, and must cope with ids that do not exist. Only the params listed for the app in the shell reach the view.
 - A view in `topbar-island` is a small card in the top band. Only `dev.mini.island` (and, until it is migrated away, `dev.mini.voice-island`) may take over the whole band.
 - `provides` and `consumes` (**New**, both optional) declare an interface between apps, each entry `{id, version, features?}` or `{id, range, optional?, features?}`; see `docs/INTEGRATION.md` (how Mini apps work together). A host that does not know them ignores them.
 
@@ -244,6 +252,8 @@ the installed copy stays and the history says why.
 | `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
 | `view?` | `string` | The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. |
 | `reads?` | `"sealed"` | `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). |
+| `card?` | `ActionCardHint` | Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. |
+| `preview?` | `ActionPreviewText` | What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". |
 <!-- sdk:end -->
 
 - `id` looks like `name.verb.v1`: at least three dot-separated parts, the last starting with `v`. Ids are unique across **all installed apps** (`conflict`, `action_id_taken`), so prefix them with something yours: `water.log.v1`, not `log.v1`. A breaking change gets a new version (`water.log.v2`); keep `v1` working for callers that still use it.
@@ -257,7 +267,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `CapabilityId` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -283,6 +293,7 @@ the installed copy stays and the history says why.
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
 | `browser.data` | none | First-party Browser app |
+| `host.desktop` | `apps`: 1 to 20 bundle ids of the programs it may read and press in (`"com.apple.Notes"`); no wildcard, and terminals, password managers and system sign-in windows are refused | Install review, the Labs switch "Hands on the desk", then a request on every use (macOS only) |
 
 Details and examples for each are in the [Capabilities guide](capabilities.md).
 
@@ -379,6 +390,33 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 
 `topbar.activities` (AK18) declares up to 8 alerts that Mini starts from a trigger (your app's own event, one of its schedules, or an allowed host event) under the person's consent, Do Not Disturb, mute and rate limits. The guide is [Alerts in the top bar](activities.md).
 
+## intro (Labs: First look)
+
+**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.
+
+```json
+"intro": {
+  "badge": "New",
+  "notes": [
+    { "title": "Notes has a pane", "body": "Open it beside your mail to keep notes while you read." },
+    { "title": "Tags", "body": "Tag a note from the list to find it later.", "view": "list" }
+  ]
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `notes` | yes | 1 to 3 notes, shown as steps ("1 of 2", **Next**, then **Got it**) |
+| `notes[].title` | yes | 1 to 60 characters, one line |
+| `notes[].body` | yes | 1 to 200 characters, one paragraph |
+| `notes[].view` | no | One of your `views`: the note shows only while that view is open. Absent: any view |
+| `badge` | no | 1 to 12 characters, for example `New` |
+
+- Every field is **plain text**: no Markdown, HTML or links, and no control characters (line breaks or tabs). Mini draws it as text and never follows or runs anything in it. Lengths count characters, not bytes.
+- What was seen is kept on the person's device, per app and version. A new `version` shows the note again, so change the note when you change what it says; leave `intro` out of a version that has nothing new to say. A note for a view the person has not opened yet still shows when they first open it.
+- **Got it** or Escape closes it. It never shows over a sidebar panel or a pop-out window, or while the command bar is open.
+- In an organisation, the reviewer sees the note, marked new, changed or unchanged, before approving the version (see [Packaging and publishing](publishing.md#publish-to-an-organisation-or-the-public)).
+
 ## surfaces
 
 **New** (CONTRACT § 3.14; the full guide is [Surfaces](surfaces.md)). A surface is a place your app shows up in Mini besides its own views: a one-line status in the sidebar footer, a page inside Settings. The person switches each one on or off, and each gets a token that can use only what its `needs` lists.
@@ -420,6 +458,8 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | `view?` | `string` | Or open this own view with `params: {intent, data}`. |
 | `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
 | `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
+| `types?` | `string[]` |  |
+| `extensions?` | `string[]` |  |
 <!-- sdk:end -->
 
 ```json
@@ -477,6 +517,7 @@ Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platf
 | An action id that is not `name.verb.vN`, or appears twice | Build and install |
 | An action `view` that is not one of your views, or set on a worker action | Install |
 | An unknown capability id | Install |
+| An `intro` with no notes or more than 3, an empty or too long title, text or badge, a control character in one, or a note `view` that is not one of your views | Install |
 | A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
 | `minHost` newer than this Mini, or `maxHost` older than it | Install, update and developer-mode link |

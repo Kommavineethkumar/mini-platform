@@ -40,6 +40,11 @@ evidence.e2e.mjs
 focus.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
+# Added 2026-12-10 with the Agent harness work: calls every tool the Agent can see, on a throwaway profile with
+# seeded data. The calls go through the real host's tool router; 222 worker actions and 48 window-view actions
+# are each asserted ok, refused as designed, or skipped with a reason. No model is involved. Passed three
+# real-binary runs in a row, about 5 min each.
+host-tools.e2e.mjs
 idp-onboarding.e2e.mjs
 # Needs git on PATH and the packed Portal app (packages/dev.mini.portal.minipkg, which `pnpm build` writes).
 knowledge-ui.e2e.mjs
@@ -60,6 +65,7 @@ cross-app.e2e.mjs
 # Added in wave 2 Task 14 (new): a person joins a team from an invite and onboards (SH-04, SH-05, PO-02). A scratch Portal
 # and a fresh profile; 13 checks passed, 0 failed, twice in a row at 4a103524 (fix round 3; task-14-fix3-e2e-run1.log and run2.log, see the Task 14 report).
 first-run.e2e.mjs
+portal-team.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
 phone-review.e2e.mjs
@@ -74,6 +80,7 @@ portal-refresh-cost.e2e.mjs
 portal-live.e2e.mjs
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
+pop-dock.e2e.mjs
 project-move.e2e.mjs
 project-search.e2e.mjs
 projecthome.e2e.mjs
@@ -99,11 +106,73 @@ terminal.e2e.mjs
 #                       fix (notes2: rollout-rehearsal; canvas1: rollout-rehearsal and messages-own-bots). Full runs with
 #                       no FAIL lines: notes1 of that batch, then every notes and canvas run on the later fix builds
 #                       up to e905bab1 (7 notes, 7 canvas; the browser runs are below). messages-own-bots has failed once (canvas1), passed 3 of 3 alone, cause not found.
+#                       2026-12-10, main at 1d7f32d2e and feat/canvas-whimsical, each built into its own target directory:
+#                       offline-reconnect failed every run on both (1 of 1 main, 1 of 1 branch, after 4 of 4 reported).
+#                       The script was stale, not the SDK: since 943aeba2c its queue helper lists the outbox rows in kv
+#                       key order, and a write that supersedes a queued one keeps the old row's key under a later id, so
+#                       the listing was never the replay order. It now sorts by record id as collabOutbox does: 4 of 4
+#                       alone (2 canvas, 2 default app), then passed in both full canvas runs.
+#                       board-review-workflow ended the whole process on both (unhandled waitForResponse timeout, no
+#                       summary): since 943aeba2c the task sheet's button is "Review completion" and opens a dialog whose
+#                       "Mark as done" sends the move, and the script still clicked "Save" and waited for a PATCH. Script
+#                       fixed: 3 of 3 alone (2 branch binary, 1 main binary), passed in both full canvas runs.
+#                       Six more failed every full run on main and the branch alike; all six were the script, none the
+#                       product, and none came from the branch. board-review-settings: the kit checkbox (8f25fa04a) lays
+#                       a hit layer over its label, so a click aimed at the label text never landed; the script now
+#                       checks the checkbox by role. canvas-ui-live, canvas-feedback: the board scenarios before them
+#                       left both hosts' active context on a project, so the shell showed the project's canvas while the
+#                       script wrote to the workspace's; they pass alone with --only, which is why they were once
+#                       recorded as passing. The board scenarios now put both hosts back on the workspace.
+#                       portal-messages-ui: setViewportSize on a headed Chrome left the page laid out taller than the
+#                       window, so a click in the bottom strip never reached the dialog; the script now sizes the window
+#                       itself. bot-task-colleague, company-end-to-end: since 47f7e833f a "post" must name the report
+#                       that was read ("reviewed"); the script now passes what "held" returned.
+#                       canvas-big-move (intermittent, about 1 run in 14 alone): the script counted B's refetches of
+#                       the last creates, still arriving when the drag began, as refetches of the drag. It now counts
+#                       only those at or past the last create: 20 of 20 alone.
+#                       After these: the six 3 of 3 together, then 2 of 2 full canvas runs with no FAIL lines.
+#                       canvas-big-move failed 1 of the 2 full runs (intermittent, as before).
+#                       2026-12-10, feat/canvas-whimsical at 6fb7dc07e (script as of 7b47f79e9), full runs with the default
+#                       app (Notes), --app dev.mini.canvas and --app dev.mini.browser, CHROME and the engine variable
+#                       below both set to the Chrome for Testing that tools/chrome-path.mjs prints.
+#                       Notes and Canvas: 6 of 6 full runs each with no FAIL lines (39 and 43 ok lines in the last three).
+#                       Browser: 37 ok lines and one FAIL, browser-walkthrough, in each of the last three.
+#                       offline-reconnect failed 1 of the first 3 full runs ("B's queue is not empty after the flush"):
+#                       the SDK deletes each sent row after the portal answers, one kv call per row, and the script read
+#                       the queue once as soon as A saw the writes. It now waits up to 5 s for the queue to empty:
+#                       0 of 15 full runs since.
+#                       browser-walkthrough: failed 6 of 6 full Browser runs and 12 of 12 alone at 6fb7dc07e, on main alike.
+#                       FIXED 2026-12-11 (a047804e7, d6d43b483, script e06d9a594). Three causes:
+#                       1. Engine. Chrome ends one load with Page.loadEventFired and Page.frameStoppedLoading, and the
+#                       history read after it sent a third "loaded". pages.ts counts "loaded" as the document identity
+#                       (reader, highlights, review, walkthrough), so the follower saw the count move on one address and
+#                       reported "The tab changed before Mini could confirm the walkthrough page". The Chromium engine
+#                       now sends "loaded" once per document, after that document's "navigated"; history changes go out
+#                       as "navigated" only (docs/CONTRACT.md, lifecycle_tests.rs).
+#                       2. Browser. lazyModule remounted a dialog on the first re-render after its chunk resolved, so the
+#                       Live walkthrough dialog was rebuilt under the pointer: the "Join" click's "element is not
+#                       stable" (lazy.test.tsx).
+#                       3. Script. The follower bar's notices are kit Banners (assertive live region, no role="alert"),
+#                       so the sign-in redirect notice was never read; and "Share this page" is refused while the page
+#                       is still loading, so the script now clicks again when it reads that note and says so.
+#                       After: alone 39 of 40 (7 of 8, then 32 of 32 once the share retry was in); 6 of 6 in full Browser
+#                       runs at e06d9a594. The one failure, "Bob's Browser opening the next page after rejoining", was
+#                       not explained: it did not recur, and no later run logged a share retry, so the retry is not
+#                       shown to be its fix. That step now reports the room step and both bars if it stops again.
+#                       Not explained either: '[aria-label="Start a walkthrough"]' matching two sections (1 run before
+#                       the fix, none since), and Bob's "not invited" banner not showing (1 run before, none since).
+#                       Full Browser runs at e06d9a594: 5 of 6 with no FAIL lines (38 ok). The sixth failed
+#                       board-review-settings (5 s timeout waiting for the "Require review before Done" checkbox), cause
+#                       not found: 10 of 10 alone on this binary and 10 of 10 on the baseline binary.
+#                       With Google Chrome as CHROME on this managed Mac the Playwright browser can be closed under
+#                       the script (see tools/chrome-path.mjs); use Chrome for Testing.
 #                       Still out: every run has INCONCLUSIVE lines for scenarios the chosen --app skips (Notes UI, Canvas UI,
-#                       Browser UI, Messages). browser-walkthrough runs only with --app dev.mini.browser AND
-#                       MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary (else inconclusive). Run so
-#                       once (Task 9, Google Chrome): FAIL "timed out after 60000 ms waiting for Bob's 'presenter is away'
-#                       banner", cause not investigated. Gating needs flags: a list entry is a bare script name, so
+#                       Browser UI, Messages). The Canvas run covers everything except notes-ui-live, notes-brief
+#                       (both pass in the Notes run) and browser-walkthrough. browser-walkthrough runs only with
+#                       --app dev.mini.browser AND MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM set to a Chromium binary
+#                       (else inconclusive). The Task 9 failure there ("timed out after 60000 ms waiting for Bob's
+#                       'presenter is away' banner") did not recur in the 6 full runs above (banner shown after 34-39 s).
+#                       Gating needs flags: a list entry is a bare script name, so
 #                       one entry per --app flag would need the list format to accept arguments.
 # canvas-perf.mjs       a benchmark that writes a summary, not a pass/fail test.
 # relay-efficiency.e2e.mjs  opens a real Cloudflare quick tunnel; needs a public network service.
@@ -131,4 +200,9 @@ teamboard.e2e.mjs
 theme-dusk.e2e.mjs
 vault.e2e.mjs
 voice.e2e.mjs
-voice-island.e2e.mjs
+
+# Added 2026-12-10: the Canvas features of feat/canvas-whimsical (connectors and shape kinds, snapping and tidy, export,
+# command menu, presenting, links, Mermaid, mind maps, history, Describe a diagram against a scripted model), driven in
+# Mini's real shell page. 15 of 15 checks, twice in a row against a debug binary built from the same tree. It takes
+# about a minute and a half: the history checks wait for the board to go quiet before the first moment is recorded.
+canvas-features.e2e.mjs

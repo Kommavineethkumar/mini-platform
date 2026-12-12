@@ -74,11 +74,11 @@ pub trait LoginBackend {
 /// that never registered touches nothing.
 pub fn reconcile(backend: &dyn LoginBackend, want: bool) -> LoginStatus {
     if want {
-        return backend.register().unwrap_or_else(|e| LoginStatus::Unavailable(e));
+        return backend.register().unwrap_or_else(LoginStatus::Unavailable);
     }
     match backend.status() {
         LoginStatus::Off | LoginStatus::Unavailable(_) => LoginStatus::Off,
-        _ => backend.unregister().unwrap_or_else(|e| LoginStatus::Unavailable(e)),
+        _ => backend.unregister().unwrap_or_else(LoginStatus::Unavailable),
     }
 }
 

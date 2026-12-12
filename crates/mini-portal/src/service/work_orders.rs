@@ -11,6 +11,11 @@
 //! cannot both win.
 
 use super::{audit, conflict};
+#[path = "work_order_timeline.rs"]
+pub mod timeline;
+#[path = "work_order_assignment.rs"]
+pub mod assignment;
+
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::redact;
@@ -200,7 +205,7 @@ fn view(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow, s: &Sides) -> MiniResult
         (true, false) => "requesting",
         _ => "receiving",
     };
-    Ok(json!({
+    let mut view = json!({
         "id": w.id,
         "status": w.status,
         "side": side,
@@ -219,7 +224,112 @@ fn view(tx: &mut dyn Tx, user: &User, w: &WorkOrderRow, s: &Sides) -> MiniResult
         "can": caps(tx, user, w)?,
         "createdAt": w.created_at,
         "updatedAt": w.updated_at,
-    }))
+    });
+    if let Some(hold) = tx.active_goal_hold(&w.id)? {
+        view["acceptanceHold"] = json!({"holdId":hold.id,"heldAt":hold.created_at,"scope":"new_acceptance_only"});
+        view["can"]["accept"] = json!(false);
+    }
+    if s.receiving && matches!(w.status, WorkOrderStatus::Accepted | WorkOrderStatus::Delivered)
+        && (w.status == WorkOrderStatus::Accepted || tx.fixture_dispatch_for_order(&w.id)?.is_some())
+        && in_ws(tx, user, Perm::WriteTasks, &w.to_workspace_id)?
+    {
+        let receiving = workspace(tx, &w.to_workspace_id)?;
+        if leads(tx, user, &receiving)? {
+            view["canControlFixtureDispatch"] = json!(true);
+        }
+    }
+    if let Some(service) = tx.work_order_service(&w.id)? {
+        view["service"] = super::agent_services::describe(tx, &service, false)?;
+    }
+    Ok(view)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignmentPreflightQuery {
+    pub nominee: String,
+}
+
+fn assignment_review_scene(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(WorkOrderRow, Workspace)> {
+    let (order, scope) = load(tx, user, id)?;
+    let receiving = workspace(tx, &order.to_workspace_id)?;
+    if !scope.receiving || !in_ws(tx, user, Perm::WriteTasks, &receiving.id)? || !leads(tx, user, &receiving)? {
+        return Err(MiniError::not_found("Work order not found."));
+    }
+    Ok((order, receiving))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignmentNomineesQuery { pub q: String }
+
+pub fn assignment_nominees(tx: &mut dyn Tx, user: &User, id: &str, query: AssignmentNomineesQuery) -> MiniResult<Value> {
+    let (order, receiving) = assignment_review_scene(tx, user, id)?;
+    if order.status != WorkOrderStatus::Accepted { return Err(conflict("This order is no longer accepted.")); }
+    let query = query.q.trim();
+    if !(2..=80).contains(&query.chars().count()) { return Err(MiniError::invalid("Enter 2 to 80 characters of a teammate’s name.")); }
+    let term = query.to_lowercase();
+    let mut matched = tx.scope_members(MemberScope::Workspace, &receiving.id)?;
+    matched.retain(|member| member.name.to_lowercase().contains(&term)
+        && order.owner_user_id.as_deref() != Some(member.user_id.as_str()));
+    matched.sort_unstable_by(|a, b| (&a.name, &a.user_id).cmp(&(&b.name, &b.user_id)));
+    let mut people = Vec::new();
+    for member in matched {
+        if let Some(person) = tx.user_by_id(&member.user_id)? {
+            if in_ws(tx, &person, Perm::WriteTasks, &receiving.id)? {
+                people.push(json!({"id":member.user_id, "name":member.name}));
+                if people.len() > 20 { break; }
+            }
+        }
+    }
+    let has_more = people.len() > 20;
+    people.truncate(20);
+    Ok(json!({"workOrderId":order.id, "query":query, "people":people, "hasMore":has_more}))
+}
+
+/// A receiving lead's read of the exact order and chosen teammate. This does not authorize an
+/// offer or assert that Portal has observed all work. Do not return any execution identifiers.
+pub fn assignment_preflight(tx: &mut dyn Tx, user: &User, id: &str, query: AssignmentPreflightQuery) -> MiniResult<Value> {
+    let (order, receiving) = assignment_review_scene(tx, user, id)?;
+    assignment_preflight_for(tx, user, &order, &receiving, query.nominee.trim())
+}
+
+pub(super) fn fixture_requires_assignment_review(state: Option<&str>) -> bool {
+    state.is_some_and(|state| !matches!(state, "not_queued" | "finished" | "failed" | "revoked" | "cancelled"))
+}
+
+fn assignment_preflight_for(tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, receiving: &Workspace, nominee: &str) -> MiniResult<Value> {
+    if nominee.is_empty() || nominee.len() > 128 {
+        return Err(MiniError::invalid("Choose a receiving teammate."));
+    }
+    let eligible = match tx.user_by_id(nominee)? {
+        Some(person) => tx.scope_member_role(MemberScope::Workspace, &receiving.id, &person.id)?.is_some()
+            && in_ws(tx, &person, Perm::WriteTasks, &receiving.id)?,
+        None => false,
+    };
+    let fixture = super::p107_fixture_dispatch::shared_status(tx, order, now_ms())?;
+    let fixture_state = fixture.as_ref().and_then(|value| value["state"].as_str());
+    let mut blockers = Vec::new();
+    if order.status != WorkOrderStatus::Accepted { blockers.push("order_not_accepted"); }
+    if !eligible { blockers.push("nominee_ineligible"); }
+    if order.owner_user_id.as_deref() == Some(nominee) { blockers.push("already_assigned"); }
+    if order.bot_id.is_some() { blockers.push("registered_agent_requires_review"); }
+    // A terminal fixture or lack of a fixture is not evidence about private Agent execution.
+    if fixture_requires_assignment_review(fixture_state) {
+        blockers.push("fixture_dispatch_requires_review");
+    }
+    let mut view = json!({
+        "workOrderId": order.id, "nomineeId": nominee, "nomineeEligible": eligible,
+        "fixtureState": fixture_state, "blockers": blockers, "agentExecution": "not_observed_by_portal",
+    });
+    if blockers.is_empty() {
+        let delivery = tx.deliverable_for_work_order(&order.id)?;
+        let binding = json!(["p129-assignment-offer-v1", user.id, nominee, order.id, receiving.id, order.status,
+            order.owner_user_id, order.bot_id, order.objective, order.acceptance, order.history.len(), order.updated_at,
+            delivery.map(|row| (row.id, row.updated_at, super::hash_token(&row.body))), fixture]);
+        view["reviewBinding"] = json!(super::hash_token(&binding.to_string()));
+    }
+    Ok(view)
 }
 
 /// `GET /workspaces/{ws}/work-orders` — what this team sent and received, and the teams it can send to.
@@ -252,9 +362,21 @@ pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     Ok(json!({"order": view(tx, user, &w, &s)?}))
 }
 
+pub(super) fn request_key(raw: Option<&str>) -> MiniResult<Option<&str>> {
+    let key = raw.map(str::trim).filter(|k| !k.is_empty());
+    if key.is_some_and(|k| k.chars().count() > MAX_KEY_CHARS) {
+        return Err(MiniError::invalid(format!("key must be at most {MAX_KEY_CHARS} characters.")));
+    }
+    Ok(key)
+}
+
 /// `POST /workspaces/{ws}/work-orders` — send an order from this team to another. Sending the same request
 /// again (same key, or the same open request with no key) returns the first order with `duplicate: true`.
 pub fn create(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn) -> MiniResult<Value> {
+    create_with_service(tx, user, ws_id, input, None)
+}
+
+pub(super) fn create_with_service(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn, service: Option<(&str, i64)>) -> MiniResult<Value> {
     perm::require(tx, user, Perm::WriteTasks, &Target::Workspace(ws_id.to_string()))?;
     let from = workspace(tx, ws_id)?;
     let to = tx
@@ -267,26 +389,33 @@ pub fn create(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn) -> 
     let objective = text("objective", &input.objective)?;
     let acceptance = text("acceptance", &input.acceptance)?;
     let links = clean_links(input.links)?;
-    let key = input.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
-    if key.is_some_and(|k| k.chars().count() > MAX_KEY_CHARS) {
-        return Err(MiniError::invalid(format!("key must be at most {MAX_KEY_CHARS} characters.")));
-    }
+    let key = request_key(input.key.as_deref())?;
 
-    let same = |w: &WorkOrderRow| {
+    let same_content = |w: &WorkOrderRow| {
         w.to_workspace_id == to.id && w.objective == objective && w.acceptance == acceptance && w.links == links
     };
-    let earlier = match key {
-        Some(k) => {
-            let found = tx.work_order_by_key(&from.id, k)?;
-            if found.as_ref().is_some_and(|w| !same(w)) {
+    let same_service = |tx: &mut dyn Tx, w: &WorkOrderRow| -> MiniResult<bool> {
+        let attached = tx.work_order_service(&w.id)?;
+        Ok(attached.as_ref().map(|s| (s.id.as_str(), s.revision)) == service)
+    };
+    let earlier = if let Some(k) = key {
+        let found = tx.work_order_by_key(&from.id, k)?;
+        if let Some(w) = &found {
+            if !same_content(w) || !same_service(tx, w)? {
                 return Err(conflict("That key was already used for a different work order."));
             }
-            found
         }
-        None => tx
-            .work_orders_for_workspace(&from.id)?
-            .into_iter()
-            .find(|w| w.from_workspace_id == from.id && w.requested_by == user.id && w.status.is_open() && same(w)),
+        found
+    } else {
+        let mut found = None;
+        for w in tx.work_orders_for_workspace(&from.id)? {
+            if w.from_workspace_id == from.id && w.requested_by == user.id && w.status.is_open()
+                && same_content(&w) && same_service(tx, &w)? {
+                found = Some(w);
+                break;
+            }
+        }
+        found
     };
     if let Some(w) = earlier {
         let s = sides(tx, user, &w)?;
@@ -316,6 +445,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, ws_id: &str, input: WorkOrderIn) -> 
         updated_at: now,
     };
     tx.insert_work_order(&w)?;
+    if let Some((id, revision)) = service { tx.link_work_order_service(&w.id, id, revision)?; }
     audit(
         tx,
         Some(&w.org_id),
@@ -383,6 +513,9 @@ pub fn step(tx: &mut dyn Tx, user: &User, id: &str, step: &str, input: StepIn) -
             }
             if !was.is_open() {
                 return Err(settled(if target == Declined { "declined" } else { "accepted" }));
+            }
+            if target == Accepted && tx.active_goal_hold(&w.id)?.is_some() {
+                return Err(conflict("This request is held for goal review. Release its acceptance hold before accepting."));
             }
             w.status = target;
             match target {

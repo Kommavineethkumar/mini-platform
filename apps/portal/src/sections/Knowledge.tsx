@@ -4,8 +4,9 @@ import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
-  SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
-  type EntryHead, type RepoForm, type RepoStatus,
+  ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
+  refreshedLine, treeChanges,
+  type EntryHead, type RepoForm, type RepoStatus, type Tree,
 } from "../knowledge";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
@@ -36,6 +37,20 @@ export function Knowledge() {
   const refresh = () => { setTick((n) => n + 1); void tree.reload(); if (manage) void status.reload(); };
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+
+  // PTL-10: the Refresh button says what changed in the folder on screen. Only a read that came back counts; a failed one
+  // keeps the old rows and says nothing about changes.
+  const baseline = useRef<Tree | null>(null);
+  const [refreshed, setRefreshed] = useState<{ path: string; text: string } | null>(null);
+  const refreshNow = () => { baseline.current = tree.data ?? null; setRefreshed(null); refresh(); };
+  useEffect(() => {
+    const before = baseline.current;
+    if (!before || tree.loading) return;
+    baseline.current = null;
+    if (tree.error || !tree.data || tree.data === before) return;
+    const changed = treeChanges(before, tree.data);
+    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+  }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
 
@@ -80,7 +95,7 @@ export function Knowledge() {
 
   const onChanged = async () => { setTick((n) => n + 1); await tree.reload(); if (manage) await status.reload(); };
   const reset = () => { setLabels({}); openFolder(""); };
-  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); };
+  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); setRefreshed(null); baseline.current = null; };
   const connected = tree.data ? tree.data.connected : true;
 
   const body = () => {
@@ -94,16 +109,18 @@ export function Knowledge() {
           if (t.path !== path) return <LoadingRows />;
           const note = staleNote(t.stamp, now);
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <nav aria-label="Folder" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+              <nav aria-label="Folder" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
                 {crumbs(path, labels).map((c, i, all) => (
-                  <span key={c.path} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                    {i === all.length - 1 ? <b style={{ fontWeight: 600 }} aria-current="page">{c.label}</b> : <Button size="sm" kind="ghost" onClick={() => openFolder(c.path)}>{c.label}</Button>}
+                  <span key={c.path} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}>
+                    {i === all.length - 1 ? <b style={{ fontWeight: "var(--fw-semibold)" }} aria-current="page">{c.label}</b> : <Button size="sm" kind="ghost" onClick={() => openFolder(c.path)}>{c.label}</Button>}
                     {i < all.length - 1 && <span class="muted" aria-hidden="true">/</span>}
                   </span>
                 ))}
               </nav>
               {note && <Note icon="clock">{note}</Note>}
+              {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
+              {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
               {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
                 <>
                   {t.folders.length > 0 && (
@@ -113,7 +130,7 @@ export function Knowledge() {
                           <button type="button" class="portal-rowbtn" onClick={() => openFolder(f.path)}>
                             <Icon name="folder" size={16} color="var(--muted)" />
                             <span style={{ flex: 1, minWidth: 0 }}>
-                              <span class="ell" style={{ display: "block", fontWeight: 600 }}>{f.label}</span>
+                              <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{f.label}</span>
                               {f.fault && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{FAULT_TEXT}</span>}
                             </span>
                             {f.fault && <Pill kind="warn" icon="lock">Access file error</Pill>}
@@ -125,6 +142,7 @@ export function Knowledge() {
                   {t.entries.length > 0 && <EntryList entries={t.entries} labels={labels} onOpen={setEntryPath} label="Entries" />}
                 </>
               )}
+              <p class="muted" style={{ margin: 0, fontSize: "var(--fs-meta)" }}>{ACCESS_NOTE}</p>
             </div>
           );
         }}
@@ -136,9 +154,9 @@ export function Knowledge() {
     <Page>
       <PageHead title="Knowledge" sub={s.org.name} />
       {connected && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
-          <Button icon="refresh" onClick={refresh}>Refresh</Button>
+          <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}
       {body()}
@@ -155,7 +173,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
           <button type="button" class="portal-rowbtn" onClick={() => onOpen(e.path)}>
             <Icon name={e.kind === "link" ? "link" : "doc"} size={16} color="var(--muted)" />
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span class="ell" style={{ display: "block", fontWeight: 600 }}>{e.title}</span>
+              <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{e.title}</span>
               <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
                 {e.snippet === undefined ? `${e.kind}${e.author ? ` · ${e.author}` : ""} · updated ${ago(e.updatedAt)}` : entryFolderLabel(e.path, labels)}
               </span>
@@ -174,7 +192,7 @@ function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: 
   return (
     <Async res={res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {staleNote(r.stamp, now) && <Note icon="clock">{staleNote(r.stamp, now)}</Note>}
           <EntryList entries={r.results} labels={labels} onOpen={onOpen} label="Search results" />
         </div>
@@ -186,7 +204,7 @@ function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
   const res = useResource(() => api.knowledgeEntry(org, path), [org, path, tick]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
       <Async res={res}>
         {({ entry, stamp }) => {
@@ -194,11 +212,11 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
           const note = staleNote(stamp, now);
           const link = safeLink(entry.url);
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               {note && <Note icon="clock">{note}</Note>}
               <div>
                 <h2 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>{entry.title}</h2>
-                <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: "var(--fs-meta)", marginTop: 4 }}>
+                <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
                   <Pill kind="neutral">{entry.kind}</Pill>
                   {entry.author && <span>{entry.author}</span>}
                   <span>Updated {ago(entry.updatedAt)}</span>
@@ -210,7 +228,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
                   {link ? <a href={link} target="_blank" rel="noopener noreferrer">{link}</a> : <span class="mono">{entry.url}</span>}
                 </div>
               )}
-              <Card style={{ padding: 14 }}>
+              <Card style={{ padding: "var(--sp-35)" }}>
                 <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{entry.text}</div>
               </Card>
             </div>
@@ -255,24 +273,24 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
           const icon = line.kind === "ok" ? "check" : line.kind === "neutral" ? "info" : "warn";
           const usable = d.available;
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               <Note icon={icon}>{line.text}</Note>
               {d.connected && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{plural(d.counts.entries, "entry", "entries")} in {plural(d.counts.folders, "folder")}</div>}
-              <Card style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+              <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
                 <Field label="Repository address" value={form.url} onInput={(v) => set("url", v)} placeholder="https://example.com/team/knowledge.git" disabled={!usable} />
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <Field label="Branch" value={form.branch} onInput={(v) => set("branch", v)} placeholder="Default branch" disabled={!usable} />
                   <Field label="User name" value={form.username} onInput={(v) => set("username", v)} placeholder="Optional" disabled={!usable} />
                 </div>
-                <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <legend style={{ padding: 0, marginBottom: 6, fontSize: 12.5, fontWeight: 600 }}>Sign-in</legend>
+                <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+                  <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: 12.5, fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
                   <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
                     items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
                 </fieldset>
                 {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}
                 {form.auth === "sshKey" && <Field label="SSH key file name" mono value={form.sshKey} onInput={(v) => set("sshKey", v)} disabled={!usable} />}
                 {stored?.tokenSet && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Choosing SSH key or None removes the saved token.</div>}
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
                   <Button kind="primary" disabled={busy || !canSave(form, usable)} onClick={save}>Save</Button>
                   <Button disabled={busy || !usable || !d.connected || d.syncing} onClick={sync}>Sync now</Button>
                   {d.connected && <Button kind="danger" disabled={busy} onClick={disconnect}>Disconnect</Button>}
@@ -280,21 +298,21 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
               </Card>
               {d.faults.length > 0 && (
                 <div>
-                  <b style={{ fontSize: 13 }}>Folders with a problem</b>
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.faults.map((f) => <li key={f.folder}><span class="mono">{f.folder}</span>: {f.message}</li>)}</ul>
+                  <b style={{ fontSize: "var(--fs-body)" }}>Folders with a problem</b>
+                  <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18 }}>{d.faults.map((f) => <li key={f.folder}><span class="mono">{f.folder}</span>: {f.message}</li>)}</ul>
                 </div>
               )}
               {d.unattached.length > 0 && (
                 <div>
-                  <b style={{ fontSize: 13 }}>Folders without a home</b>
+                  <b style={{ fontSize: "var(--fs-body)" }}>Folders without a home</b>
                   <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>No workspace or project matches this folder. Rename the folder to the workspace's short name.</div>
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.unattached.map((u) => <li key={u}><span class="mono">{u}</span></li>)}</ul>
+                  <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18 }}>{d.unattached.map((u) => <li key={u}><span class="mono">{u}</span></li>)}</ul>
                 </div>
               )}
               {d.skipped.length > 0 && (
                 <div>
-                  <b style={{ fontSize: 13 }}>Files left out</b>
-                  <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.skipped.map((k) => <li key={k.path}><span class="mono">{k.path}</span>: {SKIP_REASON[k.reason] ?? k.reason}</li>)}</ul>
+                  <b style={{ fontSize: "var(--fs-body)" }}>Files left out</b>
+                  <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18 }}>{d.skipped.map((k) => <li key={k.path}><span class="mono">{k.path}</span>: {SKIP_REASON[k.reason] ?? k.reason}</li>)}</ul>
                   {d.skippedTotal > d.skipped.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>and {d.skippedTotal - d.skipped.length} more</div>}
                 </div>
               )}

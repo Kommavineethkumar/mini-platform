@@ -1,0 +1,370 @@
+// @vitest-environment happy-dom
+// Comments to the Agent (Labs) in the real Canvas: with the switch off nothing of it shows and a click selects as always;
+// with it on, a click on a shape opens the composer, Enter hands the comment to the Agent at once, ⌘Enter queues it (a
+// numbered pin, the "N annotations" pill, kept in `mini.kv`), the tray sends the checked ones as one message, and
+// ⇧⌘Enter adds it to the Agent's chat without a prompt. A personal canvas (its room in the collab host's own kv) is
+// real; `mini.ui`, `mini.kv` and the settings event are faked.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { personalCollabScope, type CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({
+  collab: undefined as unknown, kv: undefined as unknown, settings: {} as Record<string, unknown>,
+  settingsCbs: new Set<(s: unknown) => void>(), openView: vi.fn(), toast: vi.fn(),
+  call: undefined as undefined | ((action: string, input: unknown) => Promise<unknown>),
+}));
+vi.mock("@mini/sdk", async (actual) => ({
+  ...(await actual<typeof import("@mini/sdk")>()),
+  mini: {
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "ws_1" }; },
+    get settings() { return mocks.settings; }, get call() { return mocks.call; }, view: { params: {} },
+    on: (event: string, cb: (s: unknown) => void) => {
+      if (event !== "settings") return () => {};
+      mocks.settingsCbs.add(cb);
+      return () => { mocks.settingsCbs.delete(cb); };
+    },
+    ui: { setTitle: vi.fn(), toast: (...a: unknown[]) => mocks.toast(...a), openView: (...a: unknown[]) => mocks.openView(...a) },
+    activeInterval: () => () => {},
+  },
+}));
+import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import { queueKey, type AgentLaunch } from "../src/annotate";
+import { sentKey } from "../src/agentReplies";
+import { validShape, type BoxShape as Shape } from "../src/model";
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
+// ---- the 2D context draws nothing; the stage has a size
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, { get: (_t, k) => (k === "measureText" ? (s: string) => ({ width: s.length * 7 }) : () => {}) })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+function fakeKv() {
+  const store = new Map<string, unknown>();
+  return {
+    store,
+    async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
+    async set(key: string, value: unknown) { store.set(key, copy(value)); },
+    async delete(key: string) { store.delete(key); },
+    async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+  };
+}
+
+/** A personal `mini.collab`: its rooms live in its own kv, on this device. */
+function fakeCollab(scope: CollabScope) {
+  const kv = fakeKv();
+  const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
+  const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  return collab;
+}
+
+const SCOPE = personalCollabScope("local:ws_1", { workspace: "My space" });
+const shape = (o: Partial<Shape>): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
+const HEADING = "abc:1", BOX = "abc:2";
+
+const host = document.createElement("div");
+document.body.append(host);
+let collab: MiniCollab | undefined, kv: ReturnType<typeof fakeKv>;
+afterEach(() => { render(null, host); mocks.call = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
+
+const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** A canvas with an "Event heading" text and a rectangle, the Labs switch as given. */
+const mount = async (on: boolean, keep = false) => {
+  if (!keep || !collab) {
+    collab = fakeCollab(SCOPE);
+    kv = fakeKv();
+    const r = await collab.room<Shape, never>("canvas", { validate: validShape });
+    await r.batch([
+      { op: "set", id: HEADING, value: shape({ kind: "text", text: "Event heading", x: 100, y: 100, w: 200, h: 40, fill: "none", stroke: "none", parent: { id: "root", pos: "V" } }), ifSeq: 0 },
+      { op: "set", id: BOX, value: shape({ x: 400, y: 100, parent: { id: "root", pos: "W" } }), ifSeq: 0 },
+    ]);
+    r.close();
+  }
+  mocks.collab = collab;
+  mocks.kv = kv;
+  mocks.settings = { labsAnnotate: on };
+  await act(async () => { render(<App />, host); });
+  await tick(40);
+};
+
+const canvas = () => must(host.querySelector("canvas"), "canvas");
+/** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
+const pointer = async (type: string, wx: number, wy: number) => {
+  await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1 })); });
+};
+const clickAt = async (wx: number, wy: number) => { await pointer("pointerdown", wx, wy); await pointer("pointerup", wx, wy); await tick(); };
+const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const click = async (b: Element | null) => { expect(b).toBeTruthy(); await act(async () => { (b as HTMLElement).click(); }); await tick(); };
+const composer = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment for the Agent"]');
+const type = async (text: string) => {
+  const el = must(composer(), "composer");
+  await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const press = async (o: KeyboardEventInit) => {
+  await act(async () => { must(composer(), "composer").dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...o })); });
+  await tick();
+};
+/** Comment on the shape at (wx, wy) with `text`, ending with the keys in `o`. */
+const comment = async (wx: number, wy: number, text: string, o: KeyboardEventInit) => {
+  await clickAt(wx, wy);
+  expect(composer()).toBeTruthy();
+  await type(text);
+  await press({ key: "Enter", ...o });
+};
+const pill = () => host.querySelector(".annot-pill");
+const launched = (i = 0) => mocks.openView.mock.calls[i]?.[0] as AgentLaunch;
+const enterComments = async () => { await click(button("Comment for the Agent")); expect(button("Comment for the Agent")?.getAttribute("aria-pressed")).toBe("true"); };
+
+describe("Comments to the Agent, switched off", () => {
+  it("shows nothing new, and a click on a shape selects it as always", async () => {
+    await mount(false);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
+    expect(button("Comment for the Agent")).toBeNull();
+    expect(host.querySelector(".annot-pins, .annot-dock, .annot-composer")).toBeNull();
+    expect(host.querySelector(".canvas-app")?.hasAttribute("data-annotating")).toBe(false);
+    await clickAt(150, 120);
+    expect(composer()).toBeNull();
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+    // C is not a shortcut either
+    await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
+    await tick();
+    expect(composer()).toBeNull();
+    expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
+  it("turning it on in Settings shows it at once, and off hides it again", async () => {
+    await mount(false);
+    await act(async () => { for (const cb of mocks.settingsCbs) cb({ labsAnnotate: true }); });
+    await tick();
+    expect(button("Comment for the Agent")).toBeTruthy();
+    await act(async () => { for (const cb of mocks.settingsCbs) cb({ labsAnnotate: false }); });
+    await tick();
+    expect(button("Comment for the Agent")).toBeNull();
+  });
+});
+
+describe("Comments to the Agent, switched on", () => {
+  it("a click on a shape opens the composer; Enter sends that one comment to the Agent now", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(150, 120, "Make this heading easier to scan.", {});
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    const l = launched();
+    expect(l).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
+    expect(l.params).toMatchObject({ send: true, source: "canvas", prompt: 'On my canvas, about the "Event heading" text: Make this heading easier to scan.' });
+    expect(l.params.attachments[0]).toMatchObject({ kind: "text", title: "Canvas · Event heading" });
+    expect(mocks.toast).toHaveBeenCalledWith("Sent to the Agent");
+    expect(composer()).toBeNull();
+    // the click opened the composer instead of selecting
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
+  });
+
+  it("Shift+Enter is a new line, empty text sends nothing, and a click on empty canvas or Escape closes the composer", async () => {
+    await mount(true);
+    await enterComments();
+    await clickAt(150, 120);
+    await press({ key: "Enter" });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await type("line one");
+    await press({ key: "Enter", shiftKey: true });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(composer()).toBeTruthy();
+    await clickAt(700, 500);
+    expect(composer()).toBeNull();
+    await clickAt(450, 150);
+    expect(host.querySelector(".annot-composer")?.getAttribute("aria-label")).toBe("Comment for the Agent on Rectangle");
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    await tick();
+    expect(composer()).toBeNull();
+  });
+
+  it("⌘Enter queues: a numbered pin and the pill; the tray sends the checked ones as one message and clears them", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(150, 120, "Bigger", { metaKey: true });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(composer()).toBeNull();
+    expect(pill()?.textContent).toBe("1 annotation");
+    expect([...host.querySelectorAll(".annot-pin")].map((p) => p.textContent)).toEqual(["1"]);
+    await comment(450, 150, "Round the corners", { ctrlKey: true });
+    await comment(450, 150, "Darker fill", { metaKey: true });
+    expect(pill()?.textContent).toBe("3 annotations");
+    expect([...host.querySelectorAll(".annot-pin")].map((p) => p.textContent)).toEqual(["1", "2", "3"]);
+    // kept on this device, for this board and person
+    const stored = kv.store.get(queueKey(SCOPE.key, SCOPE.self?.id ?? "me")) as { v: number; items: { text: string }[] };
+    expect(stored.items.map((a) => a.text)).toEqual(["Bigger", "Round the corners", "Darker fill"]);
+
+    await click(pill());
+    const tray = must(host.querySelector(".annot-tray"), "tray");
+    expect(tray.querySelector(".annot-head")?.textContent).toBe("3 annotations");
+    expect([...tray.querySelectorAll(".annot-row")].map((r) => r.querySelector(".muted")?.textContent)).toEqual(["#1 · Event heading", "#2 · Rectangle", "#3 · Rectangle"]);
+    // uncheck #2, then send
+    await act(async () => { must(tray.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1], "#2's box").click(); });
+    await tick();
+    await click(button("Send 2 checked to the Agent"));
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    expect(launched().params).toMatchObject({ send: true, source: "canvas", prompt: 'Comments on my canvas:\n1. About the "Event heading" text: Bigger\n2. About a rectangle: Darker fill' });
+    expect(launched().params.attachments).toHaveLength(1);
+    expect(launched().params.attachments[0]?.title).toBe("Canvas · 2 shapes");
+    expect(mocks.toast).toHaveBeenCalledWith("Sent 2 comments to the Agent");
+    // the sent ones leave; the one left is #1 now
+    expect(pill()?.textContent).toBe("1 annotation");
+    expect([...host.querySelectorAll(".annot-row")].map((r) => r.querySelector(".muted")?.textContent)).toEqual(["#1 · Rectangle"]);
+    await tick();
+    expect((kv.store.get(queueKey(SCOPE.key, SCOPE.self?.id ?? "me")) as { items: { text: string }[] }).items.map((a) => a.text)).toEqual(["Round the corners"]);
+
+    // and the queue is still there after the canvas opens again
+    render(null, host);
+    await mount(true, true);
+    expect(pill()?.textContent).toBe("1 annotation");
+    // removing the last one takes the pill away
+    await click(pill());
+    await click(button("Remove #1"));
+    expect(pill()).toBeNull();
+  });
+
+  it("a queued comment's pin follows its shape; once the shape is deleted the pin hides and the tray says so", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(450, 150, "Round the corners", { metaKey: true });
+    const pin = must(host.querySelector<HTMLElement>(".annot-pin"), "pin");
+    await tick(40);
+    // the rectangle's top-left (400, 100) on screen, at zoom 1 from (-40, -40)
+    expect(pin.style.transform).toBe("translate(440px, 140px) translate(-50%, -50%)");
+    expect(pin.style.visibility).toBe("");
+    // leave comment mode, select the rectangle and delete it
+    await click(button("Comment for the Agent"));
+    await clickAt(450, 150);
+    await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await tick(40);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape");
+    expect(must(host.querySelector<HTMLElement>(".annot-pin"), "pin").style.visibility).toBe("hidden");
+    await click(pill());
+    expect(host.querySelector(".annot-row .muted")?.textContent).toBe("#1 · Rectangle · shape removed");
+    // it can still be sent, as it was when queued
+    await click(button("Send 1 checked to the Agent"));
+    expect(launched().params.prompt).toBe("Comments on my canvas:\n1. About a rectangle: Round the corners");
+    expect(pill()).toBeNull();
+  });
+
+  it("⇧⌘Enter adds the comment to the Agent's chat: no prompt, no send", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(450, 150, "Too much padding", { metaKey: true, shiftKey: true });
+    expect(mocks.openView).toHaveBeenCalledTimes(1);
+    const l = launched();
+    expect(l.slot).toBe("sidebar-panel");
+    expect(l.params).not.toHaveProperty("prompt");
+    expect(l.params).not.toHaveProperty("send");
+    expect(l.params.attachments[0]?.text).toContain("Too much padding");
+    expect(mocks.toast).toHaveBeenCalledWith("Added to the Agent chat");
+    expect(pill()).toBeNull();
+  });
+
+  it("the buttons do the same without the keyboard, and a refused hand-off keeps the comment", async () => {
+    await mount(true);
+    await enterComments();
+    await clickAt(150, 120);
+    await type("Bigger");
+    mocks.openView.mockImplementationOnce(() => { throw new Error("Not allowed to open other apps."); });
+    await click(button("Send to the Agent now"));
+    expect(composer()?.value).toBe("Bigger");
+    expect(host.querySelector(".toast-wrap")?.textContent).toContain("Not allowed to open other apps.");
+    expect(mocks.toast).not.toHaveBeenCalled();
+    await click(button("Queue for the Agent"));
+    expect(pill()?.textContent).toBe("1 annotation");
+    await clickAt(150, 120);
+    await type("Also this");
+    await click(button("Add to the Agent chat"));
+    expect(launched(1).params).not.toHaveProperty("prompt");
+  });
+
+  it("sends a picture of the board around the shape, numbered as the message when several go together", async () => {
+    const shot = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+    try {
+      await mount(true);
+      await enterComments();
+      await comment(150, 120, "Bigger", {});
+      expect(launched().params.attachments).toHaveLength(2);
+      expect(launched().params.attachments[1]).toEqual({ kind: "image", title: "Canvas picture · Event heading", mediaType: "image/png", data: "iVBORw0KGgo=" });
+      await comment(150, 120, "Bolder", { metaKey: true });
+      await comment(450, 150, "Rounder", { metaKey: true });
+      await click(pill());
+      await click(button("Send 2 checked to the Agent"));
+      expect(launched(1).params.attachments.map((x) => x.kind)).toEqual(["text", "image"]);
+      expect(launched(1).params.attachments[0].text).toContain("marked with its number");
+    } finally { shot.mockRestore(); }
+  });
+
+  it("a comment sent now keeps a pin that brings the Agent's answer back beside the shape, kept on this device", async () => {
+    let sentAt = 0;
+    mocks.call = vi.fn(async (action: string) => {
+      if (action === "agent.runs.list.v1") {
+        return { runs: [
+          { id: "run_bot", title: "Daily digest", startedAt: sentAt + 100, triggerSource: "trg_1", status: "running" },
+          { id: "run_1", title: 'On my canvas, about the "Event heading" text: Make this…', startedAt: sentAt + 300, status: "running" },
+        ] };
+      }
+      if (action === "agent.run.get.v1") return { runId: "run_1", status: "done", text: "Try a 32px heading and a shorter line." };
+      throw new Error(`unexpected ${action}`);
+    });
+    await mount(true);
+    await enterComments();
+    sentAt = Date.now();
+    await comment(150, 120, "Make this heading easier to scan.", {});
+    const pin = () => host.querySelector<HTMLButtonElement>(".annot-sent");
+    expect(pin()?.getAttribute("data-state")).toBe("finding");
+    expect(pin()?.getAttribute("aria-label")).toBe("The Agent on Event heading: Sent. Waiting for the Agent to start.");
+    await tick(1700);
+    expect(pin()?.getAttribute("data-state")).toBe("answered");
+    expect(mocks.call).toHaveBeenCalledWith("agent.run.get.v1", { task: "run_1" });
+    // it sits on the heading's top-left corner, like a queued pin
+    expect(must(pin()).style.transform).toBe("translate(140px, 140px) translate(-50%, -50%)");
+
+    await click(pin());
+    const card = must(host.querySelector('[role="dialog"][aria-label="The Agent on Event heading"]'), "answer card");
+    expect(card.querySelector(".annot-said")?.textContent).toBe("You Make this heading easier to scan.");
+    expect(card.querySelector(".annot-state")?.textContent).toBe("The Agent answered.");
+    expect(card.querySelector(".annot-reply")?.textContent).toBe("Try a 32px heading and a shorter line.");
+    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Open the Agent") ?? null);
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    await tick();
+    expect(host.querySelector(".annot-answer")).toBeNull();
+
+    // the canvas opens again: the answer is still there, read from this device, and Clear takes it away
+    render(null, host);
+    mocks.call = vi.fn(async () => ({ runs: [] }));
+    await mount(true, true);
+    expect(pin()?.getAttribute("data-state")).toBe("answered");
+    await click(pin());
+    await click(button("Clear the Agent's answers on Event heading"));
+    expect(pin()).toBeNull();
+    await tick();
+    expect(kv.store.get(sentKey(SCOPE.key, SCOPE.self?.id ?? "me"))).toEqual({ v: 1, items: [] });
+  });
+
+  it("adding a comment to the Agent's chat sends nothing, so it leaves no pin", async () => {
+    mocks.call = vi.fn(async () => ({ runs: [] }));
+    await mount(true);
+    await enterComments();
+    await comment(450, 150, "Too much padding", { metaKey: true, shiftKey: true });
+    expect(host.querySelector(".annot-sent")).toBeNull();
+  });
+
+  it("C opens the composer for the one selected shape", async () => {
+    await mount(true);
+    await clickAt(450, 150);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
+    await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
+    await tick();
+    expect(host.querySelector(".annot-composer")?.getAttribute("aria-label")).toBe("Comment for the Agent on Rectangle");
+  });
+});

@@ -2,9 +2,9 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useState } from "preact/hooks";
-import { Avatar, Button, IconButton, Pill, Select, Table } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { ROLE_OPTIONS } from "./common";
@@ -36,7 +36,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
           if (await change(`${p?.name || p?.email || "Person"} added`, () => api.addScopeMember(kind, id, addUser, addRole), () => [...list(), { userId: addUser, role: addRole }])) setAddUser("");
         };
         return (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {members.length > 0 && (
               <Table compact rows={members} label={`${kind === "workspace" ? "Workspace" : "Project"} members`} columns={[
                 { key: "who", title: "Person", render: (m) => <Person m={m} lead={m.userId === leadUserId} /> },
@@ -48,7 +48,7 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
             )}
             {members.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No members yet.</div>}
             {editable && (
-              <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
                 <Select label="Add a person" width={240} value={addUser} options={[{ value: "", label: available.length ? "Choose a person" : "Everyone is already here" }, ...available.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} onChange={setAddUser} disabled={!available.length} />
                 <Select label="Role" width={130} value={addRole} options={ROLE_OPTIONS(roles)} onChange={setAddRole} />
                 <Button kind="primary" disabled={!addUser || busy} onClick={() => void add()}>Add</Button>
@@ -64,10 +64,10 @@ export function MembershipEditor({ kind, id, editable, leadUserId, onChanged }: 
 /** Name and email, with the lead marked on the name line: it is shorter than the email, so the role column keeps its width. */
 function Person({ m, lead }: { m: ScopeMember; lead: boolean }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
       <Avatar name={m.name} size={24} />
       <span style={{ lineHeight: 1.25, minWidth: 0 }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>{m.name}{lead && <Pill kind="progress">Lead</Pill>}</span>
+        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>{m.name}{lead && <Pill kind="progress">Lead</Pill>}</span>
         <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{m.email}</span>
       </span>
     </span>

@@ -11,13 +11,21 @@ const h = vi.hoisted(() => ({
   openPdf: vi.fn(),
   cap: vi.fn(),
   stat: undefined as number | undefined,
+  /** What `mini.context` answers; undefined is a harness that names no workspace, which is what most of these tests run in. */
+  context: undefined as { workspace: string } | undefined,
+  /** Every action call as it was made: its input, the options beside it, and how many arguments it had. */
+  calls: [] as { name: string; input: unknown; opts: unknown; args: number }[],
+  onRead: undefined as (() => void) | undefined,
+  /** Runs before a save is stored: return a promise to keep it on its way, or throw to refuse it. */
+  onSave: undefined as ((input: { path: string; page: number }) => Promise<void> | void) | undefined,
 }));
-vi.mock("@mini/sdk", () => ({ mini: { cap: (...a: unknown[]) => h.cap(...a), fs: {
+vi.mock("@mini/sdk", () => ({ mini: { get context() { return h.context; }, cap: (...a: unknown[]) => h.cap(...a), fs: {
   stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
-  read: async (p: string) => { if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
-}, typed: () => ({ call: async (name: string, a: unknown) => {
+  read: async (p: string) => { h.onRead?.(); if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
+}, typed: () => ({ call: async (name: string, a: unknown, ...rest: unknown[]) => {
+  h.calls.push({ name, input: a, opts: rest[0], args: 2 + rest.length });
   if (name === "reader.library.list.v1") { if (h.libraryFails) throw new Error("library down"); return { documents: h.library }; }
-  if (name === "reader.progress.save.v1") { h.saved.push(a); return { saved: a }; }
+  if (name === "reader.progress.save.v1") { if (h.onSave) await h.onSave(a as { path: string; page: number }); h.saved.push(a); return { saved: a }; }
   throw new Error(name);
 } }) } }));
 vi.mock("../src/pdf", async (importOriginal) => {
@@ -43,7 +51,7 @@ import { findInItems } from "../src/view/find";
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; });
 
 describe("ReaderSession", () => {
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
@@ -78,6 +86,37 @@ describe("ReaderSession", () => {
     expect(h.openPdf).not.toHaveBeenCalled();
     expect(s.state.status).toBe("idle");
   });
+
+  it.each(["workspace read fails", "file picker read fails", "file picker read succeeds"] as const)(
+    "keeps the current PDF when an older open finishes: %s", async (outcome) => {
+      let finish!: () => void;
+      const currentBytes = Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64"));
+      h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+      const session = new ReaderSession();
+      let old: ReturnType<ReaderSession["openPath"]>;
+      if (outcome === "workspace read fails") {
+        const read = vi.mocked(openWorkspaceBytes).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+          finish = () => reject(new Error("The original workspace PDF could not be read."));
+        }));
+        old = session.openPath("old.pdf");
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      } else {
+        const read = new Promise<ArrayBuffer>((resolve, reject) => {
+          finish = () => outcome === "file picker read succeeds" ? resolve(new Uint8Array([1, 2, 3]).buffer) : reject(new Error("Old file unavailable"));
+        });
+        old = session.openFile({ name: "old.pdf", arrayBuffer: () => read } as File);
+      }
+      await session.openBytes(currentBytes, "current.pdf");
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready" });
+      const reopened = h.openPdf.mock.calls.length;
+      finish();
+      await old;
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready", error: "" });
+      expect(session.wholeBytes()).toBe(currentBytes);
+      expect(h.openPdf).toHaveBeenCalledTimes(reopened);
+      session.close();
+    },
+  );
 
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
@@ -721,8 +760,34 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     await s.openBytes(bytes(), "first.pdf");
     const [a, b, c] = [s.openBytes(bytes(), "a.pdf"), s.openBytes(bytes(), "b.pdf"), s.openBytes(bytes(), "c.pdf")];
     await Promise.all([a, b, c]);
+    expect(e.opens).toBe(2); // One initial document and only the final replacement.
     expect(e.refused).toBe(0);
     expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("does not give a queued Reader password to a replacement PDF", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const locked = bytes(), replacement = bytes();
+    expect((await s.openBytes(locked, "locked.pdf")).status).toBe("password");
+    const old = s.submitPassword("synthetic-old-password");
+    const next = s.openBytes(replacement, "replacement.pdf");
+    await Promise.all([old, next]);
+    expect(h.openPdf.mock.calls.map(([, password]) => password)).toEqual([undefined, undefined]);
+    expect(h.openPdf.mock.calls[1]?.[0]).toBe(replacement);
+    expect(s.state).toMatchObject({ status: "ready", name: "replacement.pdf" });
+    s.close();
+  });
+
+  it("does not start parsing a queued PDF after it closes", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const queued = s.openBytes(bytes(), "closed.pdf");
+    s.close();
+    await queued;
+    expect(h.openPdf).not.toHaveBeenCalled();
+    expect(s.state.status).toBe("idle");
   });
 
   it("an open while a stale load is being discarded waits for that discard", async () => {
@@ -776,5 +841,240 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
       await fourth;
       expect(s.state).toMatchObject({ status: "ready", name: "fourth.pdf" });
     } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
+});
+
+describe("ReaderSession: the position is saved when a document is left", () => {
+  const PAGED = "viewer-fixture.pdf"; // five pages
+  const A = { workspace: "local:ws_a" };
+  const put = (path: string, name: string) => h.files.set(`\${workspace}/${path}`, fixture(name));
+  const saves = () => h.calls.filter((c) => c.name === "reader.progress.save.v1");
+  /** A five-page workspace PDF, open and settled: read through, and the save that follows opening has landed and is forgotten. */
+  const settled = async (path = "docs/a.pdf") => {
+    put(path, PAGED);
+    h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+    const s = new ReaderSession();
+    expect(await s.openPath(path)).toMatchObject({ status: "ready", path, pages: 5, page: 1 });
+    await s.ensureModel();
+    await vi.waitFor(() => expect(h.saved).toHaveLength(1));
+    h.saved.length = 0; h.calls.length = 0;
+    return s;
+  };
+  /** Runs `p` to its end under fake timers, a few milliseconds at a time. */
+  const through = async <T>(p: Promise<T>) => {
+    let done = false;
+    void p.then(() => { done = true; }, () => { done = true; });
+    for (let i = 0; i < 100 && !done; i++) await vi.advanceTimersByTimeAsync(5);
+    return p;
+  };
+
+  it("Close PDF saves a waiting page turn once, as the closed document's own place", async () => {
+    const s = await settled();
+    const title = s.state.title;
+    vi.useFakeTimers();
+    try {
+      s.goto(3);
+      s.close();
+      expect(s.state).toMatchObject({ status: "idle", path: "" });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.saved).toEqual([{ path: "docs/a.pdf", page: 3, pages: 5, title, rotation: 0 }]); // the library was read, so "not turned" is known
+      expect(saves()).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("several turns and scrolls before closing are one save, of the last place", async () => {
+    const s = await settled();
+    vi.useFakeTimers();
+    try {
+      s.goto(2);
+      await vi.advanceTimersByTimeAsync(400);
+      s.observe(4);
+      await vi.advanceTimersByTimeAsync(400);
+      s.goto(5);
+      s.goto(5); // the same page again asks for nothing
+      await vi.advanceTimersByTimeAsync(400);
+      expect(saves()).toHaveLength(0); // still inside the wait
+      s.close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.saved).toMatchObject([{ path: "docs/a.pdf", page: 5, pages: 5 }]);
+      expect(saves()).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a place the timer already saved is not saved again by closing", async () => {
+    const s = await settled();
+    vi.useFakeTimers();
+    try {
+      s.goto(2);
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(h.saved).toMatchObject([{ path: "docs/a.pdf", page: 2 }]);
+      s.close();
+      s.close(); // closing nothing
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saves()).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("opening another document saves the one being left, with its turn, and its timer never sees the new one", async () => {
+    const s = await settled();
+    const title = s.state.title;
+    put("docs/b.pdf", "two-column-fixture.pdf");
+    const b = await openFixture("two-column-fixture.pdf"); // loaded before the clock is faked
+    h.openPdf.mockImplementationOnce(async () => b);
+    vi.useFakeTimers();
+    try {
+      s.setRotation(90);
+      s.goto(4);
+      expect(await through(s.openPath("docs/b.pdf"))).toMatchObject({ status: "ready", path: "docs/b.pdf", pages: 1, page: 1 });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.saved.filter((x) => (x as { path: string }).path === "docs/a.pdf")).toEqual([{ path: "docs/a.pdf", page: 4, pages: 5, title, rotation: 90 }]);
+      // b's own save after opening: its page and page count, and not the turn a was given
+      const forB = h.saved.filter((x) => (x as { path: string }).path === "docs/b.pdf");
+      expect(forB).toMatchObject([{ path: "docs/b.pdf", page: 1, pages: 1, rotation: 0 }]);
+      expect(saves()).toHaveLength(2);
+      expect(h.saved[0]).toMatchObject({ path: "docs/a.pdf" }); // the document left is saved first
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a file picked from the computer is never saved: not when turned, closed, or replaced by a workspace PDF", async () => {
+    h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+    const s = new ReaderSession();
+    expect(await s.openBytes(new Uint8Array(Buffer.from(fixture(PAGED), "base64")), "Local.pdf")).toMatchObject({ status: "ready", path: "", pages: 5 });
+    await s.ensureModel();
+    vi.useFakeTimers();
+    try {
+      s.goto(3);
+      s.setRotation(180);
+      s.close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.calls).toEqual([]);
+    } finally { vi.useRealTimers(); }
+    h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+    await s.openBytes(new Uint8Array(Buffer.from(fixture(PAGED), "base64")), "Local.pdf");
+    s.goto(2);
+    put("docs/a.pdf", "structured-fixture.pdf");
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    await s.openPath("docs/a.pdf");
+    await vi.waitFor(() => expect(h.saved).toHaveLength(1));
+    expect(saves().map((c) => (c.input as { path: string }).path)).toEqual(["docs/a.pdf"]); // only the workspace PDF's own first save
+  });
+
+  it("closing a document that never became ready writes nothing", async () => {
+    put("docs/a.pdf", PAGED);
+    let arrive: (d: Awaited<ReturnType<typeof openFixture>>) => void = () => {};
+    h.openPdf.mockImplementationOnce(() => new Promise((r) => { arrive = r; }));
+    const s = new ReaderSession();
+    const opening = s.openPath("docs/a.pdf");
+    await vi.waitFor(() => expect(h.openPdf).toHaveBeenCalled());
+    s.goto(3); // nothing is open to turn
+    s.close();
+    arrive(await openFixture(PAGED));
+    await opening;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(s.state).toMatchObject({ status: "idle", path: "" });
+    expect(saves()).toHaveLength(0);
+  });
+
+  it("reads and saves in the workspace the document was opened in, wherever the person is by then", async () => {
+    h.context = { ...A };
+    h.library.push({ path: "docs/a.pdf", page: 2, pages: 5 });
+    put("docs/a.pdf", PAGED);
+    h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+    const s = new ReaderSession();
+    expect(await s.openPath("docs/a.pdf")).toMatchObject({ status: "ready", page: 2 });
+    await s.ensureModel();
+    await vi.waitFor(() => expect(h.saved).toHaveLength(1));
+    expect(h.calls.map((c) => [c.name, c.opts])).toEqual([["reader.library.list.v1", { context: A }], ["reader.progress.save.v1", { context: A }]]);
+    h.calls.length = 0; h.saved.length = 0;
+    vi.useFakeTimers();
+    try {
+      s.goto(4);
+      h.context.workspace = "local:ws_b"; // the person moves on; the session kept its own copy
+      s.close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.calls.map((c) => [c.name, c.input, c.opts])).toEqual([["reader.progress.save.v1", expect.objectContaining({ path: "docs/a.pdf", page: 4 }), { context: A }]]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the same path in another workspace is another document: the one left is saved where it was opened, the new one where it is", async () => {
+    h.context = { ...A };
+    const s = await settled();
+    put("docs/a.pdf", "structured-fixture.pdf");
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    s.goto(5);
+    h.context = { workspace: "local:ws_b" };
+    expect(await s.openPath("docs/a.pdf")).toMatchObject({ status: "ready", pages: 1, page: 1 });
+    await vi.waitFor(() => expect(h.saved).toHaveLength(2));
+    expect(h.calls.map((c) => [c.name, (c.input as { page?: number }).page, c.opts])).toEqual([
+      ["reader.progress.save.v1", 5, { context: A }],
+      ["reader.library.list.v1", undefined, { context: { workspace: "local:ws_b" } }],
+      ["reader.progress.save.v1", 1, { context: { workspace: "local:ws_b" } }],
+    ]);
+  });
+
+  it("a harness that names no workspace is called as before: an action and its input, nothing beside them", async () => {
+    const s = await settled();
+    s.goto(2);
+    s.close();
+    await vi.waitFor(() => expect(h.saved).toHaveLength(1));
+    expect(h.calls.map((c) => [c.name, c.args, c.opts])).toEqual([["reader.progress.save.v1", 2, undefined]]);
+  });
+
+  it("keeps no position for a document read while the workspace changed: no resume, no save", async () => {
+    h.context = { ...A };
+    h.library.push({ path: "docs/a.pdf", page: 3, pages: 5, rotation: 90 });
+    put("docs/a.pdf", PAGED);
+    h.openPdf.mockImplementationOnce(() => openFixture(PAGED));
+    h.onRead = () => { h.context = { workspace: "local:ws_b" }; };
+    const s = new ReaderSession();
+    expect(await s.openPath("docs/a.pdf")).toMatchObject({ status: "ready", path: "docs/a.pdf", page: 1, rotation: 0 });
+    await s.ensureModel();
+    vi.useFakeTimers();
+    try {
+      s.goto(4);
+      s.setRotation(180);
+      await vi.advanceTimersByTimeAsync(5000);
+      s.goto(2);
+      s.close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(h.calls).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a save still on its way is not overtaken by the one taken after it", async () => {
+    const s = await settled();
+    let land: () => void = () => {};
+    h.onSave = (input) => (input.page === 2 ? new Promise<void>((r) => { land = r; }) : undefined);
+    vi.useFakeTimers();
+    try {
+      s.goto(2);
+      await vi.advanceTimersByTimeAsync(1200); // the timer's save leaves, and is held
+      s.goto(3);
+      s.close();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saves().map((c) => (c.input as { page: number }).page)).toEqual([2]); // the later one waits its turn
+      expect(h.saved).toEqual([]);
+      land();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(h.saved.map((x) => (x as { page: number }).page)).toEqual([2, 3]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a save the host refuses is dropped: not sent again, not sent elsewhere, and the next document still saves", async () => {
+    h.context = { ...A };
+    const s = await settled();
+    put("docs/b.pdf", "structured-fixture.pdf");
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    h.onSave = (input) => { if (input.path === "docs/a.pdf") throw Object.assign(new Error("That action's workspace or project is no longer available."), { code: "forbidden" }); };
+    s.goto(3);
+    h.context = { workspace: "local:ws_b" };
+    expect(await s.openPath("docs/b.pdf")).toMatchObject({ status: "ready", path: "docs/b.pdf" });
+    await vi.waitFor(() => expect(h.saved).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(saves().map((c) => [(c.input as { path: string }).path, c.opts])).toEqual([
+      ["docs/a.pdf", { context: A }],
+      ["docs/b.pdf", { context: { workspace: "local:ws_b" } }],
+    ]);
+    expect(h.saved).toMatchObject([{ path: "docs/b.pdf", page: 1 }]);
   });
 });

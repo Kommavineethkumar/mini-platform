@@ -180,11 +180,15 @@
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text with the voice model you chose in Settings › Models. Audio goes only to that provider."
+      "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
     },
     {
       "id": "shell.views",
       "reason": "Hand what you said to the Agent and open Settings › Models."
+    },
+    {
+      "id": "speech",
+      "reason": "Download a speech model to this computer when you choose one in Voice settings, so speech can work without sending audio anywhere."
     },
     {
       "id": "storage.kv",
@@ -288,6 +292,24 @@
       "title": "Say what it is doing",
       "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
       "default": true
+    },
+    {
+      "key": "narration",
+      "type": "enum",
+      "title": "How much to say",
+      "description": "line: one short line when your words go to the Agent. steps: that, and a short line for each step the Agent takes (needs the Labs switch Narrate each step).",
+      "options": [
+        "line",
+        "steps"
+      ],
+      "default": "line"
+    },
+    {
+      "key": "labsNarrateSteps",
+      "type": "boolean",
+      "title": "Labs: Narrate each step",
+      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "default": false
     },
     {
       "key": "noiseGate",

@@ -1,6 +1,21 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import type { Download } from "../core/downloads";
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+};
+
+function buttonWithText(text: string): HTMLButtonElement {
+  const found = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
+  if (!found) throw new Error(`expected a button reading ${text}`);
+  return found;
+}
 
 const storage = new Map<string, unknown>();
 const cap = vi.fn(async () => ({}));
@@ -19,11 +34,82 @@ const { TabStrip } = await import("./TabStrip");
 const { handleSidebarCommand } = await import("../sidebar");
 let root: HTMLElement;
 beforeEach(() => {
-  storage.clear(); cap.mockClear(); live.downloads.value = []; pages.pages.value = {}; pages.audible.value = new Set();
+  storage.clear(); cap.mockClear(); live.downloads.value = []; live.downloadsUnseen.value = 0; pages.pages.value = {}; pages.audible.value = new Set();
   state.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+
+it("does not clear the download list from a dismissed popover", async () => {
+  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  const onClose = vi.fn();
+  const mount = () => act(async () => { render(<DownloadsPopover x={0} y={0} onClose={onClose} />, root); });
+  const clear = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Clear");
+  await mount();
+  const obsolete = clear();
+  expect(obsolete).toBeDefined();
+  await act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    obsolete?.click();
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(live.downloads.value).toHaveLength(1);
+  await act(() => render(null, root));
+  await mount();
+  await act(() => clear()?.click());
+  expect(live.downloads.value).toHaveLength(0);
+});
+
+it("does not fall back to copying a download after the popup closes", async () => {
+  live.noteDownload({ downloadId: "file", state: "completed", suggestedFilename: "fixture.pdf", path: "/fixture/fixture.pdf" }, { private: true });
+  let fail!: (error: Error) => void;
+  const pending = new Promise<void>((_resolve, reject) => { fail = reject; });
+  void pending.catch(() => {});
+  const writeText = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+  const fallback = vi.fn(() => true);
+  const original = Object.getOwnPropertyDescriptor(document, "execCommand");
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+  const copy = () => document.querySelector<HTMLButtonElement>('[aria-label="Copy the location of fixture.pdf"]');
+  const mount = () => act(() => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  try {
+    await mount();
+    const old = copy();
+    if (!old) throw new Error("Missing copy location control");
+    await act(() => old.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("/fixture/fixture.pdf");
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { fail(new Error("Fixture clipboard denied")); await pending.catch(() => {}); });
+    expect(fallback).not.toHaveBeenCalled();
+    await act(() => render(null, root));
+    await mount();
+    await act(async () => { copy()?.click(); });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith("/fixture/fixture.pdf");
+  } finally {
+    fail(new Error("Fixture cleanup"));
+    if (original) Object.defineProperty(document, "execCommand", original); else Reflect.deleteProperty(document, "execCommand");
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("preserves a download that finishes before an older Clear button repaints", async () => {
+  live.noteDownload({ downloadId: "old-finished", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  live.noteDownload({ downloadId: "new", state: "started", suggestedFilename: "new.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const clear = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Clear");
+  const old = clear();
+  if (!old) throw new Error("Missing Clear control");
+  await act(() => {
+    live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, { private: true });
+    old.click(); old.click();
+  });
+  expect(live.downloads.value.map(d => d.downloadId)).toEqual(["new"]);
+  expect(clear()).toBeTruthy();
+  await act(() => clear()?.click());
+  expect(live.downloads.value).toEqual([]);
+});
 
 it("shows byte progress, cancels from the button, and cancels on removal", async () => {
   const cancel = vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
@@ -39,6 +125,27 @@ it("shows byte progress, cancels from the button, and cancels on removal", async
   expect(cancel).toHaveBeenLastCalledWith("cr", "two"); expect(live.downloads.value).toHaveLength(1);
 });
 
+it("keeps downloading when cancellation is refused and allows one deliberate retry", async () => {
+  let reply!: (value: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { reply = resolve; });
+  const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true });
+  live.noteDownload({ downloadId: "active", state: "started", suggestedFilename: "in-progress.pdf" }, { wvId: "cr", private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const control = (text: string) => buttonWithText(text);
+  const button = control("Cancel");
+  await act(() => { button.click(); button.click(); });
+  expect(cancel).toHaveBeenCalledExactlyOnceWith("cr", "active");
+  expect(live.downloads.value[0]?.state).toBe("started");
+  expect(control("Cancelling…").disabled).toBe(true);
+  await act(async () => { reply({ ok: false }); await pending; });
+  expect(live.downloads.value[0]?.state).toBe("started");
+  expect(live.toasts.value.at(-1)?.text).toBe("Couldn’t confirm download cancellation.");
+  await act(async () => { control("Cancel").click(); });
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(live.downloads.value[0]?.state).toBe("cancelled");
+  expect(storage.get("browser.downloads")).toBeUndefined();
+});
+
 it("offers Reader for a completed PDF with a UUID path and handles unsupported cancel", async () => {
   live.noteDownload({ downloadId: "dl", state: "started", suggestedFilename: "report.pdf" }, { wvId: "cr" });
   live.noteDownload({ downloadId: "dl", state: "completed", path: "/Downloads/raw-uuid" }, { wvId: "cr" });
@@ -50,7 +157,125 @@ it("offers Reader for a completed PDF with a UUID path and handles unsupported c
   vi.spyOn(wv, "cancelDownload").mockRejectedValueOnce(new Error("unsupported"));
   const d = live.noteDownload({ downloadId: "old", state: "started" }, { wvId: "old-page" });
   await expect(live.cancelDownload(d.id)).resolves.toBeUndefined();
-  expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("cancelled");
+  expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("started");
+  expect(live.toasts.value.at(-1)?.text).toBe("Couldn’t confirm download cancellation.");
+});
+
+it("opens a downloaded PDF once while Reader is responding", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const send = vi.spyOn(mini.intents, "send").mockImplementationOnce(async () => {
+    await pending;
+    return { ok: true, handler: "dev.mini.reader" };
+  });
+  send.mockClear();
+  const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const button = (label: string) => buttonWithText(label);
+  const open = button("Open in Reader");
+  try {
+    await act(() => { open.click(); open.click(); void live.openDownloadInReader(pdf); });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "/fixture/report.pdf", mime: "application/pdf" } });
+    expect(button("Opening…").disabled).toBe(true);
+  } finally { await act(async () => { release(); await pending; }); }
+  await vi.waitFor(() => expect(button("Open in Reader")?.disabled).toBe(false));
+  await act(async () => { button("Open in Reader").click(); });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("does not open a cleared download from an old Reader button", async () => {
+  const send = vi.spyOn(mini.intents, "send");
+  send.mockClear();
+  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
+  const retained = control("Open in Reader");
+  await act(() => { control("Clear").click(); retained.click(); });
+  expect(send).not.toHaveBeenCalled();
+  expect(live.downloads.value).toHaveLength(0);
+
+  await act(() => { live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, { private: true }); });
+  await act(async () => { control("Open in Reader").click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "/fixture/new.pdf", mime: "application/pdf" } });
+});
+
+it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {
+  const old = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, { wvId: "cr" });
+  const active = live.noteDownload({ downloadId: "running", state: "started", suggestedFilename: "ongoing.pdf" }, { wvId: "cr" });
+  const privateRow = live.noteDownload({ downloadId: "private", state: "started", suggestedFilename: "private.pdf" }, { wvId: "cr", private: true });
+  let finish!: (rows: Download[]) => void;
+  const slow = new Promise<Download[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => slow);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).toHaveBeenCalledWith("browser.downloads");
+  const control = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === action || b.textContent?.trim() === action)!;
+  await act(() => { control.click(); });
+  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
+  await act(async () => { finish([old]); await Promise.resolve(); });
+  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
+  expect(document.body.textContent).not.toContain("old.pdf");
+  const saved = storage.get("browser.downloads") as { id: string }[];
+  expect(saved.map(r => r.id)).toEqual([active.id]);
+});
+
+it("waits for a dismissal already saving when Downloads reopens", async () => {
+  const completed = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, {});
+  storage.set("browser.downloads", [completed]);
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(mini.kv, "set").mockImplementationOnce(async (key, value) => { await delayed; storage.set(key, value); });
+  const read = vi.spyOn(mini.kv, "get");
+  live.removeDownload(completed.id);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).not.toHaveBeenCalledWith("browser.downloads");
+  await act(async () => { finish(); await delayed; });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
+  expect(live.downloads.value).toEqual([]);
+  expect(storage.get("browser.downloads")).toEqual([]);
+});
+
+it("keeps cleared downloads off disk when an earlier save finishes late", async () => {
+  const finished = live.noteDownload({ downloadId: "earlier", state: "started", suggestedFilename: "earlier.pdf" }, { wvId: "cr" });
+  const active = live.noteDownload({ downloadId: "keep", state: "started", suggestedFilename: "still-working.pdf" }, { wvId: "cr" });
+  const privateRow = live.noteDownload({ downloadId: "private", state: "started", suggestedFilename: "private.pdf" }, { private: true });
+  vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(async (key, value) => {
+    await held;
+    storage.set(key, value);
+  });
+  try {
+    await live.cancelDownload(finished.id);
+    expect(write).toHaveBeenCalledWith("browser.downloads", expect.arrayContaining([expect.objectContaining({ id: finished.id })]));
+    live.clearDownloads();
+    expect(live.downloads.value.map(row => row.id)).toEqual([privateRow.id, active.id]);
+    release();
+    await held;
+    await vi.waitFor(() => expect(storage.get("browser.downloads")).toEqual([
+      expect.objectContaining({ id: active.id }),
+    ]));
+    live.downloads.value = [];
+    await live.loadDownloads();
+    expect(live.downloads.value.map(row => row.id)).toEqual([active.id]);
+  } finally { release(); }
+});
+
+it("counts a new download after the closed popover's old history read finishes", async () => {
+  let finish!: (rows: Download[]) => void;
+  const delayed = new Promise<Download[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => delayed);
+  live.downloadsUnseen.value = 2;
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).toHaveBeenCalledWith("browser.downloads");
+  expect(live.downloadsUnseen.value).toBe(0);
+  await act(() => render(null, root));
+  await act(() => { live.noteDownload({ downloadId: "fresh", state: "completed", suggestedFilename: "new.pdf" }, { private: true }); });
+  expect(live.downloadsUnseen.value).toBe(1);
+  await act(async () => { finish([]); await delayed; await Promise.resolve(); });
+  expect(live.downloadsUnseen.value).toBe(1);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(live.downloadsUnseen.value).toBe(0);
 });
 
 it("toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands", async () => {
@@ -80,3 +305,95 @@ it("calls the host audio and download operations with their exact contracts", as
     ["host.webview", "cancelDownload", { id: "page", downloadId: "download" }],
   ]);
 });
+
+// Render current source while a pinned package supplies app identity and real profile storage.
+it.skipIf(!process.env.MINI_P188_HOST)("keeps dismissed Browser history out of a restarted on-disk profile", async () => {
+  const { MINI_P188_HOST: binary, MINI_P188_HOST_SHA256: hostHash, MINI_P188_APP_SHA256: appHash } = process.env;
+  if (!binary || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
+    createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
+    throw new Error("Expected a checksum-pinned disposable Host and Browser package.");
+  }
+  const app = "dev.mini.browser", key = "browser.downloads";
+  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
+  type Running = Awaited<ReturnType<typeof fixture.open>>;
+  const verify = async (host: Running) => {
+    expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, firstParty: true, enabled: true });
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+  };
+  const row = (id: string, state: Download["state"], secret = false): Download => ({
+    id, name: `${id}.pdf`, url: `https://fixture.invalid/${id}`, state, startedAt: 1, ...(secret ? { private: true } : {}),
+  });
+  const old = row("remove-me", "completed"), keep = row("keep-until-clear", "completed");
+  const running = row("ongoing-public", "started"), hidden = row("ongoing-private", "started", true);
+  let releaseRead: () => void = () => {}, releaseWrite: () => void = () => {};
+  const mount = () => act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
+  const ids = () => live.downloads.value.map(r => r.id);
+  try {
+    const first = await fixture.open();
+    const install = await first.shell("POST", "/apps/install", {
+      source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true,
+    });
+    if (install.status === "review") {
+      await first.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
+    }
+    await verify(first);
+    const workspace = (await first.shell("GET", "/contexts")).active.workspace as string;
+    expect(workspace.startsWith("local:")).toBe(true);
+    let host = first, kv = await host.appKv();
+    const read = () => kv.get<Download[]>(key, workspace);
+    const write = async (value: unknown) => {
+      await host.appRequest("POST", "/cap/storage.kv/setGuarded", { key, value, expectedWorkspace: workspace });
+    };
+    await write([old, keep]);
+    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(k => k === key ? read() : Promise.resolve(undefined));
+    const writeSpy = vi.spyOn(mini.kv, "set").mockImplementation((k, value) => k === key ? write(value) : Promise.resolve());
+    await act(async () => { await live.loadDownloads(); });
+    expect(ids()).toEqual([old.id, keep.id]);
+    // Synthetic download rows only: no webview, download request or filesystem path.
+    live.downloads.value = [hidden, running, ...live.downloads.value];
+    const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+    let snapshot: Download[] | undefined;
+    readSpy.mockImplementationOnce(async () => { snapshot = await read(); await readGate; return snapshot; });
+    await mount();
+    await vi.waitFor(() => expect(snapshot?.map(r => r.id)).toEqual([old.id, keep.id]));
+    await act(() => { button("Remove remove-me.pdf from the list").click(); });
+    await vi.waitFor(async () => expect((await read())?.map(r => r.id)).toEqual([running.id, keep.id]));
+    await act(async () => { releaseRead(); await readGate; });
+    expect(ids()).toEqual([hidden.id, running.id, keep.id]);
+
+    const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+    let heldWrite: Promise<void> | undefined;
+    writeSpy.mockImplementationOnce((_key, value) => {
+      heldWrite = writeGate.then(() => write(value));
+      return heldWrite;
+    });
+    await act(() => { button("Clear").click(); });
+    expect(heldWrite).toBeDefined();
+    expect(ids()).toEqual([hidden.id, running.id]);
+    await act(() => render(null, root));
+    readSpy.mockClear();
+    await mount();
+    expect(readSpy).not.toHaveBeenCalled();
+    await act(async () => { releaseWrite(); await heldWrite; });
+    await vi.waitFor(() => expect(readSpy).toHaveBeenCalledWith(key));
+    expect(ids()).toEqual([hidden.id, running.id]);
+    expect(await read()).toEqual([{ ...running, state: "failed", endedAt: running.startedAt }]);
+
+    await act(() => render(null, root));
+    host = await fixture.restart();
+    expect(host.pid).not.toBe(first.pid);
+    await verify(host);
+    kv = await host.appKv();
+    live.downloads.value = [];
+    await mount();
+    await vi.waitFor(() => expect(ids()).toEqual([running.id]));
+    expect(await read()).toEqual([{ ...running, state: "failed", endedAt: running.startedAt }]);
+    expect(document.body.textContent).not.toContain(hidden.name);
+  } finally {
+    releaseRead();
+    releaseWrite();
+    try { await act(() => render(null, root)); } finally { await fixture.close(); }
+  }
+}, 14000);

@@ -329,6 +329,16 @@ fn only_toasts_marked_deliver_are_candidates() {
 }
 
 #[test]
+fn a_new_mini_version_is_one_notification_that_opens_about() {
+    let t = Tracker::default();
+    let c = t.app_update(&ev("app.update.available", T0, json!({"version": "0.2.0", "url": "https://example.test/x"}))).unwrap();
+    assert_eq!((c.source, c.app_id.as_deref(), c.key.as_str()), (Source::Update, None, "update:0.2.0"));
+    assert_eq!(c.route.view_open(), json!({"appId": "core", "viewId": "settings", "params": {"section": "about"}}));
+    assert_eq!(render(Level::Glance, &c, 1).1, "A new version of Mini is available");
+    assert!(t.app_update(&ev("app.update.available", T0, json!({}))).is_none());
+}
+
+#[test]
 fn high_and_urgent_activities_are_candidates_but_not_recordings() {
     let mut t = Tracker::default();
     assert!(t.activity(&start("a", "agent", "normal", T0), &names).is_empty());
@@ -377,9 +387,9 @@ fn the_old_island_call_needs_is_urgent_and_working_then_done_is_a_task() {
 fn only_pending_requests_are_candidates() {
     let t = Tracker::default();
     let mk = |status: &str| ev("request.created", T0, json!({"request": {"id": "r1", "status": status, "appId": "dev.mini.agent", "summary": "Delete X"}}));
-    let c = t.request(&mk("pending"), 3, &names).unwrap();
+    let c = t.request(&mk("pending"), 3, &names, None).unwrap();
     assert_eq!((c.key.as_str(), c.absolute_count, c.route.clone()), ("req:r1", Some(3), Route::Requests));
-    assert!(t.request(&mk("approved"), 1, &names).is_none());
+    assert!(t.request(&mk("approved"), 1, &names, None).is_none());
 }
 
 #[test]
@@ -432,7 +442,7 @@ async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_mor
     .await
     .expect("it is announced");
     assert_eq!(announced.app_id, None, "not addressed to an app (ws::visible keeps it to user callers)");
-    let p = Value::Object(announced.payload);
+    let p = Value::Object(announced.payload.clone());
     assert_eq!(p["id"], json!(shown.id));
     assert_eq!((p["title"].clone(), p["body"].clone()), (json!(shown.title), json!(shown.body)));
     assert_eq!((p["urgent"].clone(), p["count"].clone(), p["group"].clone()), (json!(false), json!(1), json!(shown.group)));
@@ -474,7 +484,7 @@ fn delivered_toast() -> Event {
 }
 
 /// The `notification.shown` events on `events` so far.
-fn announced(events: &mut broadcast::Receiver<Event>) -> Vec<Event> {
+fn announced(events: &mut broadcast::Receiver<Arc<Event>>) -> Vec<Arc<Event>> {
     std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.kind == SHOWN_EVENT).collect()
 }
 
@@ -602,4 +612,109 @@ fn a_headless_host_with_no_reader_does_nothing() {
     assert!(d.inner().waiting.is_empty(), "nothing waits");
     d.tick_at(now_ms() + SETTLE_MS);
     assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn the_runtime_has_no_timer_until_something_waits_and_a_reader_or_sink_decides() {
+    let (_dir, d) = delivery_on("server");
+    assert_eq!(d.next_wake(), None, "idle: no timer");
+    d.handle_event(&delivered_toast());
+    assert_eq!(d.next_wake(), None, "nothing decides: nothing waits, no timer");
+    let reader = d.remote_reader();
+    let before = now_ms();
+    d.handle_event(&delivered_toast());
+    let at = d.next_wake().expect("a remote reader alone arms the timer (headless relay hosts deliver)");
+    assert!(at >= before + SETTLE_MS && at <= now_ms() + SETTLE_MS, "exactly when the candidate settles");
+    d.tick_at(at);
+    assert_eq!(d.next_wake(), None, "settled: back to no timer");
+    drop(reader);
+}
+
+#[test]
+fn a_held_live_update_arms_the_timer_for_its_release() {
+    let mut e = Engine::new();
+    assert_eq!(e.next_flush_at(), None);
+    shown(e.decide(&approval("1", 1), &on(), &away(T0)));
+    assert_eq!(e.next_flush_at(), None, "shown, nothing held");
+    assert_eq!(e.decide(&approval("2", 2), &on(), &away(T0 + 2_000)), Decision::Hold);
+    let at = e.next_flush_at().expect("held: the runtime must wake for it even if nothing else arrives");
+    assert_eq!(at, T0 + MIN_UPDATE_GAP_MS, "one gap after the last shown update");
+    assert!(e.flush(&on(), &away(at - 1)).is_empty());
+    assert_eq!(e.flush(&on(), &away(at)).len(), 1, "flush releases it exactly then");
+    assert_eq!(e.next_flush_at(), None);
+}
+
+#[tokio::test]
+async fn attaching_a_sink_or_reader_wakes_the_runtime() {
+    let (_dir, d) = delivery_on("server");
+    let wait = || tokio::time::timeout(std::time::Duration::from_millis(200), d.core.wake.notified());
+    assert!(wait().await.is_err(), "idle");
+    let _rx = d.subscribe();
+    assert!(wait().await.is_ok(), "subscribe pokes");
+    let _reader = d.remote_reader();
+    assert!(wait().await.is_ok(), "a remote reader pokes");
+}
+
+// ---------------------------------------------------------------- Labs Stain: the hint on an approval's notification
+
+const STAIN_RAW: &str = "refunds@claims.example";
+const STAIN_HINT: &str = "Carries a value from harbourferries.example";
+
+/// A pending agent send whose input carries a value a page showed (the host's `detail.stain` with `values`).
+fn stained_request(summary: &str) -> mini_contract::ApprovalRequest {
+    let site = "harbourferries.example";
+    let detail = json!({
+        "input": { "to": STAIN_RAW },
+        "stain": { "from": [site], "foundBy": "host", "values": [{ "kind": "address", "value": STAIN_RAW, "at": "to", "from": [site] }] },
+    });
+    let actor = mini_contract::Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+    crate::dispatch::new_request(mini_contract::RequestKind::Action, &actor, Some("dev.mini.agent"), Some("mail.send.v1"), None, summary.into(), detail, mini_contract::Risk::Medium, None)
+}
+
+#[test]
+fn an_approvals_detail_ends_in_the_stain_hint_whole_and_only_details_show_it() {
+    let t = Tracker::default();
+    let r = stained_request("Send the claim form");
+    let ev = Event::new("request.created", json!({ "request": r }));
+    let c = t.request(&ev, 1, &names, Some(STAIN_HINT)).unwrap();
+    assert_eq!(c.detail.as_deref(), Some(format!("Send the claim form · {STAIN_HINT}").as_str()));
+    // A long summary gives way: the hint is never cut, and the whole detail stays within its limit.
+    let long = Event::new("request.created", json!({ "request": stained_request(&"Send it ".repeat(30)) }));
+    let d = t.request(&long, 1, &names, Some(STAIN_HINT)).unwrap().detail.unwrap();
+    assert!(d.ends_with(&format!(" · {STAIN_HINT}")) && d.chars().count() <= DETAIL_MAX, "{d}");
+    // Without the hint (lab off), the summary as before.
+    assert_eq!(t.request(&ev, 1, &names, None).unwrap().detail.as_deref(), Some("Send the claim form"));
+    // Details off: the neutral line, no site; locked or presenting: nothing.
+    let n = shown(Engine::new().decide(&c, &on(), &away(T0)));
+    assert_eq!((n.body.as_str(), n.level), ("1 approval waiting", Level::Glance));
+    let n = shown(Engine::new().decide(&c, &Prefs { details: true, ..on() }, &away(T0)));
+    assert!(n.body.ends_with(STAIN_HINT) && !n.body.contains(STAIN_RAW), "{}", n.body);
+    let n = shown(Engine::new().decide(&c, &Prefs { details: true, ..on() }, &Env { presenting: true, ..away(T0) }));
+    assert!(!n.body.contains("Carries"));
+}
+
+#[test]
+fn the_stain_hint_reaches_an_approvals_notification_only_with_the_lab_on() {
+    for lab in [true, false] {
+        let (_dir, d) = delivery_on("server");
+        let state = d.core.state.clone();
+        state.store.setting_set(DETAILS_SETTING, &json!(true)).unwrap();
+        state.store.kv_set("core:app-settings", crate::stain_origins::AGENT_APP, &json!({ crate::stain_origins::LAB_KEY: lab })).unwrap();
+        crate::stain_origins::settings_changed(&state, crate::stain_origins::AGENT_APP);
+        let r = stained_request("Send the claim form");
+        state.store.request_insert(&r).unwrap();
+        let mut events = d.events();
+        let _reader = d.remote_reader();
+        d.handle_event(&Event::new("request.created", json!({ "request": r })));
+        d.tick_at(now_ms() + SETTLE_MS);
+        let shown = announced(&mut events);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        let body = shown[0].payload["body"].as_str().unwrap().to_string();
+        assert!(!body.contains(STAIN_RAW), "{body}");
+        if lab {
+            assert_eq!(body, format!("Send the claim form · {STAIN_HINT}"));
+        } else {
+            assert_eq!(body, "Send the claim form");
+        }
+    }
 }

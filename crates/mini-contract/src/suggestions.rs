@@ -43,6 +43,9 @@ pub mod limits {
     pub const USAGE_DAYS: i64 = 14;
     /// ...and the suggestion looks at the last this many.
     pub const USAGE_WINDOW_DAYS: i64 = 7;
+    /// Usage: this many actions pressed that often, from at least `USAGE_APP_APPS` apps, suggest building a small app for them.
+    pub const USAGE_APP_ACTIONS: usize = 3;
+    pub const USAGE_APP_APPS: usize = 2;
 }
 
 pub const OPS: &[&str] = &[">", ">=", "<", "<=", "==", "!="];
@@ -112,5 +115,6 @@ mod tests {
     #[test]
     fn the_limits_are_the_documented_ones() {
         assert_eq!((limits::PER_APP_PER_DAY, limits::PER_APP_PER_HOUR, limits::PER_DAY, limits::NOT_NOW_DAYS, limits::DISMISSALS_TO_DROP), (3, 1, 6, 7, 2));
+        assert_eq!((limits::USAGE_OPENS, limits::USAGE_ACTIONS, limits::USAGE_APP_ACTIONS, limits::USAGE_APP_APPS), (8, 5, 3, 2));
     }
 }

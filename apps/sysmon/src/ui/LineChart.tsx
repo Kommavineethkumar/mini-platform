@@ -2,7 +2,7 @@
 // ring, a crosshair that snaps to the nearest sample, ONE tooltip listing every series, and a keyboard path (arrow keys). Colours
 // come from the --s1..--s5 slots (validated palette) in a fixed order; "Everything else" is grey. The values are always also
 // available as a table (the card's "Show as table" switch).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { areaPath, linePath, nearestIndex, niceMax, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
 import { ago, clock } from "../core/format";
 import type { Series } from "../core/model";
@@ -20,61 +20,104 @@ interface Props {
   height?: number;
 }
 
-const BOX = (w: number, h: number): Box => ({ w, h, left: 44, right: 14, top: 10, bottom: 24 });
+/** The value axis needs at least this much room on the left; wider labels ("95.4 MB") widen it (see `gutter`). */
+const MIN_LEFT = 44;
+const BOX = (w: number, h: number, left = MIN_LEFT): Box => ({ w, h, left, right: 14, top: 10, bottom: 24 });
 
 export function LineChart({ times, series, format, floor, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
+  const rectRef = useRef<{ left: number; width: number } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [w, setW] = useState(560);
+  const cacheRect = () => {
+    const r = wrap.current?.getBoundingClientRect();
+    rectRef.current = r && r.width > 0 ? { left: r.left, width: r.width } : null;
+  };
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const measure = () => setW(Math.max(260, el.clientWidth || 560));
+    const measure = () => {
+      setW(Math.max(260, el.clientWidth || 560));
+      rectRef.current = null;
+    };
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(el);
-    return () => observer?.disconnect();
+    window.addEventListener("resize", measure);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
   }, []);
+  // The left gutter fits the widest value label as drawn (font, text size): a fixed 44px cut "95.4 MB" to "5.4 MB".
+  const [left, setLeft] = useState(MIN_LEFT);
   const n = times.length;
-  const b = BOX(w, height);
-  const top = niceMax(Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0))), floor);
-  const grid = ticks(top, 4);
+  const b = useMemo(() => BOX(w, height, left), [w, height, left]);
+  const top = useMemo(() => {
+    let maxVal = 0;
+    for (const s of series) {
+      for (const v of s.values) if (v !== null && v > maxVal) maxVal = v;
+    }
+    return niceMax(maxVal, floor);
+  }, [series, floor]);
+  const grid = useMemo(() => ticks(top, 4), [top]);
   const at = hover ?? (n ? n - 1 : null);
-  const x0 = n ? times[0]! : 0, x1 = n ? times[n - 1]! : 0;
+  const x1 = n ? times[n - 1]! : 0;
   // Two points have no middle: without the dedupe the first label was drawn twice, on top of itself.
-  const xTicks = n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : [];
+  const xTicks = useMemo(() => (n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : []), [n]);
+  const area = useMemo(
+    () => (series.length === 1 && series[0] ? areaPath(b, series[0].values.map((v) => v ?? 0), top) : null),
+    [b, series, top],
+  );
+  const lines = useMemo(
+    () => series.map((s) => ({ id: s.id, slot: s.slot, d: linePath(b, s.values, top) })),
+    [b, series, top],
+  );
 
   const move = (clientX: number) => {
-    const r = wrap.current?.getBoundingClientRect();
-    if (!r || n === 0) return;
-    setHover(nearestIndex(b, ((clientX - r.left) / r.width) * w, n));
+    if (n === 0) return;
+    if (!rectRef.current) cacheRect();
+    const r = rectRef.current;
+    if (!r || r.width <= 0) return;
+    const next = nearestIndex(b, ((clientX - r.left) / r.width) * w, n);
+    if (next !== hover) setHover(next);
   };
+  const clearHover = () => { if (hover !== null) setHover(null); };
   const key = (e: KeyboardEvent) => {
     if (n === 0) return;
     const cur = hover ?? n - 1;
-    if (e.key === "ArrowLeft") { setHover(Math.max(0, cur - 1)); e.preventDefault(); }
-    else if (e.key === "ArrowRight") { setHover(Math.min(n - 1, cur + 1)); e.preventDefault(); }
-    else if (e.key === "Home") { setHover(0); e.preventDefault(); }
-    else if (e.key === "End" || e.key === "Escape") { setHover(null); e.preventDefault(); }
+    let next: number | null | undefined;
+    if (e.key === "ArrowLeft") next = Math.max(0, cur - 1);
+    else if (e.key === "ArrowRight") next = Math.min(n - 1, cur + 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End" || e.key === "Escape") next = null;
+    if (next !== undefined) {
+      if (next !== hover) setHover(next);
+      e.preventDefault();
+    }
   };
+  useLayoutEffect(() => {
+    const labels = wrap.current?.querySelectorAll<SVGTextElement>("text.axis.y") ?? [];
+    let widest = 0;
+    for (const t of labels) widest = Math.max(widest, typeof t.getComputedTextLength === "function" ? t.getComputedTextLength() : 0);
+    const need = Math.max(MIN_LEFT, Math.ceil(widest) + 12);
+    if (need !== left) setLeft(need);
+  });
   const showTip = hover !== null && at !== null && n > 0;
   const tipX = at !== null && n > 0 ? xAt(b, at, n) : 0;
 
   return (
-    <div class="lc" ref={wrap} onPointerLeave={() => setHover(null)}>
+    <div class="lc" ref={wrap} onPointerEnter={cacheRect} onPointerLeave={() => { rectRef.current = null; clearHover(); }}>
       <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="img" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
-        onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={() => setHover(null)}>
+        onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={clearHover}>
         {grid.map((g, i) => (
           <g key={i}>
             <line class="grid" x1={b.left} x2={w - b.right} y1={yAt(b, g, top)} y2={yAt(b, g, top)} />
-            <text class="axis" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
+            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
           </g>
         ))}
         {xTicks.map((i, k) => (
           <text key={i} class="axis" x={xAt(b, i, n)} y={height - 6} text-anchor={k === 0 ? "start" : k === xTicks.length - 1 ? "end" : "middle"}>{k === xTicks.length - 1 ? "now" : ago(times[i]!, x1)}</text>
         ))}
-        {series.length === 1 && series[0] && <path class="area" d={areaPath(b, series[0].values.map((v) => v ?? 0), top)} fill={seriesColor(series[0].slot)} />}
-        {series.map((s) => <path key={s.id} class="line" d={linePath(b, s.values, top)} stroke={seriesColor(s.slot)} />)}
+        {area !== null && series[0] && <path class="area" d={area} fill={seriesColor(series[0].slot)} />}
+        {lines.map((l) => <path key={l.id} class="line" d={l.d} stroke={seriesColor(l.slot)} />)}
         {n > 0 && series.map((s) => {
           const i = at ?? n - 1;
           const v = s.values[i];

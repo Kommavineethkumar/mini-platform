@@ -104,6 +104,44 @@ fn a_retry_with_the_same_client_id_is_one_message_and_one_event() {
 }
 
 #[test]
+fn recovering_a_message_receipt_is_exact_private_and_read_only() {
+    let p = start();
+    let c = crew(&p);
+    let (id, priya) = channel(&p, &c);
+    let room = format!("{}/{id}", convs(&c));
+    let key = "canvas-draft-attempt-1";
+    let path = format!("{room}/messages/receipts/{key}");
+    assert_eq!(p.get(&path, &c.priya).0, 404);
+    let sent = p.ok(send(&p, &c, &c.priya, &id, json!({"body":"Exact private sent content", "clientId":key})));
+    assert_eq!(p.get(&path, &c.rahul).0, 404);
+    let confirmation = p.ok(p.get(&path, &c.priya));
+    assert_eq!(confirmation, json!({"receipt": {
+        "messageId":sent["message"]["id"], "conversationId":id, "clientId":key, "from":format!("user:{priya}"),
+        "seq":sent["message"]["seq"], "at":sent["message"]["at"],
+    }}));
+    assert!(!confirmation.to_string().contains("Exact private sent content"));
+    let kar = p.ok(send(&p, &c, &c.rahul, &id, json!({"body":"Same ID, different author", "clientId":key})));
+    assert_eq!(p.ok(p.get(&path, &c.rahul))["receipt"]["messageId"], kar["message"]["id"]);
+    assert_eq!(p.ok(p.get(&path, &c.priya)), confirmation);
+    assert_eq!(seqs(&p.ok(p.get(&format!("{room}/messages?limit=1"), &c.priya))), vec![2]);
+    let (other, _) = {
+        let v = p.ok(p.post(&convs(&c), &c.rahul, json!({"kind":"channel","title":"second review room",
+            "scope":{"kind":"workspace","id":c.w.eng},"members":[format!("user:{priya}")]})));
+        (v["conversation"]["id"].as_str().unwrap().to_owned(), v)
+    };
+    assert_eq!(p.get(&format!("{}/{other}/messages/receipts/{key}", convs(&c)), &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{room}/messages/receipts/bad%2Fid"), &c.priya).0, 400);
+    let inbox = p.ok(p.get(&room, &c.priya));
+    for _ in 0..2 {
+        assert_eq!(p.ok(p.get(&path, &c.priya)), confirmation);
+    }
+    assert_eq!(p.ok(p.get(&room, &c.priya)), inbox);
+    assert_eq!(seqs(&p.ok(p.get(&format!("{room}/messages"), &c.rahul))), vec![1, 2]);
+    p.ok(p.post(&format!("{room}/members"), &c.priya, json!({"remove":[format!("user:{priya}")]})));
+    assert_eq!(code(&p.get(&path, &c.priya)), (403, Some("not_a_member")));
+}
+
+#[test]
 fn a_mention_notifies_members_who_can_read_it_and_nobody_else() {
     let p = start();
     let c = crew(&p);

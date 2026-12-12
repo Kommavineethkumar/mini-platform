@@ -4,9 +4,13 @@ import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
+import { sourceLabel, usable } from "../core/skills";
+import { streamOn } from "../core/stream/gate";
+import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { keepMore, keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
 
 export interface PaletteCommand {
@@ -58,7 +62,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
 const IMODE_LABEL = { act: "Act", plan: "Plan", review: "Review" } as const;
 const IMODE_ICON = { act: "play", plan: "list", review: "eye" } as const;
 const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
-const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["unread", "unread chats"]];
+const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"]];
 
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
 export async function exportChat(c: Controller, how: "copy" | "file"): Promise<void> {
@@ -77,6 +81,14 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "chat.new", label: "New chat", group: "Chats", icon: "plus", run: () => c.newChat() });
   out.push({ id: "bot.new", label: "New bot…", group: "Bots", icon: "agent", words: "create bot studio", run: () => c.openBotStudio() });
   out.push({ id: "tasks", label: "Open Tasks", group: "Workspace", icon: "list", words: "runs usage", run: () => (o.onTasks ? o.onTasks() : openView(c, { view: "tasks", slot: "full-page" })) });
+  out.push({ id: "send.checks", label: "Agent send checks", group: "Workspace", icon: "clock", words: "recover pending receipt needs a check",
+    run: () => openView(c, { view: "agent-send-checks", slot: "pane" }) });
+  out.push({ id: "playbook.checks", label: "Playbook checks", group: "Workspace", icon: "clock",
+    words: "saved publication action rehearsal receipt", run: () => openView(c, { view: "playbook-checks", slot: "pane" }) });
+  if (streamOn(c.mini.settings)) out.push({ id: "stream", label: "Open Stream", group: "Workspace", icon: "list", words: "labs notes timeline thoughts tags",
+    run: () => openView(c, { view: "stream", slot: "full-page" }) });
+  if (nightCrewOn(c.mini.settings)) out.push({ id: "nightcrew", label: "Open the night crew", group: "Workspace", icon: "kanban", words: "labs night crew overnight board standup budget queue",
+    run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
@@ -96,10 +108,20 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (conv) {
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
+    if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
+    // AGT-22: the checkpoint picker, and naming the point the chat is at now so the picker lists it.
+    if (typeof c.toggleCheckpoints === "function") {
+      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
+      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+    }
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });
-    out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => c.pin(conv.id, !conv.pinned) });
+    out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => pinChat(c, conv.id, !conv.pinned) });
+    // Pins as places: keep the message being read in a pinned chat, so its sidebar row can bring you back to it.
+    if (conv.pinned) out.push({ id: "chat.spot", label: "Remember this spot", group: "This chat", icon: "pin", words: "place bookmark where I was", run: () => keepSpot(c, conv.id).then(() => c.mini.ui.toast(`Mini will bring you back to this message in ${conv.title || "this chat"}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+    // More places in one chat: another place where you are reading, once the first spot is kept (the chat's sidebar row lists it).
+    if (conv.pinned) out.push({ id: "chat.place.more", label: "Keep another place in this chat", group: "This chat", icon: "pin", words: "place bookmark second spot", run: () => keepMore(c, conv.id).then(({ name }) => c.mini.ui.toast(`Mini will bring you back here too, as ${name}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     if (conv.bot) out.push({ id: "bot.studio", label: `Open Bot Studio for ${conv.title}`, group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
     for (const b of conv.branches ?? []) {
       if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });
@@ -117,6 +139,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (seen.has(t.name)) continue;
     seen.add(t.name);
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
+  }
+  // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
+  for (const sk of usable(s.skills ?? [])) {
+    out.push({ id: `skill.${sk.name}`, label: `Skill: /${sk.name}`, group: "Skills", icon: "wand", sub: [sk.description.replace(/\s+/g, " ").trim().slice(0, 140), `from ${sourceLabel(sk.source, sk.scope)}`].filter(Boolean).join(" · "), words: "skill run slash",
+      run: () => { const r = c.startSkill(sk.name); if (!r.ok) c.set({ error: r.reason }); } });
   }
   for (const x of s.convs.filter((x) => !x.archived && x.id !== conv?.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)) {
     out.push({ id: `open.${x.id}`, label: x.title, group: x.bot ? "Bots" : "Chats", icon: x.bot ? "agent" : "note", sub: x.bot ? x.botRole || "Bot" : "Open chat", words: "open go to", ...(x.bot ? { botId: x.id } : {}), run: () => c.open(x.id) });
@@ -138,15 +165,24 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
 function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState(0);
-  const close = () => c.togglePalette(false);
+  const input = useRef<HTMLInputElement>(null);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (at: number) => { selection.current = at; renderSelection(at); };
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    c.togglePalette(false);
+  };
   useFocusScope(ref, { onEscape: close, trap: true, first: "input" });
   const all = useMemo(() => paletteCommands(c, s, { onTasks }), [s]);
   const list = filterCommands(all, q).slice(0, 60);
-  const active = Math.min(sel, Math.max(0, list.length - 1));
+  const indexOf = (at: number) => Math.max(0, Math.min(at, list.length - 1));
+  const active = indexOf(sel);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active, q]);
   const run = (cmd: PaletteCommand | undefined) => {
-    if (!cmd) return;
+    if (!cmd || closed.current || input.current?.value !== q) return;
     close();
     cmd.run();
   };
@@ -154,27 +190,28 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
-        <input class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats and bots"
-          aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats and bots" value={q} autoComplete="off" spellcheck={false}
+        <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats, bots and skills"
+          aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats, bots and skills" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(0); }}
           onKeyDown={(e) => {
-            if (e.isComposing) return;
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.length) setSel((active + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); }
+            if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+            const index = indexOf(selection.current);
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (list.length) setSel((index + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); }
             else if (e.key === "Home") { e.preventDefault(); setSel(0); }
-            else if (e.key === "End") { e.preventDefault(); setSel(list.length - 1); }
-            else if (e.key === "Enter") { e.preventDefault(); run(list[active]); }
+            else if (e.key === "End") { e.preventDefault(); setSel(indexOf(list.length - 1)); }
+            else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) run(list[index]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
-          {list.length === 0 && <div class="muted" role="status" style={{ padding: "10px 12px", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
+          {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
           {list.map((cmd, i) => {
             const head = cmd.group !== group ? (group = cmd.group) : "";
             return (
               <>
                 {head && <div class="menu-head" aria-hidden="true">{head}</div>}
-                <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => i !== active && setSel(i)} onClick={() => run(cmd)}>
+                <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => setSel(i)} onClick={() => run(cmd)}>
                   <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={13} />} />
-                  <span class="t" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
-                  {cmd.sub && <span class="muted" style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
+                  <span class="t" title={cmd.label} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
+                  {cmd.sub && <span class="muted" title={cmd.sub} style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
                   {cmd.keys && <Kbd>{keyLabel(cmd.keys)}</Kbd>}
                 </button>
               </>
@@ -194,18 +231,18 @@ function ShortcutsDialog({ c }: { c: Controller }) {
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)" }}>
           <Icon name="keyboard" size={14} color="var(--agent)" />
           <b style={{ flex: 1, fontSize: "var(--fs-body)" }}>Keyboard shortcuts</b>
           <IconButton icon="x" label="Close keyboard shortcuts" size={13} onClick={close} />
         </div>
-        <div style={{ overflow: "auto", padding: "0 12px 12px" }}>
+        <div style={{ overflow: "auto", padding: "0 var(--sp-3) var(--sp-3)" }}>
           {groups.map((g) => (
             <section aria-label={g}>
               <div class="menu-head" style={{ paddingLeft: 0 }}>{g}</div>
               <dl class="ag-shortcuts-grid" style={{ margin: 0 }}>
                 {SHORTCUTS.filter((x) => x.group === g).map((x) => (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-25)", minWidth: 0 }}>
                     <dt style={{ fontSize: "var(--fs-sm)", minWidth: 0 }}>{x.label}</dt>
                     <dd style={{ margin: 0, flex: "none" }}><Kbd>{keyLabel(x.keys)}</Kbd></dd>
                   </div>
@@ -229,50 +266,4 @@ export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; o
   );
 }
 
-/** What a key press asks of the workspace, if anything (all need ⌘ or Ctrl, so typing is never taken). */
-export type WorkspaceShortcut =
-  | "palette" | "shortcuts" | "inspector" | "studio" | "memory" | "stop" | "mode" | "export" | "branch-prev" | "branch-next"
-  | "chat-prev" | "chat-next" | "chat-new" | "worktree" | "changes" | "timeline" | "review";
-
-export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): WorkspaceShortcut | undefined {
-  if (e.isComposing || !(e.metaKey || e.ctrlKey)) return undefined;
-  const k = e.key.toLowerCase();
-  // ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt elsewhere) walk the chat list; no other chord uses Alt, so typing with AltGr is never taken.
-  if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
-  if (e.shiftKey) {
-    return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
-      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : undefined;
-  }
-  return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
-}
-
-/** Listen for the workspace's shortcuts. Returns a function that stops listening. */
-export function installShortcuts(c: Controller, target: Pick<Document, "addEventListener" | "removeEventListener"> = document): () => void {
-  const on = (ev: Event) => {
-    const e = ev as KeyboardEvent;
-    const what = shortcutFor(e);
-    if (!what) return;
-    if (what === "stop" && !c.state.session.running) return;
-    if ((what === "export" || what === "branch-prev" || what === "branch-next") && !c.state.conv) return;
-    if (what === "review" && !c.waitingRequest()) return;
-    if (what === "worktree" && !c.mini.git) return;
-    e.preventDefault();
-    if (what === "palette") c.togglePalette();
-    else if (what === "shortcuts") c.toggleShortcuts();
-    else if (what === "inspector") c.toggleInspector();
-    else if (what === "studio") c.openBotStudio(c.state.conv?.bot ? c.state.conv.id : undefined);
-    else if (what === "memory") void c.openMemory();
-    else if (what === "mode") c.cycleInteractionMode();
-    else if (what === "export") void exportChat(c, "copy");
-    else if (what === "branch-prev" || what === "branch-next") void c.stepChatBranch(what === "branch-next" ? 1 : -1);
-    else if (what === "chat-prev" || what === "chat-next") void c.stepChat(what === "chat-next" ? 1 : -1);
-    else if (what === "chat-new") c.newChat();
-    else if (what === "worktree") c.set({ worktreeDialog: true });
-    else if (what === "changes") c.toggleInspector(true, "files");
-    else if (what === "timeline") c.toggleInspector(true, "timeline");
-    else if (what === "review") c.reviewWaitingRequest();
-    else c.stop();
-  };
-  target.addEventListener("keydown", on);
-  return () => target.removeEventListener("keydown", on);
-}
+export { installShortcuts, shortcutFor, type WorkspaceShortcut } from "./shortcuts";

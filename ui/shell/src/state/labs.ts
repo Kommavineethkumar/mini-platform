@@ -1,0 +1,1298 @@
+// Labs: new ideas from the Mini design hub that are built but off until the person turns them on (Settings › Labs).
+// Each lab has one switch. Shell-side labs are core settings (`labs.<id>`); a lab that lives inside an app (the Agent,
+// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. A switch is off
+// by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
+// Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
+// it off in Settings › Labs.
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields } from "./labSignals";
+import { api } from "../api/client";
+import { eventTaps, readSetting } from "./store";
+
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused";
+
+export type LabSwitch =
+  | { kind: "core"; key: string }
+  | { kind: "app"; app: LabApp; key: string };
+
+export interface Lab {
+  id: LabId;
+  /** The name the design hub uses. */
+  name: string;
+  /** One sentence: what turning it on does. */
+  sentence: string;
+  /** Where to look once it is on. */
+  where: string;
+  switch: LabSwitch;
+  /** On until the person turns it off. */
+  defaultOn?: boolean;
+  /** Another core lab this one builds on: it does nothing until that one is on too, and Labs says so. */
+  alsoNeeds?: LabId;
+  /** When only part of this lab builds on `alsoNeeds`, that part ("arrows and scribbles"): Labs says only it waits, and the rest works. */
+  alsoNeedsFor?: string;
+}
+
+export const AGENT_APP = "dev.mini.agent";
+export const BROWSER_APP = "dev.mini.browser";
+export const CANVAS_APP = "dev.mini.canvas";
+export const BUILDER_APP = "dev.mini.builder";
+export const CREATIVE_APP = "dev.mini.creative";
+export const PORTAL_APP = "dev.mini.portal";
+export const TERMINAL_APP = "dev.mini.terminal";
+export const CAPITAL_APP = "dev.mini.capital";
+export const SCHEDULE_APP = "dev.mini.schedule";
+export const SYSMON_APP = "dev.mini.sysmon";
+export const MOLDABLE_APP = "dev.mini.moldable";
+export const REMOTE_APP = "dev.mini.remote";
+export const VOICE_APP = "dev.mini.voice";
+/** Builder's id under the name First look uses (FirstLook.tsx). */
+export const BUILDER_LAB_APP = BUILDER_APP;
+
+/**
+ * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
+ * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
+ */
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice" } as const;
+export type LabApp = keyof typeof LAB_APP_NAMES;
+
+/**
+ * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
+ * so without the app there is nothing to read or turn on. `installed` is null while the app list has not loaded.
+ */
+export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): string | null {
+  if (lab.switch.kind !== "app" || !installed || installed.has(lab.switch.app)) return null;
+  return LAB_APP_NAMES[lab.switch.app];
+}
+
+/** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
+/** The most labs that may be on by default; docs/design/default-surface.md publishes the same number and a test pins both. */
+export const DEFAULT_ON_LAB_CAP = 10;
+
+export const LABS: readonly Lab[] = [
+  {
+    id: "stain",
+    name: "Stain",
+    sentence: "Text the Agent read on a web page keeps a mark, and a request that would send that text somewhere says so before you answer it.",
+    where: "Agent requests",
+    switch: { kind: "app", app: AGENT_APP, key: "labsStain" },
+  },
+  {
+    id: "hands",
+    name: "Visible hands",
+    sentence: "Press the Agent's cursor in the Browser to pause it, and see a short trail of where it just pointed.",
+    where: "Browser, while the Agent works a page",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsHands" },
+  },
+  {
+    id: "kin",
+    name: "Kin",
+    sentence: "Tabs remember the tab that opened them, so you can pull the thread, see where a page came from and open a relative beside it.",
+    where: "Sidebar, Rooms layout",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.kin" },
+  },
+  {
+    id: "point",
+    name: "Change it by pointing",
+    sentence: "Point at a part of Mini to see and change the settings that style it.",
+    where: "Palette: \"Change it by pointing\"",
+    switch: { kind: "core", key: "labs.point" },
+    defaultOn: true,
+  },
+  // Change it by pointing, in place: its own switch, off, because it changes an app's settings from a new place and has not
+  // been seen working in a running Mini yet (frame/layoutEdit/pointAppControls.ts). Needs "Change it by pointing" on.
+  {
+    id: "pointlive",
+    name: "Change it by pointing, in place",
+    sentence: "When you point at a part inside an app, a plain on/off or list setting changes right in the panel, with Undo; without this, the panel opens the app's settings page. The Agent's settings always only open their page.",
+    where: "The pointing panel on a part inside an app (needs \"Change it by pointing\")",
+    switch: { kind: "core", key: "labs.pointlive" },
+  },
+  {
+    id: "paper",
+    name: "Passing paper",
+    sentence: "Lend, give or copy a pane to someone, see what crossed, and end a lend at any time.",
+    where: "A pane's menu: \"Pass this pane\"",
+    switch: { kind: "core", key: "labs.paper" },
+  },
+  {
+    id: "customs",
+    name: "Customs",
+    sentence: "What the Agent remembers in one room stays in that room, so a run in another room cannot read it.",
+    where: "Agent memory, in Rooms",
+    switch: { kind: "core", key: "labs.customs" },
+  },
+  {
+    id: "touch",
+    name: "What it can touch",
+    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings, Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
+    where: "Installing an app, and Settings, Privacy and data",
+    switch: { kind: "core", key: "labs.touch" },
+    defaultOn: true,
+  },
+  {
+    id: "bar",
+    name: "The bar knows the pane",
+    sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
+    where: "Command bar (⌘K)",
+    switch: { kind: "core", key: "labs.bar" },
+    defaultOn: true,
+  },
+  // Round twenty-one: a read-only action's answer stays under the app's commands in the bar. Off until it has been
+  // seen working in a running Mini (frame/palette/barAnswers.ts). Needs "The bar knows the pane" on.
+  {
+    id: "baranswers",
+    name: "Recent answers in the bar",
+    sentence: "When you run an app's action from the bar, its answer stays under that app's commands for half an hour, in memory only, so you can copy it or ask again with a press.",
+    where: "The bar over a focused pane (needs \"The bar knows the pane\")",
+    switch: { kind: "core", key: "labs.baranswers" },
+    alsoNeeds: "bar",
+  },
+  {
+    id: "premended",
+    name: "Pre-mended",
+    sentence: "When something goes wrong, Mini says what happened, what is still safe, and the one thing to do next.",
+    where: "Error messages across Mini",
+    switch: { kind: "core", key: "labs.premended" },
+    defaultOn: true,
+  },
+  {
+    id: "lookagain",
+    name: "Look again",
+    sentence: "The Browser keeps the text of pages you visit on this device for 30 days, so it can show what changed since you last looked.",
+    where: "Browser, on a page you have seen before",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLookAgain" },
+  },
+  {
+    id: "recall",
+    name: "Half-remembered",
+    sentence: "Mini keeps a dated record of your pane layouts on this device, so you can find a setup you half remember.",
+    where: "Search: \"Layouts I had\"",
+    switch: { kind: "core", key: "labs.recall" },
+  },
+  {
+    id: "seams",
+    name: "Living seams",
+    sentence: "When you move something from one pane to another, Mini remembers the seam between them for the session.",
+    where: "Between panes",
+    switch: { kind: "core", key: "labs.seams" },
+  },
+  {
+    id: "gravity",
+    name: "Gravity",
+    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    where: "Sidebar, Tabs list",
+    switch: { kind: "core", key: "labs.gravity" },
+    defaultOn: true,
+  },
+  {
+    id: "askwhere",
+    name: "Ask from where it asked",
+    sentence: "When a site asks for a permission, answer under its address: allow once, allow for this task, or don't allow.",
+    where: "Browser permission prompts",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsAskWhere" },
+  },
+  {
+    id: "replay",
+    name: "Replay",
+    sentence: "Rewind an Agent conversation to an earlier message, taking back the file changes made after it, with an undo.",
+    where: "Agent chat: a message's \"Rewind to here\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsReplay" },
+  },
+  {
+    id: "tide",
+    name: "Tide",
+    sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
+    where: "Notices (toasts)",
+    defaultOn: true,
+    switch: { kind: "core", key: "labs.tide" },
+  },
+  // Round twenty-two: a request's toast under Tide can only be answered or snoozed, with its wait shown. It takes away
+  // the close button, so it is off until it has been seen in a running Mini (state/requestSnooze.ts). Needs Tide on.
+  {
+    id: "tidesnooze",
+    name: "Requests wait for an answer",
+    sentence: "A request that needs your OK can't be swiped or closed away: you answer it or snooze it for 10 minutes, and it says how long it has waited. Snoozing never answers it.",
+    where: "Request toasts (needs \"Tide\")",
+    switch: { kind: "core", key: "labs.tidesnooze" },
+    alsoNeeds: "tide",
+  },
+  {
+    id: "tideline",
+    name: "Missed notices",
+    sentence: "Notices that run out while you are away collect in a thin line at the bottom of the window, so you can catch up on them.",
+    where: "Bottom edge of the window",
+    switch: { kind: "core", key: "labs.tideline" },
+  },
+  {
+    id: "copycall",
+    name: "Copy as call",
+    sentence: "Hold Option in the command bar or over an app's top-bar actions, or press Show calls in the command bar's footer, to see the command line behind each one, ready to copy.",
+    where: "Command bar (⌘K) and top-bar actions, holding Option or with Show calls",
+    switch: { kind: "core", key: "labs.copycall" },
+  },
+  {
+    id: "hyper",
+    name: "Hyper key",
+    sentence: "A layer of Hyper chords (⌃⌥⇧⌘ held together, or Caps Lock), and a map of the window that lights every Hyper chord while you hold it.",
+    where: "Settings › Shortcuts",
+    switch: { kind: "core", key: "labs.hyper" },
+  },
+  {
+    id: "cairn",
+    name: "Cairn",
+    sentence: "When you leave a pane, Mini drafts a two line stone of where you were and what you were about to do. It stays on this Mac, and reopening it puts you back.",
+    where: "Palette: \"Stones\", and Settings › Hand-off",
+    switch: { kind: "core", key: "labs.cairn" },
+  },
+  {
+    id: "journal",
+    name: "Journal",
+    sentence: "Mini drafts a short diary of your day from rooms, titles and times, on this device only. Each line can put that moment back, and drafts dissolve at midnight unless you keep them.",
+    where: "Sidebar menu: Journal layout",
+    switch: { kind: "core", key: "labs.journal" },
+  },
+  {
+    id: "receipt",
+    name: "The data receipt",
+    sentence: "A plain receipt of what Mini keeps on this device today, each line with how many, where, for how long and a Forget button.",
+    where: "Settings › Privacy and data, and the palette: \"Show today's data receipt\"",
+    switch: { kind: "core", key: "labs.receipt" },
+    defaultOn: true,
+  },
+  // Not from the hub's ranking: a design post's gesture (drag onto the tab in front to split, tap to go back to one pane).
+  {
+    id: "pair",
+    name: "Pair",
+    sentence: "Drag an app's icon onto another app's icon, or a tab onto another tab, to open the two side by side; tap the one in front to give it the whole window.",
+    where: "Sidebar: drag an icon onto another icon",
+    switch: { kind: "core", key: "labs.pair" },
+  },
+  {
+    id: "stream",
+    name: "Stream",
+    sentence: "Everything you jot down in Notes shows as one timeline with your #tags as lists; read-only companions reply under an entry and link back to what you wrote before, and any entry can come back to you later.",
+    where: "Agent › Stream",
+    switch: { kind: "app", app: AGENT_APP, key: "labsStream" },
+  },
+  {
+    id: "gathered",
+    name: "Gathered highlights",
+    sentence: "Mark passages while you read in Reader and add a thought to any of them. They gather beside the article and across everything you read, to copy, send to Notes, ask the Agent about or jump back to.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsGathered" },
+  },
+  {
+    id: "talkpoint",
+    name: "Talk and point",
+    sentence: "While you talk to Mini, click to pin things and draw around them, and the Agent gets your words with the marks.",
+    where: "Voice, while it listens",
+    switch: { kind: "core", key: "labs.talkpoint" },
+  },
+  {
+    id: "mise",
+    name: "Mise en place",
+    sentence: "Before a meeting on your Schedule, or at an hour you usually open a room, an empty pane offers the desk for it with the reason. Set it up arranges panes in one step and one undo puts them back; nothing is sent or run.",
+    where: "An empty pane, and the palette: \"Set the desk for\"",
+    switch: { kind: "core", key: "labs.mise" },
+  },
+  {
+    id: "moving",
+    name: "Moving day",
+    sentence: "Move in from another browser as labelled boxes you choose one by one. Bookmarks from an exported file move today, with an undo; history, passwords and cookies wait for Mini's desktop app to read other browsers.",
+    where: "Settings › General: \"Move in from another browser\"",
+    switch: { kind: "core", key: "labs.moving" },
+  },
+  {
+    id: "tape",
+    name: "Tape",
+    sentence: "Mini keeps a film of your desk on this device for 30 days: which panes stood where and each page's address, never what was in them. Rewind the desk and put it back like it was.",
+    where: "Palette: \"Rewind the desk\", and the time ribbon at the sidebar foot",
+    switch: { kind: "core", key: "labs.tape" },
+  },
+  // Not from the hub's ranking: a design post's "50 shades of composer" (one message box that changes shape with the run).
+  {
+    id: "shades",
+    name: "Shades",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing and how it ended, a request or short question waiting for you docked on top, dictation, and your tools as chips.",
+    where: "Agent, the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
+  },
+  // Not from the hub's ranking: a post about agents that subscribe to a board and answer when tagged in a comment.
+  {
+    id: "tagbots",
+    name: "Tag a bot on the board",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    where: "Canvas › Comments",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
+  },
+  {
+    id: "crew",
+    name: "Crew",
+    sentence: "When the Agent splits a task across sub-agents, you see its plan, a live card for each sub-agent and the merged summary with the time running them at once saved, and you choose how many run at once.",
+    where: "Agent, when a reply runs sub-agents side by side",
+    switch: { kind: "app", app: AGENT_APP, key: "labsCrew" },
+  },
+  // Not from the hub's ranking: a design canvas's gesture (a comment pinned on an element goes straight to the agent).
+  {
+    id: "annotate",
+    name: "Comments to the Agent",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the answer comes back to a pin on the shape.",
+    where: "Canvas toolbar: \"Comment for the Agent\"",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
+  },
+  // Not from the hub's ranking: a design post's before-and-after line that sweeps a redesign in (state/themeWipe.ts).
+  {
+    id: "wipe",
+    name: "Theme wipe",
+    sentence: "Changing the theme sweeps a line across the window that wipes in the new one, for light and dark and for every theme pack, your own and installed ones too. A pack can choose how it arrives. Hold both Shift keys to bring back the theme you used before, and keep holding to go further back; let go before the line lands to stay where you are.",
+    where: "Settings › Appearance, the Themes gallery, the Look panel, or both Shift keys held",
+    switch: { kind: "core", key: "labs.wipe" },
+  },
+  // Not from the hub's ranking: a post about a team reviewing a live prototype together on one canvas.
+  {
+    id: "review",
+    name: "Review round",
+    sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
+    where: "Canvas › Inspect",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsReviewRound" },
+  },
+  // Not from the hub's ranking: a whiteboard that drafts a flowchart or mind map from a description.
+  {
+    id: "diagram",
+    name: "Describe a diagram",
+    sentence: "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
+    where: "Canvas, the toolbar or the command menu",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsDiagram" },
+  },
+  // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
+  {
+    id: "porthole",
+    name: "Porthole",
+    sentence: "A card for each Agent run: its plan ticking off, a small window onto the page or app it is working in, where it has been, and a Stop that halts it.",
+    where: "Agent, over the message box",
+    switch: { kind: "app", app: AGENT_APP, key: "labsPorthole" },
+  },
+  // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
+  // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.
+  {
+    id: "leash",
+    name: "Earned leash",
+    sentence: "Mini may suggest giving a yes more room after it has run cleanly. Nothing widens unless you accept.",
+    where: "Settings › Agent and access, Trust, and Requests",
+    switch: { kind: "core", key: "labs.leash" },
+  },
+  // host.desktop (crates/mini-desktop/src/desktop.rs, crates/mini-host/src/desktop_gate.rs): an app that declares the
+  // programs it wants may read one of their windows through accessibility and press a control or set a field's text. The
+  // host reads this switch itself and answers `lab_off` while it is off; a press or a typed value asks every time and
+  // "always" is refused. Off by default: it is the first capability that reaches outside Mini's own windows.
+  {
+    id: "desktop",
+    name: "Hands on the desk",
+    sentence: "Apps you allow can read a window of another program and press its buttons, asking you each time.",
+    where: "App requests",
+    switch: { kind: "core", key: "labs.desktop" },
+  },
+  // Not from the hub's ranking: a design post of glowing grain lit by a moving light, parting round a logomark.
+  {
+    id: "backdrop",
+    name: "Theme backdrop",
+    sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
+    where: "Setup, and Settings › Appearance › Theme pack › Background",
+    switch: { kind: "core", key: "labs.backdrop" },
+  },
+  // Not from the hub's ranking: a design post's "Set up with Agent" (a chat that fills a live, editable form beside it).
+  {
+    id: "setuptalk",
+    name: "Set up by talking",
+    sentence: "Start a new app in Builder with a short conversation: it asks one thing at a time, a card beside it fills in as you answer and every field stays yours to change, and nothing changes until you press Create app.",
+    where: "Builder: \"Set up by talking\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSetupTalk" },
+  },
+  {
+    id: "a11ypreview",
+    name: "Accessibility that previews",
+    sentence: "Text size, motion, transparency, contrast, bigger targets, greyscale and colour-blind checks first redraw the real Mini, with the numbers that changed beside them; Apply keeps a choice, and one step puts it back.",
+    where: "Settings › Appearance › Accessibility",
+    switch: { kind: "core", key: "labs.a11ypreview" },
+    defaultOn: true,
+  },
+  {
+    id: "downloads",
+    name: "Downloads land",
+    sentence: "A finished download lands as a card at the bottom of the Browser pane that started it: drag it into another pane or app, open a PDF in Reader, or copy its location. A shelf keeps recent ones.",
+    where: "Browser, under the page when a download finishes",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDownloads" },
+  },
+  {
+    id: "seasons",
+    name: "Seasons",
+    sentence: "Name a few seasons of your week, like Work and Weekend. Each brings its own room, the rooms at the top of your list, a start page and Do Not Disturb, and Mini changes season on your schedule or when you say, always saying which is on and why, with Go back. It stays on this device.",
+    where: "The season chip in the top bar, and Settings › General: \"Seasons\"",
+    switch: { kind: "core", key: "labs.seasons" },
+  },
+  // Hub: "One glance, four audiences" (command.html#glance) with "Glance-safe lock" (shell.html#glance-lock) as one of its surfaces.
+  {
+    id: "glance",
+    name: "Glance-safe",
+    sentence: "Tell Mini who might be looking (just you, someone beside you, sharing, or away) and notices, requests, sidebar titles and thumbnails show only a short line while anyone else could see. Mini notices by itself when it is locked, when Presenting is on and when its window has had no input for a while; someone beside you, and another app sharing your screen, are yours to set with one tap. Nothing leaves this device.",
+    where: "The chip at the top of the window, the palette (\"Who's looking\") and Settings › Privacy and data",
+    switch: { kind: "core", key: "labs.glance" },
+  },
+  // Not from the hub's ranking: a post about a window manager whose windows stand on one canvas you glide across.
+  {
+    id: "glide",
+    name: "Glide",
+    sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
+    where: "Control-Tab (Ctrl+Tab off a Mac), or the palette: \"Glide between apps\"",
+    switch: { kind: "core", key: "labs.glide" },
+  },
+  // Not from the hub's ranking: a post of a "New" callout an app shows once; here an app published to the organisation introduces itself.
+  {
+    id: "firstlook",
+    name: "First look",
+    sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
+    where: "Opening a new app; Builder › Ship and Workshop",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
+  },
+  // Not from the hub's ranking: Workload Authorization Grants (an open OAuth profile Anthropic co-authored).
+  {
+    id: "agentids",
+    name: "Agent IDs",
+    sentence: "Each agent signs in to an MCP server with its own short-lived ID that Mini signs, instead of one shared key, so the server can see which agent is calling and grant it only what it needs.",
+    where: "Settings › MCP servers",
+    switch: { kind: "core", key: "labs.agentids" },
+  },
+  // Not from the hub's ranking: a motion post (a search line whose one word rolls to pick where to look).
+  {
+    id: "reel",
+    name: "Reel",
+    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
+    where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
+    switch: { kind: "core", key: "labs.reel" },
+  },
+  // Not from the hub's ranking: a design post where a pinch shrinks a long text in place (semantic zoom). Both use the
+  // host's `condense/text`, which only shortens text for display; one switch per app, as each app reads its own.
+  {
+    id: "zoom",
+    name: "Pinch to shorten",
+    sentence: "Pinch the Agent's chat and its long replies shorten in place with your model while the steps fold away; pinch again for one line each, spread to read it all. Code stays word for word, and nothing in the chat is changed.",
+    where: "Agent, pinch the chat or the length switch at its top",
+    switch: { kind: "app", app: AGENT_APP, key: "labsZoom" },
+  },
+  {
+    id: "readerzoom",
+    name: "Pinch to shorten in Reader",
+    sentence: "Pinch an article in Reader and it shortens in place with your model, then to one line; your highlights stay word for word. A private tab asks first.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsZoom" },
+  },
+  // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
+  {
+    id: "quiet",
+    name: "Quiet hour",
+    sentence: "For a set time Mini holds back notices, missed notices and agent requests that can wait, and when it ends tells you exactly what it held, from whom, and what it let through and why. Nothing is answered for you.",
+    where: "Top bar: Controls › Quiet hour, or the command bar",
+    switch: { kind: "core", key: "labs.quiet" },
+  },
+  // The shell hub's "Zoom out to the desk" (shell.html#zoom-desk), built on Rooms.
+  {
+    id: "zoomout",
+    name: "Zoom out to the desk",
+    sentence: "One key zooms the window out to a desk with every room of this workspace laid out on it, so you can see them all, drag a pane from one room to another (one undo puts it back) and zoom into any room. The room on screen shows pictures of its pages where Mini can take them (a picture taken as you zoom out, never live, never kept after Mini quits); other rooms show the picture from when you were last there, or a labelled card with the app and the tab it held.",
+    where: "Palette: \"Zoom out to the desk\", or ⌘⇧D (Ctrl+Shift+D)",
+    switch: { kind: "core", key: "labs.zoomout" },
+  },
+  // Hub: "Ambient rim" (command.html#ambient). Per pane, in the shell's chrome around it, never over the page.
+  {
+    id: "rim",
+    name: "Ambient rim",
+    sentence: "A soft light along the top edge of the pane where something is happening, so you can tell which pane is busy without reading: orange and slow while it works, blue and steady while it waits on you, green and quick while it listens, each with its own small mark. It goes out while Presenting, sharing or away, and keeps still when motion is reduced.",
+    where: "Pane headers, or the top bar when one view fills the window; the palette: \"Ambient rim\"",
+    switch: { kind: "core", key: "labs.rim" },
+  },
+  // Browse hub: Typeset Reader (browse.html#typeset-reader), built on the Browser's Reader and its kept highlights.
+  {
+    id: "typeset",
+    name: "Typeset Reader",
+    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device. Read it as one scroll or, if you choose, as numbered pages, two side by side like a book in a wide pane.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
+  },
+  // Not from the hub's ranking: a post of a getting-started list whose steps play a clip of the step already done. Here Mini
+  // rehearses each step on your own screen instead of in a clip (frame/Rehearse.tsx).
+  {
+    id: "rehearse",
+    name: "Rehearsal",
+    sentence: "A short getting-started list at the foot of the sidebar. Point at a step and Mini rehearses it on your own screen: a ghost hand walks to the real control and a see-through ghost of the result stands where it will land, in your theme, then fades with nothing changed. Steps tick themselves when you do them, and a theme your company publishes can choose the steps.",
+    where: "Foot of the sidebar, or the palette: \"Getting started\"",
+    switch: { kind: "core", key: "labs.rehearse" },
+  },
+  // Not from the hub's ranking: a motion post (a team card whose people unfold, slide in and roll the count). Both use the
+  // kit's doorway.tsx on the shared springs; one switch per app, as each app reads its own.
+  {
+    id: "doorway",
+    name: "Doorway",
+    sentence: "Teammates joining and leaving a board move like people: they step in a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back when they go, a dropped connection that comes back is a return, and what changed while you were away is told when you look again.",
+    where: "Canvas, the people at the top of a shared board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsDoorway" },
+  },
+  {
+    id: "doorwaycreative",
+    name: "Doorway in Creative",
+    sentence: "People joining and leaving a session unfold into the people list, step in a beat apart, stay a moment as \"left\" before the list closes up, and move to their new place when a hand goes up or the host changes.",
+    where: "Creative, the people at the top of a session and the People list",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsDoorway" },
+  },
+  // Start hub: Fifteen seconds (start.html#fifteen), built on setup's Quick start, Rooms and Seasons.
+  {
+    id: "fifteen",
+    name: "Fifteen seconds",
+    sentence: "Setup's first screen asks one sentence: what you mostly use Mini for, what the agent does before acting, and when your day starts. Mini turns it into a first room, a start page, quiet hours and a starting leash that is never looser than today's default, each shown as a plain sentence you can undo before anything is kept. Nothing leaves this device.",
+    where: "Setup's first screen: \"Or say it in one sentence\"",
+    switch: { kind: "core", key: "labs.fifteen" },
+  },
+  // Shell hub: Intent tiling (shell.html#intent-tiling). A small rule-based reader of your words, on this device.
+  {
+    id: "intenttile",
+    name: "Intent tiling",
+    sentence: "Type what you are about to do, like \"compare these two flights\" or \"write the reply while reading the thread\", and Mini arranges the panes for it, shows a because line for every choice before you press Arrange, and puts it all back with one undo. A small set of word rules on this device reads your words and the views you have open: no model is called, nothing leaves the device, and nothing is closed or run.",
+    where: "Arrange in the top band: \"Describe what you're about to do\"; the palette: \"Arrange for\"",
+    switch: { kind: "core", key: "labs.intenttile" },
+  },
+  // Portal hub: Policy you can read (portal.html#policy). Lives in the Portal app, so the switch is the Portal's own setting.
+  {
+    id: "policyread",
+    name: "Policy you can read",
+    sentence: "Your organisation's policy for Mini reads as plain sentences, each saying what it changes for you, where it comes from and who enforces it; admins see the same sentences rewrite themselves as they edit a policy, marked where the draft would be tighter or looser. It only reads: nothing is saved, published or sent.",
+    where: "Portal › Home, and Portal › Policies for admins",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsPolicyRead" },
+  },
+  // Settings hub: Kind failures, the copy rules under Pre-mended (settings.html#kind). One catalogue of plain sentences
+  // (pages/common/kindFailures.ts) for the shell's error toasts (`failToast` in store.ts) and its error cards (ErrorState).
+  {
+    id: "kind",
+    name: "Kind failures",
+    sentence: "When something fails, Mini says in plain words what happened, what is still safe and the one thing to do, with a button for the fix it can make itself: try again, reload the window, or open the right settings. The error code moves behind Details.",
+    where: "Error notices and error cards across Mini",
+    switch: { kind: "core", key: "labs.kind" },
+  },
+  // Browse hub: X-ray, first step. The engine counts the other origins a page's own requests reached, per document and in
+  // memory only (CONTRACT origins); the Browser groups them by site in Site information.
+  {
+    id: "xray",
+    name: "X-ray",
+    sentence: "Site information lists the other sites a page sent requests to since it loaded, with a count for each and what kind of things it fetched, and can outline on the page itself what each one put there, or hold Option (Alt) on a page to see the outlines while held. Only sites and counts are kept, in memory, and they go when the page closes.",
+    where: "Browser, in Site information, or hold Option (Alt) on a page",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsXray" },
+  },
+  // Frontier hub: Patch cables (frontier.html#patch-cables), the Wild form of Living seams. The shell carries what one pane
+  // shows into another pane on this device while the person keeps a cable plugged in (state/cables.ts, cablesStore.ts).
+  {
+    id: "cables",
+    name: "Patch cables",
+    sentence: "Drag a cable from one pane's output to another pane's input, and while it stays plugged in what you select in a pane, or Schedule's next event, crosses into Notes as a new line or into the Agent's message box as a draft, each crossing shown on the cable and listed so you can undo it or unplug. Only you plug a cable, it moves things between apps on this device and nowhere else, and the Agent only ever gets a draft it never sends.",
+    where: "The plug buttons in a pane's header when two or more panes are open; the cable's count opens its list",
+    switch: { kind: "core", key: "labs.cables" },
+  },
+  // Start hub: The next thing (start.html#mise, superseded there by Mise en place; built as its own lab). One suggestion on
+  // the start page, the single next thing you are likely to want, computed on this device from what Mini already keeps.
+  {
+    id: "nextthing",
+    name: "The next thing",
+    sentence: "An empty pane shows one suggestion, the single next thing you are likely to want (the meeting about to start and its notes, the draft you left, the room you open at this hour), with a line saying why and one press to open it. It only opens and arranges; nothing is sent or run, and Not now is remembered on this device.",
+    where: "An empty pane, and the palette: \"The next thing\"",
+    switch: { kind: "core", key: "labs.nextthing" },
+  },
+  // Browse hub: Engine as a lens (browse.html#engine-lens), built on the Browser's per-tab engine and site rules. Lives entirely in
+  // the Browser, so it is the Browser's own setting.
+  {
+    id: "lens",
+    name: "Engine as a lens",
+    sentence: "A colour ring around the address says which engine draws the tab, with its name beside it: green Built-in, blue WebKit, orange Chromium, in the Browser's own bar or the top band when it carries the address. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
+    where: "Browser, the ring on the address (also in the top band)",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLens" },
+  },
+  // Browse hub: Co-pilot terminal (browse.html#copilot-terminal). Lives in the Terminal app (copilot.ts), so the switch is
+  // Terminal's own setting. Built locally: history and a small catalogue, no network, no model; it never runs anything.
+  {
+    id: "copilot",
+    name: "Co-pilot terminal",
+    sentence: "As you type in Terminal, a grey suggestion completes the command from your own history there or a short built-in list, and a plain line says what it will do, with a warning on destructive commands such as rm -rf or a force push. The right arrow fills it in; nothing runs until you press Enter, and nothing leaves this computer.",
+    where: "Terminal, at the prompt",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsCopilot" },
+  },
+  // Apps hub: Capital in plain sentences (apps.html#capital-sentences). Lives in the Capital app (sentences.ts), so the switch is
+  // Capital's own setting. Fixed rules and templates over the weekly patterns Capital already counts on this device: no network, no
+  // model; it only reads, never changes a record, and states facts rather than advice. The Sentences / Numbers switch, the narrow
+  // fold and the sentence-to-row links live in Capital too (wordsView.ts, PatternsView.tsx, PlainSentences.tsx).
+  {
+    id: "capitalwords",
+    name: "Capital in plain sentences",
+    sentence: "Above the numbers on Capital's 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, such as which category grew or which day was fullest. Tap a number to see the figure it rests on, or Show rows to light every row a sentence was built from. Show both, the sentences alone or the numbers alone (remembered on this computer); in a narrow pane the numbers fold under the sentences. Worked out on this computer; it only reads and gives no advice.",
+    where: "Capital, 7-Day Patterns",
+    switch: { kind: "app", app: CAPITAL_APP, key: "labsCapitalWords" },
+  },
+  // Apps hub: The day as a river (apps.html, "The day as a river"). Lives entirely in Schedule (river.ts, RiverView.tsx), so the
+  // switch is Schedule's own setting. It reads only Schedule's events and the Team board tasks Schedule already shows, and a
+  // planned block is an Only me event on this device: nobody is invited, told or emailed, and events with guests are never changed.
+  {
+    id: "river",
+    name: "The day as a river",
+    sentence: "Schedule shows a day as one river, running down or across as you choose: events are stones, short check-ins float on it as buoys, Team board tasks due that day stand on the bank as flags at their due time, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, a narrow pane and the Up next widget (and its preview in the Widget Gallery) show the next two islands and the water between them, and you can drop a Team board task into open water to plan it as a block that stays on this device (an Only me block where the schedule is shared), with an undo.",
+    where: "Schedule, the River view",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
+  },
+  // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
+  // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
+  {
+    id: "notebook",
+    name: "Memory as a notebook",
+    sentence: "What the Agent remembers about you reads as a plain notebook: each line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it, or see which lines the last answer used. A line whose words came from a web page, a file or another tool, or that reads like an instruction, waits for you and is not used until you keep it.",
+    where: "Agent › Memory, the Notebook tab",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNotebook" },
+  },
+  // Start hub: The door (start.html#door). Joining an organisation by invite shows the door first: the organisation, who
+  // invited you, and what it can manage, see and never see, from the invite preview and Portal's role matrix. Nothing is
+  // joined until the person presses Accept, which runs the same join as the old button (state/door.ts, pages/settings/Door.tsx).
+  {
+    id: "door",
+    name: "The door",
+    sentence: "Before you join an organisation from an invite, Mini shows its door: the organisation's name, who invited you, your role, and three equal lists of what it will be able to manage, see and never see, taken from the invite and Portal's own role matrix, with anything Mini cannot know said plainly. Nothing changes until you press Accept and step inside; then a lobby shows what is being set up.",
+    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    switch: { kind: "core", key: "labs.door" },
+  },
+  // Apps hub: Dashboard that writes itself (apps.html, CRITIQUE row "apps | Dashboard that writes itself"). The shell notices,
+  // on this device, which apps you open and when, the rooms you enter, what is on Schedule and the tabs Gravity says you
+  // return to (state/dashWrite.ts, dashWriteStore.ts); the Dashboard turns that into ghost widgets with a because line and
+  // Add / Not now, and offers to remove a widget nobody has pressed in weeks (apps/dashboard/src/core/dashWrite.ts); each line
+  // behind a suggestion is a switch, and the suggestion is reworked from the lines left on. It needs
+  // both sides, so it is a core switch. Nothing is added, removed or moved until the person presses.
+  {
+    id: "dashwrite",
+    name: "Dashboard that writes itself",
+    sentence: "The Dashboard proposes widgets from how you use Mini on this device (the apps you open and when, the rooms you enter, what is on Schedule, the tabs you keep going back to), each as a ghost widget with a line saying why and Why? listing what it noticed as switches: switch off anything that should not count and the suggestion is worked out again from the rest, or set aside, until you count everything again. Nothing changes until you press Add, an added widget can be undone, Not now is remembered, and it may offer to remove a widget you have not pressed in weeks. It is all worked out on this device, with no network and no model.",
+    where: "Dashboard, the \"Written for you\" row above your widgets",
+    switch: { kind: "core", key: "labs.dashwrite" },
+  },
+  // Settings hub: Materials, not themes (settings.html#materials). Quick Style gets a tray of swatches (Paper, Slate, Linen) that
+  // colour the shell's chrome (sidebar, top band, pane heads) as a second axis beside Light and Dark, by press or by dragging
+  // a swatch onto the window, with Undo; and Theme from a photo, read on this device only, every text pair checked for
+  // contrast before it can apply (state/materials.ts, materialsStore.ts, frame/MaterialTray.tsx). The same tray sits next to Look in
+  // Settings › Appearance, and runtime and pop-out windows wear the material on their bar (frame/PopWindow.tsx).
+  {
+    id: "materials",
+    name: "Materials, not themes",
+    sentence: "Quick Style and Settings › Appearance get a tray of materials, Paper, Slate and Linen, that colour Mini's sidebar, top band, pane heads and the bar of every window of its own, while apps keep their own colours. Press one or drag it onto the window, with Undo. Or pick a photo: it is read on this device and never uploaded, and Mini only applies the colours it takes from it once every text on them passes a contrast check.",
+    where: "Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) › Material, or Settings › Appearance › Material",
+    switch: { kind: "core", key: "labs.materials" },
+  },
+  // Apps hub: Focus dims the world (apps.html#focus-dim; CRITIQUE: it owns the notification hold, Quiet focus is its "one pane lit"
+  // setting). A shell scrim over every pane but the one you chose, and a hold on notices that ends in a digest. Local only: nothing
+  // tells anyone you are heads-down, and nothing held is ever answered for you (state/focusDim.ts, frame/FocusDim.tsx).
+  {
+    id: "focusdim",
+    name: "Focus dims the world",
+    sentence: "Starting a focus block dims every pane but the one you chose (as dark as you like, or one pane lit with the sidebar dimmed too) and holds notices until the block ends, then shows one digest of what waited, each a press away. Mentions of you and approvals waiting for you show only as a soft dot, never a banner. Nothing is answered for you and nobody is told.",
+    where: "Top bar: Controls › Focus block, the command bar, or starting a block in the Focus app",
+    switch: { kind: "core", key: "labs.focusdim" },
+  },
+  // Apps hub: System Monitor as a pond (apps.html, "System Monitor as a pond"; CRITIQUE row 3/1/4). Lives entirely in System
+  // Monitor (core/pond.ts, ui/Pond.tsx), so the switch is its own setting. It only reads the process groups host.metrics
+  // already reports; no network, no model, and no new way to stop or quit anything.
+  {
+    id: "pond",
+    name: "System Monitor as a pond",
+    sentence: "System Monitor's Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use. A part using more than Mini expects sinks and glows warm, and a plain sentence leads with what it is using and why it might be heavy. Press a creature for its numbers; List says the same as text, and Numbers is the usual page.",
+    where: "System Monitor › Diagnostics",
+    switch: { kind: "app", app: SYSMON_APP, key: "labsPond" },
+  },
+  // Sidebar hub: Lanes (sidebar.html#lanes; CRITIQUE: "Lanes should be a Rooms state"). Built as a way to show the room you
+  // are in, not a second sidebar: its tabs, notes and runs sorted into a few named horizontal lanes you drag between, saved
+  // with the room on this device. Opening a lane puts its items side by side. Nothing opens or closes (state/lanes.ts,
+  // state/lanesStore.ts, frame/sidebar/Lanes.tsx).
+  {
+    id: "lanes",
+    name: "Lanes",
+    sentence: "The room you are in can be shown as lanes: its tabs, notes and runs sorted into a few named lanes, like Reading, Doing and Waiting, that you drag them between, or drop a hallway tab straight onto one. Open a lane to put its items side by side. Another room's lanes can be looked at, read only, and the collapsed sidebar shows the lanes too. Lanes only change how the room is arranged, are kept with the room on this device, and every change has an Undo.",
+    where: "Sidebar, Rooms layout: Lanes beside the room's name; Show its lanes in another room's menu",
+    switch: { kind: "core", key: "labs.lanes" },
+  },
+  // Start hub: The desk at this hour (start.html#desk; CRITIQUE: "the desk scene is a skin of The next thing"). The first empty
+  // pane becomes a quiet desk drawn with tokens, lit by this device's clock; on it, real things that each open with one press:
+  // the next thing as a note, today's next Schedule event, a kept Cairn stone, the season, the pane the rim lights
+  // (state/deskHour.ts, deskHourStore.ts, frame/DeskHour.tsx). Nothing is loaded or run.
+  {
+    id: "deskhour",
+    name: "The desk at this hour",
+    sentence: "An empty pane shows a quiet desk in the light of the hour on this device's clock: morning light, afternoon, the evening lamp, night. What is on the desk is real: the next thing as a note, today's next Schedule event as a card, the rest of today as sticky notes (with Mise en place or The next thing on), a stone you kept with Cairn, a mug when a break is due after a long stretch or a focus block, the season on now, the pane the Ambient rim says is waiting on you, and the Agent as a plant that rests, works or waits on you, each opened with one press. Nothing runs on its own and nothing is loaded from the network; with reduced motion the light, the steam and the leaves stay still.",
+    where: "An empty pane (the start page)",
+    switch: { kind: "core", key: "labs.deskhour" },
+  },
+  {
+    id: "sayit",
+    name: "Say it, see it",
+    sentence: "Speak a command to the command bar: your words appear as you talk, and the bar shows what Mini understood as one action (\"Open Notes beside Browser\", \"Start a 25-minute focus block\"), the parts it filled in highlighted and yours to change. Nothing runs until you say \"do it\" or press Return, and anything that would send, delete, spend or have the Agent send something only opens its review or a draft. Words are matched on this device against Mini's own commands, using the speech recognition Voice already uses. For 10 minutes after a plan runs you can undo it, from the bar (its Undo, or ⌘Z, Ctrl+Z elsewhere, while that shows), the command bar (\"Undo what I said\") or by saying \"undo that\": a pane it opened is closed and an app's change is taken back by the app's own undo, and Mini says which steps can't be undone.",
+    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
+    switch: { kind: "core", key: "labs.sayit" },
+  },
+  // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
+  // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
+  // wilting after six, each with a sentence saying why (state/grow.ts, growStore.ts, pages/library/Garden.tsx). A wilted app offers
+  // "Remove it?", which only opens its own Uninstall and confirmation. Nothing is removed, disabled or hidden on its own, and usage
+  // stays on this device (the hub's org-wide admin view is not built).
+  {
+    id: "grow",
+    name: "Apps that grow",
+    sentence: "Library › Installed shows your apps as tiles that grow with how often you open them, how long you use them and, a little, how often you use their widgets, and fade, then wilt, when you stop: each tile says in one sentence why it is the size it is. A \"Weeks from now\" slider previews how the tiles would look if you keep using your apps as you do now, and changes nothing. An app you haven't opened in six weeks may ask \"Remove it?\", and only your press opens its Uninstall and the usual confirmation; nothing is removed, turned off or hidden on its own. The sidebar's app buttons carry a tiny size mark. What Mini notes (opens, minutes and widget uses per app) stays on this device and is never sent, not even to your organisation.",
+    where: "Library › Installed (Garden), and the sidebar's app buttons",
+    switch: { kind: "core", key: "labs.grow" },
+  },
+  // Portal hub: The org at a glance (portal.html#floor; CRITIQUE row 3/2/2). Lives in the Portal app (apps/portal/src/floor.ts,
+  // sections/Floor.tsx), so the switch is the Portal's own setting. A read-only view over data Portal already loads, each part
+  // only where the viewer's role may already see it; pressing anything opens its existing Portal section. The draft-rule tray
+  // (floorDryRun.ts, sections/FloorTray.tsx) dry-runs only; nothing in it saves, publishes or applies a rule.
+  {
+    id: "floor",
+    name: "The org at a glance",
+    sentence: "Portal shows your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall. Who has a request waiting, which agent run is going and which team is over its AI budget are drawn on it, and pressing anything opens it in Portal. It only shows what your role already sees there, with a list that says the same in words. Admins who may edit policies also get a tray of draft agent rules to drop on a team (by dragging, or by picking the team from a list) for a dry run; Portal cannot replay a rule against one team's past yet, so the dry run says what is missing, and it never saves, publishes or applies the rule. Nothing is changed or sent.",
+    where: "Portal › Overview for admins and approvers; Portal › Home for everyone else",
+    switch: { kind: "app", app: PORTAL_APP, key: "labsFloor" },
+  },
+  // Agent hub: Recipes by doing (agent.html#recipes-by-doing; CRITIQUE row 2/4/2: Chrome DevTools Recorder, Automator's record).
+  // Core, because recording happens in the shell across apps; saving goes through the Recipes app's own recipes.save.v1 and a
+  // saved recipe runs through Recipes' ordinary run and approval path (state/recdo.ts, recdoStore.ts, frame/Recdo.tsx). Apps describe
+  // actions done in their own screen with `mini.actions.did` (@mini/types/actionDid; recdoStore.ts `noteAppDid`).
+  {
+    id: "recdo",
+    name: "Recipes by doing",
+    sentence: "Press Record, do a task once in Mini as usual, and press Stop: Mini shows what it understood as a draft recipe, one card per step, with the values it thinks should change each time highlighted. Tap a value to make it fixed or an input, take out a card you don't want, and save it as an ordinary recipe. A red Recording pill shows the whole time. It records the app actions you run from the command bar or the top bar's action buttons, and those you do inside an app that tells Mini (Create note in Notes, Start in Focus), the pages you open in Browser and the apps you open, never a private tab, a password, card or code field; a step you confirmed when you did it, or one done inside an app that sends, deletes or approves, asks you again each time the recipe runs. Nothing is sent anywhere, and nothing runs until you run the saved recipe from Recipes.",
+    where: "Command bar: \"Record a recipe\" (needs the Recipes app and the classic top bar)",
+    switch: { kind: "core", key: "labs.recdo" },
+  },
+  // Hub: "From sentence to app" (portal.html#sentence). It lives entirely in Builder, so its switch is Builder's own setting.
+  {
+    id: "sentenceapp",
+    name: "From sentence to app",
+    sentence: "Start an app in Builder from one sentence: the app forms beside it, each phrase lights the part of the app it made (hover a part and its words light), what Builder could not make is said plainly, and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit, and it goes to you only.",
+    where: "Builder: \"From a sentence\"",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsSentenceApp" },
+  },
+  // Apps hub: One surface (apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes, a sticky on a Canvas board and a card
+  // on the Team board's personal board are one object shown up to three ways: the shell keeps which items are the same object,
+  // on this device (state/oneSurface.ts, oneSurfaceStore.ts), each app shows where else it lives, and any of them can be put in
+  // the others from its own side.
+  {
+    id: "surface",
+    name: "One surface",
+    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. A sticky or a card can be put in Notes from its own side too. Deleting in one place says what happens to the others and never deletes anything elsewhere, and an Undo of deleting a sticky brings it back linked. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\", \"Also on\" above a note and the \"Also on…\" menu; Canvas: \"Also on\" and \"Put in Notes\" on a selected sticky; Team board: \"Also on\" on a card, in the Table and Timeline views and in its sheet, with \"Put in Notes\"",
+    switch: { kind: "core", key: "labs.surface" },
+  },
+  // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
+  // so the switch is Moldable's own setting. A request about a saved table, list, bar chart or tree view becomes separate changes
+  // from a few fixed local rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
+  // has its own Undo, and a change is data on that one view: it never runs code or reaches another app.
+  {
+    id: "moldtalk",
+    name: "Moldable by talking",
+    sentence: "In Moldable's Tools, say how a saved table, list, bar chart or tree view should change, such as \"put the due date first and make overdue rows red\", \"group by owner, largest groups first\", \"show amounts as bars\" or \"open two levels\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
+    where: "Moldable › Tools, under a view's preview: \"Say what to change\"",
+    switch: { kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" },
+  },
+  // frontier.html#rewritten-web: Reader rewrites the article for you (shorter, plainer, or for a goal you type), every sentence
+  // tied to the passage it came from, with what it left out listed and restorable (apps/browser/src/core/rewrite.ts).
+  {
+    id: "rewrite",
+    name: "The web, rewritten for you",
+    sentence: "In Reader, ask Mini to rewrite the article for you: shorter, plainer, or for a goal you type. Every sentence points to the passage it came from and lights it, \"What I dropped\" lists what it left out with a Restore for each, and anything Mini can't find in the page is not shown as fact. The original is one press away and nothing is saved over it. It uses your model the way Pinch to shorten does, or keeps the page's own sentences on this device when there is no model, and never rewrites a private tab.",
+    where: "Browser, in Reader: \"Rewrite for me\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsRewrite" },
+  },
+  // Frontier hub: Fork the moment, desk scope (frontier.html#fork-moment, shell.html#rewind-desk; CRITIQUE "Time travel").
+  // Built on Tape's record only: "Fork from here" in Rewind the desk opens a new Room laid out as the desk was, pages at
+  // their address, everything else as it is now, with a note on each pane that could not be put back. The desk you are on
+  // stays as it is; Rooms shows both side by side. No agent step is run and nothing is replayed (state/forkMoment.ts,
+  // state/forkMomentStore.ts, frame/ForkBranch.tsx).
+  {
+    id: "fork",
+    name: "Fork the moment",
+    sentence: "Rewind the desk gets \"Fork from here\": it opens a new room laid out as the desk was at that moment, while the desk you are on stays as it is. Pages reopen at their address and documents at their current saved version; a pane that could not be put back as it was says so, and private panes stay empty. Nothing the Agent did is run again. Rooms shows the fork beside the desk you left, to keep or close.",
+    where: "Palette: \"Rewind the desk\", then \"Fork from here\"; the fork in the Rooms sidebar",
+    switch: { kind: "core", key: "labs.fork" },
+    alsoNeeds: "tape",
+  },
+  {
+    id: "wakelater",
+    name: "Wake me later",
+    sentence: "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules.",
+    where: "Agent bots",
+    switch: { kind: "app", app: AGENT_APP, key: "labsWakeLater" },
+  },
+  // Rooms on a tablet (mobile.html#tablet-rooms): at 640 to 1024 px, or on a touch-first device, Rooms work by touch. The
+  // Rooms list opens as a bottom sheet of room cards, a two-finger or bottom-edge swipe moves between rooms, two panes
+  // stand side by side and a third waits as a slide-over that can be pinned in, and controls grow to 44 px. Off: nothing
+  // changes at any width (state/tabletRooms.ts, state/tabletRoomsStore.ts, frame/TabletRooms.tsx).
+  {
+    id: "tabletrooms",
+    name: "Rooms on a tablet",
+    sentence: "When the window is tablet-sized (640 to 1024 px wide) or the screen is touch-first, Rooms work by touch: the Rooms button opens your rooms as a sheet of cards drawn as the screens they make, a two-finger swipe or a swipe along the bottom edge moves to the next or previous room (over an app too, unless the app uses that swipe itself), two panes stand side by side and a third waits on the right as a slide-over you can pin in, and every control is at least 44 px. A wide window with a mouse stays as it is.",
+    where: "The Rooms button in the top bar at tablet sizes; the palette: \"Show rooms as cards\"",
+    switch: { kind: "core", key: "labs.tabletrooms" },
+  },
+  // Mobile hub: Say it, land it (mobile.html#say-it-land-it; CRITIQUE row "Say it, land it"). It spans the phone Companion
+  // (apps/remote: ui/Capture.tsx, ui/sayLandQueue.ts, src/sayland.ts) and the shell (state/saylandStore.ts), so one core
+  // switch gates both: with it off the Mac publishes no Rooms digest, so the phone shows no Capture tab, and the shell ignores
+  // any capture. Matching is word rules on the phone, no model and no network; a capture travels only over the existing Remote
+  // link to the paired Mac; it lands as a line in Notes, or as a draft in the Agent's message box that is never sent.
+  {
+    id: "sayland",
+    name: "Say it, land it",
+    sentence: "On your paired phone, Remote gets a Capture tab: say or type a thought and Mini works out which Room it belongs to and says why, with what it understood as chips. Anything it is unsure of is an amber chip you choose before \"Send to the Mac\" wakes up. It lands in that Room's Notes as a new line, highlighted, or as a draft question in the Agent only if you said \"ask\" or \"compare\"; the Agent never sends it. A thought for another Room waits until you open that Room, and Undo takes it back. Offline, it waits on the phone and says so. To match on the phone, the Mac shares your Room names and a few words from their recent items with your paired phone over the existing link; speech is used only where the phone recognises it itself, otherwise you type.",
+    where: "Remote on your paired phone: the Capture tab; on the Mac, the Room's Notes",
+    switch: { kind: "core", key: "labs.sayland" },
+  },
+  {
+    id: "pocket",
+    name: "Pocket Mini",
+    sentence: "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc, after your pins in the order you use them on this phone; while a run is live its Pause and Stop come first, and the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar.",
+    where: "Remote on a phone",
+    switch: { kind: "app", app: REMOTE_APP, key: "labsPocket" },
+  },
+  // frontier.html#night-crew: three named colleagues (researcher, bookkeeper, scribe) work through a board of tasks on this
+  // device when the person presses Run the night, within a token budget, and leave a standup with the questions that need
+  // them at the top. Each only reads, within what the person already lets the Agent read; what needs a yes becomes a
+  // question, and nothing is sent (apps/agent/src/core/nightcrew.ts, ui/NightCrew.tsx). Lives entirely in the Agent.
+  {
+    id: "nightcrew",
+    name: "The night crew",
+    sentence: "Queue tasks on a board for three named colleagues (Wren researches, Tally checks figures, Ode drafts), set a budget in tokens and press Run the night. Each only reads what you already let the Agent read and stops at its share of the budget; anything that needs your yes is not done but waits at the top of the morning standup. Nothing is sent, nothing runs until you press, and Stop ends them all at once.",
+    where: "Agent palette: \"Open the night crew\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" },
+  },
+  // A repository's own .mini/worktree.json (apps/agent/src/core/worktree-config.ts; host.git worktreeAdd `share` and
+  // `copy`): what a new worktree thread should start with. Off by default because the file arrives with a clone: a linked
+  // folder is shared with the main checkout and a copied file may hold secrets, so nothing in it acts unseen, and the
+  // setup script needs its own yes for that exact text. Lives entirely in the Agent.
+  {
+    id: "worktreeseed",
+    name: "Worktree setup file",
+    sentence: "When you make a worktree thread in a repository that has a .mini/worktree.json file, Mini links the git-ignored folders it names from the main checkout (such as node_modules), copies the git-ignored files it names (such as .env.local) and offers to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout.",
+    where: "Agent: New worktree thread",
+    switch: { kind: "app", app: AGENT_APP, key: "labsWorktreeSeed" },
+  },
+  // Shell hub: Chrome on demand (shell.html#chrome-on-demand; CRITIQUE row "Chrome on demand", once parked because Snap Layouts
+  // needs the maximize button and people who cannot hover lost the chrome). After sustained typing or reading in the focused
+  // pane, at that pane's own pace (Never until the person sets one), the band's paint settles into a thin seam; the window's
+  // buttons stay in a corner tab and the band stays whole in the accessibility tree. Four ways back, none needing hover. App
+  // frames say only that the person is typing or reading (`shell.busy`), and only while this is on; the pace is kept on this
+  // device; nothing leaves it (state/chromeOnDemand.ts, frame/ChromeSeam.tsx).
+  {
+    id: "chromeond",
+    name: "Chrome on demand",
+    sentence: "Set a pane to let the top band step aside after 8 s, 20 s or a minute of typing or reading there, and the band settles into a thin seam that gives the room back to the pane. The window's own buttons stay in a small corner tab where the system expects them. Bring the band back with the grip, F6, a tap of Alt (Windows and Linux), a swipe down on the grip, or the pointer at the top edge; it also comes back by itself when something there needs you. Every pane starts at Never, and screen readers always get the whole band.",
+    where: "A pane's View options › Band steps aside; the command bar: \"Band steps aside in this pane\"",
+    switch: { kind: "core", key: "labs.chromeond" },
+  },
+  // Mobile hub: Phone as a remote hand (mobile.html#remote-hand; CRITIQUE row "Phone as a remote hand"). It spans the phone
+  // Companion (apps/remote: ui/Hand.tsx, src/remotehand.ts) and the shell (state/remoteHandStore.ts, frame/RemoteHand.tsx), so one
+  // core switch gates both: with it off the Mac publishes no hand state, the phone shows no Hand tab, and the shell ignores any move
+  // or click. The cursor is the person's own (never a guest's, never the agent's). Before any remote click the shell checks the
+  // target and refuses approval verbs (all but Don't allow) and anything that sends, pays, deletes, allows, grants, signs or submits
+  // (@mini/types/remoteHand). Clicks reach only Mini's own window and panes; it goes over the existing Remote link only.
+  {
+    id: "remotehand",
+    name: "Phone as a remote hand",
+    sentence: "On your paired phone, Remote gets a Hand tab: a trackpad for your own second cursor inside Mini, drawn in your colour and labelled with the phone. Drag to point, tap to click or place a caret; or focus the pad and use the arrow keys and Enter. It is a pointer, not a key: it can press Don't allow, but it never presses Allow, Approve, or anything that sends, pays, deletes, grants, signs or submits, and says so on the phone. It works only inside Mini, never in other apps, and not while Mini is locked. Unpairing the phone stops it at once.",
+    where: "Remote on your paired phone: the Hand tab; on the Mac, the blue cursor labelled with your phone",
+    switch: { kind: "core", key: "labs.remotehand" },
+  },
+  // Mobile hub: Ink commands (mobile.html#ink-commands; CRITIQUE row "mobile#ink-commands"). With a pen (never a mouse or a
+  // finger), a stroke over a pane is read as a command on the block under it: a loop picks a paragraph or list item in Notes,
+  // a strike offers to cut it (with Undo), an arrow from a block into another pane offers to plug it in as a patch cable, and
+  // a scribble across the seam offers to unplug the cable there. The reading is on this device and deterministic, and
+  // nothing acts until the person presses Do it (state/circleit.ts, state/circleitStore.ts, frame/CircleIt.tsx; Notes'
+  // src/ink.ts, the Editor's src/ink.ts; the SDK forwards pen points only, sdk/js/src/ink.ts). Arrows and scribbles need
+  // Patch cables on. "Ask the Agent about this" only puts a draft in the Agent's message box (source "ink", never sent).
+  {
+    id: "circleit",
+    name: "Circle it",
+    sentence: "With a pen, a stroke over a pane is a command, not a drawing: circle a paragraph or list item in Notes (or a paragraph in the Editor) to pick it or to ask the Agent about it, strike through it to cut it, draw an arrow from a paragraph in Notes into another pane to plug it in there as a patch cable that follows the paragraph as you change it, or scribble across the seam between two panes to unplug the cable there. Mini says what it read first (\"Cut this paragraph?\") and does it only when you press Do it; asking the Agent only puts the paragraph in its message box, and nothing is sent. Every cut, plug and unplug has Undo, which stays a short while after (⌘Z too, outside a text field). A stroke it cannot read does nothing. A mouse and a finger work as before, and each command is also in the command bar.",
+    where: "Notes, the Editor and the seams between panes, with a pen; the command bar: \"Pick the paragraph at the cursor\", \"Cut the paragraph at the cursor\", \"Undo the last pen command\"",
+    switch: { kind: "core", key: "labs.circleit" },
+    alsoNeeds: "cables",
+    alsoNeedsFor: "arrows and scribbles",
+  },
+  // Moonshots hub, the grounded set: Baton, one writer per pane with agent edits held and rebased (moonshots.html). Lives in
+  // Notes (apps/notes/src/baton.ts, BatonPanel.tsx); the shell only tells Notes frames the switch (state/baton.ts). It holds
+  // and orders what the Agent already writes through `notes.update.v1`; it lets the Agent do nothing new.
+  {
+    id: "baton",
+    name: "Baton",
+    sentence: "While you type in a note you hold the pen: an edit the Agent makes to that note waits beside it instead of landing under your cursor, and a marker says how many wait. When you stop for a moment, or press the marker, Mini lays them onto what you wrote since, word by word: the ones that still fit (even on a line you changed, if you changed different words) are listed to take one at a time or all at once, and the ones that change the same words you did are shown with both versions, never merged on their own. Waiting edits stay with the note on this device until you take or drop them, so a reload keeps them, and History marks the Agent's text as held. Hand the pen to the Agent with one press; typing takes it back. Notes on this device only; what the Agent wrote is always kept in the note's History.",
+    where: "Notes: the line under a note's toolbar",
+    switch: { kind: "core", key: "labs.baton" },
+  },
+  // Moonshots hub, the grounded set: Tab for the desk (moonshots.html, "Tab for the desk, finish what you just did across apps";
+  // Excel Flash Fill and Cursor Tab are the same gesture). It reads only the shell's own record of what the person did (Recipes by
+  // doing's action tap and desk watcher), keeps the session's last steps in memory, and never suggests or runs a step that sends,
+  // posts, deletes or approves anything (state/deskTab.ts, state/deskTabStore.ts, frame/DeskTab.tsx).
+  {
+    id: "desktab",
+    name: "Tab for the desk",
+    sentence: "When you have just done the same move twice, like running the same command or top-bar button with the next row, letter or weekday, or opening the next page of a list in the same pane, Mini shows the third one as a faint ghost where it would land. Tab does exactly one more, visibly, and stops; Esc ignores it. Right after, Undo (or ⌘Z) takes that move back when every step of it can be, like closing the page it opened. It only repeats what you did yourself, in panes still on the desk, and never sends, deletes, posts or approves anything. Nothing is kept after the window closes.",
+    where: "A ghost over the pane it would land in; the command bar: \"Finish the repeated move\", and \"Undo the repeated move\" right after",
+    switch: { kind: "core", key: "labs.desktab" },
+  },
+  // Frontier hub: Standing in the Commons (frontier.html#standing-room), its flat fallback, which the hub's "Bets worth placing"
+  // says to prove first. The panes on screen stand around you as cards on an Arc, a Ring or a Wall; you turn with a slider, the
+  // arrow keys or a drag, and the card you face is the focused pane (the shell's one focus signal, `focusView`). The pane in
+  // front is the real pane, live; the others are labelled cards (with Zoom out to the desk's last picture of the page, when it
+  // took one), and a split pair turns together as one card. Its own key is ⌘⇧H. Nothing about the layout changes; how the cards
+  // stand is kept per Room on this device only, and nothing leaves it; no headset (state/commons.ts, state/commonsStore.ts,
+  // frame/Commons.tsx, frame/commonsCommands.ts).
+  {
+    id: "commons",
+    name: "Standing in the Commons",
+    sentence: "Press ⌘⇧H (Ctrl+Shift+H) to see the panes on screen as cards standing around you, on an Arc, a Ring or a Wall, and turn with the slider, the arrow keys or a drag; the same key goes back, also while an app has the keyboard. The card you face is the focused pane, the one ⌘K and everything that acts on the focused pane act on, and it stays live in front of you; the others are named cards, showing the last picture Zoom out to the desk took of their page when there is one. Two panes you opened side by side as a pair turn together as one card. How the cards stand and where you face are kept for each Room on this device, and Reset forgets them. Other windows of Mini in the same Room and your phone's cursor show as who else is here, when Mini already knows. Going back puts every pane where it was, with the one you last faced focused. This is the laptop version; there is no headset view.",
+    where: "Palette: \"Stand in the Commons\", or ⌘⇧H (Ctrl+Shift+H)",
+    switch: { kind: "core", key: "labs.commons" },
+  },
+  // Command hub, "Pointer tail" with "One island (for an unfocused window)" (command.html#pointer-tail). The tail shows the
+  // island's own list (state/pointerTail.ts, pointerTailStore.ts, frame/PointerTail.tsx); its Stop is the sidebar's run Stop and
+  // its Steer the Agent's own `agent.run.steer.v1`, run as the person, so the usual rules and approvals apply. It approves
+  // nothing: a waiting approval is a mark that opens the shell's approval card.
+  {
+    id: "pointertail",
+    name: "Pointer tail",
+    sentence: "While the window is focused, what is running (an Agent run, a download, a timer, voice) follows your pointer as a small tail, or the text cursor while you type, and braids when several things run. Press and hold the tail, or press Shift+Esc, and it unfurls into each run's Stop and Steer. After 3 seconds of stillness it parks at the edge of the pane you are working in. A waiting approval is only a mark that opens the usual approval card. The tail names the app each thing belongs to, and Open lands in that app's pane or splits beside the one you are in. When the window is not focused, on touch and in tablet mode, the island shows the status as before and Shift+Esc stays with the app you are in.",
+    where: "Everywhere in the window; the command bar: \"Unfurl the pointer tail\"",
+    switch: { kind: "core", key: "labs.pointertail" },
+  },
+  // Cue sheet (apps.html#cue-sheet): a meeting as a run of cues for your own desk, per Room. Next cue arranges the panes and
+  // shows the cue's card, sticky or note; the scrub shows an earlier cue without moving the desk; minutes point at their
+  // sources. The Agent is only handed a brief as a draft, or asked on a press to draft minutes in read mode; nothing else
+  // (state/cueSheet.ts, state/cueSheetStore.ts, frame/CueSheet.tsx). No following other people's desks: that would send data.
+  {
+    id: "cuesheet",
+    name: "Cue sheet",
+    sentence: "Run a meeting from a list of cues kept with the Room you are in. Each cue is an arrangement of your panes with the card, sticky or note it is about, and a brief for the Agent; Next cue and Previous cue set your desk to it in one undo step, and the sheet's own key (⌘⇧G, Ctrl+Shift+G elsewhere) opens it and then steps to the next cue, also while an app has the keyboard, except the Terminal and the Editor, where it stays their Find. One slider shows the desk and the brief as they were at an earlier cue; another looks ahead at which panes each cue would open, keep and park before you go to it. Neither moves anything. Write minutes per cue that open the card, sticky or note they came from; on your press the Agent can draft lines, read only, for you to keep, edit or drop. Kept on this device and shared with no one; the Agent sees a cue only when you press.",
+    where: "Sidebar: the Cue sheet chip while you are in a Room, ⌘⇧G (Ctrl+Shift+G), or the palette: \"Open the cue sheet\"",
+    switch: { kind: "core", key: "labs.cuesheet" },
+  },
+  // Rooms spec, "Beyond v1: rooms that drift" (rooms-spec.html#later): the Room list ordered by Recency (today's order) or by
+  // Pull. Rooms that need you (an approval, a run waiting on you, a reply, something due on Schedule that names the room) or
+  // that you keep coming back to float up, and each row that moved says why. The order changes only when the list is opened
+  // again or after you have been away from it (rows then slide to their places, or just appear there with motion reduced), placed rooms stay
+  // put, and the reasons come only from what the shell already knows on this device: no model, nothing sent (state/drift.ts,
+  // state/driftStore.ts, frame/sidebar/DriftOrder.tsx).
+  {
+    id: "drift",
+    name: "Rooms that drift",
+    sentence: "The Room list can be ordered by Pull instead of Recency: rooms that need you, with an approval, a run waiting on you, a reply or something due, and rooms you keep coming back to move up, and each row that moved says why in a short line. The order only changes when you open the list again or after you have been away from it, never under the pointer; when it does, the rows slide to their new places (they just appear there with motion reduced) and the room with the keyboard focus keeps it. Rooms you placed stay where they are, and Recency is one press away. The reasons come only from what Mini already knows on this device: no model is asked and nothing is sent.",
+    where: "Sidebar, Rooms layout: Order by Recency or Pull above the rooms",
+    switch: { kind: "core", key: "labs.drift" },
+  },
+  // What needs you, first (labs.attention): the Tabs and Stacks lists lift rows by what they ask of the person, in three steps:
+  // waiting on you, finished or replied and not yet seen, still working. The unread dot is the shell's own latch here: an app
+  // clears its unread when its tab becomes active even with the window behind another, so the shell keeps the mark until the
+  // row was on screen with Mini's window in front and the person there. Off by default: it reorders the layout everyone sees,
+  // and whether the window counts as in front while a native web view has the keyboard is not yet checked in the desktop
+  // build (it fails toward "still unread"). On this device only: no model, nothing sent (state/attention.ts,
+  // state/attentionStore.ts, frame/sidebar/attentionHold.ts).
+  {
+    id: "attention",
+    name: "What needs you, first",
+    sentence: "Rows waiting on you, then finished or replied rows you have not seen, then rows still working move to the top of the Tabs and Stacks lists. The unread dot stays until the row was on screen with Mini's window in front and you were there. The order does not change under the pointer. Nothing is sent and no model is asked.",
+    where: "Sidebar: the Tabs and Stacks lists",
+    switch: { kind: "core", key: "labs.attention" },
+  },
+  // Browse hub: Extensions, the extension-shaped hole (browse.html#extensions), v1 only. Lives entirely in the Browser, so it is the
+  // Browser's own setting. Mini runs no extension code: on a store listing it reads the page already open, says what the extension
+  // does, and points to the part of Mini that does the same job from a curated local table (apps/browser core/extHole.ts); no model.
+  {
+    id: "exthole",
+    name: "The extension-shaped hole",
+    sentence: "Open a Chrome Web Store or Firefox Add-ons listing and a dashed piece appears in the Browser's toolbar: the hole that extension would fill. Press it to see, in one sentence, what the extension does and the part of Mini that does the same job, with Use this to open it. Mini reads only the listing page you already opened, never installs or runs extension code, and says so plainly when nothing in Mini matches or when the extension's job is to change prices or pay.",
+    where: "Browser, the dashed piece in the toolbar on a store listing",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsExtHole" },
+  },
+  // Point it out to the Agent (design mode). Lives entirely in the Browser, so it is the Browser's own setting: with it on, the
+  // Browser menu offers a pick of one part of the page, and the Agent gets the person's note with that part's HTML, styles,
+  // nearby text and a picture as a draft to read before sending (apps/browser core/designPick.ts, designPick.ts,
+  // ui/DesignPickDialog.tsx). Off, no menu entry is shown, no script is injected and nothing is read.
+  {
+    id: "designpick",
+    name: "Point it out to the Agent",
+    sentence: "In the Browser, pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out.",
+    where: "Browser menu: \"Point out part of page to the Agent…\"",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsDesignPick" },
+  },
+  // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
+  // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
+  // control centre in its own place in the band, so it never covers a pane header. Every control is a switch the shell already
+  // has: voice capture, Mini's Do Not Disturb, the Presenting switch, and Pause all through the Agent's own
+  // `agent.run.pause.v1`, run as the person. Resume all brings back exactly the runs paused here; nothing is approved
+  // (state/islandControls.ts, state/islandControlsStore.ts, frame/IslandControls.tsx).
+  {
+    id: "islandcc",
+    name: "One island as a controller",
+    sentence: "Press and hold the island at the top of the window (the Island app's pill too), or hold Enter while it has focus, and it turns into a small control centre: Mic starts or stops voice, Do Not Disturb holds back alerts from apps, Presenting hides private details, and Pause all pauses every working Agent run. Resume all brings back exactly the runs paused there, never one paused somewhere else, and nothing is ever approved. A click still opens the card with every entry; each names its app, and Open lands in the pane that owns it or splits beside the one you are in.",
+    where: "The island at the top of the window; the command bar: \"Open the island controls\"",
+    switch: { kind: "core", key: "labs.islandcc" },
+  },
+  // Mobile hub: The run on the phone (mobile.html#live-run; CRITIQUE row "The run as a Live Activity"), the Companion's web version:
+  // the native Live Activity and ongoing notification need a native host. It spans the shell (state/runCard.ts, runCardStore.ts)
+  // and the phone (apps/remote: src/runcard.ts, ui/RunCards.tsx), so one core switch gates both: with it off the Mac publishes no
+  // cards and takes no Stop or Steer from the phone. Cards carry the run's title, the pane or app, step titles and progress, over
+  // the existing Remote link. Stop is the sidebar's own Stop; Steer sends a fixed chip's words through the Agent's own
+  // `agent.run.steer.v1` as the person, so rules and approvals still apply; it approves nothing.
+  {
+    id: "runcard",
+    name: "The run on the phone",
+    sentence: "While an Agent run is going, your paired phone pins a card for it at the top of Remote: the pane or app it works in, the plan's steps with the current one marked, and how far it is. Stop it with two presses (edits so far stay on the Mac), or steer it with a chip: Skip this step, Slower, ask me first, or Wrap up now. Anything else, open Mini and steer in your own words. A steer goes through the Agent's usual rules, so if it needs your approval the phone says so and approves nothing. The card carries no page or file content, only titles and progress.",
+    where: "Remote on your paired phone: the top of Controls",
+    switch: { kind: "core", key: "labs.runcard" },
+  },
+  // Portal hub: A street, not a store (portal.html "A street, not a store"). Core, not the Portal's own setting, because the Library
+  // it changes is the shell's page (pages/library), like Apps that grow. A layout over the catalogue the Library already loads
+  // (pages/library/street.ts, Street.tsx): Add is the Library's own Get, so the install review decides as it does today, and
+  // nothing new is approved, requested or sent.
+  {
+    id: "street",
+    name: "A street, not a store",
+    sentence: "Library › Apps becomes a street of small shopfronts: the apps your organisation approved are the high street, each with a plaque saying who approved it and for where; other apps stand in their maker's lane; and a version your portal blocked is a boarded-up shop that says so. Press a shop, or walk to it with the arrow keys and press Enter, to see its door: who made it, what it can touch, and Add, which opens the usual install review. Esc steps back. Plain list is one press away and remembered on this device; nothing is approved, requested or sent from the street.",
+    where: "Library › Apps: Walk the street or Plain list",
+    switch: { kind: "core", key: "labs.street" },
+  },
+  // The shell at phone widths (mobile.html#phone-shell, "Phone-sized shell: a Room is the unit"; with Pocket Mini's
+  // one-thumb fan brought into the shell). Under 520 px (PHONE_BREAKPOINT) the shell shows one pane at a time, full width,
+  // with a strip that says where you are; arrows or a swipe step through the room's panes; Rooms and the sidebar open as
+  // sheets; and a fan under the thumb offers the focused pane's own commands and the bar, run through the palette's own
+  // path (frame/paneRun.ts), so forms, the second press and refusals are the palette's. Off: nothing changes at any width
+  // (state/phoneShell.ts, state/phoneShellStore.ts, frame/PhoneShell.tsx).
+  {
+    id: "phoneshell",
+    name: "The shell at phone widths",
+    sentence: "When the window is narrower than a phone (under 520 px), Mini opens on your rooms as cards, each drawn as the screen it makes, with its panes by name and, with Cairn on, its stones. Open one and you see its panes one at a time, full width, starting with the first, with a strip that says which pane you are in: the arrows beside it, or a swipe with two fingers or along the bottom edge (over an app too, unless the app uses that swipe itself), step to the next or previous pane, and Rooms or Escape go back to the cards. An app that needs a computer (a large screen and a keyboard) is left out of the steps, with a line saying so; a wider window shows it again. A request to approve shows the same card as a sheet over the pane. A round button under your thumb fans out the focused pane's own commands and the bar; a command that needs details asks for them first, and one that sends data out or deletes asks once more before it runs, as in the palette. It can sit on the left for a left hand. A wider window stays as it is.",
+    where: "Any window under 520 px wide: the rooms' cards when it opens, the pane strip at the top and the commands button at the bottom corner",
+    switch: { kind: "core", key: "labs.phoneshell" },
+  },
+  // Browse hub: Drop files to paste paths (APP-TERM-12, browse.html). Lives in the Terminal app (drop.ts), so the switch is
+  // Terminal's own setting. Paths only: a dropped file's contents are never read, nothing is sent anywhere, and the paths go
+  // in through Terminal's normal paste (bracketed paste, the multi-line question), never followed by Enter. Off by default:
+  // where the engine gives a dropped file no path (WebKit on macOS, WebView2 on Windows) it needs the Rust host to hand the
+  // path over, and a remote Terminal would get this computer's paths.
+  {
+    id: "termdrop",
+    name: "Drop files to paste paths",
+    sentence: "Drop files on a terminal and their paths are pasted at the prompt, each quoted for that shell (spaces, quotes and accents included) and separated by spaces, so you can edit the command or run it; nothing runs until you press Enter. Only the paths go in: the files are never read or sent anywhere. Dropped text goes in like a paste, with the usual question before several lines; an item with no file path on this computer pastes nothing and says so.",
+    where: "Terminal, drop a file on the prompt",
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsTermDrop" },
+  },
+  // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
+  // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a
+  // plain line in place of Get saying what that means for an installed copy (pages/library/blockLine.ts). Off by default: only
+  // the portal operator's version block reaches the shell today; an organisation's listing block and a yanked version need
+  // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
+  {
+    id: "libblocked",
+    name: "Blocked or yanked, in words",
+    sentence: "When your portal's operator or an organisation admin blocks an app, or a version is yanked, its Library card says Blocked or Yanked, who did it and when, and in place of Get a plain line says what that means for a copy you have: it keeps working, it can't be installed again, or an update moves you off it. The same words show in the app's detail sheet. Nothing is stopped, removed or sent; Mini only says what the catalogue reports.",
+    where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
+    switch: { kind: "core", key: "labs.libblocked" },
+  },
+  // Portal flow LIB-15: Add-on performance warning (portal.html, FLOWS.md LIB-15, DECISIONS D32). Core, because the pages it
+  // changes are the shell's Library and an app's settings (pages/library/AddOnLoad.tsx). The count is the shell's own frame
+  // registry (frame/bridge.ts `liveFrames`), nothing is measured or sent, and turning an add-on off is the app's usual
+  // Enabled switch. Off by default: the shell does not mount add-on frames in a host's slots yet (AK21, which needs the host to
+  // mint each add-on frame its own token), so today only an add-on's own settings page is ever a mounted add-on frame.
+  {
+    id: "addonperf",
+    name: "Add-on performance warning",
+    sentence: "When three or more add-on frames are open at once in one app, that app's settings and its page in the Library say how many are running there and that each one uses memory and processor time, with a link that opens System Monitor on those add-ons and a Turn off button for each one. Below three nothing shows. Mini counts only the frames it already keeps track of; nothing is measured anew or sent anywhere, and nothing is ever refused.",
+    where: "Library: an app's detail sheet and its settings, under Add-ons",
+    switch: { kind: "core", key: "labs.addonperf" },
+  },
+  // Browse flow ENG-07: Engine per site, listed in Settings (browse.html, FLOWS.md ENG-07). Core, because the page is the shell's
+  // Settings › Browser engine (pages/settings/engineSites.ts). Off by default: to share one store with the Browser's site menu,
+  // Settings asks the host for a Browser token and reads and edits the Browser's own storage.kv as the Browser. That is the
+  // person's own on-device data and nothing leaves the device, but it is a new pattern (the shell acting inside an app's private
+  // storage), so it waits for a look before it ships on. The old-engine warning (ENG-08) is on for everyone.
+  {
+    id: "enginesites",
+    name: "Engine per site, in Settings",
+    sentence: "Settings › Browser engine lists every site you set to always open in one engine, from the Browser's site menu, with Remove beside each. Removing a rule sends that site back to your default engine, and open tabs follow at once. To show the list, Settings reads the Browser's own saved rules on this device; nothing is sent anywhere.",
+    where: "Settings › Browser engine, under Engine per site",
+    switch: { kind: "core", key: "labs.enginesites" },
+  },
+  {
+    id: "genui",
+    name: "Answers you can press",
+    sentence: "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything.",
+    where: "Agent chat",
+    switch: { kind: "app", app: AGENT_APP, key: "labsGenUi" },
+  },
+  {
+    id: "rapid",
+    name: "Several takes at once",
+    sentence: "Start an app in Builder from one sentence and get several takes on it side by side, each running in the preview. Builder makes them itself, without a model, so they appear at once; pick one to make it your draft, or ask for more like it.",
+    where: "Builder: \"Rapid\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsRapid" },
+  },
+  // Flows TAB-33 and TAB-11: today's closed tabs in the sidebar (SHELL-IDEAS-BUILT.md "Closed tabs in Earlier today"). Core,
+  // because the switch is the shell's and the Browser cannot read it: the shell tells Browser frames whether it is on
+  // (frame/closedTabsBrowser.ts, the same path as Pre-mended), and the Browser publishes its `closed:` entries only while it
+  // is. Off by default: those entries (titles and addresses) go out on the shell.sidebar channel, which a remote shell paired
+  // through the relay reads too, so turning this on would newly show closed tabs on that other device; it waits for a look.
+  // The ribbon scrub itself stays on for everyone, from live tabs only.
+  {
+    id: "closedtabs",
+    name: "Closed tabs in the sidebar",
+    sentence: "Tabs you closed today are listed under Earlier today in the sidebar, the time ribbon counts them, and scrubbing it back to an hour lists the tabs closed since with Restore and Reopen this hour. A closed tab reopens the way Shift+Cmd+T does. Private and agent tabs are never listed. While this is on, the closed tabs' titles and addresses are part of the sidebar list, which a shell paired through the relay can also read.",
+    where: "Sidebar: Earlier today and the time ribbon",
+    switch: { kind: "core", key: "labs.closedtabs" },
+  },
+  // Flow VOI-04: per-step narration (command.html#flow=VOI-04; SHELL-IDEAS-BUILT.md "Voice rim, barge-in, step narration and microphone
+  // help"). In the Voice app, so its switch is Voice's own setting, and it only offers the "How much to say" choice (one line or each
+  // step) in Voice's settings and Settings › Voice. Off by default: the step titles are new text spoken through the voice the person
+  // speaks with, and when that voice is a speech provider they leave the device as text. The rim and barge-in are on for everyone.
+  {
+    id: "stepnarrate",
+    name: "Narrate each step",
+    sentence: "While the Agent works on what you said aloud, Voice says the title of each step it takes, short and at most one line every few seconds, if you choose Each step under How much to say. Only the plan's step titles are read, never what a step saw or wrote. The titles go to the voice you speak with, so a speech provider you picked receives them as text.",
+    where: "Voice settings and Settings › Voice: How much to say",
+    switch: { kind: "app", app: VOICE_APP, key: "labsNarrateSteps" },
+  },
+  // Flow LIB-10: Probation and rollback (portal.html, FLOWS.md LIB-10; SHELL-IDEAS-BUILT.md "Library health"). Core, because the
+  // page is the shell's Library (pages/library/ProbationNotes.tsx). The probation note itself is on for everyone. Off by default:
+  // the host has no request for a rollback the person asks for, so Roll back reports the new version as failing to start
+  // (POST /apps/{id}/started with ok false), and the update history and activity log then record it as a failed start.
+  {
+    id: "librollback",
+    name: "Roll back a new version",
+    sentence: "While a new version of an app is on its 24-hour probation, its note in Library › Installed has Roll back. Pressing it, and confirming, puts the version before it back with the access it had. Mini records this as the new version failing to start, because that is the only way back it has for now. Nothing is sent anywhere.",
+    where: "Library › Installed: the note over an app on probation",
+    switch: { kind: "core", key: "labs.librollback" },
+  },
+  // Flow SET-34: typed fields in an app's settings (settings.html#flow=SET-34; SHELL-IDEAS-BUILT.md "Settings forms"). Core, because
+  // the form is the shell's (pages/library/AppSettings.tsx). Off by default: the host's manifest schema does not yet accept a
+  // setting of type json, and it keeps no min or max on a setting, so until it does nothing reaches this form to draw; the form
+  // side is ready for when it does.
+  {
+    id: "typedfields",
+    name: "JSON and number ranges in app settings",
+    sentence: "In an app's settings, a setting the app declares as JSON gets a JSON box that says what is wrong with the text before you save, and a number with a lowest and highest value says its range, like 2 to 60, and is checked against it. It needs apps, and a Mini host, that declare such settings. Nothing is sent anywhere.",
+    where: "Library › an app › Settings",
+    switch: { kind: "core", key: "labs.typedfields" },
+  },
+  // Flow SET-39: "This site does not allow embedding" (settings.html#flow=SET-39; SHELL-IDEAS-BUILT.md). Lives in the Browser,
+  // so it is the Browser's own setting (apps/browser core/frameRefused.ts, frameRefused.ts, ui/FrameRefusedNote.tsx). Off by
+  // default: a refusal can only be seen where the browser Mini is shown in leaves a readable blank frame (WebKit, Firefox);
+  // Chromium hides it, so there the note can't appear yet.
+  {
+    id: "framerefused",
+    name: "This site does not allow embedding",
+    sentence: "When the Browser shows pages in a frame, as it does when you open Mini in a web browser, a site that refuses to be shown inside another page gets a note saying so, with Open in a new tab, in place of a blank page. Some browsers hide the refusal, so the note can't always appear. Nothing is fetched or sent.",
+    where: "Browser, in place of the page, when pages open in a frame",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" },
+  },
+];
+
+export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
+
+/** The lab this one builds on (`alsoNeeds`) when that one is off, so this one does nothing yet; null otherwise or before the switches are read. */
+export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undefined): Lab | null {
+  if (!lab.alsoNeeds || !on) return null;
+  return on[lab.alsoNeeds] === true ? null : labById(lab.alsoNeeds) ?? null;
+}
+
+/** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
+export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
+
+/** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields };
+
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers, chromeond: labChromeOnDemand, remotehand: labRemoteHand, circleit: labCircleIt, baton: labBaton, desktab: labDeskTab, commons: labCommons, pointertail: labPointerTail, cuesheet: labCueSheet, drift: labDrift, attention: labAttention, islandcc: labIslandControls, runcard: labRunCard, street: labStreet, phoneshell: labPhoneShell, libblocked: labLibBlocked, addonperf: labAddonPerf, enginesites: labEngineSites, closedtabs: labClosedTabs, librollback: labLibRollBack, typedfields: labTypedFields };
+
+/** Read every core lab switch from a core settings object. */
+export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
+  const out: Partial<Record<LabId, boolean>> = {};
+  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, undefined), l.defaultOn === true);
+  return out;
+}
+
+function applyCore(settings: Record<string, unknown> | undefined): void {
+  const vals = coreLabsFrom(settings);
+  for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig) sig.value = vals[id as LabId] === true;
+  labsKnown.value = true;
+}
+
+let wired = false;
+/** Follow the core lab switches. Idempotent. */
+export function wireLabs(): void {
+  if (wired) return;
+  wired = true;
+  const pull = async () => {
+    try { applyCore((await api.coreSettings()) as Record<string, unknown>); }
+    catch { /* offline or an older host: labs stay as they are (off at start) */ }
+  };
+  void pull();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs" || k.startsWith("labs.")))) void pull();
+  });
+}
+
+const followed = new Set<LabId>();
+/**
+ * A window that does not follow every lab (a runtime or pop-out window, which never calls `wireLabs`) follows just this one
+ * core lab: read now, and again whenever the host says the labs changed. Every other lab stays as it was in that window.
+ * Idempotent per lab; nothing to do where `wireLabs` already follows them all.
+ */
+export function followCoreLab(id: LabId): void {
+  const sig = CORE_SIGNALS[id];
+  if (!sig || wired || followed.has(id)) return;
+  followed.add(id);
+  let seq = 0;
+  const pull = async () => {
+    const mine = ++seq;
+    try {
+      const on = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>)[id] === true;
+      if (mine === seq) sig.value = on; // a newer read started meanwhile: its answer is the fresh one
+    }
+    catch { /* offline or an older host: the switch stays as it is (off at start) */ }
+  };
+  void pull();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs" || k.startsWith("labs.")))) void pull();
+  });
+}
+
+/** Read a lab's switch from the host. */
+export async function readLab(lab: Lab): Promise<boolean> {
+  const dflt = lab.defaultOn === true;
+  if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, undefined), dflt);
+  return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
+}
+
+/** Turn a lab on or off. Core labs also update their signal at once. */
+export async function setLab(lab: Lab, on: boolean, saveCore: (key: string, value: unknown) => Promise<void>): Promise<void> {
+  if (lab.switch.kind === "core") {
+    await saveCore(lab.switch.key, on);
+    const sig = CORE_SIGNALS[lab.id];
+    if (sig) sig.value = on;
+    return;
+  }
+  await api.saveSettings(lab.switch.app, { [lab.switch.key]: on });
+}
+
+/** Test hook: forget wiring and turn every shell lab off. */
+export function resetLabsForTest(): void {
+  wired = false;
+  followed.clear();
+  for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
+  labsKnown.value = false;
+}

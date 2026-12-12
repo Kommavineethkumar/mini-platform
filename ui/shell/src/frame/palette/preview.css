@@ -1,0 +1,76 @@
+/* "The bar knows the pane", previews (Labs: labs.bar, command.html#bar). The result of the selected row, drawn as ghost
+   outlines over the panes inside the palette's scrim (under the bar, over the dimmed panes). Decorative: the row's
+   description and the detail panel say the same in words. */
+.pal-ghost-layer { position: absolute; inset: 0; pointer-events: none; }
+.pal-ghost {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: var(--r-lg);
+}
+.pal-ghost.to {
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.pal-ghost.from {
+  border: 1px dashed color-mix(in srgb, var(--sheet) 70%, transparent);
+  background: color-mix(in srgb, var(--sheet) 8%, transparent);
+}
+.pal-ghost-cap {
+  position: absolute;
+  left: var(--sp-2);
+  bottom: var(--sp-2);
+  padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+/* Fades in when the selection lands on a row; with reduced motion it just appears. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .pal-ghost-layer { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .pal-ghost.to { border-color: Highlight; background: transparent; }
+  .pal-ghost.from { border-color: CanvasText; }
+}
+
+/* App previews (labs.bar): the sentence an app action declares (`preview` in its manifest), filled in by the shell from
+   what was typed. In the detail panel, and as one ghost line along the bottom of the app's own pane while the bar is
+   anchored there. Decorative over the pane (the scrim is aria-hidden); the row's description says the same in words. */
+.pal-app-preview { display: flex; flex-direction: column; gap: var(--sp-1); }
+.pal-app-preview-text { font-size: var(--fs-body); color: var(--ink); overflow-wrap: anywhere; }
+.pal-app-preview-val { font-weight: var(--fw-semibold); }
+.pal-app-preview-gap { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-sm); }
+/* A dry run in the pane (panePreview.ts): the app drew the result in its own pane; one line says so, in the app's words. */
+.pal-app-preview-pane { font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
+.pal-ghost-line {
+  position: absolute;
+  box-sizing: border-box;
+  transform: translateY(-100%);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-15) var(--sp-25);
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--sheet) 88%, transparent);
+  color: var(--ink);
+  pointer-events: none;
+  overflow: hidden;
+}
+.pal-ghost-line-cap {
+  flex: none;
+  padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+.pal-ghost-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .pal-ghost-line { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .pal-ghost-line { border-color: Highlight; background: Canvas; color: CanvasText; }
+}

@@ -2,7 +2,7 @@
 // send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
 // (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useOverlayHold } from "@mini/kit";
+import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
 import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person } from "../state/sharedLayouts";
@@ -48,6 +48,8 @@ function Dialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q, d.mode]);
+  // An aria-modal dialog keeps Tab and Shift+Tab inside it (its own Escape handler closes it, so the scope only traps).
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
 
   const picked = pickParts(b, parts);
@@ -83,7 +85,7 @@ function Dialog() {
             <input class="lp-input" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} />
             <div class="sl-people" role="radiogroup" aria-label="People">
               {people.map((p) => (
-                <label key={p.userId} class="sl-opt"><input type="radio" name="sl-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} />{p.name}</label>
+                <Radio key={p.userId} name="sl-who" checked={who?.userId === p.userId} onChange={() => setWho(p)} label={p.name} />
               ))}
               {!people.length && <div class="lp-empty">No one found.</div>}
             </div>
@@ -93,13 +95,13 @@ function Dialog() {
             <div class="sl-h">Team layout of</div>
             <div class="sl-people" role="radiogroup" aria-label="Where">
               {targets.map((t) => (
-                <label key={t.id} class="sl-opt"><input type="radio" name="sl-where" checked={target === t.id} onChange={() => setTarget(t.id)} />{t.name}<small>{t.level === "project" ? "Project" : "Workspace"}</small></label>
+                <Radio key={t.id} name="sl-where" checked={target === t.id} onChange={() => setTarget(t.id)} label={t.name} sub={t.level === "project" ? "Project" : "Workspace"} />
               ))}
             </div>
             <div class="sl-h">Members</div>
             <div class="sl-people" role="radiogroup" aria-label="Mode">
-              <label class="sl-opt"><input type="radio" name="sl-mode" checked={mode === "suggested"} onChange={() => setMode("suggested")} />Suggested<small>members can keep their own</small></label>
-              <label class="sl-opt"><input type="radio" name="sl-mode" checked={mode === "fixed"} onChange={() => setMode("fixed")} />Fixed<small>everyone sees it</small></label>
+              <Radio name="sl-mode" checked={mode === "suggested"} onChange={() => setMode("suggested")} label="Suggested" sub="members can keep their own" />
+              <Radio name="sl-mode" checked={mode === "fixed"} onChange={() => setMode("fixed")} label="Fixed" sub="everyone sees it" />
             </div>
           </>
         )}
@@ -107,12 +109,12 @@ function Dialog() {
         <div class="sl-h">Include</div>
         <div class="sl-people" role="group" aria-label="Parts">
           {has.map((p) => (
-            <label key={p} class="sl-opt"><input type="checkbox" checked={parts.includes(p)} onChange={() => toggle(p)} />{PART_LABEL[p]}</label>
+            <Checkbox key={p} checked={parts.includes(p)} onChange={() => toggle(p)} label={PART_LABEL[p]} />
           ))}
         </div>
 
-        {!fit.ok && parts.length > 0 && <div class="sl-msg warn" role="alert">{fit.message}</div>}
-        {msg && <div class={`sl-msg${msg.warn ? " warn" : ""}`} role="status">{msg.text}</div>}
+        {!fit.ok && parts.length > 0 && <Banner tone="danger">{fit.message}</Banner>}
+        {msg && <Banner tone={msg.warn ? "danger" : "info"} role="status">{msg.text}</Banner>}
         <div class="sl-ft">
           {d.mode === "person" && !fit.ok && parts.length > 0 && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
           <span class="grow" />

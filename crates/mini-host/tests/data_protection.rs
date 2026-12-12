@@ -372,6 +372,35 @@ async fn regenerating_the_recovery_key_rotates_and_retires_old_keys() {
     assert_eq!(store.kv_get("app:dev.x:local:ws_1", "k0").unwrap().unwrap()["v"], CANARY);
 }
 
+#[test]
+fn rotation_waits_for_key_migration_to_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_protected(&dir.path().join("mini.db")).unwrap();
+    let dp = DataProtection::start(&store, dir.path(), Box::new(MemoryKeyStore::new()));
+    let namespace = "app:dev.x:local:ws_1";
+    let records = [("a", json!("first")), ("b", json!("second")), ("c", json!("third"))];
+    for (key, value) in &records {
+        store.kv_set(namespace, key, value).unwrap();
+    }
+    dp.regenerate(&store, true).unwrap();
+
+    let attempted = std::cell::RefCell::new(None);
+    let (done, report) = dp.migrate(&store, 1, None, &|_| {
+        let mut attempted = attempted.borrow_mut();
+        if attempted.is_none() {
+            *attempted = Some(dp.regenerate(&store, true).map(|_| ()));
+        }
+    }).unwrap();
+    assert!(done, "{report}");
+    for (key, value) in records {
+        assert_eq!(store.kv_get(namespace, key).unwrap(), Some(value));
+    }
+    let refused = attempted.into_inner().expect("migration made progress").unwrap_err();
+    assert_eq!(refused.code, mini_contract::ErrorCode::Conflict);
+    assert_eq!(refused.detail.unwrap()["reason"], "migration_running");
+    dp.regenerate(&store, true).unwrap();
+}
+
 #[tokio::test]
 async fn retention_deletes_by_policy_with_an_injected_clock() {
     let t = T::start().await;
@@ -487,9 +516,9 @@ async fn cli_and_mcp_reach_sealed_content_only_after_an_approval() {
     assert_eq!(req["via"], "cli");
     assert_eq!(req["detail"]["sealed"], true);
     assert_eq!(req["kind"], "action");
-    // the CLI token cannot decide its own request
-    let (s, _) = call("POST", format!("{}/api/v1/requests/{rid}/decide", t.host().url()), &cli, Some(json!({ "decision": "allow_once" })), None).await;
-    assert_eq!(s, 403);
+    // the CLI token cannot allow its own request (`mini approve`): what the command line is asked about is decided in Mini
+    let (s, r) = call("POST", format!("{}/api/v1/requests/{rid}/decide", t.host().url()), &cli, Some(json!({ "decision": "allow_once" })), None).await;
+    assert_eq!((s, r["error"]["detail"]["reason"].as_str()), (403, Some("needs_main_window")), "{r}");
     let (s, _) = t.post(&format!("/api/v1/requests/{rid}/decide"), json!({ "decision": "allow_once" })).await;
     assert_eq!(s, 200);
     let (s, r) = call("POST", url.clone(), &cli, Some(json!({ "action": "chats.read.v1", "input": {}, "waitMs": 0 })), None).await;
@@ -500,7 +529,7 @@ async fn cli_and_mcp_reach_sealed_content_only_after_an_approval() {
     assert_eq!((s, r["status"].as_str()), (202, Some("pending")), "{r}");
     // MCP: the in-process gateway acts for external agents
     let ext = Actor::External { agent_id: "ag1".into(), name: "Some agent".into() };
-    let resp = t.host().gateway().invoke(ext.clone(), InvokeRequest { action: "chats.read.v1".into(), input: json!({}), task: None, context: None, wait_ms: 0 }).await.unwrap();
+    let resp = t.host().gateway().invoke(ext.clone(), InvokeRequest { action: "chats.read.v1".into(), input: json!({}), task: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None }).await.unwrap();
     let rid = match resp {
         InvokeResponse::Pending { request, .. } => request,
         other => panic!("expected pending, got {other:?}"),

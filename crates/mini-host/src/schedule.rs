@@ -4,9 +4,10 @@
 //! (optionally on some weekdays), or on a small cron expression. Entries live in the host's SQLite
 //! kv under the namespace `core:schedule`, keyed per app × workspace. While Mini runs, one tokio
 //! task wakes at each minute boundary (never more than once a minute). When idle it reads a single
-//! kv row (the earliest due time) and goes back to sleep. Due entries are invoked through the normal
-//! dispatcher as `Actor::App { app_id }` in the context they were created in, so rules and approvals
-//! apply, and every run is written to the activity log (`schedule.run`).
+//! kv row (the earliest due time) and goes back to sleep; with nothing scheduled it does not wake at
+//! all until a `set`. Due entries are invoked through the normal dispatcher as `Actor::App { app_id }`
+//! in the context they were created in, so rules and approvals apply, and every run is written to
+//! the activity log (`schedule.run`).
 //!
 //! Routines (Wave 7): `set` takes an optional `pauseAfterFailures` (N consecutive failed runs switch the entry off, with a
 //! reason and a `schedule.paused` event), `run` fires an entry now through the same overlap guard as the minute tick (a run
@@ -48,6 +49,7 @@ use mini_contract::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::task::JoinHandle;
 use std::time::Duration;
@@ -323,6 +325,27 @@ fn running_for(state: &S) -> Running {
     r
 }
 
+/// Per host: how many times something became scheduled ([`reindex`]), and the wake-up of the minute loop parked while
+/// nothing is. The loop notes `n` before it looks and parks only if it has not moved, so a `set` in between is never missed.
+#[derive(Default)]
+struct Changes {
+    n: AtomicU64,
+    wake: tokio::sync::Notify,
+}
+
+fn changes_for(state: &HostState) -> Arc<Changes> {
+    type Reg = Mutex<Vec<(Weak<mini_store::Store>, Arc<Changes>)>>;
+    static REG: OnceLock<Reg> = OnceLock::new();
+    let mut reg = REG.get_or_init(Reg::default).lock().unwrap();
+    reg.retain(|(w, _)| w.strong_count() > 0);
+    if let Some((_, c)) = reg.iter().find(|(w, _)| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&state.store))) {
+        return c.clone();
+    }
+    let c = Arc::new(Changes::default());
+    reg.push((Arc::downgrade(&state.store), c.clone()));
+    c
+}
+
 // ---------------------------------------------------------------- parsing `set` args
 
 fn parse_every(v: &Value) -> MiniResult<i64> {
@@ -570,7 +593,23 @@ struct StoredCalendar {
     next_at: Option<i64>,
 }
 
+#[cfg(test)]
+thread_local!(static DB_CALLS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+
+/// Counts one store round trip (`write` or a read) made on this thread; the tests measure the tick's queries with it.
+#[inline(always)]
+fn db(write: bool) {
+    #[cfg(test)]
+    DB_CALLS.with(|c| {
+        let (r, w) = c.get();
+        c.set(if write { (r, w + 1) } else { (r + 1, w) });
+    });
+    #[cfg(not(test))]
+    let _ = write;
+}
+
 fn load(state: &HostState, key: &str) -> MiniResult<Option<Entry>> {
+    db(false);
     Ok(state.store.kv_get(NAMESPACE, key)?.and_then(decode_entry))
 }
 
@@ -619,6 +658,7 @@ fn encode_entry(e: &Entry) -> MiniResult<Value> {
 }
 
 fn save(state: &HostState, e: &Entry) -> MiniResult<()> {
+    db(true);
     state.store.kv_set(NAMESPACE, &e.key(), &encode_entry(e)?)
 }
 
@@ -626,10 +666,12 @@ fn save(state: &HostState, e: &Entry) -> MiniResult<()> {
 /// newer entry in between is never overwritten with a stale copy. `None` when the entry is gone. `f` may run more than once.
 fn update<R>(state: &HostState, key: &str, mut f: impl FnMut(&mut Entry) -> R) -> MiniResult<Option<R>> {
     for _ in 0..16 {
+        db(false);
         let Some(raw) = state.store.kv_get(NAMESPACE, key)? else { return Ok(None) };
         let Some(mut e) = decode_entry(raw.clone()) else { return Ok(None) };
         let out = f(&mut e);
         let new = encode_entry(&e)?;
+        db(true);
         if state.store.kv_compare_exchange(NAMESPACE, key, Some(&raw), Some(&new))? {
             return Ok(Some(out));
         }
@@ -638,42 +680,55 @@ fn update<R>(state: &HostState, key: &str, mut f: impl FnMut(&mut Entry) -> R) -
 }
 
 fn all_keys(state: &HostState, prefix: &str) -> MiniResult<Vec<String>> {
+    db(false);
     state.store.kv_list(NAMESPACE, prefix)
 }
 
+/// Every entry whose key starts with `prefix`, in key order, in one store query (rows that do not decode are skipped, as
+/// [`load`] skips them).
+fn load_all(state: &HostState, prefix: &str) -> MiniResult<Vec<(String, Entry)>> {
+    db(false);
+    Ok(state.store.kv_get_prefix(NAMESPACE, prefix)?.into_iter().filter_map(|(k, v)| Some((k, decode_entry(v)?))).collect())
+}
+
 /// Recompute the earliest due time over every entry, and whether any durable entry has windows waiting to run (the idle tick
-/// reads only this).
-fn reindex(state: &HostState) -> MiniResult<Option<i64>> {
+/// reads only this). When something is scheduled, the minute loop parked for want of routines is woken ([`Changes`]).
+fn reindex(state: &HostState) -> MiniResult<(Option<i64>, bool)> {
     let mut min: Option<i64> = None;
     let mut queued = false;
-    for k in all_keys(state, "e")? {
-        if let Some(e) = load(state, &k)? {
-            if e.enabled {
-                if let Some(n) = e.next_at {
-                    min = Some(min.map_or(n, |m| m.min(n)));
-                }
-                queued |= e.queued_wake().is_some();
+    for (_, e) in load_all(state, "e")? {
+        if e.enabled {
+            if let Some(n) = e.next_at {
+                min = Some(min.map_or(n, |m| m.min(n)));
             }
+            queued |= e.queued_wake().is_some();
         }
     }
+    db(true);
     match (min, queued) {
         (None, false) => {
             state.store.kv_delete(NAMESPACE, NEXT_KEY)?;
         }
-        _ => state.store.kv_set(NAMESPACE, NEXT_KEY, &json!({ "at": min, "queued": queued }))?,
+        _ => {
+            state.store.kv_set(NAMESPACE, NEXT_KEY, &json!({ "at": min, "queued": queued }))?;
+            let changes = changes_for(state);
+            changes.n.fetch_add(1, Ordering::SeqCst);
+            changes.wake.notify_waiters();
+        }
     }
-    Ok(min)
+    Ok((min, queued))
 }
 
 /// The earliest due time, and whether windows wait to run.
 fn next_due(state: &HostState) -> MiniResult<(Option<i64>, bool)> {
+    db(false);
     let v = state.store.kv_get(NAMESPACE, NEXT_KEY)?;
     Ok((v.as_ref().and_then(|v| v["at"].as_i64()), v.as_ref().is_some_and(|v| v["queued"] == true)))
 }
 
 /// How many routines are switched on (the icon menu of background Mini shows only this count).
 pub fn enabled_count(state: &HostState) -> usize {
-    all_keys(state, "e").map(|keys| keys.iter().filter(|k| load(state, k).ok().flatten().is_some_and(|e| e.enabled)).count()).unwrap_or(0)
+    load_all(state, "e").map(|all| all.iter().filter(|(_, e)| e.enabled).count()).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------- ops
@@ -702,12 +757,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
     }
     match op {
         "list" => {
-            let mut list: Vec<Entry> = Vec::new();
-            for k in all_keys(state, &scope_prefix(app_id, &ctx.workspace))? {
-                if let Some(e) = load(state, &k)? {
-                    list.push(e);
-                }
-            }
+            let mut list: Vec<Entry> = load_all(state, &scope_prefix(app_id, &ctx.workspace))?.into_iter().map(|(_, e)| e).collect();
             list.sort_by_key(|e| (e.next_at.unwrap_or(i64::MAX), e.created_at));
             Ok((json!({ "schedules": list.iter().map(Entry::view).collect::<Vec<_>>() }), None))
         }
@@ -716,6 +766,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             let removed = state.store.kv_delete(NAMESPACE, &entry_key(app_id, &ctx.workspace, id))?;
             reindex(state)?;
             if removed {
+                crate::background::announce_changed(state, "schedule");
                 state.log(actor, Some(app_id), "schedule.removed", None, format!("{} removed a schedule ({id})", app.manifest.name), "ok", json!({ "schedule": id }), None, Some(ctx));
             }
             Ok((json!({ "removed": removed }), None))
@@ -863,6 +914,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             }
             let e = saved.ok_or_else(|| MiniError::internal("The schedule kept changing while it was being set."))?;
             reindex(state)?;
+            crate::background::announce_changed(state, "schedule");
             state.log(
                 actor,
                 Some(app_id),
@@ -999,33 +1051,37 @@ impl Scheduler {
             // the clock that was ahead is due at its first time after now again, not when that clock would have reached it.
             let mut seen = now_ms();
             me.realign_all(seen);
-            me.tick(seen);
+            let changes = changes_for(&me.state);
+            let first = me.tick_for_loop(&changes, seen);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
-            // durable schedules kept for it runs then, not at the next minute.
+            // durable schedules kept for it runs then, not at the next minute. With nothing scheduled, sleep until a `set`.
             let resumed = me.clone();
-            ticker(MINUTE, 200, events, stop, move |ev| pause_changed(ev) && !crate::background::paused(&resumed.state), || {
+            let wake_for = move |ev: &Event| pause_changed(ev) && !crate::background::paused(&resumed.state);
+            ticker(MINUTE, 200, events, stop, wake_for, &changes, first, || {
                 let now = now_ms();
                 if now < seen - MISSED_AFTER_MS {
                     me.realign_all(now);
                 }
                 seen = now;
-                me.tick(now);
+                me.tick_for_loop(&changes, now)
             })
             .await;
         });
     }
 
-    /// [`realign`] every entry at `now`, each in its own atomic write (one a tick or a `set` changed meanwhile is left as it is).
+    /// [`realign`] every entry at `now` that needs it, each in its own atomic write (one a tick or a `set` changed meanwhile is
+    /// left as it is). One query finds them; only those are read again and written.
     fn realign_all(&self, now: i64) {
         let run = || -> MiniResult<usize> {
             let mut moved = 0;
-            for k in all_keys(&self.state, "e")? {
-                if update(&self.state, &k, |cur| realign(cur, now))? == Some(true) {
+            for (k, mut e) in load_all(&self.state, "e")? {
+                if !realign(&mut e, now) {
+                    continue;
+                }
+                if let Some(Some(e)) = update(&self.state, &k, |cur| realign(cur, now).then(|| cur.clone()))? {
                     moved += 1;
-                    if let Some(e) = load(&self.state, &k)? {
-                        self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.realigned", Some(&e.action), format!("Moved the next run of {} back to its time: the clock was put right", title_of(&e)), "ok", json!({ "schedule": e.id, "nextAt": e.next_at }), None, Some(&e.context));
-                    }
+                    self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.realigned", Some(&e.action), format!("Moved the next run of {} back to its time: the clock was put right", title_of(&e)), "ok", json!({ "schedule": e.id, "nextAt": e.next_at }), None, Some(&e.context));
                 }
             }
             if moved > 0 {
@@ -1040,16 +1096,27 @@ impl Scheduler {
 
     /// Fire everything due at `now`. Returns the spawned runs (tests await them).
     pub fn tick(&self, now: i64) -> Vec<tokio::task::JoinHandle<()>> {
+        self.tick_inner(now).map(|(h, _)| h).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "scheduler tick failed");
+            Vec::new()
+        })
+    }
+
+    /// The minute loop's tick: `Some(n)` when nothing is scheduled any more, `n` being the [`Changes`] count seen before
+    /// looking (the loop parks only if it has not moved since). An error never parks: the next minute tries again.
+    fn tick_for_loop(&self, changes: &Changes, now: i64) -> Option<u64> {
+        let seen = changes.n.load(Ordering::SeqCst);
         match self.tick_inner(now) {
-            Ok(h) => h,
+            Ok((_, idle)) => idle.then_some(seen),
             Err(e) => {
                 tracing::warn!(error = %e, "scheduler tick failed");
-                Vec::new()
+                None
             }
         }
     }
 
-    fn tick_inner(&self, now: i64) -> MiniResult<Vec<tokio::task::JoinHandle<()>>> {
+    /// The runs started, and whether nothing at all is scheduled (no enabled entry has a next time or a waiting window).
+    fn tick_inner(&self, now: i64) -> MiniResult<(Vec<tokio::task::JoinHandle<()>>, bool)> {
         // "Pause background work" (background.rs): due routines skip this turn and move on; they do not pile up for later. A
         // durable entry keeps what its policy keeps of them, to run when the pause ends.
         let paused = crate::background::paused(&self.state);
@@ -1057,13 +1124,25 @@ impl Scheduler {
         match next_due(&self.state)? {
             (Some(at), _) if at <= now + 1_000 => {}
             (_, true) if !paused => {}
-            _ => return Ok(Vec::new()),
+            (None, false) => return Ok((Vec::new(), true)),
+            _ => return Ok((Vec::new(), false)),
         }
         let mut handles = Vec::new();
-        for k in all_keys(&self.state, "e")? {
+        // One query reads every entry; only one that is due is read again (below, or by `update` in `tick_durable`) before it is
+        // written, so a `set` made since this read is never overwritten with the older copy.
+        for (k, seen) in load_all(&self.state, "e")? {
+            if seen.missed.is_some() {
+                if let Some(h) = self.tick_durable(&k, seen, now, paused)? {
+                    handles.push(h);
+                }
+                continue;
+            }
+            if !seen.next_at.is_some_and(|n| seen.enabled && n <= now + 1_000) {
+                continue;
+            }
             let Some(mut e) = load(&self.state, &k)? else { continue };
             if e.missed.is_some() {
-                if let Some(h) = self.tick_durable(&k, now, paused)? {
+                if let Some(h) = self.tick_durable(&k, e, now, paused)? {
                     handles.push(h);
                 }
                 continue;
@@ -1096,23 +1175,26 @@ impl Scheduler {
                 fire(&state, e, wake, false).await;
             }));
         }
-        reindex(&self.state)?;
-        Ok(handles)
+        let (min, queued) = reindex(&self.state)?;
+        Ok((handles, min.is_none() && !queued))
     }
 
     /// A durable entry's turn: what came due is written to its `queued` list in the same atomic write that moves `nextAt` on,
     /// kept as its policy says when it was missed (or comes while background work is paused); then, unless paused, what waits
     /// is run, one window at a time.
-    fn tick_durable(&self, key: &str, now: i64, paused: bool) -> MiniResult<Option<JoinHandle<()>>> {
-        let Some(e) = load(&self.state, key)? else { return Ok(None) };
+    /// `e` is the entry as the tick read it; what is written is read again ([`update`]).
+    fn tick_durable(&self, key: &str, e: Entry, now: i64, paused: bool) -> MiniResult<Option<JoinHandle<()>>> {
         if !e.enabled {
             return Ok(None);
         }
+        let mut waits = e.queued_wake().is_some();
         if e.next_at.is_some_and(|n| n <= now + 1_000) {
             let news = {
                 let running = self.running.lock().unwrap();
                 let occurrence = running.get(key).copied().flatten();
-                update(&self.state, key, |cur| record_due(cur, now, paused, occurrence))?.unwrap_or_default()
+                let recorded = update(&self.state, key, |cur| (record_due(cur, now, paused, occurrence), cur.enabled && cur.queued_wake().is_some()))?;
+                waits = recorded.as_ref().is_some_and(|r| r.1);
+                recorded.map(|r| r.0).unwrap_or_default()
             };
             let ctx = &e.context;
             let actor = Actor::App { app_id: e.app_id.clone() };
@@ -1131,7 +1213,6 @@ impl Scheduler {
         if paused {
             return Ok(None);
         }
-        let waits = load(&self.state, key)?.is_some_and(|x| x.enabled && x.queued_wake().is_some());
         Ok(if waits { self.drain(key.to_string()) } else { None })
     }
 
@@ -1188,15 +1269,42 @@ impl Scheduler {
 /// The scheduler's wake-ups: `lag` ms after each `period` boundary of the wall clock, and at once for an event `wake_for` picks.
 /// The next boundary is fixed before waiting and kept through every event that wakes the loop in between, so a busy host
 /// (an event every few ms) never pushes a tick out. Returns when `stop` turns true or the event channel closes.
+///
+/// `tick` (and `park`, the start) answers `Some(n)` when nothing is scheduled: the loop then sleeps without a timer until
+/// `changes` moves past `n` (a `set`), and goes back to the boundaries from there, so a new routine still first runs at the
+/// boundary after its time. While anything is scheduled it keeps the one-minute boundaries: timers run on the monotonic
+/// clock, which stops while the Mac sleeps, and due times are wall-clock, so a longer sleep could start a run late.
+#[allow(clippy::too_many_arguments)]
 async fn ticker(
     period: i64,
     lag: i64,
-    mut events: tokio::sync::broadcast::Receiver<Event>,
+    mut events: tokio::sync::broadcast::Receiver<Arc<Event>>,
     mut stop: tokio::sync::watch::Receiver<bool>,
     mut wake_for: impl FnMut(&Event) -> bool,
-    mut tick: impl FnMut(),
+    changes: &Changes,
+    mut park: Option<u64>,
+    mut tick: impl FnMut() -> Option<u64>,
 ) {
     loop {
+        if let Some(seen) = park.take() {
+            let changed = changes.wake.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if changes.n.load(Ordering::SeqCst) == seen {
+                tokio::select! {
+                    _ = &mut changed => {}
+                    ev = events.recv() => match ev {
+                        Ok(ev) if wake_for(&ev) => park = tick(),
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                        _ => park = Some(seen),
+                    },
+                    _ = stop.changed() => return,
+                }
+                if park.is_some() {
+                    continue;
+                }
+            }
+        }
         let now = now_ms();
         let deadline = tokio::time::Instant::now() + Duration::from_millis((period - now.rem_euclid(period) + lag) as u64);
         let due = tokio::time::sleep_until(deadline);
@@ -1205,7 +1313,9 @@ async fn ticker(
             tokio::select! {
                 _ = &mut due => break,
                 ev = events.recv() => match ev {
-                    Ok(ev) if wake_for(&ev) => tick(),
+                    Ok(ev) if wake_for(&ev) => {
+                        tick();
+                    }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                     _ => {}
                 },
@@ -1215,7 +1325,7 @@ async fn ticker(
         if *stop.borrow() {
             return;
         }
-        tick();
+        park = tick();
     }
 }
 
@@ -1375,6 +1485,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
     if let Some(why) = gone {
         let _ = state.store.kv_delete(NAMESPACE, &key);
         let _ = reindex(state);
+        crate::background::announce_changed(state, "schedule");
         state.log(&actor, Some(&e.app_id), "schedule.removed", Some(&e.action), format!("Removed the schedule for {}: {why}", title_of(&e)), "error", json!({ "schedule": e.id }), None, Some(&e.context));
         return;
     }
@@ -1396,7 +1507,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
             }
         }
     }
-    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS };
+    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
         Ok(InvokeResponse::Ok { invocation, .. }) => ("ok", Some(invocation.clone()), None, None),
@@ -1458,6 +1569,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
     });
     if let Ok(Some(Some((why, n)))) = recorded {
         let _ = reindex(state);
+        crate::background::announce_changed(state, "schedule");
         state.log(&actor, Some(&e.app_id), "schedule.paused", Some(&e.action), format!("Paused {}: {n} failed runs in a row", title_of(&e)), "error", json!({ "schedule": e.id, "label": e.label, "failures": n, "reason": why }), None, Some(&e.context));
         state.emit(Event::new("schedule.paused", json!({ "id": e.id, "reason": why, "failures": n })).for_app(&e.app_id));
     }
@@ -1596,17 +1708,21 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_steady_stream_of_host_events_does_not_stop_the_ticks() {
-        let (tx, events) = tokio::sync::broadcast::channel::<Event>(64);
+        let (tx, events) = tokio::sync::broadcast::channel::<Arc<Event>>(64);
         let (stop_tx, stop) = tokio::sync::watch::channel(false);
         let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = ticks.clone();
         // a "minute" of 400 ms, woken 200 ms past each boundary; an event every 100 ms, none of which asks for a tick
-        let looping = tokio::spawn(ticker(400, 200, events, stop, |_| false, move || {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }));
+        let looping = tokio::spawn(async move {
+            ticker(400, 200, events, stop, |_| false, &Changes::default(), None, move || {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                None
+            })
+            .await
+        });
         let noisy = tokio::spawn(async move {
             for _ in 0..30 {
-                let _ = tx.send(Event::new("storage.changed", json!({})));
+                let _ = tx.send(Arc::new(Event::new("storage.changed", json!({}))));
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
             tx
@@ -1793,5 +1909,275 @@ mod tests {
         assert!(parse_spec(&json!({ "every": 5, "daily": "08:00" })).is_err());
         assert!(parse_spec(&json!({ "daily": "25:00" })).is_err());
         assert!(parse_spec(&json!({ "daily": "08:00", "days": [9] })).is_err());
+    }
+
+    // ------------------------------------------------------------ store round trips and firing times
+
+    fn test_host() -> (tempfile::TempDir, S) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        (dir, state)
+    }
+
+    fn db_calls<R>(f: impl FnOnce() -> R) -> (R, (u32, u32)) {
+        DB_CALLS.with(|c| c.set((0, 0)));
+        let out = f();
+        (out, DB_CALLS.with(|c| c.get()))
+    }
+
+    // Monday 09:00 UTC, 200 ms past the minute: where the minute tick lands.
+    const T0: i64 = MON + 9 * HOUR + 200;
+
+    fn mixed(i: usize) -> Entry {
+        let (spec, tz, next_at, missed, enabled, catch_up) = match i {
+            0..=19 => {
+                let minutes = [1, 5, 15, 30, 60, 90, 120, 240][i % 8];
+                (Spec::Every { minutes }, 0, Some(T0 + (i as i64 * 7 % 50 - 10) * MINUTE), None, true, i.is_multiple_of(3).then_some(false))
+            }
+            20..=29 => {
+                let spec = Spec::Daily { at: format!("{:02}:{:02}", i % 24, (i * 7) % 60), days: if i.is_multiple_of(2) { vec![1, 2, 3, 4, 5] } else { vec![] } };
+                let tz = if i.is_multiple_of(3) { 330 } else { 0 };
+                let next = next_after(&spec, tz, T0 - 20 * HOUR);
+                (spec, tz, next, None, true, None)
+            }
+            30..=39 => {
+                let spec = Spec::Cron { expr: ["*/10 * * * *", "0 * * * *", "30 9 * * 1-5", "15 */2 * * *", "0 0 * * *"][i % 5].into() };
+                let next = next_after(&spec, 0, T0 - 3 * HOUR);
+                (spec, 0, next, None, true, None)
+            }
+            40..=44 => {
+                let missed = [Missed::Once, Missed::Each, Missed::Skip][i % 3];
+                (Spec::Every { minutes: if i.is_multiple_of(2) { 60 } else { 30 } }, 0, Some(T0 - (i as i64 - 40) * HOUR), Some(missed), true, None)
+            }
+            _ => (Spec::Every { minutes: 5 }, 0, Some(T0), None, false, None),
+        };
+        Entry {
+            id: format!("r{i:02}"), app_id: "a".into(), context: Context::default(), label: None, spec, tz_offset_minutes: tz, catch_up,
+            action: "a.b.v1".into(), input: json!({}), enabled, created_at: 0, updated_at: 0, next_at, last_at: None, last_status: None,
+            last_error: None, last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
+            missed, missed_cap: (i == 43).then_some(3), queued: Vec::new(), calendar_queue: None,
+        }
+    }
+
+    fn seed(state: &S, n: usize, f: impl Fn(usize) -> Entry) {
+        for i in 0..n {
+            save(state, &f(i)).unwrap();
+        }
+        reindex(state).unwrap();
+    }
+
+    /// Everything the scheduler keeps, one line per kv row, in key order.
+    fn snapshot(state: &S) -> String {
+        state.store.kv_get_prefix(NAMESPACE, "").unwrap().into_iter().map(|(k, v)| format!("{k}={v}\n")).collect()
+    }
+
+    fn fnv(s: &str) -> u64 {
+        s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    }
+
+    /// 50 mixed routines (intervals, daily, weekday, cron, durable under each missed policy, switched off), ticked every
+    /// minute for four hours, after a 10-hour gap and after a 30-hour gap: which tick started runs and every row afterwards.
+    #[tokio::test]
+    async fn fifty_mixed_routines_come_due_at_the_same_ticks() {
+        let (_dir, state) = test_host();
+        seed(&state, 50, mixed);
+        let sched = Scheduler::new(state.clone());
+        let mut instants: Vec<i64> = (0..240).map(|m| T0 + m * MINUTE).collect();
+        instants.extend((0..30).map(|m| T0 + 10 * HOUR + m * MINUTE));
+        instants.extend((0..5).map(|m| T0 + 40 * HOUR + m * MINUTE));
+        let mut fired = Vec::new();
+        let mut trace = String::new();
+        for &at in &instants {
+            let n = sched.tick(at).len();
+            if n > 0 {
+                fired.push(((at - T0) / MINUTE, n));
+            }
+            trace.push_str(&snapshot(&state));
+        }
+        // Recorded with the scheduler as it was before ticks read every entry in one query (one `kv_get` per entry):
+        // the same ticks start the same runs, and every row (`nextAt`, `queued`, `~next`) is the same after each tick.
+        let expected = [(0, 19), (1, 2), (2, 1), (3, 1), (4, 1), (5, 1), (9, 1), (10, 1), (11, 1), (16, 1), (17, 1), (18, 1), (23, 1), (24, 1), (25, 1), (30, 2), (31, 1), (32, 1), (38, 1), (39, 1)];
+        assert_eq!(fired, expected);
+        assert_eq!(fnv(&trace), 0x2ab4_4b8e_171a_9fed, "rows after each tick");
+    }
+
+    /// `realign_all` writes only the entries `realign` moves, and leaves every entry as realigning each one did.
+    #[tokio::test]
+    async fn realign_all_moves_the_same_entries_as_realigning_each() {
+        let (_dir, state) = test_host();
+        seed(&state, 50, mixed);
+        let at = T0 - 2 * HOUR; // the clock put back two hours
+        let mut expected: Vec<(String, Option<i64>)> = load_all(&state, "e").unwrap().into_iter().map(|(k, mut e)| {
+            realign(&mut e, at);
+            (k, e.next_at)
+        }).collect();
+        let moved = expected.iter().zip(load_all(&state, "e").unwrap()).filter(|(x, (_, e))| x.1 != e.next_at).count() as u32;
+        let (_, calls) = db_calls(|| Scheduler::new(state.clone()).realign_all(at));
+        let got: Vec<(String, Option<i64>)> = load_all(&state, "e").unwrap().into_iter().map(|(k, e)| (k, e.next_at)).collect();
+        expected.sort();
+        assert_eq!(got, expected);
+        assert!(moved > 0);
+        assert_eq!(calls, (1 + moved + 1, moved + 1), "one query, then a read and a write per moved entry, then the index");
+    }
+
+    /// Store round trips of the scheduler's synchronous paths with 50 routines (spawned runs are not counted).
+    #[tokio::test]
+    async fn store_round_trips_with_fifty_routines() {
+        let plain = |i: usize| Entry { missed: None, enabled: true, next_at: Some(T0 + (60 + i as i64) * MINUTE), ..mixed(i % 20) };
+        let (_dir, state) = test_host();
+        seed(&state, 50, |i| Entry { id: format!("p{i:02}"), ..plain(i) });
+        let sched = Scheduler::new(state.clone());
+        let (_, idle) = db_calls(|| sched.tick(T0));
+        let (_, due) = db_calls(|| sched.tick(T0 + 60 * MINUTE));
+        let (_, count) = db_calls(|| enabled_count(&state));
+        let (_, realign) = db_calls(|| sched.realign_all(T0 + 61 * MINUTE));
+        let (_, index) = db_calls(|| reindex(&state));
+        let (_dir2, state2) = test_host();
+        seed(&state2, 50, |i| Entry { id: format!("d{i:02}"), missed: Some(Missed::Once), ..plain(i) });
+        let sched2 = Scheduler::new(state2.clone());
+        let (_, durable) = db_calls(|| sched2.tick(T0 + 60 * MINUTE));
+        eprintln!("ROUNDTRIPS (reads, writes): idle tick {idle:?}, tick with 1 due {due:?}, tick with 1 durable due {durable:?}, enabled_count {count:?}, realign_all {realign:?}, reindex {index:?}");
+        // Before: idle (1, 0), due (103, 2), durable due (204, 2), enabled_count (51, 0), realign_all (124, 51), reindex (51, 1).
+        assert_eq!(idle, (1, 0));
+        assert_eq!(due, (4, 2), "~next, all entries, the due one again, the index; its move and the index written");
+        assert_eq!(durable, (4, 2), "~next, all entries, the due one's compare-and-swap, the index");
+        assert_eq!(count, (1, 0));
+        assert_eq!(index, (1, 1));
+        assert!(realign.0 < 30 && realign.1 < 30, "{realign:?}");
+    }
+
+    fn counting(ticks: &Arc<std::sync::atomic::AtomicUsize>, answer: Option<u64>) -> impl FnMut() -> Option<u64> {
+        let ticks = ticks.clone();
+        move || {
+            ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            answer
+        }
+    }
+
+    /// With no routine the minute loop sleeps until one is set (it woke 60 times an hour before), and a `set` sends it back to
+    /// the minute boundaries: the first tick after it is at the boundary, not at once, so a new routine runs when it did.
+    #[tokio::test(start_paused = true)]
+    async fn with_no_routine_the_loop_sleeps_until_one_is_set() {
+        let (_tx, events) = tokio::sync::broadcast::channel::<Arc<Event>>(4);
+        let (stop_tx, stop) = tokio::sync::watch::channel(false);
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let changes = Arc::new(Changes::default());
+        let (c, tick) = (changes.clone(), counting(&ticks, None));
+        let looping = tokio::spawn(async move { ticker(MINUTE, 200, events, stop, |_| false, &c, Some(0), tick).await });
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        let idle_hour = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        // a `set`: counted, then the wake
+        changes.n.fetch_add(1, Ordering::SeqCst);
+        changes.wake.notify_waiters();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let at_once = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis((MINUTE + 300) as u64)).await;
+        let after_a_minute = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let _ = stop_tx.send(true);
+        looping.await.unwrap();
+        eprintln!("WAKEUPS per hour with 0 routines: {idle_hour}");
+        assert_eq!(idle_hour, 0, "no timer while nothing is scheduled");
+        assert_eq!(at_once, 0, "a set does not tick at once; the next boundary does");
+        assert!(after_a_minute >= 1, "the boundary after the set ticks");
+    }
+
+    /// A `set` that lands after the tick looked (found nothing) but before the loop parked is not lost: the count moved, so
+    /// the loop keeps its boundaries instead of sleeping for good.
+    #[tokio::test(start_paused = true)]
+    async fn a_set_between_the_look_and_the_park_is_not_lost() {
+        let (_tx, events) = tokio::sync::broadcast::channel::<Arc<Event>>(4);
+        let (stop_tx, stop) = tokio::sync::watch::channel(false);
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let changes = Arc::new(Changes::default());
+        // the start saw count 0 and nothing scheduled; a `set` then bumped the count with nobody waiting to be woken
+        changes.n.fetch_add(1, Ordering::SeqCst);
+        let (c, tick) = (changes.clone(), counting(&ticks, None));
+        let looping = tokio::spawn(async move { ticker(MINUTE, 200, events, stop, |_| false, &c, Some(0), tick).await });
+        tokio::time::sleep(Duration::from_millis((3 * MINUTE + 1_000) as u64)).await;
+        let _ = stop_tx.send(true);
+        looping.await.unwrap();
+        assert!(ticks.load(std::sync::atomic::Ordering::SeqCst) >= 3, "it kept ticking at the boundaries");
+    }
+
+    /// A pause that ends wakes a parked loop at once (what durable schedules kept runs then), and stop ends it.
+    #[tokio::test(start_paused = true)]
+    async fn a_parked_loop_still_ticks_for_resume_and_stops() {
+        let (tx, events) = tokio::sync::broadcast::channel::<Arc<Event>>(4);
+        let (stop_tx, stop) = tokio::sync::watch::channel(false);
+        let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let changes = Arc::new(Changes::default());
+        let (c, tick) = (changes.clone(), counting(&ticks, Some(0)));
+        let looping = tokio::spawn(async move { ticker(MINUTE, 200, events, stop, |e| e.kind == "resume", &c, Some(0), tick).await });
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        let _ = tx.send(Arc::new(Event::new("storage.changed", json!({}))));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(ticks.load(std::sync::atomic::Ordering::SeqCst), 0, "other events do not tick");
+        let _ = tx.send(Arc::new(Event::new("resume", json!({}))));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(ticks.load(std::sync::atomic::Ordering::SeqCst), 1, "a resume ticks at once");
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(ticks.load(std::sync::atomic::Ordering::SeqCst), 1, "still nothing scheduled: parked again");
+        let _ = stop_tx.send(true);
+        tokio::time::timeout(Duration::from_secs(1), looping).await.expect("stop ends a parked loop").unwrap();
+    }
+
+    /// `reindex` moves the per-host count only when something is scheduled; the parked loop needs nothing else.
+    #[tokio::test]
+    async fn reindex_wakes_the_loop_only_when_something_is_scheduled() {
+        let (_dir, state) = test_host();
+        let changes = changes_for(&state);
+        reindex(&state).unwrap();
+        assert_eq!(changes.n.load(Ordering::SeqCst), 0);
+        save(&state, &Entry { enabled: false, ..mixed(0) }).unwrap();
+        reindex(&state).unwrap();
+        assert_eq!(changes.n.load(Ordering::SeqCst), 0, "a switched-off routine schedules nothing");
+        save(&state, &mixed(1)).unwrap();
+        reindex(&state).unwrap();
+        assert_eq!(changes.n.load(Ordering::SeqCst), 1);
+        let (_dir2, other) = test_host();
+        assert_eq!(changes_for(&other).n.load(Ordering::SeqCst), 0, "per host");
+    }
+
+    /// Before: a removed routine reached the desktop's counts only as `schedule.removed` log wording.
+    #[test]
+    fn removing_a_schedule_announces_background_changed_once() {
+        let (_dir, state) = test_host();
+        let manifest = mini_contract::Manifest {
+            schema: "mini.app/v1".into(),
+            id: "com.test.s".into(),
+            name: "App S".into(),
+            version: "1.0.0".into(),
+            publisher: mini_contract::Publisher { id: "com.test".into(), name: "Somebody".into() },
+            description: "x".repeat(200),
+            ..Default::default()
+        };
+        state
+            .store
+            .app_upsert(&mini_contract::InstalledApp {
+                id: "com.test.s".into(),
+                version: "1.0.0".into(),
+                manifest,
+                scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+                enabled: true,
+                required: false,
+                source: "file".into(),
+                sha256: "0".repeat(64),
+                installed_at: now_ms(),
+                dir: std::env::temp_dir().join("mini-schedule-test-not-used"),
+            })
+            .unwrap();
+        let ctx = state.current_context().unwrap();
+        let mut e = mixed(0);
+        e.app_id = "com.test.s".into();
+        e.context = ctx.clone();
+        save(&state, &e).unwrap();
+        let mut rx = state.events.subscribe();
+        assert_eq!(handle(&state, "com.test.s", &ctx, "remove", &json!({ "id": e.id })).unwrap()["removed"], true);
+        assert_eq!(handle(&state, "com.test.s", &ctx, "remove", &json!({ "id": e.id })).unwrap()["removed"], false);
+        let seen: Vec<Value> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|ev| ev.kind == crate::background::CHANGED_EVENT)
+            .map(|ev| Value::Object(ev.payload.clone()))
+            .collect();
+        assert_eq!(seen, [json!({ "what": "schedule" })], "one for the removal, none for removing nothing");
     }
 }

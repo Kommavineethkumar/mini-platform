@@ -1,0 +1,100 @@
+/* Rehearsal (Rehearse.tsx): the sidebar's getting-started chip, the list beside it, the card for the step in view, and the
+   rehearsal itself: a ghost hand and see-through ghosts of the result laid over the real screen. Kit and pack tokens only, so
+   a theme, an accent, light or dark, or a pack (yours or your company's) repaints all of it live; nothing is kept in script.
+   A pack may restyle the parts `welcome`, `welcome-step` and `ghost` (state/packStyle.ts).
+
+   The ghosts are the accent seen through glass: a dashed accent edge, an accent wash, placeholder lines in the accent, and a
+   label chip. They never take a press (pointer-events: none), and reduced motion shows them still, with no hand and no loop. */
+
+/* ───────────── chip ───────────── */
+.rh-chip .rh-count { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--sb-label3, var(--muted)); }
+.rh-ring { flex: none; transform: rotate(-90deg); }
+.rh-ring circle { fill: none; stroke-width: 2.5; }
+.rh-ring-track { stroke: color-mix(in srgb, currentColor 22%, transparent); }
+.rh-ring-fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset var(--dur-slow, 320ms) var(--ease); }
+.rh-ring[data-full] .rh-ring-fill { stroke: var(--ok); }
+
+/* ───────────── list and card ───────────── */
+.rh-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs */
+  display: flex; align-items: flex-start; gap: var(--sp-2); -webkit-app-region: no-drag; }
+.rh-list, .rh-card { box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+  animation: rh-pop var(--dur-fast) var(--ease); }
+.rh-list { width: 252px; padding: var(--sp-15); }
+@keyframes rh-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+.rh-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-15); color: var(--muted); }
+.rh-title { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-of { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rh-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.rh-step { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-15); border: 0; border-radius: var(--r-md);
+  background: none; color: var(--ink); font: inherit; text-align: left; cursor: default; }
+.rh-step:hover, .rh-step[aria-current="step"] { background: var(--sel); }
+.rh-step:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rh-check { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1.5px var(--faint); /* style-ok: the empty circle's ring, drawn inside so a tick does not move it */ color: var(--on-accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.rh-step[data-done] .rh-check { background: var(--ink); box-shadow: none; color: var(--pop); animation: rh-tick var(--dur-slow, 320ms) var(--ease); }
+.rh-step[data-done] .rh-step-t { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+@keyframes rh-tick { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+.rh-foot { display: flex; justify-content: flex-end; padding: var(--sp-15) var(--sp-1) 0; }
+.rh-quiet { border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-sm); }
+.rh-quiet:hover { color: var(--ink); background: var(--hover); }
+.rh-quiet:focus-visible, .rh-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.rh-card { width: 280px; padding: var(--sp-25) var(--sp-3); font-size: var(--fs-body); line-height: 1.4; }
+.rh-card-t { display: flex; align-items: center; gap: var(--sp-2); font-weight: var(--fw-semibold); }
+.rh-kbd { margin-left: auto; padding: 0 var(--sp-1); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted);
+  font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.7; }
+.rh-card-b { margin: var(--sp-1) 0 0; color: var(--ink2); overflow-wrap: anywhere; }
+.rh-card-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
+.rh-seen { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-micro); }
+.rh-go { flex: none; padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent);
+  font: inherit; font-weight: var(--fw-semibold); cursor: default; }
+
+/* ───────────── the rehearsal ───────────── */
+.rh-layer { position: fixed; inset: 0; z-index: 31; /* style-ok: over panes and occlusion pictures, under the list (32) */ pointer-events: none; }
+.rh-ghost { position: absolute; box-sizing: border-box; border-radius: var(--r-lg); border: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent); backdrop-filter: blur(1.5px) saturate(1.2);
+  opacity: 0; transform: scale(.97); transform-origin: center;
+  transition: opacity var(--dur-base, 180ms) var(--ease), transform var(--dur-slow, 320ms) var(--ease); transition-delay: var(--d, 0s); }
+.rh-layer[data-phase="shown"] .rh-ghost { opacity: 1; transform: none; }
+.rh-layer[data-phase="fade"] .rh-ghost { opacity: 0; transition-delay: 0s; }
+.rh-ghost[data-kind="bar"] { border-radius: var(--r-pill); }
+.rh-ghost[data-kind="bubble"] { border-radius: var(--r-lg) var(--r-lg) var(--r-2xs) var(--r-lg); border-style: solid; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.rh-ghost[data-kind="switch"] { border-style: solid; border-radius: var(--r-md); }
+.rh-ghost-label { position: absolute; left: var(--sp-25); top: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 88%, transparent); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.8; white-space: nowrap; }
+.rh-ghost[data-kind="bar"] .rh-ghost-label, .rh-ghost[data-kind="bubble"] .rh-ghost-label, .rh-ghost[data-kind="switch"] .rh-ghost-label {
+  top: 50%; transform: translateY(-50%); background: none; color: color-mix(in srgb, var(--accent) 80%, var(--ink)); font-size: var(--fs-sm); }
+.rh-ghost-rows { position: absolute; left: var(--sp-3); right: var(--sp-3); top: var(--sp-6, 40px); display: flex; flex-direction: column; gap: var(--sp-25); }
+.rh-ghost-rows > span { display: block; height: 8px; width: var(--w, 80%); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.rh-ghost-switch { position: absolute; right: var(--sp-2); top: 50%; width: 30px; height: 18px; border-radius: var(--r-pill); transform: translateY(-50%);
+  background: color-mix(in srgb, var(--accent) 25%, transparent); transition: background-color var(--dur-base, 180ms) var(--ease); transition-delay: calc(var(--d, 0s) + .35s); }
+.rh-ghost-switch > span { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-pill); background: var(--pop);
+  transition: transform var(--dur-slow, 320ms) var(--ease); transition-delay: calc(var(--d, 0s) + .35s); }
+.rh-layer[data-phase="shown"] .rh-ghost-switch { background: var(--accent); }
+.rh-layer[data-phase="shown"] .rh-ghost-switch > span { transform: translateX(12px); }
+
+.rh-keys { position: absolute; display: flex; gap: var(--sp-1); transform: translateX(-50%); }
+.rh-keys kbd { min-width: 34px; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); background: var(--pop); color: var(--ink); text-align: center;
+  box-shadow: var(--pop-shadow), inset 0 -2px 0 var(--hair2); /* style-ok: a keycap's lower lip */ font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold);
+  animation: rh-press .5s var(--ease) both; animation-delay: calc(var(--i, 0) * 80ms); }
+.rh-layer[data-phase="fade"] .rh-keys { opacity: 0; transition: opacity var(--dur-base, 180ms) var(--ease); }
+@keyframes rh-press { 0% { opacity: 0; transform: translateY(-6px); } 55% { opacity: 1; transform: translateY(2px); box-shadow: var(--pop-shadow); } 100% { opacity: 1; transform: none; } }
+
+.rh-hand { position: absolute; left: 0; top: 0; width: 18px; height: 22px; margin: -2px 0 0 -2px; /* style-ok: puts the arrow's tip, not its box, on the point */ will-change: transform;
+  transition: opacity var(--dur-base, 180ms) var(--ease); }
+.rh-hand svg { display: block; filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--ink) 35%, transparent)); }
+.rh-hand path { fill: var(--accent); stroke: var(--on-accent); stroke-width: 1.2; stroke-linejoin: round; }
+.rh-layer[data-phase="fade"] .rh-hand { opacity: 0; }
+
+/* Reduced motion: still ghosts, no pops, no presses. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.rh-list, .rh-card, .rh-keys kbd, .rh-step[data-done] .rh-check) { animation: none; }
+  :root:not([data-motion="full"]) :is(.rh-ghost, .rh-ghost-switch, .rh-ghost-switch > span, .rh-ring-fill) { transition: none; }
+}
+:root[data-motion="reduced"] :is(.rh-list, .rh-card, .rh-keys kbd, .rh-step[data-done] .rh-check) { animation: none; }
+:root[data-motion="reduced"] :is(.rh-ghost, .rh-ghost-switch, .rh-ghost-switch > span, .rh-ring-fill) { transition: none; }
+@media (forced-colors: active) {
+  .rh-ghost { border-color: Highlight; background: none; }
+  .rh-ring-fill { stroke: Highlight; }
+  .rh-hand path { fill: Highlight; stroke: Canvas; }
+}

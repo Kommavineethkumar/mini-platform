@@ -1,0 +1,724 @@
+// Gathered highlights (Labs) in Reader: a selection becomes block offsets, picking a colour keeps a highlight and draws it in the
+// article and in the rail, the rail copies, shares, sends to Notes, jumps and removes; with the switch off or on a private tab
+// nothing is drawn or kept.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import { DEFAULT_SETTINGS, KV, type Settings } from "../core/types";
+import type { Article } from "../core/reader";
+
+const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
+vi.mock("../state", () => ({ settings }));
+type IntentReply = { ok: boolean; status?: string; error?: { message: string } };
+let reply: IntentReply | Promise<IntentReply> = { ok: true };
+const sent: { intent: string; data: Record<string, unknown> }[] = [];
+const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
+const listeners = new Map<string, (e: unknown) => void>();
+vi.mock("../mini", () => ({ mini: {
+  kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
+  intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return reply; } },
+  ui: { openView: (v: (typeof opened)[number]) => { opened.push(v); } },
+  on: (name: string, fn: (e: unknown) => void) => { listeners.set(name, fn); return () => { listeners.delete(name); }; },
+} }));
+const toasts: string[] = [];
+vi.mock("../live", () => ({ quietToast: (m: string) => toasts.push(m) }));
+const copied: string[] = [];
+vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.push(t); return true; } }));
+const posted: Record<string, unknown>[] = [];
+vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
+
+const { ReaderView, DEFAULT_READER } = await import("./Reader");
+const { selectionParts, offsetWithin } = await import("./Highlights");
+const S = await import("../highlights");
+const K = await import("../kinPage");
+
+const article: Article & { url: string } = {
+  url: "https://example.com/walden",
+  title: "Where I Lived",
+  byline: "", siteName: "", minutes: 1, words: 30,
+  text: "",
+  blocks: [
+    { t: "p", text: "I went to the woods because I wished to live deliberately." },
+    { t: "p", text: "Our life is frittered away by detail. Simplify, simplify." },
+    { t: "quote", text: "Time is but the stream I go a-fishing in." },
+  ],
+};
+
+function memKv() {
+  const m = new Map<string, unknown>();
+  return { m, async get<T>(k: string) { return m.get(k) as T | undefined; }, async set(k: string, v: unknown) { m.set(k, structuredClone(v)); } };
+}
+
+let root: HTMLElement;
+let kv: ReturnType<typeof memKv>;
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const openedPages: [string, string][] = [];
+const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article, tab?: { id: string; private?: boolean; agent?: boolean; url?: string }) => {
+  await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, tab, onOpenPage: (u: string, id?: string) => { openedPages.push([u, id ?? ""]); } }), root); });
+  await settle();
+};
+const block = (i: number) => root.querySelector<HTMLElement>(`[data-b="${i}"]`)!;
+const select = (i: number, start: number, end: number, j = i) => {
+  const a = block(i).firstChild!, b = block(j).firstChild!;
+  const r = document.createRange();
+  r.setStart(a, start); r.setEnd(b, end);
+  const sel = document.getSelection()!;
+  sel.removeAllRanges(); sel.addRange(r);
+};
+const mouseup = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); }); await settle(); };
+const byLabel = (label: string) => root.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+const press = async (label: string) => { await act(async () => { byLabel(label)!.click(); }); await settle(); };
+
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  kv = memKv();
+  S.resetHighlightsForTests(kv);
+  settings.value = { ...DEFAULT_SETTINGS, labsGathered: true };
+  reply = { ok: true }; sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
+});
+afterEach(() => { render(null, root); root.remove(); document.getSelection()?.removeAllRanges(); });
+
+describe("reading a selection", () => {
+  it("counts characters through marks inside a block", () => {
+    const p = document.createElement("p");
+    p.innerHTML = "Our <mark>life</mark> is frittered";
+    expect(offsetWithin(p, p.childNodes[2]!, 4)).toBe(12);
+    expect(offsetWithin(p, p.childNodes[1]!.firstChild!, 2)).toBe(6);
+    expect(offsetWithin(p, p, 2)).toBe(8);
+  });
+
+  it("gives one entry per block the selection touches, and nothing outside the article", async () => {
+    await show({ url: article.url, title: article.title });
+    const reader = root.querySelector<HTMLElement>(".reader")!;
+    select(0, 40, 4, 1);
+    expect(selectionParts(reader)).toEqual([{ block: 0, start: 40, end: 58 }, { block: 1, start: 0, end: 4 }]);
+    const r = document.createRange();
+    const title = root.querySelector("h1")!.firstChild!;
+    r.setStart(title, 0); r.setEnd(title, 4);
+    document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(r);
+    expect(selectionParts(reader)).toBeNull();
+  });
+});
+
+describe("with the switch on", () => {
+  it("highlights a selection in the colour picked, draws it and gathers it beside the article", async () => {
+    await show({ url: article.url, title: article.title });
+    expect(root.querySelector(".hl-rail")!.textContent).toContain("Your highlights gather here");
+    select(1, 0, 37);
+    await mouseup(block(1));
+    expect(root.querySelector(".hl-bar")).not.toBeNull();
+    await press("Highlight blue");
+    expect(root.querySelector(".hl-bar")).toBeNull();
+    const mark = root.querySelector("mark.hl")!;
+    expect(mark.textContent).toBe("Our life is frittered away by detail.");
+    expect(mark.className).toContain("hl-blue");
+    const cards = root.querySelectorAll(".hl-card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain("Our life is frittered away by detail.");
+    expect(root.querySelector(".hl-head")!.textContent).toContain("Highlights · 1");
+    // Kept on this device, under the page's address.
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>;
+    expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
+  });
+
+  it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8);
+    await mouseup(block(1));
+    const blue = byLabel("Highlight blue"), pink = byLabel("Highlight pink");
+    if (!blue || !pink) throw new Error("Missing highlight colour controls");
+    await act(() => { blue.click(); blue.click(); pink.click(); });
+    await settle();
+    const colors = () => (kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items.map(item => item.color);
+    expect(colors()).toEqual(["blue"]);
+    select(2, 0, 4);
+    await mouseup(block(2));
+    await press("Highlight pink");
+    expect(colors()).toEqual(["blue", "pink"]);
+  });
+
+  it("keeps the newer selection and its toolbar when an older highlight finishes saving", async () => {
+    await show({ url: article.url, title: article.title });
+    const save = kv.set;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    kv.set = async (key, value) => { await paused; await save(key, value); };
+    try {
+      select(1, 0, 8);
+      await mouseup(block(1));
+      await press("Highlight blue");
+      select(2, 0, 4);
+      await mouseup(block(2));
+      expect(document.getSelection()?.toString()).toBe("Time");
+      expect(byLabel("Highlight pink")).not.toBeNull();
+    } finally {
+      release();
+      await settle();
+    }
+    expect(document.getSelection()?.toString()).toBe("Time");
+    expect(byLabel("Highlight pink")).not.toBeNull();
+    await press("Highlight pink");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>;
+    expect(stored[article.url]?.items.map(item => item.color)).toEqual(["blue", "pink"]);
+  });
+
+  it("comes back when the article is read again", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    render(null, root);
+    S.resetHighlightsForTests(kv);
+    await show({ url: `${article.url}#later`, title: article.title });
+    expect(root.querySelector("mark.hl-pink")!.textContent).toBe("Time");
+  });
+
+  it("pressing a mark recolours or removes it", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    document.getSelection()!.removeAllRanges();
+    await mouseup(root.querySelector("mark.hl")!);
+    expect(byLabel("Make it yellow")!.getAttribute("aria-pressed")).toBe("true");
+    await press("Make it green");
+    expect(root.querySelector("mark.hl")!.className).toContain("hl-green");
+    await mouseup(root.querySelector("mark.hl")!);
+    await press("Remove highlight");
+    expect(root.querySelector("mark.hl")).toBeNull();
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(0);
+  });
+
+  it("copies, shares and sends to Notes with the page as the source", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    const card = root.querySelector(".hl-card")!;
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Copy"]')!.click(); }); await settle();
+    expect(copied).toEqual(["> live deliberately."]);
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Share…"]')!.click(); }); await settle();
+    expect(sent[0]).toEqual({ intent: "share.text", data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser" } });
+    await press("Send all highlights to Notes");
+    expect(sent[1]!.intent).toBe("create.note");
+    expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", url: article.url });
+    await press("Copy all highlights");
+    expect(copied[1]).toBe("> live deliberately.\n\n> Time");
+  });
+
+  it("sends one highlights note while Notes is deciding, then lets the reader retry", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    let finish = (_result: IntentReply) => {};
+    reply = new Promise(resolve => { finish = resolve; });
+    const button = byLabel("Send all highlights to Notes");
+    if (!button) throw new Error("Missing Notes handoff button");
+    await act(async () => { button.click(); button.click(); });
+    expect(sent).toHaveLength(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => { finish({ ok: false, status: "cancelled" }); });
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    reply = { ok: true };
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("says so when Notes is not installed or refuses, and stays quiet when the person cancels", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    reply = { ok: false, status: "none" };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts).toEqual(["No app is available for this right now."]);
+    reply = { ok: false, status: "denied", error: { message: "Notes said no" } };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts[1]).toBe("Notes said no");
+    reply = { ok: false, status: "cancelled" };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts).toHaveLength(2);
+  });
+
+  it("jumps to a highlight from its card", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+    const scrolled = vi.fn();
+    (root.querySelector("mark.hl") as HTMLElement).scrollIntoView = scrolled;
+    await act(async () => { root.querySelector<HTMLButtonElement>(".hl-quote")!.click(); });
+    expect(scrolled).toHaveBeenCalled();
+    expect(root.querySelector("mark.hl")!.classList.contains("hl-flash")).toBe(true);
+  });
+
+  it.each(["kept", "another highlight arrived"] as const)("does not remove highlights after %s", async action => {
+    const page = { url: article.url, title: article.title };
+    await show(page);
+    const add = async (block: number, text: string) => {
+      await act(async () => { await S.highlight(page, [{ block, start: 0, end: text.length, text }], "yellow"); });
+      await settle();
+    };
+    await add(0, "I went"); await add(1, "Our life");
+    const button = (text: string) => must([...root.querySelectorAll("button")].find(b => b.textContent === text), `The ${text} button`);
+    await act(() => button("Remove all").click());
+    if (action === "kept") {
+      await act(() => { const stale = button("Remove all"); button("Keep").click(); stale.click(); });
+    } else {
+      await add(2, "Time");
+      await act(() => button("Remove all").click());
+    }
+    await settle();
+    const expected = action === "kept" ? 2 : 3;
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(expected);
+    expect((kv.m.get(KV.highlights) as Record<string, { items: unknown[] }>)[article.url]?.items).toHaveLength(expected);
+
+    await act(() => button("Remove all").click()); await settle();
+    await act(() => button("Remove all").click()); await settle();
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(0);
+  });
+
+  it("removes every highlight of the page only after asking", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight yellow");
+    const btn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Remove all");
+    await act(async () => { btn()!.click(); }); await settle();
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(2);
+    await act(async () => { btn()!.click(); }); await settle();
+    expect(root.querySelectorAll(".hl-card")).toHaveLength(0);
+    expect(kv.m.get(KV.highlights)).toEqual({});
+  });
+});
+
+// ---------------------------------------------------------------- what this round adds
+
+/** A stored highlight on another page, as the store keeps it. */
+const kept = (url: string, title: string, items: { id: string; text: string; note?: string; color?: string }[], updatedAt = 1) => ({
+  url, title, updatedAt,
+  items: items.map((x, i) => ({ id: x.id, color: x.color ?? "yellow", parts: [{ block: i, start: 0, end: x.text.length, text: x.text }], at: updatedAt, ...(x.note ? { note: x.note } : {}) })),
+});
+const card = (i = 0) => root.querySelectorAll<HTMLElement>(".hl-card")[i];
+const tab = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === name);
+const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
+const typeInto = async (el: HTMLInputElement | HTMLTextAreaElement | null, value: string) => {
+  const field = must(el, "The field");
+  await act(async () => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+};
+const key = async (el: Element | null, k: string, shiftKey = false) => {
+  const target = must(el, "The field");
+  await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true })); }); await settle();
+};
+
+describe("a thought beside a highlight", () => {
+  it("is written in place, kept, and goes to Notes under its passage", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await act(async () => { card()?.querySelector<HTMLButtonElement>('[aria-label="Add a thought"]')?.click(); }); await settle();
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]');
+    await typeInto(box, "The whole book in three words. #walden");
+    await key(box, "Enter");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("The whole book in three words. #walden");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
+    expect(stored["https://example.com/walden"]?.items[0]?.note).toBe("The whole book in three words. #walden");
+    await press("Send all highlights to Notes");
+    expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
+  });
+
+  it("leaves a thought open through composing or held keys and saves the completed text", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]') as HTMLTextAreaElement;
+    const pressKey = (name: string, init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+      box.dispatchEvent(e);
+      return e;
+    };
+    await typeInto(box, "入力中");
+    await act(() => {
+      box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      expect(pressKey("Escape", { isComposing: true }).defaultPrevented).toBe(false);
+      expect(pressKey("Enter").defaultPrevented).toBe(false);
+      box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      pressKey("Enter", { repeat: true });
+    });
+    expect(root.querySelector("textarea")).toBe(box);
+    expect(document.activeElement).toBe(box);
+    expect(card()?.querySelector(".hl-note")).toBeNull();
+    await act(() => {
+      box.value = "考えがまとまった";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(pressKey("Enter").defaultPrevented).toBe(true);
+    });
+    await settle();
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("考えがまとまった");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
+    expect(stored[article.url]?.items[0]?.note).toBe("考えがまとまった");
+  });
+
+  it.each(["Cancel button", "Escape"])("keeps the saved thought when a stale save follows %s", async dismissal => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Original thought");
+    await key(root.querySelector("textarea"), "Enter");
+    await press("Edit thought");
+    const box = root.querySelector("textarea");
+    if (!box) throw new Error("Missing thought editor");
+    await typeInto(box, "Discarded thought");
+    const control = (label: string) => {
+      const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      if (!button) throw new Error(`Missing control: ${label}`);
+      return button;
+    };
+    const save = control("Save thought");
+    await act(() => {
+      if (dismissal === "Cancel button") control("Cancel").click();
+      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      save.click();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Original thought");
+    await press("Edit thought");
+    await typeInto(root.querySelector("textarea"), "Kept thought");
+    await act(() => control("Save thought").click());
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Kept thought");
+  });
+
+  it("Escape leaves it as it was, and an empty thought clears it", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await act(async () => { card()?.querySelector<HTMLButtonElement>('[aria-label="Add a thought"]')?.click(); }); await settle();
+    await typeInto(root.querySelector("textarea"), "first");
+    await key(root.querySelector("textarea"), "Enter");
+    await act(async () => { card()?.querySelector<HTMLButtonElement>('[aria-label="Edit thought"]')?.click(); }); await settle();
+    expect(root.querySelector("textarea")?.value).toBe("first");
+    await typeInto(root.querySelector("textarea"), "changed my mind");
+    await key(root.querySelector("textarea"), "Escape");
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("first");
+    await act(async () => { card()?.querySelector<HTMLButtonElement>('[aria-label="Edit thought"]')?.click(); }); await settle();
+    await typeInto(root.querySelector("textarea"), "  ");
+    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Save thought")?.click(); }); await settle();
+    expect(card()?.querySelector(".hl-note")).toBeNull();
+    expect(byLabel("Add a thought")).not.toBeNull();
+  });
+});
+
+describe("asking the agent about what you gathered", () => {
+  it("opens the Agent with the highlights and the article attached and the question waiting, not sent", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 37); await mouseup(block(1)); await press("Highlight blue");
+    await press("Ask the agent about your highlights");
+    expect(opened).toHaveLength(1);
+    const v = must(opened[0], "The Agent view");
+    expect([v.app, v.view, v.slot]).toEqual(["dev.mini.agent", "panel", "pane"]);
+    expect(v.params.prompt).toBe("What ties together the passages I highlighted in “Where I Lived”?");
+    expect(v.params.send).toBeUndefined();
+    expect(v.params.attachments).toEqual([{ kind: "text", title: "My highlights", text: "> Our life is frittered away by detail.", url: article.url }]);
+    expect(v.params.page).toEqual({ url: article.url, title: "Where I Lived", text: article.text });
+  });
+
+  it("never hands a private page over", async () => {
+    const { askAgent } = await import("./Highlights");
+    expect(askAgent({ prompt: "q", highlights: "> x", title: "t", private: true })).toBe(false);
+    expect(opened).toHaveLength(0);
+    expect(toasts).toContain("Private pages are not shared with other apps.");
+  });
+});
+
+describe("gathered across your reading", () => {
+  const other = "https://example.org/queues";
+  beforeEach(() => {
+    kv.m.set(KV.highlights, {
+      [other]: kept(other, "Durable queues", [
+        { id: "q1", text: "A ring buffer keeps latency flat under bursts.", note: "For the audit writer #queue" },
+        { id: "q2", text: "Back pressure tells the writer to slow down." },
+      ], 50),
+    });
+  });
+
+  it("lists every page's highlights with a search, and opens another page's passage in Reader", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    expect(root.querySelector(".hl-rail")?.getAttribute("aria-label")).toBe("Highlights from your reading");
+    const titles = [...root.querySelectorAll(".hl-page-title")].map((t) => t.textContent);
+    expect(titles).toEqual(["Where I Lived", "Durable queues"]);
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 3");
+    await typeInto(root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]'), "#queue");
+    expect([...root.querySelectorAll(".hl-page-title")].map((t) => t.textContent)).toEqual(["Durable queues"]);
+    expect(root.querySelector(".hl-head")?.textContent).toContain("Highlights · 1");
+    await act(async () => { byLabel("Open “A ring buffer keeps latency flat under bursts.” in Durable queues")?.click(); }); await settle();
+    expect(openedPages).toEqual([[other, "q1"]]);
+  });
+
+  it("a passage on the page you are reading glows in place instead", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    await act(async () => { byLabel("Jump to “Time”")?.click(); }); await settle();
+    expect(root.querySelector("mark.hl")?.classList.contains("hl-flash")).toBe(true);
+    expect(openedPages).toEqual([]);
+  });
+
+  it("sends what the search found to Notes as one note that keeps each source, and to the Agent", async () => {
+    await show({ url: article.url, title: article.title });
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    await typeInto(root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]'), "writer");
+    await press("Send these highlights to Notes");
+    expect(sent[0]?.intent).toBe("create.note");
+    expect(sent[0]?.data.title).toBe("Highlights: writer");
+    expect(sent[0]?.data.text).toBe([
+      "## Durable queues", other, "",
+      "> \u{1F7E1} A ring buffer keeps latency flat under bursts.", "", "For the audit writer #queue", "",
+      "> \u{1F7E1} Back pressure tells the writer to slow down.", "", "#highlights",
+    ].join("\n"));
+    await press("Ask the agent about these highlights");
+    expect(opened[0]?.params.prompt).toBe("What do the passages I gathered about “writer” say, and where do they disagree?");
+    expect((opened[0]?.params.attachments as { title: string }[] | undefined)?.[0]?.title).toBe("My highlights from 1 page");
+    expect(opened[0]?.params.page).toBeUndefined();
+  });
+
+  it("brings back passages from other pages that this article touches", async () => {
+    const queues: Article & { url: string } = {
+      ...article, url: "https://news.example/audit", title: "An audit queue that never drops a write",
+      blocks: [
+        { t: "p", text: "Put a ring buffer in front of the disk so latency stays flat." },
+        { t: "p", text: "When the buffer fills, back pressure slows the writer instead of dropping entries." },
+      ],
+    };
+    await show({ url: queues.url, title: queues.title }, queues);
+    const echoes = must(root.querySelector('[aria-label="From your other reading"]'), "From your other reading");
+    expect(echoes.textContent).toContain("A ring buffer keeps latency flat under bursts.");
+    expect(echoes.textContent).toContain("Durable queues · Shares");
+    await act(async () => { echoes.querySelector<HTMLButtonElement>(".hl-quote")?.click(); }); await settle();
+    expect(openedPages[0]?.[0]).toBe(other);
+  });
+
+  it("shows nothing from other reading on an article about something else", async () => {
+    await show({ url: article.url, title: article.title });
+    expect(root.querySelector('[aria-label="From your other reading"]')).toBeNull();
+  });
+
+  it("scrolls to the passage once Reader opens on the page it was opened for", async () => {
+    kv.m.set(KV.highlights, { [article.url]: kept(article.url, article.title, [{ id: "t1", text: "I went to the woods" }], 5) });
+    S.requestJump(`${article.url}#frag`, "t1");
+    await show({ url: article.url, title: article.title });
+    expect(root.querySelector('mark[data-hl="t1"]')?.classList.contains("hl-flash")).toBe(true);
+    expect(S.pendingJump.value).toBeNull();
+  });
+
+  it("says so when that passage is no longer in the article", async () => {
+    kv.m.set(KV.highlights, { [article.url]: kept(article.url, article.title, [{ id: "gone", text: "Words the article lost" }], 5) });
+    S.requestJump(article.url, "gone");
+    await show({ url: article.url, title: article.title });
+    expect(toasts).toContain("That passage isn't on the page any more.");
+  });
+
+  it("shows marks another Browser view made, without reopening Reader", async () => {
+    await show({ url: article.url, title: article.title });
+    kv.m.set(KV.highlights, { ...(kv.m.get(KV.highlights) as object), [article.url]: kept(article.url, article.title, [{ id: "x1", text: "I went to the woods" }], 60) });
+    await act(async () => { must(listeners.get("storage.changed"), "The storage listener")({ appId: "dev.mini.browser", workspace: "w1", key: KV.highlights }); }); await settle();
+    expect(root.querySelector('mark[data-hl="x1"]')).not.toBeNull();
+    kv.m.set(KV.highlights, {});
+    await act(async () => { must(listeners.get("storage.changed"), "The storage listener")({ appId: "dev.mini.other", workspace: "w1", key: KV.highlights }); }); await settle();
+    expect(root.querySelector('mark[data-hl="x1"]')).not.toBeNull();
+  });
+});
+
+describe("with the switch off, or a private tab", () => {
+  it("draws no rail or marks and keeps nothing", async () => {
+    await show(undefined);
+    expect(root.querySelector(".hl-rail")).toBeNull();
+    select(1, 0, 8); await mouseup(block(1));
+    expect(root.querySelector(".hl-bar")).toBeNull();
+    expect(kv.m.size).toBe(0);
+  });
+
+  it("the store refuses a highlight while the switch is off or the page is private", async () => {
+    const parts = [{ block: 0, start: 0, end: 6, text: "I went" }];
+    expect(await S.highlight({ url: article.url, title: "", private: true }, parts, "yellow")).toBeNull();
+    settings.value = { ...DEFAULT_SETTINGS };
+    expect(await S.highlight({ url: article.url, title: "" }, parts, "yellow")).toBeNull();
+    expect(kv.m.size).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- recolouring from the keyboard, and where a page came from
+
+describe("recolouring a highlight from the keyboard", () => {
+  const status = () => root.querySelector('.hl-rail [role="status"]')?.textContent;
+  const quote = () => must(card()?.querySelector<HTMLButtonElement>(".hl-quote"), "The passage in the rail");
+
+  it("focus a passage in the rail, then 1 to 4 pick a colour and C steps on; the new colour is said out loud", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight yellow");
+    expect(quote().getAttribute("aria-keyshortcuts")).toBe("1 2 3 4 C Shift+C");
+    const hint = must(root.querySelector(`[id="${quote().getAttribute("aria-describedby")}"]`), "The keyboard hint");
+    expect(hint.textContent).toBe("Press 1 to 4 for yellow, blue, pink or green, or C for the next colour.");
+    quote().focus();
+    await key(quote(), "3");
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-pink");
+    expect(card()?.className).toContain("hl-pink");
+    expect(status()).toBe("Pink highlight");
+    expect((kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items[0]?.color).toBe("pink");
+    await key(quote(), "c");
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-green");
+    expect(status()).toBe("Green highlight");
+    await key(quote(), "C", true);
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-pink");
+    // The same colour again is said, not saved; focus stays on the passage the whole time.
+    await key(quote(), "3");
+    expect(status()).toBe("Already pink");
+    expect(document.activeElement).toBe(quote());
+  });
+
+  it("other keys do nothing, and Enter still jumps to the passage", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8); await mouseup(block(1)); await press("Highlight blue");
+    await key(quote(), "x");
+    await key(quote(), "7");
+    await act(async () => { quote().dispatchEvent(new KeyboardEvent("keydown", { key: "2", ctrlKey: true, bubbles: true })); }); await settle();
+    expect(root.querySelector("mark.hl")?.className).toContain("hl-blue");
+    expect(status()).toBe("");
+  });
+
+  it("recolours a passage kept on another page from All reading", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: kept(other, "Durable queues", [{ id: "q1", text: "A ring buffer keeps latency flat." }], 50) });
+    await show({ url: article.url, title: article.title });
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    await key(byLabel("Open “A ring buffer keeps latency flat.” in Durable queues"), "2");
+    expect((kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[other]?.items[0]?.color).toBe("blue");
+    expect(root.querySelector(".hl-card")?.className).toContain("hl-blue");
+    expect(status()).toBe("Blue highlight");
+    expect(openedPages).toEqual([]);
+  });
+});
+
+describe("where a gathered page came from", () => {
+  const from = { url: "https://example.org/ring-buffers", title: "Ring buffers" };
+  const source = () => root.querySelector(".hl-from");
+
+  it("is kept with the page's first highlight and shown on it, a press opening that page", async () => {
+    await show({ url: article.url, title: article.title, from });
+    expect(source()).toBeNull(); // nothing marked yet, nothing kept
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    expect(source()?.textContent).toBe("Opened from Ring buffers");
+    expect((kv.m.get(KV.highlights) as Record<string, { from?: unknown }>)[article.url]?.from).toEqual(from);
+    await press("Open Ring buffers, the page this one was opened from");
+    expect(openedPages).toEqual([[from.url, ""]]);
+  });
+
+  it("is shown on the page in All reading, and stays after the tab that opened it is gone", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: { ...kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50), from: { url: "https://news.example/", title: "" } } });
+    await show({ url: article.url, title: article.title });
+    await act(async () => { tab("All reading")?.click(); }); await settle();
+    const page = must(root.querySelector('[aria-label="Durable queues"]'), "The kept page");
+    expect(page.querySelector(".hl-from")?.textContent).toBe("Opened from news.example");
+    await act(async () => { page.querySelector<HTMLButtonElement>("button.hl-from-link")?.click(); }); await settle();
+    expect(openedPages).toEqual([["https://news.example/", ""]]);
+  });
+
+  it("is not kept when unknown, nor from a private tab", async () => {
+    await show({ url: article.url, title: article.title });
+    select(2, 0, 4); await mouseup(block(2)); await press("Highlight green");
+    expect(source()).toBeNull();
+    expect(await S.highlight({ url: "https://example.com/p", title: "", private: true, from }, [{ block: 0, start: 0, end: 6, text: "I went" }], "yellow")).toBeNull();
+    expect(Object.keys(kv.m.get(KV.highlights) as object)).toEqual([article.url]);
+  });
+});
+
+describe("what Kin knows about the page (Found in, Cited in)", () => {
+  const lines = () => [...root.querySelectorAll<HTMLElement>(".hl-kin")].map((el) => el.textContent);
+  const said = { tabId: "t1", rows: [{ ref: "k1", rel: "found", title: "Ring buffers" }, { ref: "k2", rel: "cites", title: "Queue notes" }] };
+  beforeEach(() => { posted.length = 0; K.kinPage.value = K.parseKinPage(said); });
+  afterEach(() => { K.kinPage.value = { tabId: null, rows: [] }; });
+
+  it("shows the shell's lines for the tab in front, and a press asks the shell to open that chat or note", async () => {
+    await show({ url: article.url, title: article.title }, article, { id: "t1" });
+    expect(lines()).toEqual(["Found in Ring buffers", "Cited in Queue notes"]);
+    await press("Open Ring buffers, the chat that found this page");
+    await press("Open Queue notes, the note that cites this page");
+    expect(posted).toEqual([{ type: "kin.open", tabId: "t1", ref: "k1" }, { type: "kin.open", tabId: "t1", ref: "k2" }]);
+    expect(kv.m.get(KV.highlights)).toBeUndefined(); // nothing of it is kept
+  });
+
+  it("is shown on this page only, not on the other pages in All reading", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50) });
+    await show({ url: article.url, title: article.title }, article, { id: "t1" });
+    expect(lines()).toHaveLength(2);
+    await act(async () => { must(tab("All reading"), "All reading").click(); }); await settle();
+    must(root.querySelector('[aria-label="Durable queues"]'), "The kept page");
+    expect(lines()).toEqual([]);
+  });
+
+  it("shows nothing for another tab, a private or agent-driven tab, or without a tab", async () => {
+    for (const t of [{ id: "t2" }, { id: "t1", private: true }, { id: "t1", agent: true }, undefined]) {
+      await show({ url: article.url, title: article.title }, article, t);
+      expect(lines()).toEqual([]);
+    }
+    await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1" });
+    expect(lines()).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  // Kin `cites`: "Send all highlights to Notes" names the tab in front and its page, as "Save page to Notes" does
+  // (core/kinCited.ts `citedHighlightsOf`), only while that tab still shows this page.
+  const seed = () => kv.m.set(KV.highlights, { [article.url]: kept(article.url, article.title, [{ id: "h1", text: "I went" }], 5) });
+  const stored = () => JSON.stringify(kv.m.get(KV.highlights));
+
+  it("a note of this page's highlights cites the tab in front and its page", async () => {
+    seed();
+    const before = stored();
+    await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.intent).toBe("create.note");
+    expect(sent[0]?.data).toMatchObject({
+      title: "Highlights: Where I Lived", text: "> \u{1F7E1} I went\n\n#highlights", url: article.url,
+      kinFrom: "t1", kinPage: "https://example.com/walden",
+    });
+    expect(stored()).toBe(before); // nothing is added to the stored highlights
+  });
+
+  it("names no tab or page for an agent-driven or private tab, a tab on another page, or no tab, and sends nothing for a private page", async () => {
+    seed();
+    const cases: [{ url: string; title: string; private?: boolean }, { id: string; private?: boolean; agent?: boolean; url?: string } | undefined][] = [
+      [{ url: article.url, title: article.title }, { id: "t1", agent: true, url: article.url }],
+      [{ url: article.url, title: article.title }, { id: "t1", private: true, url: article.url }],
+      [{ url: article.url, title: article.title }, { id: "t1", url: "https://example.com/elsewhere" }],
+      [{ url: article.url, title: article.title }, undefined],
+      [{ url: article.url, title: article.title }, { id: "t1" }],
+    ];
+    for (const [page, t] of cases) {
+      sent.length = 0;
+      await show(page as never, article, t);
+      await press("Send all highlights to Notes");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.data).toMatchObject({ title: "Highlights: Where I Lived", url: article.url });
+      expect(sent[0]?.data).not.toHaveProperty("kinFrom");
+      expect(sent[0]?.data).not.toHaveProperty("kinPage");
+    }
+    // A private page's highlights are not sent to Notes at all (main's send guard, fix(browser) 32bf3663b).
+    sent.length = 0;
+    await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1", url: article.url });
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("All reading's send names no tab: many pages, no one tab", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, {
+      [article.url]: kept(article.url, article.title, [{ id: "h1", text: "I went" }], 5),
+      [other]: kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50),
+    });
+    const before = stored();
+    await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
+    await act(async () => { must(tab("All reading"), "All reading").click(); }); await settle();
+    await press("Send these highlights to Notes");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.data).not.toHaveProperty("kinFrom");
+    expect(sent[0]?.data).not.toHaveProperty("kinPage");
+    expect(stored()).toBe(before);
+  });
+});

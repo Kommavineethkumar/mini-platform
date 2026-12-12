@@ -1,3 +1,4 @@
+import { blockedHostNotice } from "./hostCompatibility";
 // The one list of apps the shell shows: one entry per app id, with every install scope under it.
 // The host already returns one row per id (`installs` lists the scopes); this also protects against older hosts that list a row per
 // scope, hides the retired Voice Island once Voice or Island replaced it, and merges catalog entries of the same package.
@@ -5,7 +6,8 @@
 // Which install runs where (docs/INTEGRATION.md, "One app, several installs"): the most specific scope that applies wins:
 // Project > Workspace > Organisation > Personal, but a switched-off install never hides a working one. Only the winner runs and is launched; the others stay installed and take over if
 // the winner is removed or the context changes. Uninstalling or disabling one scope never touches another.
-import type { ContextsTree, InstalledApp, Scope } from "@mini/types";
+import type { ContextsTree, Scope } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID } from "./island";
 import { scopeLabel } from "../pages/common/scopes";
 
@@ -25,7 +27,7 @@ export interface InstallBadge {
 export interface AppEntry {
   id: string;
   /** The install that runs here. */
-  app: InstalledApp;
+  app: ShellApp;
   installs: InstallBadge[];
 }
 
@@ -42,11 +44,11 @@ export function badgeLabel(scope: Scope, tree?: ContextsTree): string {
 const sameScope = (a: Scope, b: Scope) => a.kind === b.kind && (a.id ?? "") === (b.id ?? "");
 
 /** One entry per app id. `list` is the installed apps (rows per scope are merged); the retired Voice Island is hidden when replaced. */
-export function dedupeApps(list: readonly InstalledApp[], tree?: ContextsTree): AppEntry[] {
+export function dedupeApps(list: readonly ShellApp[], tree?: ContextsTree): AppEntry[] {
   const ids = new Set(list.map((a) => a.id));
   const replaced = ids.has(ISLAND_ID) || ids.has(VOICE_ID);
   const order: string[] = [];
-  const groups = new Map<string, InstalledApp[]>();
+  const groups = new Map<string, ShellApp[]>();
   for (const a of list) {
     if (a.id === VOICE_ISLAND_ID && replaced) continue;
     const g = groups.get(a.id);
@@ -58,7 +60,10 @@ export function dedupeApps(list: readonly InstalledApp[], tree?: ContextsTree): 
     const installs: { scope: Scope; version: string; enabled: boolean; required: boolean }[] = [];
     const add = (i: { scope: Scope; version: string; enabled: boolean; required: boolean }) => { if (!installs.some((x) => sameScope(x.scope, i.scope))) installs.push(i); };
     for (const r of rows) { for (const i of r.installs ?? []) add(i); add(r); }
-    installs.sort((a, b) => Number(b.enabled) - Number(a.enabled) || scopeRank(b.scope) - scopeRank(a.scope));
+    const blocked = rows.find(row => !!blockedHostNotice(row));
+    const selected = (scope: Scope) => !!blocked && sameScope(scope, blocked.scope);
+    installs.sort((a, b) => Number(selected(b.scope)) - Number(selected(a.scope))
+      || Number(b.enabled) - Number(a.enabled) || scopeRank(b.scope) - scopeRank(a.scope));
     const top = installs[0]!;
     const app = rows.find((r) => sameScope(r.scope, top.scope)) ?? rows[0]!;
     return {

@@ -53,7 +53,7 @@ export interface RuntimeBus {
 export interface Timers { set(f: () => void, ms: number): unknown; clear(t: unknown): void; every(f: () => void, ms: number): unknown; stop(t: unknown): void }
 const realTimers: Timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>), every: (f, ms) => setInterval(f, ms), stop: (t) => clearInterval(t as ReturnType<typeof setInterval>) };
 
-const EDGES: readonly AbsorbEdge[] = ["left", "right", "dock", "auto"];
+const EDGES: readonly AbsorbEdge[] = ["left", "right", "dock", "side", "top", "auto"];
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const WIN = /^[A-Za-z0-9_:-]{1,80}$/;
 const win = (v: unknown): v is string => typeof v === "string" && WIN.test(v);

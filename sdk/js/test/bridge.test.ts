@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Bridge, HELLO_RETRY_GAPS_MS } from "../src/bridge";
 import { createMini } from "../src/mini";
 import { INIT, fakeRoot, makeFetch, makeShell, tick } from "./harness";
@@ -277,6 +277,35 @@ describe("mini.ready and the shell messages", () => {
     expect(await menuP).toBe("copy");
   });
 
+  async function coldCommand() {
+    const { mini, s } = await ready();
+    const posts = vi.spyOn(s.bridge.parent!, "postMessage");
+    await mini.ready();
+    const received = new Promise<void>((resolve) => mini.on("command", () => resolve()));
+    s.send({ type: "command", name: "editor.open.v1", args: { review: "change" }, id: "first" });
+    await received;
+    return { mini, posts };
+  }
+
+  it("answers the first cold Editor command when its handler registers a tick later", async () => {
+    vi.useFakeTimers();
+    try {
+      const { mini, posts } = await coldCommand();
+      setTimeout(() => mini.handle("editor.open.v1", ({ review }) => ({ opened: review })), 1);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveBeenCalledWith(expect.objectContaining({ re: "first", output: { opened: "change" } }), "*");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("answers not_found within 100 ms when the cold view never registers the handler", async () => {
+    vi.useFakeTimers();
+    try {
+      const { posts } = await coldCommand();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posts).toHaveBeenCalledWith(expect.objectContaining({ re: "first", error: expect.objectContaining({ code: "not_found" }) }), "*");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("mini.handle answers `command` messages (and reports errors)", async () => {
     const { mini, s, calls } = await ready();
     await mini.ready();
@@ -287,11 +316,11 @@ describe("mini.ready and the shell messages", () => {
     s.send({ type: "command", name: "terminal.start.v1", args: { cwd: "/tmp" }, id: "c1" });
     s.send({ type: "command", name: "boom.v1", id: "c2", invocation: "inv_9" });
     s.send({ type: "command", name: "unknown.v1", id: "c3" });
-    await tick(20);
+    await tick(120);
     const results = s.fromApp.filter((m) => m.type === "commandResult");
     expect(results).toHaveLength(3);
     expect(results.find((r) => r.re === "c1")).toMatchObject({ output: { ok: true, cwd: "/tmp" } });
-    // No handler for an action the shell asked about: answer `not_found` at once so it can try the app's next frame.
+    // No handler for an action the shell asked about: answer `not_found` so it can try the app's next frame.
     expect(results.find((r) => r.re === "c3").error).toMatchObject({ code: "not_found" });
     expect(results.find((r) => r.re === "c2").error).toMatchObject({ code: "internal", message: "nope" });
     expect(seenCmd).toEqual(["terminal.start.v1", "boom.v1", "unknown.v1"]);

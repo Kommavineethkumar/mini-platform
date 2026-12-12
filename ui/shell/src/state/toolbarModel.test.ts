@@ -6,6 +6,10 @@ import {
   type ToolbarItem,
 } from "@mini/types/toolbar";
 
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<ToolbarItem> = {}): ToolbarItem => ({ id, title: id, icon: "star", default: d, ...extra });
 const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
 
@@ -13,7 +17,7 @@ describe("parseToolbarState", () => {
   const ok = { v: 1, url: "https://a.test/x", text: "a.test", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: false, loading: false, tabs: 3, items: [], menu: [] };
 
   it("accepts a well-formed state and keeps only what it knows", () => {
-    const s = parseToolbarState({ ...ok, evil: "x", engine: "Chromium" })!;
+    const s = must(parseToolbarState({ ...ok, evil: "x", engine: "Chromium" }));
     expect(s.url).toBe("https://a.test/x");
     expect(s.canForward).toBe(false);
     expect(s.engine).toBe("Chromium");
@@ -26,21 +30,67 @@ describe("parseToolbarState", () => {
   });
   it("caps lengths and counts, and turns unknown security into none", () => {
     const many = Array.from({ length: 60 }, (_, i) => item(`i${i}`));
-    const s = parseToolbarState({ ...ok, url: "u".repeat(5000), security: "bogus", tabs: 1e9, items: many })!;
+    const s = must(parseToolbarState({ ...ok, url: "u".repeat(5000), security: "bogus", tabs: 1e9, items: many }));
     expect(s.url.length).toBe(TOOLBAR_LIMITS.url);
     expect(s.security).toBe("none");
     expect(s.tabs).toBe(9999);
     expect(s.items.length).toBe(TOOLBAR_LIMITS.items);
   });
   it("drops items and entries without an id, a title or a valid placement, and duplicate ids", () => {
-    const s = parseToolbarState({ ...ok, items: [item("a"), item("a"), { id: "b", title: "B", icon: "x", default: "nowhere" }, { id: "c bad", title: "C", icon: "x", default: "band" }, { title: "no id", icon: "x", default: "band" }],
-      menu: [{ id: "m1", label: "One" }, { id: "m2" }, { id: "s", kind: "sep" }, { id: "bad id", label: "x" }] })!;
+    const s = must(parseToolbarState({ ...ok, items: [item("a"), item("a"), { id: "b", title: "B", icon: "x", default: "nowhere" }, { id: "c bad", title: "C", icon: "x", default: "band" }, { title: "no id", icon: "x", default: "band" }],
+      menu: [{ id: "m1", label: "One" }, { id: "m2" }, { id: "s", kind: "sep" }, { id: "bad id", label: "x" }] }));
     expect(s.items.map((i) => i.id)).toEqual(["a"]);
     expect(s.menu.map((m) => m.id)).toEqual(["m1", "s"]);
   });
   it("treats back and forward as allowed unless the app says no", () => {
-    const s = parseToolbarState({ ...ok, canBack: undefined, canForward: undefined })!;
+    const s = must(parseToolbarState({ ...ok, canBack: undefined, canForward: undefined }));
     expect(s.canBack && s.canForward).toBe(true);
+  });
+  it("keeps what Reload is on this page (Look again): its own id, a label, a tooltip and the dot", () => {
+    const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true, evil: 1 } }));
+    expect(s.reload).toEqual({ id: "lookAgain", label: "Look again", title: "Look again (⌘R)", dot: true });
+    expect(must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "Look again", dot: "yes" } })).reload).toEqual({ id: "lookAgain", label: "Look again" });
+  });
+  it("an old app sends no reload, so the band keeps plain Reload; a malformed one is dropped, never guessed", () => {
+    expect("reload" in must(parseToolbarState(ok))).toBe(false);
+    for (const reload of [null, "lookAgain", { label: "No id" }, { id: "look again", label: "Bad id" }, { id: "lookAgain" }, { id: "lookAgain", label: "  " }])
+      expect(must(parseToolbarState({ ...ok, reload })).reload, JSON.stringify(reload)).toBeUndefined();
+  });
+  it("Reload can't be turned into one of the band's own presses", () => {
+    for (const id of ["back", "forward", "reload", "stop"]) expect(must(parseToolbarState({ ...ok, reload: { id, label: "Look again" } })).reload, id).toBeUndefined();
+  });
+  it("caps the label and tooltip", () => {
+    const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } }));
+    expect([must(s.reload).label.length, must(must(s.reload).title).length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
+  });
+  // Engine as a lens: one more optional field, read the way `changes` is.
+  const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings." };
+  it("keeps the lens: its own id, one of the three kinds, the name, the sentence and whether the site remembers it", () => {
+    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: true, evil: 1 } })).lens).toEqual({ ...LENS, site: true });
+    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: "yes" } })).lens).toEqual(LENS);
+    expect(must(must(parseToolbarState({ ...ok, lens: { ...LENS, label: "l".repeat(900) } })).lens).label.length).toBe(TOOLBAR_LIMITS.text);
+  });
+  it("drops a lens it cannot draw honestly, and keeps the rest of the state", () => {
+    for (const bad of [{ ...LENS, kind: "gecko" }, { ...LENS, kind: 1 }, { ...LENS, name: " " }, { ...LENS, label: "" }, { ...LENS, id: "reload" }, { ...LENS, id: "no spaces" }, "chromium", null]) {
+      const s = must(parseToolbarState({ ...ok, lens: bad }));
+      expect(s.lens, JSON.stringify(bad)).toBeUndefined();
+      expect(s.url).toBe(ok.url);
+    }
+  });
+  // Look again's change chip: one more optional field, read the way `reload` is.
+  const CH = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };
+  it("keeps the change chip: its own id, the sentence, the count and whether its panel is open", () => {
+    expect(must(parseToolbarState({ ...ok, changes: { ...CH, open: true, evil: 1 } })).changes).toEqual({ ...CH, open: true });
+    expect(must(parseToolbarState({ ...ok, changes: { ...CH, open: "yes" } })).changes).toEqual(CH);
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, count: 2.6 } })).changes).count).toBe(3);
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, count: 1e9 } })).changes).count).toBe(9999);
+  });
+  it("an old app sends no changes, so the band draws no chip; a malformed one is dropped, never guessed", () => {
+    expect("changes" in must(parseToolbarState(ok))).toBe(false);
+    for (const changes of [null, "lookAgainChanges", { label: "x", count: 1 }, { ...CH, id: "bad id" }, { ...CH, label: " " }, { ...CH, count: 0 }, { ...CH, count: -2 }, { ...CH, count: "3" }, { ...CH, count: Number.NaN }, { id: CH.id, label: CH.label }])
+      expect(must(parseToolbarState({ ...ok, changes })).changes, JSON.stringify(changes)).toBeUndefined();
+    for (const id of ["back", "forward", "reload", "stop"]) expect(must(parseToolbarState({ ...ok, changes: { ...CH, id } })).changes, id).toBeUndefined();
+    expect(must(must(parseToolbarState({ ...ok, changes: { ...CH, label: "l".repeat(900) } })).changes).label.length).toBe(TOOLBAR_LIMITS.text);
   });
 });
 
@@ -50,6 +100,20 @@ describe("parseSuggestions", () => {
     expect(parseSuggestions({ rows }).length).toBe(TOOLBAR_LIMITS.suggestions);
     expect(parseSuggestions({ rows: [{ kind: "tab" }, 5, null, { kind: "tab", title: "T", url: "u", label: "Open tab", tabId: "t1", top: true }] })).toEqual([{ kind: "tab", title: "T", url: "u", label: "Open tab", top: true, tabId: "t1" }]);
     expect(parseSuggestions(null)).toEqual([]);
+  });
+
+  it("keeps a row's note when it has words, and drops one that does not", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." } }] })[0]?.note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." });
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "1 change since 09:41" } }] })[0]?.note).toEqual({ text: "1 change since 09:41", title: "1 change since 09:41" });
+    for (const note of [{ text: "" }, { title: "only a title" }, "2 changes", 2, null]) expect("note" in (parseSuggestions({ rows: [{ ...row, note }] })[0] ?? {})).toBe(false);
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "x".repeat(200) } }] })[0]?.note?.text).toHaveLength(40);
+  });
+
+  it("keeps which row a plain Enter opens: one row at most, and only a real true", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, enter: true }, { ...row, enter: true }, row] }).map((r) => r.enter)).toEqual([true, undefined, undefined]);
+    expect(parseSuggestions({ rows: [{ ...row, enter: "yes" }, { ...row, enter: 1 }] }).some((r) => "enter" in r)).toBe(false);
   });
 });
 
@@ -66,7 +130,7 @@ describe("the person's choices", () => {
     const hidden = setPlacement(ITEMS, s, "bookmark", "hidden");
     const p = placeItems(ITEMS, hidden);
     expect(p.band.map((i) => i.id)).toEqual(["reader"]);
-    expect(p.all.find((i) => i.id === "bookmark")!.placement).toBe("hidden");
+    expect(must(p.all.find((i) => i.id === "bookmark")).placement).toBe("hidden");
     const live = ITEMS.map((i) => (i.id === "zoom" ? { ...i, live: true } : i));
     expect(placeItems(live, undefined).band.map((i) => i.id)).toEqual(["bookmark", "zoom"]);
   });
@@ -132,6 +196,13 @@ describe("fitBand", () => {
     const tiny = fitBand({ tier: "compact", leftRoom: 80, rightRoom: 200, band, tabChip: false });
     expect(tiny.forward).toBe(false);
     expect(tiny.pill).toBe(PILL_ICON_ONLY);
+  });
+  it("BRW-04: under 1000 px (compact) the page items fold into More however much room is left; from 1000 they show", () => {
+    const narrow = fitBand({ tier: "compact", leftRoom: 600, rightRoom: 2000, band, tabChip: false });
+    expect(narrow.shown).toEqual([]);
+    expect(narrow.overflow.map((i) => i.id)).toEqual(["bookmark", "zoom", "reader"]);
+    expect(fitBand({ tier: chromeTier(999, false) as "compact", leftRoom: 600, rightRoom: 2000, band, tabChip: false }).shown).toEqual([]);
+    expect(fitBand({ tier: chromeTier(1000, false) as "full", leftRoom: 600, rightRoom: 2000, band, tabChip: false }).shown.map((i) => i.id)).toEqual(["bookmark", "zoom", "reader"]);
   });
   it("only the full tier has a Forward button; the tight tier keeps only More", () => {
     expect(fitBand({ tier: "compact", leftRoom: 600, rightRoom: 300, band, tabChip: true }).forward).toBe(false);

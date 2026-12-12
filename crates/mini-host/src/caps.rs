@@ -1,17 +1,18 @@
 //! Capability calls: declared + granted check, agent rules, routing to providers, built-ins
-//! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`).
+//! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`, `skills.write`).
 
 use crate::dispatch::{self, Verdict};
 use crate::state::S;
-use crate::{apps, portal};
+use crate::{apps, desktop_gate, portal};
 use mini_contract::{
     now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InstalledApp, InvokeRequest, MiniError, MiniResult, RequestKind,
     RequestStatus, Scope, SideEffect,
 };
 use serde_json::{json, Value};
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data"];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write"];
 const CAP_WAIT_MS: u64 = 120_000;
+pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ViewAuthority {
@@ -37,6 +38,7 @@ fn builtin_side_effect(cap: &str, op: &str) -> SideEffect {
         ("activity.read", _) => SideEffect::None,
         ("shell.views", _) => SideEffect::None,
         ("portal.api", _) => SideEffect::External,
+        ("skills.write", _) => SideEffect::Local,
         // the target action's own class is applied by the dispatcher
         ("actions.invoke", _) => SideEffect::None,
         _ => SideEffect::None,
@@ -94,7 +96,7 @@ pub(crate) async fn call_in(
     };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
-    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill") {
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
         process_context(state, &ctx, &app_id, &args)?
     } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {
@@ -149,6 +151,45 @@ pub(crate) async fn call_in(
     if per_use_vault {
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
+    // `host.desktop` reaches other programs: off until its Labs switch is on, off on this computer once any organisation
+    // the person belongs to says so (not only the one the call runs in: a window of another program is the same window
+    // from a personal workspace), and asked per use for every caller, not only the agent. A host without the provider
+    // answers below as for any other.
+    let per_use_desktop = cap == desktop_gate::CAPABILITY && state.caps.contains_key(cap);
+    if per_use_desktop {
+        let allowed_by_org = crate::policy::desktop_control_allowed_on_device(state, &ctx)?;
+        if let Some(e) = desktop_gate::refusal(op, desktop_gate::lab_on(state), allowed_by_org) {
+            return Err(e);
+        }
+        if desktop_gate::asks(op) {
+            // The provider answers an app or its agent only (`owner` in mini-desktop), and a snapshot belongs to the app
+            // that took it. Say so before a card goes up: a yes to a call that cannot run is a yes the person gave for
+            // nothing.
+            if matches!(actor, Actor::External { .. }) {
+                return Err(MiniError::forbidden("Only an app you allowed can read and press in other programs."));
+            }
+            if !matches!(actor, Actor::User | Actor::System) {
+                desktop_check(state, &actor, &app, op, &args, &constraints, &ctx).await?;
+            }
+        }
+    }
+
+    #[cfg(feature = "agent-progress-checkpoints")]
+    if cap == "portal.api" && portal::agent_progress::is_operation(op) && (view.is_none() || relay_session.is_some()
+        || !matches!(&actor, Actor::App { app_id } if app_id == "dev.mini.agent"))
+    {
+        return Err(MiniError::forbidden("Only the bound local Agent view can use this progress request."));
+    }
+
+    // `skills.write` is only for the first-party Agent's own window on this computer. A run is refused here, before the rules and agent
+    // mode below, so the person is never asked to approve a save that is certain to fail. The refusal is logged here
+    // (the dispatcher's own log below runs only for calls that get past this point).
+    if cap == "skills.write" && matches!(op, "check" | "save") {
+        if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
+            state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
 
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
@@ -157,8 +198,8 @@ pub(crate) async fn call_in(
     // An app's own `storage.kv` is private to it and is only reached from its worker code while running an
     // action the dispatcher already decided (PAR5: the Agent's `agent.memory.remember.v1` writes its kv);
     // asking again for that nested write would double every approval, so it is not gated here.
-    let own_kv = cap == "storage.kv";
-    let gated = !per_use_vault && !own_kv && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let own_storage = matches!(cap, "storage.kv" | "storage.docs");
+    let gated = !per_use_vault && !per_use_desktop && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
     if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
@@ -176,7 +217,9 @@ pub(crate) async fn call_in(
         }
     }
 
-    let call = CapCall {
+    // Labs "Stain": a page an agent run fetches is indexed by its addresses (stain_origins.rs); keep what was asked for.
+    let fetch_args = (cap == "net.fetch" && matches!(actor, Actor::Agent { .. })).then(|| args.clone());
+    let mut call = CapCall {
         actor: actor.clone(),
         app_id: Some(app.id.clone()),
         context: ctx.clone(),
@@ -185,13 +228,24 @@ pub(crate) async fn call_in(
         constraints,
         env: crate::env::host_env(state),
     };
+    if cap == "storage.kv" && op == "compareExchangeMany" {
+        crate::packet_presence::append_fact(state, &app, &mut call)?;
+    }
     let result = match cap {
+        "shell.views" if op == "readPacketCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Browser),
+        "shell.views" if op == "readAgentCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Agent),
+        "shell.views" if op == "readFixtureCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentFixture),
+        "shell.views" if op == "readPublicationCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentPublication),
+        "shell.views" if op == "readPlaybookCheck" => crate::packet_presence::read_playbook_checks(state, &app, &call),
         "actions.invoke" => actions_invoke(state, &app, call).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
+        #[cfg(feature = "agent-progress-checkpoints")]
+        "portal.api" if portal::agent_progress::is_operation(op) => portal::agent_progress::request(state, &app, call, relay_session, view).await,
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
+        "skills.write" => skills_write(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -209,25 +263,38 @@ pub(crate) async fn call_in(
             )),
         },
     };
+    if let (Some(fetch_args), Ok(CapOutput::Json(out))) = (&fetch_args, &result) {
+        crate::stain_origins::note_fetch(state, &actor, fetch_args, out);
+    }
     if cap == "host.pty" && op == "spawn" && result.is_ok() {
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
     if actor.is_agentic() {
-        let ok = result.is_ok();
-        state.log(
-            &actor,
-            Some(&app.id),
-            "capability.call",
-            Some(&rule_id),
-            format!("{} used {cap}.{op}", actor.label()),
-            if ok { "ok" } else { "error" },
-            match &result {
-                Err(e) => json!({ "error": e }),
-                Ok(_) => json!({}),
-            },
-            task_of(&actor),
-            Some(&ctx),
-        );
+        // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.
+        let state = state.clone();
+        let summary = format!("{} used {cap}.{op}", actor.label());
+        let (status, detail) = match &result {
+            Ok(_) => ("ok", json!({})),
+            Err(e) => ("error", json!({ "error": e })),
+        };
+        let write = move || {
+            state.log(
+                &actor,
+                Some(&app.id),
+                "capability.call",
+                Some(&rule_id),
+                summary,
+                status,
+                detail,
+                task_of(&actor),
+                Some(&ctx),
+            );
+        };
+        if let Err(e) = tokio::task::spawn_blocking(write).await {
+            if e.is_panic() {
+                std::panic::resume_unwind(e.into_panic());
+            }
+        }
     }
     result
 }
@@ -287,6 +354,127 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
         return Ok(());
     }
     ask_for_capability(state, actor, app, "vault", op, args, RequestKind::Credential).await
+}
+
+/// Per-use approval for `host.desktop`. A deny rule blocks. Listing and reading windows may be covered by an allow rule or
+/// by a yes for this task; pressing and typing are covered only by a yes for exactly this call. Unlike the vault, an
+/// "always allow" grant made from an earlier request never silences this: the grant says which programs, not when.
+async fn desktop_check(state: &S, actor: &Actor, app: &InstalledApp, op: &str, args: &Value, constraints: &Value, ctx: &Context) -> MiniResult<()> {
+    let cap = desktop_gate::CAPABILITY;
+    let rule_id = format!("cap:{cap}.{op}");
+    let acts = desktop_gate::acts(op);
+    // Text the provider would refuse is refused here, before the person is shown a card for it.
+    if op == "setValue" {
+        desktop_gate::typed_text(args)?;
+    }
+    if actor.is_agentic() {
+        // An agent's call is judged as any other capability call of its is: read-only mode and the organisation's ceiling
+        // refuse it, and a line written for one guest agent counts for that agent only. Only a rule lets reading through
+        // unasked; Full mode on its own never does.
+        match dispatch::evaluate_detailed(state, actor, &rule_id, side_effect_of(state, cap, op), None, ctx, None)? {
+            (Verdict::Deny(e), _) => {
+                state.log(actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(actor), Some(ctx));
+                return Err(e);
+            }
+            (Verdict::Allow, Some(_)) if !acts => return Ok(()),
+            _ => {}
+        }
+    } else {
+        let rules = dispatch::live_rules(state)?;
+        if let Some(r) = dispatch::matching_rule(&rules, &["app", "any"], &rule_id, None, ctx) {
+            match r.decision {
+                mini_contract::RuleDecision::Deny => {
+                    return Err(MiniError::new(ErrorCode::DeniedByRule, format!("A rule blocks {rule_id}.")).with_detail(json!({ "rule": r.id })));
+                }
+                mini_contract::RuleDecision::Allow if !acts => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+    let hash = dispatch::input_hash(args);
+    let covered = if acts {
+        dispatch::has_once_allowance(state, actor, &rule_id, task_of(actor), &hash)?
+    } else {
+        dispatch::has_allowance(state, actor, &rule_id, task_of(actor), Some(&hash))?
+    };
+    if covered {
+        return Ok(());
+    }
+    // The card names the control as the other program shows it now. A snapshot that is gone, or was taken by someone
+    // else, is refused here, before the person is asked about something that could not happen.
+    // `snapshot_left`: how long that snapshot can still be acted on. A yes that comes later could not be carried out,
+    // and would be spent on a refusal, so the person is not asked for longer than that.
+    let mut snapshot_left: Option<u64> = None;
+    let target = if acts {
+        let provider = state.caps.get(cap).ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("The {cap} capability is not available in this host.")))?;
+        let describe = CapCall {
+            actor: actor.clone(),
+            app_id: Some(app.id.clone()),
+            context: ctx.clone(),
+            op: "describe".into(),
+            args: json!({ "snapshot": args.get("snapshot"), "element": args.get("element") }),
+            constraints: constraints.clone(),
+            env: crate::env::host_env(state),
+        };
+        match provider.call(describe).await? {
+            CapOutput::Json(described) => {
+                snapshot_left = described.get("expiresInMs").and_then(Value::as_u64);
+                Some(desktop_gate::Target::of(&described))
+            }
+            CapOutput::Stream(_) => return Err(MiniError::internal("host.desktop described a control as a stream.")),
+        }
+    } else {
+        None
+    };
+    // A card that would close before anyone could read it is not shown: the caller is told to look again instead.
+    if let Some(left) = snapshot_left.filter(|left| desktop_too_late(*left)) {
+        return Err(MiniError::new(ErrorCode::Conflict, "That snapshot is about to run out. Take a new one, then ask again.")
+            .with_detail(json!({ "reason": "snapshot_expiring", "expiresInMs": left })));
+    }
+    let who = if actor.is_agentic() { actor.label() } else { app.manifest.name.clone() };
+    let mut req = dispatch::new_request(
+        RequestKind::Capability,
+        actor,
+        Some(&app.id),
+        Some(&rule_id),
+        Some(cap),
+        desktop_gate::summary(&who, op, args, target.as_ref()),
+        // `constraints` rides along so a grant written from an Always answer keeps the programs the install review named.
+        json!({ "op": op, "args": args, "appName": app.manifest.name, "constraints": constraints }),
+        dispatch::risk_for(side_effect_of(state, cap, op)),
+        task_of(actor),
+    );
+    req.capability = Some(cap.to_string());
+    crate::card::attach(&mut req, &crate::card::CardInputs::default());
+    if let Some(mut card) = crate::card::of(&req) {
+        desktop_gate::shape_card(&mut card, &req);
+        req.detail["card"] = serde_json::to_value(card).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
+    let wait_ms = desktop_wait_ms(snapshot_left);
+    req.expires_at = req.expires_at.min(req.created_at.saturating_add(i64::try_from(wait_ms).unwrap_or(i64::MAX)));
+    let req = dispatch::create_request_bound(state, req, Some(&hash))?;
+    let decided = dispatch::wait_request(state, &req.id, wait_ms).await?;
+    match decided.status {
+        RequestStatus::Allowed => dispatch::use_decided(state, &decided),
+        RequestStatus::Denied => Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.").with_detail(json!({ "request": decided.id }))),
+        _ => Err(MiniError::new(ErrorCode::RequestExpired, "Nobody answered the request in time.").with_detail(json!({ "request": decided.id }))),
+    }
+}
+
+/// How long a `host.desktop` request waits for its answer: the usual wait, or less when the snapshot it is about runs out
+/// sooner. A second is left for the answer to travel, so a yes given at the last moment still finds the snapshot there.
+fn desktop_wait_ms(snapshot_left: Option<u64>) -> u64 {
+    const MARGIN_MS: u64 = 1000;
+    snapshot_left.map_or(CAP_WAIT_MS, |left| left.saturating_sub(MARGIN_MS).min(CAP_WAIT_MS))
+}
+
+/// The least time a person is given to read a `host.desktop` card and answer it.
+const DESKTOP_ANSWER_MS: u64 = 15_000;
+
+/// Whether the snapshot a `press` or `setValue` is about has too little time left to ask about: the card would be up for
+/// less than [`DESKTOP_ANSWER_MS`], and the caller would be told nobody answered when nobody could have.
+fn desktop_too_late(snapshot_left: u64) -> bool {
+    desktop_wait_ms(Some(snapshot_left)) < DESKTOP_ANSWER_MS
 }
 
 fn task_of(actor: &Actor) -> Option<&str> {
@@ -358,6 +546,16 @@ async fn ask_for_capability(
     }
 }
 
+/// The `idempotencyKey` of an `actions.invoke/invoke` call. A key that is there but is not text is refused, as the HTTP
+/// route refuses it: dropping it would run a retry twice while the caller believes the call is protected.
+fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
+    match args.get("idempotencyKey") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(key)) => Ok(Some(key.clone())),
+        Some(_) => Err(MiniError::invalid("idempotencyKey must be 1 to 200 printable characters")),
+    }
+}
+
 async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
@@ -366,12 +564,17 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 Actor::Agent { run_id, .. } => Some(run_id.clone()),
                 _ => None,
             });
+            let idempotency_key = invoke_key_arg(&call.args)?;
             let req = InvokeRequest {
                 action: action.into(),
                 input: call.args.get("input").cloned().unwrap_or(json!({})),
                 context: Some(call.context.clone()),
                 task: task.clone(),
                 wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
+                // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
+                stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
+                claim: None,
+                idempotency_key,
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -403,10 +606,30 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         // Skills (CONTRACT § 3.9): names and descriptions, then one skill's text by id. No path is ever taken.
-        "skills" => Ok(CapOutput::Json(crate::skills::list_json(state, &call.context)?)),
-        "skill" => {
-            let id = call.args.get("id").or_else(|| call.args.get("name")).and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("id is required"))?;
-            Ok(CapOutput::Json(crate::skills::read_json(state, &call.context, id)?))
+        "skillsForResume" => {
+            if app.id != "dev.mini.agent" || !apps::is_first_party(app)
+                || !matches!(&call.actor, Actor::App { app_id } if app_id == &app.id)
+            {
+                return Err(MiniError::forbidden("Only Mini Agent can check team skills for Resume."));
+            }
+            Ok(CapOutput::Json(crate::skills::list_fresh_team_json(state, &call.context).await?))
+        }
+        "skills" | "skill" => {
+            let state = state.clone();
+            let value = tokio::task::spawn_blocking(move || {
+                if call.op == "skills" {
+                    return crate::skills::list_json(&state, &call.context);
+                }
+                let id = call.args
+                    .get("id")
+                    .or_else(|| call.args.get("name"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| MiniError::invalid("id is required"))?;
+                crate::skills::read_json(&state, &call.context, id)
+            })
+            .await
+            .map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(value))
         }
         // A question inside a task (CONTRACT § 4): agent runs only; the caller waits with `wait`.
         "ask" => {
@@ -419,6 +642,76 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
             dispatch::end_task(state, &call.actor, task)?;
             Ok(CapOutput::Json(json!({})))
+        }
+        // Stain (TRUST-HOST.md Part 2): which of the app's chats its own run belongs to, so the run starts with what the
+        // host kept for that chat's earlier runs (stain_origins.rs `link_chat`). Only the app's own, live run; the app is the
+        // one the host verified from the token and the workspace is the call's own, so no caller can name another app's chat.
+        "stainChat" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let chat = match call.args.get("chat") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(c)) => Some(c.clone()),
+                Some(_) => return Err(MiniError::invalid("chat must be a string or null.").with_detail(json!({ "reason": "bad_chat" }))),
+            };
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
+            let mine = matches!(&actor, Actor::Agent { run_id, app_id } if run_id == task && app_id == &app.id);
+            if !mine {
+                return Err(MiniError::forbidden("Only the app's own agent run can name its chat."));
+            }
+            dispatch::claim_task(state, &actor, task);
+            if state.task_owners.lock().unwrap().get(task).map(String::as_str) != Some(format!("app:{}", app.id).as_str()) {
+                return Err(MiniError::forbidden("That task belongs to another app or agent."));
+            }
+            // A run that ended can still leave its chat (a later run then takes in nothing from it), never join one.
+            if chat.is_some() && state.ended_tasks.lock().unwrap().contains(task) {
+                return Err(MiniError::new(ErrorCode::Conflict, "That run has ended.").with_detail(json!({ "reason": "task_ended" })));
+            }
+            let state = state.clone();
+            let space = call.context.workspace.clone();
+            let out = tokio::task::spawn_blocking(move || crate::stain_origins::link_chat(&state, &actor, &space, chat.as_deref()))
+                .await
+                .map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Earned leash (TRUST-HOST.md Part 4): the app's Replay rewound steps of one of its runs. Only that app's own calls
+        // are read, and the host takes which line approved each step from its own activity rows.
+        "rewound" => {
+            let body: crate::leash::RewoundBody =
+                serde_json::from_value(call.args.clone()).map_err(|_| MiniError::invalid("task is required").with_detail(json!({ "reason": "bad_task" })))?;
+            let state = state.clone();
+            let app_id = app.id.clone();
+            let out = tokio::task::spawn_blocking(move || crate::leash::rewound(&state, &body, Some(&app_id))).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(serde_json::to_value(out).map_err(|e| MiniError::internal(e.to_string()))?))
+        }
+        // Stain (TRUST-HOST.md Part 2): what the person vouched for on the app's own pending stained request, from its card.
+        "vouched" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::vouch_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): is this address, carried in the app's own pending stained request, the person's own?
+        "own" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::own_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): the person swapped an address a page gave the app's own pending stained request for one
+        // they trust, on its card. The request's input, card and input hash are rewritten; it still asks.
+        "swap" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::swap_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
+        // Stain (TRUST-HOST.md Part 2): Undo on the card for the swaps on the app's own pending stained request. The request's
+        // input, card and input hash go back to the call as it was asked; it still asks.
+        "unswap" => {
+            let state = state.clone();
+            let (app_id, args) = (app.id.clone(), call.args.clone());
+            let out = tokio::task::spawn_blocking(move || crate::trust::unswap_on_request(&state, &app_id, &args)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
         }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),
     }
@@ -443,6 +736,7 @@ fn shell_views(
             let view = open_view_in(state, &call.context, &target, &call.args, &call.actor, relay_session)?;
             Ok(CapOutput::Json(view))
         }
+        "openHere" => Ok(CapOutput::Json(open_view_here(state, &call.context, &target, &call.args, &call.actor, relay_session)?)),
         "move" | "close" => {
             let instance = call.args.get("instance").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("instance is required"))?;
             let mut payload = json!({ "appId": target, "instance": instance, "slot": call.args.get("slot") });
@@ -454,6 +748,43 @@ fn shell_views(
         }
         other => Err(MiniError::not_found(format!("shell.views has no operation {other}."))),
     }
+}
+
+/// Open an exact pane only if the caller and receiving shell are still in the same context.
+fn open_view_here(
+    state: &S,
+    ctx: &Context,
+    app_id: &str,
+    args: &Value,
+    by: &Actor,
+    relay_session: Option<&str>,
+) -> MiniResult<Value> {
+    if !matches!(by, Actor::App { .. }) || args.get("context").is_some() || args.get("params").is_some() {
+        return Err(MiniError::forbidden("This open is only for an app's current context."));
+    }
+    let expected: Context = serde_json::from_value(args.get("expectedContext").cloned().unwrap_or(Value::Null))
+        .map_err(|_| MiniError::invalid("An exact expected context is required."))?;
+    if &expected != ctx || dispatch::known_context(state, ctx)?.as_ref() != Some(ctx) {
+        return Err(MiniError::forbidden("The workspace or project changed before opening the view."));
+    }
+    let view_id = args.get("viewId").and_then(Value::as_str).filter(|id| !id.is_empty())
+        .ok_or_else(|| MiniError::invalid("An exact viewId is required."))?;
+    let app = apps::visible_app(state, ctx, app_id)?
+        .filter(|app| app.enabled)
+        .ok_or_else(|| MiniError::not_found("That app is not available here."))?;
+    if !app.manifest.views.iter().any(|v| v.id == view_id && v.slots.iter().any(|slot| slot == "pane")) {
+        return Err(MiniError::not_found("That exact pane is not available here."));
+    }
+    apps::migrate::check_open(state, &app)?;
+    let mut payload = json!({
+        "appId": app.id, "viewId": view_id, "slot": "pane",
+        "context": ctx, "sha256": app.sha256, "installedAt": app.installed_at,
+    });
+    if let Some(sid) = relay_session.filter(|s| !s.is_empty()) {
+        payload["relaySession"] = json!(sid);
+    }
+    state.emit(Event::new(OPEN_HERE_EVENT, payload.clone()));
+    Ok(payload)
 }
 
 /// Validate and emit `view.open`.
@@ -625,6 +956,37 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     Ok(CapOutput::Json(json!({ "items": items })))
 }
 
+/// `skills.write` (CONTRACT § 3.9): `check` says whether the caller may save; `save` creates one profile skill. `call_in`
+/// has already refused every caller but the first-party Agent's own window ([`crate::skills::check_caller_context`]), so
+/// the Save click is the consent. The dispatcher logs only agentic callers, so the save is logged here.
+async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+    if !matches!(call.op.as_str(), "check" | "save") {
+        return Err(MiniError::not_found(format!("skills.write has no operation {}.", call.op)));
+    }
+    let (state, app) = (state.clone(), app.clone());
+    let value = tokio::task::spawn_blocking(move || {
+        let action = format!("cap:skills.write.{}", call.op);
+        let log = |summary: String, result: &str, detail: Value| {
+            state.log(&call.actor, Some(&app.id), "capability.call", Some(&action), summary, result, detail, task_of(&call.actor), Some(&call.context));
+        };
+        if call.op == "check" {
+            return Ok(json!({ "ok": true }));
+        }
+        let name = call.args.get("name").and_then(Value::as_str).unwrap_or_default();
+        let shown = crate::skills::one_line(name, 64);
+        let text = |key: &str| call.args.get(key).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{key} is required")));
+        let saved = text("description").and_then(|d| text("body").and_then(|b| crate::skills::save(&state, &call.context, name, d, b)));
+        match &saved {
+            Ok(v) => log(format!("Saved the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            Err(e) => log(format!("Could not save the skill {shown}"), "error", json!({ "error": e })),
+        }
+        saved
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))??;
+    Ok(CapOutput::Json(value))
+}
+
 /// The login's site as a bare lower-case host (`https://Example.com/login` and `example.com` both give `example.com`).
 fn site_host(site: &str) -> String {
     let s = site.trim().to_ascii_lowercase();
@@ -754,6 +1116,143 @@ mod tests {
 
     fn here() -> Context {
         Context { workspace: "local:ws_home".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn an_agentic_capability_yields_for_its_audit_write_and_replies_after_it() {
+        use std::future::Future;
+        use std::task::Waker;
+
+        let (_d, h) = host();
+        let app = InstalledApp {
+            id: "dev.test.audit".into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        h.state.store.app_upsert(&app).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, held) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = started.send(());
+                let _ = held.recv();
+            });
+            ready.await.unwrap();
+
+            let actor = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+            let mut events = h.state.events.subscribe();
+            let mut pending = std::pin::pin!(call(
+                &h.state,
+                actor.clone(),
+                app.id.clone(),
+                Some(here()),
+                "shell.views",
+                "close",
+                json!({ "instance": "view_1" }),
+            ));
+            let first = pending.as_mut().poll(&mut std::task::Context::from_waker(Waker::noop()));
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(first.is_pending(), "the synchronous capability must yield for its audit write");
+            assert!(matches!(pending.await, Ok(CapOutput::Json(v)) if v == json!({})));
+
+            let query = mini_store::ActivityQuery {
+                app_id: Some(app.id),
+                limit: 10,
+                ..Default::default()
+            };
+            let rows = h.state.store.activity_query(&query).unwrap();
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(row.actor, actor);
+            assert_eq!(row.kind, "capability.call");
+            assert_eq!(row.action.as_deref(), Some("cap:shell.views.close"));
+            assert_eq!(row.result, "ok");
+            assert_eq!(row.context.as_ref(), Some(&here()));
+            assert_eq!(events.try_recv().unwrap().kind, "view.close");
+            let event = events.try_recv().unwrap();
+            assert_eq!(event.kind, "activity.appended");
+            assert_eq!(event.payload["activity"]["id"], row.id);
+        });
+    }
+
+    #[test]
+    fn capability_skill_reads_yield_to_the_blocking_pool() {
+        use std::future::Future;
+        use std::task::Waker;
+
+        let (_dir, h) = host();
+        let path = h.state.profile.join("skills/triage");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(
+            path.join("SKILL.md"),
+            "---\nname: triage\ndescription: Triage\n---\nSort by sender.",
+        )
+        .unwrap();
+        let app = InstalledApp {
+            id: "dev.test.skills".into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for (op, args) in [("skills", json!({})), ("skill", json!({ "name": "triage" }))] {
+                    let (release, held) = std::sync::mpsc::channel::<()>();
+                    let (started, ready) = tokio::sync::oneshot::channel();
+                    let blocker = tokio::task::spawn_blocking(move || {
+                        let _ = started.send(());
+                        let _ = held.recv();
+                    });
+                    ready.await.unwrap();
+                    let call = CapCall {
+                        actor: Actor::App { app_id: app.id.clone() },
+                        app_id: Some(app.id.clone()),
+                        context: here(),
+                        op: op.into(),
+                        args,
+                        constraints: json!({}),
+                        env: crate::env::host_env(&h.state),
+                    };
+                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call));
+                    let first = pending
+                        .as_mut()
+                        .poll(&mut std::task::Context::from_waker(Waker::noop()));
+                    drop(release);
+                    blocker.await.unwrap();
+                    assert!(first.is_pending(), "{op} must yield before reading skills");
+                    let Ok(CapOutput::Json(value)) = pending.await else {
+                        panic!("{op} must return a skill response");
+                    };
+                    if op == "skills" {
+                        assert_eq!(value["skills"][0]["id"], "profile:triage");
+                    } else {
+                        assert_eq!(value["body"], "Sort by sender.");
+                    }
+                }
+            });
     }
 
     #[test]
@@ -947,9 +1446,183 @@ mod tests {
         let rule = mini_contract::Rule {
             id: "rule_deny_vault".into(), actor_kind: "app".into(), action_pattern: "cap:vault.list".into(),
             r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
         };
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();
         assert_eq!(err.code, ErrorCode::DeniedByRule);
+    }
+
+    #[test]
+    fn a_desktop_request_waits_no_longer_than_its_snapshot_lasts() {
+        // No age given (an older provider): the usual wait.
+        assert_eq!(desktop_wait_ms(None), CAP_WAIT_MS);
+        // A fresh snapshot outlives the wait; an older one cuts it short, with a second left for the answer to arrive.
+        assert_eq!(desktop_wait_ms(Some(10 * CAP_WAIT_MS)), CAP_WAIT_MS);
+        assert_eq!(desktop_wait_ms(Some(CAP_WAIT_MS)), CAP_WAIT_MS - 1000);
+        assert_eq!(desktop_wait_ms(Some(30_000)), 29_000);
+        assert_eq!(desktop_wait_ms(Some(1000)), 0);
+        assert_eq!(desktop_wait_ms(Some(0)), 0);
+    }
+
+    #[test]
+    fn a_snapshot_about_to_run_out_is_too_late_to_ask_about() {
+        // The card has to be up for the reading time, after the second kept for the answer to travel.
+        for left in [0, 1000, 5000, DESKTOP_ANSWER_MS, DESKTOP_ANSWER_MS + 999] {
+            assert!(desktop_too_late(left), "{left}");
+        }
+        for left in [DESKTOP_ANSWER_MS + 1000, 30_000, CAP_WAIT_MS, 10 * CAP_WAIT_MS] {
+            assert!(!desktop_too_late(left), "{left}");
+        }
+    }
+
+    #[test]
+    fn an_idempotency_key_that_is_not_text_is_refused_not_dropped() {
+        assert_eq!(invoke_key_arg(&json!({})).unwrap(), None);
+        assert_eq!(invoke_key_arg(&json!({ "idempotencyKey": null })).unwrap(), None);
+        assert_eq!(invoke_key_arg(&json!({ "idempotencyKey": "step-1" })).unwrap(), Some("step-1".into()));
+        for bad in [json!(1042), json!(true), json!(["step-1"]), json!({ "key": "step-1" })] {
+            let e = invoke_key_arg(&json!({ "idempotencyKey": bad })).unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidInput, "{bad}");
+            assert!(e.message.contains("idempotencyKey"), "{}", e.message);
+        }
+    }
+
+    /// A `host.desktop` provider that reaches nothing. It says a described control's snapshot has this long left, or, as
+    /// an older provider would, does not say.
+    struct QuietDesktop(Option<u64>);
+    impl mini_contract::Capability for QuietDesktop {
+        fn id(&self) -> &'static str {
+            desktop_gate::CAPABILITY
+        }
+        fn ops(&self) -> &'static [&'static str] {
+            &["status", "windows", "snapshot", "describe", "press", "setValue"]
+        }
+        fn op_side_effect(&self, _op: &str) -> SideEffect {
+            SideEffect::External
+        }
+        fn call(&self, call: CapCall) -> mini_contract::BoxFuture<'static, MiniResult<CapOutput>> {
+            let left = self.0.filter(|_| call.op == "describe");
+            Box::pin(async move {
+                Ok(CapOutput::Json(match left {
+                    Some(ms) => json!({ "app": { "name": "Notes", "bundleId": "com.apple.Notes" }, "window": "Notes", "role": "Button", "label": "Save", "actions": ["press"], "expiresInMs": ms }),
+                    None => json!({ "ok": true }),
+                }))
+            })
+        }
+    }
+
+    /// The profile of [`host`] (a personal workspace, and an account in `org_b`) with the provider, the Labs switch on
+    /// and an app that was granted `host.desktop`.
+    fn desk_host() -> (tempfile::TempDir, crate::Host) {
+        desk_host_with(QuietDesktop(None))
+    }
+
+    fn desk_host_with(provider: QuietDesktop) -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(std::sync::Arc::new(provider)).build().unwrap();
+        let st = &host.state;
+        st.store.workspace_insert(&mini_store::LocalWorkspace { id: "local:ws_home".into(), name: "Home".into(), folder: None, created_at: 1 }).unwrap();
+        st.store
+            .account_upsert(&mini_store::AccountRow {
+                id: "acct_1".into(),
+                portal_url: "https://portal.example".into(),
+                user: json!({ "id": "u_1", "email": "a@example.com", "name": "A" }),
+                me: json!({ "orgs": [{ "id": "org_b", "name": "B", "role": "member", "workspaces": [{ "id": "ws_b", "name": "Team B", "role": "member", "projects": [] }] }] }),
+                status: "online".into(),
+                token_item: None,
+                created_at: 1,
+                updated_at: 1,
+            })
+            .unwrap();
+        let mut manifest = dispatch::blank_manifest();
+        manifest.id = "test.desk".into();
+        manifest.name = "Desk".into();
+        manifest.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": ["com.apple.Notes"], "reason": "File a note" })).unwrap());
+        let scope = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
+        st.store
+            .app_upsert(&InstalledApp {
+                id: manifest.id.clone(), manifest, version: "1.0.0".into(), scope: scope.clone(),
+                enabled: true, required: false, source: "local".into(), sha256: String::new(), installed_at: 0, dir: Default::default(),
+            })
+            .unwrap();
+        st.store
+            .grant_insert(&mini_contract::Grant {
+                id: "grant_desk".into(), app_id: "test.desk".into(), capability: "host.desktop".into(), constraints: json!({ "apps": ["com.apple.Notes"] }),
+                scope, decision: mini_contract::RuleDecision::Allow, granted_by: "install".into(), created_at: 1, expires_at: None,
+            })
+            .unwrap();
+        st.store.setting_set(desktop_gate::SETTING, &json!(true)).unwrap();
+        (dir, host)
+    }
+
+    async fn desk_windows(h: &crate::Host, ctx: Context) -> MiniResult<CapOutput> {
+        call(&h.state, Actor::User, "test.desk".into(), Some(ctx), desktop_gate::CAPABILITY, "windows", json!({})).await
+    }
+
+    #[tokio::test]
+    async fn an_outside_agent_is_refused_before_the_person_is_asked_about_another_program() {
+        let (_d, h) = desk_host();
+        let outside = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        // `QuietDesktop` would answer anyone, so the refusal is the gate's; the time limit fails the test if a card went up
+        // and the call sat waiting for an answer.
+        for op in ["windows", "snapshot", "press", "setValue"] {
+            let made = call(&h.state, outside.clone(), "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, op, json!({ "value": "x" }));
+            let Ok(Err(e)) = tokio::time::timeout(std::time::Duration::from_secs(5), made).await else { panic!("{op}: asked, or allowed") };
+            assert_eq!(e.code, ErrorCode::Forbidden, "{op}");
+            assert!(e.message.contains("Only an app you allowed"), "{op}: {}", e.message);
+        }
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 0);
+        // The switch and the organisation's rule still answer first, with their own reasons.
+        h.state.store.setting_set(desktop_gate::SETTING, &json!(false)).unwrap();
+        let Err(e) = call(&h.state, outside, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "windows", json!({})).await else { panic!("allowed with the switch off") };
+        assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("lab_off"));
+    }
+
+    #[tokio::test]
+    async fn a_press_on_a_snapshot_about_to_run_out_is_refused_without_asking() {
+        // Four seconds left: the card would close before anyone could answer it, and the caller would hear "nobody answered".
+        let (_d, h) = desk_host_with(QuietDesktop(Some(4000)));
+        let app = Actor::App { app_id: "test.desk".into() };
+        for (op, args) in [("press", json!({ "snapshot": "s1", "element": 1 })), ("setValue", json!({ "snapshot": "s1", "element": 1, "value": "x" }))] {
+            let made = call(&h.state, app.clone(), "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, op, args);
+            let Ok(Err(e)) = tokio::time::timeout(std::time::Duration::from_secs(5), made).await else { panic!("{op}: asked, or allowed") };
+            assert_eq!(e.code, ErrorCode::Conflict, "{op}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("snapshot_expiring"), "{op}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["expiresInMs"].as_u64()), Some(4000), "{op}");
+        }
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 0);
+
+        // With time to answer, the person is asked: the request is there, waiting.
+        let (_d, h) = desk_host_with(QuietDesktop(Some(60_000)));
+        let made = call(&h.state, app, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "press", json!({ "snapshot": "s1", "element": 1 }));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(300), made).await.is_err(), "answered without asking");
+        assert_eq!(h.state.store.request_count_pending().unwrap(), 1);
+    }
+
+    fn publish_devices(h: &crate::Host, devices: Value) {
+        let policies = json!({ "devices": { "version": 1, "json": devices } });
+        crate::orgdata::put(&h.state, "acct_1", "org_b", crate::orgdata::OrgEntry { policies: policies.as_object().unwrap().clone(), ..Default::default() });
+    }
+
+    #[tokio::test]
+    async fn an_org_that_turns_desktop_control_off_turns_it_off_in_a_personal_workspace_too() {
+        let (_d, h) = desk_host();
+        let in_org = || Context { account: Some("acct_1".into()), org: Some("org_b".into()), workspace: "acct_1/ws_b".into(), ..Default::default() };
+        // Nothing published, then an explicit yes: allowed in both places.
+        assert!(desk_windows(&h, here()).await.is_ok());
+        publish_devices(&h, json!({ "allowDesktopControl": true }));
+        for ctx in [here(), in_org()] {
+            assert!(desk_windows(&h, ctx.clone()).await.is_ok(), "{ctx:?}");
+        }
+        // The same profile after the organisation says no: refused in the org's workspace and in the personal one.
+        publish_devices(&h, json!({ "allowDesktopControl": false }));
+        for ctx in [in_org(), here()] {
+            let Err(e) = desk_windows(&h, ctx.clone()).await else { panic!("allowed in {ctx:?}") };
+            assert_eq!(e.code, ErrorCode::DeniedByRule, "{ctx:?}");
+            assert_eq!(e.detail.as_ref().and_then(|d| d["reason"].as_str()), Some("org_policy"), "{ctx:?}");
+        }
+        // `status` still says what is missing.
+        assert!(call(&h.state, Actor::User, "test.desk".into(), Some(here()), desktop_gate::CAPABILITY, "status", json!({})).await.is_ok());
     }
 }

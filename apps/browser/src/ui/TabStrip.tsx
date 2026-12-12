@@ -1,41 +1,48 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
-import { useState } from "preact/hooks";
+import { memo } from "preact/compat";
+import { useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
 import { activeTab, instanceId, tabs } from "../state";
 import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
-import type { Tab } from "../core/types";
+import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
-import { activate, closeTab, newTab } from "../tabActions";
+import { activate, newTab } from "../tabActions";
+import { closeTabWithUndo } from "../closeUndo";
 import { Popup, SiteTile, titleOf } from "./common";
+import { askingLines } from "../askPulse";
+import { stripAsking } from "../core/askPulse";
+import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
+import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
-export function TabStrip() {
+type StripMenu = { id: string; x: number; y: number };
+
+/**
+ * The strip takes no props and reads its own signals, so `memo` keeps it out of the shell's re-renders; each chip is
+ * memoised too, so a change to one tab re-renders that chip only (perf plan #3).
+ */
+export const TabStrip = memo(function TabStrip() {
   const cur = activeTab.value?.id;
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<StripMenu | null>(null);
+  const groups = new Map(tabs.value.groups.map((g) => [g.id, g]));
   const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil && (!owners.value[t.id] || owners.value[t.id].instance === instanceId() || Date.now() - owners.value[t.id].at >= 8000 || t.id === cur));
   const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
+  // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
+  const asking = askingLines.value;
+  // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
+  const stripRef = useRef<HTMLDivElement>(null);
+  const waiting: Record<string, string> = {};
+  for (const t of shown) { const line = stripAsking(asking, t.id, t.id === cur); if (line) waiting[t.id] = line; }
+  const edges = useAskEdges(stripRef, waiting);
+  const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
   return (
-    <div class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
-      {shown.map((t) => {
-        const g = t.group ? tabs.value.groups.find((x) => x.id === t.group) : undefined;
-        return (
-          <div key={t.id} role="tab" aria-selected={t.id === cur} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
-            onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
-            onContextMenu={(e: MouseEvent) => { e.preventDefault(); setMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
-            onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
-            onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
-            {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
-            {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
-            <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
-            <MuteButton tab={t} />
-            {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-            <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
-          </div>
-        );
-      })}
+    <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
+      {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
+      {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={setMenu} />)}
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
+      {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
@@ -48,6 +55,38 @@ export function TabStrip() {
       )}
     </div>
   );
+});
+
+const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
+  return (
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
+      onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
+      onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        if (!e.repeat) void activate(t.id);
+      }}
+      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTabWithUndo(t.id); }}>
+      {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
+      {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
+      <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+      {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
+      {asking && <AskMark line={asking} />}
+      <MuteButton tab={t} />
+      {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
+      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
+    </div>
+  );
+});
+
+/**
+ * Labs, Ask from where it asked, round forty-six: a calm shield mark on a tab that is not in front while its page waits for the
+ * person's answer to a permission request, the same mark Mini's sidebar draws (core/askPulse.ts). It names the site and what it
+ * asks. It is not a button: pressing the tab brings it to the front with its card, and only the card answers.
+ */
+function AskMark({ line }: { line: string }) {
+  return <span class="br-chip-ask" role="img" aria-label={line} title={line} data-asking=""><Icon name="shield" size={10} /></span>;
 }
 
 /**

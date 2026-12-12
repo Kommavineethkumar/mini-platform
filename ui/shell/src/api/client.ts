@@ -1,11 +1,15 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
+  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
-import { RelayRpc } from "@mini/sdk";
+import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
+import { RelayRpc } from "@mini/sdk/relay-rpc";
+import { handPressing } from "@mini/types/remoteHand";
+import { PREVIEW } from "../state/packPreview";
+import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -59,9 +63,20 @@ export function invalidateCoreSettingsCache(): void {
   coreSettingsInFlight = null;
 }
 
+let entryUrls = false;
+/**
+ * True when `appToken` is expected to name the app's granted entry (`entryUrl`), so a frame waits for its token and opens
+ * on that path, with no redirect. Known from `GET /api/v1/bootstrap`: a host that has it names the entry for a shell that
+ * reaches it directly (not over Relay). False on any other host: a frame there opens on the public name at once.
+ */
+export const expectsEntryUrl = (): boolean => entryUrls;
+/** A token came without `entryUrl`: frames go back to opening on the public name without waiting for their token. */
+export function entryUrlMissing(): void { entryUrls = false; }
+
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   invalidateCoreSettingsCache();
+  entryUrls = false;
   const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
   if (injected?.token) {
     base = injected.hostUrl ?? location.origin; token = injected.token;
@@ -76,10 +91,14 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   return { hostUrl: base, token };
 }
 
+/** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
+let trustUnsupported = false;
 export const hostUrl = () => base;
 export const shellToken = () => token;
 
 export async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
+  // A pack preview (state/packPreview.ts) draws fixtures: it asks the host for nothing and so can change nothing there.
+  if (PREVIEW) throw new Error("a pack preview makes no request");
   const http = () => fetch(`${base}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
@@ -106,6 +125,9 @@ const q = (o: Record<string, string | number | undefined>) => {
   const s = Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
   return s ? `?${s}` : "";
 };
+
+/** `POST /packages/inspect`: the package's identity and permission lines (same lines as an install review). */
+export interface PackageInspect { appId: string; name: string; version: string; publisher: string; sha256: string; capabilities: InstallReview["capabilities"] }
 
 /** An install review as the shell uses it. The host sends it flat (`{id, appId, name, …}`); `normalizeReview` reshapes it. */
 export interface InstallReview {
@@ -158,11 +180,22 @@ export type UpdatePolicyValue = "click" | "auto-safe" | "off";
 export interface UpdatePolicy { value: UpdatePolicyValue; source: "person" | "org" | "default"; locked: boolean }
 /** One update on offer (`GET /updates`). */
 export interface UpdateOfferWire {
-  appId: string; name: string; kind?: string; installedVersion: string; version: string; source?: string;
+  appId: string; name: string; kind?: string; installedVersion: string; version: string; source?: string; sha256?: string;
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
-export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+export interface AppUpdateStatus {
+  current: string;
+  /** False in a build without a release repository: nothing is ever requested. */
+  configured: boolean;
+  /** The scheduled check (setting `updates.app.check`). */
+  enabled: boolean;
+  checkedAt: number | null;
+  available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  error: string | null;
+}
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
@@ -171,6 +204,8 @@ export interface AcpStatus {
   authMethodsOffered: boolean;
   models: string[];
   usage: ProviderQuotaWindow[] | null;
+  /** When `usage` was read (ms). A check that got no quota answer keeps the last reading and this time. */
+  usageAt?: number;
   checkedAt: number;
 }
 export type AcpUsageSample =
@@ -183,8 +218,12 @@ export interface AcpRegistration {
   canSignIn: boolean;
   status: AcpStatus | null;
   history: AcpUsageSample[];
+  /** The last check failed: the agent is unreachable until one succeeds. */
+  checkError?: { reason: string; at: number } | null;
+  /** The detected agent this registration came from (`claude`, `codex`, …), if it came from one. */
+  detectedId?: string | null;
 }
-export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
+export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
 
 /** Cancel work without removing an installed runtime; only old hosts use DELETE as a fallback. */
@@ -225,6 +264,15 @@ export interface EngineInfo {
   download?: Partial<EngineProgress> | null;
   /** Why the engine last failed to start (cleared when it next starts). `message` is a sentence for the person. */
   startError?: { message: string; cause?: string; at?: number } | null;
+  /**
+   * How far the pack's build is behind upstream Chrome (ER1). `staleDays` is the host's count of days since `minUpstream`; `stale`
+   * is `"warn"` past 21 days and `"refused"` past 42 (the host then will not start it and says so in `reason`). `warning` is the
+   * host's sentence for either. All absent for Built-in and for a pack that names no `minUpstream`.
+   */
+  stale?: "ok" | "warn" | "refused" | null;
+  staleDays?: number | null;
+  warning?: string | null;
+  minUpstream?: string | null;
 }
 /** Event `engine.progress`. */
 export interface EngineProgress { id: string; phase: "downloading" | "verifying" | "unpacking" | "warming" | "cancelled" | "ready" | "error"; received?: number; total?: number; error?: string }
@@ -285,6 +333,8 @@ export interface DataProtectionStatus {
   canUsePassphrase?: boolean; canUseRecovery?: boolean; canRetryOs?: boolean; keyringLost?: boolean;
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
+  /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
+  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
@@ -379,8 +429,99 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
+  /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
+  api?: string; shellBuild?: string; dev?: boolean;
+}
+
+/** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
+export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
+/** One secret a chat platform needs from the owner. `help` is one plain line on where to find it, or empty. Never carries a value. */
+export interface ChannelCredentialField { key: string; label: string; help: string }
+/**
+ * A chat platform the agent can be reached from. No credential value is ever part of it. `hasToken` says nothing more has to
+ * be saved before it can be turned on: every field of `credentials` is stored, or the platform has none.
+ */
+export interface Channel {
+  id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  /** The secrets to ask for, in order. Empty for a platform that needs none. */
+  credentials: ChannelCredentialField[];
+  /** False when the platform cannot run on this computer; `unavailableReason` says why ("Needs macOS"). */
+  available: boolean; unavailableReason?: string;
+  /** Plain text on how to set the platform up, one step per line. May be empty. */
+  setupHelp: string;
+  /** What the platform calls an account's id ("Telegram ID"). */
+  accountLabel: string;
+  bot?: { handle: string }; accounts: ChannelAccount[];
+  /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
+  pairing?: { expiresAt: string };
+  /** For a platform that delivers by webhook: what to paste into the platform's settings so messages reach Mini. */
+  webhook?: { url: string; verifyToken: string };
+}
+/** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
+export interface ChannelPairing { code: string; expiresAt: string }
+
+/**
+ * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
+ * endpoint, for the active context (`requests` are the pending ones). Every part is optional here: the caller checks what
+ * it got, and reads a part the host left out from that part's endpoint.
+ */
+export interface BootstrapPayload {
+  status?: HostStatus;
+  settings?: Record<string, unknown>;
+  contexts?: ContextsTree;
+  /** Slim rows (`?apps=slim`); an older host sends full ones, which have every slim field. */
+  apps?: ShellApp[];
+  layout?: Layout | null;
+  requests?: ApprovalRequest[];
+  sessions?: SessionInfo[];
+  sidebar?: { entries?: unknown[] };
+}
+
+/**
+ * An action as a slim app row carries it: no `description` or `output`, and `input` reduced to `{ required }` (typed as the
+ * full action types it, so a full manifest is also a slim one).
+ */
+export type SlimAction = Pick<ActionDef, "id" | "title" | "input" | "sideEffect" | "handler" | "timeoutMs" | "view" | "reads">;
+/** A capability as a slim app row carries it: its id and constraints (`privacy`, `hosts`, ...), no `reason`. */
+export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown };
+/**
+ * The manifest in a slim app row (`GET /apps?view=slim`, `GET /bootstrap?apps=slim`): what the shell reads from its `apps`
+ * list. The rest (settings, roles, schemas, ...) comes from `GET /apps/{id}` (`api.app`), and action input schemas from
+ * `GET /actions` (`api.actions`). A host without slim rows sends the full manifest, which has all of this.
+ */
+export type SlimManifest = Pick<
+  Manifest,
+  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
+> & { actions: SlimAction[]; capabilities: SlimCapability[] };
+/** An app in the shell's `apps` list: an installed app row with a slim manifest. */
+export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
+
+export interface CatalogWithStatus {
+  entries: CatalogEntry[];
+  /** Installed apps whose recorded Portal did not return a checked catalogue. Absent on older hosts. */
+  uncheckedUpdates?: { id: string; name: string }[];
+}
+
 export const api = {
-  status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
+  status: () => req<HostStatus>("GET", "/api/v1/status"),
+  /**
+   * The whole first load in one request (a host without the endpoint answers 404: the caller then reads each part). The
+   * `settings` part also fills the `coreSettings` cache, unless the settings changed while the request was in flight.
+   */
+  bootstrap: async (): Promise<BootstrapPayload> => {
+    const gen = coreSettingsGen;
+    const key = `${base}\0${token}`;
+    const r = await req<BootstrapPayload>("GET", "/api/v1/bootstrap?apps=slim");
+    const settings = r?.settings;
+    const st = r?.status;
+    entryUrls = !!st && typeof st === "object" && typeof st.version === "string" && !st.relaySession;
+    if (token && coreSettingsGen === gen && settings && typeof settings === "object" && !Array.isArray(settings)) {
+      coreSettingsCache = { key, value: settings, at: Date.now() };
+    }
+    return r;
+  },
 
   // context
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
@@ -392,8 +533,10 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string; recoveryCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
+  /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
+  refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),
   // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
   // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).
   environments: () => req<{ environments: EnvironmentView[] }>("GET", "/api/v1/environments", undefined, HTTP_ONLY),
@@ -419,12 +562,32 @@ export const api = {
   relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  /** Follow host apps for this Relay session (the host fills in the caller's own session): the Remote app's existing command. */
+  setRelayFollow: (enabled: boolean) => req<{ ok: boolean; followHostApps: boolean; relaySession: string }>("POST", "/api/v1/remote/act", { op: "set_relay_follow", enabled }),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
+
+  // Channels: trusted shell controls; the bot token goes in and never comes back.
+  channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
+  setChannel: (id: string, body: { token?: string; credentials?: Record<string, string>; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
+  pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
+  connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
+  disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
+  /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
+  shellApps: (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
+    const q = new URLSearchParams(context);
+    q.set("view", "slim");
+    return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
+  },
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
+  catalogWithStatus: async (): Promise<CatalogWithStatus> => {
+    const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
+    return Array.isArray(catalog) ? { entries: catalog } : catalog;
+  },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
   /** `GET /widgets` answers `{widgets: [...]}`. */
   widgets: async (): Promise<WidgetInfo[]> => { const r = await req<{ widgets?: WidgetInfo[] } | WidgetInfo[] | null>("GET", "/api/v1/widgets?context=current"); return Array.isArray(r) ? r : Array.isArray(r?.widgets) ? r.widgets : []; },
@@ -453,8 +616,10 @@ export const api = {
   },
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
+  appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
+  appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
-  updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string } } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+  updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
     return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
   },
@@ -465,6 +630,8 @@ export const api = {
       scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
     }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
+  uninstallReviewed: (id: string, scope: string, review: string, purge: boolean) =>
+    req("POST", `/api/v1/apps/${encodeURIComponent(id)}/uninstall-reviewed`, { scope, review, purge }),
   /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
   /** Running sessions (terminals) of the apps in the active context (CR F4). */
@@ -472,9 +639,13 @@ export const api = {
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
-  /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
+  /**
+   * Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). A local host also
+   * names where the app's entry is served under a fresh file grant (`entryUrl`, `/_grant/{grant}/apps/{id}/{selector}/{entry}`,
+   * with its `grant` and `selector`); an older host, and a host reached over Relay, leaves them out.
+   */
   appToken: (id: string, view?: { id: string; instance: string; surface?: string; context?: Context; install?: Pick<InstalledApp, "scope" | "sha256" | "installedAt"> }) =>
-    req<{ token: string; expiresAt?: number; context?: Context }>("POST", `/api/v1/apps/${id}/token`, view ? {
+    req<{ token: string; expiresAt?: number; context?: Context; entryUrl?: string; selector?: string; grant?: string }>("POST", `/api/v1/apps/${id}/token`, view ? {
       view: view.id, instance: view.instance, surface: view.surface, context: view.context, install: view.install,
     } : {}),
   /** Surfaces (CONTRACT § 3.14): every enabled app's surfaces with the person's choice applied. */
@@ -488,7 +659,20 @@ export const api = {
     const r = await fetch(`${base}/api/v1/views/open`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
   },
+  /**
+   * Call a capability *as an app*, with a token from `appToken`. Settings › Browser engine reads and edits the Browser's own site
+   * rules this way (its `storage.kv`), so the list and the Browser's menus share one store; nothing else is reached.
+   */
+  capAs: async <T>(appToken: string, capability: string, op: string, args: unknown): Promise<T> => {
+    if (PREVIEW) throw new Error("a pack preview makes no request");
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
+    return d as T;
+  },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
+  inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 
@@ -498,7 +682,8 @@ export const api = {
 
   // actions, grants, rules, requests, activity
   actions: () => req<ActionInfo[]>("GET", "/api/v1/actions?context=current"),
-  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r),
+  // The invocation id is noted (only the id), so Activity can tell this window's calls from a terminal's (state/windowCalls.ts).
+  invoke: (r: InvokeRequest) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
@@ -506,15 +691,98 @@ export const api = {
   createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
+  /** The Trust ledger's lines (TRUST-HOST.md "The read model"). An older host without it (404): `null`, and the ledger builds lines from the rules. */
+  trust: async (opts: { includeBlocks?: boolean; includeEnded?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
+    if (trustUnsupported) return null; // an older host answered 404 once: do not ask (and log a network error) again this session
+    const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
+    try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
+    catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
+  },
+  /** Stain's own health check (Labs "Stain"): the last 30 days of stained cards on this device, counts only. An older host (404): `null`. */
+  stainStats: async (): Promise<StainStats | null> => {
+    try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** What Stain's origin index keeps (Labs "Stain", Settings › Labs › Stain). The lab off, or an older host (404): `null`. */
+  stainKept: async (): Promise<StainKeptList | null> => {
+    try { return await req<StainKeptList>("GET", "/api/v1/trust/stain-origins"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). */
+  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true } : { id: which.id }),
+  /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
+  trustExport: async (): Promise<TrustExport | null> => {
+    try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /**
+   * Renew a line in place (TRUST-HOST.md Part 6): its id, limits and use count stay; a line that ended or ended while struck
+   * comes back. A line only the ledger may make needs the preview's sentence typed back (`confirm`), else `confirm_mismatch`.
+   */
+  renewTrust: (lineId: string, body: TrustRenewBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew`, body),
+  /** The renewed line's end, and the sentence to type back when `needsConfirm`. It changes nothing. */
+  previewRenewTrust: (lineId: string, body: Omit<TrustRenewBody, "confirm"> = {}) =>
+    req<TrustRenewPreview>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/renew/preview`, body),
+  /** Give yeses with no end an end in place (spec 6.11 "Keep 30 days"), keeping their limits. Lines that can't be kept are `skipped`. */
+  keepTrust: (body: TrustKeepBody) => req<TrustKeepResult>("POST", "/api/v1/trust/keep", body),
+  /**
+   * Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. A harness line
+   * (TRUST-HOST.md Part 3) ends its agent: `body.when` is `after_turn` (the host's default) or `now`; it can't be restored.
+   */
+  revokeTrust: (lineId: string, body?: TrustRevokeBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`, body),
+  /** Put a struck line back within 30 days, same id and end; `conflict` with `reason: "expired_while_struck"` if it ended meanwhile. */
+  restoreTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/restore`),
+  /**
+   * The sentence the person must type back for a line made in the ledger, and its end (TRUST-HOST.md Part 2). It makes nothing.
+   * An older host without the endpoint (404): `null`. A draft the host refuses throws, with `detail.reason`.
+   */
+  previewTrustLine: async (draft: TrustLineDraft): Promise<TrustLinePreview | null> => {
+    try { return await req<TrustLinePreview>("POST", "/api/v1/trust/lines/preview", draft); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Whether this host makes lines from the ledger: an empty preview is refused by a host that has the endpoint, and 404s on one that doesn't. */
+  trustLinesSupported: async (): Promise<boolean> => {
+    try { await req("POST", "/api/v1/trust/lines/preview", {}); return true; }
+    catch (e) { return (e as { status?: number })?.status !== 404; }
+  },
+  /** Make a line from the ledger, with the sentence typed back (`confirm`); refused with `reason: "confirm_mismatch"` if it differs. */
+  createTrustLine: (body: TrustLineCreate) => req<{ line: TrustLine }>("POST", "/api/v1/trust/lines", body),
+  /**
+   * Earned leash (TRUST-HOST.md Part 4): widen a line one level, as its proposal says. `to` is the level the person saw on the
+   * card (refused with `proposal_changed` when it moved), `via` where they answered: only main, settings, ledger or requests.
+   */
+  acceptLeash: (lineId: string, body: LeashAnswerBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/accept`, body),
+  /** "Not now" on a proposal: the level stays, a widened line ends within 7 days, and Mini waits for 3 clean uses. */
+  declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
+  /** Forgive a rewind of a step the line approved: the red tick becomes a ring and counts as clean. It never widens anything. */
+  forgiveLeash: (lineId: string, body: LeashForgiveBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/forgive`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
-  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>
-    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}) }),
+  /** `seenSwaps`: how many Stain swaps the surface showed (`seenSwapsOf`); the host takes a yes on a swapped send only with it. */
+  decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island", seenSwaps?: number) =>
+    req<ApprovalRequest>("POST", `/api/v1/requests/${id}/decide`, { decision, limits, note, ...(answer ? { answer } : {}), ...(via ? { via } : {}), ...(seenSwaps !== undefined ? { seenSwaps } : {}) }),
+  /**
+   * Labs Stain, "Send to my address instead" on Mini's own card: put the person's own signed-in address `to` in place of the
+   * address `from` the host marked on a waiting stained request (the shell's alone). The send is rewritten and still asks.
+   */
+  stainSwap: (id: string, from: string, to: string) =>
+    req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-swap`, { from, to }),
+  /** "Undo swap" on Mini's own card: every swap on the waiting request is undone in one step. */
+  stainUnswap: (id: string) => req<{ request: string; note?: string | null }>("POST", `/api/v1/requests/${encodeURIComponent(id)}/stain-unswap`, {}),
   mcpServers: () => req<McpServersResponse>("GET", "/api/v1/mcp/servers"),
+  /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
+  agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
+  setAgentIdsIssuer: (issuer: string | null) => req<AgentIdsStatus>("PUT", "/api/v1/mcp/agent-ids", { issuer }),
+  /** Rotate the Agent IDs key; `leaked` stops publishing the old key at once instead of after the grace period. */
+  rotateAgentIdsKey: (leaked = false) => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/rotate", leaked ? { leaked: true } : {}),
+  /** Make the next Agent IDs key ahead of a rotation (published now, signs after the next planned rotation). */
+  prepareNextAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/next", {}),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
+  /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
+  policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),
@@ -551,11 +819,14 @@ export const api = {
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
+  /** The link clicked outside Mini that the host holds for the shell, given once (state/hostLinks.ts). */
+  linksTake: () => req<{ url: string | null }>("POST", "/api/v1/links/take", {}),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),
   registerAcp: (body: { name: string; command: string; args: string[]; profile?: [string, string] }) => req<AcpRegistration>("POST", "/api/v1/models/acp", body),
-  checkAcp: (id: string) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check`),
+  /** `quiet`: a refresh nobody asked for. If it fails the host records nothing, so the agent is not marked unreachable. */
+  checkAcp: (id: string, opts?: { quiet?: boolean }) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check${opts?.quiet ? "?quiet=1" : ""}`),
   setAcpTurns: (id: string, allowTurns: boolean) => req<AcpRegistration>("PATCH", `/api/v1/models/acp/${encodeURIComponent(id)}`, { allowTurns }),
   signInAcp: (id: string) => req<{ sessionId: string; instruction: string | null }>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/login`),
   acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),
@@ -583,7 +854,7 @@ export const api = {
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
   dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),
   dpSetup: (passphrase: string) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/setup", { passphrase }),
-  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
+  dpUnlock: (b: { passphrase?: string; recoveryKey?: string; retryOs?: boolean; touchId?: boolean }) => req<DataProtectionStatus>("POST", "/api/v1/data-protection/unlock", b),
   dpRecoveryKey: () => req<{ pending: boolean; recovery?: RecoveryDoc }>("GET", "/api/v1/data-protection/recovery-key"),
   dpAcknowledge: () => req<DataProtectionStatus>("POST", "/api/v1/data-protection/recovery-key/acknowledge"),
   dpRegenerate: (rotate = true) => req<{ recovery: RecoveryDoc }>("POST", "/api/v1/data-protection/recovery-key/regenerate", { rotate }),
@@ -596,12 +867,16 @@ export const api = {
   dpRetentionAnswer: (choice: "keep" | "delete") => req<RetentionView>("POST", "/api/v1/data-protection/retention/answer", { choice }),
   /** Lock Mini now (DP9). `reason` is only for the activity log: the person pressed the button, or the idle timer / sleep did. */
   dpLock: (reason: "manual" | "idle" | "sleep" = "manual") => req<DataProtectionStatus>("POST", "/api/v1/data-protection/lock", { reason }),
+  /** Turns the Touch ID confirmation on or off; the host asks for Touch ID (or the account password) first. */
+  dpTouchId: (enabled: boolean) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/touch-id", { enabled }),
   dpAutoLock: (b: Partial<Pick<AutoLock, "idleMinutes" | "onSleep">>) => req<DataProtectionStatus>("PUT", "/api/v1/data-protection/auto-lock", b),
   /** An encrypted backup (DP8). Exactly one of `passphrase` / `recoveryKey`. `file` comes back as base64. */
   dpBackup: (b: { passphrase?: string; recoveryKey?: string; includeVault?: boolean }) => req<BackupResult>("POST", "/api/v1/data/backup", b),
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   dpRestore: (file: string, secret: { passphrase?: string; recoveryKey?: string }) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret }),
   dpExport: () => req<Record<string, unknown>>("POST", "/api/v1/data/export", {}),
+  /** `GET /api/v1/history`: host-owned browsing history, newest first (the host caps `limit` at 1000). Read by the data receipt. */
+  historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),
   clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean } = {}) => req<{ cleared: number }>("POST", "/api/v1/data/clear-browsing", b),
   vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
@@ -632,4 +907,39 @@ export const api = {
   switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { engine: to, copyCookies: migrate }),
 };
 
+/**
+ * Phone as a remote hand (labs `remotehand`; @mini/types/remoteHand), the last of the shell's checks: while a click from the paired
+ * phone's cursor is being dispatched in this window, no host call it sets off may answer yes to the agent or change what the agent
+ * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider) or what a waiting send carries (a
+ * Stain swap or its undo), nor delete a rule, an MCP server or an app. A request may still be answered no (`decide` with `deny`).
+ * The shell's own verdict refuses such controls before any press; this holds even if one slips past it.
+ */
+export class HandHeldError extends Error {
+  constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
+}
+const HAND_HELD = [
+  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+] as const satisfies readonly (keyof typeof api)[];
+for (const k of HAND_HELD) {
+  const call = api[k] as (...a: unknown[]) => Promise<unknown>;
+  (api as Record<string, unknown>)[k] = (...a: unknown[]) =>
+    handPressing(globalThis.document) && !(k === "decide" && a[1] === "deny") ? Promise.reject(new HandHeldError()) : call(...a);
+}
+
 export type Api = typeof api;
+
+/**
+ * Labs Stain: how many times the person swapped an address on this waiting send, as the surface shows it now. A swap rewrites
+ * the send, so the host takes a yes only from a surface that passes the same count (`decide`'s `seenSwaps`).
+ */
+export function seenSwapsOf(r: { detail?: unknown }): number | undefined {
+  const n = (r.detail as { stainSwaps?: unknown } | undefined)?.stainSwaps;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** `api.decide` for a request a surface shows: it passes the Stain swaps that surface showed, and nothing more when there are none. */
+export function decideShown(r: { id: string; detail?: unknown }, decision: Decision, limits?: unknown): Promise<ApprovalRequest> {
+  const n = seenSwapsOf(r);
+  return n === undefined ? api.decide(r.id, decision, limits) : api.decide(r.id, decision, limits, undefined, undefined, undefined, n);
+}

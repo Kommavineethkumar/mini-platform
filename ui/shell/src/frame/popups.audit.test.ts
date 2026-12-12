@@ -34,7 +34,33 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/magnet.css": { holder: "frame/Panes.tsx", matches: /occlude\("pane-drag"\)/ }, // .sb-drag-ghost and the slots under it
   "frame/shareLayout.css": { holder: "frame/ShareLayoutDialog.tsx", matches: /useOverlayHold\("share-layout"\)/ }, // Share… and Make team layout…
   "frame/quickStyle.css": { holder: "frame/QuickStyle.tsx", matches: /occlude\("quick-style"\)/ }, // the Look panel (⌘⇧L)
+  "pages/themes/themes.css": { holder: "pages/themes/index.tsx", matches: /useOverlayHold\("themes"\)/ }, // the gallery covers the whole window
+  "frame/lasso.css": { holder: "frame/Lasso.tsx", matches: /useOverlayHold\("lasso"\)/ }, // the Lasso card beside a selection
+  "frame/lassoCapture.css": { holder: "frame/LassoCapture.tsx", matches: /useOverlayHold\("lasso-capture"\)/ }, // the Lasso area-picking layer
+  "frame/rehearse.css": { holder: "frame/Rehearse.tsx", matches: /useOverlayHold\("rehearse", open\)/ }, // Rehearsal's list and ghosts (labs.rehearse)
+  "frame/talkPoint.css": { holder: "frame/TalkPointOverlay.tsx", matches: /useOverlayHold\("talk-point"\)/ }, // "Talk and point" marks while Voice listens (labs.talkpoint)
+  "frame/firstLook.css": { holder: "frame/FirstLook.tsx", matches: /useOverlayHold\("first-look"\)/ }, // an app's First look note over its pane (Builder's labsFirstLook)
+  "frame/layoutEdit/point.css": { holder: "frame/layoutEdit/PointOverlay.tsx", matches: /useOverlayHold\("point"\)/ }, // "Change it by pointing" (labs.point)
+  "frame/frames/lamp/lamp.css": { holder: "frame/frames/lamp/LampFrame.tsx", matches: /useOverlayHold\("lamp-rail-tip"/ }, // the rail's tip, over the pane beside it
+  "frame/hyperMap.css": { holder: "frame/HyperMap.tsx", matches: /useOverlayHold\("hyper-map", lit\)/ }, // the Hyper map, while Hyper is held (labs.hyper)
+  "frame/deskTape.css": { holder: "frame/DeskTape.tsx", matches: /useOverlayHold\("desk-tape-preview", !!m\)/ }, // the panes as a diagram of a Tape frame (labs.tape); Rewind the desk holds "rewind-desk"
+  "frame/glanceSafe.css": { holder: "frame/GlanceSafe.tsx", matches: /useOverlayHold\("glance"\)/ }, // the away card covers the window (labs.glance)
+
+  "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tideline); the 2 px line itself holds nothing
+  "frame/zoomDesk.css": { holder: "frame/ZoomDesk.tsx", matches: /useOverlayHold\("zoom-desk"\)/ }, // Zoom out to the desk covers the window (labs.zoomout)
+  "frame/tabletRooms.css": { holder: "frame/TabletRooms.tsx", matches: /useOverlayHold\("sheet"\)/ }, // the Rooms sheet of cards (labs.tabletrooms); the slide-over holds "slide-over" while it is out
+  "frame/phoneShell.css": { holder: "frame/PhoneShell.tsx", matches: /useOverlayHold\("phone-fan", open\)/ }, // the commands fan and its form or confirm step while open (labs.phoneshell); its closed button sits under native pages
+  "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
+  "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
+  "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
+  "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
+  "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
+  "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },
+  "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
+  "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
+  "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
+  "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },
   "frame/Frame.tsx": { why: "the first-run gate's skip button: onboarding has no native pages" },

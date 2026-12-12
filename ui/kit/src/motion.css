@@ -1,0 +1,45 @@
+/* Motion the kit adds on top of the primitives in tokens.css: exits (exit.ts), the "off" level, a tick that pops.
+   Transform and opacity only. Every duration and easing is a token from tokens.css ("motion tokens"), so a frame can
+   retune a whole pack by setting them on its own root. The rules and the reasons are in docs/design/design-system/motion.md. */
+
+/* ---------------------------------------------------------------- tokens for arriving and leaving
+   Beside the durations and easings of tokens.css: the scale an overlay grows from and shrinks back to, and how far an
+   entering thing travels. They live here and not in tokens.css because this file ships inside each bundle, while a host
+   serves its own copy of tokens.css: an app built with these rules must not depend on the host being as new. */
+:root { --motion-pop: .97; --motion-shift: 6px; }
+
+/* ---------------------------------------------------------------- motion off (Settings > Appearance > Motion)
+   The root carries data-motion="reduced" as well, so every reduced rule already applies (loops stopped, no travel or
+   scale). What is left is fades and colour changes: they become instant here. 1ms and not 0, so `transitionend` and
+   `animationend` still fire for the code that waits on them. */
+:root[data-motion-off] { --dur-fast: 1ms; --dur-base: 1ms; --dur-layout: 1ms; --dur-enter: 1ms; --dur-exit: 1ms; --dur-slow: 1ms; --t-press: 1ms; --mk-swap-dur: 1ms; }
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
+:root[data-motion-off] *, :root[data-motion-off] *::before, :root[data-motion-off] *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
+
+/* ---------------------------------------------------------------- exits (exit.ts)
+   A surface that sets `--exit: on` leaves a fading copy behind when it closes. The switches do not inherit: a menu
+   inside a sheet must not pick up the sheet's slide. */
+@property --exit { syntax: "*"; inherits: false; }
+@property --exit-dur { syntax: "*"; inherits: false; }
+@property --exit-ease { syntax: "*"; inherits: false; }
+@property --exit-x { syntax: "*"; inherits: false; }
+@property --exit-y { syntax: "*"; inherits: false; }
+@property --exit-scale { syntax: "*"; inherits: false; }
+/* Nothing inside a copy starts over: no entrance, no stagger, no spinner. */
+/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+[data-exit] *, [data-exit] *::before, [data-exit] *::after { animation: none !important; transition: none !important; }
+.mini-scrim, .mini-sheet-scrim { --exit: on; }
+/* A dialog shrinks back the way it grew; a menu only fades (it is small, and the eye is already on what was chosen). */
+.mini-dialog { --exit: on; --exit-scale: var(--motion-pop); }
+.mini-menu { --exit: on; }
+/* A sheet leaves by the edge it came from: the right, or the bottom on a phone. */
+.mini-sheet { --exit: on; --exit-x: calc(100% + 16px); --exit-dur: var(--dur-layout); }
+@media (max-width: 560px) { .mini-sheet { --exit-x: 0px; --exit-y: calc(100% + 16px); } }
+
+/* ---------------------------------------------------------------- a tick that pops (Checkbox)
+   Only after the person changed the box (.touched): a page of ticked boxes does not move when it opens. */
+@keyframes mini-tick { from { opacity: 0; transform: scale(.5) } to { opacity: 1; transform: none } }
+.mini-check.touched > .box > svg { animation: mini-tick var(--dur-base) var(--ease-pop); }
+:root[data-motion="reduced"] .mini-check.touched > .box > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-check.touched > .box > svg { animation-name: mini-fade; } }

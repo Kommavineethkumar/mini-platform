@@ -229,7 +229,7 @@ try {
     await sheet.getByRole("button", { name: "Tidy now" }).click();
     const pass = await waitFor("the second pass to get the model's answer", () => { const t = model.seen.turns.filter((x) => x.tidy)[before]; return t?.done && t; }, 150000);
     assert(!pass.error, `the second tidy's model call failed: ${pass.error}`);
-    const notice = await waitFor("the sheet to say how the tidy ended", async () => { const t = (await sheet.locator('.notice[role="status"]').allTextContents()).join(" "); return /Tidied|did not finish|Nothing to tidy|already running/.test(t) && t; }, 30000);
+    const notice = await waitFor("the sheet to say how the tidy ended", async () => { const t = (await sheet.locator('.mini-banner-text[aria-live="polite"]').allTextContents()).join(" "); return /Tidied|did not finish|Nothing to tidy|already running/.test(t) && t; }, 30000);
     report.push(`tidy now (${pass.ms} ms): the model answered ${short(pass.text, 400)}`, `tidy now notice: ${notice.replace(/\s+/g, " ").trim()}`);
     assert(/Tidied/.test(notice), `the tidy did not finish cleanly: ${notice}`);
   });
@@ -245,7 +245,7 @@ try {
     const undo = sheet.getByRole("button", { name: "Undo this tidy" });
     if (!(await undo.count())) { report.push("undo: no tidy commit to take back (the model's passes changed nothing)"); return; }
     await undo.first().click();
-    const notice = await waitFor("the undo to report", async () => { const t = (await sheet.locator('.notice[role="status"]').allTextContents()).join(" "); return /Took back|Nothing left/.test(t) && t; }, 20000);
+    const notice = await waitFor("the undo to report", async () => { const t = (await sheet.locator('.mini-banner-text[aria-live="polite"]').allTextContents()).join(" "); return /Took back|Nothing left/.test(t) && t; }, 20000);
     const after = await remembered(sheet);
     report.push(`undo (of ${commits.filter((t) => /Tidy/.test(t)).length} tidy commit(s)): ${notice.replace(/\s+/g, " ").trim()}`, `notes after the undo: ${short(after, 700)}`);
     for (const [fact, word] of FACTS.slice(0, 2)) assert(after.some((t) => word.test(t)), `after the undo no note carries "${fact}": ${JSON.stringify(after)}`);

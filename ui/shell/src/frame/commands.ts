@@ -2,25 +2,57 @@
 // evaluated by mini-desktop) and the palette. One list, so a command added here reaches both. Also the requests an app's
 // own thread asks of the shell: review a request over the pane, answer a question it asked.
 import { toggleSidebar } from "./TopBand";
+import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
+import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
+import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
+import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
+import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
+import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
+import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
+import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
+
+import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
+import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
+import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
+import { switchTheme } from "../state/themeWipeShell";
+import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
+import { COMMONS_COMMANDS, COMMONS_PALETTE_COMMANDS } from "./commonsCommands";
+import { CUESHEET_COMMANDS, CUESHEET_PALETTE_COMMANDS } from "./cueSheetCommands";
+import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
+import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
+import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
+import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
+import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
+
+import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
+import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
+import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
+import type { InvokeResponse } from "@mini/types";
+import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
+import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
-import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, setTheme, shortcutsOpen, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
+import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
+import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp } from "../state/store";
 import { protection } from "../state/lock";
+import { checkFromMenu } from "../state/appUpdate";
 import { launcherApps, openLauncher } from "../state/launcher";
 import { apps } from "../state/store";
 import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
+import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
-import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
@@ -31,7 +63,28 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
+import { PANE_KEYS, paneFocusCommand } from "../state/shortcutsModel";
+import { columnSlots } from "../state/layout";
+import { announce } from "../state/announce";
+import { focusView } from "../state/store";
+import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
+import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
+import { canGlide, glideCommand } from "./glideCommands";
+import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
+import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
+import { DESKTAB_NAMES, deskTabPaletteCommands, runDeskTabCommand } from "./deskTabCommands";
+import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
+import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
+import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
+import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
+
+/** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
+function focusPaneAt(i: number): void {
+  const it = columnSlots(layout.value, layout.value.mode)[i];
+  if (!it) { announce(`There is no pane ${i + 1}.`, { priority: "assertive" }); return; }
+  focusView(it.id);
+  focusFrontView();
+}
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -54,10 +107,9 @@ function switchToWorkspace(id: string): boolean {
   return true;
 }
 
-/** "Save as recipe" from the layout menu, without the menu: the apps and their arrangement, under a suggested name. */
+/** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
 function saveRecipeCommand() {
-  const s = saveCurrentLayout({ recipe: true });
-  toast(`Saved recipe “${s.name}”. Rename it from the layout menu; launch it from the palette.`, { icon: "check" });
+  openRecipeSave();
 }
 
 /** "Save current layout…": the band's picker when it is on screen (name, apps, pin), otherwise saved at once. */
@@ -72,8 +124,12 @@ export const COMMANDS: Record<string, () => void> = {
   toggleSidebar: () => { if (isRuntimeWindow) toggleRuntimeSidebar(); else toggleSidebar(); },
   toggleAgent: toggleAgentPanel,
   openInbox,
+  /** "Open visual Builder": asks first (the Open the Builder dialog), then opens the Builder app in a pane. */
+  openBuilder: askToOpenBuilder,
   openPalette: () => { paletteOpen.value = true; },
   togglePalette: () => { paletteOpen.value = !paletteOpen.value; },
+  /** In-window ⇧⌘K, sent by the desktop app: it catches the key for the floating palette before the window sees it. */
+  windowBar: windowBarKey,
   /** The "All apps" launcher (⇧⌘A). */
   openLauncher,
   /** Start a voice session (or open Voice; a toast says so when it is not installed). */
@@ -88,7 +144,7 @@ export const COMMANDS: Record<string, () => void> = {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
-    else closeThisWindow();
+    else closeMainWindow();
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
@@ -100,12 +156,19 @@ export const COMMANDS: Record<string, () => void> = {
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
-  closeWindow: () => closeThisWindow(),
+  closeWindow: () => closeMainWindow(),
   lockMini: () => {
-    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => toast(explain(e), { icon: "warn" }));
+    void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
   openShortcuts: () => { shortcutsOpen.value = true; },
-  toggleTheme: () => setTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
+  /** Mini ▸ Check for Updates…: open About and look for a newer Mini. */
+  checkForUpdates: () => { void checkFromMenu(); },
+  openSettings: () => openCore("settings"),
+  /** Settings › Shortcuts, where every key can be changed. */
+  editShortcuts: () => { paletteOpen.value = false; navigate("settings/shortcuts"); },
+  // Focus pane N (the Hyper layer's digits, state/shortcutsModel.ts): the Nth column on screen, if there is one.
+  ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), () => focusPaneAt(i)])),
+  toggleTheme: () => switchTheme(resolvedTheme.value === "dark" ? "light" : "dark"),
   "layoutColumns.1": () => setMode(1),
   "layoutColumns.2": () => setMode(2),
   "layoutColumns.3": () => setMode(3),
@@ -120,8 +183,8 @@ export const COMMANDS: Record<string, () => void> = {
   newFromKit: () => { kitBrowseOpen.value = true; },
   publishKit: () => { kitPublishOpen.value = true; },
   reviewKitUpdate: () => { const w = activeWorkspaceId.value; if (w && kitAdoptions.value[w]) kitUpdateFor.value = w; },
-  // Workspace search (P8): the palette, empty, in its "All" scope, which searches the workspace in front.
-  workspaceSearch: () => { openWorkspaceSearch(); },
+  // Workspace search (P8, SRC-20): the palette, empty, scoped to the workspace in front; its results are grouped by app.
+  workspaceSearch: () => { openWorkspaceSearch("", true); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
   // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
@@ -131,6 +194,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Pane arrangement (frame/paneCommands.ts): restore the default, undo, and moves that need no drag.
   "layout.restoreDefault": restoreDefaultCommand,
   "layout.undo": undoLayoutCommand,
+  "layout.restorePair": restorePairCommand,
+  "glide.open": glideCommand,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -141,6 +206,50 @@ export const COMMANDS: Record<string, () => void> = {
   "quickStyle.toggle": () => { paletteOpen.value = false; toggleQuickStyle(); },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_COMMANDS,
+  // Lasso area capture (frame/lassoCommands.ts).
+  ...LASSO_COMMANDS,
+  ...ROOMS_COMMANDS,
+  // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
+  ...POINT_COMMANDS,
+  // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
+  ...CAIRN_COMMANDS,
+  // The data receipt (labs.receipt; frame/receiptCommands.ts).
+  ...RECEIPT_COMMANDS,
+  // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
+  ...GLANCE_COMMANDS,
+  ...QUIET_COMMANDS,
+  // Focus dims the world (labs.focusdim; frame/focusDimCommands.ts).
+  ...FOCUS_DIM_COMMANDS,
+
+  // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
+  ...RIM_COMMANDS,
+  // Desk Tape: Rewind the desk, Tape and forgetting (labs.tape; frame/tapeCommands.ts).
+  ...TAPE_COMMANDS,
+  // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
+  ...WIPE_COMMANDS,
+  // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
+  ...ZOOM_COMMANDS,
+  // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
+  ...COMMONS_COMMANDS,
+  // Cue sheet: this Room's meeting as cues (labs.cuesheet; frame/cueSheetCommands.ts).
+  ...CUESHEET_COMMANDS,
+  ...TABLET_COMMANDS,
+  // Chrome on demand: each pane's pace and "Show the top bar" (labs.chromeond; frame/chromeCommands.ts).
+  ...CHROME_COMMANDS,
+  ...CIRCLE_COMMANDS,
+  // Pointer tail: unfurl it from the palette (labs.pointertail; frame/pointerTailCommands.ts).
+  ...TAIL_COMMANDS,
+  // One island as a controller: open its control centre from the palette (labs.islandcc; frame/islandControlsCommands.ts).
+  ...CC_COMMANDS,
+
+  // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
+  ...REHEARSE_COMMANDS,
+  // Replay tour: first run's steps again as a read-only tour (flow ONB-15; frame/tourCommands.ts).
+  ...TOUR_COMMANDS,
+  // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
+  ...SAYIT_COMMANDS,
+  // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
+  ...RECDO_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -148,6 +257,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Handled by the palette itself (it switches to the Apps scope and stays open), not a window command.
   { name: "openApps", title: "Open app…", sub: "Every installed app, with search", keywords: ["apps", "app", "launch", "open", "launcher", "all apps", "application", "switch"], icon: "grid", available: () => launcherApps.value.length > 0 },
   { name: "openInbox", title: "Open inbox", sub: "Mentions, assignments and requests from your team", keywords: ["inbox", "notifications", "mentions", "assigned", "review", "team", "unread"], icon: "bell", available: () => true },
+  { name: "openBuilder", title: "Open visual Builder", sub: "Make or change an app", keywords: ["builder", "visual builder", "build", "make", "create", "app", "widget", "compose"], icon: "box", available: builderInstalled },
   { name: "voice", title: "Start voice", sub: "Talk to Mini", keywords: ["voice", "talk", "speak", "dictate", "microphone", "listen"], icon: "mic", available: voiceAvailable },
   { name: "stageStrip", title: "Sidebar only (Launcher strip)", sub: "Opening an app attaches the workspace", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
@@ -156,6 +266,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
   { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
   { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
@@ -181,6 +292,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "glide.open", title: "Glide between apps", sub: "Pull back to see every open view on one canvas, and glide to another", keywords: ["glide", "switch", "apps", "switcher", "views", "canvas", "overview", "mission control", "go to"], icon: "columns", available: canGlide },
+  { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "columns", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
@@ -191,12 +304,54 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "workspaceSearch", title: "Search this workspace…", sub: "Open tabs, Editor files and Agent chats in the workspace in front", keywords: ["search", "find", "workspace", "tab", "tabs", "file", "files", "chat", "chats", "conversation"], icon: "search", available: () => !isRuntimeWindow },
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
+  ...LASSO_PALETTE_COMMANDS,
+  ...ROOMS_PALETTE_COMMANDS,
+  ...POINT_PALETTE_COMMANDS,
+  ...CAIRN_PALETTE_COMMANDS,
+  ...RECEIPT_PALETTE_COMMANDS,
+  ...TAPE_PALETTE_COMMANDS,
+  ...WIPE_PALETTE_COMMANDS,
+  ...ZOOM_PALETTE_COMMANDS,
+  ...COMMONS_PALETTE_COMMANDS,
+  ...CUESHEET_PALETTE_COMMANDS,
+  ...TABLET_PALETTE_COMMANDS,
+  ...CHROME_PALETTE_COMMANDS,
+  ...CIRCLE_PALETTE_COMMANDS,
+  ...TAIL_PALETTE_COMMANDS,
+  ...CC_PALETTE_COMMANDS,
+
+  ...REHEARSE_PALETTE_COMMANDS,
+  ...TOUR_PALETTE_COMMANDS,
+
+  ...GLANCE_PALETTE_COMMANDS,
+  ...QUIET_PALETTE_COMMANDS,
+  ...FOCUS_DIM_PALETTE_COMMANDS,
+
+
+  ...RIM_PALETTE_COMMANDS,
+  ...SAYIT_PALETTE_COMMANDS,
+  ...RECDO_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */
 export function paletteCommands(): typeof PALETTE_COMMANDS {
   return [
     ...PALETTE_COMMANDS,
+    // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
+    ...misePaletteCommands(),
+    // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
+    ...nextThingPaletteCommands(),
+    // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
+    ...intentTilePaletteCommands(),
+    // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
+    ...seasonsPaletteCommands(),
+    // Lanes (labs.lanes; frame/lanesCommands.ts): the room you are in as lanes or a list, open a lane, add one.
+    ...lanesPaletteCommands(),
+    // Fork the moment (labs.fork; frame/forkCommands.ts): Fork from here while Tape's scrubber is on a moment, and
+    // Keep fork, Back and Close fork while you are in a fork you have not kept.
+    ...forkPaletteCommands(),
+    // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
+    ...deskTabPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -219,6 +374,24 @@ export function runCommand(name: string): boolean {
     return true;
   }
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
+  // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.
+  if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
+  // "Things I had" (labs.recall): open one remembered view again, found by what stood beside it.
+  if (name.startsWith(RECALL_THING_PREFIX)) return runRecallThingCommand(name);
+  // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
+  if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
+  // The next thing (labs.nextthing; frame/nextThingCommands.ts).
+  if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
+  // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): arrange for the words typed, or undo that.
+  if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
+  // Seasons (labs.seasons; frame/seasonsCommands.ts).
+  if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
+  // Lanes (labs.lanes; frame/lanesCommands.ts).
+  if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD || name === LANES_PANES || name === LANES_ZIP || name === LANES_PANES_OFF) return runLanesCommand(name);
+  // Fork the moment (labs.fork; frame/forkCommands.ts).
+  if (FORK_NAMES.includes(name)) return runForkCommand(name);
+  // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
+  if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);
@@ -258,7 +431,8 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
     await api.decide(r!.id, d.decision, undefined, undefined, d.answer);
     reply(true);
   } catch (e) {
-    reply(false, explain(e));
+    // A refusal is said in the card's plain words (TRUST-HOST.md "Decide"), here and in the thread that asked.
+    reply(false, refusalWords(e, explain));
   }
   try { await refreshRequests(); } catch { /* the event stream refreshes it too */ }
 }
@@ -300,18 +474,33 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "action" && typeof payload.actionId === "string") {
     const input = payload.input && typeof payload.input === "object" && !Array.isArray(payload.input) ? (payload.input as Record<string, unknown>) : {};
     const title = typeof payload.title === "string" ? payload.title : payload.actionId;
-    void api.invoke({ action: payload.actionId, input }).then((r) => {
-      if (r.status === "ok") {
-        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-          ? (r.output as { message: string }).message
-          : `${title} done.`;
-        toast(msg, { icon: "check" });
-      } else if (r.status === "pending") {
-        void refreshRequests().catch(() => {});
-        toast(`${title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
-      } else {
-        toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
-      }
-    }).catch((e) => toast(explain(e), { icon: "warn" }));
+    // `asked`: the standalone bar's confirm step ran it (its second press). It can only make a recorded step ask more, never less.
+    void runDispatchedAction(payload.actionId, input, title, { asked: payload.asked === true });
   }
+}
+
+/**
+ * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
+ * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
+ * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
+ * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
+ */
+export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean } = {}): Promise<InvokeResponse | null> {
+  let r: InvokeResponse;
+  try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
+  // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
+  void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);
+  if (r.status === "ok") {
+    const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
+      ? (r.output as { message: string }).message
+      : `${title} done.`;
+    toast(msg, { icon: "check" });
+  } else if (r.status === "pending") {
+    void refreshRequests().catch(() => {});
+    const request = r.request;
+    toast(`${title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = request; } });
+  } else {
+    toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
+  }
+  return r;
 }

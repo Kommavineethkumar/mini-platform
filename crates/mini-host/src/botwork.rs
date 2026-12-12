@@ -158,8 +158,13 @@ fn resumed(e: &Event) -> bool {
     e.kind == "settings.changed" && e.payload["keys"].as_array().is_some_and(|k| k.iter().any(|k| k == "background.pausedUntil"))
 }
 
-/// This host's name on a claim: made once and kept, so a restart still recognises its own claims.
+/// This host's name on a claim: made once and kept, so a restart still recognises its own claims. Read from the store
+/// once per process.
 pub fn host_id(state: &S) -> String {
+    state.caches.bot_host_id.get_or_init(|| stored_host_id(state)).clone()
+}
+
+fn stored_host_id(state: &S) -> String {
     if let Ok(Some(v)) = state.store.kv_get(NS, "host") {
         if let Some(id) = v.as_str() {
             return id.to_string();
@@ -292,7 +297,7 @@ fn agent_here(state: &S, ctx: &Context, cap: &str) -> bool {
 }
 
 async fn agent_call(state: &S, ctx: &Context, action: &str, input: Value) -> MiniResult<InvokeResponse> {
-    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0 };
+    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
     dispatch::invoke(state, Actor::App { app_id: AGENT_APP.into() }, req).await
 }
 
@@ -442,6 +447,21 @@ fn personal_open() -> &'static Mutex<HashSet<String>> {
     O.get_or_init(Default::default)
 }
 
+/// Mail on the host's own portal is for bots in the local workspaces. A local workspace's context names no account or
+/// organization, so the Agent is told which ones the mail is on.
+async fn pull_personal_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    for w in state.store.workspace_list()? {
+        let ctx = Context { workspace: w.id.clone(), ..Default::default() };
+        if !agent_here(state, &ctx, "portal.api") || !agent_here(state, &ctx, portal::MESSAGES_CAPABILITY) {
+            continue;
+        }
+        if let Err(e) = agent_call(state, &ctx, WORK_ACTION, json!({ "op": "mail", "account": acct.id, "org": org })).await {
+            tracing::info!(workspace = %w.id, error = %e.message, "bot mail not read");
+        }
+    }
+    Ok(())
+}
+
 /// Every local workspace, for a look at its personal board (the host's start; a lagged event stream).
 fn wake_every_personal(state: &S) {
     for w in state.store.workspace_list().unwrap_or_default() {
@@ -507,7 +527,7 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
             hold(state, (String::new(), workspace.to_string(), Kind::Personal));
             break;
         }
-        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0 };
+        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
         let ran = match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
             Ok(InvokeResponse::Ok { output, .. }) => {
                 let ran = output["ran"].as_u64().unwrap_or(0);
@@ -545,6 +565,9 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
 /// Have the Agent read its bots' mail in each workspace of the org where it can (the window-open watcher is the fallback; both
 /// claim each message once in the Agent's own records).
 async fn pull_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    if acct.id == mini_store::PERSONAL_ACCOUNT_ID {
+        return pull_personal_mail(state, acct, org).await;
+    }
     let workspaces: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten()
         .filter(|o| o["id"].as_str() == Some(org))
         .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
@@ -568,6 +591,26 @@ mod tests {
 
     fn ev(action: &str, detail: Value) -> OrgEvent {
         OrgEvent::parse(&json!({"seq": 1, "action": action, "actorId": "u2", "workspaceId": "w", "detail": detail})).unwrap()
+    }
+
+    /// The id is stored once and then served from memory; another profile has its own, and a restart reads the stored one.
+    #[test]
+    fn the_host_id_is_made_once_per_profile_and_kept() {
+        let build = |p: &std::path::Path| crate::HostBuilder::new(p).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (a, b) = (build(d1.path()), build(d2.path()));
+        let id = host_id(&a);
+        assert!(id.starts_with("hst"));
+        assert_eq!(a.store.kv_get(NS, "host").unwrap(), Some(json!(id)));
+        let rev = a.store.kv_core_revision();
+        assert_eq!(host_id(&a), id);
+        assert_eq!(a.store.kv_core_revision(), rev, "no second write");
+        assert_ne!(host_id(&b), id, "per profile, not per process");
+        // A stored id (an earlier run's) is adopted, not replaced.
+        let d3 = tempfile::tempdir().unwrap();
+        let fresh = build(d3.path());
+        fresh.store.kv_set(NS, "host", &json!("hst_earlier")).unwrap();
+        assert_eq!(host_id(&fresh), "hst_earlier");
     }
 
     #[test]

@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentType } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
-import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, visibleFields } from "./core";
+import { Badge, Button, Chip, ChipGroup, Dialog, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
+import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
+import { AssignedAgentPlanReview } from "./AssignedAgentPlanReview";
+import type { CompletionReference, TaskReview } from "./portal";
+import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
-import { TaskSheet } from "./TaskSheet";
-import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, RiskPills, WorkPill } from "./parts";
+import { boardDoneColumn, reviewMoveReason } from "./core";
+import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
-import { BoardSettings } from "./BoardSettings";
-import { ChooseTemplateCard } from "./Templates";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, postPersonalHeld, startPersonalWork } from "./personal";
+import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork } from "./personal";
+import { useBoardSurface } from "./BoardSurface";
+import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
-import { agentHandoff, runBlockedReason } from "./handoff";
+import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
-import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
@@ -27,13 +31,102 @@ import type { Sort, ViewMode } from "./table";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
-import { TableView } from "./TableView";
-import { TimelineView } from "./TimelineView";
-import { MilestoneManager, ProgressMark } from "./Milestones";
 import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
+
+type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
+function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  const ensure = () => (pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; }));
+  const Comp = function LazyPanel(props: P) {
+    const [Inner, setInner] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setInner(() => cached); return; }
+      let live = true;
+      ensure().then((c) => { if (live) setInner(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Inner ? <Inner {...props} /> : null;
+  } as LazyComponent<P>;
+  Comp.preload = () => { if (!cached) void ensure().catch(() => {}); };
+  return Comp;
+}
+
+const TaskSheet = lazyPanel(() => import("./TaskSheet").then((m) => m.TaskSheet));
+const BoardSettings = lazyPanel(() => import("./BoardSettings").then((m) => m.BoardSettings));
+const ChooseTemplateCard = lazyPanel(() => import("./Templates").then((m) => m.ChooseTemplateCard));
+const TableView = lazyPanel(() => import("./TableView").then((m) => m.TableView));
+const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.TimelineView));
+const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
+
+type ReviewedTaskView = { title: string; notes: string; fields: FieldValues;
+  dependencies: Pick<BlockedBy, "id" | "done">[]; referenceRevision?: string | undefined };
+
+/** The revision a completion review was opened against; a snapshot without one is no longer reviewable. */
+function reviewedRevisionOf(snapshot: { completionReviewedRevision?: string }): string {
+  if (!snapshot.completionReviewedRevision) throw new Error("This review is no longer current.");
+  return snapshot.completionReviewedRevision;
+}
+
+function LinkedCompletionReview({ reference }: { reference: CompletionReference }) {
+  return <section aria-label="Linked review reference">
+    <div class="cap">Linked review</div>
+    {reference.availability === "current" ? <>
+      <p class="gate-p">{reference.item.kind === "issue" ? "Issue" : "Pull request"} #{reference.item.number}: {reference.item.title}</p>
+      <p class="gate-p">Mirrored status: {reference.item.state || "Not provided"}</p>
+    </> : <p class="gate-p">Linked review details are unavailable. {reference.availability === "disconnected"
+      ? "The source is disconnected." : reference.availability === "no_access"
+        ? "The source no longer allows access." : "Portal could not refresh the reference."}</p>}
+  </section>;
+}
+
+function ReviewChanges({ previous, current, defs, people, reference }: {
+  previous: ReviewedTaskView; current: Task; defs: FieldDef[]; people: Person[]; reference?: CompletionReference | undefined;
+}) {
+  const fieldEdits = fieldsPatch(defs, previous.fields, current.fields ?? {});
+  const fields = defs.filter((d) => Object.hasOwn(previous.fields, d.id) && Object.hasOwn(fieldEdits, d.id));
+  const before = new Map(previous.dependencies.map((b) => [b.id, b]));
+  const currentDependencies = current.blockedBy ?? [];
+  const currentIds = new Set(currentDependencies.map((b) => b.id));
+  const removed = previous.dependencies.filter((b) => !currentIds.has(b.id)).length;
+  const changed = currentDependencies.filter((b) => !before.has(b.id) || !!before.get(b.id)?.done !== !!b.done);
+  const titleChanged = previous.title !== current.title;
+  const notesChanged = previous.notes !== (current.notes || "");
+  const referenceChanged = previous.referenceRevision !== reference?.revision;
+  const fieldText = (def: FieldDef, value: unknown) => valueWords(def, value, people).join(", ") || "Not set";
+  return <section aria-label="Changes since your earlier review">
+    <p class="gate-p">The task changed after your earlier review. Review the current version before closing it.</p>
+    {titleChanged && <p class="gate-p"><b>Previous title: </b>{previous.title}</p>}
+    {notesChanged && <p class="gate-p" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+      <b>Previous notes or checklist: </b>{previous.notes || "No notes or checklist."}
+    </p>}
+    {fields.length > 0 && <ul class="gate-list" aria-label="Changed fields">
+      {fields.map((def) => {
+        const oldValue = fieldText(def, previous.fields[def.id]);
+        const newValue = fieldText(def, current.fields?.[def.id]);
+        return <li key={def.id}><b>{def.name}: </b>{oldValue === newValue ? "Value changed" : `${oldValue} → ${newValue}`}</li>;
+      })}
+    </ul>}
+    {(changed.length > 0 || removed > 0) && <ul class="gate-list" aria-label="Changed dependencies">
+      {changed.map((b) => <li key={b.id}>
+        {before.has(b.id) ? (b.done ? "Completed: " : "Reopened: ") : "Added: "}{b.title}
+      </li>)}
+      {!!removed && <li>{removed} {removed === 1 ? "dependency no longer shown" : "dependencies no longer shown"}</li>}
+    </ul>}
+    {referenceChanged && <p class="gate-p">{reference ? "The linked review reference changed. Check its current status below."
+      : "Portal no longer lists a linked review reference for this task."}</p>}
+    {!titleChanged && !notesChanged && !fields.length && !changed.length && !removed && !referenceChanged &&
+      <p class="gate-p">The displayed title, notes, fields and dependencies are unchanged. Review the current version below.</p>}
+    <div class="cap">Current version</div>
+  </section>;
+}
+
+const FOCUS_COOLDOWN_MS = 250;
+const SEARCH_DEBOUNCE_THRESHOLD = 100;
+const SEARCH_DEBOUNCE_MS = 120;
 
 const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline" };
 
@@ -77,15 +170,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
   const api = useMemo(() => local?.api ?? apiFor(ctx), [local, ctx.account, ctx.workspace, ctx.project]);
+  // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
+  const linkApi = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx, Date.now, SURFACE_WRITER).api : null), [personal, ctx.workspace]);
   const [data, setData] = useState<BoardData | null>(null);
   const [me, setMe] = useState<{ id: string; name: string } | null>(personal ? PERSONAL_ME : null);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("everyone");
   const [kind, setKind] = useState<KindFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
+  const quickAddFlight = useRef(false);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ column: string; index: number } | null>(null);
   const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
@@ -94,6 +191,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
+  const colsRef = useRef<HTMLDivElement>(null);
+  const colsCue = useCallback(() => {
+    const el = colsRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = colsRef.current;
+    colsCue();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(colsCue);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const [undo, setUndo] = useState<UndoMove | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -103,11 +217,53 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [msManager, setMsManager] = useState<{ focus: string | "new" | null } | null>(null);
   // a blocked move waiting on the reader; `refused` once the portal turned down "move anyway" (the reader cannot force)
   const [held, setHeld] = useState<{ id: string; column: string; at: number | undefined; blockers: BlockedBy[]; refused?: boolean } | null>(null);
+  type CompletionRequest = { api: typeof api; id: string; column: string; at: number | undefined; record: boolean; force: boolean; workflowRevision: string };
+  type CompletionReview = { task: string; workflow: string; view: ReviewedTaskView; authorized?: boolean };
+  type CompletionPreview = { request: CompletionRequest } & (
+    { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; snapshot: TaskReview & { completionProof: string } }
+  );
+  const [completion, setCompletion] = useState<CompletionPreview | null>(null);
+  const pendingReview = useRef<CompletionRequest | null>(null);
+  const [refreshingCompletion, setRefreshingCompletion] = useState<CompletionRequest | null>(null);
+  const completionRead = useRef<object | null>(null);
+  const planCompletion = completion?.kind === "ready" ? completion.snapshot.assignedPlanCompletion : undefined;
+  const planCloseBlock = planCompletion?.status === "awaiting-publication" ? "Waiting for the author to publish the revised Agent plan."
+    : planCompletion?.status === "awaiting-decision" ? "Sign off on the revised Agent plan before marking this task done."
+    : planCompletion?.status === "changes-requested" ? "Changes to the revised Agent plan are still unresolved." : undefined;
+  const staleReviewedView = useRef<{ api: typeof api; taskId: string; checkScope: unknown; reviewed: CompletionReview }>();
+  const closeCompletion = () => { pendingReview.current = null; completionRead.current = null; setRefreshingCompletion(null); setCompletion(null); };
+  const reviewedBefore = staleReviewedView.current;
+  const compared = completion?.kind === "ready" && reviewedBefore?.api === api
+    && reviewedBefore.taskId === completion.request.id
+    && reviewedBefore.reviewed.workflow === completion.request.workflowRevision
+    && reviewedBefore.reviewed.task !== completion.snapshot.completionProof ? reviewedBefore : undefined;
+  const liveBoardApi = useRef<typeof api | null>(api);
+  const handoffRead = useRef<{ api: typeof api }>();
+  useLayoutEffect(() => {
+    liveBoardApi.current = api;
+    return () => { liveBoardApi.current = null; pendingReview.current = null; staleReviewedView.current = undefined; handoffRead.current = undefined; };
+  }, [api]);
+  const checkStore = useMemo(() => !personal && ctx.account && me?.id
+    ? completionPending(mini.kv, { account: ctx.account, workspace: ctx.workspace, project: ctx.project, reviewer: me.id })
+    : null, [personal, ctx.account, ctx.workspace, ctx.project, me?.id]);
+  const checkScope = useRef(checkStore);
+  const [savedChecks, setSavedChecks] = useState<{ store: typeof checkStore; entries: PendingCompletion[] } | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
+  useEffect(() => {
+    checkScope.current = checkStore;
+    setChecking(null);
+    if (checkStore) void checkStore.list().then((entries) => {
+      if (checkScope.current === checkStore) setSavedChecks({ store: checkStore, entries });
+    }).catch(() => {});
+    return () => { checkScope.current = null; };
+  }, [checkStore]);
+  const pendingChecks = savedChecks?.store === checkStore ? savedChecks?.entries ?? [] : [];
   const [announce, setAnnounce] = useState("");
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const stale = useRef(false); // a refresh was skipped because a write or drag was under way: do it when that ends
   const busy = useRef(0); // writes in flight: the poll waits for them
+  const completing = useRef(new Set<string>());
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
@@ -134,9 +290,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const drive = useCallback(async () => {
     if (!local || driving.current) return;
     driving.current = true;
-    try { if (await drivePersonalWork(local, runPersonalTask, { stop: stopPersonalTask, budgetMs: VIEW_RUN_BUDGET_MS })) await load(true); }
-    catch { /* the Agent is not here: the tasks stay queued */ }
-    finally { driving.current = false; await load(true); }
+    let ran = 0;
+    let errored = false;
+    try { ran = await drivePersonalWork(local, runPersonalTask, { stop: stopPersonalTask, budgetMs: VIEW_RUN_BUDGET_MS }); }
+    catch { errored = true; /* the Agent is not here: the tasks stay queued */ }
+    finally {
+      driving.current = false;
+      if (ran > 0 || errored) await load(true);
+    }
   }, [local, load]);
   // the owner starts a personal task an app or an agent wrote, having read it in the sheet
   const startWork = useCallback(async (t: Task) => {
@@ -167,17 +328,29 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
 
   useEffect(() => {
-    void load().then(() => sync()).then(() => drive());
+    let lastResumeAt = Date.now();
+    const refreshOnResume = () => {
+      const now = Date.now();
+      if (now - lastResumeAt < FOCUS_COOLDOWN_MS) return;
+      lastResumeAt = now;
+      void load(true);
+    };
+    void load().then(() => {
+      // Preload interactive secondary chunks in the background once the board has loaded so opening a task or switching views (`v`) is instant.
+      TaskSheet.preload();
+      TableView.preload();
+      TimelineView.preload();
+    }).then(() => sync()).then(() => drive());
     if (!personal) whoAmI(ctx.account ?? "").then(setMe).catch(() => {});
-    const onFocus = () => void load(true);
+    const onFocus = () => refreshOnResume();
     window.addEventListener("focus", onFocus);
-    const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
+    const offVis = mini.on("visibility", (v) => { if (v) refreshOnResume(); });
     return () => { window.removeEventListener("focus", onFocus); offVis(); };
   }, [load]);
   // polling is the safety net: slower while live events are flowing, and idle while the pane is hidden
   useEffect(() => {
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, live ? POLL_LIVE_MS : POLL_PLAIN_MS);
-    return () => window.clearInterval(poll);
+    // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
+    return mini.activeInterval(() => void load(true), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
   // the view and sort are remembered for this workspace or project
@@ -189,7 +362,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => { off = true; };
   }, [prefs, ctx.project]);
   const savePrefs = (v: ViewMode, s: Sort | null) => { if (prefsLoaded.current) void prefs.set(prefsKey(ctx), { view: v, sort: s }).catch(() => {}); };
-  const chooseView = (v: ViewMode) => { setView(v); savePrefs(v, sort); };
+  const keepPendingAdd = () => {
+    if (!quickAddFlight.current) return false;
+    say("Wait for the task creation to finish before switching.");
+    return true;
+  };
+  const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
+  const chooseView = (v: ViewMode) => {
+    if (v === view || keepPendingAdd()) return;
+    setView(v); savePrefs(v, sort);
+  };
   const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
   // a task named in the view params (from My tasks) opens its sheet once the board is there
@@ -208,12 +390,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const id = wanted.current;
     wanted.current = undefined;
     if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toast("That task was not found on this board. It may be on another board, or deleted.");
+    else mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   }, [data, wantTick]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];
-  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Team board"); } catch { /* not hosted */ } }, [viewTitle]);
+  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Board"); } catch { /* not hosted */ } }, [viewTitle]);
 
   const meId = me?.id ?? "";
   const can = data?.can ?? { write: false, delete: false, columns: false };
@@ -229,16 +411,34 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
   const columns = data?.board.columns ?? [];
   const today = dayString(new Date());
-  const doneColumn = columns[columns.length - 1]?.id;
+  const doneColumn = boardDoneColumn(data?.board);
+  const reviewWorkflow = data?.board.reviewWorkflow;
+  const firstAddColumn = columns.find((c) => c.id !== reviewWorkflow?.doneColumn)?.id ?? "todo";
+  // Debounce search query on large boards so typing stays responsive; small boards filter immediately.
+  const taskCount = data?.tasks.length ?? 0;
+  useEffect(() => {
+    if (!query || taskCount < SEARCH_DEBOUNCE_THRESHOLD) { setDebouncedQuery(query); return; }
+    const t = window.setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [query, taskCount]);
+  const effectiveQuery = !query || taskCount < SEARCH_DEBOUNCE_THRESHOLD ? query : debouncedQuery;
+
   // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
   const msSel = milestones.find((m) => m.id === msFilter);
   const effMs = msFilter === "none" || msSel ? msFilter : ""; // a milestone that was deleted stops filtering
   const searched = useMemo(
-    () => applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), query), effMs),
-    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people, query, effMs],
+    () => applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), effectiveQuery), effMs),
+    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people, effectiveQuery, effMs],
   );
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
+  const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
+  const allAgents = useMemo(() => agentNames(tasks, defs), [tasks, defs]);
+  const orderedMilestones = useMemo(() => orderMilestones(milestones), [milestones]);
+  const msProgress = useMemo(
+    () => new Map(milestones.map((m) => [m.id, milestoneProgress(m, tasks, doneColumn)])),
+    [milestones, tasks, doneColumn],
+  );
   const { groups, heads } = useMemo(() => {
     const g = groupByColumn(columns, shown);
     const h = new Map<string, TaskGroup>();
@@ -251,7 +451,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
-  const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!query.trim() || quick.length > 0 || !!effMs;
+  const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!effMs;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
   const mePerson = people.find((x) => x.id === meId);
@@ -260,66 +460,263 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
+  /** A timeline bar dragged to another day: the task's due date moves there. */
+  const reschedule = async (t: Task, due: string) => {
+    if (!data || t.due === due) return;
+    try {
+      const fresh = await api.updateTask(t.id, { due, ...(!data.board.personal ? { base: t } : {}) });
+      replaceTask(fresh);
+      say(`${t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+    } catch (e) { setError(explain(e)); }
+  };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
     replaceTask(t);
     void sync(true);
     if (old && (old.column !== t.column || (old.milestoneId ?? null) !== (t.milestoneId ?? null))) reloadMilestones(); // its counts changed
   };
-  const onRun = (t: Task) => {
+  const onRun = async (t: Task) => {
     const why = runBlockedReason(t, data?.board);
     if (why) { setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
-    const ms = milestones.find((m) => m.id === t.milestoneId) ?? null;
-    runWithAgent(t, data?.board, { milestone: ms, progress: ms ? milestoneProgress(ms, tasks, doneColumn) : null });
+    const handoff = (card: Task) => {
+      const ms = milestones.find((m) => m.id === card.milestoneId) ?? null;
+      runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null });
+    };
+    if (personal) { handoff(t); return; }
+    if (!ctx.account || handoffRead.current) return;
+    const attempt = { api };
+    handoffRead.current = attempt;
+    try {
+      // Always read the card, including when it was unassigned on the rendered board.
+      const [review, who] = await Promise.all([api.task(t.id), whoAmI(ctx.account)]);
+      const fresh = review.task;
+      if (handoffRead.current !== attempt || liveBoardApi.current !== api) return;
+      const blocked = sharedHandoffReason(t, fresh, who?.id);
+      if (blocked) {
+        if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);
+        mini.ui.toastError(blocked);
+        return;
+      }
+      const approved = runBlockedReason(fresh, data?.board);
+      if (approved) { replaceTask(fresh); setOpenId(t.id); mini.ui.toast(approved); return; }
+      const assigneeId = assignedUserId(fresh);
+      if (assigneeId) {
+        const orgId = bare(ctx.org);
+        const reviewedRevision = review.reviewedRevision;
+        if (!orgId || !reviewedRevision || !/^[0-9a-f]{64}$/.test(reviewedRevision)) {
+          mini.ui.toastError("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal.");
+          return;
+        }
+        // The shell can fall back to an older Agent's main view. Pass no prompt or other launch effect.
+        mini.ui.openView({ app: "dev.mini.agent", view: "assigned-task-plan", slot: "pane", newInstance: true,
+          params: { assignment: { account: ctx.account, hostWorkspace: ctx.workspace, orgId, workspaceId: fresh.workspaceId,
+            projectId: fresh.projectId ?? null, boardId: fresh.boardId, taskId: fresh.id, assigneeId, reviewedRevision } } });
+        mini.ui.toast("Review this assignment in Agent before drafting a plan.");
+        return;
+      }
+      handoff(fresh);
+    } catch {
+      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
+    } finally {
+      if (handoffRead.current === attempt) handoffRead.current = undefined;
+    }
   };
   const replaceTask = (t: Task) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === t.id ? { ...x, ...t } : x)) } : d));
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }
-    catch (e) { mini.ui.toast(explain(e)); void load(); }
+    catch (e) { mini.ui.toastError(explain(e)); void load(); }
     finally { busy.current--; flush(); }
   };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
+  // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
+  const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
+  const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
+  const refreshChecks = async (store: NonNullable<typeof checkStore>) => {
+    const entries = await store.list().catch(() => undefined);
+    if (entries && currentChecks(store)) setSavedChecks({ store, entries });
+  };
+  const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
+    await store.clear(entry).catch(() => {
+      if (currentChecks(store)) mini.ui.toastError("Mini could not remove the local completion check.");
+    });
+    await refreshChecks(store);
+  };
+  const readCompletion = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
+    if (!currentChecks(store)) return;
+    const status = await api.readCompletionReceipt?.(entry.taskId, entry.taskRevision, entry.workflowRevision).catch(() => undefined);
+    if (!currentChecks(store)) return;
+    const destination = columns.find((c) => c.id === entry.destination)?.name ?? entry.destination;
+    const message = status?.receipt
+      ? "Portal recorded your review of this task version."
+      : status?.column === entry.destination
+        ? `The task is now in ${destination}, but Portal has no matching record of your review.`
+        : status
+          ? "Portal has no matching record of your review. Mini did not resend the move."
+          : "Mini could not confirm whether Portal recorded your review. Mini did not resend the move.";
+    if (status?.receipt) mini.ui.toast(message); else mini.ui.toastError(message);
+    say(message);
+    if (status?.receipt) await forgetCheck(store, entry);
+    else await refreshChecks(store);
+    if (currentChecks(store)) {
+      stale.current = true;
+      flush(); // A write in flight defers the refresh until its finally block.
+    }
+  };
+  const actOnCompletion = async (entry: PendingCompletion, action: "check" | "forget") => {
+    if (!checkStore || checking || completing.current.has(entry.taskId) || !currentChecks(checkStore)) return;
+    setChecking(entry.generation);
+    try {
+      if (action === "check") await readCompletion(checkStore, entry);
+      else await forgetCheck(checkStore, entry);
+    } finally { if (currentChecks(checkStore)) setChecking(null); }
+  };
+
 
   // ---- adding
   const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
     const t = title.trim();
-    if (!t) return false;
+    if (!t || quickAddFlight.current) return false;
+    if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
     const fields = fieldsPatch(shownDefs, {}, values);
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
-    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
-    if (!made) return false;
-    setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
-    void sync(true);
-    return true;
+    quickAddFlight.current = true;
+    try {
+      const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
+      if (!made || liveBoardApi.current !== api) return false;
+      setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
+      void sync(true);
+      return true;
+    } finally { quickAddFlight.current = false; }
   };
 
   // ---- moving
+  const readCompletionPreview = async (request: CompletionRequest, boardId: Task["boardId"], reviewColumn: string, fromColumn: string) => {
+    if (pendingReview.current !== request || liveBoardApi.current !== request.api) return;
+    const read = {};
+    completionRead.current = read;
+    const currentRead = () => completionRead.current === read && pendingReview.current === request && liveBoardApi.current === request.api;
+    setRefreshingCompletion(request);
+    try {
+      const snapshot = await request.api.readTaskReview?.(request.id);
+      if (!currentRead()) return;
+      const completionProof = snapshot?.completionReviewedRevision ?? snapshot?.reviewedRevision;
+      if (!snapshot || typeof completionProof !== "string" || !completionProof) {
+        setCompletion({ request, kind: "error", message: "This Portal cannot confirm the exact task version. Update Portal before closing reviewed work here." });
+      } else if (snapshot.task.id !== request.id || snapshot.task.boardId !== boardId || snapshot.task.column !== reviewColumn) {
+        setCompletion({ request, kind: "error", message: "This task is no longer in Review on this board. Refresh the board before trying again." });
+        void load();
+      } else if (snapshot.completionAuthority && snapshot.completionAuthority.workflowRevision !== request.workflowRevision) {
+        setCompletion({ request, kind: "error", message: "The board's review workflow changed. Refresh before trying again." });
+        void load();
+      } else {
+        const denied = reviewMoveReason(data?.board, fromColumn, request.column, meId, snapshot.completionAuthority?.canComplete);
+        if (denied) setCompletion({ request, kind: "error", message: denied });
+        else setCompletion({ request, kind: "ready", snapshot: { ...snapshot,
+          completionProof: snapshot.assignedPlanCompletion?.status === "signed-off" ? snapshot.assignedPlanCompletion.reviewedRevision : completionProof } });
+      }
+    } catch (e) {
+      if (currentRead()) setCompletion({ request, kind: "error", message: explain(e) });
+    } finally {
+      if (currentRead()) { completionRead.current = null; setRefreshingCompletion(null); }
+    }
+  };
+
   /** Moves a card and keeps the way back: `at` counts the whole column, filters aside. */
-  const applyMove = async (id: string, column: string, at: number | undefined, record = true, force = false) => {
+  const applyMove = async (id: string, column: string, at: number | undefined, record = true, force = false,
+    reviewed?: CompletionReview) => {
     const cur = tasks.find((t) => t.id === id);
-    if (!cur || !can.write) return;
+    if (!cur || !can.write || completing.current.has(id)) return;
     if (cur.column === column && at === undefined) return;
+    const workflow = reviewWorkflow;
+    const authority = cur.projectId && workflow?.requireExactReview ? (reviewed ? reviewed.authorized : "pending") : undefined;
+    const reason = reviewMoveReason(data?.board, cur.column, column, meId, authority);
+    if (reason) { mini.ui.toast(reason); return; }
+    const confirmCompletion = !!workflow && column === workflow.doneColumn && cur.column !== column;
+    if (reviewed && (!confirmCompletion || workflow.revision !== reviewed.workflow)) {
+      mini.ui.toast("The board's review workflow changed. Open the task and review it again.");
+      void load();
+      return;
+    }
+    if (confirmCompletion && !reviewed) {
+      if (pendingReview.current?.api === api) return;
+      const request = { api, id, column, at, record, force, workflowRevision: workflow.revision };
+      pendingReview.current = request;
+      setCompletion({ request, kind: "loading" });
+      await readCompletionPreview(request, cur.boardId, workflow.reviewColumn, cur.column);
+      return;
+    }
     // a blocked task leaving the first column: ask before starting it anyway (the portal would answer 409)
     if (!force && leavesFirstColumnBlocked(cur, columns, column)) { setHeld({ id, column, at, blockers: openBlockers(cur) }); return; }
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
-    setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
-    setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
+    const place = () => {
+      setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
+      setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
+    };
+    if (confirmCompletion) completing.current.add(id);
+    else place();
     busy.current++;
+    let saved: PendingCompletion | undefined;
     try {
-      const done = await api.moveTask(id, force ? { column, index: at, force: true } : { column, index: at });
+      if (reviewed) {
+        if (!checkStore || !currentChecks(checkStore)) {
+          mini.ui.toastError("Mini could not save a private completion check. Mini did not send the move.");
+          return;
+        }
+        try {
+          const reservation = await checkStore.reserve({ taskId: id, taskRevision: reviewed.task, workflowRevision: reviewed.workflow, destination: column });
+          if (!currentChecks(checkStore)) return;
+          if (reservation.kind === "pending") {
+            await refreshChecks(checkStore);
+            if (currentChecks(checkStore)) mini.ui.toastError("Check the pending completion for this task first. Mini did not send the move.");
+            return;
+          }
+          saved = reservation.entry;
+        } catch (e) {
+          if (currentChecks(checkStore)) mini.ui.toastError(`${explain(e)} Mini did not send the move.`);
+          return;
+        }
+      }
+      // Task reads first advertised an exact revision for PATCH. Older move endpoints can ignore it.
+      const done = reviewed
+        ? await api.updateTask(id, { column, index: at, force, workflowRevision: reviewed.workflow, reviewedRevision: reviewed.task })
+        : await api.moveTask(id, { column, index: at, force, workflowRevision: workflow?.revision });
+      if (saved && checkStore) await forgetCheck(checkStore, saved);
+      if (reviewed && !currentChecks(checkStore)) return;
+      if (staleReviewedView.current?.taskId === id) staleReviewedView.current = undefined;
+      if (confirmCompletion && done.column === column) place();
       replaceTask(done);
       if (cur.column !== column) void sync(true);
       if (plan) { setUndo(plan); say(moveAnnouncement(plan)); }
     } catch (e) {
+      const code = typeof e === "object" && e !== null && "code" in e ? e.code : undefined;
       const gate = blockedGate(e);
-      if (gate) { setData((d) => (d ? { ...d, tasks: before } : d)); setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn)); setHeld({ id, column, at, blockers: gate.blockers, refused: force }); }
-      else { mini.ui.toast(explain(e)); void load(); }
-    } finally { busy.current--; flush(); }
+      if (saved && checkStore && !gate && (code === undefined || code === "upstream_error" || code === "network_error" || code === "timeout" || code === "internal")) {
+        await readCompletion(checkStore, saved);
+      } else {
+        if (saved && checkStore) await forgetCheck(checkStore, saved);
+        if (reviewed && !currentChecks(checkStore)) return;
+        if (gate) {
+          if (!confirmCompletion) {
+            setData((d) => (d ? { ...d, tasks: before } : d));
+            setMilestones((ms) => adjustProgress(ms, { milestoneId: cur.milestoneId, column }, cur.column, doneColumn));
+          }
+          setHeld({ id, column, at, blockers: gate.blockers, refused: force });
+        } else {
+          const reason = typeof e === "object" && e !== null && "detail" in e
+            && typeof e.detail === "object" && e.detail !== null && "reason" in e.detail ? e.detail.reason : undefined;
+          if (reviewed && code === "conflict" && reason === "reviewed_task_changed") {
+            // Only retain what this reviewer saw, in this mounted account/board. Never write it to storage.
+            staleReviewedView.current = { api, taskId: id, checkScope: checkStore, reviewed };
+          }
+          mini.ui.toastError(explain(e)); void load();
+        }
+      }
+    } finally { completing.current.delete(id); busy.current--; flush(); }
   };
   const doMove = async (id: string, column: string, index?: number) => {
     const cur = tasks.find((t) => t.id === id);
@@ -354,8 +751,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const list = groups[t.column] ?? [];
     const pos = list.findIndex((x) => x.id === t.id);
     let target: [string, number | undefined] | null = null;
-    if (e.key === "ArrowRight" && i < columns.length - 1) target = [columns[i + 1]!.id, undefined];
-    else if (e.key === "ArrowLeft" && i > 0) target = [columns[i - 1]!.id, undefined];
+    const nextColumn = columns[i + 1];
+    const prevColumn = columns[i - 1];
+    if (e.key === "ArrowRight" && nextColumn) target = [nextColumn.id, undefined];
+    else if (e.key === "ArrowLeft" && i > 0 && prevColumn) target = [prevColumn.id, undefined];
     else if (e.key === "ArrowUp" && pos > 0) target = [t.column, pos - 1];
     else if (e.key === "ArrowDown" && pos < list.length - 1) target = [t.column, pos + 1];
     if (!target) return;
@@ -365,28 +764,59 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
 
   // ---- drag and drop (HTML5: works with a mouse; Alt+arrows is the keyboard way)
+  // Cache card midpoints per column and throttle dragover updates with rAF so dragging never forces 60Hz layout reflows.
+  const colMids = useRef<{ column: string; scrollTop: number; mids: number[] } | null>(null);
+  const dragRaf = useRef(0);
+  const dragPending = useRef<{ column: string; el: HTMLElement; y: number } | null>(null);
+  const measureColumnMids = (column: string, el: HTMLElement): number[] => {
+    const body = el.querySelector<HTMLElement>(".col-body");
+    const scrollTop = body ? body.scrollTop : el.scrollTop;
+    const cached = colMids.current;
+    if (cached && cached.column === column && cached.scrollTop === scrollTop) return cached.mids;
+    const mids = [...el.querySelectorAll<HTMLElement>("[data-task]")]
+      .filter((n) => n.dataset.task !== dragRef.current)
+      .map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+    colMids.current = { column, scrollTop, mids };
+    return mids;
+  };
+  const cancelDragRaf = () => {
+    if (dragRaf.current) { cancelAnimationFrame(dragRaf.current); dragRaf.current = 0; }
+    dragPending.current = null;
+  };
   const startDrag = (e: DragEvent, t: Task) => {
     e.dataTransfer?.setData("text/plain", t.id);
     if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
     dragRef.current = t.id;
+    colMids.current = null;
+    cancelDragRaf();
     setDrag({ id: t.id });
   };
-  const endDrag = () => { dragRef.current = null; setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
+  const endDrag = () => { dragRef.current = null; colMids.current = null; cancelDragRaf(); setDrag(null); setDropAt(null); window.setTimeout(flush, 0); };
   const overColumn = (e: DragEvent, column: string) => {
     if (!dragRef.current) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    const el = e.currentTarget as HTMLElement;
-    const mids = [...el.querySelectorAll<HTMLElement>("[data-task]")]
-      .filter((n) => n.dataset.task !== dragRef.current)
-      .map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
-    const index = indexFromY(mids, e.clientY);
-    setDropAt((p) => (p && p.column === column && p.index === index ? p : { column, index }));
+    dragPending.current = { column, el: e.currentTarget as HTMLElement, y: e.clientY };
+    if (!dragRaf.current) {
+      dragRaf.current = requestAnimationFrame(() => {
+        dragRaf.current = 0;
+        const p = dragPending.current;
+        dragPending.current = null;
+        if (!p || !dragRef.current) return;
+        const mids = measureColumnMids(p.column, p.el);
+        const index = indexFromY(mids, p.y);
+        setDropAt((prev) => (prev && prev.column === p.column && prev.index === index ? prev : { column: p.column, index }));
+      });
+    }
   };
   const dropOn = (e: DragEvent, column: string) => {
     e.preventDefault();
     const id = dragRef.current;
-    const at = dropAt?.column === column ? dropAt.index : undefined;
+    const pending = dragPending.current;
+    let at = dropAt?.column === column ? dropAt.index : undefined;
+    if (pending && pending.column === column) {
+      at = indexFromY(measureColumnMids(column, pending.el), pending.y);
+    }
     endDrag();
     if (id) void doMove(id, column, at);
   };
@@ -397,10 +827,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
-    else if (intent === "create") setAdding(columns[0]?.id ?? "todo");
+    else if (intent === "create") startAdding(firstAddColumn);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
+    else if (intent === "edit") {
+      // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id) setOpenId(id);
+    }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
       const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));
@@ -440,22 +875,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const empty = !!data && tasks.length === 0 && adding === null;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
-  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const newTask = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const headRight = (
+    <>
+      <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
+      {newTask}
+    </>
+  );
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
-            <h1 class="sr-only">Team board</h1>
+            <h1 class="sr-only">Board</h1>
             {data && <Badge>{tasks.length}</Badge>}
             <span class="tb-head-sub muted">{headSub}</span>
             {headRight}
           </div>
         ) : (
-          <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
+          <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
         {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
+        {!!pendingChecks.length && data && (
+          <section aria-label="Pending completion checks" class="gate">
+            <div class="cap">Pending completion checks</div>
+            <p class="gate-p">Checking Portal does not resend a move. Forgetting a check only removes it from this device.</p>
+            <ul class="gate-list">{pendingChecks.map((entry) => (
+              <li key={entry.generation}>
+                <span>{tasks.find((task) => task.id === entry.taskId)?.title ?? "Task not shown on this board"}</span>{" "}
+                <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "check")}>Check Portal</Button>{" "}
+                <Button size="sm" disabled={checking !== null} onClick={() => void actOnCompletion(entry, "forget")}>Forget local check</Button>
+              </li>
+            ))}</ul>
+          </section>
+        )}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Filters">
           <Segmented<Filter> label="Show tasks for" value={filter} onChange={setFilter}
             items={[{ value: "everyone", label: <><Icon name="users" size={13} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={13} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={13} /> Agents</> }]} />
@@ -482,9 +936,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
               <select class="inp sm" aria-label="Filter by milestone" value={effMs} onChange={(e) => setMsFilter((e.target as HTMLSelectElement).value)}>
                 <option value="">All milestones</option>
                 <option value="none">No milestone</option>
-                {orderMilestones(milestones).map((m) => <option value={m.id}>{milestoneOption(m, milestoneProgress(m, tasks, doneColumn))}</option>)}
+                {orderedMilestones.map((m) => <option value={m.id}>{milestoneOption(m, msProgress.get(m.id) ?? { done: 0, total: 0 })}</option>)}
               </select>
-              {msSel && (() => { const pr = milestoneProgress(msSel, tasks, doneColumn); return <ProgressMark done={pr.done} total={pr.total} />; })()}
+              {msSel && (() => { const pr = msProgress.get(msSel.id) ?? { done: 0, total: 0 }; return <ProgressMark done={pr.done} total={pr.total} />; })()}
             </span>
           )}
           {groupDefs.length > 0 && view === "board" && (
@@ -505,16 +959,24 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <Icon name="search" size={13} />
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+                e.preventDefault();
+                if (e.repeat) return;
+                if (e.currentTarget.value) {
+                  e.currentTarget.value = "";
+                  setQuery("");
+                } else e.currentTarget.blur();
+              }} />
             {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
           </span>
-          <span class="tb-chips" role="group" aria-label="Quick filters">
+          <ChipGroup label="Quick filters">
             {QUICK_FILTERS.map((q) => (
-              <button type="button" key={q.id} class={`tb-chip${quick.includes(q.id) ? " on" : ""}`} aria-pressed={quick.includes(q.id)} title={q.hint} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>
-                {q.label} <span class="num">{counts[q.id]}</span>
-              </button>
+              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
             ))}
-          </span>
+          </ChipGroup>
           <span class="grow" />
           {data && filtering && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
@@ -527,7 +989,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </div>
 
       {error && !data && (
-        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: 10 }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
+        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
       )}
 
       {data && data.board.onboarded === false && canConfigure && (
@@ -545,42 +1007,177 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && empty && (
         <div class="tb-empty">
           <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
-            action={can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(columns[0]?.id ?? "todo")}>New task</Button> : undefined} />
+            action={can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : undefined} />
         </div>
       )}
 
       {data && !empty && view === "table" && (
         <TableView tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
-          filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={agentNames(tasks, defs)} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+          filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {data && !empty && view === "timeline" && (
-        <TimelineView tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length}
-          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} />
+        <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
+          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined} />
       )}
 
       {data && !empty && view === "board" && (
-        <div class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns">
+        <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(groupByColumn(columns, tasks)[c.id] ?? []).length}
-              heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={agentNames(tasks, defs)} meId={meId}
+            <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
+              heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} adding={adding === c.id} onAdd={() => setAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
+              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
               onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
         </div>
       )}
 
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} meId={meId} api={api} today={today} agents={agentNames(tasks, defs)} milestones={milestones} canApprove={canApprove}
-          onClose={() => setOpenId(null)} onSaved={afterSave} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
-          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast("Task deleted"); void sync(true); }} />
+        <TaskSheet presenceRoom={presenceRoom} key={open.id} task={open} data={data} linked={surface.strip(open.id)} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+          onClose={() => setOpenId(null)} onSaved={afterSave} onReviewCompletion={(column) => {
+            if (reviewWorkflow?.doneColumn !== column || open.column === column) {
+              mini.ui.toast("The task or its review workflow changed. Open the current task again.");
+              void load();
+              return;
+            }
+            const reason = reviewMoveReason(data.board, open.column, column, meId,
+              open.projectId && reviewWorkflow.requireExactReview ? "pending" : undefined);
+            if (reason) { mini.ui.toast(reason); return; }
+            setOpenId(null);
+            void applyMove(open.id, column, undefined);
+          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
         <MilestoneManager milestones={milestones} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
+      )}
+      {completion && completion.request.api === api && (
+        <Dialog title="Review task before closing" width={480} onClose={closeCompletion}
+          footer={<><Button onClick={closeCompletion}>{completion.kind === "error" ? "Close" : "Cancel"}</Button>
+            {completion.kind === "ready" && !planCloseBlock && <Button kind="primary"
+              disabled={refreshingCompletion === completion.request} onClick={() => {
+              const { request, snapshot } = completion;
+              if (pendingReview.current !== request || completionRead.current) return;
+              closeCompletion();
+              void applyMove(request.id, request.column, request.at, request.record, request.force,
+                { task: snapshot.completionProof, workflow: request.workflowRevision, authorized: snapshot.completionAuthority?.canComplete,
+                  view: {
+                    title: snapshot.task.title, notes: snapshot.task.notes || "",
+                    fields: structuredClone(Object.fromEntries(shownDefs.map((def) => [def.id, snapshot.task.fields?.[def.id]]))),
+                    dependencies: (snapshot.task.blockedBy ?? []).map(({ id, done }) => ({ id, done })),
+                    referenceRevision: snapshot.completionReference?.revision,
+                  } });
+            }}>Mark as done</Button>}</>}>
+          {completion.kind === "loading" && <p class="gate-p" role="status">Loading the current task…</p>}
+          {completion.kind === "error" && <ErrorNote error={completion.message} />}
+          {completion.kind === "ready" && <div class="gate">
+            {planCompletion && <section aria-label="Assigned plan completion">
+              <p class="gate-p" role="status">{planCloseBlock ?? "The revised Agent plan is signed off. Closing the task is separate."}</p>
+              <Button disabled={refreshingCompletion === completion.request} onClick={() => {
+                const { request, snapshot } = completion;
+                if (reviewWorkflow?.revision === request.workflowRevision)
+                  void readCompletionPreview(request, snapshot.task.boardId, reviewWorkflow.reviewColumn, snapshot.task.column);
+              }}>Check completion readiness</Button>
+            </section>}
+            {compared && compared.checkScope === checkStore &&
+              <ReviewChanges previous={compared.reviewed.view} current={completion.snapshot.task} defs={shownDefs} people={people}
+                reference={completion.snapshot.completionReference} />}
+            <h3>{completion.snapshot.task.title}</h3>
+            <p class="gate-p" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {completion.snapshot.task.notes || "No notes or checklist."}
+            </p>
+            {shownDefs.filter((d) => !isEmptyValue(completion.snapshot.task.fields?.[d.id])).map((d) => (
+              <p key={d.id} class="gate-p"><b>{d.name}: </b>
+                <CardField def={d} value={completion.snapshot.task.fields?.[d.id]} people={people} today={today} />
+              </p>
+            ))}
+            {completion.snapshot.completionReference && <LinkedCompletionReview reference={completion.snapshot.completionReference} />}
+            {api.readAssignedAgentReviewPlan && api.assignedAgentPlanSignoff && meId && ctx.account && ctx.workspace && completion.snapshot.completionAuthority?.canComplete
+              && completion.snapshot.completionReviewedRevision && pendingReview.current === completion.request && (
+                <AssignedAgentPlanReview
+                  key={JSON.stringify([ctx.account, ctx.workspace, ctx.project, meId, completion.request.id, completion.snapshot.completionReviewedRevision])}
+                  read={async () => {
+                    const { request, snapshot } = completion;
+                    const reviewedRevision = snapshot.completionReviewedRevision;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !reviewedRevision) return null;
+                    const plan = await api.readAssignedAgentReviewPlan?.(request.id, request.workflowRevision, reviewedRevision);
+                    return pendingReview.current === request && liveBoardApi.current === api ? plan ?? null : null;
+                  }}
+                  signoff={async (method, plan) => {
+                    const { request, snapshot } = completion;
+                    const reviewedRevision = snapshot.completionReviewedRevision;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !reviewedRevision) return false;
+                    const signed = await api.assignedAgentPlanSignoff?.(method, {
+                      taskId: request.id, resultId: plan.id, reviewerId: meId, planDigest: plan.digest,
+                      workflowRevision: request.workflowRevision, reviewedRevision,
+                    });
+                    return pendingReview.current === request && liveBoardApi.current === api && signed === true;
+                  }}
+                  scope={{ account:ctx.account, workspace:ctx.workspace, project:ctx.project, reviewer:meId,
+                    task:completion.request.id, workflow:completion.request.workflowRevision, revision:completion.snapshot.completionReviewedRevision }}
+                  current={() => pendingReview.current === completion.request && liveBoardApi.current === api}
+                  decideRevision={async (plan, revised, input) => {
+                    const { request, snapshot } = completion;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !api.assignedRevisedPlanDecision)
+                      throw new Error("This review is no longer current.");
+                    return api.assignedRevisedPlanDecision({
+                      taskId:request.id, resultId:plan.id, reviewerId:meId, planDigest:plan.digest,
+                      workflowRevision:request.workflowRevision, reviewedRevision:reviewedRevisionOf(snapshot),
+                    },revised,input);
+                  }}
+                  readSuccessor={api.readPublishedAgentSuccessor ? async (plan,parent) => {
+                    const { request, snapshot } = completion;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !api.readPublishedAgentSuccessor)
+                      throw new Error("This review is no longer current.");
+                    return api.readPublishedAgentSuccessor({
+                      taskId:request.id,resultId:plan.id,reviewerId:meId,planDigest:plan.digest,
+                      workflowRevision:request.workflowRevision,reviewedRevision:reviewedRevisionOf(snapshot),
+                    },parent);
+                  } : undefined}
+                  decideSuccessor={api.assignedSuccessorDecision ? async (plan,successor,input) => {
+                    const { request, snapshot } = completion;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !api.assignedSuccessorDecision)
+                      throw new Error("This review is no longer current.");
+                    return api.assignedSuccessorDecision({
+                      taskId:request.id,resultId:plan.id,reviewerId:meId,planDigest:plan.digest,
+                      workflowRevision:request.workflowRevision,reviewedRevision:reviewedRevisionOf(snapshot),
+                    },successor,input);
+                  } : undefined}
+                  readRevision={async plan => {
+                    const { request, snapshot } = completion;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !api.readPublishedAgentRevision)
+                      throw new Error("This review is no longer current.");
+                    return api.readPublishedAgentRevision({
+                      taskId:request.id, resultId:plan.id, reviewerId:meId, planDigest:plan.digest,
+                      workflowRevision:request.workflowRevision, reviewedRevision:reviewedRevisionOf(snapshot),
+                    });
+                  }}
+                  changes={async (method, plan, feedback) => {
+                    const { request, snapshot } = completion;
+                    if (pendingReview.current !== request || liveBoardApi.current !== api || !api.assignedAgentPlanChange)
+                      throw new Error("This review is no longer current.");
+                    if (method === "POST") setRefreshingCompletion(request);
+                    try {
+                      return await api.assignedAgentPlanChange(method,{
+                        taskId:request.id, resultId:plan.id, reviewerId:meId, planDigest:plan.digest,
+                        workflowRevision:request.workflowRevision, reviewedRevision:reviewedRevisionOf(snapshot),
+                      },feedback);
+                    } finally {
+                      if (method === "POST" && reviewWorkflow?.revision === request.workflowRevision)
+                        void readCompletionPreview(request, snapshot.task.boardId, reviewWorkflow.reviewColumn, snapshot.task.column);
+                    }
+                  }} />
+              )}
+            {!!completion.snapshot.task.blockedBy?.length && <>
+              <div class="cap">Dependencies</div>
+              <ul class="gate-list">{completion.snapshot.task.blockedBy.map((b) => <li key={b.id}>{b.title}{b.done ? " · done" : " · open"}</li>)}</ul>
+            </>}
+          </div>}
+        </Dialog>
       )}
       {held && (
         <BlockedMoveDialog title={tasks.find((t) => t.id === held.id)?.title ?? "This task"} columnName={columns.find((c) => c.id === held.column)?.name ?? held.column} blockers={held.blockers}
@@ -600,6 +1197,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${UNDO_MS}ms` }} />
         </div>
       )}
+      {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
   );
@@ -608,7 +1206,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
 function ColumnView(p: {
   column: Column; tasks: Task[]; total: number; filtered: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
-  canWrite: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
+  /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
+  alsoOn: (taskId: string) => string;
+  canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const items: preact.ComponentChildren[] = [];
@@ -619,7 +1219,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -629,11 +1229,11 @@ function ColumnView(p: {
         <span class="name" title={p.column.name}>{p.column.name}</span>
         <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length}/${p.total}` : p.total}</span>
         <span class="grow" />
-        {p.canWrite && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
+        {p.canWrite && p.allowAdd && <IconButton icon="plus" label={`Add a task to ${p.column.name}`} onClick={p.onAdd} />}
       </div>
       <div class="col-body">
         {items}
-        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <div class="col-empty">{p.filtered && p.total > 0 ? "None match the filter" : "No tasks"}</div>}
+        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} class="col-empty" title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>
@@ -645,42 +1245,66 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
 }) {
   const [text, setText] = useState("");
   const [values, setValues] = useState<FieldValues>({});
+  const currentTitle = useRef("");
+  const currentValues = useRef<FieldValues>({});
   const [sending, setSending] = useState(false);
+  const submitting = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
-    if (!ready || sending) return;
+    const title = currentTitle.current;
+    const fields = currentValues.current;
+    if (submitting.current || !title.trim() || missingRequired(defs, fields).length) return;
+    submitting.current = true;
     setSending(true);
-    const ok = await onSubmit(text, values);
-    setSending(false);
-    if (ok) { setText(""); setValues({}); ref.current?.focus(); }
+    try {
+      if (await onSubmit(title, fields)) {
+        currentTitle.current = ""; currentValues.current = {};
+        setText(""); setValues({});
+        const input = ref.current;
+        const focus = document.activeElement;
+        if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
+      }
+    } finally {
+      submitting.current = false;
+      setSending(false);
+    }
   };
+  const close = () => { if (!submitting.current) onClose(); };
   return (
     <div class="quick">
-      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} disabled={sending}
-        onInput={(e) => setText((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } else if (e.key === "Escape") { e.stopPropagation(); onClose(); } }} />
+      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
+        onInput={(e) => { if (!submitting.current) { currentTitle.current = e.currentTarget.value; setText(currentTitle.current); } }}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
+          else if (e.key === "Escape") { e.stopPropagation(); close(); }
+        }} />
       {defs.map((d) => {
         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
         return (
           <div class="quick-f" key={d.id}>
             <label id={`${id}-l`} for={id} class="lbl">{d.name} <span class="req" aria-label="required">*</span></label>
-            <FieldControl def={d} value={values[d.id]} onChange={(v) => setValues((cur) => ({ ...cur, [d.id]: v }))} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
+            <FieldControl def={d} value={values[d.id]} onChange={(v) => {
+              if (submitting.current) return;
+              currentValues.current = { ...currentValues.current, [d.id]: v };
+              setValues(currentValues.current);
+            }} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
           </div>
         );
       })}
       <div class="quick-actions">
         <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
-        <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
+        <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Done</Button>
       </div>
     </div>
   );
 }
 
-function Card({ task, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
-  task: Task; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, alsoOn = "", cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+  task: Task; alsoOn?: string; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = dueInfo(task.due, today);
@@ -697,6 +1321,7 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       <span class="t-title" id={titleId}>{task.title}</span>
       {(labels.length > 0 || blockedByServer(task) || highRisk || isDecision(task)) && <span class="t-labels">{isDecision(task) && <Pill kind={reviewOverdue(task, today) ? "warn" : "agent"} icon="check">Decision{reviewOverdue(task, today) ? " · review due" : ""}</Pill>}<BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
       {milestone && <MilestoneBadge title={milestone} />}
+      {alsoOn && <span class="t-also"><Icon name="link" size={11} /> {alsoOn}</span>}
       {cardDefs.some((d) => !isEmptyValue(task.fields?.[d.id])) && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       <span class="t-meta">
         <AssigneeMark task={task} />
@@ -707,8 +1332,8 @@ function Card({ task, cardDefs, people, today, milestone, personal, selected, dr
       </span>
     </button>
     {isBotTask(task) && <BotRun taskId={task.id} />}
-    <button type="button" class="t-run" aria-label={gate === "open" ? "Run with Agent" : "Approval needed before running with Agent"} aria-describedby={titleId}
-      title={gate === "open" ? "Run with Agent" : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
+    <button type="button" class="t-run" aria-label={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : "Approval needed before running with Agent"} aria-describedby={titleId}
+      title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={13} />
     </button>
     </div>

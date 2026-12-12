@@ -1,14 +1,15 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
-import { recordVisit, updateTitle } from "./core/history";
+import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
-import { loadDownloads, loadSitePerms } from "./live";
+import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { loadThumbs } from "./thumbs";
 
@@ -34,9 +35,25 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (raw.searchEngine === "google" || raw.searchEngine === "bing" || raw.searchEngine === "duckduckgo") s.searchEngine = raw.searchEngine;
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
+  if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
+  if (raw.pdfLinks === "reader" || raw.pdfLinks === "ask" || raw.pdfLinks === "keep") s.pdfLinks = raw.pdfLinks;
+  if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
+  if (typeof raw.labsLookAgain === "boolean") s.labsLookAgain = raw.labsLookAgain;
+  if (typeof raw.labsAskWhere === "boolean") s.labsAskWhere = raw.labsAskWhere;
+  if (typeof raw.labsGathered === "boolean") s.labsGathered = raw.labsGathered;
+  if (typeof raw.labsZoom === "boolean") s.labsZoom = raw.labsZoom;
+  if (typeof raw.labsDownloads === "boolean") s.labsDownloads = raw.labsDownloads;
+  if (typeof raw.labsTypeset === "boolean") s.labsTypeset = raw.labsTypeset;
+  if (typeof raw.labsXray === "boolean") s.labsXray = raw.labsXray;
+  if (typeof raw.labsRewrite === "boolean") s.labsRewrite = raw.labsRewrite;
+
+  if (typeof raw.labsLens === "boolean") s.labsLens = raw.labsLens;
+  if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
+  if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
+  if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   return s;
 }
 
@@ -116,24 +133,51 @@ function publishTabs(base: TabsState) {
   }
 }
 
-/** Apply tab actions on top of the latest stored state, then store the result. */
-export function dispatch(...actions: TabAction[]): Promise<TabsState> {
-  const local = tabs.peek();
-  if (!pendingTabs.length) settledTabs = local;
-  pendingTabs.push(actions);
-  // Queue before publishing: a signal effect can synchronously dispatch another action.
-  const saved = enqueue(async () => {
+/** Debounce for batches of only cosmetic tab changes (see core/saveBatch.ts); a quit or hidden page flushes them. */
+export const TAB_SAVE_DEBOUNCE_MS = 500;
+const TAB_SAVE_MAX_WAIT_MS = 2000;
+
+/** Changes nothing else depends on being stored at once: a late title, which tab is in front, a last-used time. */
+const cosmetic = (a: TabAction) =>
+  a.type === "activate" || a.type === "touch" || (a.type === "update" && Object.keys(a.patch).every((k) => k === "title"));
+
+// One read and compare-and-swap write per batch, not per dispatch: dispatches join the batch until its save starts.
+const tabSaves = saveBatcher<TabAction, TabsState>({
+  run: async (groups) => {
+    const actions = groups.flat();
     const base = settledTabs;
     const next = await saveTabs(actions, base).catch((e) => {
       console.warn("tabs not saved", e);
       return actions.reduce(tabsReducer, base);
     });
-    pendingTabs.shift();
+    pendingTabs.splice(0, groups.length);
     publishTabs(next);
     return next;
-  });
+  },
+  urgent: (a) => !cosmetic(a),
+  enqueue: (job) => { void enqueue(job); },
+  debounceMs: TAB_SAVE_DEBOUNCE_MS,
+  maxWaitMs: TAB_SAVE_MAX_WAIT_MS,
+});
+
+/**
+ * Apply tab actions on top of the latest stored state, then store the result. The returned promise settles once it
+ * is stored. A dispatch of only cosmetic actions that nobody waits on is stored within `TAB_SAVE_DEBOUNCE_MS`, with
+ * whatever else is dispatched meanwhile; awaiting it (or `.then`) stores it at once.
+ */
+export function dispatch(...actions: TabAction[]): Promise<TabsState> {
+  const local = tabs.peek();
+  if (!pendingTabs.length) settledTabs = local;
+  pendingTabs.push(actions);
+  // Queue before publishing: a signal effect can synchronously dispatch another action (it joins this batch).
+  const saved = tabSaves.add(actions);
   tabs.value = actions.reduce(tabsReducer, local);
   return saved;
+}
+
+/** Store tab changes still waiting for their debounce. Called on pagehide, a hidden page and beforeunload. */
+export function flushTabs(): Promise<void> {
+  return tabSaves.flush();
 }
 
 /** Re-read tabs written by other views (sidebar, other panes). Keeps this view's active tab. */
@@ -213,17 +257,26 @@ async function mirrorToHost(visits: PendingVisit[], titles: { url: string; title
   if (posted.length) hostHistory.value = [...hostHistory.value, ...posted];
 }
 
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => { void flushHistory(); });
+// Leaving (quit, reload, view closed) or going to the background: store what still waits, tabs first.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { void flushTabs(); void flushHistory(); });
+  window.addEventListener("beforeunload", () => { void flushTabs(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flushTabs(); });
+}
 
 export async function loadHistory() {
   history.value = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
   await loadHostHistory();
 }
 
+let hostHistoryRead = 0;
+
 /** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
 export async function loadHostHistory() {
+  const read = ++hostHistoryRead;
   try {
     const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
+    if (read !== hostHistoryRead) return;
     hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
   } catch { /* standalone, locked or an older host */ }
 }
@@ -233,21 +286,78 @@ export async function loadHostHistory() {
  * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
  */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+  // Visits still waiting locally must not be sent to the host after the deletion.
+  const keep = ({ at, title, ...visit }: PendingVisit) =>
+    !!pred && !pred({ ...visit, title: title ?? "", visitedAt: at });
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  if (!pred) pendingTitles = [];
   return enqueue(async () => {
     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
     const next = pred ? cur.filter((h) => !pred(h)) : [];
-    history.value = next;
     await mini.kv.set(KV.history, next);
+    history.value = next;
     if (!pred) {
-      try { await mini.request("POST", "/api/v1/data/clear-browsing", {}); hostHistory.value = []; } catch { /* the host list stays; the page still shows it */ }
-      return;
+      try {
+        await mini.request("POST", "/api/v1/data/clear-browsing", {});
+        hostHistoryRead++;
+        hostHistory.value = [];
+        return true;
+      } catch { return false; }
     }
     const gone = hostHistory.value.filter(pred);
     for (const g of gone) {
       if (!g.id) continue;
-      try { await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`); } catch { return; }
+      try {
+        await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
+        hostHistoryRead++;
+        hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
+      } catch { return false; }
     }
-    if (gone.length) { const ids = new Set(gone.map((g) => g.id)); hostHistory.value = hostHistory.value.filter((h) => !ids.has(h.id)); }
+    return true;
+  });
+}
+
+export interface RangeClear {
+  /** The host confirmed the deletion. */
+  ok: boolean;
+  /** The entries taken from the Browser's own list (what Undo can put back). */
+  removed: HistoryEntry[];
+  /** Rows the host deleted from its sealed history (null: it did not say). Those cannot come back. */
+  host: number | null;
+}
+
+/**
+ * BRW-18: delete every visit at or after `since` (the last hour, today), from the Browser's own list and, through Delete
+ * Browsing Data with `since`, from the host's history and the Browser's list in every workspace. Visits still waiting to be
+ * saved or mirrored in that range go too.
+ */
+export function clearHistorySince(since: number): Promise<RangeClear> {
+  const keep = (v: PendingVisit) => v.at < since;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  return enqueue(async () => {
+    const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+    const removed = cur.filter((h) => h.visitedAt >= since);
+    const next = removed.length ? cur.filter((h) => h.visitedAt < since) : cur;
+    if (removed.length) await mini.kv.set(KV.history, next);
+    history.value = next;
+    try {
+      const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
+      hostHistoryRead++;
+      hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
+      return { ok: true, removed, host: typeof r?.host === "number" ? r.host : null };
+    } catch { return { ok: false, removed, host: null }; }
+  });
+}
+
+/** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
+export function restoreHistory(back: HistoryEntry[]): Promise<void> {
+  return enqueue(async () => {
+    const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+    const next = restoreEntries(cur, back);
+    await mini.kv.set(KV.history, next);
+    history.value = next;
   });
 }
 
@@ -259,15 +369,19 @@ export async function loadBookmarks() {
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
   return enqueue(async () => {
-    let cur: BookmarksState;
-    try { cur = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks(); } catch { cur = bookmarks.value; }
-    const next = fn(cur);
-    bookmarks.value = next;
-    await mini.kv.set(KV.bookmarks, next);
-    return next;
+    const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks);
+      const cur = stored ?? emptyBookmarks();
+      const next = fn(cur);
+      if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
+      bookmarks.value = next;
+      return next;
+    }
+    throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark };
+export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 
@@ -288,7 +402,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
   tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
-  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms()]);
+  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();
   ready.value = true;
 }

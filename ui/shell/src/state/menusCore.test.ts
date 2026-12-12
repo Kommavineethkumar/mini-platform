@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { bindShellHooks, appsStarting, watchNavigation } from "./menusCore";
+import { bindShellHooks, appsStarting, paletteClosedOnly, watchNavigation } from "./menusCore";
 import { appMenu, finishAppMenu, showAppMenu } from "./appMenu";
 
 describe("menus end when the person goes somewhere else", () => {
@@ -105,5 +105,14 @@ describe("an app starting while a menu is open", () => {
     watchNavigation(() => where.value, close, appsStarting);
     where.value = "v2|v1,v2|||w";
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe("paletteClosedOnly", () => {
+  it("is the palette closing with nothing else changing (D-30), and nothing else", () => {
+    expect(paletteClosedOnly("v1|v1,v2|palette||w1||", "v1|v1,v2|||w1||")).toBe(true);
+    expect(paletteClosedOnly("v1|v1,v2|||w1||", "v1|v1,v2|palette||w1||")).toBe(false);
+    expect(paletteClosedOnly("v1|v1,v2|palette||w1||", "v2|v1,v2|||w1||")).toBe(false);
+    expect(paletteClosedOnly("v1|v1,v2|palette||w1||", "v1|v1,v2|||w2||")).toBe(false);
   });
 });

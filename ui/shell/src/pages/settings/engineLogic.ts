@@ -28,7 +28,9 @@ const generic = (label: string) => !label.trim() || /^(system|built-?in|default)
 export function engineTitle(e: EngineInfo, platform: Platform): string {
   if (e.builtIn) {
     if (/^built-?in/i.test(e.label)) return e.label;
-    return `Built-in · ${generic(e.label) ? nameOfBuiltIn[platform] : e.label}`;
+    // The host may already say so ("WebKit (built in)"): "Built-in · WebKit", not "built in" twice.
+    const label = e.label.replace(/\s*\(built[- ]?in\)\s*$/i, "");
+    return `Built-in · ${generic(label) ? nameOfBuiltIn[platform] : label}`;
   }
   if (e.family === "chromium") return "Chromium · developer preview";
   if (e.family === "webkit") return /webkit/i.test(e.label) ? e.label : "WebKit";
@@ -81,6 +83,44 @@ export function startProblem(e: Pick<EngineInfo, "builtIn" | "available" | "down
   if (e.builtIn || !e.available || !e.downloaded) return undefined;
   const m = e.startError?.message;
   return typeof m === "string" && m.trim() ? m.trim() : undefined;
+}
+
+/**
+ * How far an engine pack is behind upstream Chrome, as the host reports it on the engine row (ER1, ENG-08): a warning past 21 days,
+ * a refusal to start past 42. Only the host's own words and count are used: no age is worked out here. Undefined when the host
+ * reports nothing to say (Built-in, a pack without `minUpstream`, a build that is recent enough).
+ */
+export interface Staleness { level: "warn" | "refused"; days?: number; text: string }
+
+export function stalenessOf(e: Pick<EngineInfo, "builtIn" | "stale" | "staleDays" | "warning" | "reason">): Staleness | undefined {
+  if (e.builtIn) return undefined;
+  const days = typeof e.staleDays === "number" && Number.isFinite(e.staleDays) && e.staleDays >= 0 ? Math.floor(e.staleDays) : undefined;
+  const words = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  if (e.stale === "warn") {
+    const text = words(e.warning);
+    return text ? { level: "warn", days, text } : undefined;
+  }
+  if (e.stale === "refused") {
+    const text = words(e.reason) ?? words(e.warning);
+    return text ? { level: "refused", days, text } : undefined;
+  }
+  return undefined;
+}
+
+/** The chip on the engine row: "23 days behind", "Refused · 44 days behind" (no number when the host gave none). */
+export function stalePill(s: Staleness): string {
+  const age = s.days !== undefined ? `${s.days} ${s.days === 1 ? "day" : "days"} behind` : undefined;
+  if (s.level === "refused") return age ? `Refused · ${age}` : "Refused: too old";
+  return age ?? "Update soon";
+}
+
+/** The engine-pack age past which the host will not start a pack (ER1, CONTRACT § 3.6); the host's sentence carries the pack's own count. */
+export const REFUSE_AFTER_DAYS = 42;
+
+/** The plain line under the host's sentence: what the person can do about it here. */
+export function staleAdvice(s: Staleness, name: string, inUse: boolean): string {
+  if (s.level === "refused") return inUse ? `Make Built-in the default, or look for an update to ${name} in Library › Updates.` : `Look for an update to ${name} in Library › Updates to use it again.`;
+  return `${name} still starts for now; Mini stops starting an engine more than ${REFUSE_AFTER_DAYS} days behind. Look for an update in Library › Updates.`;
 }
 
 export interface FeatureRow { label: string; value: string; on: boolean }
@@ -217,12 +257,32 @@ export function switchCopy(from: EngineInfo | undefined, to: EngineInfo): Switch
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "Moved 214 cookies · some sites may ask you to sign in again". */
-export function switchToast(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">): string {
-  const tail = "some sites may ask you to sign in again";
-  const moved = r?.cookies?.moved;
-  if (typeof moved === "number" && moved > 0) return `Moved ${plural(moved, "cookie")} · ${tail}`;
-  return `${to ? `Switched to ${shortName(to)}` : "Engine switched"} · ${tail}`;
+/** The host's names for the site storage a switch leaves behind (`notMoved`), in plain words. */
+const STORAGE_WORDS: Record<string, string> = { localStorage: "local storage", indexedDB: "IndexedDB", serviceWorkers: "service workers", cache: "cache" };
+const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
+const listWords = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * ENG-03: the one line after a switch, naming what moved and what was skipped, from the host's own counts (`cookies.moved`,
+ * `cookies.skipped`, `notMoved`). Shown also when nothing moved. Nothing is worked out: a count the host did not send is said to be
+ * missing, never guessed. `migrate` false (no cookies were asked for) says so instead of "no cookies moved".
+ * "Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local storage, IndexedDB, service workers and cache."
+ */
+export function switchResultLine(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">, migrate = true): string {
+  const head = `${to ? `Switched to ${shortName(to)}` : "Engine switched"}.`;
+  const moved = count(r?.cookies?.moved);
+  const skipped = count(r?.cookies?.skipped);
+  let cookies: string;
+  if (!migrate) cookies = "Cookies were not carried over.";
+  else if (moved === undefined) cookies = skipped === undefined ? "Mini did not say how many cookies moved or were skipped." : `Mini did not say how many cookies moved; ${skipped} skipped.`;
+  else {
+    const m = moved > 0 ? `Moved ${plural(moved, "cookie")}` : "No cookies moved";
+    cookies = skipped === undefined ? `${m}; Mini did not say how many were skipped.` : `${m}; ${skipped > 0 ? `${skipped} skipped` : "none skipped"}.`;
+  }
+  const notMoved: unknown = r?.notMoved;
+  const left = Array.isArray(notMoved) ? notMoved.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => STORAGE_WORDS[x] ?? x) : [];
+  const storage = left.length ? ` Not moved: ${listWords(left)}.` : "";
+  return `${head} ${cookies}${storage}`;
 }
 
 /** Warnings the host adds to a switch, joined for display. */

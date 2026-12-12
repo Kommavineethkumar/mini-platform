@@ -1,6 +1,6 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -10,7 +10,11 @@ import { bare, fmtTime, plural } from "../util";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
+import { PacketHistory } from "./PacketHistory";
+import { PacketCorrections } from "./PacketCorrections";
+import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
+import { PartnerWorkOrders } from "./PartnerWorkOrders";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -19,11 +23,18 @@ export function Shared() {
   const s = useSession();
   const [tab, setTab] = useState<Tab>(isTab(s.nav.params.tab) ? s.nav.params.tab : "snapshots");
   useEffect(() => { if (isTab(s.nav.params.tab)) setTab(s.nav.params.tab); }, [s.nav.params.tab]);
+  const consumed = useRef<typeof s.nav.params>();
+  const params = s.nav.params;
+  const takeSnapshotLaunch = useCallback(() => {
+    if (!params.snapshot || consumed.current === params) return;
+    consumed.current = params;
+    return params.snapshot;
+  }, [params]);
   return (
     <Page>
       <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
       <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
-      {tab === "snapshots" ? <Snapshots /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
+      {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
 }
@@ -34,6 +45,7 @@ function Partners({ initial }: { initial?: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <OpenPartnerShare initial={initial} Body={({ view }) => <SnapshotBody view={view} />} />
       <PartnerShares />
+      <PartnerWorkOrders />
     </div>
   );
 }
@@ -43,17 +55,52 @@ function Partners({ initial }: { initial?: string }) {
 const PAGE = 50;
 type KindFilter = "" | (typeof SNAPSHOT_KINDS)[number];
 
-function Snapshots() {
+function Snapshots({ takeLaunch }: { takeLaunch: () => string | undefined }) {
   const s = useSession();
-  const org = bare(s.org.id);
   const [kind, setKind] = useState<KindFilter>("");
   const [where, setWhere] = useState("");
   const [mine, setMine] = useState(false);
+  const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
+    { value: `ws:${bare(w.id)}`, label: w.name },
+    ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
+  ])];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <div class="portal-toolbar">
+        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
+        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
+        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
+      </div>
+      <SnapshotList key={JSON.stringify([kind, where, mine])} kind={kind} where={where} mine={mine} takeLaunch={takeLaunch} />
+    </div>
+  );
+}
+
+function SnapshotList({ kind, where, mine, takeLaunch }: { kind: KindFilter; where: string; mine: boolean; takeLaunch: () => string | undefined }) {
+  const s = useSession();
+  const org = bare(s.org.id);
   const [older, setOlder] = useState<SnapshotMeta[]>([]);
   const [end, setEnd] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
-  const [busy, wrap] = useBusy();
-
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<object>();
+  const deletion = useRef<AbortController>();
+  const mounted = useRef(false);
+  const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
+  const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
+  useLayoutEffect(() => {
+    const launched = takeLaunch();
+    if (launched) openSnapshot(launched);
+  }, [takeLaunch]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current = undefined;
+      closeDeleteReview();
+    };
+  }, []);
   const filter = useMemo(() => ({
     kind: kind || undefined,
     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
@@ -61,38 +108,57 @@ function Snapshots() {
     mine,
   }), [kind, where, mine]);
   const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
-  useEffect(() => { setOlder([]); setEnd(false); }, [org, filter]);
-  // the first page reloads itself on a snapshots flush (its `live`); older pages are dropped so the list restarts from it
-  useLive(["snapshots"], () => { setOlder([]); setEnd(false); });
-
+  useLive(["snapshots"], () => {
+    pending.current = undefined;
+    setBusy(false);
+    setOlder([]);
+    setEnd(false);
+  });
   const items = [...(res.data ?? []), ...older];
-  const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [
-    { value: `ws:${bare(w.id)}`, label: w.name },
-    ...w.projects.map((p) => ({ value: `p:${bare(p.id)}`, label: `${w.name} › ${p.name}` })),
-  ])];
-
-  const loadOlder = () => wrap(async () => {
+  const loadOlder = async () => {
     const last = items[items.length - 1];
-    if (!last) return;
+    if (!last || res.loading || pending.current) return;
+    const request = {};
+    pending.current = request;
+    setBusy(true);
     try {
       const more = await api.snapshots(org, { ...filter, limit: PAGE, before: last.createdAt });
-      setOlder((x) => [...x, ...more.filter((m) => !items.some((i) => i.id === m.id))]);
+      if (pending.current !== request) return;
+      setOlder(x => [...x, ...more.filter(m => !items.some(i => i.id === m.id))]);
       if (more.length < PAGE) setEnd(true);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
-
+    } catch (e) {
+      if (pending.current === request) toast((e as Error).message, "error");
+    } finally {
+      if (pending.current === request) {
+        pending.current = undefined;
+        setBusy(false);
+      }
+    }
+  };
   const remove = async (m: SnapshotMeta) => {
-    if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
-    return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
+    if (!mounted.current || deletion.current || api.getAccount() !== s.account) return false;
+    const review = new AbortController();
+    deletion.current = review;
+    const current = () => !review.signal.aborted && api.getAccount() === s.account;
+    try {
+      if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
+      await api.deleteSnapshot(org, m.id, s.account);
+      if (!current()) return true;
+      setOlder(x => x.filter(i => i.id !== m.id));
+      setOpenId(id => id === m.id ? null : id);
+      await res.reload();
+      if (current()) toast(`Deleted “${m.title}”`, "ok");
+      return true;
+    } catch (e) {
+      if (current()) toast((e as Error).message, "error");
+      return false;
+    } finally {
+      if (deletion.current === review) deletion.current = undefined;
+    }
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div class="portal-toolbar">
-        <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
-        {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
-        <Checkbox checked={mine} onChange={setMine} label="Only mine" />
-      </div>
+    <>
       <Async res={res} rows={4} isEmpty={(d) => d.length === 0}
         empty={<EmptyState icon="link" title={mine || kind || where ? "Nothing matches" : "Nothing shared yet"} sub={mine || kind || where ? "Clear the filters to see everything shared with you." : "When a teammate shares a board, an agent run, a note or a dashboard, it shows up here, read-only."} />}>
         {() => (
@@ -100,10 +166,10 @@ function Snapshots() {
             <ul class="portal-list" aria-label="Shared snapshots">
               {items.map((m) => (
                 <li key={m.id} class="portal-row">
-                  <button type="button" class="portal-rowbtn" onClick={() => setOpenId(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
+                  <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span class="ell" style={{ display: "block", fontSize: 13, fontWeight: 600 }}>{m.title}</span>
+                      <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
                     </span>
                     {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{fmtBytes(m.size)}</span> : null}
@@ -112,19 +178,19 @@ function Snapshots() {
                 </li>
               ))}
             </ul>
-            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy} onClick={loadOlder}>Show older snapshots</Button></div>}
+            {(res.data?.length ?? 0) >= PAGE && !end && <div><Button disabled={busy || res.loading} onClick={loadOlder}>Show older snapshots</Button></div>}
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet id={openId} onClose={() => setOpenId(null)} onDelete={remove} />}
-    </div>
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
+    </>
   );
 }
 
-function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> }) {
+export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> }) {
   const s = useSession();
-  const res = useResource(() => api.snapshot(id), [id]);
-  const snap = res.data;
+  const res = useResource(() => api.snapshot(id, s.account), [id, s.account], false, ["snapshots"]);
+  const snap = res.error ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
   const reviews = useResource(() => (packet && snap?.projectId ? api.packetReviews(s.org.id, snap.projectId, id) : Promise.resolve(new Map<number, ReviewView[]>())), [id, snap?.projectId, !!packet]);
   const [sharing, setSharing] = useState(false);
@@ -151,6 +217,16 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
             ]} />
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
             <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.data} />
+            {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
+              <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}
+                account={s.account} person={s.me.user.id} author={snap.authorId}
+                authorName={snap.authorName ?? s.nameOf(snap.authorId)} title={snap.title} expiresAt={snap.expiresAt} onOpen={onOpen}
+                scope={{ projectId:bare(snap.projectId), snapshotId:snap.id, ...snap.packetLineage }} />}
+            {packet && snap.projectId && snap.packetLineage && <PacketHistory account={s.account} project={snap.projectId}
+              lineage={snap.packetLineage} opened={id} onOpen={onOpen} onRevise={bare(snap.authorId) === bare(s.me.user.id) ? () => mini.ui.openView({
+                app: "dev.mini.browser", view: "main", slot: "pane", newInstance: true,
+                params: { revisePacket: { account: s.account, projectId: bare(snap.projectId), snapshotId: snap.id, ...snap.packetLineage } },
+              }) : undefined} />}
           </>
         )}
     </Sheet>
@@ -160,27 +236,41 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
 export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: Map<number, ReviewView[]> }) {
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
+    case "board": return (
+      <section aria-label="Shared board tasks" style={{ display: "grid", gap: "var(--sp-3)" }}>
+        {view.columns.map((column, index) => (
+          <Section key={index} title={column.name} sub={plural(column.tasks.length, "task")} gap={4}>
+            {column.tasks.length ? <ul class="portal-list">{column.tasks.map((task, row) => (
+              <li key={row} style={{ padding: "var(--sp-15) 0" }}>
+                <strong>{task.title}</strong>
+                {task.notes && <p class="muted" style={{ margin: "var(--sp-05) 0", whiteSpace: "pre-wrap" }}>{task.notes}</p>}
+              </li>
+            ))}</ul> : <p class="muted">No shared tasks in this column.</p>}
+          </Section>
+        ))}
+      </section>
+    );
     case "columns": return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         {view.columns.map((c) => (
           <Section key={c.name} title={c.name} sub={`${c.items.length}`} gap={4}>
-            {c.items.length ? <ul class="portal-list">{c.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: 13, padding: "6px 0" }}>{t}</li>)}</ul> : <div class="muted" style={{ fontSize: 12 }}>Empty</div>}
+            {c.items.length ? <ul class="portal-list">{c.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-15) 0" }}>{t}</li>)}</ul> : <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Empty</div>}
           </Section>
         ))}
       </div>
     );
-    case "list": return <ul class="portal-list">{view.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: 13, padding: "6px 0" }}>{t}</li>)}</ul>;
+    case "list": return <ul class="portal-list">{view.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-15) 0" }}>{t}</li>)}</ul>;
     case "pairs": return <KV keyWidth={140} rows={view.rows.map(([k, v]) => [<span class="mono">{k}</span>, v])} />;
     case "json": return <pre class="mono portal-pre">{view.text}</pre>;
     case "packet": return (
       <Section title={view.title} sub={`${view.entries.length} ${view.entries.length === 1 ? "page" : "pages"} · version ${view.revision}`} gap={8}>
-        <ol class="portal-list" aria-label="Pages in this packet" style={{ margin: 0, paddingLeft: 20 }}>
+        <ol class="portal-list" aria-label="Pages in this packet" style={{ margin: 0, paddingLeft: "var(--sp-5)" }}>
           {view.entries.map((e, i) => (
-            <li key={i} style={{ padding: "6px 0", fontSize: 13 }}>
+            <li key={i} style={{ padding: "var(--sp-15) 0", fontSize: "var(--fs-body)" }}>
               {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
               <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
-              {e.note && <div style={{ marginTop: 2 }}>{e.note}</div>}
-              {e.excerpt && <blockquote class="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
+              {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
               <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} />
             </li>
           ))}
@@ -200,16 +290,16 @@ function EvidenceLine({ entry, reviews }: { entry: PacketView; reviews: ReviewVi
   const status = entryStatus(reviews);
   const [tone, label] = STATUS_PILL[status];
   return (
-    <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+    <div style={{ marginTop: "var(--sp-1)", display: "flex", flexDirection: "column", gap: "var(--sp-05)", fontSize: "var(--fs-sm)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
         {entry.evidence && <Pill kind="neutral">{EVIDENCE_LABEL[entry.evidence]}{entry.by ? ` · ${entry.by}` : ""}</Pill>}
         <Pill kind={tone}>{label}</Pill>
         {entry.capturedAt && <span class="muted">Captured {fmtTime(entry.capturedAt)}</span>}
       </div>
       {reviews.length > 0 && (
-        <ul class="portal-list" aria-label="Reviews of this entry" style={{ margin: 0, paddingLeft: 16 }}>
+        <ul class="portal-list" aria-label="Reviews of this entry" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
           {reviews.map((r) => (
-            <li key={r.reviewerId} style={{ padding: "2px 0" }}>
+            <li key={r.reviewerId} style={{ padding: "var(--sp-05) 0" }}>
               <b>{r.reviewerName}</b> {r.verdict === "verified" ? "verified" : "disputed"} · {CHECK_TEXT[r.check]}{r.checkedAt ? ` · ${fmtTime(r.checkedAt)}` : ""}
               {r.note && <span class="muted"> — {r.note}</span>}
             </li>
@@ -257,7 +347,7 @@ function Skills() {
     : s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ value: bare(p.id), label: `${w.name} › ${p.name}` })));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
         {kind !== "org" && targets.length > 0 && <Select label="" width={220} value={scopeId} options={targets} onChange={setScopeId} />}
@@ -279,8 +369,8 @@ function Skills() {
                     <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
                       <Tile icon="book" size={28} />
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          <span class="mono ell" style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>{k.name}</span>
+                        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
+                          <span class="mono ell" style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>{k.name}</span>
                           <Pill kind="neutral">v{k.version}</Pill>
                           <Pill kind={k.scope?.kind && k.scope.kind !== "org" ? "progress" : "neutral"}>{skillScopeLabel(k.scope, s.org)}</Pill>
                         </span>
@@ -342,7 +432,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
                 {vs.map((v) => (
                   <li key={v.version} class="portal-row">
                     <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setVersion(v.version)}>
-                      <span class="num" style={{ fontWeight: 600, width: 34 }}>v{v.version}</span>
+                      <span class="num" style={{ fontWeight: "var(--fw-semibold)", width: 34 }}>v{v.version}</span>
                       <span style={{ flex: 1, minWidth: 0 }} class="ell">{v.description || "No description"}</span>
                       <span class="muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
                     </button>
@@ -365,7 +455,18 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const [body, setBody] = useState(existing?.body ?? "");
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const review = useMemo(() => ({ open: true, sending: false }), [s.account, org, scope.kind, scopeId, existing?.name]);
+  useLayoutEffect(() => () => { review.open = false; }, [review]);
+  const currentReview = () => review.open && api.getAccount() === s.account;
+  const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
+  const exactDraft = useRef(draft);
+  const editDraft = (field: keyof typeof draft, value: string, paint: (value: string) => void) => {
+    if (!currentReview() || review.sending) return;
+    exactDraft.current = { ...exactDraft.current, [field]: value };
+    paint(value);
+  };
   const errors = skillErrors(draft);
   const current = all.find((k) => k.name === draft.name) ?? null;
   const next = (current?.version ?? 0) + 1;
@@ -373,27 +474,36 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const bytes = utf8Bytes(body);
   const where = skillScopeLabel(scope, s.org);
 
-  const publish = () => wrap(async () => {
+  const publish = async () => {
+    if (!currentReview() || review.sending) return;
+    const latest = exactDraft.current;
+    const reviewed = { ...latest, name: latest.name.trim() };
+    if (reviewed.name !== draft.name || skillUnchanged(reviewed, current)) return;
     setShow(true);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(skillErrors(reviewed)).length) return;
+    review.sending = true;
     try {
-      const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
-      toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
-      await onPublished(k);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
+      await wrap(async () => {
+        const k = await api.publishScopedSkill(org, scope, { name: reviewed.name, description: reviewed.description.trim() || undefined, body: reviewed.body });
+        if (!currentReview()) return;
+        toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
+        await onPublished(k);
+      });
+    } catch (e) { if (currentReview()) toast((e as Error).message, "error"); }
+    finally { review.sending = false; }
+  };
 
   return (
     <Dialog title={existing ? `Publish ${existing.name} v${next}` : scope.kind === "org" ? "New team skill" : `New skill for ${where.replace(/^(Workspace|Project) · /, "")}`}
-      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
+      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
-        onInput={(v) => setName(v.toLowerCase().includes(" ") ? skillSlug(v) : v.toLowerCase())} />
-      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={setDescription} />
+        onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
+      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
       <div>
-        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={setBody} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
-        <div class="hint" style={{ display: "flex", gap: 8 }}>
+        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
+        <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
           <span class="num" style={{ marginLeft: "auto", color: bytes > SKILL_MAX_BYTES ? "var(--danger-ink)" : undefined }}>{fmtBytes(bytes)} of 64 KB</span>
         </div>

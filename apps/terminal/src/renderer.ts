@@ -23,8 +23,8 @@ export interface GlProbe {
 export interface RendererDeps {
   /** Can this webview create a WebGL2 context, and is it a real GPU? */
   probe(): GlProbe;
-  /** Build the addon (the real one is `new WebglAddon()`). */
-  createAddon(): GlAddon;
+  /** Build the addon (the real one may load `@xterm/addon-webgl` asynchronously). */
+  createAddon(): GlAddon | Promise<GlAddon>;
   /** Timer used for the single retry after a context loss. */
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(id: unknown): void;
@@ -85,10 +85,12 @@ export function attachRenderer(term: Terminal, pref: RendererPref, deps: Rendere
   let disposed = false;
   let currentPref = pref;
   let suspended = !!opts.suspended;
+  let loadSeq = 0;
   const subs: ((k: RendererKind, r: string) => void)[] = [];
   const emit = () => subs.forEach((f) => f(kind, reason));
 
   const dropAddon = () => {
+    loadSeq++;
     lossSub?.dispose(); lossSub = null;
     try { addon?.dispose(); } catch { /* the context may already be gone */ }
     addon = null;
@@ -99,11 +101,8 @@ export function attachRenderer(term: Terminal, pref: RendererPref, deps: Rendere
     kind = "dom"; reason = why;
     if (notify && changed) emit();
   };
-  const tryWebgl = (notify: boolean) => {
-    const pick = chooseRenderer(currentPref, deps.probe());
-    if (pick.kind === "dom") { toDom(pick.reason, notify); return; }
+  const mountAddon = (a: GlAddon, notify: boolean) => {
     try {
-      const a = deps.createAddon();
       term.loadAddon(a as never);
       addon = a;
       lossSub = a.onContextLoss(() => {
@@ -117,6 +116,33 @@ export function attachRenderer(term: Terminal, pref: RendererPref, deps: Rendere
       const was = kind;
       kind = "webgl"; reason = "";
       if (notify && was !== "webgl") emit();
+    } catch {
+      try { a.dispose(); } catch { /* ignore */ }
+      toDom("error", notify);
+    }
+  };
+  const tryWebgl = (notify: boolean) => {
+    const pick = chooseRenderer(currentPref, deps.probe());
+    if (pick.kind === "dom") { toDom(pick.reason, notify); return; }
+    const seq = ++loadSeq;
+    try {
+      const created = deps.createAddon();
+      if (created && typeof (created as Promise<GlAddon>).then === "function") {
+        (created as Promise<GlAddon>).then(
+          (a) => {
+            if (disposed || suspended || seq !== loadSeq || currentPref === "dom") {
+              try { a.dispose(); } catch { /* ignore */ }
+              return;
+            }
+            mountAddon(a, true);
+          },
+          () => {
+            if (!disposed && !suspended && seq === loadSeq) toDom("error", true);
+          },
+        );
+        return;
+      }
+      mountAddon(created as GlAddon, notify);
     } catch {
       toDom("error", notify);
     }

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 32 Inbox and island</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The island face and its activity card follow ui/shell/src/frame/Island.tsx (Face, Row, Card); the inbox follows
+   frame/Inbox.tsx (.tb-inbox, .inbox-* rules are in mini-ui.css from frame/inbox.css). Island.tsx draws a few things inline
+   (the five-step bar, the row layout, the extra dots); those inline styles are copied here as classes. */
+.isl-act { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.isl-act .isl-run { border: 0; background: transparent; text-align: left; flex: 1; min-width: 0; color: var(--ink); }
+.isl-act .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.isl-act .st { font-size: calc(11.5px * var(--text-scale)); flex: none; }
+.isl-bar { display: inline-flex; gap: 2px; flex: none; }
+.isl-bar span { width: 11px; height: 3px; border-radius: 2px; background: var(--hair2); transition: background-color var(--dur-layout) var(--ease); }
+.isl-bar span.d { background: var(--ink); } .isl-bar span.c { background: var(--agent); }
+.isl-more { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; }
+.isl-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--fill2); color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; }
+.isl-n { font-size: var(--fs-meta); color: var(--muted); }
+.isl-top { display: flex; align-items: flex-start; gap: 10px; }
+/* The approval card: the four cells (What / Where / Cost / Undo), drawn with kit pieces in a dialog. */
+.ap4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ap4 .cell { padding: 10px 12px; border-radius: var(--r-lg); background: var(--wash); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ap4 .k { font-size: var(--fs-meta); color: var(--muted); }
+.ap4 .v { font-size: var(--fs-body); color: var(--ink); overflow-wrap: anywhere; }
+.ap-who { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--agent-ink); margin-bottom: 10px; }
+.ap-btns { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
+.ap-btns .grow { flex: 1; }
+.ap-note { font-size: var(--fs-sm); color: var(--muted); margin-top: 10px; }
+/* Mail draft stand-in in the left pane (quiet, kit-styled). */
+.mk-mail { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.mk-mail .hd { padding: 14px 24px; border-bottom: 1px solid var(--hair); display: grid; grid-template-columns: 64px 1fr; row-gap: 6px; font-size: var(--fs-body); }
+.mk-mail .hd span:nth-child(odd) { color: var(--muted); }
+.mk-mail .bd { padding: 18px 24px; font-size: 14px; line-height: 1.65; }
+.mk-mail .att { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 10px; border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
+.mk-files { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-body); }
+.mk-files .r { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; }
+.mk-files .r.new { background: var(--sel); }
+.mk-files .r span:last-child { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // ---------------------------------------------------------------- state
+  const st = {
+    run: { title: "Weekly expenses", sub: "step 4 of 5", progress: 0.6, live: true },
+    dl: { title: "statement-nov.pdf", progress: 0.64, done: false },
+    need: { id: "r1", summary: "Send “November expenses” to finance@northwind.example", open: true },
+  };
+  let inbox = [
+    { key: "i1", who: "Noor Haddad", what: "mentioned you in", title: "Q4 budget review", where: "Teamboard", when: "4 min", unread: true, open: "Open" },
+    { key: "i2", who: "Teo Lindqvist", what: "assigned you", title: "Fix resume offset", where: "Teamboard · Sync", when: "22 min", unread: true, open: "Open" },
+    { key: "i3", who: "Priya Nair", what: "asked you to review", title: "Onboarding copy v3", where: "Notes · shared", when: "1 h", unread: true, open: "Review" },
+    { key: "i4", who: "Ana Sousa", what: "replied on", title: "Release checklist", where: "Teamboard", when: "Yesterday", unread: false, open: "Open" },
+  ];
+
+  const mailHtml = `<div class="mk-app"><div class="mk-mail"><div class="hd"><span>To</span><span>finance@northwind.example</span><span>Subject</span><span>November expenses</span></div><div class="bd"><p style="margin:0 0 10px">Hi team,</p><p style="margin:0 0 10px">Here are my November expenses: 14 receipts, 412.60 in total. The hotel invoice is the only one over 100.</p><p style="margin:0">Thanks, Sam</p><div class="att">${I("file", 13)}expenses-nov.pdf · 1.2 MB</div></div></div></div>`;
+  const filesHtml = () => `<div class="mk-app"><div class="mk-files" role="list" aria-label="Downloads">${[[st.dl.done ? "statement-nov.pdf" : "statement-nov.pdf.part", st.dl.done ? "Just now" : "Downloading", st.dl.done], ["receipts-oct.zip", "Tue", false], ["tram-pass.pdf", "Mon", false]].map(([n, w, nw]) => `<div class="r${nw ? " new" : ""}" role="listitem">${I("file", 15)}<span>${esc(n)}</span><span>${esc(w)}</span></div>`).join("")}</div></div>`;
+
+  const unread = () => inbox.filter((i) => i.unread).length;
+  const bandRight = () => `<span class="tb-inbox-wrap nodrag"><span class="tb-presence nodrag" role="img" aria-label="Noor Haddad, Teo Lindqvist and 2 more teammates are online" title="Noor Haddad, Teo Lindqvist and 2 more teammates are online">${["Noor Haddad", "Teo Lindqvist", "Priya Nair"].map((n) => `<span class="tb-presence-av" aria-hidden="true">${Mini.avatar(n, 20)}</span>`).join("")}<span class="tb-presence-more" aria-hidden="true">+1</span></span><button type="button" class="ib tb-inbox nodrag" id="ib-btn" aria-label="Inbox, ${unread()} unread" aria-haspopup="dialog" aria-expanded="false" title="Inbox">${I("bell", 15)}${unread() ? `<span class="tb-inbox-badge" aria-hidden="true">${unread()}</span>` : ""}</button></span>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "files", "teamboard", "schedule"],
+      sections: [{ title: "Today", rows: [{ icon: "mail", title: "November expenses", sel: true }, { app: "files", title: "Downloads" }] },
+        { title: "Chats and runs", count: 1, rows: [{ icon: "agent", title: "Weekly expenses", agent: true, meta: "Needs you" }] }] },
+    title: "November expenses",
+    panes: [{ icon: "mail", appName: "Mail", app: "mail", title: "November expenses", html: mailHtml, width: 1.4, word: "Needs you" }, { app: "files", title: "Downloads", html: filesHtml() }],
+    focus: 0,
+    bandRight: bandRight(),
+    island: { text: "x" },
+  });
+
+  // ---------------------------------------------------------------- island face (Island.tsx Face + extra dots)
+  const kinds = () => [st.need.open ? "need" : null, st.run.live ? "run" : null, "dl"].filter(Boolean);
+  function face() {
+    if (card && !card.el.parentNode) card = null; // closed by Esc or the scrim (frame.js)
+    const w = f.island, k = kinds(), top = k[0];
+    let lead, text, tail = "";
+    if (top === "need") { lead = `<span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span>`; text = `<span class="tx">Send a mail?</span>`; tail = `<span style="color:var(--agent-ink);font-weight:500">Review</span>`; }
+    else if (top === "run") { lead = `<span class="mini-breath" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span>`; text = `<span class="mini-shimmer" style="font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(st.run.title)}</span>`; tail = `<span class="num" style="color:var(--muted);flex:none">4/5</span>`; }
+    const dots = k.slice(1).map((x) => `<span class="isl-dot" title="${x === "dl" ? esc(st.dl.title) : esc(st.run.title)}">${I(x === "dl" ? (st.dl.done ? "check" : "download") : "agent", 11)}</span>`).join("");
+    const label = top === "need" ? "Needs you: Send a mail?" : top === "run" ? `Working: ${st.run.title}` : st.dl.done ? "Done: statement-nov.pdf" : "Downloading statement-nov.pdf";
+    if (!top) { lead = `<span style="color:${st.dl.done ? "var(--ok-ink)" : "var(--ink2)"};display:flex">${I(st.dl.done ? "check" : "download", 13)}</span>`; text = `<span class="tx">${esc(st.dl.title)}</span>`; tail = st.dl.done ? `<span style="color:var(--link)">Open</span>` : `<span class="num" style="color:var(--muted);flex:none">${Math.round(st.dl.progress * 100)}%</span>`; }
+    w.innerHTML = `<button type="button" class="island" aria-haspopup="dialog" aria-expanded="${!!card}" aria-label="${esc(label)}. ${card ? "Close" : "Open"} activity">${lead}${text}${tail}${dots ? `<span class="isl-more" aria-hidden="true">${dots}</span>` : ""}</button><button type="button" class="voice" aria-label="Start voice" title="Start voice">${I("mic", 13)}</button>`;
+    w.parentElement.classList.remove("idle");
+    w.querySelector(".island").addEventListener("click", () => (card ? card.close() : openCard()));
+  }
+
+  // ---------------------------------------------------------------- the activity card (Island.tsx Card)
+  let card = null;
+  const bar = (p) => { const done = Math.round(p * 5); return `<span class="isl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p * 100)}" aria-label="Progress">${Array.from({ length: 5 }, (_, i) => `<span class="${i < done ? "d" : i === done ? "c" : ""}"></span>`).join("")}</span>`; };
+  function cardHtml() {
+    const top = st.need.open ? ["Needs you", st.need.summary] : st.run.live ? ["Working", st.run.title] : ["All quiet", "Nothing is running. Runs and requests will show up here."];
+    const runRow = `<div class="isl-act" data-kind="agent"><button type="button" class="isl-run" data-open="run"><span style="color:var(--agent);display:flex">${Mini.appIcon("agent", 14)}</span><span style="font-weight:600">Agent</span>${st.run.live ? bar(st.run.progress) : ""}<span class="muted ttl">${esc(st.run.title)} · ${esc(st.run.live ? st.run.sub : "stopped")}</span><span class="st" style="color:${st.run.live ? "var(--agent-ink)" : "var(--muted)"}">${st.run.live ? (st.need.open ? "Waiting" : "Working") : "Stopped"}</span></button>${st.run.live ? `<button type="button" class="btn sm" data-act="stop">Stop</button>` : ""}<button type="button" class="ib" aria-label="Dismiss ${esc(st.run.title)}" title="Dismiss" data-dismiss="run">${I("x", 14)}</button></div>`;
+    const dlRow = `<div class="isl-act" data-kind="progress"><button type="button" class="isl-run" data-open="dl"><span style="display:flex">${Mini.appIcon("browser", 14)}</span><span style="font-weight:600">Browser</span>${st.dl.done ? "" : bar(st.dl.progress)}<span class="muted ttl">${esc(st.dl.title)} · bank.example</span><span class="st" style="color:${st.dl.done ? "var(--ok-ink)" : "var(--agent-ink)"}">${st.dl.done ? "Done" : Math.round(st.dl.progress * 100) + "%"}</span></button>${st.dl.done ? `<button type="button" class="btn sm" data-act="show">Show in Files</button>` : ""}<button type="button" class="ib" aria-label="Dismiss ${esc(st.dl.title)}" title="Dismiss" data-dismiss="dl">${I("x", 14)}</button></div>`;
+    const need = st.need.open ? `<div class="isl-need"><span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span><span class="s"><b>Needs you:</b> ${esc(st.need.summary)}</span><button type="button" class="btn sm" data-act="notnow">Not now</button><button type="button" class="btn sm primary" data-act="review">Review</button></div>` : "";
+    return `<div class="isl-top"><div style="flex:1;min-width:0"><div style="font-size:var(--fs-sm);font-weight:600;color:${st.need.open || st.run.live ? "var(--agent-ink)" : "var(--muted)"}">${top[0]}</div><div style="font-size:calc(13.5px * var(--text-scale));margin-top:2px;letter-spacing:var(--track-title)">${esc(top[1])}</div></div><button type="button" class="ib" aria-label="Close" title="Close" data-act="close">${I("x", 16)}</button></div>${st.run.dismissed ? "" : runRow}${st.dl.dismissed ? "" : dlRow}${need}`;
+  }
+  function openCard(focusSel) {
+    card = Mini.island.card(cardHtml());
+    const c = card, close0 = c.close;
+    c.close = () => { close0(); card = null; face(); const b = f.island.querySelector(".island"); b && b.focus(); };
+    c.el.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const a = b.dataset.act, d = b.dataset.dismiss, o = b.dataset.open;
+      if (a === "close") c.close();
+      else if (a === "review") { c.close(); review(); }
+      else if (a === "notnow") { st.need.open = false; redraw('[data-act="close"]'); }
+      else if (a === "stop") { st.run.live = false; st.need.open = false; redraw('[data-act="close"]'); Mini.toast({ text: "Stopped Weekly expenses", sub: "Nothing was sent. Steps so far are in Activity", kind: "agent" }); }
+      else if (a === "show") { c.close(); Mini.toast({ text: "statement-nov.pdf is in Downloads", icon: "folder" }); }
+      else if (d) { st[d].dismissed = true; redraw('[data-act="close"]'); }
+      else if (o) { c.close(); Mini.toast({ text: o === "run" ? "Opened the Weekly expenses run" : "Opened Downloads", kind: o === "run" ? "agent" : "neutral" }); }
+    });
+    if (focusSel) { const t = c.el.querySelector(focusSel); t && t.focus(); }
+    face();
+  }
+  function redraw(focusSel) { if (!card) return face(); card.el.innerHTML = cardHtml(); face(); const t = card.el.querySelector(focusSel || "button"); t && t.focus(); }
+
+  // ---------------------------------------------------------------- Review: the four-cell approval card
+  function review() {
+    const d = Mini.dialog({ title: "Send this mail?", sub: "Weekly expenses · step 4 of 5", width: 520,
+      html: `<div class="ap-who">${I("agent", 14)}<span>The agent asks before it sends anything.</span></div>
+<div class="ap4">
+  <div class="cell"><span class="k">What</span><span class="v">Send “November expenses” with expenses-nov.pdf</span></div>
+  <div class="cell"><span class="k">Where</span><span class="v">Mail, to finance@northwind.example</span></div>
+  <div class="cell"><span class="k">Cost</span><span class="v">Free</span></div>
+  <div class="cell"><span class="k">Undo</span><span class="v">10 seconds, while Mail holds it</span></div>
+</div>
+<div class="ap-note">Sending is never offered as Always: each mail asks.</div>`,
+      footer: `<div class="ap-btns"><button type="button" class="btn ghost" data-d="deny">Don't allow</button><span class="grow"></span><button type="button" class="btn" data-d="task">Allow for this task</button><button type="button" class="btn primary" data-d="once">Allow once</button></div>` });
+    d.el.querySelector(".ap-btns").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-d]"); if (!b) return;
+      d.close(); st.need.open = false;
+      if (b.dataset.d === "deny") { st.run.live = false; Mini.toast({ text: "Not sent", sub: "The agent stopped at this step", kind: "agent" }); }
+      else {
+        st.run.progress = 1; st.run.sub = "sent";
+        let undone = false;
+        Mini.toast({ text: "Sending “November expenses”", sub: "Mail holds it for 10 seconds", kind: "agent", ms: 10000, undo: () => { undone = true; st.run.sub = "not sent"; st.run.live = false; face(); Mini.toast({ text: "Not sent", sub: "The mail is back in Drafts" }); } });
+        setTimeout(() => { if (!undone) { st.run.live = false; face(); } }, 10000);
+      }
+      face();
+    });
+    d.el.querySelector('[data-d="once"]').focus();
+  }
+
+  // ---------------------------------------------------------------- the inbox (Inbox.tsx)
+  let pop = null;
+  function inboxHtml() {
+    const groups = [["New", inbox.filter((i) => i.unread)], ["Earlier", inbox.filter((i) => !i.unread)]].filter((g) => g[1].length);
+    return `<div class="inbox" role="dialog" aria-label="Inbox"><header class="inbox-head"><strong>Inbox</strong><span class="muted">Northwind Studio</span></header>${groups.map(([g, rows]) => `<section aria-label="${g}"><h3 class="inbox-group">${g}</h3><ul class="inbox-list" role="list">${rows.map((v) => `<li class="inbox-row${v.unread ? " unread" : ""}" data-inbox-row="${v.key}" tabindex="-1" aria-label="${esc(`${v.who} ${v.what} ${v.title}, ${v.where}, ${v.when}`)}" aria-keyshortcuts="${v.unread ? "Enter M" : "Enter"}"><div class="inbox-text"><div class="inbox-line"><strong>${esc(v.who)}</strong> ${esc(v.what)} <span class="inbox-title">${esc(v.title)}</span></div><div class="inbox-meta">${esc(v.where)} · ${esc(v.when)}</div></div><div class="inbox-actions"><button type="button" class="btn sm" data-open="${v.key}">${esc(v.open)}</button>${v.unread ? `<button type="button" class="btn sm ghost" data-read="${v.key}">Mark read</button>` : ""}</div></li>`).join("")}</ul></section>`).join("")}</div>`;
+  }
+  function updateBell() {
+    const b = f.band.querySelector("#ib-btn"), n = unread();
+    b.setAttribute("aria-label", `Inbox, ${n} unread`);
+    const old = b.querySelector(".tb-inbox-badge"); old && old.remove();
+    if (n) b.insertAdjacentHTML("beforeend", `<span class="tb-inbox-badge" aria-hidden="true">${n}</span>`);
+  }
+  function openInbox() {
+    const btn = f.band.querySelector("#ib-btn");
+    pop = Mini.popover({ anchor: btn, html: inboxHtml(), width: 380, label: "Inbox", role: "dialog", onClose: () => { pop = null; } });
+    const rows = () => [...pop.el.querySelectorAll("[data-inbox-row]")];
+    const triage = (key) => {
+      const before = rows(), at = before.findIndex((r) => r.dataset.inboxRow === key);
+      const below = before.slice(at + 1).filter((r) => r.classList.contains("unread")).map((r) => r.dataset.inboxRow);
+      inbox.find((i) => i.key === key).unread = false;
+      pop.el.innerHTML = inboxHtml(); updateBell();
+      const els = rows(), by = (k) => els.find((r) => r.dataset.inboxRow === k);
+      const next = below.map(by).find(Boolean) || els.find((r) => r.classList.contains("unread")) || by(key) || els[0];
+      next && next.focus();
+    };
+    const openItem = (key) => { const it = inbox.find((i) => i.key === key); it.unread = false; updateBell(); pop.close(); Mini.toast({ text: `Opened ${it.title}`, sub: it.where }); };
+    pop.el.addEventListener("click", (e) => { const o = e.target.closest("[data-open]"), r = e.target.closest("[data-read]"); if (r) triage(r.dataset.read); else if (o) openItem(o.dataset.open); });
+    pop.el.addEventListener("keydown", (e) => {
+      const els = rows(), cur = document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-inbox-row]"), i = els.indexOf(cur);
+      const go = (n) => { e.preventDefault(); e.stopPropagation(); const t = els[Math.max(0, Math.min(els.length - 1, n))]; t && t.focus(); };
+      if (e.key === "ArrowDown") go(i < 0 ? 0 : i + 1);
+      else if (e.key === "ArrowUp") go(i < 0 ? els.length - 1 : i - 1);
+      else if (e.key === "Home") go(0);
+      else if (e.key === "End") go(els.length - 1);
+      else if (e.key === "Enter" && i >= 0 && !e.target.closest("button")) { e.preventDefault(); openItem(els[i].dataset.inboxRow); }
+      else if ((e.key === "m" || e.key === "M") && !e.metaKey && !e.ctrlKey && i >= 0 && els[i].classList.contains("unread")) { e.preventDefault(); triage(els[i].dataset.inboxRow); }
+    });
+    const first = rows()[0]; first && first.focus();
+  }
+  f.band.querySelector("#ib-btn").addEventListener("click", () => (pop ? pop.close() : openInbox()));
+
+  // ---------------------------------------------------------------- the download finishes on its own
+  const tick = setInterval(() => {
+    st.dl.progress = Math.min(1, st.dl.progress + 0.06);
+    if (st.dl.progress >= 1) { st.dl.done = true; clearInterval(tick); f.bodies[1].innerHTML = filesHtml(); }
+    if (card && card.el.parentNode) { const foc = document.activeElement && card.el.contains(document.activeElement) ? document.activeElement : null; const sel = foc && foc.dataset ? Object.keys(foc.dataset).map((k) => `[data-${k}="${foc.dataset[k]}"]`).join("") : null; card.el.innerHTML = cardHtml(); if (sel) { const t = card.el.querySelector(sel); t && t.focus(); } }
+    face();
+  }, 700);
+
+  face();
+  openCard('[data-act="review"]');
+})();
+</script>
+</body>
+</html>

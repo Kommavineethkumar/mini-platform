@@ -2,8 +2,9 @@
 // (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
 import {
   patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
-  type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
+  type CatalogEntry, type CatalogWidget, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
@@ -30,6 +31,8 @@ export interface GalleryWidget {
   placements: WidgetPlacement[];
   /** Static sample data; never fetched. */
   preview?: WidgetData | null;
+  /** The name the preview card wears when it differs from the widget's own title (an app's lab renames what the widget shows). */
+  previewTitle?: string;
   availability: Availability;
   /** The Library entry, for a widget of an app that is not installed. */
   catalog?: CatalogEntry;
@@ -53,7 +56,7 @@ const requiresInput = (schema: unknown): boolean => {
  * installed apps that are switched off, and the widgets of Library apps that are not installed (`CatalogEntry.widgets`), each with
  * its preview. Sorted by app name, then widget title. Nothing here calls an action.
  */
-export function galleryWidgets(apps: InstalledApp[], listed: WidgetInfo[], catalog: CatalogEntry[]): GalleryWidget[] {
+export function galleryWidgets(apps: ShellApp[], listed: WidgetInfo[], catalog: CatalogEntry[]): GalleryWidget[] {
   const out: GalleryWidget[] = [];
   const have = new Set<string>();
   for (const w of listed) {
@@ -94,6 +97,35 @@ function fromCatalog(e: CatalogEntry, w: CatalogWidget): GalleryWidget {
     key: `${e.packageId}/${w.id}`, appId: e.packageId, appName: e.name, icon: e.icon, widget: w.id, title: w.title, description: w.description ?? "",
     sizes: sizesOf(w.sizes), defaultSize: w.defaultSize ?? "m", placements: placementsOf(w), preview: w.preview ?? null, availability: "catalog", catalog: e, needsInput: false,
   };
+}
+
+// ---------------------------------------------------------------- a lab that changes what a widget shows
+
+/** Schedule's "Up next" widget: while Schedule's River lab is on, its worker answers the next two islands instead. */
+export const RIVER_WIDGET_KEY = "dev.mini.schedule/next";
+export const ISLANDS_TITLE = "Next two islands";
+const SCHEDULE_OPEN = { app: "dev.mini.schedule", view: "main" };
+/**
+ * The gallery's sample of the next two islands, in the words Schedule's worker uses (apps/schedule/src/widgets.ts,
+ * `islandsWidget`): the rows carry the titles and the words name no event. Static, like every preview; never fetched.
+ */
+export const ISLANDS_PREVIEW: WidgetData = {
+  kind: "timeline", title: ISLANDS_TITLE,
+  glance: { text: "Next in 45 min", icon: "cal" },
+  items: [
+    { id: "design-review", title: "Design review", subtitle: "45 minutes free before the next island", time: 1700000000000, icon: "eye", private: false, open: SCHEDULE_OPEN },
+    { id: "1-1", title: "Private appointment", subtitle: "30 minutes free between them", time: 1700004600000, icon: "users", private: true, open: SCHEDULE_OPEN },
+  ],
+  footer: { text: "Open Schedule", open: SCHEDULE_OPEN },
+};
+
+/**
+ * The gallery as the person's labs make it: with Schedule's River lab on, the Up next card previews the next two islands, as
+ * the widget itself then shows. A Library app that is not installed has no settings, so its card is left as declared.
+ */
+export function withLabPreviews(all: GalleryWidget[], on: { river: boolean }): GalleryWidget[] {
+  if (!on.river) return all;
+  return all.map((w) => (w.key === RIVER_WIDGET_KEY && w.availability !== "catalog" ? { ...w, preview: ISLANDS_PREVIEW, previewTitle: ISLANDS_TITLE } : w));
 }
 
 /** Only the widgets of one app (the app's Library page). */
@@ -289,7 +321,10 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
   }
 }
 
+/** LIB-13: a widget whose app was turned off is paused, not gone: its tile keeps its place and says Paused until the app is back on. */
+export const pausedByAppOff = (s: Pick<WidgetState, "status" | "reason"> | undefined): boolean => s?.status === "off" && s.reason === "disabled";
+
 /** Whether a widget button may call this action: only the app's own declared actions (a widget cannot call an undeclared one). */
-export function buttonAllowed(app: InstalledApp | undefined, actionId: string): boolean {
+export function buttonAllowed(app: ShellApp | undefined, actionId: string): boolean {
   return !!app && (app.manifest.actions ?? []).some((a) => a.id === actionId);
 }

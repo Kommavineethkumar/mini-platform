@@ -2,8 +2,16 @@
 // The organisation board in the view: search, quick filters, table, undo, keyboard, live sync and sharing, against a fake portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { MiniApiError } from "@mini/sdk";
+import { coverageHostFixture } from "./coverage-host-fixture";
 import { act } from "preact/test-utils";
-import type { Task } from "../src/core";
+import type { ReviewWorkflow, Task } from "../src/core";
+const must = <T>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
 const offset = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -19,14 +27,24 @@ const sdk = vi.hoisted(() => {
       kv: {
         get: vi.fn(async (key: string) => (kv.has(key) ? JSON.parse(JSON.stringify(kv.get(key))) : undefined)),
         set: vi.fn(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
+        compareExchange: vi.fn(async (key: string, expected: unknown, next: unknown) => {
+          if (JSON.stringify(kv.get(key)) !== JSON.stringify(expected)) return false;
+          if (next === undefined) kv.delete(key);
+          else kv.set(key, structuredClone(next));
+          return true;
+        }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
-        handlers.get(type)!.add(cb);
-        return () => handlers.get(type)!.delete(cb);
+        must(handlers.get(type), "handlers.get(type)").add(cb);
+        return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
       },
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       portal: { request: vi.fn() },
     },
   };
@@ -43,19 +61,33 @@ const mk = (id: string, title: string, column: string, order: number, p: Partial
 let tasks: Task[] = [];
 let boardCalls = 0;
 let refuse: unknown = null;
+let reviewWorkflow: ReviewWorkflow | undefined;
 function installPortal() {
   sdk.mini.portal.request.mockImplementation(async (_acct: string, method: string, path: string, body?: any) => {
     if (path === "me") return { user: { id: "u1", name: "Priya Raman", email: "priya@acme.test" } };
     if (/\/board$/.test(path)) {
       boardCalls++;
       return {
-        board: { id: "b1", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, workspaceId: "ws_1", projectId: "prj_1", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }], fields: [], cardFields: [], onboarded: true },
+        board: { id: "b1", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, workspaceId: "ws_1", projectId: "prj_1", columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }], fields: [], cardFields: [], onboarded: true, reviewWorkflow },
         tasks: JSON.parse(JSON.stringify(tasks)), people: [person], can: { write: true, delete: true, columns: false },
       };
     }
+    if (/^tasks\/[^/]+$/.test(path) && method === "GET") {
+      const task = must(tasks.find((x) => x.id === path.slice(6)), "task");
+      return { task: structuredClone(task), reviewedRevision: `task-${task.updatedAt}` };
+    }
+    if (path.startsWith("tasks/") && method === "PATCH") {
+      const t = must(tasks.find((x) => x.id === path.slice(6)), "task");
+      if (body.column !== undefined) {
+        if (body.workflowRevision !== reviewWorkflow?.revision) throw new Error("The board's review workflow changed.");
+        t.column = body.column;
+      }
+      if (typeof body.notes === "string") { t.notes = body.notes; t.updatedAt++; }
+      return { task: { ...t } };
+    }
     if (/\/move$/.test(path)) {
-      const id = path.split("/")[1]!;
-      const t = tasks.find((x) => x.id === id)!;
+      const id = must(path.split("/")[1], "path.split(\"/\")[1]");
+      const t = must(tasks.find((x) => x.id === id), "tasks.find((x) => x.id === id)");
       t.column = body.column;
       return { task: { ...t } };
     }
@@ -78,14 +110,14 @@ const key = async (k: string, target: Element = document.body, init: KeyboardEve
 const titles = () => [...host.querySelectorAll("[data-task]")].map((n) => n.querySelector(".t-title")?.textContent ?? n.textContent);
 const button = (text: string, root: ParentNode = document) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement;
 
-async function mount() {
+async function mount(context = ctx) {
   const { Board } = await import("../src/Board");
-  await act(async () => { render(h(Board, { ctx }), host); });
+  await act(async () => { render(h(Board, { ctx: context }), host); });
   await flush();
 }
 
 beforeEach(() => {
-  boardCalls = 0; refuse = null;
+  boardCalls = 0; refuse = null; reviewWorkflow = undefined;
   tasks = [
     mk("t1", "Fix login redirect", "doing", 0, { assignee: "user:u1", assigneeLabel: "Priya Raman", due: offset(-2), labels: ["bug"], notes: "Bounces to sign-in" }),
     mk("t2", "Write release notes", "todo", 0, { assigneeLabel: "Docs agent", due: offset(1) }),
@@ -115,7 +147,7 @@ describe("organisation board", () => {
 
   it("quick filters show overdue, due soon and blocked, and a Blocked pill on the card", async () => {
     await mount();
-    const chip = (name: string) => [...host.querySelectorAll(".tb-chip")].find((c) => c.textContent?.startsWith(name)) as HTMLButtonElement;
+    const chip = (name: string) => [...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith(name)) as HTMLButtonElement;
     expect(chip("Overdue").textContent).toContain("1"); // the done one is not counted
     await act(async () => { chip("Overdue").click(); });
     expect(titles()).toEqual(["Fix login redirect"]);
@@ -132,15 +164,18 @@ describe("organisation board", () => {
   it("opens a blocker the reader can see from the blocked task's sheet, and leaves one off the board as plain text", async () => {
     tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }, { id: "x", title: "Legal review" }] });
     await mount();
-    await key("v");
-    await act(async () => { ([...host.querySelectorAll("tbody .tv-open")].find((b) => b.textContent === "Ship pricing page") as HTMLButtonElement).click(); });
-    await flush(2);
-    const group = document.querySelector('[role="group"][aria-label="Blocked by"]')!;
-    expect(group.querySelector(".dep-open")?.textContent).toBe("Fix login redirect");
+    const table = await vi.waitFor(() => must(button("Table", must(host.querySelector('[role="tablist"][aria-label="View"]'), "view picker")), "Table tab"));
+    await act(async () => { table.click(); });
+    const row = await vi.waitFor(() => must([...host.querySelectorAll<HTMLButtonElement>("tbody .tv-open")].find((b) => b.textContent === "Ship pricing page"), "blocked task row"));
+    await act(async () => { row.click(); });
+    const group = await vi.waitFor(() => must(document.querySelector('[role="group"][aria-label="Blocked by"]'), "blocker list"));
+    const link = must(group.querySelector<HTMLButtonElement>("button.dep-open"), "visible blocker link");
+    expect(link.textContent).toBe("Fix login redirect");
     expect([...group.querySelectorAll("span.dep-t")].map((n) => n.textContent)).toEqual(["Legal review"]); // not on this board: nothing to open
-    await act(async () => { (group.querySelector(".dep-open") as HTMLButtonElement).click(); });
-    await flush(2);
-    expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
+    await act(async () => { link.click(); });
+    await vi.waitFor(() => {
+      expect(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Fix login redirect");
+    });
   });
 
   it("switches to a sortable table with the keyboard, remembers it, and opens a task from a row", async () => {
@@ -155,11 +190,300 @@ describe("organisation board", () => {
     expect(order()).toEqual(["Write release notes", "Ship pricing page", "Fix login redirect", "Old overdue thing"]);
     await act(async () => { (host.querySelector("th .tv-sort") as HTMLButtonElement).click(); });
     expect(order()).toEqual(["Fix login redirect", "Old overdue thing", "Ship pricing page", "Write release notes"]);
-    expect(host.querySelector("th")!.getAttribute("aria-sort")).toBe("ascending");
+    expect(must(host.querySelector("th"), "host.querySelector(\"th\")").getAttribute("aria-sort")).toBe("ascending");
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "table", sort: { key: "title", dir: "asc" } });
     await act(async () => { (host.querySelector("tbody .tv-open") as HTMLButtonElement).click(); });
     await flush(2);
     expect((document.querySelector('input[aria-label="Task title"]') as HTMLInputElement | null)?.value).toBe("Fix login redirect");
+  });
+
+  it("previews fresh saved work from the task sheet without publishing unsaved edits", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    tasks.push(mk("t5", "Check release", "review", 0));
+    await mount();
+    const open = async (id: string) => {
+      await act(async () => { (host.querySelector(`[data-task="${id}"]`) as HTMLButtonElement).click(); });
+      for (let i = 0; i < 20 && !document.querySelector("#ts-col"); i++) await flush(2);
+      return must(document.querySelector<HTMLSelectElement>("#ts-col"), "column select");
+    };
+    const done = (s: HTMLSelectElement) => must([...s.options].find((o) => o.value === "done"), "done option");
+    const early = await open("t2");
+    expect(done(early).disabled).toBe(true);
+    expect(done(early).textContent).toContain("Move this task to Review first");
+    await act(async () => { (document.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click(); });
+    const ready = await open("t5");
+    expect(done(ready).disabled).toBe(false);
+    const note = must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "task notes");
+    note.value = "Unsaved checklist";
+    await act(async () => { note.dispatchEvent(new Event("input", { bubbles: true })); });
+    ready.value = "done";
+    await act(async () => { ready.dispatchEvent(new Event("change", { bubbles: true })); });
+    const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === "tasks/t5");
+    expect(document.body.textContent).toContain("Save your edits in Review before marking this task done.");
+    const review = () => must(button("Review completion"), "review completion");
+    expect(review().disabled).toBe(true);
+    expect(writes()).toEqual([]);
+    const row = must(tasks.find((t) => t.id === "t5"), "review task");
+    ready.value = "review";
+    await act(async () => { ready.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { must(button("Save"), "save edits").click(); });
+    await flush();
+    expect(writes()).toEqual([["acct", "PATCH", "tasks/t5", expect.objectContaining({ notes: "Unsaved checklist" })]]);
+    expect(writes()[0]?.[3]).not.toHaveProperty("column");
+    expect(row.column).toBe("review");
+    const reopened = await open("t5");
+    // Another teammate saved these notes while our task sheet was open.
+    row.notes = "Teammate saved checklist";
+    row.updatedAt++;
+    reopened.value = "done";
+    await act(async () => { reopened.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(review().disabled).toBe(false);
+    await act(async () => { review().click(); });
+    await flush();
+    const finish = () => must(button("Mark as done"), "finish button");
+    expect(document.querySelector("aside.mini-sheet")).toBeNull();
+    expect(document.body.textContent).toContain("Teammate saved checklist");
+    expect(writes()).toHaveLength(1);
+    await act(async () => { finish().click(); });
+    await flush();
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toEqual(["acct", "PATCH", "tasks/t5",
+      expect.objectContaining({ column: "done", workflowRevision: "rule-1", reviewedRevision: "task-3" })]);
+    expect(writes()[1]?.[3]).not.toHaveProperty("notes");
+    expect(row.notes).toBe("Teammate saved checklist");
+    expect(row.column).toBe("done");
+  });
+
+  it("moves only the task revision the reviewer confirmed; a teammate's edit requires a new review", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    const task = mk("t5", "Check release", "review", 0, { notes: "Original release checklist",
+      fields: { priority: "normal" }, blockedBy: [{ id: "removed", title: "Old private dependency" }] });
+    tasks.push(task);
+    const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+    const attempts: string[] = [];
+    let allowSave = () => {};
+    const saving = new Promise<void>((resolve) => { allowSave = resolve; });
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (path === "tasks/t5" && method === "PATCH") {
+        attempts.push(body.reviewedRevision);
+        if (body.reviewedRevision !== `task-${task.updatedAt}`) {
+          throw Object.assign(new Error("The task changed after review. Open the latest task and review the changes again."),
+            { code: "conflict", detail: { reason: "reviewed_task_changed" } });
+        }
+        await saving;
+      }
+      const result = await portal(account, method, path, body);
+      if (/\/board$/.test(path)) result.board.fields = [{ id: "priority", name: "Urgency", type: "text" }];
+      return result;
+    });
+    await mount();
+    const card = () => must(host.querySelector('[data-task="t5"]'), "review card");
+    const column = () => card().closest("section.col")?.getAttribute("aria-label");
+    const move = async () => { await key("ArrowRight", card(), { altKey: true }); await flush(); };
+    const confirm = async () => {
+      await act(async () => { must(button("Mark as done"), "completion button").click(); });
+      await flush();
+    };
+    await move();
+    expect(document.body.textContent).toContain("Original release checklist");
+    expect(attempts).toEqual([]);
+    expect(column()).toMatch(/^Review,/);
+    await act(async () => { must(button("Cancel"), "cancel button").click(); });
+    expect(attempts).toEqual([]);
+    expect(column()).toMatch(/^Review,/);
+    await move();
+    task.notes = "New release checklist";
+    task.fields = { priority: "urgent" };
+    task.blockedBy = [{ id: "new", title: "Release dependency", done: true }];
+    task.updatedAt++;
+    await confirm();
+    expect(attempts).toEqual(["task-1"]);
+    expect(task.column).toBe("review");
+    expect(column()).toMatch(/^Review,/);
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("The task changed after review."));
+    expect(sdk.mini.portal.request.mock.calls.some(([, , path]) => path.includes("/completion-receipt"))).toBe(false);
+    await move();
+    expect(document.body.textContent).toContain("New release checklist");
+    const comparison = must(document.querySelector('[aria-label="Changes since your earlier review"]'), "comparison");
+    expect(comparison.textContent).toContain("Previous notes or checklist: Original release checklist");
+    expect(comparison.textContent).toContain("Current version");
+    expect(comparison.textContent).toContain("Urgency: normal → urgent");
+    expect(comparison.textContent).toContain("Added: Release dependency");
+    expect(comparison.textContent).toContain("1 dependency no longer shown");
+    expect(comparison.textContent).not.toContain("Old private dependency");
+    expect(attempts).toEqual(["task-1"]);
+    try {
+      await confirm();
+      expect(column()).toMatch(/^Review,/);
+      await move();
+      expect(attempts).toEqual(["task-1", "task-2"]);
+      expect(button("Mark as done")).toBeUndefined();
+    } finally {
+      allowSave();
+      await flush();
+    }
+    expect(task.column).toBe("done");
+    expect(column()).toMatch(/^Done,/);
+  });
+
+  it("reviews the exact linked reference and hides old details after the source disconnects", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    const task = mk("t5", "Check release", "review", 0);
+    tasks.push(task);
+    const original = { availability: "current", revision: "a".repeat(64),
+      item: { kind: "pull_request", number: 42, title: "Exact provider title", state: "open", url: "https://fixture.invalid/private" } };
+    const disconnected = { availability: "disconnected", revision: "b".repeat(64), item: original.item };
+    let reference = original as unknown;
+    let revision = "exact-1";
+    const attempts: string[] = [];
+    const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (path === "tasks/t5" && method === "GET") return { task, reviewedRevision: revision, completionReference: reference };
+      if (path === "tasks/t5" && method === "PATCH") {
+        attempts.push(body.reviewedRevision);
+        if (body.reviewedRevision !== revision) throw Object.assign(new Error("The task changed after review."), {
+          code: "conflict", detail: { reason: "reviewed_task_changed" },
+        });
+      }
+      return portal(account, method, path, body);
+    });
+    await mount();
+    const move = async () => { await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "card"), { altKey: true }); await flush(); };
+    const section = () => must(document.querySelector('[aria-label="Linked review reference"]'), "linked reference");
+    await move();
+    expect(section().textContent).toContain("Pull request #42: Exact provider title");
+    expect(section().textContent).toContain("Mirrored status: open");
+    expect(section().querySelector("a")).toBeNull();
+    expect(section().textContent).not.toContain("fixture.invalid");
+    expect(attempts).toEqual([]);
+    reference = disconnected; revision = "exact-2";
+    await act(async () => { must(button("Mark as done"), "finish").click(); });
+    await flush();
+    expect(task.column).toBe("review");
+    expect(attempts).toEqual(["exact-1"]);
+    await move();
+    expect(section().textContent).toContain("The source is disconnected.");
+    expect(document.body.textContent).toContain("The linked review reference changed.");
+    expect(document.body.textContent).not.toContain("Exact provider title");
+    await act(async () => { must(button("Cancel"), "cancel").click(); });
+    reference = { ...original, revision: "malformed" };
+    await move();
+    expect(document.body.textContent).toContain("Portal did not confirm a readable linked review.");
+    expect(button("Mark as done")).toBeUndefined();
+    expect(attempts).toEqual(["exact-1"]);
+  });
+
+  it.each([
+    ["own recorded review", "done", { column: "done", receipt: { recordedAt: 100 } }, "Portal recorded your review of this task version."],
+    ["someone else's completion", "done", { column: "done", receipt: null }, "The task is now in Done, but Portal has no matching record of your review."],
+    ["task not moved", "review", { column: "review", receipt: null }, "Portal has no matching record of your review. Mini did not resend the move."],
+    ["receipt not reachable", "review", null, "Mini could not confirm whether Portal recorded your review. Mini did not resend the move."],
+  ] as const)("checks an uncertain close without a second write: %s", async (_name, current, receipt, message) => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    const task = mk("t5", "Check release", "review", 0);
+    tasks.push(task);
+    const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+    const attempt = "/completion-receipt?taskRevision=task-1&workflowRevision=rule-1";
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "PATCH" && path === "tasks/t5") {
+        task.column = current;
+        throw Object.assign(new Error("Portal answer was cut off"), { code: "upstream_error" });
+      }
+      if (method === "GET" && path === `tasks/t5${attempt}`) {
+        if (!receipt) throw Object.assign(new Error("No such endpoint"), { code: "not_found" });
+        return receipt;
+      }
+      return portal(account, method, path, body);
+    });
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "review card"), { altKey: true });
+    await flush();
+    await act(async () => { must(button("Mark as done"), "finish").click(); });
+    await flush();
+    expect([...sdk.mini.ui.toast.mock.calls, ...sdk.mini.ui.toastError.mock.calls].flat()).toContain(message);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === "tasks/t5")).toHaveLength(1);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path === `tasks/t5${attempt}`)).toHaveLength(1);
+    expect(host.querySelector(".tb-undo")).toBeNull();
+    expect(host.querySelector('[data-task="t5"]')?.closest("section.col")?.getAttribute("aria-label"))
+      .toMatch(current === "done" ? /^Done,/ : /^Review,/);
+  });
+
+  it("reopens an uncertain completion for the same reviewer and checks it without resending", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    const task = mk("t5", "Check release", "review", 0, { notes: "A private test checklist" });
+    tasks.push(task);
+    const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+    const path = "tasks/t5/completion-receipt?taskRevision=task-1&workflowRevision=rule-1";
+    let reviewer = "u1";
+    let online = false;
+    sdk.mini.portal.request.mockImplementation(async (account, method, route, body) => {
+      if (route === "me") return { user: { id: reviewer, name: "Reviewer" } };
+      if (method === "PATCH" && route === "tasks/t5") {
+        expect(JSON.stringify([...sdk.kv.values()])).toContain("task-1");
+        expect(JSON.stringify([...sdk.kv.values()])).not.toContain("private test checklist");
+        task.column = "done";
+        throw Object.assign(new Error("Portal answer was cut off"), { code: "upstream_error" });
+      }
+      if (method === "GET" && route === path) {
+        if (!online) throw Object.assign(new Error("Still offline"), { code: "upstream_error" });
+        return { column: "done", receipt: { recordedAt: 100 } };
+      }
+      return portal(account, method, route, body);
+    });
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "review card"), { altKey: true });
+    await flush();
+    await act(async () => { must(button("Mark as done"), "finish").click(); });
+    await flush();
+    const reads = () => sdk.mini.portal.request.mock.calls.filter(([, method, route]) => method === "GET" && route === path).length;
+    expect(reads()).toBe(1);
+    await act(async () => render(null, host));
+    reviewer = "u2";
+    await mount();
+    expect(button("Check Portal")).toBeUndefined();
+    expect(reads()).toBe(1);
+    await act(async () => render(null, host));
+    reviewer = "u1";
+    online = true;
+    await mount();
+    expect(reads()).toBe(1);
+    await act(async () => { must(button("Check Portal"), "reopened completion check").click(); });
+    await flush();
+    expect(reads()).toBe(2);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, route]) => method === "PATCH" && route === "tasks/t5")).toHaveLength(1);
+    expect(sdk.mini.ui.toast).toHaveBeenCalledWith("Portal recorded your review of this task version.");
+    expect(button("Check Portal")).toBeUndefined();
+    expect(host.querySelector(".tb-undo")).toBeNull();
+  });
+
+  it("does not send a reviewed close if Mini cannot save the pending check", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    tasks.push(mk("t5", "Check release", "review", 0));
+    sdk.mini.kv.compareExchange.mockRejectedValueOnce(new Error("Storage unavailable"));
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "review card"), { altKey: true });
+    await flush();
+    await act(async () => { must(button("Mark as done"), "finish").click(); });
+    await flush();
+    expect(sdk.mini.portal.request.mock.calls.some(([,method,route]) => method === "PATCH" && route === "tasks/t5")).toBe(false);
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Mini did not send the move."));
+  });
+
+  it("does not close reviewed work through an older Portal that cannot supply a task revision", async () => {
+    reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "rule-1" };
+    const task = mk("t5", "Check release", "review", 0);
+    tasks.push(task);
+    const portal = must(sdk.mini.portal.request.getMockImplementation(), "Portal fixture");
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) =>
+      path === "tasks/t5" && method === "GET" ? { task: structuredClone(task) } : portal(account, method, path, body));
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="t5"]'), "review card"), { altKey: true });
+    await flush();
+    expect(document.body.textContent).toContain("This Portal cannot confirm the exact task version");
+    expect(button("Mark as done")).toBeUndefined();
+    expect(task.column).toBe("review");
+    expect(sdk.mini.portal.request).not.toHaveBeenCalledWith("acct", "POST", "tasks/t5/move", expect.anything());
+    expect(sdk.mini.portal.request).not.toHaveBeenCalledWith("acct", "PATCH", "tasks/t5", expect.anything());
   });
 
   it("restores the remembered view on the next visit", async () => {
@@ -177,14 +501,14 @@ describe("organisation board", () => {
     await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
     expect(sdk.mini.portal.request).toHaveBeenCalledWith("acct", "POST", "tasks/t2/move", { column: "review", index: undefined });
-    const bar = host.querySelector(".tb-undo")!;
+    const bar = must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")");
     expect(bar.textContent).toContain("Moved to Review");
-    expect(host.querySelector("[aria-live]")!.textContent).toBe("Moved Write release notes to Review, position 1 of 1");
+    expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("Moved Write release notes to Review, position 1 of 1");
     await key("z");
     await flush();
     expect(sdk.mini.portal.request).toHaveBeenLastCalledWith("acct", "POST", "tasks/t2/move", { column: "todo", index: 0 });
     expect(host.querySelector(".tb-undo")).toBeNull();
-    expect(host.querySelector("[aria-live]")!.textContent).toBe("Move undone. Write release notes is back in To do, position 1");
+    expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("Move undone. Write release notes is back in To do, position 1");
   });
 
   it("Alt+Arrow moves a card, and the Undo button restores column and index", async () => {
@@ -246,13 +570,13 @@ describe("organisation board", () => {
     const before = boardCalls;
     expect(host.textContent).toContain("Live");
     tasks.push(mk("t9", "Added by a teammate", "todo", 5));
-    await act(async () => { for (const cb of sdk.handlers.get("portal.invalidate")!) cb({ type: "portal.invalidate", account: "acct", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"], seq: 3 }); });
+    await act(async () => { for (const cb of must(sdk.handlers.get("portal.invalidate"), "sdk.handlers.get(\"portal.invalidate\")")) cb({ type: "portal.invalidate", account: "acct", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"], seq: 3 }); });
     await wait(400);
     await flush();
     expect(boardCalls).toBe(before + 1);
     expect(titles()).toContain("Added by a teammate");
     // somebody else's project: nothing happens
-    await act(async () => { for (const cb of sdk.handlers.get("portal.invalidate")!) cb({ type: "portal.invalidate", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_7"] }); });
+    await act(async () => { for (const cb of must(sdk.handlers.get("portal.invalidate"), "sdk.handlers.get(\"portal.invalidate\")")) cb({ type: "portal.invalidate", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_7"] }); });
     await wait(400);
     expect(boardCalls).toBe(before + 1);
   });
@@ -261,12 +585,12 @@ describe("organisation board", () => {
     await mount();
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
-    const base = sdk.mini.portal.request.getMockImplementation()!;
+    const base = must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement");
     sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: any) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
     const card = host.querySelector('[data-task="t2"]') as HTMLElement;
     await key("ArrowRight", card, { altKey: true });
     const during = boardCalls;
-    await act(async () => { for (const cb of sdk.handlers.get("portal.invalidate")!) cb({ type: "portal.invalidate", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"] }); });
+    await act(async () => { for (const cb of must(sdk.handlers.get("portal.invalidate"), "sdk.handlers.get(\"portal.invalidate\")")) cb({ type: "portal.invalidate", orgId: "org_1", scopes: ["tasks"], workspaceIds: ["ws_1"], projectIds: ["prj_1"] }); });
     await wait(400);
     expect(boardCalls).toBe(during); // held back: the card would flicker
     release();
@@ -276,26 +600,88 @@ describe("organisation board", () => {
 
   it("shares a snapshot of the filtered board through the portal", async () => {
     await mount();
-    await act(async () => { ([...host.querySelectorAll(".tb-chip")].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });
+    await act(async () => { ([...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });
     await act(async () => { button("Share snapshot", host).click(); });
-    const dialog = document.querySelector('[role="dialog"]')!;
+    const dialog = must(document.querySelector('[role="dialog"]'), "document.querySelector('[role=\"dialog\"]'");
     expect(dialog.textContent).toContain("1 of 4 tasks, filtered by Overdue");
     await act(async () => { button("Share snapshot", dialog).click(); });
     await flush();
-    const call = sdk.mini.portal.request.mock.calls.find((c) => /snapshots$/.test(c[2] as string))!;
+    const call = must(sdk.mini.portal.request.mock.calls.find((c) => /snapshots$/.test(c[2] as string)), "sdk.mini.portal.request.mock.calls.find(");
     expect(call.slice(0, 3)).toEqual(["acct", "POST", "orgs/org_1/snapshots"]);
     const req = call[3] as any;
-    expect(req).toMatchObject({ kind: "board", share: { workspaceId: "ws_1", projectId: "prj_1" }, body: { filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } } });
+    expect(req).toMatchObject({ kind: "report", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
     expect(req.title).toBe("Engineering · Mini 1.4 board: Overdue (1 of 4)");
-    expect(req.body.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
+    const content = JSON.parse(req.content);
+    expect(content).toMatchObject({ filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } });
+    expect(content.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
+  });
+
+  it("does not share a board snapshot after Cancel even before the dialog repaints", async () => {
+    await mount();
+    await act(() => { button("Share snapshot", host).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    await act(async () => {
+      const priorShare = button("Share snapshot", dialog);
+      button("Cancel", dialog).click();
+      priorShare.click();
+    });
+    await flush();
+    const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+    expect(writes()).toEqual([]);
+    expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(() => { button("Share snapshot", host).click(); });
+    const reopened = must(document.querySelector('[role="dialog"]'));
+    await act(async () => { const share = button("Share snapshot", reopened); share.click(); share.click(); });
+    await flush();
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("shares the settled title and notes choice once before the dialog repaints", async () => {
+    must(tasks[0], "fixture task").notes = "PRIVATE-FIXTURE-NOTE";
+    await mount();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const base = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (a: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST" && path.endsWith("/snapshots")) await gate;
+      return base(a, method, path, body);
+    });
+    await act(async () => { button("Share snapshot", host).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    const title = must(dialog.querySelector<HTMLInputElement>('input[type="text"]'));
+    const notes = must(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    const share = button("Share snapshot", dialog);
+    try {
+      await act(async () => {
+        title.value = "Reviewed project view";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        notes.checked = false;
+        notes.dispatchEvent(new Event("change", { bubbles: true }));
+        share.click();
+        share.click();
+        button("Cancel", dialog).click();
+      });
+      const writes = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
+      expect(JSON.stringify(writes[0]?.[3])).not.toContain("PRIVATE-FIXTURE-NOTE");
+      expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+      expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { release(); });
+    }
+    await flush();
+    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
   });
 
   it("shows which task holds a secret when the portal refuses the snapshot", async () => {
     refuse = Object.assign(new Error("invalid input"), { code: "invalid_input", detail: { reason: "secret_detected", paths: ["body.tasks[0].notes"] } });
     await mount();
     await act(async () => { button("Share snapshot", host).click(); });
-    const dialog = document.querySelector('[role="dialog"]')!;
+    const dialog = must(document.querySelector('[role="dialog"]'), "document.querySelector('[role=\"dialog\"]'");
     await act(async () => { button("Share snapshot", dialog).click(); });
     await flush();
     expect(document.querySelector('[role="dialog"]')?.textContent).toMatch(/Not shared: .* secret in “/);
@@ -306,7 +692,7 @@ describe("organisation board", () => {
     await mount();
     await type(host.querySelector('input[aria-label="Search tasks"]') as HTMLInputElement, "login");
     await wait(650);
-    expect(host.querySelector("[aria-live]")!.textContent).toBe("1 of 4 tasks shown");
+    expect(must(host.querySelector("[aria-live]"), "host.querySelector(\"[aria-live]\")").textContent).toBe("1 of 4 tasks shown");
   });
 
   it("the refresh button is labelled", async () => {
@@ -318,3 +704,723 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(before + 1);
   });
 });
+
+async function previewDone(id: string) {
+  const selector = `[data-task="${id}"]`;
+  await vi.waitFor(() => expect(host.querySelector(selector)).not.toBeNull());
+  await act(async () => { must(host.querySelector<HTMLButtonElement>(selector), "task card").click(); });
+  await vi.waitFor(() => expect(document.querySelector("#ts-col")).not.toBeNull());
+  const select = must(document.querySelector<HTMLSelectElement>("#ts-col"), "column select");
+  expect([...select.options].find(o => o.value === "done")?.disabled).toBe(false);
+  select.value = "done";
+  await act(async () => { select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { must(button("Review completion")).click(); });
+  await flush();
+}
+
+it("opens the covered task but denies completion if Portal did not authorize this reviewer", async () => {
+  reviewWorkflow = { reviewColumn:"review", doneColumn:"done", reviewerId:"u1", revision:"rule-1", requireExactReview:true };
+  const covered = mk("covered", "Covered release", "review", 0);
+  tasks.push(covered);
+  const next = sdk.mini.portal.request.getMockImplementation();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, data) => {
+    if (method === "GET" && path === "tasks/covered") return { task:covered, reviewedRevision:"r",
+      completionAuthority:{ workflowRevision:"rule-1", canComplete:false } };
+    return next?.(account, method, path, data);
+  });
+  await mount();
+  await previewDone("covered");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("You are not the current reviewer"));
+  expect(button("Mark as done")).toBeUndefined();
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toHaveLength(0);
+});
+
+const coverageFixture = process.env.P93_FIXTURE;
+it.skipIf(!coverageFixture)("closes a real covered review only for its acting reviewer", async () => {
+  const f = JSON.parse(coverageFixture ?? "{}") as {
+    base:string; org:string; backup:string; token:string; leadId:string; leadToken:string; task:Task; neighbor:Task; rankPredecessor?:Task;
+  };
+  async function request(token: string, method: string, path: string, body?: unknown) {
+    const res = await fetch(`${f.base}/portal/v1/${path}`, {method, headers:{
+      Authorization:`Bearer ${token}`, "Content-Type":"application/json",
+    }, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+    if (!res.ok) throw new Error(`Portal returned ${res.status}`);
+    return res.json();
+  }
+  const context = (account: string) => ({ account, org:`${account}/${f.org}`, workspace:`${account}/${f.task.workspaceId}`,
+    project:`${account}/${f.task.projectId}` });
+  sdk.mini.portal.request.mockImplementation((account, method, path, body) => request(
+    account === "lead" ? f.leadToken : f.token, method, path, body));
+  await mount(context("lead"));
+  await previewDone(f.task.id);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("You are not the current reviewer"));
+  expect(button("Mark as done")).toBeUndefined();
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toHaveLength(0);
+  const neighborPath = `tasks/${f.neighbor.id}`;
+  const neighborBefore = await request(f.leadToken, "GET", neighborPath);
+
+  await act(async () => render(null, host));
+  await mount(context("backup"));
+  const taskPath = `tasks/${f.task.id}`;
+  const backup = await request(f.token, "GET", taskPath);
+  await previewDone(f.task.id);
+  await vi.waitFor(() => expect(button("Mark as done")?.disabled).toBe(false));
+  if (f.rankPredecessor) {
+    const predecessorPath = `tasks/${f.rankPredecessor.id}`;
+    const predecessor = await request(f.leadToken, "GET", predecessorPath);
+    await request(f.leadToken, "PATCH", predecessorPath, { column:"done",
+      workflowRevision:predecessor.completionAuthority.workflowRevision, reviewedRevision:predecessor.completionReviewedRevision });
+    const compacted = await request(f.token, "GET", taskPath);
+    expect(compacted.task.order).toBeLessThan(backup.task.order);
+    expect(compacted.reviewedRevision).not.toBe(backup.reviewedRevision);
+    expect(compacted.completionReviewedRevision).toBe(backup.completionReviewedRevision);
+  }
+  await act(async () => { must(button("Mark as done")).click(); });
+  await vi.waitFor(async () => expect((await request(f.token, "GET", taskPath)).task.column).toBe("done"));
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === taskPath)).toHaveLength(1);
+  const query = `taskRevision=${backup.completionReviewedRevision ?? backup.reviewedRevision}&workflowRevision=${backup.completionAuthority.workflowRevision}`;
+  expect((await request(f.token, "GET", `${taskPath}/completion-receipt?${query}`)).receipt).not.toBeNull();
+  expect((await request(f.leadToken, "GET", `${taskPath}/completion-receipt?${query}`)).receipt).toBeNull();
+  const neighborAfter = await request(f.leadToken, "GET", neighborPath);
+  expect(neighborAfter.reviewedRevision).toBe(neighborBefore.reviewedRevision);
+  expect(neighborAfter.task.column).toBe("review");
+  expect(neighborAfter.completionAuthority.canComplete).toBe(true);
+});
+
+
+it("opens an exact Agent text plan only on request and discards closed or mismatched reads", async () => {
+  reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "workflow-plan", requireExactReview: true };
+  tasks = [mk("t-planned", "Review shared plan", "review", 0)];
+  const proof = "b".repeat(64);
+  const output = "<strong>Exact proposed plan</strong>\nVerify the current task.";
+  const exact = { taskId: "t-planned", workflowRevision: reviewWorkflow.revision, reviewedRevision: proof,
+    plan: { id: "plan1", digest: createHash("sha256").update(output).digest("hex"), output } };
+  let release: (value: unknown) => void = () => { throw new Error("No request to release"); };
+  let response: "defer" | "stale" | "exact" = "defer";
+  const original = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation((account, method, path, body) => {
+    if (method === "GET" && path === "tasks/t-planned") return Promise.resolve({
+      task: structuredClone(tasks[0]), completionReviewedRevision: proof,
+      completionAuthority: { workflowRevision: must(reviewWorkflow, "reviewWorkflow").revision, canComplete: true },
+    });
+    if (method === "GET" && path.endsWith("/assigned-agent/review-plan")) {
+      if (response === "defer") return new Promise(resolve => { release = resolve; });
+      return Promise.resolve(response === "exact" ? exact : { ...exact, reviewedRevision: "a".repeat(64) });
+    }
+    return original(account, method, path, body);
+  });
+  const opens = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) =>
+    method === "GET" && path.endsWith("/assigned-agent/review-plan")).length;
+  await mount();
+  await previewDone("t-planned");
+  expect(opens()).toBe(0);
+  await act(async () => { must(button("Open Agent text plan")).click(); });
+  expect(opens()).toBe(1);
+  await act(async () => { must(button("Cancel")).click(); });
+  await act(async () => release(exact));
+  expect(document.body.textContent).not.toContain("Exact proposed plan");
+
+  response = "stale";
+  await previewDone("t-planned");
+  await act(async () => { must(button("Open Agent text plan")).click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not verify an Agent text plan"));
+  expect(document.body.textContent).not.toContain("Exact proposed plan");
+  await act(async () => { must(button("Cancel")).click(); });
+
+  response = "exact";
+  await previewDone("t-planned");
+  await act(async () => { must(button("Open Agent text plan")).click(); });
+  const section = () => must(document.querySelector("[aria-label='Agent text plan']"));
+  await vi.waitFor(() => expect(section().textContent).toContain(output));
+  expect(section().querySelector("strong")).toBeNull();
+  expect(section().textContent).toContain("not proof that the work was done");
+  expect(opens()).toBe(3);
+  expect(tasks[0]?.column).toBe("review");
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH" || method === "POST")).toHaveLength(0);
+});
+
+
+it("checks the exact sign-off before allowing a reopened plan to be signed again", async () => {
+  reviewWorkflow = { reviewColumn: "review", doneColumn: "done", reviewerId: "u1", revision: "workflow-plan", requireExactReview: true };
+  tasks = [mk("t-signed", "Previously signed plan", "review", 0)];
+  const reviewedRevision = "b".repeat(64);
+  const output = "Check release notes.";
+  const plan = { id: "plan1", digest: createHash("sha256").update(output).digest("hex"), output };
+  const exact = { taskId: "t-signed", workflowRevision: reviewWorkflow.revision, reviewedRevision, plan };
+  const prior = must(sdk.mini.portal.request.getMockImplementation());
+  let lookup: "bad" | "saved" = "bad";
+  sdk.mini.portal.request.mockImplementation((account, method, path, body) => {
+    if (path === "tasks/t-signed") return Promise.resolve({ task: structuredClone(tasks[0]),
+      completionReviewedRevision: reviewedRevision, completionAuthority: { workflowRevision: must(reviewWorkflow, "reviewWorkflow").revision, canComplete: true } });
+    if (path.endsWith("/review-plan")) return Promise.resolve(exact);
+    if (path.endsWith("/sign-off")) return Promise.resolve({ kind: "text-plan-only", receipt: {
+      taskId: exact.taskId, workflowRevision: exact.workflowRevision, reviewedRevision, reviewerId: "u1",
+      resultId: lookup === "saved" ? plan.id : "different-plan", planDigest: plan.digest, recordedAt: 1,
+    } });
+    return prior(account, method, path, body);
+  });
+  await mount();
+  await previewDone("t-signed");
+  await act(async () => { must(button("Open Agent text plan")).click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not check the plan sign-off"));
+  expect(button("Sign off on text plan")).toBeUndefined();
+  lookup = "saved";
+  await act(async () => { must(button("Check plan sign-off")).click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Signed off on the text plan."));
+  expect(button("Sign off on text plan")).toBeUndefined();
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && String(path).endsWith("/sign-off"))).toEqual([]);
+});
+
+const assignedPlanFixture = process.env.MINI_P110_TEAMBOARD_FIXTURE;
+it.skipIf(!assignedPlanFixture)("reviews an Agent plan on a real Portal only in the named reviewer's exact view", async () => {
+  const f = JSON.parse(assignedPlanFixture ?? "{}") as {
+    base: string; org: string; reviewerToken: string; otherToken: string; allocatorToken: string; task: Task; workspace?: string; project?: string;
+    plan: { id: string; output: string }; reviewerEmail?: string; otherEmail?: string; reviewerId?: string;
+    latePublication?: { authorToken: string; path: string; body: unknown };
+    mode: "stale" | "recover" | "changes" | "revised" | "revised-decision" | "revision-close" | "successor-close"; successorId?: string; versionThree?: string; restoredBase?: string; restoredSignedProof?: string; feedback?: string; versionTwo?: string; draftId?: string; secondFeedback?: string; finishTask?: boolean; workflowRevision: string; reviewedRevision: string;
+  };
+  const url = new URL(f.base);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Not a disposable Portal");
+  if (f.restoredBase) {
+    const restored = new URL(f.restoredBase);
+    if (restored.protocol !== "http:" || restored.hostname !== "127.0.0.1" || !restored.port || restored.origin === url.origin)
+      throw new Error("Not a separate disposable Portal");
+  }
+  const route = `tasks/${f.task.id}`;
+  const readPath = `${route}/assigned-agent/review-plan`;
+  const signoffPath = `${readPath}/${f.plan.id}/sign-off`;
+  const feedbackPath = `${readPath}/${f.plan.id}/request-changes`;
+  const completionPath = `${route}/completion-receipt?taskRevision=${f.reviewedRevision}&workflowRevision=${f.workflowRevision}`;
+  const context = (account: string) => ({ account, org: `${account}/${f.org}`, workspace: `${account}/${f.workspace ?? f.task.workspaceId}`,
+    project: `${account}/${f.project ?? f.task.projectId}` });
+  const request = async (token: string, method: string, path: string, body?: unknown, base = f.base) => {
+    const res = await fetch(`${base}/${path}`, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (!res.ok) throw new MiniApiError(res.status === 404 ? "not_found" : "upstream_error", `Portal returned ${res.status}`, res.status);
+    return res.json();
+  };
+  const binary = process.env.MINI_P110_HOST;
+  const packageDigest = process.env.MINI_P110_TEAMBOARD_SHA256;
+  if (binary && (!/^[a-f0-9]{64}$/.test(packageDigest ?? "") ||
+    createHash("sha256").update(readFileSync(binary)).digest("hex") !== process.env.MINI_P110_HOST_SHA256)) {
+    throw new Error("Expected a pinned private Mini binary and Team Board package.");
+  }
+  const reviewerFixture = binary ? await coverageHostFixture(binary) : undefined;
+  const otherFixture = binary ? await coverageHostFixture(binary) : undefined;
+  type Running = Awaited<ReturnType<NonNullable<typeof reviewerFixture>["open"]>>;
+  const verify = async (host: Running) => expect(await host.shell("GET", "/apps/dev.mini.teamboard"))
+    .toMatchObject({ id: "dev.mini.teamboard", firstParty: true, enabled: true, sha256: packageDigest });
+  const connect = async (fixture: NonNullable<typeof reviewerFixture>, email: string) => {
+    const host = await fixture.open();
+    const { id: account } = await host.shell("POST", "/accounts", { portalUrl: url.origin, email, password: "correct horse" });
+    const ctx = context(account);
+    await host.shell("PUT", "/contexts/active", { account, org: f.org, workspace: ctx.workspace });
+    const installed = await host.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: "dev.mini.teamboard" }, trustFirstParty: true });
+    if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+      grants: installed.review.capabilities.filter((c: { id: string; autoGranted: boolean }) => !c.autoGranted && ["portal.api", "storage.kv"].includes(c.id)).map((c: { id: string }) => c.id) });
+    await verify(host);
+    return { host, ctx };
+  };
+  let wrongReceipt = true;
+  let wrongRevision = true, delayRevision = false, resolveRevision: (() => void) | undefined;
+  const revisedPath = `${readPath}/${f.plan.id}/published-revision`;
+  const revisedDecisionPath = `${revisedPath}/${f.draftId}/decision`;
+  const versionThree = f.mode === "successor-close";
+  const revisionView = f.mode === "revised" || f.mode === "revised-decision" || f.mode === "revision-close" || versionThree;
+  const successorPath = `${revisedPath}/${f.draftId}/successor`;
+  const successorDecisionPath = `${successorPath}/${f.successorId}/decision`;
+  let wrongSuccessor = true, wrongSuccessorDecision = true;
+  let restoredView = false, unavailableDecision = false;
+  let wrongDecision = true;
+  let badCompletion = false, delayCompletion = false;
+  let resolveCompletion: (() => void) | undefined;
+  try {
+    const reviewer = reviewerFixture ? await connect(reviewerFixture, f.reviewerEmail ?? "alternate-review@acme.test") : undefined;
+    const other = otherFixture ? await connect(otherFixture, f.otherEmail ?? "priya@acme.test") : undefined;
+    const reviewerContext = reviewer?.ctx ?? context("reviewer"), otherContext = other?.ctx ?? context("other");
+    if (f.reviewerId && reviewer) {
+      const who = reviewer && await reviewer.host.teamboard("GET", `/portal/${reviewerContext.account}/me`);
+      expect(who).toMatchObject({ user: { id: f.reviewerId } });
+    }
+    let realJournal: Awaited<ReturnType<Running["appKv"]>> | undefined;
+    let savedKey = "";
+    if ((f.mode === "changes" || f.mode === "revised-decision" || versionThree) && reviewer) {
+      realJournal = await reviewer.host.appKv();
+      const get = must(sdk.mini.kv.get.getMockImplementation(), "sdk.mini.kv.get.getMockImplementation()");
+      const exchange = must(sdk.mini.kv.compareExchange.getMockImplementation(), "sdk.mini.kv.compareExchange.getMockImple");
+      const heldKey = (key:string) => key.startsWith("teamboard.plan-change:") || key.startsWith("teamboard.revised-plan-decision:");
+      sdk.mini.kv.get.mockImplementation((key:string) => heldKey(key)
+        ? must(realJournal, "realJournal").get(key,reviewerContext.workspace) : get(key));
+      sdk.mini.kv.compareExchange.mockImplementation((key:string,before:unknown,after:unknown) => {
+        if (!heldKey(key)) return exchange(key,before,after);
+        savedKey = key;
+        return must(realJournal, "realJournal").compareExchange(key,before,after,reviewerContext.workspace);
+      });
+    }
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      const isReviewer = account === reviewerContext.account;
+      const profile = isReviewer ? reviewer : other;
+      if (isReviewer && versionThree && method === "GET") {
+        if (path === successorDecisionPath && unavailableDecision) throw new Error("Portal connection interrupted");
+        if (restoredView && f.restoredBase && (path === route || path === successorDecisionPath))
+          return request(f.reviewerToken, "GET", path, undefined, f.restoredBase);
+      }
+      const result = profile ? await profile.host.teamboard(method, `/portal/${account}/${path}`, body)
+        : await request(isReviewer ? f.reviewerToken : f.otherToken, method, path, body);
+      if (isReviewer && path === route && method === "GET") {
+        if (delayCompletion) await new Promise<void>(resolve => { resolveCompletion = resolve; });
+        if (badCompletion) return {...result,assignedPlanCompletion:{status:"signed-off",reviewedRevision:f.reviewedRevision}};
+      }
+      if (revisionView && path === revisedPath && method === "GET") {
+        if (delayRevision) await new Promise<void>(resolve => { resolveRevision = resolve; });
+        if (wrongRevision) return {...result,originalResultId:"different-plan"};
+      }
+      if (versionThree && path === successorPath && wrongSuccessor) return {...result,parentId:"wrong-parent"};
+      if (versionThree && path === successorDecisionPath) {
+        if (method === "POST") {
+          expect(body).toHaveProperty("acknowledgment","successor-text-plan-only");
+          expect(realJournal ? await realJournal.get(savedKey,reviewerContext.workspace) : undefined)
+            .toEqual({witness:expect.stringMatching(/^[a-f0-9]{64}$/)});
+          throw new Error("Dropped committed version 3 decision");
+        }
+        if (wrongSuccessorDecision) return {...result,parentId:"wrong-parent"};
+      }
+      if (f.mode === "revised-decision" && path === revisedDecisionPath) {
+        if (method === "POST") {
+          const saved = realJournal ? await realJournal.get(savedKey,reviewerContext.workspace) :
+            [...sdk.kv.entries()].find(([key]) => key.startsWith("teamboard.revised-plan-decision:"))?.[1];
+          expect(saved).toEqual({witness:expect.stringMatching(/^[a-f0-9]{64}$/)});
+          expect(JSON.stringify(saved)).not.toContain(f.secondFeedback);
+          throw new Error("Dropped committed revised plan decision");
+        }
+        if (wrongDecision) return {...result,receipt:{...result.receipt,feedback:"Unexpected substitute note"}};
+      }
+      if (f.mode === "changes" && path === feedbackPath) {
+        if (method === "POST") {
+          const saved = realJournal ? await realJournal.get(savedKey,reviewerContext.workspace) :
+            [...sdk.kv.entries()].find(([key]) => key.startsWith("teamboard.plan-change:"))?.[1];
+          expect(saved).toEqual({witness:expect.stringMatching(/^[a-f0-9]{64}$/)});
+          expect(JSON.stringify(saved)).not.toContain(f.feedback);
+          throw new Error("Dropped committed change request");
+        }
+        if (wrongReceipt) return {...result,receipt:{...result.receipt,feedback:"Different valid feedback"}};
+      }
+      if (f.mode === "recover" && path === signoffPath) {
+        if (method === "POST") throw new Error("Dropped committed plan sign-off");
+        if (wrongReceipt) return { ...result, receipt: { ...result.receipt, resultId: "different-plan" } };
+      }
+      return result;
+    });
+    await mount(otherContext);
+    await previewDone(f.task.id);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("You are not the current reviewer"));
+    expect(button("Open Agent text plan")).toBeUndefined();
+    expect(document.body.textContent).not.toContain(f.plan.output);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, ,path]) => path === readPath)).toHaveLength(0);
+    await act(async () => render(null, host));
+
+    await mount(reviewerContext);
+    await previewDone(f.task.id);
+    expect(document.body.textContent).not.toContain(f.plan.output);
+    await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+    await act(async () => { must(button("Open Agent text plan")).click(); });
+    await vi.waitFor(() => expect(document.querySelector("[aria-label='Agent text plan']")?.textContent).toContain(f.plan.output));
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path === readPath)).toHaveLength(1);
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === route)).toHaveLength(0);
+    expect((await request(f.reviewerToken, "GET", route)).task.column).toBe("review");
+    expect(JSON.stringify(await request(f.otherToken, "GET", route))).not.toContain(f.plan.output);
+
+    if (f.restoredSignedProof) {
+      expect(reviewer && other && realJournal).toBeDefined();
+      wrongRevision = wrongSuccessor = wrongSuccessorDecision = false;
+      const readiness = () => document.querySelector('[aria-label="Assigned plan completion"]')?.textContent;
+      const decision = () => document.querySelector('[aria-label="Decision on version 3 plan"]')?.textContent;
+      await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+      await act(async () => must(button("Open revised plan")).click());
+      await vi.waitFor(() => expect(document.querySelector('[aria-label="Published revised plan"]')?.textContent).toContain(must(f.versionTwo)));
+      await vi.waitFor(() => expect(button("Open version 3")?.disabled).toBe(false));
+      await act(async () => must(button("Open version 3")).click());
+      await vi.waitFor(() => expect(document.querySelector('[aria-label="Published version 3 plan"]')?.textContent).toContain(must(f.versionThree)));
+      await vi.waitFor(() => expect(decision()).toContain("Signed off on the version 3 text plan. The card did not move."));
+      expect(document.body.textContent).toContain(must(f.secondFeedback));
+      expect(button("Review version 3 sign-off")).toBeUndefined();
+      expect(button("Check version 3 decision")).toBeUndefined();
+      expect(sdk.mini.portal.request.mock.calls.filter(([,method,path]) => method === "GET" && path === successorDecisionPath)).toHaveLength(1);
+      await act(async () => must(button("Check completion readiness")).click());
+      await vi.waitFor(() => expect(readiness()).toContain("Closing the task is separate."));
+      await vi.waitFor(() => expect(button("Mark as done")?.disabled).toBe(false));
+      expect(host.querySelector(`[data-task="${f.task.id}"]`)?.closest("section.col")?.getAttribute("aria-label")).toMatch(/^Review,/);
+      expect(sdk.mini.portal.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
+      expect(savedKey).toBe("");
+      expect(await request(f.reviewerToken,"GET",`${route}/completion-receipt?taskRevision=${f.restoredSignedProof}&workflowRevision=${f.workflowRevision}`))
+        .toMatchObject({column:"review",receipt:null});
+      return;
+    }
+
+    if (revisionView) {
+      const v2 = must(f.versionTwo);
+      const originalNote = must(f.feedback);
+      const reads = () => sdk.mini.portal.request.mock.calls.filter(([,m,p]) => m === "GET" && p === revisedPath);
+      await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+      expect(document.body.textContent).toContain(originalNote);
+      expect(document.body.textContent).not.toContain(v2);
+      expect(reads()).toHaveLength(0);
+      await act(async () => must(button("Open revised plan")).click());
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Mini could not verify the published revision."));
+      expect(document.body.textContent).not.toContain(v2);
+      wrongRevision = false;
+      delayRevision = true;
+      await act(async () => must(button("Open revised plan")).click());
+      await vi.waitFor(() => expect(resolveRevision).toBeDefined());
+      await act(async () => { render(null,host); must(resolveRevision, "resolveRevision")(); });
+      expect(document.body.textContent).not.toContain(v2);
+      delayRevision = false;
+      await mount(reviewerContext);
+      await previewDone(f.task.id);
+      await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+      await act(async () => must(button("Open Agent text plan")).click());
+      await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+      expect(reads()).toHaveLength(2);
+      await act(async () => must(button("Open revised plan")).click());
+      await vi.waitFor(() => expect(document.querySelector('[aria-label="Published revised plan"]')?.textContent).toContain(v2));
+      expect(document.body.textContent).toContain(originalNote);
+      expect(document.body.textContent).toContain(f.plan.output);
+      const initialDiff = () => document.querySelector('[aria-label="Plan comparison: versions 1 and 2"]');
+      await act(async () => must(button("Compare versions 1 and 2")).click());
+      await vi.waitFor(() => expect(initialDiff()?.querySelector('[aria-label="Added lines in version 2"]')?.textContent).toContain(v2));
+      expect(initialDiff()?.querySelector('[aria-label="Removed lines in version 1"]')?.textContent).toContain(f.plan.output);
+      expect(initialDiff()?.textContent).not.toContain(originalNote);
+      if (f.latePublication) {
+        const oldText = initialDiff()?.textContent;
+        const third = must(f.versionThree);
+        await expect(request(f.reviewerToken, "GET", successorPath)).rejects.toMatchObject({status:404});
+        expect(button("Review version 3 sign-off")).toBeUndefined();
+        const saved = await request(f.latePublication.authorToken, "POST", f.latePublication.path, f.latePublication.body);
+        expect(saved).toMatchObject({version:3, receipt:{draftId:f.successorId}});
+        expect(initialDiff()?.textContent).toBe(oldText);
+        expect(initialDiff()?.textContent).not.toContain(third);
+        expect(document.querySelector('[aria-label="Plan comparison: versions 2 and 3"]')).toBeNull();
+        expect(button("Review version 3 sign-off")).toBeUndefined();
+        expect(button("Review version 2 sign-off")).toBeUndefined();
+        expect(button("Mark as done")).toBeUndefined();
+        expect((await request(f.reviewerToken,"GET",completionPath)).receipt).toBeNull();
+        const v2Choice = { planDigest:createHash("sha256").update(v2).digest("hex"),
+          workflowRevision:f.workflowRevision,reviewedRevision:f.reviewedRevision,
+          decision:"signed-off",acknowledgment:"revised-text-plan-only" };
+        await expect(request(f.reviewerToken, "POST", revisedDecisionPath, v2Choice)).rejects.toMatchObject({status:409});
+        expect((await request(f.reviewerToken,"GET",revisedDecisionPath)).receipt.decision).toBe("changes-requested");
+        expect((await request(f.reviewerToken,"GET",route)).task.column).toBe("review");
+      }
+      await act(async () => must(button("Close plan comparison")).click());
+      expect(button("Sign off on text plan")).toBeUndefined();
+      expect(button("Mark as done")).toBeUndefined();
+      expect(sdk.mini.portal.request.mock.calls.filter(([,method,path]) => (method === "POST" || method === "PATCH") && String(path).startsWith(route))).toEqual([]);
+      expect((await request(f.reviewerToken,"GET",route)).task.column).toBe("review");
+      expect((await request(f.reviewerToken,"GET",completionPath)).receipt).toBeNull();
+      if (versionThree) {
+        const third = must(f.versionThree);
+        const v2Note = must(f.secondFeedback);
+        const decisions = (method:string) => sdk.mini.portal.request.mock.calls.filter(([,m,p]) => m === method && p === successorDecisionPath);
+        const moves = () => sdk.mini.portal.request.mock.calls.filter(([,m,p]) => m === "PATCH" && p === route);
+        await vi.waitFor(() => expect(button("Open version 3")?.disabled).toBe(false));
+        expect(document.body.textContent).toContain(v2Note);
+        expect(document.body.textContent).not.toContain(third);
+        await act(async () => must(button("Open version 3")).click());
+        await vi.waitFor(() => expect(document.body.textContent).toContain("could not verify the published version 3"));
+        expect(document.body.textContent).not.toContain(third);
+        wrongSuccessor = false;
+        await act(async () => must(button("Open version 3")).click());
+        await vi.waitFor(() => expect(document.querySelector('[aria-label="Published version 3 plan"]')?.textContent).toContain(third));
+        const comparison = () => document.querySelector('[aria-label="Plan comparison: versions 2 and 3"]');
+        expect(comparison()).toBeNull();
+        wrongSuccessor = true;
+        const writesBefore = sdk.mini.portal.request.mock.calls.filter(([,method]) => method !== "GET").length;
+        await act(async () => must(button("Compare versions 2 and 3")).click());
+        await vi.waitFor(() => expect(comparison()?.textContent).toContain("No comparison was shown."));
+        expect(comparison()?.textContent).not.toContain(third);
+        expect(comparison()?.textContent).not.toContain(v2);
+        await act(async () => must(button("Close plan comparison")).click());
+        wrongSuccessor = false;
+        await act(async () => must(button("Compare versions 2 and 3")).click());
+        await vi.waitFor(() => expect(comparison()?.querySelector('[aria-label="Added lines in version 3"]')?.textContent).toContain(third));
+        expect(comparison()?.querySelector('[aria-label="Removed lines in version 2"]')?.textContent).toContain(v2);
+        expect(comparison()?.textContent).not.toContain(v2Note);
+        expect(sdk.mini.portal.request.mock.calls.filter(([,method]) => method !== "GET")).toHaveLength(writesBefore);
+        expect((await request(f.reviewerToken,"GET",completionPath)).receipt).toBeNull();
+        await act(async () => { window.dispatchEvent(new Event("focus")); });
+        expect(comparison()).toBeNull();
+        await vi.waitFor(() => expect(button("Review version 3 sign-off")?.disabled).toBe(false));
+        expect(button("Mark as done")).toBeUndefined();
+        await act(async () => must(button("Review version 3 sign-off")).click());
+        expect(decisions("POST")).toHaveLength(0);
+        await act(async () => must(button("Confirm version 3 sign-off")).click());
+        await vi.waitFor(() => expect(button("Check version 3 decision")?.disabled).toBe(false));
+        expect(decisions("POST")).toHaveLength(1);
+        expect(moves()).toHaveLength(0);
+        await act(async () => render(null,host));
+        if (reviewer && reviewerFixture) {
+          const pid = reviewer.host.pid;
+          reviewer.host = await reviewerFixture.restart();
+          expect(reviewer.host.pid).not.toBe(pid);
+          await verify(reviewer.host);
+          realJournal = await reviewer.host.appKv();
+          expect(await realJournal.get(savedKey,reviewerContext.workspace)).toBeDefined();
+          if (other) expect(await (await other.host.appKv()).get(savedKey,otherContext.workspace)).toBeUndefined();
+        }
+        restoredView = !!f.restoredBase;
+        await mount(reviewerContext);
+        await previewDone(f.task.id);
+        await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+        await act(async () => must(button("Open Agent text plan")).click());
+        await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+        await act(async () => must(button("Open revised plan")).click());
+        await vi.waitFor(() => expect(button("Open version 3")?.disabled).toBe(false));
+        const previousReads = decisions("GET").length;
+        await act(async () => must(button("Open version 3")).click());
+        await vi.waitFor(() => expect(button("Check version 3 decision")?.disabled).toBe(false));
+        expect(decisions("GET")).toHaveLength(previousReads);
+        if (f.restoredBase) {
+          const unmatched = "Portal did not return a matching decision for this version.";
+          const decisionPane = () => document.querySelector('[aria-label="Decision on version 3 plan"]')?.textContent;
+          unavailableDecision = true;
+          await act(async () => must(button("Check version 3 decision")).click());
+          await vi.waitFor(() => expect(decisionPane()).toContain("The revised plan decision needs checking."));
+          expect(decisionPane()).not.toContain(unmatched);
+          unavailableDecision = false;
+          await act(async () => must(button("Check version 3 decision")).click());
+          await vi.waitFor(() => expect(decisionPane()).toContain(unmatched));
+          expect(decisions("GET")).toHaveLength(previousReads + 2);
+          expect(decisions("POST")).toHaveLength(1);
+          expect(moves()).toHaveLength(0);
+          expect(button("Review version 3 sign-off")).toBeUndefined();
+          expect(button("Mark as done")).toBeUndefined();
+          if (realJournal) expect(await realJournal.get(savedKey,reviewerContext.workspace)).toBeDefined();
+          restoredView = false;
+        }
+        await act(async () => must(button("Check version 3 decision")).click());
+        await vi.waitFor(() => expect(button("Check version 3 decision")?.disabled).toBe(false));
+        expect(document.body.textContent).not.toContain("Signed off on the version 3 text plan.");
+        wrongSuccessorDecision = false;
+        await act(async () => must(button("Check version 3 decision")).click());
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Signed off on the version 3 text plan."));
+        expect(document.body.textContent).toContain(v2Note);
+        expect(document.body.textContent).toContain(originalNote);
+        expect(decisions("POST")).toHaveLength(1);
+        expect(moves()).toHaveLength(0);
+        if (realJournal) expect(await realJournal.get(savedKey,reviewerContext.workspace)).toBeUndefined();
+        const current = await request(f.reviewerToken,"GET",route);
+        expect(current.task.column).toBe("review");
+        const proof = current.assignedPlanCompletion.reviewedRevision;
+        expect(proof).not.toBe(f.reviewedRevision);
+        if (f.restoredBase) await act(async () => must(button("Check completion readiness")).click());
+        await vi.waitFor(() => expect(button("Mark as done")?.disabled).toBe(false));
+        await act(async () => must(button("Mark as done")).click());
+        await vi.waitFor(() => expect(host.querySelector(`[data-task="${f.task.id}"]`)?.closest("section.col")?.getAttribute("aria-label")).toMatch(/^Done,/));
+        expect(moves()).toHaveLength(1);
+        expect(moves()[0]?.[3]).toMatchObject({column:"done",reviewedRevision:proof});
+        expect(await request(f.reviewerToken,"GET",`${route}/completion-receipt?taskRevision=${proof}&workflowRevision=${f.workflowRevision}`))
+          .toMatchObject({column:"done",receipt:{recordedAt:expect.any(Number)}});
+        return;
+      }
+      if (f.mode === "revision-close") {
+        const state = () => document.querySelector('[aria-label="Assigned plan completion"]')?.textContent;
+        const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === route);
+        expect(state()).toContain("Sign off on the revised Agent plan");
+        expect(button("Mark as done")).toBeUndefined();
+        await vi.waitFor(() => expect(button("Review revised plan sign-off")?.disabled).toBe(false));
+        await act(async () => must(button("Review revised plan sign-off")).click());
+        await act(async () => must(button("Confirm revised plan sign-off")).click());
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Signed off on the revised text plan."));
+        expect(writes()).toHaveLength(0);
+        expect((await request(f.reviewerToken,"GET",route)).task.column).toBe("review");
+        badCompletion = true;
+        await act(async () => must(button("Check completion readiness")).click());
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Portal did not confirm the assigned plan's completion status."));
+        expect(button("Mark as done")).toBeUndefined();
+        expect(writes()).toHaveLength(0);
+        badCompletion = false;
+        await act(async () => must(button("Close")).click());
+        await previewDone(f.task.id);
+        await vi.waitFor(() => expect(state()).toContain("The revised Agent plan is signed off."));
+        delayCompletion = true;
+        await act(async () => must(button("Check completion readiness")).click());
+        await vi.waitFor(() => expect(resolveCompletion).toBeDefined());
+        expect(button("Mark as done")?.disabled).toBe(true);
+        const dialog = must(must(button("Mark as done")).closest('[role="dialog"]'), "must(button(\"Mark as done\")).closest('[r");
+        const cancel = must([...dialog.querySelectorAll("button")].find(b => b.textContent === "Cancel"), "[...dialog.querySelectorAll(\"button\")].f");
+        await act(async () => { cancel.click(); must(resolveCompletion, "resolveCompletion")(); });
+        expect(state()).toBeUndefined();
+        delayCompletion = false;
+        await previewDone(f.task.id);
+        await vi.waitFor(() => expect(button("Mark as done")?.disabled).toBe(false));
+        expect(writes()).toHaveLength(0);
+        const reviewed = await request(f.reviewerToken,"GET",route);
+        const proof = reviewed.assignedPlanCompletion.reviewedRevision;
+        expect(proof).not.toBe(f.reviewedRevision);
+        await act(async () => must(button("Mark as done")).click());
+        await vi.waitFor(() => expect(host.querySelector(`[data-task="${f.task.id}"]`)?.closest("section.col")?.getAttribute("aria-label")).toMatch(/^Done,/));
+        expect(writes()).toHaveLength(1);
+        expect(writes()[0]?.[3]).toMatchObject({column:"done",reviewedRevision:proof,workflowRevision:f.workflowRevision});
+        const receipt = `${route}/completion-receipt?taskRevision=${proof}&workflowRevision=${f.workflowRevision}`;
+        expect(await request(f.reviewerToken,"GET",receipt)).toMatchObject({column:"done",receipt:{recordedAt:expect.any(Number)}});
+        expect(await request(f.otherToken,"GET",receipt)).toMatchObject({column:"done",receipt:null});
+      }
+      if (f.mode === "revised-decision") {
+        const note = must(f.secondFeedback);
+        const checks = (m:string) => sdk.mini.portal.request.mock.calls.filter(([,method,path]) => method === m && path === revisedDecisionPath);
+        await vi.waitFor(() => expect(button("Request changes to revised plan")?.disabled).toBe(false));
+        await act(async () => must(button("Review revised plan sign-off")).click());
+        expect(checks("POST")).toHaveLength(0);
+        await act(async () => must(button("Cancel revised decision")).click());
+        await act(async () => must(button("Request changes to revised plan")).click());
+        expect(button("Confirm revised plan changes")?.disabled).toBe(true);
+        const input = must(document.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'), "document.querySelector<HTMLTextAreaEleme");
+        await act(async () => { input.value = note; input.dispatchEvent(new Event("input",{bubbles:true})); });
+        expect(checks("POST")).toHaveLength(0);
+        await act(async () => must(button("Confirm revised plan changes")).click());
+        await vi.waitFor(() => expect(button("Check revised decision")?.disabled).toBe(false));
+        expect(checks("POST")).toHaveLength(1);
+        const priorChecks = checks("GET").length;
+        await act(async () => render(null,host));
+        if (reviewer && reviewerFixture) {
+          const pid = reviewer.host.pid;
+          reviewer.host = await reviewerFixture.restart();
+          expect(reviewer.host.pid).not.toBe(pid);
+          await verify(reviewer.host);
+          realJournal = await reviewer.host.appKv();
+          expect(await realJournal.get(savedKey,reviewerContext.workspace)).toEqual({witness:expect.stringMatching(/^[a-f0-9]{64}$/)});
+          if (other) expect(await (await other.host.appKv()).get(savedKey,otherContext.workspace)).toBeUndefined();
+        }
+        await mount(reviewerContext);
+        await previewDone(f.task.id);
+        await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+        await act(async () => must(button("Open Agent text plan")).click());
+        await vi.waitFor(() => expect(button("Open revised plan")?.disabled).toBe(false));
+        await act(async () => must(button("Open revised plan")).click());
+        await vi.waitFor(() => expect(button("Check revised decision")?.disabled).toBe(false));
+        expect(checks("GET")).toHaveLength(priorChecks);
+        await act(async () => must(button("Check revised decision")).click());
+        await vi.waitFor(() => expect(button("Check revised decision")?.disabled).toBe(false));
+        expect(document.body.textContent).not.toContain("Unexpected substitute note");
+        expect(document.body.textContent).not.toContain(note);
+        wrongDecision = false;
+        await act(async () => must(button("Check revised decision")).click());
+        await vi.waitFor(() => expect(document.body.textContent).toContain(note));
+        expect(document.body.textContent).toContain(originalNote);
+        expect(checks("POST")).toHaveLength(1);
+        expect(document.body.textContent).toContain("Changes to the revised Agent plan are still unresolved.");
+        expect(button("Mark as done")).toBeUndefined();
+        expect((await request(f.reviewerToken,"GET",route)).task.column).toBe("review");
+        expect((await request(f.reviewerToken,"GET",completionPath)).receipt).toBeNull();
+      }
+      return;
+    }
+    await vi.waitFor(() => expect(button("Sign off on text plan")?.disabled).toBe(false));
+    if (f.mode === "changes") {
+      const note = must(f.feedback);
+      const calls = (method:string,path:string) => sdk.mini.portal.request.mock.calls.filter(([,m,p]) => m === method && p === path);
+      expect(calls("POST",feedbackPath)).toHaveLength(0);
+      await act(async () => must(button("Request changes to text plan")).click());
+      expect(button("Sign off on text plan")).toBeUndefined();
+      expect(button("Confirm change request")?.disabled).toBe(true);
+      const field = must(document.querySelector<HTMLTextAreaElement>('[aria-label="Plan change feedback"]'), "document.querySelector<HTMLTextAreaEleme");
+      await act(async () => { field.value = note; field.dispatchEvent(new Event("input",{bubbles:true})); });
+      expect(calls("POST",feedbackPath)).toHaveLength(0);
+      await act(async () => must(button("Confirm change request")).click());
+      await vi.waitFor(() => expect(button("Check plan change receipt")?.disabled).toBe(false));
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Waiting for the author to publish the revised Agent plan."));
+      expect(button("Mark as done")).toBeUndefined();
+      expect(calls("POST",feedbackPath)).toHaveLength(1);
+      expect(calls("POST",signoffPath)).toHaveLength(0);
+      await act(async () => render(null,host));
+      if (reviewerFixture && reviewer) {
+        const pid = reviewer.host.pid;
+        reviewer.host = await reviewerFixture.restart();
+        expect(reviewer.host.pid).not.toBe(pid);
+        await verify(reviewer.host);
+        realJournal = await reviewer.host.appKv();
+        expect(await realJournal.get(savedKey,reviewerContext.workspace)).toEqual({witness:expect.stringMatching(/^[a-f0-9]{64}$/)});
+        if (other) expect(await (await other.host.appKv()).get(savedKey,otherContext.workspace)).toBeUndefined();
+      }
+      const earlierChecks = calls("GET",feedbackPath).length;
+      await mount(reviewerContext);
+      await previewDone(f.task.id);
+      await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+      await act(async () => must(button("Open Agent text plan")).click());
+      await vi.waitFor(() => expect(button("Check plan change receipt")?.disabled).toBe(false));
+      expect(calls("GET",feedbackPath)).toHaveLength(earlierChecks);
+      await act(async () => must(button("Check plan change receipt")).click());
+      await vi.waitFor(() => expect(button("Check plan change receipt")?.disabled).toBe(false));
+      expect(document.body.textContent).not.toContain("Different valid feedback");
+      expect(document.body.textContent).not.toContain(note);
+      wrongReceipt = false;
+      await act(async () => must(button("Check plan change receipt")).click());
+      await vi.waitFor(() => expect(document.body.textContent).toContain(note));
+      expect(button("Sign off on text plan")).toBeUndefined();
+      expect(calls("POST",feedbackPath)).toHaveLength(1);
+      expect(calls("PATCH",route)).toHaveLength(0);
+      expect((await request(f.reviewerToken,"GET",route)).task.column).toBe("review");
+      expect((await request(f.reviewerToken,"GET",completionPath)).receipt).toBeNull();
+      return;
+    }
+    if (f.mode === "stale") {
+      await request(f.allocatorToken, "PATCH", route, { notes: "A newer task the plan does not describe" });
+    }
+    await act(async () => {
+      const sign = must(button("Sign off on text plan"));
+      sign.click();
+      sign.click();
+    });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Portal did not confirm this plan sign-off."));
+    expect(button("Sign off on text plan")).toBeUndefined();
+    expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === signoffPath)).toHaveLength(1);
+    if (f.mode === "stale") {
+      await expect(request(f.reviewerToken, "GET", signoffPath)).rejects.toThrow("Portal returned 404");
+      expect((await request(f.reviewerToken, "GET", route)).task.notes).toBe("A newer task the plan does not describe");
+    } else {
+      await act(async () => { must(button("Check plan sign-off")).click(); });
+      await vi.waitFor(() => expect(must(button("Check plan sign-off")).disabled).toBe(false));
+      expect(document.body.textContent).not.toContain("Signed off on the text plan.");
+      wrongReceipt = false;
+      await act(async () => render(null, host));
+      if (reviewerFixture && reviewer) {
+        const pid = reviewer.host.pid;
+        reviewer.host = await reviewerFixture.restart();
+        expect(reviewer.host.pid).not.toBe(pid);
+        expect((await reviewer.host.shell("GET", "/contexts")).active).toMatchObject({
+          account: reviewerContext.account, org: f.org, workspace: reviewerContext.workspace,
+        });
+        await verify(reviewer.host);
+      }
+      await mount(reviewerContext);
+      await previewDone(f.task.id);
+      await vi.waitFor(() => expect(button("Open Agent text plan")?.disabled).toBe(false));
+      await act(async () => { must(button("Open Agent text plan")).click(); });
+      await vi.waitFor(() => expect(document.body.textContent).toContain("Signed off on the text plan."));
+      expect(button("Sign off on text plan")).toBeUndefined();
+      expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === signoffPath)).toHaveLength(1);
+    }
+    expect((await request(f.reviewerToken, "GET", route)).task.column).toBe("review");
+    expect((await request(f.reviewerToken, "GET", completionPath)).receipt).toBeNull();
+    if (f.finishTask) {
+      const writes = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "PATCH" && path === route);
+      expect(writes()).toHaveLength(0);
+      await vi.waitFor(() => expect(button("Mark as done")?.disabled).toBe(false));
+      await act(async () => { must(button("Mark as done")).click(); });
+      await vi.waitFor(() => expect(host.querySelector(`[data-task="${f.task.id}"]`)?.closest("section.col")?.getAttribute("aria-label")).toMatch(/^Done,/));
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]?.[3]).toMatchObject({ column: "done", reviewedRevision: f.reviewedRevision, workflowRevision: f.workflowRevision });
+      expect(await request(f.reviewerToken, "GET", route)).toMatchObject({
+        task: { id: f.task.id, column: "done", assignee: f.task.assignee, notes: f.task.notes },
+      });
+      expect(await request(f.reviewerToken, "GET", completionPath))
+        .toMatchObject({ column: "done", receipt: { recordedAt: expect.any(Number) } });
+      expect(await request(f.otherToken, "GET", completionPath)).toMatchObject({ column: "done", receipt: null });
+      const own = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path === signoffPath);
+      expect(own).toHaveLength(1);
+    }
+  } finally {
+    await act(async () => render(null, host));
+    await Promise.all([reviewerFixture?.close(), otherFixture?.close()]);
+  }
+}, 25000);

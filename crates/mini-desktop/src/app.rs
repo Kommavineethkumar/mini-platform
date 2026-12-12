@@ -29,9 +29,46 @@ use tao::window::{Window, WindowBuilder};
 
 /// How often the main thread looks for URL changes that fire no page event, and saves the window state.
 const TICK: Duration = Duration::from_millis(500);
-/// How often the host is asked whether apps that own pages are still allowed to.
-const JANITOR_EVERY: Duration = Duration::from_secs(5);
-const MEMORY_SAMPLE_EVERY: Duration = Duration::from_secs(5);
+/// How long a quit waits for the host to stop, then for the runtime's tasks (the window-state flush is separate and
+/// always waited for). Every window is already off screen by then.
+const HOST_STOP_WAIT: Duration = Duration::from_secs(3);
+const RUNTIME_STOP_WAIT: Duration = Duration::from_secs(1);
+/// The longest a quit may take, from its first step: past it the process ends with whatever teardown is left. Above
+/// the bounded waits (the 2 s state flush, [`HOST_STOP_WAIT`], [`RUNTIME_STOP_WAIT`]); it catches only an unbounded
+/// step (a view or window that never closes), so an exit can never hang.
+const QUIT_DEADLINE: Duration = Duration::from_secs(10);
+/// A `mini://` link that arrives this soon after launch (it may be the one that launched Mini) waits for the shell to load.
+const STARTUP_LINK_GRACE: Duration = Duration::from_secs(4);
+/// The most links held back during the startup grace.
+const STARTUP_LINKS_MAX: usize = 4;
+
+/// The links waiting out the startup grace: bounded, without repeats.
+#[derive(Clone, Default)]
+struct StartupLinks(Arc<Mutex<Vec<crate::deeplink::DeepLink>>>);
+
+impl StartupLinks {
+    /// Hold `link`; false when it is already held or the room is full.
+    fn try_hold(&self, link: &crate::deeplink::DeepLink) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if held.len() >= STARTUP_LINKS_MAX || held.contains(link) {
+            return false;
+        }
+        held.push(link.clone());
+        true
+    }
+
+    fn release(&self, link: &crate::deeplink::DeepLink) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|l| l != link);
+    }
+}
+/// How often the host is asked, with no event, whether apps that own pages are still allowed to. A fallback: the janitor
+/// checks at once after `apps.changed`, a revoked grant or a policy change (`cap::janitor_wakes`), and a page of such an
+/// app can do nothing through the host meanwhile anyway.
+const JANITOR_EVERY: Duration = Duration::from_secs(300);
+/// How often a runtime worker samples the OS memory pressure ([`watch_memory_pressure`]): the slower pace while memory
+/// is normal and settled, the faster one while a change is being confirmed or the level is raised.
+const MEMORY_SAMPLE_QUIET: Duration = Duration::from_secs(30);
+const MEMORY_SAMPLE_BUSY: Duration = Duration::from_secs(5);
 
 /// How long a window has to answer `runtimeAbsorb` before the sender is told nothing was taken.
 pub(crate) const ANSWER_MS: u64 = 8000;
@@ -136,6 +173,19 @@ fn send_failed(native: &Native, from: &str, nonce: &str, reason: &str) {
     native.run_in_shell_of(from, &scripts::runtime_sent_script(&json!({ "nonce": nonce, "accepted": [], "reason": reason })));
 }
 
+/// Show the main window (built hidden), and bring it back in full screen when the last session ended in it: macOS takes
+/// native full screen only from a window that is on screen.
+fn reveal_main(window: &Window, reveal: &crate::window_state::Reveal, cause: crate::window_state::RevealCause, since: &dyn Fn(&str)) {
+    window.set_visible(true);
+    since(cause.milestone());
+    #[cfg(target_os = "macos")]
+    if reveal.fullscreen() {
+        crate::macos::enter_full_screen(window);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = reveal;
+}
+
 /// Make the `__MINI_SHELL__.magnet(...)` calls the tracker asked for; each offer carries the peer's title for the banner.
 fn push_magnet(native: &Native, pushes: impl IntoIterator<Item = magnet::Push>) {
     for mut p in pushes {
@@ -206,6 +256,8 @@ pub(crate) enum MenuAction {
     ShowMain,
     Shortcuts,
     Diagnostics,
+    /// "Check for Updates…": the shell opens About and asks the host to look for a newer Mini.
+    CheckUpdates,
     LayoutMode(u8),
     Tile(crate::window_state::TileOp),
     AppCommand(String),
@@ -233,6 +285,8 @@ pub(crate) enum UserEvent {
     TrayPopover { x: f64, y: f64, w: f64, h: f64 },
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
+    /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
+    MemoryPressure(crate::memory_pressure::PressureLevel),
     /// Show the main window: a second launch, or the CLI, asked.
     OpenRequest,
     /// The main window asked to close: quit, or hide it and keep running (background Mini).
@@ -243,6 +297,16 @@ pub(crate) enum UserEvent {
     NoticeClicked(String, serde_json::Value),
     /// The environment a clicked notice needed opened (no window was on it): `.0` is the notice's `open`.
     NoticeOpened(serde_json::Value, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
+    /// macOS: a window was covered or uncovered, or (`activated`) Mini became the active app. Only wakes the loop so
+    /// it re-decides its timers; an activation also looks at the clipboard.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Screen { activated: bool },
+    /// macOS: an accessibility display option (Reduce Transparency, Increase Contrast) changed in System Settings, or
+    /// Low Power Mode went on or off.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    DisplayOptions,
+    /// A validated `mini://` link, to act on now (one that arrived during startup is held back until the shell can hear it).
+    DeepLink(crate::deeplink::DeepLink),
     Quit,
 }
 
@@ -251,6 +315,10 @@ pub(crate) enum Probe {
     ShellEval(String, String, tokio::sync::oneshot::Sender<String>),
     Frames(tokio::sync::oneshot::Sender<Value>),
     Windows(tokio::sync::oneshot::Sender<Value>),
+    /// `(window id, events, answer)`
+    ShellInput(String, Vec<crate::automation::RawEvent>, tokio::sync::oneshot::Sender<Result<(), String>>),
+    /// `(window id, answer)`
+    ShellCapture(String, tokio::sync::oneshot::Sender<Result<String, String>>),
 }
 
 /// Sends native commands to the event loop and waits for the answer.
@@ -323,6 +391,45 @@ impl Ready {
         tokio::time::timeout(Duration::from_secs(10), rx).await.ok()?.ok()
     }
 
+    /// Send native input to the shell view of window `window`, as the automation of a native page does: pointer
+    /// positions are CSS pixels of the window's content, and an event lands in whatever is there, an app's frame
+    /// included. The error says why nothing was sent (tests and tools only; macOS for now).
+    pub async fn shell_input(&self, window: &str, events: Vec<crate::automation::RawEvent>) -> Result<(), String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellInput(window.to_string(), events, tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
+    }
+
+    /// Press and release one key through the OS (macOS: a Quartz event posted to this process), so it takes the route a
+    /// key from the keyboard takes: key equivalents, the menu bar, then whatever has the keyboard. [`Ready::shell_input`]
+    /// routes a key itself and cannot show which of them gets it. The error is `{ reason, message }`: `permission` when
+    /// the OS has not let this process post events, `unsupported` elsewhere (tests and tools only).
+    pub fn os_key(&self, key: &crate::automation::Key, mods: crate::automation::Mods) -> Result<(), Value> {
+        #[cfg(target_os = "macos")]
+        {
+            use crate::auto_mac_ui::OsKeyRefusal;
+            crate::auto_mac_ui::post_os_key(key, mods).map_err(|why| {
+                let reason = if why == OsKeyRefusal::NotPermitted { "permission" } else { "unsupported" };
+                serde_json::json!({ "reason": reason, "message": why.to_string() })
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (key, mods);
+            Err(serde_json::json!({ "reason": "unsupported", "message": "Keys can be sent through the OS on macOS only." }))
+        }
+    }
+
+    /// A picture of the shell view of window `window` as it is drawn, app frames included: base64 in
+    /// [`crate::occlusion::SNAPSHOT_FORMAT`] (tests and tools only).
+    pub async fn shell_capture(&self, window: &str) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.proxy.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Probe(Probe::ShellCapture(window.to_string(), tx)))
+            .map_err(|_| "The window is closing.".to_string())?;
+        tokio::time::timeout(Duration::from_secs(20), rx).await.map_err(|_| "The window did not answer.".to_string())?.map_err(|_| "The window closed before it answered.".to_string())?
+    }
+
     /// Ask the app to quit (same as closing the window).
     pub fn quit(&self) {
         (self.quit)()
@@ -333,6 +440,22 @@ impl Ready {
     }
 }
 
+type HostStart = std::thread::JoinHandle<anyhow::Result<RunningHost>>;
+
+/// Build and serve the host on a thread of its own (it waits on the runtime, as the main thread used to), so the main
+/// thread can open the window meanwhile. [`join_host`] waits for the result.
+fn start_host(rt: tokio::runtime::Handle, builder: HostBuilder) -> anyhow::Result<HostStart> {
+    std::thread::Builder::new()
+        .name("mini-host-start".into())
+        .spawn(move || rt.block_on(async { builder.build()?.serve().await }))
+        .context("starting the host thread")
+}
+
+/// The host started by [`start_host`]; a panic there goes on here, as it did when the host started on this thread.
+fn join_host(start: HostStart) -> anyhow::Result<RunningHost> {
+    start.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// Run the desktop app. Blocks on the main thread until the window is closed.
 pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
     run_with(builder, opts, |_| {})
@@ -340,7 +463,41 @@ pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
 
 /// Like [`run`], with a callback that runs on the main thread right before the event loop starts.
 pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
-    if !crate::display_available_with(|k| std::env::var(k).ok()) {
+    run_inner(builder, opts, on_ready, true)
+}
+
+/// Opt-in entry for a native smoke fixture. Never takes a caller's Mini profile.
+/// Uses a hidden window that never takes focus at launch. This isolates the desktop's OS services,
+/// not arbitrary fixture code or web content.
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+pub fn run_rehearsal(on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
+    let (profile, builder) = new_rehearsal_host()?;
+    let result = run_inner(builder, DesktopOptions {
+        title: format!("Mini desktop rehearsal {}", std::process::id()),
+        dev_tools: false,
+    }, on_ready, false);
+    drop(profile);
+    result
+}
+
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+fn new_rehearsal_host() -> anyhow::Result<(tempfile::TempDir, HostBuilder)> {
+    let profile = tempfile::Builder::new().prefix("mini-desktop-rehearsal-").tempdir()?;
+    let mut builder = HostBuilder::new(profile.path()).port(0).ui_dir(None)
+        .memory_keystore().detect_agents(false).write_runtime_file(false)
+        .capabilities(mini_host::default_capabilities().into_iter()
+            .filter(|cap| cap.id() == "storage.kv")
+            .collect());
+    builder.model_discovery_targets.clear();
+    Ok((profile, builder))
+}
+
+fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready), desktop_services: bool) -> anyhow::Result<()> {
+    // Startup milestones (debug log): window created, host up, shell URL loading, window shown (by first paint or the timeout).
+    let started = Instant::now();
+    let startup_links = StartupLinks::default();
+    let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
+    if !crate::display_available_with(mini_host::os::Os::current(), |k| std::env::var(k).ok()) {
         anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
     }
     // Windows: WebView2 must be installed (checked while the console, if any, can still show the message); then
@@ -353,9 +510,43 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         }
     }
     let profile = builder.profile_dir.clone();
+    // A second launch on a profile Mini already runs on shows that Mini's window and ends here (a launch by the
+    // login item just ends: Mini is already running). Anything else goes on and meets the profile lock as before.
+    // A launch the operating system made for a clicked `mini://` link (Linux, Windows) carries the link as an argument:
+    // the running Mini gets the link too, and a first launch keeps it for its own shell (below).
+    let launch_link = crate::second_launch::link_argument(std::env::args());
+    if std::fs::metadata(profile.join("runtime.json")).is_ok() {
+        if let Some(link) = &launch_link {
+            if crate::second_launch::ask_running_to_open_link(&profile, link) {
+                tracing::info!("Mini is already running on this profile; gave it the link to open");
+                return Ok(());
+            }
+        } else if background::background_flag(std::env::args()) && crate::second_launch::running(&profile) {
+            tracing::info!("Mini is already running on this profile; nothing to open");
+            return Ok(());
+        }
+        if crate::second_launch::ask_running_to_open(&profile) {
+            tracing::info!("Mini is already running on this profile; asked it to show its window");
+            return Ok(());
+        }
+    }
 
+    #[cfg(target_os = "macos")]
+    crate::macos::register_launch_defaults();
+    // Linux: Wayland or X11 for this start, chosen before GTK reads GDK_BACKEND (two Wayland starts in a row that
+    // never got a window up fall back to XWayland). The profile path is kept for the "start worked" call below.
+    #[cfg(target_os = "linux")]
+    let linux_profile = profile.clone();
+    #[cfg(target_os = "linux")]
+    let _ = crate::linux_display::prepare(&linux_profile);
     // The event loop first: on Linux it initialises GTK, which the web contexts need.
     let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    if !desktop_services {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Prohibited);
+        event_loop.set_activate_ignoring_other_apps(false);
+    }
     let proxy = event_loop.create_proxy();
 
     // Host: tokio worker threads in the background; this thread only waits for it to come up.
@@ -364,40 +555,24 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let core = Core::new(registry.clone(), Arc::new(LoopExecutor { proxy: Mutex::new(proxy.clone()) }), Timeouts::default());
     let cap = Arc::new(WebviewCap::new(core.clone()));
     let builder = builder.role("desktop").capability(cap.clone());
+    // Reading and pressing in other programs. The host keeps it off until its Labs switch is on, and asks before each use.
+    #[cfg(target_os = "macos")]
+    let builder = builder.capability(Arc::new(crate::desktop::DesktopCap::new(Arc::new(crate::desktop_mac::MacBackend::new()))));
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8);
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(threads).thread_name("mini-host").enable_all().build().context("starting the runtime")?;
-    let running = rt
-        .block_on(async {
-            let host = builder.build()?;
-            host.serve().await
-        })
-        .context("starting the Mini host")?;
-    let host_url = running.url();
-    let env = running.env();
-    sink.attach(env.clone());
-    rt.spawn(janitor(core.clone(), env.clone(), JANITOR_EVERY));
-    {
-        let proxy = proxy.clone();
-        rt.spawn(async move {
-            wait_for_signal().await;
-            let _ = proxy.send_event(UserEvent::Quit);
-        });
-    }
-    tracing::info!(url = %host_url, "Mini host is up; opening the window");
-
-    // Background Mini (AK20): what the OS can do (tray, login item) is reported to the host so Settings can say it; a launch by the
-    // login item (`--background`) with the setting on opens without a window.
-    let bg_handle = running.background();
-    let delivery = running.delivery();
+    // What the OS can do for background Mini (the login item's status asks SMAppService / launchd, the tray host may ask
+    // D-Bus) is read on another thread while the host starts; the window needs it only after.
     let bg_paths = bgrun::paths(&profile);
-    let facts: bgrun::SharedFacts = Arc::new(Mutex::new(bgrun::initial_facts(&bg_paths)));
-    facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
-    let initial = bg_handle.snapshot();
-    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
-    let login_launch = background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts);
-    let start_hidden = background::start_hidden(login_launch, &initial.prefs, icon_possible);
+    let facts_probe = desktop_services.then(|| {
+        let paths = bg_paths.clone();
+        std::thread::Builder::new().name("mini-bg-facts".into()).spawn(move || bgrun::initial_facts(&paths))
+    });
+    // The host comes up on its own thread (profile lock, store, app readiness, then the listener) while this thread opens
+    // the window hidden; nothing is shown, and no shell URL or token exists here, until it is up. A host that fails
+    // ends the launch with the window never shown.
+    let host_start = start_host(rt.handle().clone(), builder)?;
 
-    // Window.
+    // Window: built hidden while the host starts; shown once the shell is loading in it (below).
     let monitors: Vec<MonitorRect> = event_loop
         .available_monitors()
         .map(|m| {
@@ -413,14 +588,24 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         .with_inner_size(LogicalSize::new(saved.width, saved.height))
         .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
         .with_maximized(saved.maximized)
-        .with_visible(!start_hidden);
+        .with_visible(false);
+    if !desktop_services {
+        wb = wb.with_focused(false).with_focusable(false);
+    }
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         wb = wb.with_position(LogicalPosition::new(x, y));
     }
     // The Mini icon: taskbar and title bar on Windows and Linux; on macOS the Dock icon of a bare binary.
     wb = wb.with_window_icon(crate::icon::window_icon());
     #[cfg(target_os = "macos")]
-    crate::icon::set_macos_app_icon();
+    if desktop_services {
+        crate::icon::set_macos_app_icon();
+    }
+    // Touch ID as an extra confirmation (Settings, Privacy and data); the host decides when to ask.
+    #[cfg(target_os = "macos")]
+    if desktop_services {
+        mini_host::biometric::install(std::sync::Arc::new(crate::touch_id::MacGate));
+    }
     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
     // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
     // controls keep working.
@@ -431,21 +616,79 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         wb = wb.with_transparent(true);
     }
     // Windows: the native title bar and frame stay (opaque, dark when the shell is). A Mica or Acrylic backdrop
-    // is opt-in (`MINI_WINDOWS_BACKDROP=mica|acrylic`) and needs a transparent window.
+    // is opt-in (Settings › Appearance, saved for this start; `MINI_WINDOWS_BACKDROP=none|mica|acrylic` overrides it)
+    // and needs a window created transparent, so a change waits for the next start.
     #[cfg(windows)]
-    let wanted_backdrop = crate::win::Backdrop::from_env();
+    let wanted_backdrop = crate::win::wanted_backdrop(&profile);
     #[cfg(windows)]
     if wanted_backdrop != crate::win::Backdrop::None {
         wb = wb.with_transparent(true);
     }
-    let window = Rc::new(wb.build(&event_loop).context("opening the window")?);
+    let window = wb.build(&event_loop);
+    since("window created (hidden)");
+    // The host's own failure comes first, as it did when the host started before the window; a window that cannot open
+    // still waits for the host, which then stops as it did before.
+    let running = join_host(host_start).context("starting the Mini host")?;
+    since("host up");
+    let window = Rc::new(window.context("opening the window")?);
     #[cfg(windows)]
     let backdrop = crate::win::apply_backdrop(&window, wanted_backdrop);
     // A glass window: the shell keeps its chrome transparent (`mini-vibrant`) and paints only its cards.
     #[cfg(windows)]
     let vibrant = backdrop != crate::win::Backdrop::None;
     #[cfg(not(windows))]
-    let vibrant = cfg!(target_os = "macos");
+    let vibrant = mini_host::os::Os::current().is_mac();
+
+    let host_url = running.url();
+    let env = running.env();
+    sink.attach(env.clone());
+    rt.spawn(janitor(core.clone(), env.clone(), running.background().events(), JANITOR_EVERY));
+    // Every way the system asks a process to end (Ctrl-C, `kill`, a closed terminal, Ctrl-\) is a normal quit.
+    #[cfg(unix)]
+    for kind in QUIT_SIGNALS {
+        let proxy = proxy.clone();
+        rt.spawn(async move {
+            if let Ok(mut stream) = tokio::signal::unix::signal(kind) {
+                if stream.recv().await.is_some() {
+                    let _ = proxy.send_event(UserEvent::Quit);
+                }
+            }
+        });
+    }
+    #[cfg(not(unix))]
+    {
+        let proxy = proxy.clone();
+        rt.spawn(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                let _ = proxy.send_event(UserEvent::Quit);
+            }
+        });
+    }
+    tracing::info!(url = %host_url, "Mini host is up; opening the window");
+
+    // Background Mini (AK20): what the OS can do (tray, login item) is reported to the host so Settings can say it; a launch by the
+    // login item (`--background`) with the setting on opens without a window.
+    let bg_handle = running.background();
+    let delivery = running.delivery();
+    let facts = if desktop_services {
+        facts_probe.and_then(Result::ok).and_then(|t| t.join().ok()).unwrap_or_else(|| bgrun::initial_facts(&bg_paths))
+    } else {
+        bgrun::Facts { tray: Err("Unavailable in a desktop rehearsal.".into()), login: None }
+    };
+    let facts: bgrun::SharedFacts = Arc::new(Mutex::new(facts));
+    facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
+    // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
+    let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
+    let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
+    // A launch for a clicked link is never the login item's: it opens a window, and the link waits in the host until
+    // the shell in that window asks for it (mini_host::links).
+    let login_launch =
+        desktop_services && launch_link.is_none() && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
+    if let Some(link) = &launch_link {
+        bg_handle.open_link(link);
+    }
+    let link_bg = bg_handle.clone();
+    let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
     // (`ipc::Sender`: window, environment, webview). What it may run right here and what goes to the event loop is
@@ -469,6 +712,18 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                     InCallback::Zoom => {
                         if let Some(w) = window.upgrade() {
+                            w.set_maximized(!w.is_maximized());
+                        }
+                    }
+                    InCallback::TitleDoubleClick => {
+                        if let Some(w) = window.upgrade() {
+                            #[cfg(target_os = "macos")]
+                            match crate::macos::title_double_click() {
+                                crate::macos::TitleDoubleClick::Zoom => w.set_maximized(!w.is_maximized()),
+                                crate::macos::TitleDoubleClick::Minimize => w.set_minimized(true),
+                                crate::macos::TitleDoubleClick::Nothing => {}
+                            }
+                            #[cfg(not(target_os = "macos"))]
                             w.set_maximized(!w.is_maximized());
                         }
                     }
@@ -508,12 +763,13 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     };
 
     let sink_dyn: Arc<dyn EventSink> = sink.clone();
+    let shown = (!start_hidden).then(|| Rc::clone(&window));
     let mut native = Native::new(
         MainView {
             window,
             profile: &profile,
             environments: Environments {
-                manager: running.environments(),
+                manager: if desktop_services { running.environments() } else { None },
                 runtime: rt.handle().clone(),
                 local: Binding::local(&host_url, &running.shell_token),
                 opened: {
@@ -525,16 +781,28 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             },
             environment: saved.environment,
             dev_tools: opts.dev_tools,
+            desktop_services,
             make_ipc,
             notify,
             vibrant,
+            ground: crate::window_state::Ground::load(&profile),
             #[cfg(windows)]
             backdrop,
+            #[cfg(windows)]
+            backdrop_wanted: wanted_backdrop,
         },
         registry.clone(),
         sink_dyn,
     )
     .context("creating the shell view")?;
+    since("shell URL loading");
+    // The window appears once the page says its first frame is on screen (`firstPaint`), or after a short timeout if it never
+    // does (a background launch stays hidden; see below).
+    let mut reveal = shown.map(|window| (window, crate::window_state::Reveal::new(Instant::now(), &saved)));
+    // GTK, the window and the shell view all came up, so this start counts as one that worked. A background launch
+    // shows no window but got just as far, and must not count towards the XWayland fall back.
+    #[cfg(target_os = "linux")]
+    crate::linux_display::window_up(&linux_profile);
 
     {
         let shell_token = running.shell_token.clone();
@@ -559,13 +827,23 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         native.start_hidden();
         #[cfg(target_os = "macos")]
         {
-            // No Dock icon until a window opens (the icon in the menu bar is the way back).
-            use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-            event_loop.set_activation_policy(ActivationPolicy::Accessory);
-            bgrt.started_without_dock();
+            if desktop_services {
+                // No Dock icon until a window opens (the icon in the menu bar is the way back).
+                use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+                event_loop.set_activation_policy(ActivationPolicy::Accessory);
+                bgrt.started_without_dock();
+            }
         }
     }
-    rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths));
+    if desktop_services {
+        rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths, bgrt.shown_watch()));
+    } else {
+        let quit = Mutex::new(proxy.clone());
+        rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let _ = quit.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Quit);
+        });
+    }
     // Native OS notifications (P3d): the host decides, this draws; the window events below tell the host when Mini is focused.
     // A desktop that is the client of remote environments also draws their notices; a click on one comes back here.
     let remote_notices = running.environments().map(|manager| {
@@ -577,22 +855,30 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             }),
         }
     });
-    crate::notifications::start(delivery.clone(), remote_notices, rt.handle());
+    if desktop_services {
+        crate::notifications::start(delivery.clone(), remote_notices, rt.handle());
+    }
     let rt_handle = rt.handle().clone();
     // Pop-out windows are kept per workspace: the one active now picks the set that comes back at launch, and a switch
     // later swaps the sets.
     let launch_workspace = running.current_workspace();
     rt.spawn(watch_workspace(delivery.events(), proxy.clone()));
+    // Memory pressure is sampled on a runtime worker; the main thread wakes only for a settled change.
+    rt.spawn(watch_memory_pressure(sink.clone(), proxy.clone()));
+    // The page engines learn when Mini comes to the front or leaves it, and get a warm start after launch.
+    let engines = running.engines();
+    let mut foreground = crate::engine_warmup::Foreground::default();
 
-    let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false };
+    let mut finisher = Finisher { running: Some(running), rt: rt.handle().clone(), profile: profile.clone(), done: false, quit_at: None };
+    let mut wakes = WakeCount::new(Instant::now());
     let mut last_normal = saved;
     let mut dirty = false;
+    #[cfg(target_os = "macos")]
+    let mut dock_badge: Option<String> = None;
     let mut magnet_state = magnet::Tracker::default();
     let mut pending_sends = PendingSends::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
-    let mut next_memory_sample = Instant::now();
-    let mut memory_pressure = crate::memory_pressure::PressureMonitor::new(next_memory_sample);
     #[cfg(target_os = "macos")]
     let mut menu_target = None;
     #[cfg(target_os = "macos")]
@@ -607,29 +893,52 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         match event {
             Event::NewEvents(StartCause::Init) => {
                 #[cfg(target_os = "macos")]
-                {
+                if desktop_services {
                     if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
                         menu_target = Some(crate::macos::install(mtm, menu_proxy.clone(), &title, dev));
                     }
                 }
-                native.sync_background_snapshot(&bg_handle.snapshot());
+                native.sync_background_snapshot(bgrt.snapshot());
                 native.sync_island(target);
-                let s = shortcuts.get_or_insert_with(|| {
-                    let sp = Mutex::new(proxy.clone());
-                    crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
-                        let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
-                    }))
-                });
-                let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
-                s.register("palette", palette_accel);
+                if desktop_services {
+                    let s = shortcuts.get_or_insert_with(|| {
+                        let sp = Mutex::new(proxy.clone());
+                        crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
+                            let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
+                        }))
+                    });
+                    let palette_accel = if mini_host::os::Os::current().is_mac() { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
+                    s.register("palette", palette_accel);
+                }
                 native.resize_main();
                 // The pop-outs that were open in this workspace at the last quit come back.
+                let reopen = finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs());
                 if let Some(ws) = &launch_workspace {
-                    native.set_pop_workspace(target, ws);
+                    native.set_pop_workspace(target, ws, reopen);
                 }
-                native.restore_pops(target);
+                native.restore_pops(target, reopen);
                 // The main window (on local until then) goes back to its remembered environment in the background.
                 native.start_main_restore();
+                // The installed apps are scanned in the background now, so the first palette already lists them.
+                if desktop_services {
+                    native.refresh_system_apps(true);
+                }
+                // The default engine's personal browser is started a few seconds from now, off the startup path, so the
+                // first page skips the cold start. Not for a background launch (no window to open pages in) and not
+                // under memory pressure or in Low Power Mode (checked when the time comes).
+                if desktop_services && crate::engine_warmup::should_prewarm(native.main_visible(), crate::memory_pressure::PressureLevel::Normal, false) {
+                    let engines = mini_host::engines::WebviewRouter(engines.0.clone());
+                    rt_handle.spawn(async move {
+                        tokio::time::sleep(crate::engine_warmup::PREWARM_AFTER).await;
+                        crate::engine_warmup::prewarm(engines).await;
+                    });
+                }
+            }
+            // Focus changes within one batch of events are settled here (see `engine_warmup::Foreground`).
+            Event::MainEventsCleared => {
+                if let Some(fg) = foreground.settle() {
+                    engines.set_foreground(fg);
+                }
             }
             // The inspector window needs the event loop target to be created.
             Event::UserEvent(UserEvent::Native(NativeCmd::OpenInspectorWindow { url, title, page_id, origin_window }, reply)) => {
@@ -645,16 +954,33 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ipc::Verdict::Run(msg) => {
                     let win = sender.window().to_string();
                     match msg {
+                        ShellIpc::OpenExternal(_) | ShellIpc::LaunchSystemApp { .. } | ShellIpc::Shortcut(_) if !desktop_services => {}
                         ShellIpc::OpenExternal(url) => {
                             if let Err(e) = ipc::open_external(&url) {
                                 tracing::debug!("could not open a link: {}", e.message);
                             }
                         }
-                        ShellIpc::Occlude { on } => native.occlude(&win, on),
+                        ShellIpc::Occlude { on, lift } => native.occlude(&win, on, lift),
                         ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
+                        ShellIpc::OverlayRects { seq, region } => native.overlay_region(&win, seq, region),
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
                         ShellIpc::Glass(g) => native.glass(&win, g),
+                        ShellIpc::Window(WindowOp::FirstPaint) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                if let Some((window, r)) = reveal.take() {
+                                    reveal_main(&window, &r, crate::window_state::RevealCause::FirstPaint, &since);
+                                }
+                            }
+                        }
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
+                        ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
+                        // Only the main window's ground is the next start's first frame.
+                        ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
+                            if win == crate::registry::MAIN_WINDOW {
+                                crate::window_state::Ground { rgb, dark }.save_with(&profile, native.saver());
+                            }
+                        }
+                        ShellIpc::Window(WindowOp::Backdrop(choice)) => native.backdrop(&win, choice, &profile),
                         // A pop-out closes alone, with its view and its pages (the main window's close is handled where the message arrives).
                         ShellIpc::Window(WindowOp::Close) => {
                             if native.is_aux(&win) {
@@ -754,7 +1080,14 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         ShellIpc::ViewClosed { view_instance } => native.close_pages_for_instance(&view_instance),
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
-                        ShellIpc::Windows => native.push_windows(Some(&win)),
+                        ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
+                        ShellIpc::Windows => {
+                            native.push_windows(Some(&win));
+                            // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
+                            native.push_full_screen(&win, true);
+                            // ...and whether it is key: it may have loaded in a window shown without focus.
+                            native.push_window_key_now(&win);
+                        }
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
                         ShellIpc::Shortcut(op) => {
@@ -809,6 +1142,14 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
                             bgrt.set_mark(native.glance_mark());
+                            #[cfg(target_os = "macos")]
+                            if desktop_services {
+                                let badge = native.glance_badge();
+                                if badge != dock_badge {
+                                    crate::macos::set_dock_badge(badge.as_deref());
+                                    dock_badge = badge;
+                                }
+                            }
                             native.sync_island(target);
                         }
                         ShellIpc::GlanceAct { id, act } if native.is_glance_presenter(&win) => {
@@ -927,7 +1268,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         if let Some(phase) = shortcuts.as_ref().and_then(|s| s.fire(&name, down)) {
                             if name == "palette" {
                                 if phase == "down" {
-                                    native.toggle_palette(target);
+                                    match palette_key_route(native.palette_shown(), native.key_app_window()) {
+                                        PaletteKey::Floating => native.toggle_palette(target),
+                                        PaletteKey::WindowBar(win) => native.run_in_shell_of(&win, &scripts::shell_command_script("windowBar")),
+                                    }
                                 }
                             } else {
                                 native.run_in_shell(&scripts::shortcut_script(&name, phase));
@@ -960,6 +1304,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::UserEvent(UserEvent::Probe(Probe::Frames(tx))) => {
                 let _ = tx.send(native.frames());
             }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellInput(win, events, tx))) => {
+                let _ = tx.send(native.input_shell_in(&win, &events));
+            }
+            Event::UserEvent(UserEvent::Probe(Probe::ShellCapture(win, tx))) => native.capture_shell_in(&win, Box::new(move |r| {
+                let _ = tx.send(r);
+            })),
             Event::UserEvent(UserEvent::Menu(action)) => {
                 let win = native.primary().unwrap_or(MAIN_WINDOW).to_string();
                 match action {
@@ -998,6 +1348,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     MenuAction::Diagnostics => {
                         native.focus_main();
                         sink.emit(HostEvent::new("view.open", json!({ "appId": "core", "viewId": "settings", "slot": "pane", "params": { "section": "diagnostics" } })));
+                    }
+                    MenuAction::CheckUpdates => {
+                        native.focus_main();
+                        native.run_in_shell(&scripts::shell_command_script("checkForUpdates"));
                     }
                     MenuAction::LayoutMode(cols) => native.run_in_shell_of(&win, &scripts::shell_command_script(&format!("layoutColumns.{cols}"))),
                     MenuAction::Tile(op) => {
@@ -1049,9 +1403,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::UserEvent(UserEvent::Background(snap)) => {
                 native.sync_background_snapshot(&snap);
                 native.sync_island(target);
-                bgrt.apply(snap);
+                if desktop_services {
+                    bgrt.apply(snap);
+                }
             }
-            Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws),
+            Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
+            Event::UserEvent(UserEvent::MemoryPressure(level)) => native.release_hidden_aux_now(level),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]
@@ -1086,7 +1443,70 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::UserEvent(UserEvent::TrayPopover { x, y, w, h }) => {
                 native.toggle_menubar(target, x, y, w, h);
             }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                if let Some((n, over)) = wakes.note(Instant::now()) {
+                    tracing::debug!(timer_wakes = n, secs = over.as_secs(), "main-thread timer wake-ups");
+                }
+            }
+            Event::UserEvent(UserEvent::DisplayOptions) => native.display_options_changed(),
+            // macOS: another app, a web page or `open` handed Mini a link (also the one that launched it), as an Apple
+            // event. Untrusted. Two readers share this one arm (a second `Event::Opened` arm would never run):
+            // * the allow-listed navigation routes (`deeplink`: `mini://open`, `mini://settings[/<section>]`) are acted on
+            //   here, and each only navigates;
+            // * any other link goes to the host's one door for links from outside (`mini_host::links::arrived`), which
+            //   carries a `mini://open?app=..&view=..` link only when the view it asks for opted in (`outsideLinks` in
+            //   its manifest) and drops everything else: nothing is kept and no window is asked for. A carried link
+            //   waits for the shell (the newest one only), a window is asked for (`OpenRequest`), and the shell's
+            //   parser applies the same rule again with all its others.
+            Event::Opened { urls } => {
+                let mut for_shell = None;
+                let mut routes = Vec::new();
+                for url in &urls {
+                    match crate::deeplink::parse(url.as_str()).filter(|_| desktop_services) {
+                        Some(link) => routes.push(link),
+                        None => for_shell = Some(url),
+                    }
+                }
+                if let Some(url) = for_shell {
+                    link_bg.open_link(url.as_str());
+                }
+                for link in routes {
+                    let wait = STARTUP_LINK_GRACE.saturating_sub(started.elapsed());
+                    if wait.is_zero() {
+                        let _ = proxy.send_event(UserEvent::DeepLink(link));
+                    } else {
+                        // The shell is not listening yet: say it again once it is. Links are untrusted, so only a few
+                        // wait at once (the rest are dropped), and a repeat of one already waiting is not queued.
+                        if !startup_links.try_hold(&link) {
+                            continue;
+                        }
+                        let held = startup_links.clone();
+                        let later = Mutex::new(proxy.clone());
+                        let _ = std::thread::Builder::new().name("mini-deeplink".into()).spawn(move || {
+                            std::thread::sleep(wait);
+                            held.release(&link);
+                            let _ = later.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::DeepLink(link));
+                        });
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::DeepLink(link)) => {
+                bgrt.open(&native, target);
+                native.focus_main();
+                if let Some(open) = link.view_open() {
+                    sink.emit(HostEvent::new("view.open", open));
+                }
+            }
+            Event::UserEvent(UserEvent::Screen { activated }) => {
+                if activated {
+                    native.poll_clipboard_now();
+                }
+            }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                #[cfg(target_os = "macos")]
+                if dock_badge.take().is_some() {
+                    crate::macos::set_dock_badge(None);
+                }
                 last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
@@ -1095,14 +1515,19 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::WindowEvent { window_id, event: WindowEvent::Focused(false), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, false);
+                    native.push_window_key(&id, false);
                     native.window_blurred(&id);
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), false);
+                foreground.focus(false);
             }
             Event::WindowEvent { window_id, event: WindowEvent::Focused(true), .. } => {
+                // Coming back from another app: what was copied there shows in the history at once.
+                native.poll_clipboard_now();
                 // The window that had the keyboard last answers a host `view.open`: the shells learn when that changes.
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
+                    native.push_window_key(&id, true);
                     if !native.is_aux(&id) {
                         // The OS may nudge a window while it activates: that is not a drag towards another window.
                         magnet_state.note_focused(&id, Instant::now());
@@ -1112,6 +1537,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 crate::notifications::report_windows(&delivery, native.main_visible(), native.pop_count(), true);
+                foreground.focus(true);
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(_), .. } => {
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
@@ -1161,9 +1587,21 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             *control_flow = ControlFlow::Exit;
             return;
         }
+        if let Some(cause) = reveal.as_ref().and_then(|(_, r)| r.cause(false, Instant::now())) {
+            if let Some((window, r)) = reveal.take() {
+                reveal_main(&window, &r, cause, &since);
+            }
+        }
         bgrt.sync_dock(&native, target);
-        native.tick_occlusion();
+        bgrt.sync_shown(&native);
+        // Pages that moved under an overlay this pass: one script per shell, not one per move.
+        native.flush_occlusion_moves();
         let now = Instant::now();
+        // Occlusion timers and prompt expiries run only when one is due (they are part of the wake-up below).
+        if native.next_deadline().is_some_and(|t| t <= now) {
+            native.tick_occlusion();
+        }
+        let next_clipboard = native.tick_clipboard(now);
         // The person let go of a window near another one: its shell starts the attach countdown.
         if magnet_state.waiting_for_release() {
             push_magnet(&native, magnet_state.tick(mouse_released(), now));
@@ -1177,16 +1615,14 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             if dirty {
                 dirty = false;
                 last_normal = native.main_state(last_normal);
-                last_normal.save(&profile);
-            }
-        }
-        if now >= next_memory_sample {
-            next_memory_sample = now + MEMORY_SAMPLE_EVERY;
-            if let Some(level) = memory_pressure.observe(crate::memory_pressure::sample(), now) {
-                sink.emit(HostEvent::new("memoryPressure", json!({ "level": level.as_str() })));
+                last_normal.save_with(&profile, native.saver());
             }
         }
         if native.needs_tick() || dirty {
+            // An idle stretch must not leave a past tick behind: the next one is a full tick from now.
+            if next_tick <= now {
+                next_tick = now + TICK;
+            }
             *control_flow = ControlFlow::WaitUntil(next_tick);
         }
         // Occlusion timers (paint acknowledgement, lease) are finer than the tick.
@@ -1198,14 +1634,22 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             *control_flow = ControlFlow::WaitUntil(until);
         }
         if !matches!(*control_flow, ControlFlow::Exit) {
-            let until = match *control_flow {
-                ControlFlow::WaitUntil(u) => u.min(next_memory_sample),
-                _ => next_memory_sample,
+            // Finer than the tick: the release of a window dragged near another, unanswered transfers, and the
+            // clipboard while a window is on screen. With none of them, the loop sleeps until an event comes.
+            let wakeups = [
+                match *control_flow {
+                    ControlFlow::WaitUntil(u) => Some(u),
+                    _ => None,
+                },
+                magnet_state.waiting_for_release().then(|| now + magnet::POLL),
+                pending_sends.next_deadline(),
+                next_clipboard,
+                reveal.as_ref().map(|(_, r)| r.deadline()),
+            ];
+            *control_flow = match wakeups.into_iter().flatten().min() {
+                Some(until) => ControlFlow::WaitUntil(until),
+                None => ControlFlow::Wait,
             };
-            // Finer than the tick: the release of a window dragged near another, and unanswered transfers.
-            let until = if magnet_state.waiting_for_release() { until.min(now + magnet::POLL) } else { until };
-            let until = pending_sends.next_deadline().map_or(until, |t| until.min(t));
-            *control_flow = ControlFlow::WaitUntil(until);
         }
     });
 
@@ -1214,7 +1658,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     // The icon first (it must not outlive the process on any OS), then views, then window, then the runtime.
     drop(bgrt);
     drop(native);
-    rt.shutdown_timeout(Duration::from_secs(2));
+    rt.shutdown_timeout(RUNTIME_STOP_WAIT);
+    if let Some(t) = finisher.quit_at {
+        tracing::info!(ms = t.elapsed().as_millis() as u64, "quit: process ready to exit");
+    }
     Ok(())
 }
 
@@ -1224,6 +1671,8 @@ struct Finisher {
     rt: tokio::runtime::Handle,
     profile: std::path::PathBuf,
     done: bool,
+    /// When the quit began (for the timing log).
+    quit_at: Option<Instant>,
 }
 
 impl Finisher {
@@ -1232,18 +1681,52 @@ impl Finisher {
             return;
         }
         self.done = true;
+        let start = Instant::now();
+        self.quit_at = Some(start);
+        // The safety net: if teardown stalls, the process still ends. The window-state files were flushed (or given
+        // up on) well before the deadline.
+        let _ = std::thread::Builder::new().name("mini-quit-deadline".into()).spawn(|| {
+            std::thread::sleep(QUIT_DEADLINE);
+            tracing::warn!(secs = QUIT_DEADLINE.as_secs(), "quit: teardown overran its deadline; exiting now");
+            std::process::exit(0);
+        });
+        // Off screen first: what follows (closing views, the state flush, the host stop) can take seconds.
+        native.hide_for_quit();
+        tracing::info!(ms = start.elapsed().as_millis() as u64, "quit: windows hidden");
         native.shutdown();
-        state.save(&self.profile);
+        state.save_with(&self.profile, native.saver());
+        // Every window-state file queued so far (the main window, the pop-outs just put away) is on disk before the
+        // process can end.
+        native.saver().flush(Duration::from_secs(2));
         if let Some(running) = self.running.take() {
             let rt = self.rt.clone();
-            let _ = rt.block_on(async { tokio::time::timeout(Duration::from_secs(5), running.stop()).await });
+            let _ = rt.block_on(async { tokio::time::timeout(HOST_STOP_WAIT, running.stop()).await });
+        }
+    }
+}
+
+/// Sample the OS memory pressure (every [`MEMORY_SAMPLE_QUIET`], or [`MEMORY_SAMPLE_BUSY`] while it moves) and tell
+/// the host and the main thread ([`UserEvent::MemoryPressure`]) about a settled change. Runs on the runtime, off the
+/// main thread; ends with it.
+async fn watch_memory_pressure(sink: Arc<HostSink>, proxy: EventLoopProxy<UserEvent>) {
+    let proxy = Mutex::new(proxy);
+    let mut monitor = crate::memory_pressure::PressureMonitor::new(Instant::now());
+    let mut first = true;
+    loop {
+        if !std::mem::take(&mut first) {
+            tokio::time::sleep(monitor.next_sample(MEMORY_SAMPLE_QUIET, MEMORY_SAMPLE_BUSY)).await;
+        }
+        let Ok(raw) = tokio::task::spawn_blocking(crate::memory_pressure::sample).await else { return };
+        if let Some(level) = monitor.observe(raw, Instant::now()) {
+            sink.emit(HostEvent::new("memoryPressure", json!({ "level": level.as_str() })));
+            let _ = proxy.lock().unwrap_or_else(|p| p.into_inner()).send_event(UserEvent::MemoryPressure(level));
         }
     }
 }
 
 /// Turn the host's `context.changed` events into [`UserEvent::WorkspaceChanged`]. A lagging receiver skips ahead (the
 /// next change still arrives, and the main thread ignores a repeat of the workspace it has). Ends with the host.
-async fn watch_workspace(mut events: tokio::sync::broadcast::Receiver<HostEvent>, proxy: EventLoopProxy<UserEvent>) {
+async fn watch_workspace(mut events: tokio::sync::broadcast::Receiver<std::sync::Arc<HostEvent>>, proxy: EventLoopProxy<UserEvent>) {
     use tokio::sync::broadcast::error::RecvError;
     let proxy = Mutex::new(proxy);
     loop {
@@ -1260,27 +1743,129 @@ async fn watch_workspace(mut events: tokio::sync::broadcast::Receiver<HostEvent>
 }
 
 /// Resolves on Ctrl-C or SIGTERM.
-async fn wait_for_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        if let Ok(mut term) = signal(SignalKind::terminate()) {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-            }
-            return;
-        }
+/// The signals that quit Mini normally: SIGINT, SIGTERM, SIGHUP and SIGQUIT.
+#[cfg(unix)]
+const QUIT_SIGNALS: [tokio::signal::unix::SignalKind; 4] = {
+    use tokio::signal::unix::SignalKind;
+    [SignalKind::interrupt(), SignalKind::terminate(), SignalKind::hangup(), SignalKind::quit()]
+};
+
+/// Counts the main thread's timer wake-ups and reports them about once a minute (debug log; how idle Mini is).
+struct WakeCount {
+    since: Instant,
+    n: u32,
+}
+
+impl WakeCount {
+    fn new(now: Instant) -> Self {
+        Self { since: now, n: 0 }
     }
-    let _ = tokio::signal::ctrl_c().await;
+
+    /// One timer wake-up at `now`. Once a minute or more has passed: the count and the span it covers, and a new count.
+    fn note(&mut self, now: Instant) -> Option<(u32, Duration)> {
+        self.n += 1;
+        let over = now.saturating_duration_since(self.since);
+        if over < Duration::from_secs(60) {
+            return None;
+        }
+        let n = self.n;
+        *self = Self::new(now);
+        Some((n, over))
+    }
+}
+
+/// Where the global palette shortcut (⇧⌘K, Ctrl+Shift+K elsewhere) goes. The OS hands it to Mini before any window sees
+/// the key, so while one of Mini's own windows has the keyboard it goes to that window's shell as its in-window ⇧⌘K
+/// (the bar for the whole window, `ui/shell/src/frame/palette/barPanes.ts`). From any other app it toggles the floating
+/// palette, and a press while the floating palette is up closes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PaletteKey {
+    Floating,
+    WindowBar(String),
+}
+
+pub(crate) fn palette_key_route(palette_shown: bool, key_app_window: Option<String>) -> PaletteKey {
+    match key_app_window {
+        Some(win) if !palette_shown => PaletteKey::WindowBar(win),
+        _ => PaletteKey::Floating,
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_palette_key_opens_the_window_bar_inside_mini() {
+        use super::{palette_key_route, PaletteKey};
+        assert_eq!(palette_key_route(false, Some("main".into())), PaletteKey::WindowBar("main".into()));
+        assert_eq!(palette_key_route(false, Some("pop-3".into())), PaletteKey::WindowBar("pop-3".into()));
+        assert_eq!(palette_key_route(false, None), PaletteKey::Floating, "from another app it is the floating palette");
+        assert_eq!(palette_key_route(true, None), PaletteKey::Floating, "a press while it is up closes it");
+        assert_eq!(palette_key_route(true, Some("main".into())), PaletteKey::Floating);
+    }
+
     use super::*;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    fn test_host(profile: &std::path::Path) -> HostBuilder {
+        HostBuilder::new(profile).memory_keystore().port(0).ui_dir(None)
+    }
+
+    #[test]
+    fn the_host_comes_up_on_its_own_thread_while_the_caller_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let t0 = Instant::now();
+        let start = start_host(rt.handle().clone(), test_host(&dir.path().join("profile"))).unwrap();
+        let caller_free = t0.elapsed();
+        let running = join_host(start).unwrap();
+        let host_up = t0.elapsed();
+        // The window is built in the gap between these two (`cargo test -- --nocapture` prints them).
+        eprintln!("startup: caller free after {caller_free:?}, host up after {host_up:?}");
+        assert!(running.url().starts_with("http://") && running.addr.port() != 0, "{}", running.url());
+        assert!(!running.shell_token.is_empty());
+        rt.block_on(running.stop()).unwrap();
+    }
+
+    #[test]
+    fn a_host_that_cannot_start_is_the_launch_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("profile");
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let first = join_host(start_host(rt.handle().clone(), test_host(&profile)).unwrap()).unwrap();
+        // The profile is locked by the first host: the second never comes up, and nothing past it runs.
+        let second = join_host(start_host(rt.handle().clone(), test_host(&profile)).unwrap());
+        let error = format!("{:#}", second.err().expect("a second host on a locked profile"));
+        assert!(error.contains("already in use"), "{error}");
+        rt.block_on(first.stop()).unwrap();
+    }
+
+    #[test]
+    fn timer_wake_ups_are_reported_about_once_a_minute() {
+        let t0 = Instant::now();
+        let mut w = WakeCount::new(t0);
+        // The 500 ms tick for a minute: 120 wake-ups, reported once, then counting starts again.
+        let mut reports = Vec::new();
+        for i in 1..=120u64 {
+            if let Some(r) = w.note(t0 + ms(500 * i)) {
+                reports.push(r);
+            }
+        }
+        assert_eq!(reports, vec![(120, Duration::from_secs(60))]);
+        assert_eq!(w.note(t0 + ms(60_500)), None);
+        // An idle Mini: one wake-up after a long sleep reports at once.
+        let mut idle = WakeCount::new(t0);
+        assert_eq!(idle.note(t0 + Duration::from_secs(600)), Some((1, Duration::from_secs(600))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_ordinary_end_signal_quits() {
+        let raw: Vec<i32> = QUIT_SIGNALS.iter().map(|k| k.as_raw_value()).collect();
+        // SIGINT, SIGTERM, SIGHUP, SIGQUIT (the same numbers on macOS and Linux).
+        assert_eq!(raw, vec![2, 15, 1, 3]);
     }
 
     #[test]
@@ -1357,4 +1942,77 @@ mod move_tests {
         assert_eq!(check_move(Some(None), None), Move::Closed);
         assert_eq!(check_move(None, Some(studio)), Move::Closed);
     }
+
+    #[test]
+    fn the_launch_reads_settings_only_and_shows_nothing_until_the_watcher_has_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let running = join_host(start_host(rt.handle().clone(), HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None)).unwrap()).unwrap();
+        let bg = running.background();
+        let first = bgrun::startup_snapshot(&bg);
+        // The settings are the real ones (`start_hidden` and closing the window decide on them) …
+        assert_eq!(first.prefs, bg.prefs());
+        // … and nothing counts or watches the clipboard before the first full read says Mini is unlocked.
+        assert!(first.glance.locked);
+        assert_eq!((first.glance.pending_approvals, first.glance.services, first.glance.routines), (0, 0, 0));
+        assert!(format!("{:?}", crate::background::menu_model(&first)).contains("Mini is locked"));
+        rt.block_on(running.stop()).unwrap();
+    }
+
+    /// `cargo test -p mini-desktop bench_launch -- --ignored --nocapture`: the main thread's snapshot work before the
+    /// first window step (before: two full reads, app.rs `initial` and the `Init` sync; after: one settings read).
+    #[test]
+    #[ignore]
+    fn bench_launch_snapshot_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let running = join_host(start_host(rt.handle().clone(), HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None)).unwrap()).unwrap();
+        let bg = running.background();
+        let median = |f: &dyn Fn()| {
+            let mut v: Vec<Duration> = (0..201)
+                .map(|_| {
+                    let t = Instant::now();
+                    f();
+                    t.elapsed()
+                })
+                .collect();
+            v.sort();
+            v[100]
+        };
+        let before = median(&|| {
+            std::hint::black_box(bg.snapshot());
+            std::hint::black_box(bg.snapshot());
+        });
+        let after = median(&|| {
+            std::hint::black_box(bgrun::startup_snapshot(&bg));
+        });
+        eprintln!("launch snapshot work on the main thread: before {before:?} (2 full reads), after {after:?} (settings only)");
+        rt.block_on(running.stop()).unwrap();
+    }
+}
+
+#[cfg(all(test, feature = "desktop-rehearsal", target_os = "macos"))]
+#[tokio::test]
+async fn rehearsal_hosts_have_private_temporary_profiles_and_no_system_providers() -> anyhow::Result<()> {
+    let (first, builder) = new_rehearsal_host()?;
+    let (second, _) = new_rehearsal_host()?;
+    assert_ne!(first.path(), second.path());
+    assert_eq!(builder.profile_dir, first.path());
+    assert_eq!(builder.port, 0);
+    assert!(!builder.detect_agents);
+    assert!(builder.model_discovery_targets.is_empty());
+    assert!(builder.os_keystore.is_some());
+    assert!(!builder.write_runtime_file);
+    assert!(builder.ui_dir.is_none());
+    assert_eq!(builder.capabilities.iter().map(|cap| cap.id()).collect::<Vec<_>>(), ["storage.kv"]);
+    let running = builder.build()?.serve().await?;
+    assert!(running.url().starts_with("http://127.0.0.1:"));
+    assert!(!first.path().join("runtime.json").exists());
+    running.shutdown.shutdown();
+    running.wait().await?;
+    let first_path = first.path().to_path_buf();
+    drop(first);
+    assert!(!first_path.exists());
+    assert!(second.path().exists());
+    Ok(())
 }

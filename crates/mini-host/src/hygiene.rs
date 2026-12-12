@@ -13,10 +13,12 @@
 //! * `tests/data_protection_ext.rs` and `tools/e2e-demo.py` scan the logs they produce for a canary.
 
 use std::borrow::Cow;
-use std::sync::{Mutex, Once};
+use std::sync::{Arc, Mutex, Once};
 
 static HOOK: Once = Once::new();
-static SECRETS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Registered secrets, oldest first. A snapshot: registering replaces it, so a scrub only bumps a count instead of
+/// cloning every string.
+static SECRETS: Mutex<Option<Arc<[String]>>> = Mutex::new(None);
 
 const REDACTED: &str = "[redacted]";
 
@@ -24,22 +26,28 @@ const REDACTED: &str = "[redacted]";
 /// later log line wherever it appears. Values shorter than 6 characters are ignored (too many false hits).
 /// The dash-less form is registered too, because recovery keys are shown grouped and typed plain.
 pub fn register_secret(secret: &str) {
-    let mut v = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v: Vec<String> = g.as_deref().map(<[String]>::to_vec).unwrap_or_default();
+    let mut changed = false;
     for s in [secret.to_string(), secret.replace(['-', ' '], "")] {
         if s.len() >= 6 && !v.contains(&s) {
             v.push(s);
+            changed = true;
             if v.len() > 256 {
                 v.remove(0);
             }
         }
+    }
+    if changed {
+        *g = Some(v.into());
     }
 }
 
 /// Remove secrets from one piece of log text (a line or a whole event). Borrowed when nothing changed.
 pub fn scrub(text: &str) -> Cow<'_, str> {
     let mut cur: Cow<'_, str> = Cow::Borrowed(text);
-    let known: Vec<String> = SECRETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    for s in &known {
+    let known: Option<Arc<[String]>> = SECRETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for s in known.iter().flat_map(|k| k.iter()) {
         if cur.contains(s.as_str()) {
             cur = Cow::Owned(cur.replace(s.as_str(), REDACTED));
         }
@@ -292,5 +300,24 @@ mod tests {
         assert_eq!(scrub("AB12-CD34-EF56-GH78 and AB12CD34EF56GH78"), "[redacted] and [redacted]");
         register_secret("abc"); // too short: ignored
         assert_eq!(scrub("abc"), "abc");
+    }
+
+    /// The snapshot keeps the old list's rules: in order, no duplicates, the newest 256 (the oldest go first), and a
+    /// scrub removes every registered value, also when several overlap in one line.
+    #[test]
+    fn the_secret_snapshot_keeps_order_dedup_and_the_newest_256() {
+        let s = |i: usize| format!("snap-{i:03}-zq");
+        for i in 0..300 {
+            register_secret(&s(i));
+            register_secret(&s(i)); // again: no duplicate
+        }
+        let list = SECRETS.lock().unwrap().clone().unwrap();
+        let mine: Vec<&String> = list.iter().filter(|x| x.starts_with("snap-")).collect();
+        assert!(mine.len() <= 256 && mine.windows(2).all(|w| w[0] < w[1]), "ordered, no duplicates");
+        assert_eq!(scrub(&s(0)), s(0), "the oldest was dropped");
+        assert_eq!(scrub(&format!("{} {}", s(299), s(298))), "[redacted] [redacted]");
+        register_secret("snap-xx-zq-longer");
+        register_secret("snap-xx-zq");
+        assert_eq!(scrub("a snap-xx-zq-longer b"), "a [redacted] b", "registered first, matched first");
     }
 }

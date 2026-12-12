@@ -1,7 +1,7 @@
 //! Static serving: the embedded shell and unpacked app packages.
 
 use crate::relay::gateway::Relayed;
-use crate::state::S;
+use crate::state::{HostState, S};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
@@ -9,13 +9,50 @@ use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use flate2::write::GzEncoder;
 use flate2::Compression;
-use include_dir::{include_dir, Dir};
-use std::collections::HashMap;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Component, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, OnceLock};
 
-static SHELL: Dir<'static> = include_dir!("$MINI_SHELL_DIST");
+/// One file of the embedded shell (`MINI_SHELL_DIST`), as build.rs stores it: gzip unless gzip would not be smaller.
+/// The stored gzip is served as it is to a request that takes it; anyone else gets the file's own bytes, decoded once.
+struct ShellFile {
+    /// Relative to the shell's root, forward slashes.
+    path: &'static str,
+    /// The validator of the file's own bytes (`"` + 16 hex digits of their SHA-256 + `"`), whatever is sent.
+    etag: &'static str,
+    /// The file's own length.
+    len: usize,
+    gzip: bool,
+    stored: &'static [u8],
+    /// Starts empty in the table build.rs writes; see `plain()`.
+    plain: OnceLock<Option<Box<[u8]>>>,
+}
+
+impl ShellFile {
+    /// The file's own bytes: the stored ones, or the stored gzip decoded on first use and kept. `None` only if the
+    /// stored gzip does not decode, which `tests::every_embedded_shell_file_decodes_to_the_shell_build` rules out.
+    fn plain(&'static self) -> Option<&'static [u8]> {
+        if !self.gzip {
+            return Some(self.stored);
+        }
+        self.plain.get_or_init(|| gunzip(self.stored, self.len).map(Vec::into_boxed_slice)).as_deref()
+    }
+}
+
+// `static SHELL: [ShellFile; N]`, sorted by path (build.rs `write_shell_table`).
+include!(concat!(env!("OUT_DIR"), "/shell_files.rs"));
+
+/// The embedded shell file at `rel` (relative, forward slashes).
+fn shell_file_at(rel: &str) -> Option<&'static ShellFile> {
+    SHELL.binary_search_by(|f| f.path.cmp(rel)).ok().map(|i| &SHELL[i])
+}
+
+/// The bytes `gz` (one gzip member) stands for, when it decodes to exactly `len` bytes.
+fn gunzip(gz: &[u8], len: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(len);
+    flate2::read::GzDecoder::new(gz).read_to_end(&mut out).ok()?;
+    (out.len() == len).then_some(out)
+}
 
 /// SHA-256 (64 lowercase hex chars) of the embedded shell, computed by build.rs. It is the embedded shell's id even when
 /// `MINI_DEV_UI=1` serves the files from disk, so a client and a server can tell whether they run the same shell.
@@ -61,45 +98,6 @@ fn gzip_bytes(raw: &[u8]) -> Option<Bytes> {
     enc.finish().ok().map(Bytes::from)
 }
 
-fn embedded_etag_and_gz(key: &str, raw: &'static [u8], compress: bool) -> (String, Option<Bytes>) {
-    static ETAGS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    static GZ_CACHE: OnceLock<Mutex<HashMap<String, Bytes>>> = OnceLock::new();
-    let etags = ETAGS.get_or_init(Default::default);
-    let etag = if let Ok(g) = etags.lock() {
-        g.get(key).cloned()
-    } else {
-        None
-    }
-    .unwrap_or_else(|| {
-        let e = format!("\"{}\"", &crate::state::sha256_hex(raw)[..16]);
-        if let Ok(mut g) = etags.lock() {
-            if g.len() < 256 {
-                g.insert(key.to_string(), e.clone());
-            }
-        }
-        e
-    });
-    let gz = if compress && raw.len() >= 1024 {
-        let cache = GZ_CACHE.get_or_init(Default::default);
-        let hit = cache.lock().ok().and_then(|g| g.get(key).cloned());
-        match hit {
-            Some(b) => Some(b),
-            None => {
-                let b = gzip_bytes(raw);
-                if let (Some(ref bytes), Ok(mut g)) = (&b, cache.lock()) {
-                    if g.len() < 128 {
-                        g.insert(key.to_string(), bytes.clone());
-                    }
-                }
-                b
-            }
-        }
-    } else {
-        None
-    };
-    (etag, gz)
-}
-
 // Shared @mini/kit fonts embedded once in the host binary and served at `/shared/v1/fonts/*` (and reused by relay).
 // This avoids duplicating ~71 KB of identical woff2 fonts inside every .minipkg bundle and the shell.
 pub(crate) static FONT_SANS: &[u8] = include_bytes!("../../../ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2");
@@ -130,15 +128,63 @@ fn shared_font_response(bytes: &'static [u8]) -> Response {
         .unwrap()
 }
 
-/// The answer for `path` when it is exactly a shared font's. The Relay gateway and a remote window's endpoint give it
-/// to a sandboxed app frame, whose font request carries neither a session nor a token.
-pub(crate) fn shared_font_at(path: &str) -> Option<Response> {
+/// Where the kit's shared base stylesheet is served. `@mini/kit`'s Vite plugin leaves these stylesheets out of each
+/// app's bundle and links this path instead (`SHARED_KIT_CSS_HREF` in `sdk/js/src/vite.ts`).
+pub(crate) const SHARED_KIT_CSS: &str = "/shared/v1/kit.css";
+
+/// The four stylesheets `@mini/kit` loads for every app, in its `index.ts` import order. Not `widgets.css`.
+static KIT_BASE_CSS: [&str; 4] = [
+    include_str!("../../../ui/kit/src/tokens.css"),
+    include_str!("../../../ui/kit/src/tactile.css"),
+    include_str!("../../../ui/kit/src/keyboard.css"),
+    include_str!("../../../ui/kit/src/flow.css"),
+];
+
+/// [`KIT_BASE_CSS`] as one file, its `./fonts/` URLs pointed at the shared fonts ([`SHARED_FONTS`]) so a page on
+/// any path finds them. The bytes and their validator are built once.
+fn shared_kit_css() -> &'static (String, String) {
+    static CSS: OnceLock<(String, String)> = OnceLock::new();
+    CSS.get_or_init(|| {
+        let css = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(css.as_bytes())[..16]);
+        (css, etag)
+    })
+}
+
+/// The shared stylesheet's answer. Like the fonts it is the same public bytes on every Mini and readable by any page,
+/// the sandboxed app frames included. Its path is not versioned, so it is cached briefly rather than forever: a host
+/// update reaches open pages within minutes.
+fn shared_kit_css_response(headers: &HeaderMap) -> Response {
+    let (css, etag) = shared_kit_css();
+    let response = Response::builder()
+        .header(header::ETAG, etag)
+        .header(header::CACHE_CONTROL, "public, max-age=600")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    if etag_matches(headers, etag) {
+        return response.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
+    }
+    response.header(header::CONTENT_TYPE, "text/css; charset=utf-8")
+        .header("x-content-type-options", "nosniff").body(Body::from(css.as_str())).unwrap()
+}
+
+/// The answer for `path` when it is exactly a shared kit file's: a shared font or [`SHARED_KIT_CSS`]. The Relay
+/// gateway and a remote window's endpoint give it to a sandboxed app frame, whose request carries neither a session
+/// nor a token.
+pub(crate) fn shared_asset_at(path: &str, headers: &HeaderMap) -> Option<Response> {
+    if path == SHARED_KIT_CSS {
+        return Some(shared_kit_css_response(headers));
+    }
     path.strip_prefix(SHARED_FONTS).and_then(shared_font_bytes).map(shared_font_response)
 }
 
 /// `GET /shared/v1/fonts/{name}`: host-shared kit fonts with CORS (`*`) for sandboxed app iframes and immutable caching.
 pub async fn shared_font(Path(name): Path<String>) -> Response {
     shared_font_bytes(&name).map_or_else(not_found, shared_font_response)
+}
+
+/// `GET /shared/v1/kit.css`: the kit's base stylesheets, shared by every app instead of copied into each bundle.
+pub async fn shared_kit_stylesheet(headers: HeaderMap) -> Response {
+    shared_kit_css_response(&headers)
 }
 
 /// The second segment of an app file's path, `/apps/{id}/{selector}/...`, that Mini emits for `app`: `version~sha256`,
@@ -195,14 +241,20 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
 // screen works in the desktop window and in `mini serve` without any file on disk.
 pub const LICENSE_TEXT: &str = include_str!("../../../LICENSE");
 pub const NOTICE_TEXT: &str = include_str!("../../../NOTICE");
-pub const THIRD_PARTY_JSON: &str = include_str!("../../../third-party-licenses.json");
+/// third-party-licenses.json, embedded gzipped by build.rs (it is most of the notices' bytes) and decoded on first use.
+pub static THIRD_PARTY_JSON: LazyLock<String> = LazyLock::new(|| {
+    static GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/third-party-licenses.json.gz"));
+    // A gzip member ends with the decoded length (ISIZE, little-endian).
+    let len = GZ.len().checked_sub(4).and_then(|at| GZ[at..].try_into().ok()).map_or(0, |b| u32::from_le_bytes(b) as usize);
+    gunzip(GZ, len).and_then(|json| String::from_utf8(json).ok()).unwrap_or_default()
+});
 
 /// `GET /licenses/{name}`: the embedded notice files. `None` for any other path.
 pub fn notice_file(rel: &str) -> Option<(&'static str, &'static str)> {
     match rel {
         "licenses/LICENSE" => Some(("text/plain; charset=utf-8", LICENSE_TEXT)),
         "licenses/NOTICE" => Some(("text/plain; charset=utf-8", NOTICE_TEXT)),
-        "licenses/third-party-licenses.json" => Some(("application/json", THIRD_PARTY_JSON)),
+        "licenses/third-party-licenses.json" => Some(("application/json", THIRD_PARTY_JSON.as_str())),
         _ => None,
     }
 }
@@ -224,8 +276,10 @@ pub(crate) fn mime(path: &str) -> String {
     mime_guess::from_path(path).first_or_octet_stream().essence_str().to_string()
 }
 
+/// A 404 is never cached: a window that asked for a hashed asset an update replaced must be able to get the right
+/// file (or a fresh index.html) on its next request, not keep being told the old name is gone.
 fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, [("content-type", "text/plain; charset=utf-8")], "Not found").into_response()
+    (StatusCode::NOT_FOUND, [("content-type", "text/plain; charset=utf-8"), ("cache-control", "no-store")], "Not found").into_response()
 }
 
 /// A built response, or a 500 if a header could not be made (a response is never built by panicking on its data).
@@ -255,7 +309,7 @@ fn notice_response(rel: &str) -> Option<Response> {
             .header("content-type", ctype)
             .header("cache-control", "max-age=3600")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'none'")
+            .header("content-security-policy", "frame-ancestors 'self'")
             .body(Body::from(body))
             .unwrap(),
     )
@@ -273,13 +327,18 @@ fn shell_cache(name: &str) -> &'static str {
     }
 }
 
+/// The embedded shell file for `rel`, or for a route (see [`is_route`]) index.html.
+fn shell_entry(rel: &str) -> Option<&'static ShellFile> {
+    shell_file_at(rel).or_else(|| if is_route(rel) { shell_file_at("index.html") } else { None })
+}
+
 /// The shell file `name` with its headers, uncompressed.
-fn shell_file(bytes: Vec<u8>, name: &str) -> Response {
+fn shell_file(bytes: &'static [u8], name: &str) -> Response {
     Response::builder()
         .header("content-type", mime(name))
         .header("cache-control", shell_cache(name))
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'none'")
+        .header("content-security-policy", "frame-ancestors 'self'")
         .body(Body::from(bytes))
         .unwrap()
 }
@@ -288,19 +347,18 @@ fn shell_file(bytes: Vec<u8>, name: &str) -> Response {
 /// Unlike [`shell`] it never reads `MINI_DEV_UI`'s files from disk: it is what [`shell_build_id`] names. The shell's
 /// pages load the shared fonts ([`SHARED_FONTS`]) from the same origin, so it answers those too.
 pub(crate) fn embedded(path: &str) -> Option<Response> {
-    if let Some(name) = path.strip_prefix(SHARED_FONTS) {
-        return shared_font_bytes(name).map(shared_font_response);
+    if path.starts_with("/shared/v1/") {
+        return shared_asset_at(path, &HeaderMap::new());
     }
     let rel = shell_rel(path)?.to_string_lossy().replace('\\', "/");
     if let Some(response) = notice_response(&rel) {
         return Some(response);
     }
-    let (file, name) = match SHELL.get_file(&rel) {
-        Some(file) => (file, rel.as_str()),
-        None if is_route(&rel) => (SHELL.get_file("index.html")?, "index.html"),
-        None => return None,
-    };
-    Some(shell_file(file.contents().to_vec(), name))
+    let file = shell_entry(&rel)?;
+    Some(match file.plain() {
+        Some(bytes) => shell_file(bytes, file.path),
+        None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    })
 }
 
 /// `GET /` and any non-API path: the shell (SPA fallback to index.html). The same-server rule ([`refused`]) comes
@@ -315,7 +373,9 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         return response;
     }
     let is_route = is_route(&rel_str);
-    let want_gz = accepts_gzip(&headers);
+    // On local loopback (127.0.0.1), sending raw memory bytes is <0.1ms whereas synchronous gzip costs 5-25ms CPU
+    // on the Tokio worker thread. Only gzip when served over the WAN Relay tunnel.
+    let want_gz = relayed.is_some() && accepts_gzip(&headers);
 
     if let Some(dir) = &s.ui_dir {
         let (bytes, name) = match tokio::fs::read(dir.join(&rel_path)).await {
@@ -332,7 +392,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
             .header("cache-control", shell_cache(&name))
             .header("vary", "accept-encoding")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'none'");
+            .header("content-security-policy", "frame-ancestors 'self'");
         if want_gz && is_compressible(&ctype) && bytes.len() >= 1024 {
             if let Some(gz) = gzip_bytes(&bytes) {
                 b = b.header("content-encoding", "gzip");
@@ -342,22 +402,14 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         return b.body(Body::from(bytes)).unwrap();
     }
 
-    let (static_bytes, name): (&'static [u8], String) = match SHELL.get_file(&rel_str) {
-        Some(f) => (f.contents(), rel_str),
-        None if is_route => match SHELL.get_file("index.html") {
-            Some(f) => (f.contents(), "index.html".into()),
-            None => return not_found(),
-        },
-        None => return not_found(),
-    };
-    let ctype = mime(&name);
-    let cache = shell_cache(&name);
-    let compress = want_gz && is_compressible(&ctype);
-    let (etag, gz) = embedded_etag_and_gz(&name, static_bytes, compress);
-    if etag_matches(&headers, &etag) {
+    let Some(file) = shell_entry(&rel_str) else { return not_found() };
+    let ctype = mime(file.path);
+    let cache = shell_cache(file.path);
+    let etag = file.etag;
+    if etag_matches(&headers, etag) {
         return Response::builder()
             .status(StatusCode::NOT_MODIFIED)
-            .header("etag", &etag)
+            .header("etag", etag)
             .header("cache-control", cache)
             .header("vary", "accept-encoding")
             .body(Body::empty())
@@ -365,24 +417,44 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
     }
     let mut b = Response::builder()
         .header("content-type", &ctype)
-        .header("etag", &etag)
+        .header("etag", etag)
         .header("cache-control", cache)
         .header("vary", "accept-encoding")
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'none'");
-    if let Some(gz) = gz {
+        .header("content-security-policy", "frame-ancestors 'self'");
+    // The stored gzip as it is (never compressed again), to the requests that were always sent gzip.
+    if want_gz && is_compressible(&ctype) && file.len >= 1024 && file.gzip {
         b = b.header("content-encoding", "gzip");
-        b.body(Body::from(gz)).unwrap()
-    } else {
-        b.body(Body::from(static_bytes)).unwrap()
+        return b.body(Body::from(file.stored)).unwrap();
+    }
+    match file.plain() {
+        Some(bytes) => b.body(Body::from(bytes)).unwrap(),
+        None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
-/// The local host's grants for app files (`/_grant/{grant}/apps/...`). One table for the process: a
-/// grant is an unguessable path, so hosts sharing it can neither guess nor use each other's.
-fn grants() -> std::sync::MutexGuard<'static, crate::grants::Grants<()>> {
-    static GRANTS: std::sync::OnceLock<std::sync::Mutex<crate::grants::Grants<()>>> = std::sync::OnceLock::new();
-    GRANTS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+fn file_grants(s: &HostState) -> std::sync::MutexGuard<'_, crate::grants::Grants<()>> {
+    s.app_file_grants.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The grant path of `app`'s UI entry (`/_grant/{grant}/apps/{id}/{selector}/{entry}`), minted for the shell's
+/// `POST /api/v1/apps/{id}/token` so its frame loads the entry directly instead of the public name and its
+/// redirect. The same grant the redirect would mint: the shell's token is the asker. `None` for an app without
+/// a UI entry, or one whose entry is not a plain relative path inside its package (the shell then falls back to
+/// the public name). The frame's own query (`?view=…&instance=…`) is the caller's to add.
+pub(crate) fn granted_entry_path(s: &HostState, app: &mini_contract::InstalledApp) -> Option<String> {
+    let entry = app.manifest.entry.ui.as_deref()?;
+    let safe = !entry.is_empty()
+        && !entry.starts_with('/')
+        && !entry.contains("..")
+        && entry.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'));
+    if !safe {
+        return None;
+    }
+    let public = format!("/apps/{}/{}/{entry}", app.id, app_asset_selector(app));
+    let package = crate::grants::Package::of_path(&public)?;
+    let grant = file_grants(s).mint((), package, mini_contract::now_ms());
+    Some(format!("{}{grant}{public}", crate::grants::GRANT_PREFIX))
 }
 
 /// `GET /apps/{id}/{selector}/{*path}`, the public name of an app's file; `selector` is the version or
@@ -415,13 +487,13 @@ pub async fn app_asset(
             return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
         }
         let Some(package) = crate::grants::Package::of_path(uri.path()) else { return not_found() };
-        let grant = grants().mint((), package, mini_contract::now_ms());
+        let grant = file_grants(&s).mint((), package, mini_contract::now_ms());
         let location = format!("{}{grant}{}", crate::grants::GRANT_PREFIX, uri.path_and_query().map_or(uri.path(), |p| p.as_str()));
         let mut response = axum::response::Redirect::temporary(&location).into_response();
         response.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
         return response;
     }
-    serve_app_file(&s, &headers, &id, &selector, &path, None).await
+    serve_app_file(&s, &headers, &id, &selector, &path, None, relayed.is_some()).await
 }
 
 /// `GET /_grant/{grant}/apps/{id}/{selector}/{*path}`: an app's file under a live grant that covers
@@ -443,11 +515,11 @@ pub async fn granted_app_asset(
         .strip_prefix(crate::grants::GRANT_PREFIX)
         .and_then(|rest| rest.split_once('/'))
         .map(|(_, public)| format!("/{public}"));
-    let live = public.is_some_and(|public| grants().open(&grant, &public, mini_contract::now_ms()).is_some());
+    let live = public.is_some_and(|public| file_grants(&s).open(&grant, &public, mini_contract::now_ms()).is_some());
     if !live {
         return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
     }
-    serve_app_file(&s, &headers, &id, &selector, &path, Some(&grant)).await
+    serve_app_file(&s, &headers, &id, &selector, &path, Some(&grant), false).await
 }
 
 /// What serving a package's files needs: its canonical root, its CSP (with [`OWN_PATH`] for the package path), its
@@ -481,6 +553,9 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
             .filter(|a| a.version == version)
             .or_else(|| candidates.next().cloned())
     }?;
+    if !crate::apps::host_compatible(&app) {
+        return None;
+    }
     let root = tokio::fs::canonicalize(&app.dir).await.ok()?;
     let is_dev = app.source == "dev";
     if !is_dev && !tokio::fs::read_to_string(root.join(".sha256")).await.is_ok_and(|s| s.trim() == app.sha256) {
@@ -500,7 +575,7 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
 /// An installed app's file with the app CSP, once every refusal has been made. `grant` is the grant path it is served
 /// under, if any: the CSP names that path as the package's own. A `304` is answered only for a file that exists and
 /// would have been served.
-async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, path: &str, grant: Option<&str>) -> Response {
+async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, path: &str, grant: Option<&str>, is_relayed: bool) -> Response {
     let mut rel = path.to_owned();
     if rel.is_empty() || rel.ends_with('/') {
         rel.push_str("index.html");
@@ -511,6 +586,76 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         return not_found();
     }
     let Some((root, csp, sha256, is_dev)) = package_files(s, id, selector).await else { return not_found() };
+    let hashed = selector.contains('~');
+    let cache = if is_dev || !hashed {
+        "no-cache"
+    } else if rel.contains("/assets/") || rel.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "max-age=3600"
+    };
+    let ctype = mime(&rel);
+    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
+    let cacheable = !is_dev && hashed && !sha256.is_empty();
+    let rev = s.store.app_revision();
+    let file_key = cacheable.then(|| (id.to_owned(), selector.to_owned(), rel.clone()));
+
+    // Fast path: serve immutable version~sha256 package files directly from RAM (zero canonicalize/stat/read syscalls).
+    if let Some(ref key) = file_key {
+        let hit = s.caches.app_files.read().ok().filter(|g| g.rev == rev).and_then(|g| g.entries.get(key).cloned());
+        if let Some(mut entry) = hit {
+            if etag_matches(headers, &entry.etag) {
+                return built(
+                    Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header("etag", entry.etag.as_ref())
+                        .header("cache-control", cache)
+                        .header("vary", "accept-encoding")
+                        .header("access-control-allow-origin", "*")
+                        .body(Body::empty()),
+                );
+            }
+            if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
+                if let Some(gz) = gzip_bytes(&entry.bytes) {
+                    entry.gz = Some(gz.clone());
+                    if let Ok(mut g) = s.caches.app_files.write() {
+                        if g.rev == rev {
+                            if let Some(slot) = g.entries.get_mut(key) {
+                                slot.gz = Some(gz);
+                            }
+                        }
+                    }
+                }
+            }
+            let own = match grant {
+                Some(grant) => format!("{}{grant}/apps/{id}/{selector}/", crate::grants::GRANT_PREFIX),
+                None => format!("/apps/{id}/{selector}/"),
+            };
+            let csp = csp.replace(OWN_PATH, &own);
+            let mut b = Response::builder()
+                .header("content-type", &ctype)
+                .header("content-security-policy", csp)
+                .header("access-control-allow-origin", "*")
+                .header("x-content-type-options", "nosniff")
+                .header("cache-control", cache)
+                .header("vary", "accept-encoding")
+                .header("etag", entry.etag.as_ref());
+            let body = if want_gz {
+                if let Some(gz) = entry.gz {
+                    b = b.header("content-encoding", "gzip");
+                    Body::from(gz)
+                } else {
+                    Body::from(entry.bytes)
+                }
+            } else {
+                Body::from(entry.bytes)
+            };
+            let mut response = built(b.body(body));
+            crate::auth::send_own_referer(response.headers_mut());
+            return response;
+        }
+    }
+
     let full = root.join(&rel_path);
     let Ok(canon) = tokio::fs::canonicalize(&full).await else { return not_found() };
     if !canon.starts_with(&root) {
@@ -520,14 +665,6 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     if !meta.is_file() {
         return not_found();
     }
-    let hashed = selector.contains('~');
-    let cache = if is_dev || !hashed {
-        "no-cache"
-    } else if rel.contains("/assets/") || rel.starts_with("assets/") {
-        "public, max-age=31536000, immutable"
-    } else {
-        "max-age=3600"
-    };
     let etag = (!is_dev && !sha256.is_empty()).then(|| {
         let package = sha256.get(..12).unwrap_or(&sha256);
         let file = crate::state::sha256_hex(rel.as_bytes());
@@ -546,13 +683,34 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
             );
         }
     }
-    let Ok(bytes) = tokio::fs::read(&canon).await else { return not_found() };
+    let Ok(raw_vec) = tokio::fs::read(&canon).await else { return not_found() };
+    let bytes = Bytes::from(raw_vec);
+    let gz = (want_gz && bytes.len() >= 1024).then(|| gzip_bytes(&bytes)).flatten();
+    if let (Some(key), Some(ref e)) = (file_key, &etag) {
+        if bytes.len() <= crate::state::APP_FILE_CACHE_MAX_ITEM {
+            if let Ok(mut g) = s.caches.app_files.write() {
+                if g.rev != rev || g.total_bytes.saturating_add(bytes.len()) > crate::state::APP_FILE_CACHE_MAX_BYTES {
+                    g.rev = rev;
+                    g.total_bytes = 0;
+                    g.entries.clear();
+                }
+                g.total_bytes = g.total_bytes.saturating_add(bytes.len());
+                g.entries.insert(
+                    key,
+                    crate::state::CachedAppFile {
+                        bytes: bytes.clone(),
+                        etag: std::sync::Arc::from(e.as_str()),
+                        gz: gz.clone(),
+                    },
+                );
+            }
+        }
+    }
     let own = match grant {
         Some(grant) => format!("{}{grant}/apps/{id}/{selector}/", crate::grants::GRANT_PREFIX),
         None => format!("/apps/{id}/{selector}/"),
     };
     let csp = csp.replace(OWN_PATH, &own);
-    let ctype = mime(&rel);
     let mut b = Response::builder()
         .header("content-type", &ctype)
         .header("content-security-policy", csp)
@@ -563,7 +721,6 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     if let Some(ref e) = etag {
         b = b.header("etag", e);
     }
-    let gz = (accepts_gzip(headers) && is_compressible(&ctype) && bytes.len() >= 1024).then(|| gzip_bytes(&bytes)).flatten();
     let body = match gz {
         Some(gz) => {
             b = b.header("content-encoding", "gzip");
@@ -606,24 +763,62 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
 
-    /// The build.rs rule, recomputed at run time from the embedded `Dir`.
-    fn digest_of(dir: &Dir<'_>) -> String {
-        fn files<'a>(dir: &'a Dir<'a>, out: &mut Vec<(String, &'a [u8])>) {
-            for f in dir.files() {
-                out.push((f.path().to_string_lossy().replace('\\', "/"), f.contents()));
-            }
-            for d in dir.dirs() {
-                files(d, out);
-            }
+    fn app_with_entry(entry: Option<&str>) -> mini_contract::InstalledApp {
+        let mut manifest = crate::dispatch::blank_manifest();
+        manifest.entry.ui = entry.map(str::to_owned);
+        mini_contract::InstalledApp {
+            id: "dev.test.notes".into(),
+            version: "1.0.0".into(),
+            manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "file".into(),
+            sha256: "ab".repeat(32),
+            installed_at: 0,
+            dir: Default::default(),
         }
-        let mut all = Vec::new();
-        files(dir, &mut all);
-        all.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+
+    /// The token response's `entryUrl` is a grant path for exactly the app's selector, and only a plain relative
+    /// entry inside the package gets one: anything else falls back to the public name and its checks.
+    #[tokio::test]
+    async fn granted_entry_paths_belong_to_the_host_that_minted_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |name| {
+            crate::HostBuilder::new(dir.path().join(name))
+                .memory_keystore()
+                .port(0)
+                .build()
+                .unwrap()
+                .serve()
+        };
+        let first = start("first").await.unwrap();
+        let second = start("second").await.unwrap();
+        let app = app_with_entry(Some("ui/index.html"));
+        let path = granted_entry_path(&first.state, &app).unwrap();
+        let public = format!("/apps/dev.test.notes/1.0.0~{}/ui/index.html", "ab".repeat(32));
+        let grant = path.strip_prefix(crate::grants::GRANT_PREFIX).and_then(|rest| rest.strip_suffix(&public)).unwrap();
+        assert!(!grant.is_empty() && !grant.contains('/'), "{path}");
+        assert_eq!(file_grants(&first.state).len(), 1);
+        assert_eq!(file_grants(&second.state).len(), 0);
+        assert_ne!(granted_entry_path(&second.state, &app), Some(path));
+        for unsafe_entry in [None, Some(""), Some("/ui/index.html"), Some("../x.html"), Some("ui/a b.html"), Some("ui/x?y=1")] {
+            assert_eq!(granted_entry_path(&first.state, &app_with_entry(unsafe_entry)), None, "{unsafe_entry:?}");
+        }
+        assert_eq!(file_grants(&first.state).len(), 1);
+        assert_eq!(file_grants(&second.state).len(), 1);
+        first.stop().await.unwrap();
+        second.stop().await.unwrap();
+    }
+
+    /// The build.rs rule, recomputed at run time from the embedded files as the host serves them uncompressed.
+    fn digest_of(files: &'static [ShellFile]) -> String {
         let mut h = Sha256::new();
-        for (path, bytes) in all {
-            h.update(path.as_bytes());
+        for f in files {
+            h.update(f.path.as_bytes());
             h.update([0u8]);
-            h.update(bytes);
+            h.update(f.plain().unwrap_or_else(|| panic!("{} does not decode", f.path)));
             h.update([0u8]);
         }
         hex::encode(h.finalize())
@@ -634,7 +829,23 @@ mod tests {
         let id = shell_build_id();
         assert_eq!(id.len(), 64);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
-        assert_eq!(id, digest_of(&SHELL)); // recomputed at run time from the embedded Dir
+        assert_eq!(id, digest_of(&SHELL)); // recomputed at run time from the embedded files
+    }
+
+    /// build.rs's deterministic flate2 gzip: every stored file decodes (and so the build id test above, recomputed from the
+    /// decoded files, checks them byte for byte), with the ETag the host has always given it; the table is sorted
+    /// (lookups are binary searches).
+    #[test]
+    fn every_embedded_shell_file_decodes_to_the_shell_build() {
+        assert!(SHELL.windows(2).all(|w| w[0].path < w[1].path));
+        assert!(SHELL.iter().any(|f| f.gzip), "the shell's files are stored gzipped");
+        for f in &SHELL {
+            let plain = f.plain().unwrap();
+            assert_eq!(plain.len(), f.len, "{}", f.path);
+            assert_eq!(f.etag, format!("\"{}\"", &crate::state::sha256_hex(plain)[..16]), "{}", f.path);
+            assert!(!f.gzip || f.stored.len() < plain.len(), "{}", f.path);
+            assert!(std::ptr::eq(f.plain().unwrap(), plain), "decoded once: {}", f.path);
+        }
     }
 
     #[test]
@@ -662,6 +873,44 @@ mod tests {
         }
     }
 
+    /// The shared stylesheet is the kit's four base files joined, with every font URL pointing at the shared fonts
+    /// the host serves; the embedded shell and the router answer the same bytes.
+    #[tokio::test]
+    async fn the_shared_kit_stylesheet_points_its_fonts_at_the_shared_fonts() {
+        let (css, _) = shared_kit_css();
+        for part in KIT_BASE_CSS {
+            assert!(!part.is_empty());
+        }
+        assert!(!css.contains("url(\"./fonts/"), "a relative font URL is left");
+        for name in ["GoogleSans-Variable-Latin.woff2", "GoogleSansCode-Variable-Latin.woff2"] {
+            let url = format!("url(\"{SHARED_FONTS}{name}\")");
+            if css.contains(&format!("fonts/{name}")) {
+                assert!(css.contains(&url), "{name}");
+                assert!(shared_font_bytes(name).is_some(), "{name}");
+            }
+        }
+        let response = embedded(SHARED_KIT_CSS).unwrap();
+        assert_eq!(response.headers()["content-type"], "text/css; charset=utf-8");
+        assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        let etag = response.headers()[header::ETAG].clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body.as_ref(), css.as_bytes());
+        let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, header::HeaderValue::from_static("\"old\""));
+        let updated = shared_asset_at(SHARED_KIT_CSS, &headers).unwrap();
+        assert_eq!(updated.status(), StatusCode::OK);
+        assert_eq!(updated.headers()[header::ETAG], etag);
+        headers.insert(header::IF_NONE_MATCH, etag.clone());
+        let routed = shared_kit_stylesheet(headers.clone()).await;
+        assert_eq!(routed.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(routed.headers()[header::ETAG], etag);
+        assert_eq!(routed.headers()["access-control-allow-origin"], "*");
+        assert!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap().is_empty());
+        for bad in ["/shared/v1/other.css", "/shared/v1/kit.css/", "/shared/v1/"] {
+            assert!(shared_asset_at(bad, &headers).is_none(), "{bad}");
+        }
+    }
+
     /// The local host's table: every refusal of the public path (another name, another page, a
     /// foreign asker, a relayed request without a grant) comes before the mint and adds nothing; the
     /// shell's own navigation adds one. The only test in this binary that mints into the table.
@@ -680,7 +929,6 @@ mod tests {
             app_asset(State(s.clone()), Uri::from_static(path), Path(parts), headers, relayed.map(Extension))
         };
         const OWN_PAGE: (&str, &str) = ("referer", "http://127.0.0.1:7410/");
-        let before = grants().len();
         /// Request headers, whether the gateway relayed it, and the refusal's body.
         type Refusal = (&'static [(&'static str, &'static str)], Option<Relayed>, &'static str);
         let refusals: [Refusal; 6] = [
@@ -698,16 +946,47 @@ mod tests {
             let bytes = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
             assert_eq!(bytes, body.as_bytes(), "{headers:?}");
         }
-        assert_eq!(grants().len(), before);
+        assert_eq!(file_grants(&s).len(), 0);
         let response = ask(&[("host", "127.0.0.1:7410"), ("sec-fetch-site", "same-origin")], None).await;
         assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
-        assert_eq!(grants().len(), before + 1);
+        assert_eq!(file_grants(&s).len(), 1);
     }
 
     /// Main's per-package cache and `304` sit behind every refusal: with the package already in the cache and a
     /// request that matches any ETag (`If-None-Match: *`), a refused request still gets its refusal (not a `304`, not
     /// the file), a grant that is not live gets its refusal, and only a request the gateway let through on a session's
     /// authority gets the `304`, and that only for a file that exists.
+    /// A missing hashed asset must not be cacheable (a webview would keep the failure after an update), index.html is
+    /// always revalidated, and `immutable` stays on the hashed assets that exist.
+    #[tokio::test]
+    async fn a_missing_shell_asset_is_never_cached_and_found_ones_keep_their_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let ui = tempfile::tempdir().unwrap();
+        std::fs::create_dir(ui.path().join("assets")).unwrap();
+        std::fs::write(ui.path().join("index.html"), "<!doctype html>").unwrap();
+        std::fs::write(ui.path().join("assets/TopBand-abc123.css"), ".tb{}").unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(Some(ui.path().to_path_buf())).build().unwrap().state;
+        s.set_port(7410);
+        let ask = |path: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.append("host", axum::http::HeaderValue::from_static("127.0.0.1:7410"));
+            shell(State(s.clone()), Uri::from_static(path), headers, None)
+        };
+        for gone in ["/assets/TopBand-OLDHASH.css", "/assets/TopBand-OLDHASH.js", "/assets/nested/x.woff2"] {
+            let response = ask(gone).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{gone}");
+            assert_eq!(response.headers()["cache-control"], "no-store", "{gone}");
+        }
+        let index = ask("/").await;
+        assert_eq!(index.status(), StatusCode::OK);
+        assert_eq!(index.headers()["cache-control"], "no-cache");
+        let route = ask("/some/route").await;
+        assert_eq!(route.headers()["cache-control"], "no-cache", "an SPA route is index.html");
+        let found = ask("/assets/TopBand-abc123.css").await;
+        assert_eq!(found.status(), StatusCode::OK);
+        assert_eq!(found.headers()["cache-control"], "public, max-age=31536000, immutable");
+    }
+
     #[tokio::test]
     async fn a_refused_request_gets_no_304_and_no_cached_file() {
         let dir = tempfile::tempdir().unwrap();

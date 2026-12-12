@@ -1,0 +1,19 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.acme.hello-panel",
+  "name": "Hello Panel",
+  "version": "0.1.0",
+  "publisher": { "id": "acme", "name": "Acme" },
+  "description": "A pane that shows a small program the app keeps running, used by the Mini developer docs.",
+  "icon": "icon.svg",
+  "category": "developer",
+  "entry": { "ui": "ui/index.html" },
+  "views": [
+    { "id": "main", "title": "Hello Panel", "slots": ["pane", "full-page"], "default": "pane" }
+  ],
+  "capabilities": [
+    { "id": "host.service", "commands": ["node"], "reason": "Run the small program this pane shows" }
+  ],
+  "roles": ["desktop"],
+  "minHost": "0.1.0"
+}

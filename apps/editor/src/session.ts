@@ -96,9 +96,9 @@ export class SessionStore {
    * left alone). With nothing in kv, an old localStorage entry is used, written to kv, then deleted; with a value in kv the
    * old entry is just deleted.
    */
-  async load(workspace: string): Promise<OpenSession | null> {
+  async load(workspace: string, reopen = true): Promise<OpenSession | null> {
     const kv = this.kv;
-    if (!kv) return null;
+    if (!kv || !reopen) return null;
     const key = sessionKey(workspace);
     await this.writes.get(workspace); // never read behind our own in-flight write
     if (this.pending.has(workspace)) return this.pending.get(workspace) ?? null; // newer than anything stored

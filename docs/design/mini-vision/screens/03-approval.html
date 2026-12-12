@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 03 Approval card</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+.notes .md-body table { border-collapse: collapse; font-size: 13.5px; margin: 0 0 12px; }
+.notes .md-body td, .notes .md-body th { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--hair); text-align: left; }
+/* Agent chat (apps/agent/src/ui/agent.css, verbatim rules, scoped under .ag) */
+.ag .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
+.ag .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
+.ag .ag-list .row { margin: 0 6px; border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
+.ag .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.ag .ag-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.ag .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.ag .ag-head .title { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 14px; }
+.ag .ag-panel .ag-thread { padding: 14px 12px 18px; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .ag .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .steps-head button.lnk, .ag .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.waiting .t { color: var(--agent-ink); }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .step-detail { margin: 2px 0 6px 30px; display: flex; flex-direction: column; gap: 6px; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; max-height: 220px; overflow: auto; }
+.ag .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .result .k { color: var(--muted); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ag .chip button { border: 0; background: transparent; padding: 0; color: var(--muted); display: inline-flex; }
+.ag .md p, .ag .md-p { margin: 0 0 8px; white-space: pre-wrap; }
+.ag .md > :last-child { margin-bottom: 0; }
+.ag .md-h { font-weight: 650; margin: 10px 0 6px; }
+.ag .composer-wrap { flex: none; padding: 0 24px 16px; }
+.ag .ag-panel .composer-wrap { padding: 0 10px 10px; }
+.ag .composer-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ag .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 14px; color: var(--ink); line-height: 1.4; padding: 4px 2px; min-height: 22px; max-height: 200px; }
+.ag .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
+.ag .composer .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .composer { position: relative; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+/* apps/agent/src/ui/agent.css */
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .req-preview { max-height: 180px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); margin: -2px 0 0 30px; }
+.ag .mk-mark a, .ag .mk-mark button { color: var(--link); background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; }
+/* Four-cell approval card (TRUST-SPEC.md 5.1, 5.10): composed from kit parts. Pill colours are the kit's Pill KIND table
+   (ui/kit/src/components.tsx); KV-like cells use the kit's muted key + body value; .mono-box / .req-preview are real. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "“" "”"; }
+.mk-edge { width: 3px; align-self: stretch; border-radius: 2px; flex: none; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.mk-pane-flash { animation: mk-flash 1.2s var(--ease) 1; }
+@keyframes mk-flash { 0%, 50% { box-shadow: inset 0 0 0 2px var(--agent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mk-pane-flash { animation: none; box-shadow: inset 0 0 0 2px var(--agent-line); } }
+/* The full card in the shell dialog (Overlays.tsx RequestReview, extended per TRUST-SPEC.md 5.1) */
+.mk-req .mail-prev { font-family: var(--font); font-size: var(--fs-sm); line-height: 1.5; max-height: 150px; }
+.mk-req .mail-prev .k { color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // ---- shared trust helpers (kit Pill look; four-cell card from TRUST-SPEC.md 5.1) ----
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"], private: ["var(--private-wash)", "var(--private)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? Mini.icon(icon, 11) : ""}${Mini.esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${Mini.icon(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  const REQ = {
+    title: "Send an email to accounts@northwind.example",
+    what: "Send 1 email, 86 words", whatSub: "+ 1 file, budget-q3.pdf",
+    where: `Mail · accounts@<b>northwind.example</b>`, whereSub: "Outside Harbour Studio",
+    cost: "Free", costSub: "Sends 1 file, 240 KB",
+    undo: "Can't be undone", undoSub: "It leaves your Mac", undoKind: "no",
+    because: `Because you asked: <q>Send Northwind the over-budget note and attach the PDF.</q> You can say no; the agent waits.`,
+  };
+  const MAIL = `<span class="k">To</span>  accounts@northwind.example
+<span class="k">Subject</span>  Q3 print budget: 12% over
+<span class="k">Attached</span>  budget-q3.pdf (240 KB)
+
+Hi Northwind team,
+
+Our Q3 print spend came in at £13,440 against a budget of £12,000, about 12% over. Most of it is the reprint of the spring catalogue. Could we move the October run to the cheaper stock we discussed, and hold the poster order until November?
+
+Thanks, Sam`;
+
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main">
+    <section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow">Northwind: Q3 budget</span><div class="editor-actions"><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button></div></div>
+      <div class="md-body" role="document" tabindex="0" aria-label="Note"><h1>Northwind: Q3 budget</h1><p>Print spend is over. Tell Northwind before the October run is booked.</p><table><thead><tr><th>Line</th><th>Budget</th><th>Spent</th></tr></thead><tbody><tr><td>Catalogue reprint</td><td class="num">£6,000</td><td class="num">£7,900</td></tr><tr><td>Posters</td><td class="num">£3,500</td><td class="num">£3,140</td></tr><tr><td>Leaflets</td><td class="num">£2,500</td><td class="num">£2,400</td></tr><tr><th>Total</th><th class="num">£12,000</th><th class="num">£13,440</th></tr></tbody></table><ul><li>Ask for the cheaper stock for October</li><li>Hold the poster order until November</li></ul></div>
+      <div class="foot" role="status">Saved · <span class="num">58</span> words</div>
+    </section></div></div></div>`;
+
+  const agentHtml = `<div class="mk-app"><div class="ag"><div class="ag-scroll"><div class="ag-thread" id="thread">
+    <div class="msg-user">Send Northwind the over-budget note and attach the PDF.</div>
+    <div class="steps" id="steps"><div class="steps-head"><b>4 steps</b><span id="steps-state">· waiting for you</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Read the note Northwind: Q3 budget</span><span class="a">Notes</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Exported budget-q3.pdf</span><span class="a">240 KB</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Drafted the email</span><span class="a">86 words</span></div>
+      <div class="step waiting" id="send-step"><span class="sicon"><span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span></span><span class="t">Send an email to accounts@northwind.example</span><span class="a">mail.send</span></div>
+    </div>
+    <div id="ask"></div>
+  </div></div>
+  <div class="composer-wrap"><div class="composer-inner"><div class="composer"><label class="sr-only" for="ag-in">Message the agent</label><textarea id="ag-in" rows="1" placeholder="Reply, or tell the agent what to do instead"></textarea><div class="bar"><span style="flex:1"></span><button type="button" class="btn sm primary" aria-label="Send message">${I("send", 14)}</button></div></div></div></div>
+  <div class="sr-only" role="status" id="ask-status"></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour Studio", user: "Sam Rivera",
+      pins: ["browser", "notes", "files", "schedule", "terminal"],
+      layouts: [{ name: "Finance", hint: "2 panes", cols: 2, sel: true }, { name: "Writing", hint: "1 pane", cols: 1 }],
+      sections: [
+        { title: "Notes", count: 3, rows: [{ app: "notes", title: "Northwind: Q3 budget", sel: true }, { app: "notes", title: "Supplier list" }, { app: "notes", title: "October print run" }] },
+        { title: "Chats and runs", count: 2, rows: [{ icon: "agent", title: "Northwind over budget", agent: true, meta: "Needs you" }, { icon: "agent", title: "Tidy the supplier list", meta: "Done" }] },
+      ],
+    },
+    title: "Northwind over budget", sub: "Agent · Finance",
+    island: { kind: "needs", text: "Agent needs you: send an email" },
+    panes: [
+      { app: "agent", title: "Northwind over budget", word: "Needs you", html: agentHtml, width: 1.1 },
+      { app: "notes", title: "Northwind: Q3 budget", html: noteHtml, width: 1 },
+    ],
+    focus: 0,
+  });
+  const ag = f.bodies[0];
+  const wordEl = [...f.panes[0].querySelectorAll(".phead span")].find((s) => s.textContent === "Needs you");
+  const setWord = (w) => { if (!wordEl) return; wordEl.textContent = w; wordEl.style.color = w === "Needs you" ? "var(--agent-ink)" : "var(--muted)"; };
+  const status = ag.querySelector("#ask-status");
+
+  // ---------------------------------------------------------------- the compact card in the thread (AskCard.tsx RequestCard)
+  function showAsk() {
+    ag.querySelector("#ask").innerHTML = `<div class="req req-card" role="group" aria-label="The agent asks to send an email" tabindex="-1" id="req-card">
+      <span class="mini-breath" aria-hidden="true" style="width:8px;height:8px;margin-top:6px;--c:var(--agent)"></span>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+        <div><div class="q">Allow send an email?</div><div class="sub">To accounts@northwind.example with budget-q3.pdf. Mini asked you in Requests and the island. Expires in 9 min.</div></div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:var(--fs-meta);color:var(--muted)">${pill("warn", "Sends or publishes", "warn")}<span>Mail → accounts@northwind.example · Free ·</span><span style="color:var(--danger-ink);display:inline-flex;align-items:center;gap:4px">${I("warn", 11)}Can't be undone</span></div>
+        <div class="ask-acts"><button type="button" class="btn sm primary" id="review" aria-haspopup="dialog">Review</button><button type="button" class="btn sm ghost" id="steer" aria-expanded="false">Deny &amp; steer…</button><span class="muted" style="font-size:var(--fs-meta)">⌘↩ reviews</span></div>
+        <form class="ask-text" id="steer-form" hidden style="display:flex;gap:6px"><label class="sr-only" for="steer-in">What the agent should do instead</label><input class="inp" id="steer-in" placeholder="Instead, do…" style="flex:1"><button type="submit" class="btn sm">Deny and send</button></form>
+      </div></div>`;
+    status.textContent = "Agent is waiting for you to allow: " + REQ.title;
+    const card = ag.querySelector("#req-card");
+    card.querySelector("#review").addEventListener("click", review);
+    card.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); review(); } });
+    const form = card.querySelector("#steer-form"), steer = card.querySelector("#steer");
+    steer.addEventListener("click", () => { form.hidden = !form.hidden; form.style.display = form.hidden ? "none" : "flex"; steer.setAttribute("aria-expanded", String(!form.hidden)); if (!form.hidden) form.querySelector("input").focus(); });
+    form.style.display = "none";
+    form.addEventListener("submit", (e) => { e.preventDefault(); const t = form.querySelector("input").value.trim(); if (!t) return; decide("deny", t); });
+  }
+
+  // ---------------------------------------------------------------- the full card (shell dialog over the pane)
+  let dlg = null, opener = null;
+  function review() {
+    if (dlg) return;
+    opener = document.activeElement;
+    f.panes[0].classList.remove("mk-pane-flash"); void f.panes[0].offsetWidth; f.panes[0].classList.add("mk-pane-flash");
+    dlg = Mini.dialog({
+      title: REQ.title, sub: "Agent · asked from the Agent pane, Northwind over budget", width: 640,
+      html: `<div class="mk-req" style="display:flex;flex-direction:column;gap:12px" role="group" aria-label="${esc(REQ.title)}">
+        <div style="display:flex;gap:6px;align-items:center">${pill("warn", "Medium risk", "warn")}${pill("neutral", "Sends or publishes")}<span style="flex:1"></span><span class="muted" style="font-size:var(--fs-meta)" aria-hidden="true">Expires in 9 min</span></div>
+        <div class="mk-because">${REQ.because}</div>
+        ${cells(REQ)}
+        <pre class="mono-box mail-prev" tabindex="0" aria-label="The email it would send">${MAIL}</pre>
+        <div class="mk-trust-note">Always isn't offered for sending: a sent email can't be taken back. A lasting yes for Northwind can only be made in the Trust ledger, for at most 30 days.</div>
+      </div>`,
+      footer: `<button type="button" class="btn ghost sm" data-d="requests">All requests</button><span style="flex:1"></span>
+        <button type="button" class="btn" data-d="deny">Don't allow</button>
+        <button type="button" class="btn primary" data-d="once" data-grant disabled title="Covers exactly what you see">Allow once</button>
+        <button type="button" class="btn" data-d="task" data-grant disabled title="Covers sending to northwind.example until this task ends">Allow for this task, northwind.example only</button>`,
+      onClose: () => { dlg = null; if (!decided) status.textContent = "Still waiting for you: " + REQ.title; opener && opener.focus && opener.focus(); },
+    });
+    // Click-through guard: grant buttons wake after half a second (not an animation, so reduced motion keeps it).
+    setTimeout(() => { dlg && dlg.el.querySelectorAll("[data-grant]").forEach((b) => (b.disabled = false)); dlg && dlg.el.querySelector('[data-d="once"]').focus(); }, 500);
+    dlg.el.querySelector('[data-d="deny"]').focus();
+    dlg.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-d]"); if (!b || b.disabled) return;
+      if (b.dataset.d === "requests") return Mini.toast({ text: "Requests opens as a page", sub: "Not part of this screen", icon: "info", ms: 3000 });
+      decide(b.dataset.d);
+    });
+  }
+
+  let decided = false;
+  function decide(d, steerText) {
+    decided = true;
+    if (dlg) { const x = dlg; dlg = null; x.close(); }
+    const step = ag.querySelector("#send-step");
+    const t = new Date(); const hh = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0");
+    ag.querySelector("#ask").innerHTML = "";
+    if (d === "deny") {
+      step.className = "step denied"; step.querySelector(".sicon").innerHTML = I("x", 14);
+      step.querySelector(".t").textContent = "Send an email to accounts@northwind.example: you said no";
+      ag.querySelector("#steps-state").textContent = "· stopped";
+      ag.querySelector("#thread").insertAdjacentHTML("beforeend", steerText
+        ? `<div class="msg-user">Instead, do: ${esc(steerText)}</div><div class="msg-agent md"><p>Understood. I won't send it. I'll ${esc(steerText.replace(/^./, (c) => c.toLowerCase()))}.</p></div>`
+        : `<div class="msg-agent md"><p>Denied. The agent was told no and won't try again on its own.</p></div>`);
+      Mini.island.set({ kind: "plain", icon: "x", text: "You said no to sending the email" });
+      Mini.toast({ text: "Declined.", sub: "The agent was told no.", icon: "x" });
+    } else {
+      step.className = "step ok"; step.querySelector(".sicon").innerHTML = I("check", 14);
+      step.querySelector(".t").textContent = "Sent the email to accounts@northwind.example";
+      ag.querySelector("#steps-state").textContent = "· done";
+      step.insertAdjacentHTML("afterend", `<div class="mk-mark">${I("shield", 11)}<span>${d === "task" ? "Allowed for this task, northwind.example only" : "Allowed once"} by you at ${hh}.</span>${d === "task" ? `<button type="button" id="see-ledger">See it in the Trust ledger</button>` : ""}</div>`);
+      ag.querySelector("#thread").insertAdjacentHTML("beforeend", `<div class="msg-agent md"><p>Sent. Northwind has the note and the PDF. I'll watch for their reply and add it to the budget note.</p></div>`);
+      Mini.island.set({ kind: "done", text: "Email sent to Northwind" });
+      Mini.toast({ text: "Allowed.", sub: d === "task" ? "Sending to northwind.example is allowed until this task ends." : "Covers exactly this email.", icon: "check" });
+      const sl = ag.querySelector("#see-ledger"); sl && sl.addEventListener("click", () => { location.href = "04-trust-ledger.html"; });
+    }
+    setWord(d === "deny" ? "Stopped" : "Done");
+    const meta = f.sidebar.querySelectorAll(".sb-item .sb-meta"); meta[0] && (meta[0].textContent = d === "deny" ? "Stopped" : "Done");
+    ag.querySelector("#thread").insertAdjacentHTML("beforeend", `<div><button type="button" class="btn sm ghost" id="again">${I("refresh", 13)}Ask again</button></div>`);
+    ag.querySelector("#again").addEventListener("click", reset);
+    status.textContent = d === "deny" ? "Declined." : "Allowed.";
+  }
+
+  function reset() {
+    decided = false;
+    const step = ag.querySelector("#send-step");
+    step.className = "step waiting"; step.querySelector(".sicon").innerHTML = `<span class="mini-breath still" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span>`;
+    step.querySelector(".t").textContent = "Send an email to accounts@northwind.example";
+    ag.querySelector("#steps-state").textContent = "· waiting for you";
+    ag.querySelectorAll(".mk-mark").forEach((n) => n.remove());
+    const th = ag.querySelector("#thread"); while (th.lastElementChild && th.lastElementChild.id !== "ask") th.lastElementChild.remove();
+    Mini.island.set({ kind: "needs", text: "Agent needs you: send an email" });
+    setWord("Needs you");
+    const meta = f.sidebar.querySelectorAll(".sb-item .sb-meta"); meta[0] && (meta[0].textContent = "Needs you");
+    showAsk();
+    ag.querySelector("#review").focus();
+  }
+
+  // ---------------------------------------------------------------- island: the line form (What → Where / Cost · Undo)
+  f.island.addEventListener("click", (e) => {
+    if (!e.target.closest(".island") || decided) return;
+    const c = Mini.island.card(`<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1;min-width:0"><div style="font-size:var(--fs-sm);font-weight:600;color:var(--agent-ink)">Agent needs you</div><div style="font-size:calc(13.5px * var(--text-scale));margin-top:2px">Send 1 email → Mail · accounts@<b>northwind.example</b></div><div class="muted" style="font-size:var(--fs-sm);margin-top:2px;display:flex;gap:4px;align-items:center">Free · <span style="color:var(--danger-ink);display:inline-flex;gap:4px;align-items:center">${I("warn", 11)}Can't be undone</span></div></div><button type="button" class="ib" aria-label="Close" title="Close" data-x>${I("x", 16)}</button></div>
+      <div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="btn sm ghost" data-i="review">Review</button><span style="flex:1"></span><button type="button" class="btn sm" data-i="deny">Don't allow</button><button type="button" class="btn sm primary" data-i="once">Allow once</button></div>`);
+    if (!c) return;
+    c.el.addEventListener("click", (ev) => {
+      if (ev.target.closest("[data-x]")) return c.close();
+      const b = ev.target.closest("[data-i]"); if (!b) return;
+      c.close();
+      if (b.dataset.i === "review") review(); else decide(b.dataset.i);
+    });
+  });
+
+  showAsk();
+})();
+</script>
+</body>
+</html>

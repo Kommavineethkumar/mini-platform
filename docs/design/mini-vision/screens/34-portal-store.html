@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 34 Portal: a street, not a store</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Portal Library, composed from the kit (.card, .btn, .mini-seg, .chip, .row) and the Portal card button
+   (apps/portal/src/portal.css .portal-cardbtn: hover wash, focus ring). The street is a layout of those cards, not a new look. */
+.pt { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.pt-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 24px 12px; border-bottom: 1px solid var(--hair); }
+.pt-head h1 { margin: 0; }
+.pt-head .grow { flex: 1; min-width: 0; }
+.pt-policy { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.pt-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px 24px 40px; }
+.pt-street { display: flex; flex-direction: column; gap: 22px; max-width: 1040px; margin: 0 auto; }
+.pt-lane-h { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: var(--fs-body); font-weight: 600; }
+.pt-lane-h .s { font-weight: 400; color: var(--muted); font-size: var(--fs-sm); }
+.pt-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+.pt-shop { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; border: 0; text-align: left; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; cursor: pointer; overflow: hidden; transition: background-color var(--dur-fast) var(--ease); }
+.pt-shop:hover { background: var(--hover); }
+.pt-shop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pt-awn { height: 10px; background: repeating-linear-gradient(90deg, var(--fill2) 0 14px, transparent 14px 28px); box-shadow: inset 0 -1px 0 var(--hair); }
+.pt-shop .top { display: flex; align-items: center; gap: 10px; padding: 4px 12px 0; }
+.pt-ico { width: 36px; height: 36px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--fill2); color: var(--ink2); }
+.pt-ico img { width: 36px; height: 36px; border-radius: 9px; }
+.pt-shop .n { font-weight: 600; font-size: var(--fs-body); }
+.pt-shop .m { font-size: var(--fs-meta); color: var(--muted); }
+.pt-shop .d { padding: 0 12px; font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); min-height: 36px; }
+.pt-plaque { margin: 0 12px; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px; font-size: var(--fs-meta); font-weight: 600; background: var(--ok-wash); color: var(--ok-ink); }
+.pt-plaque.ask { background: var(--warn-wash); color: var(--warn-ink); }
+.pt-plaque.have { background: var(--fill2); color: var(--ink2); }
+.pt-shop.boarded { background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.pt-shop.boarded .pt-awn { background: repeating-linear-gradient(-45deg, var(--fill2) 0 8px, transparent 8px 16px); }
+.pt-shop.boarded .n, .pt-shop.boarded .d { color: var(--muted); }
+.pt-list { max-width: 1040px; margin: 0 auto; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); padding: 4px 0; }
+.pt-li { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--hair); }
+.pt-li:first-child { border-top: 0; }
+.pt-li .tx { flex: 1; min-width: 0; }
+.pt-li .pt-ico, .pt-li .pt-ico img { width: 28px; height: 28px; border-radius: 7px; }
+.pt-sheet-cells { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: var(--r-md); overflow: hidden; background: var(--hair); box-shadow: inset 0 0 0 1px var(--hair); margin: 4px 0 12px; }
+.pt-sheet-cells > div { background: var(--raised); padding: 8px 10px; }
+.pt-sheet-cells .k { font-size: var(--fs-meta); color: var(--muted); }
+.pt-sheet-cells .v { font-size: var(--fs-sm); font-weight: 600; margin-top: 2px; }
+.pt-touch { list-style: none; margin: 0 0 10px; padding: 0; font-size: var(--fs-sm); }
+.pt-touch li { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--hair); }
+.pt-touch li:first-child { border-top: 0; }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Shops. app = a Mini app icon in icons/, else a kit glyph. state: have | approved | ask | blocked
+  const STREET = [
+    { lane: "High street", sub: "Approved by Atlas Platform. Add them yourself.", shops: [
+      { id: "teamboard", app: "teamboard", n: "Teamboard", m: "Mini", d: "Boards, owners and due dates for the team.", st: "have", touch: ["Your workspace's boards", "Notifications in the top bar"] },
+      { id: "schedule", app: "schedule", n: "Schedule", m: "Mini", d: "Your calendar beside your work.", st: "approved", touch: ["Calendar: read and add events", "Notifications in the top bar"] },
+      { id: "reader", app: "reader", n: "Reader", m: "Mini", d: "Saved pages, quiet and offline.", st: "approved", touch: ["Pages you save", "Offline storage, 500 MB"] },
+      { id: "recipes", app: "recipes", n: "Recipes", m: "Mini", d: "Chores done once, then on request.", st: "approved", touch: ["Apps you record in, one pane at a time", "Asks before anything that sends"] },
+    ] },
+    { lane: "Harbourlight Labs", sub: "Maker's lane · 3 apps · verified maker", shops: [
+      { id: "tide", icon: "clock", n: "Tide Clock", m: "Harbourlight Labs", d: "Focus sessions that log themselves.", st: "ask", touch: ["Notes: add a line to one note", "Notifications in the top bar"] },
+      { id: "chart", icon: "chart", n: "Quaychart", m: "Harbourlight Labs", d: "Charts from a sheet, live.", st: "ask", touch: ["Files: read sheets you pick", "Network: quaychart.example"] },
+      { id: "lens", icon: "eye", n: "Glasslens", m: "Harbourlight Labs", d: "Screenshot notes with arrows.", st: "ask", touch: ["Screen capture, when you press it"] },
+    ] },
+    { lane: "Fernhill Tools", sub: "Maker's lane · 2 apps", shops: [
+      { id: "ledger", icon: "db", n: "Ledgerline", m: "Fernhill Tools", d: "Expense lines from receipts.", st: "ask", touch: ["Mail: read receipts", "Files: write to one folder"] },
+      { id: "sync", icon: "sync", n: "Copycat Sync", m: "Fernhill Tools", d: "Mirror a folder to any cloud.", st: "blocked", why: "Blocked by Atlas Platform: copies files outside the organisation.", touch: ["Files: read everything", "Network: any address"] },
+    ] },
+  ];
+  const ALL = STREET.flatMap((l) => l.shops);
+  const ico = (s) => s.app ? `<span class="pt-ico">${Mini.appIcon(s.app, 36)}</span>` : `<span class="pt-ico">${I(s.icon, 18)}</span>`;
+  const plaque = (s) => s.st === "have" ? `<span class="pt-plaque have">${I("check", 11)}In your Library</span>` : s.st === "approved" ? `<span class="pt-plaque">${I("shield", 11)}Approved</span>` : s.st === "ask" ? `<span class="pt-plaque ask">${I("hand", 11)}Ask to add</span>` : s.st === "asked" ? `<span class="pt-plaque have">${I("clock", 11)}Asked</span>` : `<span class="pt-plaque have">${I("lock", 11)}Boarded up</span>`;
+  const shop = (s) => `<button type="button" class="pt-shop${s.st === "blocked" ? " boarded" : ""}" data-shop="${s.id}" aria-label="${esc(s.n)} by ${esc(s.m)}"><span class="pt-awn" aria-hidden="true"></span><span class="top">${ico(s)}<span style="min-width:0"><span class="n" style="display:block">${esc(s.n)}</span><span class="m">${esc(s.m)}</span></span></span><span class="d">${esc(s.d)}</span>${plaque(s)}</button>`;
+  const streetHtml = () => `<div class="pt-street">${STREET.map((l, i) => `<section aria-labelledby="pt-l${i}"><h2 class="pt-lane-h" id="pt-l${i}">${i === 0 ? I("star", 14) : I("user", 14)}${esc(l.lane)}<span class="s">${esc(l.sub)}</span></h2><div class="pt-row">${l.shops.map(shop).join("")}</div></section>`).join("")}</div>`;
+  const listHtml = () => `<div class="pt-list" role="list">${ALL.map((s) => `<div class="pt-li" role="listitem">${ico(s)}<div class="tx"><div style="font-weight:600">${esc(s.n)}</div><div class="muted" style="font-size:var(--fs-sm)">${esc(s.m)} · ${esc(s.d)}</div></div>${plaque(s)}<button type="button" class="btn sm" data-shop="${s.id}">Open</button></div>`).join("")}</div>`;
+
+  const page = `<div class="mk-app"><div class="pt">
+    <div class="pt-head"><div class="grow"><h1 class="t-head">Library</h1><div class="pt-policy">${I("shield", 12)}<span>Atlas Platform policy: members add approved apps; anything else is asked for.</span></div></div>
+      <div role="tablist" aria-label="View" class="mini-seg" id="pt-view"><button type="button" role="tab" data-v="street" aria-selected="true" style="background:var(--raised);box-shadow:var(--pill-shadow)">Walk the street</button><button type="button" role="tab" data-v="list" aria-selected="false" tabindex="-1">Plain list</button></div>
+      <label class="set-search-f" style="display:flex;align-items:center;gap:6px;width:200px" for="pt-q">${I("search", 13)}<input id="pt-q" type="search" class="inp" placeholder="Find an app" aria-label="Find an app"></label></div>
+    <div class="pt-scroll" id="pt-body">${streetHtml()}</div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas Platform", user: "Sam Rivera", pins: ["browser", "notes", "files", "teamboard", "portal"],
+      sections: [{ title: "Open", rows: [{ app: "portal", title: "Library", sel: true }, { app: "notes", title: "Weekly plan" }, { app: "teamboard", title: "Harbour release" }] }] },
+    title: "Portal", sub: "Library", island: null,
+    panes: [{ app: "portal", title: "Library", html: page }],
+  });
+  const root = f.bodies[0], body = root.querySelector("#pt-body");
+  let view = "street", q = "";
+
+  function draw() {
+    if (view === "list") body.innerHTML = listHtml();
+    else body.innerHTML = streetHtml();
+    if (q) body.querySelectorAll("[data-shop]").forEach((b) => { const s = ALL.find((x) => x.id === b.dataset.shop); const hit = (s.n + s.m + s.d).toLowerCase().includes(q); (b.closest(".pt-li") || b).hidden = !hit; });
+  }
+  root.querySelector("#pt-view").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    view = b.dataset.v;
+    root.querySelectorAll("#pt-view [data-v]").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    draw();
+  });
+  root.querySelector("#pt-q").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
+  body.addEventListener("click", (e) => { const b = e.target.closest("[data-shop]"); if (b) openShop(ALL.find((s) => s.id === b.dataset.shop), b); });
+
+  function openShop(s, from) {
+    const blocked = s.st === "blocked";
+    const action = s.st === "have" ? `<button type="button" class="btn sm primary" data-a="open">Open</button>` : s.st === "approved" ? `<button type="button" class="btn sm primary" data-a="add">Add to Library</button>` : s.st === "ask" ? `<button type="button" class="btn sm primary" data-a="ask">Ask Atlas Platform</button>` : s.st === "asked" ? `<button type="button" class="btn sm" disabled>Asked</button>` : `<button type="button" class="btn sm" disabled>Can't add</button>`;
+    const sh = Mini.sheet({ title: s.n, sub: `${s.m} · ${s.d}`, width: 460, scrim: true,
+      html: `<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">${ico(s)}${plaque(s)}</div>
+        ${blocked ? `<div style="margin:0 0 12px;padding:8px 10px;border-radius:var(--r-md);background:var(--danger-wash);color:var(--danger-ink);font-size:var(--fs-sm);display:flex;gap:8px">${I("lock", 13)}<span>${esc(s.why)}</span></div>` : ""}
+        <div class="pt-sheet-cells"><div><div class="k">Who gets it</div><div class="v">Just you</div></div><div><div class="k">Undo</div><div class="v">Remove any time</div></div></div>
+        <div style="font-size:var(--fs-sm);font-weight:600;margin-bottom:4px">What it can touch</div>
+        <ul class="pt-touch">${s.touch.map((t) => `<li>${I("key", 12)}<span>${esc(t)}</span></li>`).join("")}</ul>
+        ${s.st === "ask" ? `<label for="pt-why" style="display:block;font-size:var(--fs-sm);font-weight:600;margin:10px 0 4px">Why you want it (optional)</label><input id="pt-why" class="inp" style="width:100%;height:30px" placeholder="For the harbour release sprint">` : ""}`,
+      footer: `<button type="button" class="btn sm ghost" data-a="close">Close</button><span style="flex:1"></span>${action}` });
+    sh.el.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-a]"); if (!a) return;
+      if (a.dataset.a === "close") return sh.close();
+      if (a.dataset.a === "open") { sh.close(); Mini.toast({ text: `Opening ${s.n}`, icon: "window", ms: 2000 }); return; }
+      if (a.dataset.a === "add") { s.st = "have"; sh.close(); draw(); Mini.toast({ text: `${s.n} added to your Library`, sub: "Find it in the sidebar's app list.", icon: "check", undo: () => { s.st = "approved"; draw(); } }); return; }
+      if (a.dataset.a === "ask") { s.st = "asked"; sh.close(); draw(); Mini.toast({ text: `Asked Atlas Platform for ${s.n}`, sub: "You'll see the answer in Inbox.", icon: "send", undo: () => { s.st = "ask"; draw(); } }); }
+    });
+  }
+})();
+</script>
+</body>
+</html>

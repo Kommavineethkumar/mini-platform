@@ -19,7 +19,8 @@ describe("opening a review note", () => {
 
   it("with no Reader installed, falls back to the page text and marks the passage", async () => {
     expect(await handOffReview(async () => ({ ok: false, status: "no_handler" }), ref)).toBe("unavailable");
-    expect(await handOffReview(async () => { throw new Error("no intents"); }, ref)).toBe("unavailable");
+    expect(await handOffReview(async () => { throw new Error("intent failed"); }, ref)).toBe("failed");
+    expect(await handOffReview(async () => ({ ok: false, status: "pending" }), ref)).toBe("pending");
     expect(await handOffReview(async () => ({ ok: false, status: "cancelled" }), ref)).toBe("cancelled");
     const f = fallbackFor(rev, ref);
     expect(f).toMatchObject({ page: 2, hasText: true, quote: "two percent", before: "The error rate fell to ", after: " after the fix." });

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 14 What it can touch</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Portal layout helpers, verbatim from apps/portal/src/portal.css */
+.portal-page { padding: 22px 26px 40px; display: flex; flex-direction: column; gap: 18px; max-width: 1180px; min-width: 0; }
+.portal-head.embedded { display: flex; align-items: center; gap: 10px; min-height: 32px; flex-wrap: wrap; }
+.portal-head-sub { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.portal-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+/* SubNav rows (ui/kit/src/components.tsx SubNav) as Portal draws them (apps/portal/src/app.tsx) */
+.pt-nav { width: 224px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; padding-bottom: 8px; overflow: auto; background: var(--fill); }
+.pt-nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; min-height: max(32px, var(--row)); border-radius: 7px; }
+.pt-nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.pt-nav .row:hover:not([aria-current]) { background: var(--hover); }
+.pt-nav .row > span:first-child { color: var(--muted); display: flex; }
+.pt-nav .row[aria-current] > span:first-child { color: var(--ink); }
+.pt-org { display: flex; align-items: center; gap: 8px; padding: 22px 14px 12px; font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
+
+/* What it can touch: one component over today's capability data. Lit = the app can reach it; amber = sensitive, it needs you. */
+.wt-wrap { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.wt-map { padding: 14px 16px 16px; }
+.wt-map-h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wt-map-h .t { font-weight: 600; font-size: var(--fs-body); flex: 1; }
+.wt-legend { display: flex; gap: 12px; font-size: var(--fs-meta); color: var(--muted); }
+.wt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.wt-region { margin-top: 12px; }
+.wt-region:first-of-type { margin-top: 0; }
+.wt-region .rh { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); margin: 0 0 6px 2px; }
+.wt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.wt-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 66px; padding: 9px 10px; border: 0; border-radius: var(--r-lg); background: var(--fill); color: var(--faint); text-align: left; font: inherit; font-size: var(--fs-sm); box-shadow: inset 0 0 0 1px var(--hair); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), color var(--dur-base) var(--ease); }
+.wt-tile .n { font-weight: 500; }
+.wt-tile .d { font-size: var(--fs-meta); color: inherit; opacity: .9; line-height: 1.3; }
+.wt-tile[data-lit] { background: color-mix(in srgb, var(--sys-accent) 11%, var(--raised)); color: var(--ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sys-accent) 55%, transparent); }
+.wt-tile[data-lit][data-sens] { background: var(--warn-wash); color: var(--ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn-ink) 55%, transparent), 0 0 14px color-mix(in srgb, var(--warn-ink) 22%, transparent); }
+.wt-tile[data-lit] .d { color: var(--muted); }
+.wt-tile[data-new]::after { content: "New"; position: absolute; right: 8px; top: 8px; padding: 0 6px; border-radius: 6px; background: var(--sys-accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: 600; line-height: 1.6; }
+.wt-tile[data-revoked] { background: var(--fill); color: var(--faint); box-shadow: inset 0 0 0 1px var(--hair); text-decoration: line-through; }
+.wt-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.wt-map[data-mode="installed"] .wt-tile[data-lit] { cursor: pointer; }
+.wt-map[data-mode="installed"] .wt-tile[data-lit]:hover { filter: brightness(.97); }
+.wt-side { display: flex; flex-direction: column; gap: 12px; }
+.wt-says { padding: 12px 14px; }
+.wt-says .t { font-weight: 600; font-size: var(--fs-body); margin-bottom: 6px; }
+.wt-says ul { list-style: none; margin: 0; padding: 0; }
+.wt-says li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.wt-says li:first-child { border-top: 0; }
+.wt-says li .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--sys-accent); }
+.wt-says li .dot.s { background: var(--warn-ink); }
+.wt-says li .dot.new { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sys-accent) 25%, transparent); }
+.wt-says .none { color: var(--muted); font-size: var(--fs-sm); }
+.wt-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.wt-app { display: flex; align-items: center; gap: 12px; }
+.wt-app .ai { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; background: var(--fill2); }
+.wt-app .nm { font-size: var(--fs-title); font-weight: 650; letter-spacing: var(--track-title); }
+.wt-app .pb { font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // Tiles are fixed: a new capability needs a new tile. s = sensitive (amber, needs you).
+  const REGIONS = [
+    { name: "Your things", tiles: [
+      { id: "files", icon: "folder", n: "Files", d: "Documents you pick" }, { id: "notes", icon: "note", n: "Notes", d: "Your notes" },
+      { id: "mail", icon: "mail", n: "Mail", d: "Read and send", s: true }, { id: "cal", icon: "cal", n: "Calendar", d: "Your events" } ] },
+    { name: "This machine", tiles: [
+      { id: "mic", icon: "mic", n: "Microphone", d: "While it records", s: true }, { id: "screen", icon: "window", n: "Screen", d: "What's on screen", s: true },
+      { id: "clip", icon: "copy", n: "Clipboard", d: "What you copy" }, { id: "term", icon: "term", n: "Run commands", d: "On this Mac", s: true } ] },
+    { name: "Out there", tiles: [
+      { id: "net", icon: "globe", n: "Websites", d: "Any site" }, { id: "net1", icon: "link", n: "One service", d: "Its own server" },
+      { id: "people", icon: "users", n: "People", d: "Your contacts" }, { id: "money", icon: "zap", n: "Payments", d: "Spend for you", s: true } ] },
+  ];
+  const ALL = REGIONS.flatMap((r) => r.tiles);
+  const say = {
+    files: "Opens only the documents you pick in Files.", notes: "Reads and writes your notes.", mail: "Reads your mail and can send as you.", cal: "Reads your calendar events.",
+    mic: "Uses your microphone while it records a meeting.", screen: "Sees what is on your screen.", clip: "Reads what you copy.", term: "Runs commands on this Mac.",
+    net: "Talks to any website.", net1: "Talks only to its own server, notes.example.", people: "Reads your contacts.", money: "Spends money for you.",
+  };
+  const APPS = {
+    notes2: { name: "Meeting Notes", pub: "Quayside Labs · verified publisher", icon: "voice", reach: ["mic", "notes", "cal", "net1"], more: ["mail"] },
+    buddy: { name: "Terminal Buddy", pub: "Lantern Tools · verified publisher", icon: "terminal", reach: ["term", "clip", "files"], more: ["net"] },
+    tide: { name: "Tide Widget", pub: "Small Harbour · individual developer", icon: "dashboard", reach: ["net1"], more: ["cal"] },
+  };
+  let app = "notes2", mode = "adding";
+  const revoked = new Set();
+
+  const nav = [["home", "Home", "box"], ["library", "Library", "grid"], ["approvals", "Approvals", "check"], ["policies", "Policies", "shield"], ["members", "Members", "users"], ["devices", "Devices", "laptop"], ["audit", "Audit log", "history"]];
+  const portalHtml = `<div class="mk-app"><div class="portal-shell" style="height:100%;display:flex;min-width:0">
+    <nav class="pt-nav" aria-label="Portal sections"><div class="pt-org"><span class="ws-mosaic" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#5b9cf0,#2c9f6b)"></span>Harbour Studio</div><div style="flex:1">${nav.map(([v, l, ic]) => `<button type="button" class="row"${v === "library" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${l}</span></button>`).join("")}</div></nav>
+    <main style="flex:1;min-width:0;overflow:auto"><div class="portal-page">
+      <div class="portal-head embedded"><span class="portal-head-sub muted">Library › <span id="wt-crumb">Meeting Notes</span></span><div class="portal-head-right">
+        <label class="muted" for="wt-app" style="font-size:var(--fs-sm)">App</label>
+        <select id="wt-app" class="inp" style="height:28px;width:180px;font-size:var(--fs-sm)">${Object.entries(APPS).map(([k, a]) => `<option value="${k}">${esc(a.name)}</option>`).join("")}</select></div></div>
+      <div class="wt-app"><span class="ai" id="wt-ai"></span><div style="flex:1;min-width:0"><div class="nm" id="wt-nm"></div><div class="pb" id="wt-pb"></div></div>
+        <div role="tablist" aria-label="Show the map for" class="mini-seg" id="wt-mode"><button type="button" role="tab" data-m="adding">Adding it</button><button type="button" role="tab" data-m="update">Update asks for more</button><button type="button" role="tab" data-m="installed">Installed</button></div></div>
+      <div class="wt-wrap">
+        <section class="card wt-map" id="wt-map" aria-labelledby="wt-maph"><div class="wt-map-h"><span class="t" id="wt-maph">What it can touch</span><span class="wt-legend"><span><i style="background:color-mix(in srgb, var(--sys-accent) 40%, transparent)"></i>Can reach</span><span><i style="background:var(--warn-ink)"></i>Sensitive</span><span><i style="background:var(--fill2)"></i>Out of reach</span></span></div><div id="wt-regions"></div></section>
+        <aside class="wt-side"><section class="card wt-says" aria-labelledby="wt-saysh"><div class="t" id="wt-saysh">In plain words</div><ul id="wt-list"></ul></section><div class="wt-acts" id="wt-acts"></div><div class="muted" id="wt-note" style="font-size:var(--fs-meta);text-align:right"></div></aside>
+      </div>
+    </div></main></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: "rail",
+    title: "Portal", sub: "Harbour Studio",
+    island: null,
+    panes: [{ app: "portal", title: "Library", html: portalHtml }],
+  });
+  const root = f.bodies[0];
+  const $ = (s) => root.querySelector(s);
+
+  function render() {
+    const a = APPS[app];
+    const lit = new Set(mode === "adding" ? a.reach : [...a.reach, ...a.more]);
+    const isNew = (id) => mode === "update" && a.more.includes(id);
+    if (mode === "installed") a.more.forEach((id) => lit.delete(id));
+    $("#wt-crumb").textContent = a.name; $("#wt-nm").textContent = a.name; $("#wt-pb").textContent = a.pub; $("#wt-ai").innerHTML = Mini.appIcon(a.icon, 26);
+    f.panes[0].querySelector(".phead .ttl").textContent = a.name;
+    root.querySelectorAll("#wt-mode button").forEach((b) => { const on = b.dataset.m === mode; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    $("#wt-map").dataset.mode = mode;
+    $("#wt-regions").innerHTML = REGIONS.map((r) => `<div class="wt-region" role="group" aria-label="${esc(r.name)}"><div class="rh">${esc(r.name)}</div><div class="wt-tiles">${r.tiles.map((t) => {
+      const on = lit.has(t.id) && !revoked.has(app + t.id), gone = revoked.has(app + t.id);
+      const label = on ? say[t.id] + (t.s ? " Sensitive." : "") + (isNew(t.id) ? " New in this update." : "") + (mode === "installed" ? " Press to revoke." : "") : gone ? `${t.n}: revoked.` : `${t.n}: out of reach.`;
+      return `<button type="button" class="wt-tile" data-t="${t.id}"${on ? " data-lit" : ""}${on && t.s ? " data-sens" : ""}${on && isNew(t.id) ? " data-new" : ""}${gone ? " data-revoked" : ""} aria-label="${esc(label)}" title="${esc(on ? say[t.id] : label)}"${mode !== "installed" || !on ? ' aria-disabled="true"' : ""}>${I(t.icon, 15)}<span class="n">${esc(t.n)}</span><span class="d">${esc(t.d)}</span></button>`;
+    }).join("")}</div></div>`).join("");
+    const on = ALL.filter((t) => lit.has(t.id) && !revoked.has(app + t.id));
+    $("#wt-list").innerHTML = on.length ? on.map((t) => `<li><span class="dot${t.s ? " s" : ""}${isNew(t.id) ? " new" : ""}" aria-hidden="true"></span><span>${esc(say[t.id])}${isNew(t.id) ? ' <strong>New.</strong>' : ""}</span></li>`).join("") + `<li><span class="dot" aria-hidden="true" style="background:var(--fill2)"></span><span class="muted">Nothing else is lit: it can't reach anything else in your Mini.</span></li>` : `<li class="none">It can't reach anything. It still runs, with nothing of yours.</li>`;
+    const acts = { adding: [["Don't allow", ""], ["Allow once", ""], [`Add ${a.name}`, "primary"]], update: [["Keep the current version", ""], ["Update and allow the new access", "primary"]], installed: [["Remove app", "danger"]] }[mode];
+    $("#wt-acts").innerHTML = acts.map(([l, k], i) => `<button type="button" class="btn sm${k ? " " + k : ""}" data-act="${i}">${esc(l)}</button>`).join("");
+    $("#wt-note").textContent = { adding: "Allow once lets it run this time; it asks again next time.", update: `Version 2.0 wants ${a.more.length} more. Lit areas marked New are what changes.`, installed: "Press a lit area to revoke it. Undo for 10 seconds." }[mode];
+  }
+
+  root.addEventListener("click", (e) => {
+    const m = e.target.closest("#wt-mode [data-m]");
+    if (m) { mode = m.dataset.m; render(); return; }
+    const t = e.target.closest(".wt-tile[data-lit]");
+    if (t && mode === "installed") {
+      const key = app + t.dataset.t, name = ALL.find((x) => x.id === t.dataset.t).n;
+      revoked.add(key); render();
+      Mini.toast({ text: `${APPS[app].name} can no longer reach ${name}`, sub: "Undo for 10 seconds", icon: "lock", ms: 10000, undo: () => { revoked.delete(key); render(); } });
+      return;
+    }
+    const b = e.target.closest("[data-act]");
+    if (b) {
+      const a = APPS[app], txt = b.textContent;
+      if (mode === "adding" && txt.startsWith("Add")) { mode = "installed"; render(); Mini.toast({ text: `${a.name} added`, sub: "It reaches only the lit areas.", icon: "check" }); }
+      else if (txt === "Allow once") Mini.toast({ text: `${a.name} can run this once`, sub: "It asks again next time.", icon: "check" });
+      else if (txt === "Don't allow") Mini.toast({ text: `${a.name} not added`, icon: "x" });
+      else if (txt.startsWith("Update")) { mode = "installed"; a.reach = [...a.reach, ...a.more]; a.more = []; render(); Mini.toast({ text: `${a.name} updated`, sub: "New access is now lit on the map.", icon: "check" }); }
+      else if (txt.startsWith("Keep")) Mini.toast({ text: `Staying on the current version`, sub: "Nothing new is lit.", icon: "check" });
+      else if (txt === "Remove app") Mini.toast({ text: `${a.name} removed`, sub: "Undo for 1 hour", icon: "trash", undo: () => {} });
+    }
+  });
+  root.addEventListener("keydown", (e) => {
+    const tab = e.target.closest("#wt-mode [role=tab]"); if (!tab || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    const ms = ["adding", "update", "installed"]; mode = ms[(ms.indexOf(mode) + (e.key === "ArrowRight" ? 1 : 2)) % 3]; e.preventDefault(); render(); $(`#wt-mode [data-m="${mode}"]`).focus();
+  });
+  $("#wt-app").addEventListener("change", (e) => { app = e.target.value; render(); });
+  render();
+})();
+</script>
+</body>
+</html>

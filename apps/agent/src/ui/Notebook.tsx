@@ -1,0 +1,122 @@
+// Notebook (labs, `labsNotebook`): the Memory sheet's first tab while the lab is on. What the agent remembers about the
+// person, as plain lines they can read: each says who said it (the person, or the agent inferring it) and where it came
+// from (which chat, when, what the run had read). Every line can be edited, struck out or forgotten. Lines whose words
+// came from outside the person, or that read like an instruction, wait under "Waiting for you" and are not used until
+// the person keeps them. "Show what the last answer used" lights up the lines put in front of the agent for the last
+// answer in this chat. The model is `core/memory/notebook.ts`; this view only reads it and calls the controller.
+import { Button, Empty, Field, Icon, IconButton } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { notebookPage, saidBy, saidByWords, whereWords, type MemoryItem } from "../core/memory";
+import type { Run } from "../core/types";
+import type { Controller, UiState } from "./controller";
+
+/** The ids of the notes the last finished answer in this chat was shown, or undefined when there is none to show. */
+export function lastAnswerUsed(conv: { lastRunId?: string } | undefined, runs: Record<string, Pick<Run, "memory">>): string[] | undefined {
+  const run = conv?.lastRunId ? runs[conv.lastRunId] : undefined;
+  return run?.memory?.ids;
+}
+
+function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: MemoryItem; used: boolean; waiting?: string }) {
+  const [edit, setEdit] = useState<string | undefined>();
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
+  const by = saidBy(it);
+  const save = async () => {
+    if (edit === undefined || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      if (await c.editMemory(it.id, edit)) setEdit(undefined);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  };
+  const proposed = it.status === "proposed";
+  const struck = !!it.struck;
+  return (
+    <li class={`nb-line${used ? " used" : ""}${struck ? " struck" : ""}${waiting ? " waiting" : ""}`} data-said={by}>
+      <div class="nb-body">
+        {edit === undefined ? (
+          struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
+        ) : (
+          <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void save()}
+            trailing={<><Button size="sm" kind="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={() => setEdit(undefined)} disabled={saving}>Cancel</Button></>} />
+        )}
+        <div class="nb-from">
+          <span class={`nb-said ${by === "inferred" ? "inferred" : "you"}`}>{by === "inferred" ? "Inferred" : "Your words"}</span>
+          <span>{saidByWords(it)} · {whereWords(it, chat)}</span>
+        </div>
+        {waiting && <div class="nb-why"><Icon name="warn" size={11} />{waiting}</div>}
+        {used && <div class="nb-usedline"><Icon name="eye" size={11} />Used in the last answer</div>}
+      </div>
+      <div class="nb-acts">
+        {proposed ? (
+          <>
+            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Keep</Button>
+            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+          </>
+        ) : waiting ? (
+          <>
+            <Button size="sm" kind="primary" onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+          </>
+        ) : struck ? (
+          <>
+            <Button size="sm" onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+          </>
+        ) : (
+          <>
+            {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current) setEdit(it.text); }} />}
+            <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} onClick={() => void c.strikeMemory(it.id, true)} />
+            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: boolean }) {
+  const [showUsed, setShowUsed] = useState(false);
+  const page = notebookPage(s.memory.items, hold);
+  const usedIds = lastAnswerUsed(s.conv, s.runs);
+  const used = new Set(showUsed ? usedIds ?? [] : []);
+  const usedHere = page.lines.filter((i) => used.has(i.id)).length;
+  return (
+    <div class="nb" aria-label="Notebook">
+      <div class="nb-tools">
+        <button type="button" class="pick" aria-pressed={showUsed} disabled={!usedIds} onClick={() => setShowUsed(!showUsed)}>
+          <Icon name="eye" size={11} />Show what the last answer used
+        </button>
+        <span class="muted nb-count" role="status">
+          {!usedIds ? "No answer in this chat has used memory yet." : showUsed ? (usedHere ? `${usedHere} of these lines were used.` : "None of these lines were used.") : ""}
+        </span>
+      </div>
+      {page.waiting.length > 0 && (
+        <section aria-label="Waiting for you" class="nb-section">
+          <div class="menu-head">Waiting for you · {page.waiting.length}</div>
+          <div class="muted nb-note">Not used until you keep them. Their words came from a page, a file or another tool, or read like an instruction.</div>
+          <ul class="nb-list">{page.waiting.map((w) => <Line key={w.item.id} c={c} s={s} it={w.item} used={false} waiting={w.why} />)}</ul>
+        </section>
+      )}
+      <section aria-label="What the agent knows" class="nb-section">
+        <div class="menu-head">What I know about you</div>
+        {page.lines.length ? (
+          <ul class="nb-list">{page.lines.map((i) => <Line key={i.id} c={c} s={s} it={i} used={used.has(i.id)} />)}</ul>
+        ) : (
+          <Empty icon="note" title="The notebook is empty" sub="Tell the agent “remember that I prefer…”, or add a line under Items." />
+        )}
+      </section>
+      {page.struck.length > 0 && (
+        <section aria-label="Struck out" class="nb-section">
+          <div class="menu-head">Struck out · {page.struck.length}</div>
+          <div class="muted nb-note">Still here for you to read. The agent does not use them.</div>
+          <ul class="nb-list">{page.struck.map((i) => <Line key={i.id} c={c} s={s} it={i} used={false} />)}</ul>
+        </section>
+      )}
+    </div>
+  );
+}

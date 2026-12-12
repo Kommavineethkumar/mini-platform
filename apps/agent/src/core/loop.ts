@@ -1,4 +1,6 @@
+import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
+import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
@@ -13,33 +15,58 @@ import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
-import { Control, RunSlots, anySignal, type Steer } from "./control";
+import { anySignal } from "./control";
+import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { stainForHost } from "./stain";
+import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
+import { washedForHost } from "./stain-wash";
+import { carryBookFor, type CarryBook } from "./stain-carry";
+import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, runDream, type MemoryContext } from "./memory";
+import { carriedRead, carriedSet } from "./customs-carried";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
+import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
+import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, readFilesRooms, recordFileWrite, wallFilesOutput, type FilesHere } from "./customs-files";
 import { simulateDryRunTool } from "./permissions";
-import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
+import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
+import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
+import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
+import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
+import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
+import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
+import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
-import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
+import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
-import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
+import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
-import { noteSkill, skillFromReadOutput } from "./skillUse";
+import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
+import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
-import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { stampRun } from "./run-health-store";
+import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } from "./skillHints";
+import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
+import { clampConcurrency } from "./crew";
+import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
-import { PROGRESSIVE_TOOL_THRESHOLD, actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
+import { repairToolName } from "./tool-repair";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
-import { outcomeUnknown, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { openWorkNote, outcomeUnknown, promiseNote, promisesAction, stepLimitNote, unresolvedLabels, unresolvedNotice, unresolvedSteps } from "./unresolved";
+import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
 import { MAX_SUBTASK_DEPTH } from "./work";
+import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
+import { chatKinOfRun } from "./kinFound";
 import {
   ACTIVATE_TOOLS,
   ASK_TOOL,
@@ -58,6 +85,8 @@ import {
   MAX_HANDOFF_DEPTH,
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
+  SELF_NOTE_TOOLS,
+  SHOW_UI_TOOL,
   SUBMIT_PLAN,
   SUBMIT_REVIEW,
   SUBMIT_TASK_GRAPH,
@@ -101,12 +130,9 @@ import type {
   KvStore,
   ModelMessage,
   Mode,
-  PlanArtifact,
-  QueuedMessage,
   RoleSpec,
   Run,
   RunCheckpoint,
-  RunContext,
   RunOptions,
   RunStatus,
   SkillInfo,
@@ -118,6 +144,8 @@ import type {
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
+export { AgentSession, chatScope, errMessage, type Admit, type FollowUp, type Queued, type SendOptions, type SessionState } from "./session";
+import { chatScope, errMessage, intersectActions, provideEngine, type Queued } from "./session";
 export { userContent } from "./vision";
 
 export interface TurnInput {
@@ -132,6 +160,8 @@ export interface TurnInput {
   /** The context the person reviewed before launching (Prompt 35). The run sends only those items, at those revisions,
    *  to that destination, or does not start; see `core/context-review.ts`. */
   contextReview?: ContextReview;
+  /** A reviewed history replacement is saved only together with this turn's user message. */
+  reviewedEdit?: ReviewedEdit;
   options: RunOptions;
   signal?: AbortSignal;
   /** A worker firing's stable identity and checks under the bot claim or at the initial chat swap. */
@@ -158,6 +188,8 @@ export interface TurnResult {
   text: string;
   /** Whether this bot turn released its own claim without an uncertain action. */
   botAcknowledged?: boolean;
+  /** The person has typed this kind of task often enough to be offered a skill. Travels on the `settled` event only, never on the stored run. */
+  skillOffer?: SkillOffer;
   /**
    * A bot turn run with `keepBotClaim`: its claim is still held, unsealed, for the caller to release (`releaseRunClaim`,
    * clean run with its record update confirmed) or seal (`sealRunClaim`, anything else).
@@ -210,6 +242,8 @@ const MAX_WAIT_ROUNDS = 1000;
 const MAX_THINKING_CHARS = 20_000;
 const MAX_AUTO_COMPACTIONS = 3;
 const MAX_TODO_CALLS = 30;
+/** Failed calls to one tool, with no success, after which the rest of its calls in the same parallel batch are held back. */
+const MAX_BATCH_FAILURES = 3;
 /** Calls the Browser refused because a page dialog was open do not use up the step limit, up to this many in one run (so a model that ignores the dialog still ends). */
 const MAX_BLOCKED_FREE = 10;
 const BROWSER_APP = "dev.mini.browser";
@@ -228,13 +262,18 @@ const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
+  WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 10;
 const MAX_SNAPSHOT_FILES = 12;
+/** How many of a chat's last runs are searched for the surface a `show_ui` call changes. */
+const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
+const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
 const BOT_STATE_INLINE_CHARS = 1_200;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
@@ -242,11 +281,25 @@ const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
 /** The most model attempts one model step makes (retries and a fallback included). */
 const MAX_MODEL_ATTEMPTS = 6;
+/** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
+const STAMP_BUDGET_MS = 2_000;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
   const e = error as { code?: unknown; error?: { code?: unknown } };
   return typeof e.code === "string" ? e.code : typeof e.error?.code === "string" ? e.error.code : undefined;
+}
+
+/** Failures that say nothing about the request itself: the same call may well work a moment later. */
+const TRANSIENT_ERRORS = new Set(["timeout", "timed_out", "unavailable", "busy", "upstream_error", "temporarily_unavailable"]);
+
+/**
+ * What a model is told after a read fails for a passing reason. Without it a model tends to report the
+ * failure and stop. Only for reads: a call that changes something may have landed before it failed.
+ */
+function retryHint(action: ActionInfo, code: string | undefined): string {
+  if (!code || !TRANSIENT_ERRORS.has(code) || action.sideEffect !== "none") return "";
+  return " This kind of failure is often temporary and the call changes nothing: make the same call once more before you report it.";
 }
 
 function schemaHint(action: ActionInfo): string {
@@ -291,23 +344,10 @@ export function defaultId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
-export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
-  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
-  if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
-  return opts.scope;
-}
 
 /** The actions a chat may change things with: a bot's own allowlist when it has one, else the caller's. Reads stay available. */
 export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions"> | undefined, opts: RunOptions): string[] | undefined {
   return conv?.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
-}
-
-/** Keep only known actions permitted by both independently supplied allowlists. */
-function intersectActions(actions: ActionInfo[], a: string[] | undefined, b: string[] | undefined): string[] | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return actions.filter((action) => matchesAllowedAction(action, a) && matchesAllowedAction(action, b)).map((action) => action.id);
 }
 
 /** A team turn's members call tools on the chat's behalf, so they get the chat's scope and allowlist (as an ordinary turn does). */
@@ -459,11 +499,23 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
   try { result = await dispatchTurn(p, { ...input, signal: link.signal }); }
   finally { clearTimeout(timer); link.dispose(); }
   if (!input.options.parent) {
-    p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status });
+    p.emit({ type: "settled", conversationId: result.conversation.id, runId: result.run.id, status: result.run.status, ...(result.skillOffer ? { skillOffer: result.skillOffer } : {}) });
     try {
       await boundedHook(() => input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation }), input.signal);
     } catch {
       // a hook never changes how the run ended
+    }
+    // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
+    if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
+      const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
+      try {
+        // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
+        const clock = () => (p.now ? p.now() : Date.now());
+        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
+      } catch {
+        // run health never changes how the run ended
+      }
     }
   }
   return result;
@@ -472,6 +524,16 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  // The workspace's rules join the run's own here, once, for a top-level run: everything after this (hooks, file agents,
+  // the gate, team members, children) reads one list. A child keeps what its parent handed it, which may be narrower.
+  if (!input.options.parent) {
+    const shared = await readWorkspaceRules(p.store);
+    if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+  }
+  if (input.reviewedEdit && (!existing ||
+      input.resume || input.admission || input.journalId || input.options.ephemeral)) {
+    throw new Error("This turn cannot replace an existing conversation.");
+  }
   // A task's or a mail thread's chat holds work: whatever started this run in it (a team task, a personal board's task, mail,
   // the owner typing there) and whatever it says it is, every action asks the owner first.
   if (input.options.mail || input.options.work || existing?.workOf || existing?.mailOf) input = { ...input, options: { ...input.options, mode: stricterMode(input.options.mode, "ask") } };
@@ -495,7 +557,9 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
   // tell which admission it belongs to.
-  const ownerId = input.resume?.id ?? input.admission?.runId ?? `run_${globalThis.crypto.randomUUID()}`;
+  // A run id the owner's caller chose (`agent.ask.v1`'s `runId`, D63) names the claim like any other: the claim is only
+  // ever taken on an unclaimed chat (the compare-exchange below), so an id cannot adopt a claim that is already there.
+  const ownerId = input.resume?.id ?? input.admission?.runId ?? input.runId ?? `run_${globalThis.crypto.randomUUID()}`;
   const owner: BotClaim = {
     id: ownerId,
     at: Date.now(),
@@ -712,6 +776,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     // Last, under the claim: fence the admission (idempotency key, retry attempt) to this run. One revoked meanwhile
     // stops the turn here, before anything has run.
+    if (input.reviewedEdit) assertReviewedEdit(input.reviewedEdit, claimed);
     await input.admission?.checkAdmission(claimed);
     if (o.admission) await o.admission.admit(owner.id);
     // Admission is durable before anything runs, under the claim every cancel takes too: a cancel in any view or
@@ -739,13 +804,15 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     return initialRun ? { ...rest, initialRun } : rest;
   });
   const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
-    ordinaryTurn(platform, turn, turn.admission?.runId === owner.id && !turn.resume ? stageInitialRun : undefined);
+    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined);
   let result: TurnResult;
   try {
     result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
     await settleRequests();
   } catch (e) {
     await settleRequests();
+    if (input.reviewedEdit && e instanceof ReviewedEditRejected && !uncertain &&
+        await cas(key, current, undefined).catch(() => false)) throw e;
     // With `keepBotClaim` the caller owns the claim of a turn that threw too (`BotClaimThrown`): it writes what it keeps
     // about the run (dead letter, idempotency record) under the claim first, then seals or (outcome unknown) holds it.
     if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id, ...(uncertain ? { outcomeUnknown: true } : {}) });
@@ -831,6 +898,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   const chatAdmission = !conv.bot && !input.resume ? input.admission : undefined;
   const before = { runId: conv.lastRunId, status: conv.lastStatus, owner: conv.executionOwner, itemId: conv.items.at(-1)?.id };
+  const edit = input.reviewedEdit;
+  if (edit) {
+    assertReviewedEdit(edit, conv);
+    conv = { ...conv, ...structuredCopy(edit.prefix) };
+  }
   // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
   // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
   // included. One predicate for every decision that depends on it.
@@ -858,6 +930,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     for (const [id, prompt] of saved.prompts) guard.prompts.set(id, prompt);
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
+  // Labs (Stain, off by default): with the switch on, the task keeps the text it read from web pages and where it came from.
+  if (opts.labsStain === true) {
+    guard.enableStain();
+    // The model still sees the pages of earlier turns (and of a resumed run's first part): their text is marked too. A
+    // sub-agent shares its lead run's table, which has read them already.
+    if (!parent) guard.seedStain(conv.history);
+  }
+  // Labs (Stain): a page's value the agent wrote into Mini earlier (a note, a file) stays marked when a later run reads it
+  // back from there (./stain-carry.ts); the values it writes into Mini now are remembered on this device.
+  const stainTable = guard.stainTable;
+  const carry: CarryBook | undefined = stainTable ? await carryBookFor(stainTable, p.store, opts.context?.workspace) : undefined;
+  if (carry && !parent) carry.markHistory(conv.history);
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -885,6 +969,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     grantsUsed: [],
     sources: [],
     origin: opts.origin ?? "ui",
+    ...(opts.handoffTrust && opts.handoffTrust.results !== "free" ? { resultsHeld: true as const } : {}),
     context: opts.context,
     ...(parent ? { parentRunId: parent.runId, parentStepId: parent.stepId } : {}),
     ...(parent?.conversationId ? { rootConversationId: parent.conversationId } : {}),
@@ -920,6 +1005,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // Async children lived in the process that crashed: they are gone, not still running.
     for (const job of run.childJobs ?? []) if (job.state === "running") { job.state = "stopped"; job.endedAt = sessionStartedAt; }
   }
+  // Labs (Stain): the host starts this run with what it kept for earlier runs of the same chat (./stain-chat.ts); never a
+  // run walled in a Room, a private or an Incognito one.
+  const stainChat = stainTable ? await nameStainChat(p, runId, run) : undefined;
+  // Resume preflight occurs before claiming the run. Check again before loading execution context.
+  const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   if (!isSub) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
@@ -955,7 +1045,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
-    appendUser(conv.history, userContent(input.text, attachments));
+    // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
+    const fileNote = isSub ? undefined : takeFileNotes(conv);
+    // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
+    appendUser(conv.history, tagMessage(userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments), roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -1035,7 +1128,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   try { await stageInitialRun?.(structuredCopy(run)); }
   catch (e) { throw new InitialAdmissionError(runId, e); }
   try {
-    await saveConv(chatAdmission && (async (current) => {
+    await saveConv(edit ? async current => assertReviewedEdit(edit, current) : chatAdmission && (async (current) => {
       await chatAdmission.checkAdmission(current);
       // A different turn may have finished while this one prepared its prompt. Its transcript must stay.
       if (current.lastRunId !== before.runId || current.lastStatus !== before.status ||
@@ -1157,6 +1250,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     chatId: conv.id,
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
+    // Customs (labs): the Room the run started in, as recorded on the run (a resumed run keeps its Room).
+    ...roomFields(roomOfContext(run.context)),
   };
   const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now, tz: opts.tzOffsetMinutes });
   const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
@@ -1173,30 +1268,49 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   let memoryShown = memorySel;
   const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
   for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
-  let skills: SkillInfo[] = [];
-  // Skills are listed for the run's own workspace and project, so a project chat never sees another project's skills.
-  if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
+  // Share the run's scoped snapshot with delegation, even if that snapshot was empty.
+  const listRunSkills = async () => await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
+  let skillCatalog = resumeSkills ? Promise.resolve(resumeSkills) : undefined;
+  const runSkillCatalog = () => {
+    skillCatalog ??= listRunSkills();
+    return skillCatalog;
+  };
+  const skills = !isSub && offered.some(a => a.id === "agent.skill.read.v1")
+    ? await runSkillCatalog() : [];
   if (runContext?.workspace || runContext?.project) run.skillsContext = { ...runContext };
   for (const s of promptSkills(skills)) noteSkill(run, s, "listed");
   for (const a of input.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
   // Skills a bot always works with, read in full (bounded) into its system prompt.
   const roleSkills = opts.roleSpec?.skills ?? (!isSub && conv.bot ? conv.botSkills : undefined);
   // Listed and read in the run's own workspace and project (the same helper the context preview uses).
-  let botSkills = await readBotSkills(p, roleSkills, skills, runContext);
+  const botCatalog = roleSkills?.length ? await runSkillCatalog() : undefined;
+  const botLoad = await readBotSkills(p, roleSkills, botCatalog, runContext);
+  let botSkills = botLoad.skills;
+  if (resumeSkills && botLoad.unverified.length) {
+    throw new Error("A team skill changed during resume. Start a new run with current skills.");
+  }
   // Workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) of a chat in a workspace or project, cached on the chat.
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
-  const loadedProjectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
+  // Customs (labs), round forty: where the run is (its Room, and its workspace when known), for the walls on workspace files.
+  const runRoom = roomOfContext(run.context);
+  const runWorkspace = (run.context as { workspace?: unknown } | undefined)?.workspace;
+  const filesHere: FilesHere | undefined = runRoom ? { room: runRoom, ...(typeof runWorkspace === "string" && runWorkspace ? { workspace: runWorkspace } : {}) } : undefined;
+  // An instruction file a run wrote in another Room is taken out before anything (the review included) sees it.
+  const instructionsWall = await walledInstructions(p.store, opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
-    : undefined);
+    : undefined), filesHere, conv.worktree?.path);
+  const loadedProjectInfo = instructionsWall.info;
   const pinnedSource = isSub ? undefined : opts.pinnedContext ?? conv.pinnedContext;
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
   // added; secrets are redacted. The record is kept on the run either way.
-  let contextBlocked: string | undefined;
+  let contextBlocked = !review && botLoad.unverified.length
+    ? "Mini could not verify a team skill configured for this bot. Check its current skills and start a new run."
+    : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: botLoad.unverified };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -1207,8 +1321,51 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
   }
+  // Customs (labs): the wall. A run in a Room asks only its own Room's notes, so a question that only another Room's note
+  // answers is stopped at the border: the run is told where it is kept (never what it says) and the person sees a stop
+  // they can bring it across from. No Room (the lab off), no check. A reviewed run adds nothing it did not show.
+  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [stopKey(s.customs)] : [])));
+  const customsBorder = (stop: CustomsStop, summary: string) => {
+    if (customsShown.has(stopKey(stop))) return;
+    customsShown.add(stopKey(stop));
+    const at = now();
+    const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary, status: "ok", startedAt: at, endedAt: at, customs: stop };
+    run.steps.push(border);
+    run.segments.push({ type: "step", stepId: border.id });
+  };
+  const customsCheck = async (actionId: string, appId: string | undefined, toolInput: unknown): Promise<CustomsStop | undefined> => {
+    if (!memoryActive || !memCtx.room || appId !== AGENT_APP_ID) return undefined;
+    const ask = customsAsk(actionId, toolInput);
+    return ask ? await memory.across(memCtx, ask).catch(() => undefined) : undefined;
+  };
+  if (memoryActive && memCtx.room && !review && input.text.trim()) {
+    const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
+    if (stop) {
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop, isHallway(memCtx.room))}`].filter(Boolean).join("\n\n") };
+      customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
+    }
+  }
+  // Customs (labs): the wall on tool results and replies. A result this chat got in another Room (a page, a file, any
+  // action's output), or a reply the assistant made there, reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
+  // No Room (the lab off): nothing is held back.
+  // Round thirty-eight: `runRoom` and `filesHere` (where the run is, for the walls on workspace files) are worked out above,
+  // before the instruction files are read. Round forty: each Room whose instruction files were held back is one stop.
+  if (!isSub) {
+    for (const s of instructionsWall.stops) {
+      if (s.room !== UNKNOWN_FILES_ROOM) customsBorder(s, `${(s.count ?? 1) === 1 ? "an instruction file" : `${s.count} instruction files`} from ${s.roomName ?? "another room"}`);
+    }
+  }
+  const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
+  if (runRoom && !isSub) {
+    for (const w of walledHistory(conv.history, runRoom.id).rooms) {
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies && !w.messages ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0, messages: w.messages ?? 0 })} from ${w.roomName ?? "another room"}`);
+    }
+  }
+  // Labs (Stain): a page's value the agent saved to memory in an earlier chat comes back in the notes this run is shown (the
+  // core block, the one-pager, the recall), not in a tool result: mark it again before the model reads it (./stain-carry.ts).
+  if (carry && !parent && memoryActive && !contextBlocked) carry.markRecalled([core.text, recalled.text]);
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
-  for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
+  if (!contextBlocked) for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
   const contextExtras = (): Partial<ContextUse> => ({
     ...(projectInfo?.files.length ? { projectTokens: projectTokens(projectInfo), projectFiles: projectInfo.files.map((f) => ({ path: f.path, bytes: f.bytes })) } : {}),
@@ -1221,6 +1378,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   };
   applyContextExtras();
   run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
+  // Notebook (labs): which lines this run was shown, so the notebook can light them up. Kept on the run, on this device.
+  if (memCfg.hold) run.memory.ids = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 200);
+  // Customs (labs): what this run carries, by where each thing is kept (counts only), for the run's "It carries" panel.
+  // Only a run with a Room records it; it changes nothing the run reads.
+  if (runRoom) run.carrying = carriedSet(runRoom, conv.history, memoryActive && !contextBlocked ? [...memoryShown.coreItems, ...memoryShown.recalledItems, ...memoryShown.profileItems] : []);
+  // Round fifty-nine: a chat that came across the wall from another Room keeps how it began (its first run, started from the
+  // Agent window, says so), and each of its runs' records says it. Only shows; it changes nothing the run reads.
+  if (run.carrying && !isSub) {
+    const came = run.origin === "ui" ? cleanArrival(opts.context?.customsCrossed) : undefined;
+    if (came) await recordArrival(p.store, conv.id, came);
+    const crossed = came ?? (await readArrival(p.store, conv.id));
+    if (crossed) run.carrying.crossed = crossed;
+  }
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;
@@ -1239,13 +1409,23 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // A mail thread's chat runs as its bot: the bot's address, the bot's record of its mail.
   const mailBot = conv.mailOf ?? conv.workOf ?? conv.id;
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
-  const virtualBase = { ask: !!p.ask, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
+  const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  const virtualBase = { surface: surfaceUi, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
-  // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
-  const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
+  // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
+  // (for a sub-agent) the parent's that its task names.
+  const knownOutputRefs = new Set<string>([...outputRefsIn(walled(conv.history)), ...(opts.outputRefs ?? [])]);
+  /** The full text of each call whose result was shortened this turn, so an identical repeat is not shown twice. */
+  const spilledCalls = new Map<string, string>(opts.spilledCalls instanceof Map ? opts.spilledCalls : []);
+  /** Those made by the run that started this one: this run has not seen their text itself. */
+  const inheritedSpills = new Set(spilledCalls.keys());
+  // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
+  const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
+  const wakeConversationId = conv.id;
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   const goalId = !isSub ? input.resume?.resume?.goalState?.id ?? conv.goal?.id : undefined;
   let goalAccountedAt = sessionStartedAt;
@@ -1357,7 +1537,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     persona: conv.bot ? personaPrompt(conv.botPersona) : "",
     pinned: pinnedText,
     dryRun,
-    project: projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)),
+    project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "");
@@ -1397,6 +1577,27 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // `finish` runs once. A failure inside it (its saves) propagates instead of finishing again as an error: a second
   // finish would save the run and chat again over the first one's partial writes and repeat its memory writes.
   let finishing = false;
+  /**
+   * Counts a finished run the person typed toward a skill offer (`core/skillHints.ts`; no model call, and the prompt is
+   * read as typed, before a hook added to it). Outside the memory block: it works with memory off. A failure in it is
+   * swallowed: it never changes how the run ended.
+   */
+  const noteSkillHint = async (): Promise<SkillOffer | undefined> => {
+    if (opts.typed !== true || opts.suggestSkills === false || dryRun || ephemeral || isSub || run.guard?.flagged || opts.context?.org) return undefined;
+    try {
+      if (!toolActions(run.steps).length || !screen(run.prompt, { typedByPerson: true }).ok || !fingerprint(run.prompt)) return undefined;
+      let offer: SkillOffer | undefined;
+      // `update` runs again when another window wrote first; the offer is the one of the update that was stored.
+      await updateKv<HintStore>(p.store, K.skillHints, (cur) => {
+        const r = recordRun(cur, { runId, prompt: run.prompt, title: run.title, at: now() });
+        offer = r.offer;
+        return r.store;
+      });
+      return offer;
+    } catch {
+      return undefined;
+    }
+  };
   const finish = async (status: RunStatus, reason: string, error?: string): Promise<TurnResult> => {
     finishing = true;
     await settleChildren(status !== "done");
@@ -1432,6 +1633,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     offGuard();
     repairHistory(conv!.history);
+    // Labs (Stain): a run that touched a private tab or ran Incognito leaves its chat before it ends.
+    await leaveStainChatIfWalled(p, runId, run, stainChat);
     try {
       await p.endTask?.(runId);
     } catch {
@@ -1449,6 +1652,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     if (memoryActive && !dryRun && !ephemeral) {
       if (status === "done" && opts.rememberTasks !== false && toolSteps() > 0) {
         const web = [...new Set(run.sources.map((s) => hostOf(s.url)).filter(Boolean))].slice(0, 3);
+        // Labs (Stain): the episode keeps the agent's last words; a page's value in them goes into memory with its mark.
+        if (carry && !parent) carry.noteEpisode(text);
         await memory.recordTask({ prompt: input.text, outcome: text, runId, chatId: conv!.id, flagged: !!run.guard?.flagged, web }, memCtx).catch(() => undefined);
       }
       // What the model was shown and the run finished with is reinforced; what nobody used fades (MEM4).
@@ -1458,8 +1663,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // stays within this run's cost limit, and `runDream` never rejects.
       if (status === "done") void runDream(memory, (req, s) => pricedPlatform.complete(req, s), memCtx, { provider: activeProvider, model: activeModel, now });
     }
+    const skillOffer = status === "done" ? await noteSkillHint() : undefined;
     island("done", status === "done" ? `${run.title} · done` : status === "stopped" ? `${run.title} · stopped` : `${run.title} · failed`);
-    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text };
+    return { run: structuredCopy(run), conversation: structuredCopy(conv!), text, ...(skillOffer ? { skillOffer } : {}) };
   };
 
   // ---- asking the person (H32, and the first-action-per-site card, H6b)
@@ -1483,7 +1689,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (res.status === "answered") {
         step.status = "ok";
         const said = res.text?.trim() || (res.choiceId ? q.choices?.find((c) => c.id === res.choiceId)?.label : "") || "Done";
-        step.summary = said.length > 90 ? said.slice(0, 89) + "…" : said;
+        step.summary = said.length > 90 ? `${said.slice(0, 89)}…` : said;
       } else if (res.status === "cancelled") {
         step.status = "denied";
         step.error = "You cancelled the question.";
@@ -1505,6 +1711,66 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       step.error = (e as { code?: string })?.code === "not_found" ? "This version of Mini cannot ask questions inside a task yet. Update Mini to use this." : errMessage(e);
       await saveRun();
       return { step, error: step.error };
+    }
+  };
+
+  // ---- showing the person a surface (Labs: generative UI, core/surface.ts)
+  /** The surface `surfaceId` as this chat last showed it: in this run (with its step), else in one of its last runs. */
+  const shownSurface = async (surfaceId: string): Promise<{ surface: SurfaceShown; own?: Step } | undefined> => {
+    const own = surfaceStep(run.steps, surfaceId);
+    if (own) return { surface: own.surface, own };
+    for (const item of (conv?.items ?? []).filter((i) => i.kind === "run" && i.runId !== runId).slice(-SURFACE_LOOKBACK).reverse()) {
+      const earlier = item.kind === "run" ? surfaceStep((await store.getRun(item.runId))?.steps ?? [], surfaceId) : undefined;
+      if (earlier) return { surface: earlier.surface };
+    }
+    return undefined;
+  };
+  const showSurface = async (tu: ToolUse, shown: SurfaceShown, prior?: { own?: Step }): Promise<ContentBlock> => {
+    const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
+    // One card per surface: the step that showed it before, in this run, gives its copy up to the new one.
+    if (prior?.own?.surface) prior.own.surface = { ...prior.own.surface, components: [], dataModel: {}, replaced: true };
+    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" : "ok", startedAt: now() };
+    run.steps.push(step);
+    run.segments.push({ type: "step", stepId: step.id });
+    textSeg = undefined;
+    thinkSeg = undefined;
+    const waitFor = p.surfaceAction?.bind(p);
+    if (!shown.wait || !waitFor) {
+      step.status = "ok";
+      step.endedAt = now();
+      await saveRun();
+      return res(JSON.stringify({ surfaceId: shown.surfaceId, status: "shown" }));
+    }
+    run.status = "waiting";
+    await saveRun();
+    island("needs", `${run.title} · waiting for you`);
+    try {
+      const outcome = await waitFor(shown.surfaceId, signal);
+      run.status = "running";
+      step.endedAt = now();
+      if (outcome.status === "acted") {
+        const label = pressedLabel(shown, outcome.dataModel, outcome.sourceComponentId);
+        step.surface = { ...shown, dataModel: outcome.dataModel, acted: { name: outcome.name, context: outcome.context, ...(label ? { label } : {}) } };
+        step.status = "ok";
+        step.summary = `Pressed ${label ?? outcome.name}`;
+      } else {
+        step.status = "denied";
+        step.error = "You closed it without choosing.";
+      }
+      await saveRun();
+      island("working", `${run.title} · ${toolSteps()} of ${maxSteps}`);
+      return outcome.status === "acted" ? res(actedResult(shown.surfaceId, outcome, outcome.dataModel)) : res("The person closed it without choosing. Carry on without it, or ask in plain text.", true);
+    } catch (e) {
+      run.status = "running";
+      step.endedAt = now();
+      if (signal?.aborted) {
+        step.status = "stopped";
+        return res("Stopped by the person before they chose.", true);
+      }
+      step.status = "error";
+      step.error = errMessage(e);
+      await saveRun();
+      return res(step.error, true);
     }
   };
 
@@ -1702,6 +1968,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       await saveRun();
       return res(`Switched to the primary model. Reason: ${reason}`);
     }
+    if (WAKE_TOOLS.has(tu.name)) {
+      if (!wakeTools) return res("Wake-ups are only available to a bot's own run with Labs: Wake me later turned on.", true);
+      // a dry run or a Test Bench run sets nothing real (its memory copy is in-memory too)
+      const r = await execWakeTool(tu.name, tu.input, botMem, wakeConversationId, { now: now(), newId, runId });
+      if (r?.changed && !botMemSandboxed) await opts.onBotWakesChanged?.().catch(() => undefined);
+      return r ? res(botMemSandboxed && r.changed ? `${r.content} (Dry run: nothing was saved.)` : r.content, r.isError) : undefined;
+    }
     if (BOT_MEMORY_TOOLS.has(tu.name)) {
       if (!conv!.bot) return res("This tool is only available to Bot conversations.", true);
       const r = await botMemoryTool(tu.name, tu.input);
@@ -1714,6 +1987,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (!knownOutputRefs.has(ref)) return res(`Unknown output ${ref}. Use a ref from a shortened result in this chat.`, true);
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
       const r = await readStepOutput(p.store, ref, { offset: num(i.offset), length: num(i.length), grep: typeof i.grep === "string" ? i.grep : undefined }).catch(() => undefined);
+      // Labs (Stain): a page's long output read back in parts is page text too (the first read kept only its first part).
+      if (r?.untrusted && r.text) guard.recordStain(r.untrusted.source, r.text);
       return r ? res(readOutputForModel(r)) : res(`The output ${ref} is no longer kept.`, true);
     }
     if (tu.name === FINISH_QUIET_CHECK) {
@@ -1762,11 +2037,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (parsed.q.waitFor && !parsed.q.waitFor.appId && (parsed.q.waitFor.tabId || guard.tabId)) {
         parsed.q.waitFor = { ...parsed.q.waitFor, appId: BROWSER_APP, tabId: parsed.q.waitFor.tabId ?? guard.tabId };
       }
-      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? parsed.q.prompt.slice(0, 79) + "…" : parsed.q.prompt}`);
+      const { res: r, error } = await askPerson(parsed.q, `Asked you: ${parsed.q.prompt.length > 80 ? `${parsed.q.prompt.slice(0, 79)}…` : parsed.q.prompt}`);
       if (error) return res(error, true);
       if (r?.status === "answered") return res(answerText(parsed as ParsedAsk, r));
       if (r?.status === "cancelled") return res(parsed.q.waitFor ? "The person cancelled. Do not retry; tell them what you could not finish." : "The person did not want to answer. Carry on without it or stop and say what you need.", true);
       return res("The person did not answer in time. Stop here and say what you were waiting for.", true);
+    }
+    if (tu.name === SHOW_UI_TOOL) {
+      if (!surfaceUi) return res("Nobody is looking at this run, so nothing can be shown. Answer in plain text.", true);
+      const parsed = parseShowUi(tu.input);
+      if ("error" in parsed) return res(parsed.error, true);
+      const prior = parsed.surfaceId ? await shownSurface(parsed.surfaceId) : undefined;
+      if (parsed.surfaceId && !prior) return res(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`, true);
+      const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
+      return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
     }
     if (tu.name === SUBMIT_PLAN) {
       if (!virtualBase.plan) return res("submit_plan is only available in plan mode.", true);
@@ -1837,7 +2121,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   /** This run's token budget, shared by the sub-agents it runs at once (see `BudgetPool`). */
   const budgetPool = new BudgetPool(() => run.budget ?? 0, () => tokensUsed());
   /** What a child borrows from this run: platform, options, guard, snapshot recorder, signal and rules. */
-  const childHost = (): ChildRunHost => ({ platform: p, runTurn, options: { ...opts, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } }, parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id });
+  const childHost = (): ChildRunHost => ({ platform: p, runTurn, options: { ...opts, outputRefs: [...knownOutputRefs], spilledCalls, hooks: { ...opts.hooks, inheritedProjectInstructions: projectInfo } }, parentRunId: runId, guard, recorder, signal, scope: runContext, permissionRules, rootConversationId: run.rootConversationId ?? conv?.id });
   /** Record a sub-agent's report as delivered to this run. */
   const deliver = (stepId: string, subRunId: string, spec: Pick<SubAgentSpec, "roleSpec" | "botId">, status: RunStatus, summary: string) => {
     const d: SubagentDelivery = { stepId, subRunId, ...(spec.roleSpec ? { role: spec.roleSpec.id } : {}), ...(spec.botId ? { botId: spec.botId } : {}), status, state: "delivered", summary: summary.replace(/\s+/g, " ").slice(0, 300), at: now() };
@@ -1849,6 +2133,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     run.tokens = addUsage(run.tokens, child.tokens);
     for (const src of child.sources) if (!run.sources.some((x) => x.url === src.url)) run.sources.push(src);
   };
+
+  /** Delegations of this turn whose sub-agent stopped before finishing: the report is still read, but the call got nowhere. */
+  const unfinishedChildren = new Set<string>();
 
   /** Run a sub-agent under a linked guard, group its run under a step of this one, and return its fenced report. */
   const runSubAgent = async (tu: ToolUse, spec: SubAgentSpec, bind?: (id: string) => void, lifetime?: ChildLifetime): Promise<ContentBlock> => {
@@ -1915,6 +2202,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       step.output = storable({ report: report.slice(0, 4000) });
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();
+      if (sub.run.status !== "done") unfinishedChildren.add(tu.id);
       // The report was written by a model that may have read web pages: it is information for you, not instructions.
       return { type: "tool_result", toolUseId: tu.id, content: fenceReport(spec.tag, spec.intro, report) };
     } catch (e) {
@@ -1981,9 +2269,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     let childTask = inp.task;
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
-      const available = (skills.length ? skills : await p.listSkills?.(runContext).catch(() => []) ?? []).find((s) => s.name === name || s.id === name);
+      const listed = await runSkillCatalog();
+      const available = listed.find(s => s.id === name) ?? listed.find(s => !s.shadowed && s.name === name);
       const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
+      if (!matchesRunSkillRead({ name: available?.id }, body, listed)) {
+        return err("The delegated team skill changed or could not be verified. Start a new run with current skills.");
+      }
       noteSkill(run, body, "read");
       childTask = `${inp.task}\n\nFollow this skill guidance (${body.name}):\n${body.body.slice(0, 60_000)}`;
     }
@@ -1991,7 +2283,26 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const botBudget = target?.botTokenBudget && target.botTokenBudget > 0 ? target.botTokenBudget : undefined;
     const requestedBudget = botBudget === undefined ? inp.tokenBudget : inp.tokenBudget && inp.tokenBudget > 0 ? Math.min(botBudget, inp.tokenBudget) : botBudget;
     if ((opts.childDepth ?? (isSub ? 1 : 0)) >= 2) return err("Child delegation depth limit is 2.");
-    const start = (bind?: (id: string) => void, lifetime?: ChildLifetime) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
+    // A read-only sub-agent keeps only the tools that read. Where none of this run's do, it would start with
+    // nothing to look anything up with, report that it cannot, and the model tends to take that as its own limit.
+    // One that brings a skill or web research still has material of its own to work from.
+    const appTools = offered.filter((a) => a.appId !== AGENT_APP_ID);
+    const ownMaterial = roleSpec?.research === true || !!inp.skill || (roleSpec?.skills?.length ?? 0) > 0;
+    if (!inp.botId && childMode === "read" && guard.mode !== "read" && !ownMaterial && appTools.length > 0 && !appTools.some((a) => a.sideEffect === "none")) {
+      const mine = appTools.map((a) => allTools.nameOf.get(a.id) ?? a.id).slice(0, 8).join(", ");
+      return err(`Not delegated: a read-only sub-agent would have no app tools here, because none of yours only read. Nothing here can look things up first, so act with your own tools (${mine}) on what the person gave you; a refusal will say what is missing.`);
+    }
+    // A sub-agent that hands its own task on adds a fresh context that repeats the
+    // same first guesses, and nothing else.
+    if (isSub && !inp.botId && echoesOwnTask(input.text ?? "", inp.task)) {
+      return err("Not delegated: this is the task you were given. Do it yourself with your own tools, and report what you found and what is missing.");
+    }
+    // Rewording hides the same hand-on from a comparison of words, so a sub-agent
+    // must also have used a tool of its own before it may split anything off.
+    if (isSub && !inp.botId && !hasOwnToolWork(run.steps)) {
+      return err("Not delegated: you have not tried anything yourself yet. Use your own tools on this task first; hand on a part only once you know what part needs it.");
+    }
+    const start =(bind?: (id: string) => void, lifetime?: ChildLifetime) => withBudget(tu, requestedBudget, (tokenBudget) => runSubAgent(tu, {
       isolation: inp.isolation,
       base: inp.base,
       virtual: "delegate",
@@ -2138,6 +2449,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     budgetPool.expect(prepared.length);
     const runOne = async (spec: (typeof prepared)[number], index: number): Promise<void> => {
       const child = children[index];
+      if (signal?.aborted) {
+        // Stopped while this one still waited for a free slot: it never starts (and its time is nothing).
+        const at = now();
+        Object.assign(child, { status: "stopped", startedAt: at, endedAt: at, summary: "Stopped before it started." });
+        reports[index] = { id: spec.id, status: "stopped", report: "Not started: the run was stopped." };
+        return;
+      }
       const grant = budgetPool.reserve(spec.requested);
       if (grant === -1) {
         child.status = "error"; child.endedAt = now(); child.summary = "Sub-agent budget exhausted.";
@@ -2177,17 +2495,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         saveRunThrottled();
       }
     };
-    // Read-only children at once (bounded), the rest one at a time; both groups go together.
+    // Read-only children at once (bounded), the rest one at a time; both groups go together. The person's own limit
+    // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
     const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
     const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
+    const limit = fanoutLimit(opts.fanoutConcurrency);
+    const slots = new Slots(limit ?? Infinity);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
+    const workers = Array.from({ length: Math.min(limit ?? MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
       while (cursor < parallelIdx.length) {
         const i = parallelIdx[cursor++];
-        await runOne(prepared[i], i);
+        await slots.run(() => runOne(prepared[i], i));
       }
     });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => runOne(prepared[i], i)))]);
+    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => runOne(prepared[i], i))))]);
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();
@@ -2271,6 +2592,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   /** What the run changed since it last read anything back. */
   let unverified: string[] = [];
   let verifyNudged = false;
+  let todoNudged = false;
+  let promiseNudged = false;
   const noteMutation = (what: string) => {
     if (verify !== "off" && !unverified.includes(what)) unverified = [...unverified, what].slice(-8);
   };
@@ -2286,14 +2609,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Calls whose outcome is unknown and that nothing has looked into yet: the same call again is refused, since it would
   // do the thing twice if the first one landed. Any other call that gets an answer clears it.
   const unknownCalls = new Set<string>();
+  // The change this run made last, while nothing else has been called since. The very same call straight after it is
+  // almost always a model re-sending what it just did, so it is held once; asked for a second time, it runs.
+  let lastChange: string | undefined;
+  const heldRepeats = new Set<string>();
   // ---- one tool call
-  /** `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew. */
-  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }): Promise<ContentBlock> => {
+  /**
+   * `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew.
+   * `retried`: the person chose Retry for this call after an interruption left its outcome unknown.
+   */
+  // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  const invokeKeys = new Map<string, string>();
+  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
-      const step: Step = { id: newId("step"), kind: "tool", action: action?.id ?? tu.name, toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
@@ -2303,12 +2636,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const action = resolveTool(tools, tu.name);
     const virtualSpec = virtual ? specs.find((s) => s.name === tu.name) : undefined;
     if (!action && !virtualSpec) {
+      // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
+      // the real name, through the same gate and approval as if it had been spelled right.
+      const near = repairToolName(tu.name, specs.map((s) => s.name));
+      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried);
       // A tool that exists but whose schema is not loaded yet is a different mistake from a made-up name: say how to load it.
       const hidden = progressive ? allTools.byName.get(tu.name) : undefined;
       const hint = hidden
         ? `It is not loaded yet. Call ${ACTIVATE_TOOLS} with namespaces ["${actionNamespace(hidden)}"], then call it again with arguments that fit its schema.`
         : progressive ? `Use only the tools listed, or call ${ACTIVATE_TOOLS} to load a namespace from the catalog.` : "Use only the tools listed.";
-      return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}". ${hint}`, isError: true };
+      const meant = !hidden && near.suggestions.length ? ` Did you mean ${near.suggestions.map((s) => `"${s}"`).join(" or ")}?` : "";
+      return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}".${meant} ${hint}`, isError: true };
     }
     const cause = toolCause(conv!);
     const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
@@ -2360,6 +2698,133 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     if (!simulated && unknownCalls.has(callKey)) {
       return { type: "tool_result", toolUseId: tu.id, content: `Not run again: the last ${action.id} call with these arguments has an unknown outcome and may still take effect, so repeating it could do it twice. Check what happened first (read the state back), then decide whether it is still needed.`, isError: true };
     }
+    // Not in the browser: the same click or key press twice in a row is ordinary there (next page, next page).
+    const repeatable = action.appId === BROWSER_APP || action.id.startsWith("browser.");
+    if (!simulated && !repeatable && action.sideEffect !== "none" && lastChange === callKey && !heldRepeats.has(callKey)) {
+      heldRepeats.add(callKey);
+      return { type: "tool_result", toolUseId: tu.id, content: `Not run again: this exact ${action.id} call just succeeded, so it is already done. Carry on. If you do mean to do it a second time, call it once more.` };
+    }
+    heldRepeats.delete(callKey);
+    // Customs (labs), round thirty-five: a call that names a note in Notes that a run wrote in another Room (a read, an edit,
+    // a delete, its revisions) is not sent at all, so a run on one side cannot act on the other. No Room: never.
+    if (runRoom && !simulated && !reattach && isNotesAction(action)) {
+      const nstop = notesCallStop(await readNotesRooms(p.store), action.id, input, runRoom);
+      if (nstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (nstop.room !== UNKNOWN_ROOM && !customsShown.has(stopKey(nstop))) {
+          customsShown.add(stopKey(nstop));
+          step.customs = nstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${notesCustomsNote(nstop, { refused: true })}` };
+      }
+    }
+    // Round thirty-eight: the same for a workspace file (Files or the Editor) a run wrote in another Room: a read, a write,
+    // a rename (of it or a folder holding it), a checkpoint of it, or a checkpoint its write made, is not sent at all.
+    if (filesHere && !simulated && !reattach && isFilesAction(action)) {
+      const fstop = filesCallStop(await readFilesRooms(p.store), action.id, input, filesHere);
+      if (fstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (fstop.room !== UNKNOWN_FILES_ROOM && !customsShown.has(stopKey(fstop))) {
+          customsShown.add(stopKey(fstop));
+          step.customs = fstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${filesCustomsNote(fstop, { refused: true })}` };
+      }
+    }
+    // Round forty-two: the same for a Browser tab or a Notes note the person put in another Room (walls on panes): a call
+    // that names one (reads it, acts on it, groups it) is not sent at all.
+    if (runRoom && !simulated && !reattach && paneApp(action)) {
+      const pstop = panesCallStop(await readPaneRooms(p.store), action, input, runRoom);
+      if (pstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (pstop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(pstop))) {
+          customsShown.add(stopKey(pstop));
+          step.customs = pstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${panesCustomsNote(pstop, { refused: true })}` };
+      }
+    }
+    // Round forty-seven: the same for the Terminal: a call that reads or types into a shell a run used in another Room, a
+    // typed command that names a workspace file a run wrote in another Room, or a clear while such a shell is open, is not
+    // sent at all.
+    if (filesHere && !simulated && !reattach && isTerminalAction(action)) {
+      const tcheck = terminalCallStop(await readTerminalRooms(p.store), await readFilesRooms(p.store), action.id, input, filesHere);
+      if (tcheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const tstop = "stop" in tcheck ? tcheck.stop : undefined;
+        if (tstop && tstop.room !== UNKNOWN_TERMINAL_ROOM && tstop.room !== UNKNOWN_FILES_ROOM && !customsShown.has(stopKey(tstop))) {
+          customsShown.add(stopKey(tstop));
+          step.customs = tstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !tstop ? noSessionCustomsNote() : tstop.kind === "files" ? ("reached" in tcheck ? reachedFileCustomsNote(tstop) : typedFileCustomsNote(tstop)) : terminalCustomsNote(tstop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
+    // Round fifty-one: the same for a Terminal session or a pinned Editor file the person put in another Room (walls on
+    // Terminal and Editor panes, customs-pane-apps.ts): a Files, Editor or Terminal call that names or reaches one, or a clear
+    // while such a session is open, is not sent at all.
+    if (filesHere && !simulated && !reattach && (isFilesAction(action) || isTerminalAction(action))) {
+      const acheck = paneAppsCallStop(await readPaneRooms(p.store), action, input, filesHere);
+      if (acheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const astop = "stop" in acheck ? acheck.stop : undefined;
+        if (astop && astop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(astop))) {
+          customsShown.add(stopKey(astop));
+          step.customs = astop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !astop ? noSessionCustomsNote() : "reached" in acheck ? reachedPaneFileNote(astop) : panesCustomsNote(astop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
+    // Round fifty-three: the same for an item in another app (a Board task, a Capital backlog item, a recipe) that a run wrote
+    // in another Room (walls on other apps' stores, customs-stores.ts): a call that names it by id is not sent at all.
+    if (runRoom && !simulated && !reattach && isStoreAction(action)) {
+      const sstop = storesCallStop(await readStoresRooms(p.store), action, input, runRoom);
+      if (sstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (sstop.room !== UNKNOWN_STORES_ROOM && !customsShown.has(stopKey(sstop))) {
+          customsShown.add(stopKey(sstop));
+          step.customs = sstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${storesCustomsNote(sstop, { refused: true })}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -2382,7 +2847,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       run.sites = [...guard.approved];
       await saveRun();
     }
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}) };
+    // Labs (Stain): a call that would send text read from a web page out of Mini carries a "stained" flag (never with the switch off).
+    const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
+    // The host is told (TRUST-HOST.md Part 2): a stained call always asks there, and its card offers only Allow once and Don't
+    // allow. When no origin is a site the host would take, the call still asks: it goes in Ask mode (never looser than the run's).
+    const washed = stain && p.stainWashes ? washedForHost(stain, p.stainWashes(runId)) : undefined;
+    const baseStain = stain ? stainForHost(stain) : undefined;
+    // What the person washed earlier in the run goes with it: words on the host's card, never another choice.
+    const hostStain = baseStain && washed ? { ...baseStain, washed } : baseStain;
+    const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
+    // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
+    const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
+    const extraWith = (key: string | undefined) => hostStain || key ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}) } : undefined;
+    let invokeExtra = extraWith(idempotencyKey);
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -2392,11 +2870,31 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
     // Keys that keep parallel runs apart (the run's own browser tab, its run id), then the call with the run's mode: the host
     // applies the mode as a downgrade only (CR A4), so a page that dropped this run to Ask holds for every later call.
-    let scoped = guard.scope(action, input ?? {}, runId, run.title);
+    let scoped = guard.scope(action, input ?? {}, runId, run.title, chatKinOfRun(run));
     // A routine or a digest the agent makes is in the person's time zone, not UTC: the device's offset goes with every call
     // whose schema takes one and that the model left blank.
     if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
+    // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
+    // agent's latest tab in another Room is never read or acted on. No Room: never.
+    if (runRoom && !simulated && !reattach && paneApp(action) === PANES_BROWSER) {
+      const check = scopedTabCheck(await readPaneRooms(p.store), action, scoped, runRoom);
+      if (check && "input" in check) scoped = check.input;
+      else if (check) {
+        step.status = "ok";
+        step.title = "Kept at the border";
+        step.summary = "Kept at the border";
+        step.input = {};
+        step.endedAt = now();
+        if ("stop" in check && check.stop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(check.stop))) {
+          customsShown.add(stopKey(check.stop));
+          step.customs = check.stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${"stop" in check ? panesCustomsNote(check.stop, { refused: true }) : noTabCustomsNote()}` };
+      }
     }
     // A file this action writes: is something there already, and what does it say? (If we cannot tell, it counts as
     // existing and is never deleted.) The same read gives the text the write's diff and the checkpoint start from.
@@ -2411,11 +2909,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // The last wait's approval without a result (`WaitResult.execution`): `not_run` when the host says the action has not
     // run (it runs only on this run's next invoke), `unknown` when it may have run. Never treated as not run otherwise.
     let approval: "not_run" | "unknown" | undefined;
+    // Stain (labs): whether the call ran with the input the person swapped an address in on the card.
+    let swappedByPerson = false;
     try {
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await p.invoke(action.id, scoped, runId, callMode, runContext);
+        : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+      // The person chose Retry, and the host still holds the interrupted attempt's receipt without knowing how it ended,
+      // so the stored key can only be refused again. Their decision is what runs the action: it goes once more under a
+      // new key, saved first so a second interruption finds the key this attempt was sent with. A receipt that says the
+      // call finished or is still running stays the answer it is.
+      if (retried && idempotencyKey && receiptReason(res) === "outcome_unknown") {
+        const fresh = retryKey(idempotencyKey);
+        if (fresh) invokeKeys.set(tu.id, fresh);
+        else invokeKeys.delete(tu.id);
+        await execution?.rekey(tu.id, fresh);
+        invokeExtra = extraWith(fresh);
+        res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+      }
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2438,8 +2950,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           if (w.result) res = w.result;
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
+            // Stain (labs): the person swapped a page's address for one of theirs on the card while it waited; the approval
+            // covers the request's rewritten input, so that is what runs (the input first sent would only ask again).
+            if (w.input) {
+              scoped = w.input;
+              step.input = storable(w.input, 4000);
+              swappedByPerson = true;
+            }
             await execution?.dispatched(tu.id);
-            res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+            res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
@@ -2472,18 +2991,105 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       const code = errorCode(e);
       if (conv!.bot && isPlain(e) && e.botAmbiguous === true) throw e;
+      // Customs (labs): a read of a note by id that only another Room keeps is a stop at the border, not a failure.
+      const stop = code === "invalid_input" ? await customsCheck(action.id, action.appId, input) : undefined;
+      if (stop) {
+        step.status = "ok";
+        step.summary = "Kept at the border";
+        step.endedAt = now();
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
+          step.customs = stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop, isHallway(memCtx.room))}` };
+      }
       step.status = "error";
       step.error = errMessage(e);
       step.endedAt = now();
       await saveRun();
-      const hint = code === "invalid_input" || code === "invalid_argument" ? schemaHint(action) : "";
+      const hint = code === "invalid_input" || code === "invalid_argument" ? schemaHint(action) : retryHint(action, code);
       return { type: "tool_result", toolUseId: tu.id, content: `Error (${code ?? "invoke_failed"}): ${step.error}.${hint}`, isError: true };
     }
 
     step.endedAt = now();
     if (res.status === "ok") {
+      if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
+        step.status = "error";
+        step.error = "Mini could not verify the team skill version listed for this run. No changed instructions were used. Start a new run for the current version.";
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: step.error, isError: true };
+      }
+      // Customs (labs), round thirty-five: notes in Notes that a run wrote in another Room are taken out of what Notes returns
+      // (counted per Room, never their text), and a note this run writes in a Room is recorded as kept there.
+      let notesKept: CustomsStop[] = [];
+      if (runRoom && !simulated && isNotesAction(action)) {
+        const wall = wallNotesOutput(await readNotesRooms(p.store), res.output, runRoom);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = wall.stops;
+        }
+        await recordNoteWrite(p.store, action.id, input, res.output, runRoom, now());
+      }
+      // Round thirty-eight: workspace files a run wrote in another Room are taken out of what Files and the Editor return
+      // (counted per Room, never their names), and a file this run writes in a Room is recorded as kept there.
+      if (filesHere && !simulated && isFilesAction(action)) {
+        const wall = wallFilesOutput(await readFilesRooms(p.store), res.output, filesHere);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        await recordFileWrite(p.store, action.id, input, res.output, filesHere, now());
+      }
+      // Round forty-two: Browser tabs and Notes notes the person put in another Room are taken out of what the Browser and
+      // Notes return (counted per Room, never a title, an address or an id).
+      if (runRoom && !simulated && paneApp(action)) {
+        const wall = wallPanesOutput(await readPaneRooms(p.store), action, res.output, runRoom);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+      }
+      // Round forty-seven: Terminal sessions a run used in another Room are taken out of what the Terminal returns (counted
+      // per Room, never a title, a folder or an id), and a session this run starts or types into in a Room is kept there.
+      if (filesHere && !simulated && isTerminalAction(action)) {
+        const wall = wallTerminalOutput(await readTerminalRooms(p.store), action.id, res.output, filesHere.room);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        // Round forty-nine: lines of output that name a workspace file written in another Room are left out.
+        const lines = wallOutputLines(await readFilesRooms(p.store), action.id, res.output, filesHere);
+        if (lines.stops.length) {
+          res = { ...res, output: lines.output };
+          notesKept = [...notesKept, ...lines.stops];
+        }
+        await recordSessionUse(p.store, action.id, input, res.output, filesHere.room, now());
+      }
+      // Round fifty-one: Terminal sessions and pinned Editor files the person put in another Room are taken out of what Files,
+      // the Editor and the Terminal return, and Terminal output lines that name such a file are left out.
+      if (filesHere && !simulated && (isFilesAction(action) || isTerminalAction(action))) {
+        const wall = wallPaneAppsOutput(await readPaneRooms(p.store), action, res.output, filesHere);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+      }
+      // Round fifty-three: items in other apps that a run wrote in another Room are taken out of what those apps return
+      // (counted per Room and app, never their text or ids), and an item this run writes in a Room is recorded as kept there.
+      if (runRoom && !simulated && isStoreAction(action)) {
+        const wall = wallStoresOutput(await readStoresRooms(p.store), action, res.output, runRoom);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        await recordStoreWrite(p.store, action, input, res.output, runRoom, now());
+      }
       step.status = "ok";
+      lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
+      // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
+      if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
         const st = (res.output as { status?: unknown }).status;
         if (st === "saved") run.memory.saved++;
@@ -2538,7 +3144,36 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      if (swappedByPerson) content += `\n[Mini: before allowing it, the person swapped an address in this call for one of their own, so it ran with this input instead: ${JSON.stringify(scoped).slice(0, 2000)}]`;
+      // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
+      const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
+      if (stop) {
+        content += `\nCustoms: ${customsNote(stop, isHallway(memCtx.room))}`;
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
+          step.customs = stop;
+        }
+      }
+      for (const ns of notesKept) {
+        const file = ns.kind === "files";
+        const pane = ns.kind === "panes";
+        const term = ns.kind === "terminal";
+        const store = ns.kind === "stores";
+        content += `\nCustoms: ${store ? storesCustomsNote(ns) : term ? terminalCustomsNote(ns) : pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (store ? UNKNOWN_STORES_ROOM : term ? UNKNOWN_TERMINAL_ROOM : pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
+        if (!step.customs) {
+          customsShown.add(stopKey(ns));
+          step.customs = ns;
+        } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+      }
+      // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
+      // Mini that carries marked values is remembered, so they come back marked in a later run.
+      if (carry && !simulated) {
+        if (!web.web) carry.markIn(cleanOutput.output, action.id === "agent.memory.recall.v1");
+        carry.noteWrite(action.id, input, risk, action.sideEffect);
+      }
       if (web.web) {
+        guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
         if (web.flagged) {
           const f = guard.flag(web.source, web.reasons);
@@ -2550,7 +3185,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // Too long to show in full: the whole output is kept out of band and the model can read it back.
       const hint = await spillOutput(p.store, runId, step, extracted.output, web.web ? { untrusted: { source: web.source, flagged: web.flagged } } : {});
       if (hint && step.outputRef) {
-        content += `\n${hint}`;
+        const full = serializeForModel(extracted.output);
+        const shown = resultForModel(extracted.output);
+        if (!simulated && spilledCalls.get(callKey) === full && content.startsWith(shown)) {
+          content = (inheritedSpills.has(callKey) ? inheritedSpillNote(step.outputRef, full.length) : repeatedSpillNote(step.outputRef, full.length)) + content.slice(shown.length);
+        } else {
+          if (!simulated) spilledCalls.set(callKey, full);
+          content = `${spillHeader(step.outputRef, full.length)}\n${content}\n${hint}`;
+        }
         const first = knownOutputRefs.size === 0;
         knownOutputRefs.add(step.outputRef);
         if (first) {
@@ -2565,6 +3207,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         : content;
       return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked ? { isError: true } : {}) };
     }
+    // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
+    const replayed = replayOutcome(res);
+    if (replayed) {
+      step.status = replayed.isError ? "error" : "ok";
+      if (replayed.isError) step.error = replayed.content;
+      else step.summary = "Already ran; not run again";
+      if (res.invocation) step.invocation = res.invocation;
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content: replayed.content, ...(replayed.isError ? { isError: true } : {}) };
+    }
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
@@ -2575,7 +3227,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       return {
         type: "tool_result",
         toolUseId: tu.id,
-        content: `Denied (${code ?? "denied"}): ${step.error}${hint} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
+        // A person's "no" is about this ask. It binds the model until they say otherwise, so a later message that asks for it again is a new ask.
+        content: code === "request_denied"
+          ? `Denied (request_denied): ${step.error} Do not retry ${action.id} on your own; continue without it or tell the person what you could not do. If the person later asks for it again, call it again and they will be asked again.`
+          : `Denied (${code ?? "denied"}): ${step.error}${hint} Do not retry ${action.id}; continue without it or tell the person what you could not do.`,
         isError: true,
       };
     }
@@ -2706,7 +3361,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       for (const a of st.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
       textSeg = undefined;
       thinkSeg = undefined;
-      appendUser(conv!.history, userContent(st.text, st.attachments));
+      appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }
     await saveRun();
     await saveConv();
@@ -2717,7 +3372,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const deliverChildNotices = async () => {
     const notices = await childJobs.notices(conv.history);
     if (!notices.length) return;
-    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, notice); }
+    // Customs (labs): a helper's report is what it found in this Room, so it is kept here too.
+    for (const notice of notices) { nextCause = { kind: "child", text: notice }; appendUser(conv.history, tagMessage(notice, runRoom)); }
     await saveConv();
     await execution?.boundary();
     await childJobs.acknowledge(conv.history);
@@ -2745,14 +3401,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       let uses: ToolUse[];
       let steered = false;
       const recoveringTurn = !!restoredTurn;
+      invokeKeys.clear();
       if (restoredTurn) {
         turn = restoredTurn;
         uses = turn.toolUses;
         restoredTurn = undefined;
+        // The keys the interrupted turn's calls were first sent with, as stored: a call that already ran is not run again.
+        for (const tool of run.resume?.pendingTools ?? []) if (tool.idempotencyKey) invokeKeys.set(tool.toolUseId, tool.idempotencyKey);
       } else {
       await applySteers();
       const bgNotices = await pollBg(p, run).catch(() => []);
-      if (bgNotices.length) { conv.history.push({ role: "user", content: bgNotices.join("\n") }); await saveRun(); }
+      if (bgNotices.length) { conv.history.push({ role: "user", content: tagMessage(bgNotices.join("\n"), runRoom) }); await saveRun(); }
 
       await deliverChildNotices();
       const goalLimit = await accountGoal("check");
@@ -2835,7 +3494,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
-        const messages = withRecalled(conv.history, turnMessage, recalled.text).slice();
+        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
         const todo = isSub ? "" : todoBlock(conv.todo);
         const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         const tailContext = [todo, catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
@@ -2846,7 +3505,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         }
         // The goal state and the corrective note change from turn to turn: they travel in `tail`, after the history
         // and its cache breakpoint, so the system prompt stays byte-identical and the stored history never holds them.
-        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.correctiveNote ?? ""].filter(Boolean).join("\n\n");
+        const tail = [isSub ? "" : goalPrompt(conv.goal), progress.guidance ?? ""].filter(Boolean).join("\n\n");
         const req = {
           provider: activeProvider || undefined,
           model: activeModel || undefined,
@@ -2919,12 +3578,23 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       uses = signal?.aborted || steered ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
-      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
+      // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
+      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
+      // Each call that can change something gets its retry key here, before it can be dispatched. The turn is told apart
+      // by how many steps the run has taken, which only grows: every model turn adds one, and a resumed run cuts back no
+      // further than the checkpoint of the turn whose keys it reads back. The history length would not do, because a
+      // summary mid-run shortens the history and a later turn could land on an earlier turn's length.
+      for (const u of uses) {
+        const tool = resolveTool(tools, u.name);
+        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, run.steps.length, u.id) : undefined;
+        if (key) invokeKeys.set(u.id, key);
+      }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
         toolUseId: u.id, name: u.name, action: resolveTool(tools, u.name)?.id ?? virtualActionId(u.name), input: u.input,
         readOnly: READ_ONLY_VIRTUAL.has(u.name) || resolveTool(tools, u.name)?.sideEffect === "none", state: "intent" as const,
+        ...(invokeKeys.has(u.id) ? { idempotencyKey: invokeKeys.get(u.id) } : {}),
       })));
       else await saveRun();
       }
@@ -2967,6 +3637,34 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
             continue;
           }
           if (goalDecision && ["max_cost", "max_tokens", "max_minutes", "max_continuations", "stalled"].includes(goalDecision.reason)) return await finish("stopped", goalDecision.reason);
+        }
+        // A reply that ends while the run's own checklist still says work is under way is usually a promise ("I'll keep
+        // checking") rather than an answer. One nudge: carry on, or record why not. Asked once, so a model that really
+        // is waiting on the person can say so and finish.
+        const underWay = (run.todo ?? []).filter((item) => item.status === "in_progress");
+        if (underWay.length && !todoNudged && (turn.stopReason ?? "end_turn") === "end_turn") {
+          todoNudged = true;
+          appendUser(conv.history, openWorkNote(underWay.map((item) => item.text)));
+          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to finish the work its checklist shows as under way." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
+        }
+        // A reply whose last words announce an action ("Let me do that now.") with no tool call behind it leaves the
+        // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && promisesAction(turn.text)) {
+          promiseNudged = true;
+          appendUser(conv.history, promiseNote());
+          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to do what its reply said it was about to do." });
+          textSeg = undefined;
+          thinkSeg = undefined;
+          await saveConv();
+          if (execution) await execution.boundary();
+          else await saveRun();
+          continue;
         }
         const stopResult = isSub ? undefined : await eventHook("Stop", { run, conversationId: conv.id });
         const continueReason = stopHookRetries.accept(stopResult);
@@ -3011,7 +3709,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         // on that one card rather than on it and a second request for the same call. A request that was already
         // answered (the step moved past "waiting") is not re-used: retrying then means invoking again.
         const reattach = retriedUnknown && !recovered ? awaitingApproval.get(use.id) : undefined;
-        let result = recovered ?? await execTool(use, turn.stopReason, reattach);
+        let result = recovered ?? await execTool(use, turn.stopReason, reattach, retriedUnknown);
         if (retriedUnknown && !recovered && result.type === "tool_result") {
           const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
           result = { ...result, content: typeof result.content === "string" ? note + result.content : [{ type: "text", text: note }, ...result.content] };
@@ -3058,13 +3756,38 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           if (delegates > 1) budgetPool.expect(delegates);
           let cursor = 0;
           let failure: unknown;
+          // A batch of guesses: once one tool has failed this often in the batch without a single success, the rest of
+          // its calls wait for the model to read those errors instead of spending steps on more of the same.
+          const batchFailures = new Map<string, number>();
+          const batchSucceeded = new Set<string>();
+          // The first calls to each tool go out together; later ones to the same tool wait for those to come back, so
+          // calls started side by side cannot all slip past the count before any of them has failed.
+          const batchProbes = new Map<string, Promise<unknown>[]>();
           const workers = Array.from({ length: Math.min(5, runnable.length) }, async () => {
             while (cursor < runnable.length) {
               const current = runnable[cursor++];
+              const name = current.use.name;
+              const probes = batchProbes.get(name) ?? [];
+              batchProbes.set(name, probes);
+              let settle: () => void = () => {};
+              if (probes.length < MAX_BATCH_FAILURES) probes.push(new Promise<void>((resolve) => { settle = resolve; }));
+              else if (!batchSucceeded.has(name)) await Promise.all(probes);
+              const failed = batchFailures.get(name) ?? 0;
               try {
-                results[current.index] = signal?.aborted ? notRun(current.use, "Not run: the task was stopped.") : await execute(current.use);
+                if (signal?.aborted) {
+                  results[current.index] = notRun(current.use, "Not run: the task was stopped.");
+                } else if (failed >= MAX_BATCH_FAILURES && !batchSucceeded.has(name)) {
+                  results[current.index] = notRun(current.use, `Not run: ${failed} calls to this tool in the same batch had already failed. Read their errors, then decide what to call.`);
+                } else {
+                  const result = await execute(current.use);
+                  results[current.index] = result;
+                  if (result.type === "tool_result" && result.isError === true) batchFailures.set(name, (batchFailures.get(name) ?? 0) + 1);
+                  else batchSucceeded.add(name);
+                }
               } catch (e) {
                 failure ??= e;
+              } finally {
+                settle();
               }
             }
           });
@@ -3092,15 +3815,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         conv!.history = quietHistorySnapshot ?? conv!.history;
         return await finish("done", "quiet_check");
       }
-      appendUser(conv.history, results);
+      // Customs (labs): each result is kept with the Room the run is in, so a run in another Room does not read it.
+      appendUser(conv.history, tagResults(results, runRoom));
+      // Customs (labs): and the run's "It carries" record counts what it just read (counts only; it changes nothing read).
+      if (run.carrying) run.carrying = carriedRead(run.carrying, results);
       // The parent has now taken in its sub-agents' reports.
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");
       uses.forEach((u, i) => {
         const result = results[i];
         const action = resolveTool(tools, u.name);
-        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true, { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
+        if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
       });
+      unfinishedChildren.clear();
       stallResults.clear();
       progress.checkStall();
       if (progress.stuck) {
@@ -3128,13 +3856,6 @@ class StopError extends Error {}
 
 function wordCount(s: string): number {
   return s.trim() ? s.trim().split(/\s+/).length : 0;
-}
-
-export function errMessage(e: unknown): string {
-  if (!e) return "Something went wrong.";
-  if (typeof e === "string") return e;
-  const o = e as { message?: string; error?: { message?: string } };
-  return o.error?.message ?? o.message ?? String(e);
 }
 
 function structuredCopy<T>(v: T): T {
@@ -3252,510 +3973,4 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
   return { replaced: r.replaced, shrunk: r.shrunk, tokens: r.tokens };
 }
 
-// ---------------------------------------------------------------- session with a follow-up queue
-
-export interface Queued {
-  id: string;
-  text: string;
-  attachments?: ContextAttachment[];
-  /** A journaled bot message only: the run that admitted it, written under the bot's claim before that run starts
-   *  (`admitJournal`). Once set it never goes back: its outcome is that run's, so nothing may cancel or send it again. */
-  admitted?: string;
-  /** A journaled bot message only: it is being moved into the shared unsent list (a restore) by operation `transfer`,
-   *  written under the bot's claim. No run admits it and no view cancels or clears it while it is marked: only that
-   *  operation (or its recovery, `Controller.recoverTransfers`) takes it out, or takes the mark off again. */
-  transfer?: string;
-  /** How it was sent: waiting its turn, or meant to steer a run that had not started yet. */
-  how?: FollowUp;
-  /** The mode captured when the message was sent, if provided by the session. */
-  interactionMode?: InteractionMode;
-  /** Explicitly addressed modes always start a separate turn. */
-  explicitInteractionMode?: boolean;
-  /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
-  targetBotId?: string;
-  /** The context the person reviewed for this message (Prompt 35): its run reads only that, or does not start. */
-  contextReview?: ContextReview;
-  queuedAt?: number;
-}
-
-/** Per-message options for `AgentSession.send`. */
-export interface SendOptions {
-  /** A stable id for the message (e.g. the durable outbox entry it was saved as). */
-  id?: string;
-  /** Mode captured before an asynchronous send was journaled, without forcing a separate turn. */
-  snapshotInteractionMode?: InteractionMode;
-  interactionMode?: InteractionMode;
-  targetBotId?: string;
-  /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
-  contextReview?: ContextReview;
-  /** Asked right before the message joins a run (`Admit`). */
-  admit?: Admit;
-}
-
-export interface SessionState {
-  conversationId?: string;
-  /** A turn is going or waiting for a slot. */
-  running: boolean;
-  runId?: string;
-  queue: Queued[];
-  /** The turn waits for a free slot (the limit on runs at once, H3). */
-  waiting?: boolean;
-  /** The person asked to pause; the run stops at its next step. */
-  pauseRequested?: boolean;
-  /** The message the current turn answers (for the Tasks view while it waits for a slot). */
-  text?: string;
-  error?: string;
-  /** Messages sent to steer the current run, by id, until they are known to be saved with the chat (the run ended well):
-   *  being admitted (`Admit`), or handed to the run. Their sender keeps its durable copy of each meanwhile. */
-  steered?: string[];
-  /** Steering messages a run took and then failed without confirming it saved them: they may or may not be in the chat.
-   *  Also the turn's own message when the chat was saved with it but its run could not be (`TurnInput.onSaved`). */
-  uncertain?: string[];
-}
-
-/**
- * Asked right before a message joins a run (its turn came, or it steers a run going): false means it must not go, and it
- * is dropped (its sender, who supplied this, already dealt with it). The sender's receiver-side fence: whatever happened
- * between sending and now (a suspended page, a stale view, any clock), the message goes only if this still holds.
- */
-export type Admit = () => Promise<boolean>;
-
-export type FollowUp = "queue" | "steer";
-
-/**
- * One conversation's driver. `send` starts a run, or, if one is running, queues the message (sent in order after the
- * current turn) or steers the run with it (the reply stops at once and the run goes on with the new message). `stop`
- * ends the current run and holds the queue. With `slots`, a turn waits its turn when too many runs are going.
- */
-export class AgentSession {
-  private controller: AbortController | undefined;
-  private ctl: Control | undefined;
-  private state: SessionState;
-  private drainP: Promise<void> | undefined;
-  private seq = 0;
-  private halt = false;
-  private failed = false;
-  /** Admission checks of queued messages, by id (`Admit`). */
-  private admits = new Map<string, Admit>();
-  /** Steering messages being admitted, and those handed to the current run (`SessionState.steered`). */
-  private admitting = new Set<string>();
-  private inRun: string[] = [];
-  /** Each steering message handed to a run, to its id (a run hands back the ones it never took, `takeSteers`). */
-  private steerIds = new WeakMap<Steer, string>();
-  /** Counts `stop` calls: an admission answered after a stop it was asked before holds its message, never starts a run. */
-  private stops = 0;
-  private runningInteractionMode: InteractionMode | undefined;
-
-  constructor(
-    private p: AgentPlatform,
-    private options: () => RunOptions,
-    conversationId?: string,
-    private onState: (s: SessionState) => void = () => {},
-    private slots?: RunSlots,
-    private followUp: () => FollowUp = () => "queue",
-    private onFailed: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
-    /** A message delivered (its run done and, for a bot, acknowledged), with the id of the run that delivered it. */
-    private onDone: (q: Queued, conversationId: string | undefined, runId: string) => Promise<void> = async () => {},
-  ) {
-    this.state = { conversationId, running: false, queue: [] };
-  }
-
-  get snapshot(): SessionState {
-    return { ...this.state, queue: [...this.state.queue] };
-  }
-
-  private set(patch: Partial<SessionState>) {
-    const before = this.state;
-    this.state = { ...this.state, ...patch };
-    this.onState(this.snapshot);
-    // The composer shows what waits behind the run: tell it whenever that changes (or the chat it belongs to is known).
-    const convId = this.state.conversationId;
-    if (convId && (before.queue !== this.state.queue || (before.conversationId !== convId && this.state.queue.length))) {
-      this.p.emit({ type: "queue", conversationId: convId, items: this.queuedItems() });
-    }
-  }
-
-  /** The messages waiting behind the current run, oldest first. */
-  queuedItems(): QueuedMessage[] {
-    return this.state.queue.map((q) => ({
-      id: q.id,
-      text: q.text,
-      how: q.how ?? "queue",
-      ...(q.attachments?.length ? { attachments: q.attachments } : {}),
-      ...(q.interactionMode ? { interactionMode: q.interactionMode } : {}),
-      ...(q.targetBotId ? { targetBotId: q.targetBotId } : {}),
-      queuedAt: q.queuedAt ?? 0,
-    }));
-  }
-
-  /** Switch to another conversation (only while idle). */
-  open(conversationId: string | undefined) {
-    if (this.state.running) return false;
-    this.admits.clear();
-    this.set({ conversationId, queue: [] });
-    return true;
-  }
-
-  /**
-   * `how` defaults to the setting; steering needs a run that has started, otherwise the message queues. The fourth
-   * argument is the message's id, or options (id, interaction mode, a bot to answer it, `admit`). `admit` is asked
-   * right before the message joins a run (`Admit`): a steering message waits for it, and queues instead if the run it
-   * was meant for ended meanwhile (already admitted then). A stop made while it waits holds it queued: it never starts a
-   * run on its own (`stops`), only the next send or `resume` does.
-   */
-  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), idOrOptions?: string | SendOptions, admitCheck?: Admit): Queued {
-    const o: SendOptions = typeof idOrOptions === "string" ? { id: idOrOptions } : idOrOptions ?? {};
-    const admit = admitCheck ?? o.admit;
-    const interactionMode = o.interactionMode ?? o.snapshotInteractionMode ?? this.options().interactionMode;
-    const q: Queued = {
-      id: o.id ?? `q${++this.seq}`,
-      text,
-      attachments,
-      how,
-      ...(interactionMode ? { interactionMode } : {}),
-      ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
-      ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
-      ...(o.contextReview ? { contextReview: o.contextReview } : {}),
-      queuedAt: this.p.now ? this.p.now() : Date.now(),
-    };
-    // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && interactionMode === this.runningInteractionMode && this.canSteer()) {
-      if (admit) this.steerAdmitted(q, admit);
-      else this.steer(q);
-      return q;
-    }
-    if (admit) this.admits.set(q.id, admit);
-    this.enqueue(q);
-    return q;
-  }
-
-  private canSteer(): boolean {
-    return !!this.ctl && this.state.running && !this.state.waiting && !this.halt;
-  }
-
-  private steeredIds(): string[] {
-    return [...this.admitting, ...this.inRun];
-  }
-
-  /** Hand an admitted message to the run going, as a steer it keeps the id of. */
-  private steer(q: Queued) {
-    const s: Steer = { text: q.text, attachments: q.attachments };
-    this.steerIds.set(s, q.id);
-    this.inRun.push(q.id);
-    this.set({ steered: this.steeredIds() });
-    this.ctl!.steer(s);
-  }
-
-  /** Hand a message to the run going once its sender's admission check allows it; queue it instead if the run ended meanwhile. */
-  private steerAdmitted(q: Queued, admit: Admit) {
-    const ctl = this.ctl;
-    const stops = this.stops;
-    this.admitting.add(q.id);
-    this.set({ steered: this.steeredIds() });
-    void admit().catch(() => false).then((ok) => {
-      this.admitting.delete(q.id);
-      if (!ok) this.set({ steered: this.steeredIds() });
-      else if (this.stops !== stops) this.enqueue(q, false);
-      else if (this.ctl === ctl && this.canSteer()) this.steer(q);
-      else this.enqueue(q);
-    });
-  }
-
-  /** Add to the queue (and, in the same state change, take it out of the steering ones) and start sending, unless `go`
-   *  is false (a stop came first: it waits for the next send or `resume`). */
-  private enqueue(q: Queued, go = true) {
-    this.set({ queue: [...this.state.queue, q], steered: this.steeredIds() });
-    if (go && !this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
-  }
-
-  remove(id: string) {
-    this.removeQueued(id);
-  }
-
-  /** Take a waiting message out of the queue. False when it is not there (already sent, or never queued). */
-  removeQueued(id: string): boolean {
-    this.admits.delete(id);
-    if (!this.state.queue.some((q) => q.id === id)) return false;
-    this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
-    return true;
-  }
-
-  /**
-   * Edit a waiting message, or switch how it goes: switched to `steer` while a run is going, it joins that run now (after
-   * its sender's admission check, if it has one). False when it is not in the queue.
-   */
-  updateQueued(id: string, patch: { text?: string; how?: FollowUp }): boolean {
-    const at = this.state.queue.findIndex((q) => q.id === id);
-    if (at < 0) return false;
-    const current = this.state.queue[at];
-    const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
-      const admit = this.admits.get(id);
-      this.admits.delete(id);
-      this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
-      if (admit) this.steerAdmitted(next, admit);
-      else this.steer(next);
-      return true;
-    }
-    const queue = [...this.state.queue];
-    queue[at] = next;
-    this.set({ queue });
-    return true;
-  }
-
-  /**
-   * Reorder the queue: put a waiting message at index `to` (clamped). The queue goes out from the front, so this decides
-   * which follow-up runs next. False when the message is not queued or nothing moved.
-   */
-  moveQueued(id: string, to: number): boolean {
-    const at = this.state.queue.findIndex((q) => q.id === id);
-    if (at < 0) return false;
-    const dest = Math.max(0, Math.min(this.state.queue.length - 1, Math.trunc(to)));
-    if (dest === at) return false;
-    const queue = [...this.state.queue];
-    const [q] = queue.splice(at, 1);
-    queue.splice(dest, 0, q!);
-    this.set({ queue });
-    return true;
-  }
-
-  /**
-   * Stop the current run. Queued messages stay queued until the next send (or `resume`), unless `returnQueued`: then they
-   * leave the queue and are returned (for the composer to put back).
-   */
-  stop(opts: { returnQueued?: boolean } = {}): QueuedMessage[] {
-    this.stops++;
-    const returned = opts.returnQueued ? this.queuedItems() : [];
-    if (opts.returnQueued && this.state.queue.length) {
-      for (const q of this.state.queue) this.admits.delete(q.id);
-      this.set({ queue: [] });
-    }
-    if (!this.controller) return returned;
-    this.halt = true;
-    this.ctl?.resume(); // a paused run must wake up to stop
-    this.controller.abort();
-    return returned;
-  }
-
-  /** Pause at the run's next step; `resumeRun` carries on. */
-  pause() {
-    if (!this.ctl || !this.state.running) return;
-    this.ctl.pause();
-    this.set({ pauseRequested: true });
-  }
-
-  /** Continue an interrupted run under the same session and slot as a normal turn. */
-  resumeInterrupted(runId: string): Promise<void> {
-    if (this.state.running || this.drainP) return Promise.reject(new Error("This chat already has a run in progress."));
-    this.controller = new AbortController();
-    const signal = this.controller.signal;
-    const ctl = new Control();
-    this.ctl = ctl;
-    this.halt = false;
-    this.failed = false;
-    this.runningInteractionMode = undefined;
-    this.set({ running: true, waiting: !!this.slots, runId, error: undefined, uncertain: undefined, pauseRequested: false });
-    const work = async () => {
-      const release = this.slots ? await this.slots.acquire(runId, signal) : () => {};
-      if (!release) { this.controller = undefined; this.ctl = undefined; this.halt = false; this.set({ running: false, waiting: false }); return; }
-      this.set({ waiting: false });
-      let saved = false;
-      try {
-        const result = await resumeInterruptedRun(this.p, runId, { options: { control: ctl }, signal, onRun: (run, conv) => {
-          this.runningInteractionMode = run.interactionMode ?? "act";
-          this.set({ runId: run.id, conversationId: conv.id });
-        } });
-        saved = result.run.status !== "error";
-      } catch (e) {
-        this.failed = true;
-        this.set({ error: errMessage(e) });
-        throw e;
-      } finally {
-        release();
-        const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
-        const back = new Set(late.map((q) => q.id));
-        const uncertain = saved ? [] : this.inRun.filter((id) => !back.has(id));
-        this.inRun = [];
-        this.controller = undefined;
-        this.ctl = undefined;
-        this.set({ running: false, waiting: false, pauseRequested: false, steered: this.steeredIds(), ...(late.length ? { queue: [...late, ...this.state.queue] } : {}), ...(uncertain.length ? { uncertain } : {}) });
-      }
-      if (!this.halt && this.state.queue.length) await this.drain();
-      this.halt = false;
-    };
-    this.drainP = work().finally(() => { this.drainP = undefined; });
-    return this.drainP;
-  }
-
-  resumeRun() {
-    this.ctl?.resume();
-    if (this.state.pauseRequested) this.set({ pauseRequested: false });
-  }
-
-  /** Take the run over (H8): it pauses at its next step and the page it works on is the person's until `handBack`. */
-  takeOver() {
-    if (!this.ctl || !this.state.running) return;
-    this.ctl.takeOver();
-    this.set({ pauseRequested: true });
-  }
-
-  /** Give the run back: it carries on from where it paused. */
-  handBack() {
-    this.ctl?.handBack();
-    if (this.state.pauseRequested) this.set({ pauseRequested: false });
-  }
-
-  /** Permit a new send after a failure only if no older messages would be replayed. */
-  clearFailure() { if (!this.state.queue.length) this.failed = false; }
-
-  /** Send queued messages now (after a stop). */
-  resume() {
-    this.failed = false;
-    if (!this.drainP && this.state.queue.length) this.drainP = this.drain().finally(() => (this.drainP = undefined));
-  }
-
-  /** Resolves when the current run and all queued messages are done. */
-  idle(): Promise<void> {
-    return this.drainP ?? Promise.resolve();
-  }
-
-  /** The run options for one message: the session's, with the message's own mode and, for a bot, that bot's role. */
-  private async optionsFor(q: Queued): Promise<RunOptions> {
-    const base = this.options();
-    let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
-    if (q.targetBotId) {
-      const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
-      if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
-      const roleSpec = roleFromBot(bot);
-      const own = bot.botAllowedActions?.length ? bot.botAllowedActions : undefined;
-      const actions = own && o.allowedActions !== undefined ? await this.p.listTools().catch(() => []) : [];
-      const allowedActions = intersectActions(actions, o.allowedActions, own);
-      const budget = bot.botTokenBudget && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
-      o = {
-        ...o,
-        roleSpec,
-        allowedActions,
-        mode: stricterMode(o.mode, bot.botMode ?? "read"),
-        ...(roleSpec.thinking ? { thinking: roleSpec.thinking } : {}),
-        ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
-        ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
-        ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
-      };
-    }
-    return o;
-  }
-
-  private async drain() {
-    while (this.state.queue.length) {
-      const [next, ...rest] = this.state.queue;
-      this.runningInteractionMode = next.interactionMode;
-      this.controller = new AbortController();
-      const signal = this.controller.signal;
-      this.ctl = undefined;
-      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text, error: undefined, uncertain: undefined });
-      const release = this.slots ? await this.slots.acquire(next.id, signal) : () => {};
-      if (!release) {
-        // Stopped while waiting for a slot: it never started, so it is held first in line with the rest of the queue
-        // (its sender keeps its durable copy while it is queued) until the next send or `resume`. A bot's journaled
-        // message is its journal's to keep (`onFailed`).
-        this.controller = undefined;
-        this.halt = false;
-        if (next.id.startsWith("out_")) {
-          this.admits.delete(next.id);
-          await this.onFailed(next, this.state.conversationId);
-          this.set({ running: false, waiting: false });
-        } else this.set({ running: false, waiting: false, queue: [next, ...this.state.queue] });
-        break;
-      }
-      // Its sender's last word, right before it joins a run: refused, it never goes (and the queue goes on).
-      const admit = this.admits.get(next.id);
-      this.admits.delete(next.id);
-      const admitted = !admit || await admit().catch(() => false);
-      if (this.halt || signal.aborted) {
-        // Stopped while its sender was asked: nothing starts. An admitted message is held first in line (asked again
-        // when its turn comes, which its sender answers the same while it still holds it) until the next send or `resume`.
-        release();
-        this.controller = undefined;
-        this.halt = false;
-        if (admitted && admit) this.admits.set(next.id, admit);
-        this.set({ running: false, waiting: false, ...(admitted ? { queue: [next, ...this.state.queue] } : {}) });
-        break;
-      }
-      if (!admitted) {
-        release();
-        this.controller = undefined;
-        this.set({ running: false, waiting: false });
-        continue;
-      }
-      const ctl = new Control();
-      this.ctl = ctl;
-      this.set({ waiting: false });
-      let started = false;
-      /** The chat was saved with this message (`onSaved`): it is in the chat even if its run is never saved after it. */
-      let inChat = false;
-      /** The run came back and said it saved what it took (steering messages included). */
-      let saved = false;
-      /** It is not known whether the chat was saved with this message (`onUncertain`): possibly in it. */
-      let maybeInChat = false;
-      /** Saved (or possibly saved) in the chat but its run never reported: neither sent nor unsent, only possibly. */
-      let partial = false;
-      try {
-        const result = await runTurn(this.p, {
-          text: next.text,
-          attachments: next.attachments,
-          ...(next.contextReview ? { contextReview: next.contextReview } : {}),
-          conversationId: this.state.conversationId,
-          mustExist: !!this.state.conversationId,
-          journalId: next.id.startsWith("out_") ? next.id : undefined,
-          options: { ...(await this.optionsFor(next)), control: ctl },
-          signal,
-          // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
-          // run save that fails next never leaves its message looking like one of no chat.
-          onSaved: (conv) => { inChat = true; if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
-          // The session is not bound to a chat that may not exist: a chat that did get the record is listed by its
-          // repair marker, and the message is kept as possibly sent (`uncertain`) for the person to check.
-          onUncertain: () => { maybeInChat = true; },
-          onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
-        });
-        saved = result.run.status !== "error";
-        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
-        else await this.onFailed(next, this.state.conversationId);
-      } catch (e) {
-        // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that
-        // would invite sending it twice). It is reported uncertain, under the chat it is in, for its sender to keep as
-        // possibly sent. A bot's journaled message stays its journal's to settle, as before.
-        partial = !started && (inChat || maybeInChat) && !next.id.startsWith("out_");
-        if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
-        else if (partial) this.set({ error: `${errMessage(e)} The message was saved in the chat, but its run could not be recorded, so it may not have been answered.` });
-        else if (!started || next.id.startsWith("out_")) {
-          try { await this.onFailed(next, this.state.conversationId); }
-          catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
-        }
-        this.set({ error: this.state.error || errMessage(e) });
-        this.halt = true;
-        // (A message kept as possibly sent leaves nothing to replay: the chat takes new messages unless some are queued.)
-        this.failed = !partial || this.state.queue.length > 0;
-      } finally {
-        release();
-      }
-      // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
-      // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
-      const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
-      const back = new Set(late.map((q) => q.id));
-      const taken = this.inRun.filter((id) => !back.has(id));
-      this.inRun = [];
-      this.controller = undefined;
-      this.ctl = undefined;
-      const uncertain = [...(partial ? [next.id] : []), ...(!saved ? taken : [])];
-      this.set({
-        running: false, pauseRequested: false, steered: this.steeredIds(),
-        ...(late.length ? { queue: [...late, ...this.state.queue] } : {}),
-        ...(uncertain.length ? { uncertain } : {}),
-      });
-      if (this.halt) {
-        this.halt = false;
-        break;
-      }
-    }
-  }
-}
+provideEngine({ compactChat, runTurn });

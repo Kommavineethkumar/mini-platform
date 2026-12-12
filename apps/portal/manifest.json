@@ -10,6 +10,7 @@
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
     { "id": "main", "title": "Portal", "slots": ["full-page", "pane"], "default": "full-page" },
+    { "id": "invite-batch-checks", "title": "Invitation checks", "slots": ["full-page", "pane"], "default": "pane" },
     { "id": "island", "title": "Portal status", "slots": ["topbar-island"], "default": "topbar-island" }
   ],
   "actions": [
@@ -32,6 +33,22 @@
     { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent" },
     { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" },
     { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached" }
+  ],
+  "settings": [
+    {
+      "key": "labsPolicyRead",
+      "type": "boolean",
+      "title": "Labs: Policy you can read",
+      "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFloor",
+      "type": "boolean",
+      "title": "Labs: The org at a glance",
+      "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
+      "default": false
+    }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",

@@ -1,0 +1,152 @@
+// The pane-command run path, lifted out of Palette.tsx so the palette and the phone shell's one-thumb fan
+// (labs.phoneshell, frame/PhoneShell.tsx) run a pane's own commands the same way, with nothing new allowed:
+//
+// - `ownCommands`: which of the focused pane's own commands lead, as the bar lists them with nothing typed;
+// - `planRun`: what a press does with an action and its form (marks missing fields, waits for a second press, or runs);
+// - `runAction`: the run itself, as the person, through the host (`api.invoke`), and what its answer says (done, waiting
+//   for approval, refused); the bar's one undo and recent answers ride on it while their labs are on;
+// - `undoFromToast`: the toast's Undo;
+// - `confirmWhy` and `runsAsLine`: the words of the confirm step and the run row.
+//
+// The palette keeps its own state (the open row, its form values, its confirm step); a caller here holds the same.
+// Nothing here widens what a press may do: the host still decides every run, and a risky action still waits.
+import type { ActionInfo } from "@mini/types";
+import { api } from "../api/client";
+import { recordAction } from "../state/usage";
+import { recentItems, type PaletteItem, type UsageCounts } from "../state/rank";
+import { coerceInput, type Field, type FormValues } from "../state/schema";
+import { activeWorkspaceId, failToast, paletteOpen, refreshRequests, reviewRequestId, toast } from "../state/store";
+import { labBar, labBarAnswers } from "../state/labs";
+import { noteRecdoAction } from "../state/recdoStore";
+import { BAR_OWN_CAP, isOwnItem } from "./palette/bar";
+import { recordBarAnswer } from "./palette/barAnswers";
+import { barUndo, barUndoAsk, forgetBarUndo, recordBarUndo, undoAction, type BarUndo } from "./palette/barUndo";
+import { isRisky, riskSentence } from "./palette/barRows";
+
+/**
+ * The focused pane's own commands that lead with nothing typed: `pool` in the order the bar ranks it (most used first,
+ * then the rest), filtered to `appId`'s rows, at most `cap`. The palette takes these out of its pool to lead "In Notes".
+ */
+export function ownCommands(pool: readonly PaletteItem[], appId: string, cap = BAR_OWN_CAP): PaletteItem[] {
+  return pool.filter((i) => isOwnItem(i, appId)).slice(0, cap);
+}
+
+/**
+ * The focused pane's commands for a surface that is not the palette (the phone shell's fan): `appId`'s own actions, the
+ * person's palette pins among them first (in pin order), then the rest as `ownCommands` ranks them. The same rows the bar
+ * would lead with; nothing the catalog does not list.
+ */
+export function paneActions(actions: readonly ActionInfo[], appId: string, opts: { usage?: UsageCounts; pins?: readonly string[]; cap?: number } = {}): ActionInfo[] {
+  const items: PaletteItem[] = actions.map((a) => ({ id: `action:${a.id}`, kind: "action", title: a.title, sub: a.id, data: a }));
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const pinned = (opts.pins ?? []).map((id) => byId.get(id)).filter((i): i is PaletteItem => !!i && isOwnItem(i, appId));
+  const taken = new Set(pinned.map((i) => i.id));
+  const recent = recentItems(items, opts.usage, items.length);
+  const seen = new Set(recent.map((i) => i.id));
+  const pool = [...recent, ...items.filter((i) => !seen.has(i.id))].filter((i) => !taken.has(i.id));
+  const cap = opts.cap ?? BAR_OWN_CAP;
+  return [...pinned, ...ownCommands(pool, appId, Math.max(0, cap - pinned.length))].slice(0, cap).map((i) => i.data as ActionInfo);
+}
+
+/** What a press on an action does with what its form holds. */
+export type RunPlan =
+  /** A required field is empty or a value is wrong: nothing runs, these fields are marked. */
+  | { kind: "errors"; errors: Record<string, string> }
+  /** The action waits for the confirm step's own press, with exactly this input. */
+  | { kind: "confirm"; input: Record<string, unknown> }
+  /** It runs now with this input. */
+  | { kind: "run"; input: Record<string, unknown> };
+
+/**
+ * Validate `values` against `fields` and decide. A pasted line always waits for the second press, even for an action
+ * that never asks. With `confirmRisky` (the palette and the fan: always, SRC-06), an action that sends data out or deletes
+ * waits for it too.
+ */
+export function planRun(a: Pick<ActionInfo, "sideEffect">, fields: Field[], values: FormValues, opts: { pasted?: boolean; confirmRisky: boolean }): RunPlan {
+  const { input, errors } = coerceInput(fields, values);
+  if (Object.keys(errors).length) return { kind: "errors", errors };
+  if (opts.pasted) return { kind: "confirm", input };
+  if (opts.confirmRisky && isRisky(a)) return { kind: "confirm", input };
+  return { kind: "run", input };
+}
+
+/** The confirm step's sentence, before "Run it?": why it asks. A pasted line also says where it came from. */
+export function confirmWhy(a: Pick<ActionInfo, "sideEffect" | "title" | "appName">, pasted = false): string {
+  if (pasted) return `${isRisky(a) ? `${riskSentence(a)} ` : ""}This line came from outside Mini, so Mini asks before it runs.`;
+  return riskSentence(a);
+}
+
+/** The quiet line beside the run button: as whom it runs, and whether a second press comes first. */
+export function runsAsLine(a: Pick<ActionInfo, "sideEffect">, opts: { pasted?: boolean; confirmRisky: boolean }): string {
+  if (opts.pasted) return "Runs as you, after you confirm.";
+  if (a.sideEffect === "none") return "Runs as you.";
+  if (opts.confirmRisky && isRisky(a)) return "Runs as you, after you confirm.";
+  return "Runs as you; the agent sees this action with the same limits.";
+}
+
+/**
+ * The host's full row for `a`: a slim row (no input schema) picked before the full list arrived waits on `list` (the
+ * one already asked for) or asks for it. Null when no app provides it any more; throws when the host cannot be asked.
+ */
+export async function fullAction(a: Pick<ActionInfo, "appId" | "id">, list?: Promise<ActionInfo[]> | null): Promise<ActionInfo | null> {
+  const full = await (list ?? api.actions());
+  return full.find((x) => x.appId === a.appId && x.id === a.id) ?? null;
+}
+
+/** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. `asked`: the person's
+ *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
+ *  ended (the host's status), or undefined when the call failed. */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean } = {}): Promise<string | undefined> {
+  const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
+  if (opts.undoId) {
+    // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
+    // the workspace changed, the lab went off or a newer change took the undo's place. A second press while the first
+    // is still on its way does nothing, so one undo never runs twice.
+    if (undoRunning === opts.undoId) return undefined;
+    const u = barUndo.peek();
+    if (!labBar.peek() || !u || u.id !== opts.undoId || !undoAction(u, [a], ws, Date.now())) {
+      toast("That can no longer be undone from here.", { icon: "warn" });
+      return undefined;
+    }
+    undoRunning = opts.undoId;
+  }
+  try {
+    const r = await api.invoke({ action: a.id, input });
+    // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
+    if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
+    recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
+    // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
+    void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, !!opts.asked);
+    if (r.status === "ok") {
+      // The bar keeps what it answered (labs.bar), in this window's memory only, to list over that app's pane.
+      if (labBar.peek() && labBarAnswers.peek()) recordBarAnswer(a, input, r.output, ws);
+      const msg = r.output && typeof r.output === "object" && typeof (r.output as any).message === "string" ? (r.output as any).message : `${a.title} done.`;
+      // One undo (labs.bar): a change the app can take back keeps its undo for 10 minutes, in this window's memory only,
+      // and the toast offers it. Only the person's press runs it.
+      const before = barUndo.peek();
+      if (labBar.peek()) recordBarUndo(a, r.output, ws);
+      const kept = barUndo.peek();
+      if (kept && kept !== before) toast(msg, { icon: "check", action: "Undo", undo: true, onAction: () => void undoFromToast(kept) });
+      else toast(msg, { icon: "check" });
+    } else if (r.status === "pending") {
+      void refreshRequests().catch(() => {});
+      toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
+    } else {
+      toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
+    }
+    return r.status;
+  } catch (e) { failToast(e); return undefined; }
+  finally { if (opts.undoId && undoRunning === opts.undoId) undoRunning = null; }
+}
+/** The undo whose run has been sent and not yet answered (labs.bar), so a quick second press is not a second run. */
+let undoRunning: string | null = null;
+
+/** The toast's Undo: an undo that changes only Mini runs on this press; one that deletes opens the bar on its confirm step. */
+export async function undoFromToast(u: BarUndo) {
+  try {
+    const a = undoAction(barUndo.peek()?.id === u.id ? u : null, await api.actions(), activeWorkspaceId.peek(), Date.now());
+    if (!a) { toast("That can no longer be undone from here.", { icon: "warn" }); return; }
+    if (isRisky(a)) { barUndoAsk.value = u.id; paletteOpen.value = true; return; }
+    await runAction(a, u.input, { undoId: u.id });
+  } catch (e) { failToast(e); }
+}

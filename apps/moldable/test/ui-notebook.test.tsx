@@ -60,7 +60,7 @@ describe("Notebook", () => {
     await click(t.ui.byText('[role="option"]', "Welcome"));
     expect(t.ui.q("strong, h3, ol")).not.toBeNull();
     expect(t.ui.q("ol")!.textContent).toContain("Every object has views");
-    await click(t.ui.byText("button.sf-wiki", "Orders"));
+    await click(t.ui.byText("button", "Orders"));
     expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Orders");
   });
 
@@ -70,8 +70,8 @@ describe("Notebook", () => {
     await click(t.ui.q('[role="group"][aria-label="Text"], textarea')!);
     await typeInto(t.ui.q("textarea")!, "see [[Ghost]]");
     await act(async () => { (t.ui.q("textarea") as HTMLElement).blur(); });
-    await click(t.ui.byText("button.sf-wiki", "Ghost"));
-    expect(t.ui.q('[role="alert"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
+    await click(t.ui.byText("button", "Ghost"));
+    expect(t.ui.q('[aria-live="assertive"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
     await click(t.ui.byText("button", "Create page"));
     await settle();
     expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Ghost");

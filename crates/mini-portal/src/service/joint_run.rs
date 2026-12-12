@@ -41,32 +41,42 @@ fn load(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<(JointRun, i64)> 
     Ok((decode(&row)?, row.created_at))
 }
 
-/// What the sponsor workspace can still hold this month, from what the gateway really records: its workspace budget if one is
-/// set, else the org's monthly budget, else nothing limits it. Spend is the gateway ledger; reservations of other joint runs
-/// (the same workspace, or any in the org when the org budget applies) count as used until they are reconciled.
-/// This is the one place a different limit (Prompt 28 workspace limits) plugs in.
-pub fn sponsor_capacity(tx: &mut dyn Tx, org_id: &str, workspace_id: &str, period: &str, except_run: &str) -> MiniResult<Capacity> {
-    let cfg = tx.gateway_config(org_id)?.map(|r| r.config).unwrap_or(Value::Null);
-    let ws_budget = cfg.get("workspaceBudgetsMicros").and_then(|m| m.get(workspace_id)).and_then(Value::as_i64).filter(|b| *b > 0);
-    let org_budget = cfg.get("monthlyBudgetMicros").and_then(Value::as_i64).filter(|b| *b > 0);
-    let (scope, limit, filter) = match (ws_budget, org_budget) {
-        (Some(b), _) => ("workspace", Some(b), UsageFilter { month_ym: period.into(), workspace_id: Some(workspace_id.into()), ..Default::default() }),
-        (None, Some(b)) => ("org", Some(b), UsageFilter { month_ym: period.into(), ..Default::default() }),
-        (None, None) => ("unlimited", None, UsageFilter::default()),
-    };
-    let spent = if limit.is_some() { tx.gateway_usage_sum(org_id, &filter)?.cost_micros } else { 0 };
-    let mut held = 0;
-    for row in tx.joint_runs_for_org(org_id)? {
-        if row.id == except_run {
-            continue;
-        }
-        let other = decode(&row)?;
-        let same_pool = scope == "org" || other.sponsor_workspace_id == workspace_id;
-        if same_pool && other.reserved_period.as_deref() == Some(period) {
-            held += other.committed_micros();
+#[derive(Clone, Copy, Default)]
+pub(super) struct JointCommitment {
+    pub reserved: i64,
+    pub settled: i64,
+}
+
+impl JointCommitment {
+    fn add(&mut self, run: &JointRun) {
+        let amount = run.committed_micros();
+        if run.state == jr::State::Reconciled {
+            self.settled = self.settled.saturating_add(amount);
+        } else {
+            self.reserved = self.reserved.saturating_add(amount);
         }
     }
-    Ok(Capacity { scope, limit_micros: limit, used_micros: spent + held })
+}
+
+/// Joint Run commitments by sponsor, not included in ordinary Gateway usage.
+pub(super) fn commitments(
+    tx: &mut dyn Tx, org: &str, period: &str, except_run: Option<&str>,
+) -> MiniResult<(JointCommitment, std::collections::HashMap<String, JointCommitment>)> {
+    let mut everyone = JointCommitment::default();
+    let mut by_workspace = std::collections::HashMap::<_, JointCommitment>::new();
+    for row in tx.joint_runs_for_org(org)? {
+        if Some(row.id.as_str()) == except_run { continue; }
+        let run = decode(&row)?;
+        if run.reserved_period.as_deref() != Some(period) { continue; }
+        everyone.add(&run);
+        by_workspace.entry(run.sponsor_workspace_id.clone()).or_default().add(&run);
+    }
+    Ok((everyone, by_workspace))
+}
+
+fn sponsor_capacity(tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, run: &str) -> MiniResult<Capacity> {
+    let caps = super::gateway::shared_model_capacity(tx, org, workspace, now, Some(run))?;
+    Ok(caps.binding().cloned().unwrap_or(Capacity { scope: "unlimited", limit_micros: None, used_micros: 0 }))
 }
 
 fn names_of(tx: &mut dyn Tx, run: &JointRun) -> MiniResult<jr::Names> {
@@ -86,7 +96,7 @@ fn present(tx: &mut dyn Tx, user: &User, org_id: &str, run: &JointRun) -> MiniRe
     }
     let names = names_of(tx, run)?;
     let capacity = if roles.sponsor && run.state == jr::State::Proposed {
-        Some(sponsor_capacity(tx, org_id, &run.sponsor_workspace_id, &month_and_day(now_ms()).0, &run.id)?)
+        Some(sponsor_capacity(tx, org_id, &run.sponsor_workspace_id, now_ms(), &run.id)?)
     } else {
         None
     };
@@ -119,6 +129,20 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
     Ok(json!({"jointRun": present(tx, user, &org.id, &run)?}))
 }
 
+/// Compare against Portal's order, not the caller's copy of its two teams. A mismatched or
+/// foreign address is indistinguishable from a missing one.
+fn require_accepted_order(tx: &mut dyn Tx, org: &str, target: &jr::WorkOrderRef) -> MiniResult<()> {
+    let missing = || MiniError::not_found("That work order is not available for these teams.");
+    let order = tx.work_order_by_id(&target.id)?
+        .filter(|order| order.org_id == org && order.from_workspace_id == target.requesting_workspace_id
+            && order.to_workspace_id == target.producing_workspace_id)
+        .ok_or_else(missing)?;
+    if order.status != WorkOrderStatus::Accepted {
+        return Err(jr::conflict("Only an accepted work order can start a sponsored run."));
+    }
+    Ok(())
+}
+
 pub fn propose(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let input: ProposeIn = jr::parse(body)?;
@@ -145,6 +169,7 @@ pub fn propose(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> Mini
         }
         return Ok(json!({"jointRun": present(tx, user, &org.id, &existing)?}));
     }
+    require_accepted_order(tx, &org.id, &run.work_order)?;
     for row in tx.joint_runs_for_org(&org.id)? {
         if row.work_order_id == run.work_order.id && decode(&row)?.state.is_active() {
             return Err(jr::conflict("This work order already has an open joint run; cancel or reconcile it first."));
@@ -184,8 +209,11 @@ pub fn approve(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniRes
     let org_id = find_org(tx, org_key)?.id;
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.sponsor, ("Only an owner of the sponsoring workspace can approve.", "joint_run.approve"), |tx, run, now| {
+        if run.state == jr::State::Proposed {
+            require_accepted_order(tx, &org_id, &run.work_order)?;
+        }
         let period = month_and_day(now).0;
-        let cap = sponsor_capacity(tx, &org_id, &run.sponsor_workspace_id, &period, &run.id)?;
+        let cap = sponsor_capacity(tx, &org_id, &run.sponsor_workspace_id, now, &run.id)?;
         let changed = run.approve(&uid, &cap, &period, now)?;
         Ok((changed, json!({"reservedMicros": run.reserved_micros, "period": period, "capacityScope": cap.scope})))
     })
@@ -200,7 +228,7 @@ pub fn note_capacity_block(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str
         return Ok(());
     }
     let now = now_ms();
-    let cap = sponsor_capacity(tx, &org.id, &run.sponsor_workspace_id, &month_and_day(now).0, &run.id)?;
+    let cap = sponsor_capacity(tx, &org.id, &run.sponsor_workspace_id, now, &run.id)?;
     if cap.can_hold(run.ceiling_micros) || !run.note_capacity_blocked(&user.id, now) {
         return Ok(());
     }
@@ -234,9 +262,15 @@ pub fn cancel(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResu
     })
 }
 
-pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, review: Option<&str>) -> MiniResult<Value> {
     let uid = user.id.clone();
     act(tx, user, org_key, id, |r| r.requester || r.sponsor, ("Only the requesting or sponsoring workspace can reconcile.", "joint_run.reconcile"), move |_, run, now| {
+        if let Some(expected) = review {
+            if run.settlement_review().as_deref() != Some(expected) {
+                return Err(jr::conflict("The settlement changed. Review the current amounts before reconciling.")
+                    .with_detail(json!({"reason":"settlement_review_changed", "review":expected})));
+            }
+        }
         let changed = run.reconcile(&uid, now)?;
         let st = run.statement();
         Ok((changed, json!({"reservedMicros": st.reserved_micros, "chargedMicros": st.charged_micros, "releasedMicros": st.released_micros, "unfundedMicros": st.unfunded_micros})))

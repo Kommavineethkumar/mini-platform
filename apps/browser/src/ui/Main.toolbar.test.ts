@@ -5,18 +5,30 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 const posted: Record<string, unknown>[] = [];
+const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
+vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
+// Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
+const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
+const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
+vi.mock("../lookAgain", async (orig) => ({ ...(await orig<typeof import("../lookAgain")>()), hasKeptReading: (t: unknown) => look.kept && !!t, lookingAgainFor: (t: unknown) => (t ? look.found : undefined) }));
+vi.mock("../lookAgainReload", async (orig) => ({ ...(await orig<typeof import("../lookAgainReload")>()), reloadOrLookAgain }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { boot, tabs } from "../state";
+import { bookmarks, boot, tabs } from "../state";
+import { toasts } from "../live";
 
 const handlers = new Map<string, (input: any) => any>();
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 
 beforeEach(async () => {
-  posted.length = 0; handlers.clear();
+  posted.length = 0; handlers.clear(); look.kept = false; look.found = undefined; reloadOrLookAgain.mockClear();
   await init(); await boot({ wipePrivate: false });
   const handle = mini.handle.bind(mini);
   spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: any) => { handlers.set(name, fn); return handle(name, fn); });
@@ -25,7 +37,7 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); spy.mockRestore(); document.body.innerHTML = ""; });
 
-const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await handlers.get(name)!(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
+const call = async (name: string, args: unknown) => { let r: any; await act(async () => { r = await must(handlers.get(name))(args); await new Promise((x) => setTimeout(x, 30)); }); return r; };
 
 it("answers the band's commands", () => {
   for (const n of ["toolbar.hosted", "toolbar.item", "toolbar.suggest", "toolbar.commit"]) expect(handlers.has(n), n).toBe(true);
@@ -84,4 +96,261 @@ it("publishes its state for the band once it is ready, and takes it back when it
   // (Outside the shell the app is standalone and publishes nothing; the message shape is covered by core/toolbar.test.ts.)
   render(null, root);
   expect(posted.some((m) => m.type === "toolbar.state" && m.state === null)).toBe(true);
+});
+
+it("does not find after the user closes Find during the debounce delay", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const input = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  expect(input).toBeTruthy();
+  findIn.mockClear();
+  await act(async () => {
+    input.value = "obsolete fixture search";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    must(root.querySelector<HTMLButtonElement>('[aria-label="Close find"]')).click();
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual([""]);
+});
+
+it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  findIn.mockClear();
+  let reject!: (reason: Error) => void;
+  findIn.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const type = (value: string) => act(async () => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const enter = () => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await type("old fixture");
+  await enter();
+  await type("new fixture");
+  expect(root.querySelector(".find-count")?.textContent).toBe("Searching…");
+  await act(async () => { reject(new Error("Obsolete fixture error")); });
+  expect(root.textContent).not.toContain("Obsolete fixture error");
+  await enter();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["old fixture", "new fixture"]);
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+});
+
+it("closes Find when switching tabs and never carries the old search into the next tab", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  findIn.mockClear();
+  let finish!: (value: { count: number; index: number }) => void;
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  await act(async () => {
+    field.value = "from the original tab";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  const [original] = findIn.mock.calls[0] as unknown[];
+  await call("toolbar.item", { id: "menu:newTab" });
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+  await act(async () => { finish({ count: 7, index: 1 }); });
+  expect(root.querySelector(".find-count")).toBeNull();
+  expect(findIn.mock.calls.map((args: unknown[]) => args.slice(0, 2))).toEqual([[original, "from the original tab"], [original, ""]]);
+});
+
+it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  const count = () => root.querySelector(".find-count")?.textContent;
+  findIn.mockClear();
+  const key = async (init: KeyboardEventInit, keyCode?: number) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+    await act(() => { field.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await act(() => {
+    field.value = "composing";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    field.value = "確認";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  expect(await key({ key: "Enter", isComposing: true })).toBe(false);
+  expect(await key({ key: "Escape" }, 229)).toBe(false);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn).not.toHaveBeenCalled();
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBe(field);
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("確認");
+  expect(count()).toBe("");
+
+  await act(() => { field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" })); });
+  expect(await key({ key: "Enter", repeat: true })).toBe(true);
+  expect(findIn).not.toHaveBeenCalled();
+  expect(await key({ key: "Enter" })).toBe(true);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["確認"]);
+  expect(count()).toBe("1 of 2");
+});
+
+it("does not save a new bookmark to a folder another Browser view removed", async () => {
+  const key = "browser.bookmarks";
+  const original = await mini.kv.get(key);
+  const removed = { id: "removed-fixture-folder", name: "Travel" };
+  const current = { id: "current-fixture-folder", name: "Travel" };
+  try {
+    bookmarks.value = { folders: [removed], items: [] };
+    await mini.kv.set(key, bookmarks.value);
+    await call("toolbar.commit", { text: "https://bookmark-fixture.example/", row: null, alt: false, meta: false });
+    const dialog = () => root.querySelector('[role="dialog"][aria-label="Add bookmark"]')!;
+    const save = () => must([...dialog().querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"));
+    const choose = (id: string) => act(() => {
+      const select = must(dialog().querySelector("select"));
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); });
+    const name = must(dialog().querySelector("input"));
+    await act(() => { name.value = "Reviewed directions"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await choose(removed.id);
+    const latest = { folders: [current], items: [] };
+    await mini.kv.set(key, latest); // Other view replaced the folder, but has the same display name.
+    await act(async () => { save().click(); });
+    await vi.waitFor(() => expect(!dialog() || !!dialog().querySelector('[role="alert"]')).toBe(true));
+    expect(await mini.kv.get(key)).toEqual(latest);
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Choose a current folder");
+    expect(name.value).toBe("Reviewed directions");
+    expect(save().disabled).toBe(true);
+
+    await choose(current.id);
+    await act(async () => { save().click(); });
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(await mini.kv.get(key)).toEqual({ folders: [current], items: [
+      expect.objectContaining({ title: "Reviewed directions", folder: current.id, url: "https://bookmark-fixture.example/" }),
+    ] });
+  } finally {
+    if (original === undefined) await mini.kv.delete(key);
+    else await mini.kv.set(key, original);
+    bookmarks.value = { folders: [], items: [] };
+  }
+});
+
+it("the band's Look again does what the bar's own Look again does; its plain Reload only reloads", async () => {
+  await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "reload" });
+  expect(reloadOrLookAgain).not.toHaveBeenCalled();
+  await call("toolbar.item", { id: "lookAgain" });
+  expect(reloadOrLookAgain).toHaveBeenCalledTimes(1);
+  const [tabId, , plain] = must(reloadOrLookAgain.mock.calls[0]);
+  expect(tabId).toBe(tabs.value.activeId);
+  expect(plain).toBeUndefined();
+});
+
+it("while the band carries the bar, what a Look again found is said in a toast, since the chip stepped aside with the bar", async () => {
+  await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+  const tabId = must(tabs.value.activeId);
+  look.found = { tabId, url: "https://look-again.example/", since: Date.now() - 60_000, state: "same", seq: 7 };
+  await call("toolbar.hosted", { on: false, tabs: false });
+  expect(toasts.value.some((t) => t.text.startsWith("Nothing changed since"))).toBe(false); // the bar's own chip says it
+  await call("toolbar.hosted", { on: true, tabs: false });
+  expect(toasts.value.filter((t) => t.text.startsWith("Nothing changed since"))).toHaveLength(1);
+  look.found = { ...look.found, state: "reading", seq: 8 };
+  await call("toolbar.hosted", { on: true, tabs: true });
+  expect(toasts.value.some((t) => t.text === "Looking again…")).toBe(false);
+});
+
+it("the band's change chip opens and closes the same diff panel the bar's own chip does", async () => {
+  // (The chip's state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { changeNotes, changePanel } = await import("../lookAgain");
+  const { normalisePageUrl } = await import("../core/lookAgain");
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+    const tabId = must(tabs.value.activeId);
+    await act(async () => {
+      settings.value = { ...before, labsLookAgain: true };
+      changeNotes.value = { [tabId]: { url: must(normalisePageUrl("https://look-again.example/")), since: Date.now() - 86_400_000 * 3, at: Date.now(), added: 2, removed: 1, changed: 0, entries: [{ kind: "added", text: "A new paragraph about the fares." }], seen: false } };
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector(".la-chip")).toBeNull(); // the bar's own chip stepped aside with the bar
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBe(tabId);
+    expect(changeNotes.value[tabId]?.seen).toBe(true); // opening is what counts as seeing them
+    expect(root.querySelector(".la-panel")).not.toBeNull();
+    await call("toolbar.item", { id: "lookAgainChanges" });
+    expect(changePanel.value).toBeNull();
+    expect(root.querySelector(".la-panel")).toBeNull();
+  } finally {
+    await act(async () => { changeNotes.value = {}; changePanel.value = null; settings.value = before; });
+  }
+});
+
+it("the band's lens mark opens the lens while Engine as a lens is on, the plain engine options when it is off, and closes with the switch", async () => {
+  // (The lens state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://lens.example/", row: null, alt: false, meta: false });
+    await act(async () => { settings.value = { ...before, labsLens: true }; await new Promise((r) => setTimeout(r, 30)); });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector('[data-testid="lens-ring"]')).toBeNull(); // the ringed address field stepped aside with the bar
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).not.toBeNull();
+    // The switch goes off while the lens is open: it closes rather than hang there.
+    await act(async () => { settings.value = { ...before, labsLens: false }; await new Promise((r) => setTimeout(r, 30)); });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+  } finally {
+    await act(async () => { settings.value = before; });
+  }
+});
+
+it("rejects a hosted address command from a previous tab, even if both tabs are blank", async () => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  await call("toolbar.item", { id: "menu:newTab" });
+  const second = must(tabs.value.activeId);
+  expect(second).not.toBe(first);
+  const before = tabs.value.tabs.find(tab => tab.id === second)?.url;
+  expect(before).toBe(tabs.value.tabs.find(tab => tab.id === first)?.url);
+  const request = { text: "https://fixture.example/obsolete-draft", row: null, alt: false, meta: false };
+  expect(await call("toolbar.commit", { ...request, tabId: first })).toEqual({ ok: false });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(before);
+  expect(await call("toolbar.commit", { ...request, text: "https://fixture.example/chosen", tabId: second })).toEqual({ ok: true });
+  expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe("https://fixture.example/chosen");
+});
+
+it("does not redirect an accepted hosted address command after its local lookup waits across a tab switch", async () => {
+  const bar = await import("../lookAgainBar");
+  await call("toolbar.item", { id: "menu:newTab" });
+  const first = must(tabs.value.activeId);
+  const original = bar.bandRowChanges;
+  let finish!: (rows: Awaited<ReturnType<typeof original>>) => void;
+  const lookup = vi.spyOn(bar, "bandRowChanges").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  try {
+    const commit = must(handlers.get("toolbar.commit"));
+    const abandoned = "https://fixture.example/from-first";
+    let command: Promise<unknown> | undefined;
+    await act(() => {
+      command = commit({ text: abandoned, row: { kind: "url", url: abandoned }, tabId: first });
+    });
+    expect(finish).toBeTypeOf("function");
+    await call("toolbar.item", { id: "menu:newTab" });
+    const second = must(tabs.value.activeId);
+    expect(second).not.toBe(first);
+    const before = tabs.value.tabs.map(tab => [tab.id, tab.url]);
+    await act(async () => { finish(new Map()); await command; });
+    expect(tabs.value.activeId).toBe(second);
+    expect(tabs.value.tabs.map(tab => [tab.id, tab.url])).toEqual(before);
+    const chosen = "https://fixture.example/from-second";
+    await call("toolbar.commit", { text: chosen, row: { kind: "url", url: chosen }, tabId: second });
+    expect(tabs.value.tabs.find(tab => tab.id === second)?.url).toBe(chosen);
+  } finally { lookup.mockRestore(); }
 });

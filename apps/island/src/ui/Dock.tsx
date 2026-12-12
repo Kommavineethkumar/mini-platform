@@ -1,11 +1,13 @@
 // The docked island: a pill in the middle of the top bar showing the most important activity, small icons for the next few, and a card
-// that opens on click with every entry, its actions, and its detail. The shell has put the list in order; this draws it and reports
+// that opens on click with every entry, its actions, and its detail. While the shell says so (`hold`), a press and hold on the
+// pill opens the shell's island control centre instead (model/hold.ts; `island.hold`, a gesture only). The shell has put the list in order; this draws it and reports
 // what the person did. The size it needs goes to the shell (`island.dock`), which puts this frame's box over the bar's middle slot.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { DOCK, describe, dockSize, iconFor, needsTick, pill, split } from "../model/present";
+import { PillHold, pillPress } from "../model/hold";
 
 export interface DockProps {
   items: PresentedActivity[];
@@ -15,7 +17,12 @@ export interface DockProps {
   onStartVoice(): void;
   /** Lets the shell (Esc, a click outside) close the card. */
   collapse: { current: (() => void) | null };
+  /** The shell says a press and hold on the pill opens its island control centre (`island.state` `hold`, the lab `labs.islandcc`). */
+  hold?: boolean;
 }
+
+/** The pill's visible-in-the-tooltip and spoken hint while a hold opens the shell's controls (the shell's own island says the same). */
+export const HOLD_HINT = "Hold for controls";
 
 const tintVar = (t: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var(--warn-ink)" : t === "danger" ? "var(--danger-ink)" : t === "agent" ? "var(--agent-ink)" : "var(--accent)");
 
@@ -42,12 +49,13 @@ export function Dock(p: DockProps) {
   const top = shown[0];
   const rest = shown.slice(1);
 
-  useEffect(() => {
-    if (!needsTick(all)) { setNow(Date.now()); return; }
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    setNow(Date.now());
-    return () => clearInterval(t);
-  }, [all]);
+  // `visible` turns false while the voice surface hides the dock (its `hidden` wrapper takes this box away; the ResizeObserver
+  // below sees it). The clock ticks only while something on screen counts time, and is armed on that boolean, not on every new
+  // list: a list change refreshes `now` once, and showing the dock again refreshes it at once (`immediate`).
+  const [visible, setVisible] = useState(true);
+  const tick = visible && needsTick(all);
+  useEffect(() => { setNow(Date.now()); }, [all]);
+  useEffect(() => (tick ? mini.activeInterval(() => setNow(Date.now()), 1000, { immediate: true, resume: "always" }) : undefined), [tick]);
   useEffect(() => { p.collapse.current = () => setOpen(false); return () => { p.collapse.current = null; }; }, []);
   useEffect(() => { if (!all.length) setOpen(false); }, [all.length]);
   // The card is a dialog: Escape closes it (a click outside is the shell's `island.collapse`). A layout effect, so the key is
@@ -67,6 +75,7 @@ export function Dock(p: DockProps) {
     let raf = 0, last = "";
     const report = () => {
       raf = 0;
+      setVisible(el.getClientRects().length > 0);
       const r = el.getBoundingClientRect();
       const sz = empty ? { w: 0, h: 0 } : dockSize(open ? Math.max(r.width, DOCK.cardW) : r.width, r.height);
       const key = `${sz.w}x${sz.h}`;
@@ -80,13 +89,38 @@ export function Dock(p: DockProps) {
 
   const act = (op: "action" | "open" | "dismiss", a: PresentedActivity, action?: string) => { if (op !== "dismiss") setOpen(false); mini.island.act(op, a.key, action); };
 
+  // Press and hold (only while the shell says it opens its controls): the shell is told how the press goes, a gesture only, and
+  // the click that ends a held (or dragged) press does not also open the card. Losing focus (the controls take it) lets go.
+  const holdOn = p.hold === true;
+  const press = useRef<ReturnType<typeof pillPress> | null>(null);
+  const holder = useRef<PillHold | null>(null);
+  holder.current ??= new PillHold((phase) => mini.island.hold(phase));
+  const count = useRef(0);
+  count.current = all.length;
+  // With nothing running (the idle pill) there is no card: its only press is the hold.
+  press.current ??= pillPress(holder.current, () => setOpen((o) => (count.current ? !o : false)));
+  const pp = press.current;
+  useEffect(() => {
+    const hold = holder.current;
+    if (!holdOn || !hold) { hold?.cancel(); return; }
+    window.addEventListener("blur", pp.lost);
+    return () => { window.removeEventListener("blur", pp.lost); hold.cancel(); };
+  }, [holdOn]);
+  const holdProps = holdOn ? {
+    onPointerDown: pp.onPointerDown, onPointerMove: pp.onPointerMove, onPointerUp: pp.onPointerUp, onPointerCancel: pp.onPointerCancel,
+    onPointerLeave: pp.onPointerLeave, onContextMenu: pp.onContextMenu, onKeyDown: pp.onKeyDown, onKeyUp: pp.onKeyUp,
+  } : {};
+  const onPill = () => { if (holdOn) pp.onClick(); else setOpen((o) => !o); };
+
   return (
     <div class="dock" data-open={open ? "1" : undefined} data-empty={empty ? "1" : undefined}>
       <div ref={inner} class="dock-in">
         {/* Under Liquid Glass the pill is a glass capsule like the band's others (main.tsx tracks it; the card is opaque). */}
-        <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1">
+        <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1" data-mini-region="pill" data-mini-region-label="Activity pill">
           {top ? (
-            <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity`} data-urgent={top.priority === "urgent" ? "1" : undefined} onClick={() => setOpen((o) => !o)}>
+            <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity${holdOn ? `. ${HOLD_HINT}` : ""}`}
+              title={holdOn ? `Click for every entry. ${HOLD_HINT}.` : undefined} data-urgent={top.priority === "urgent" ? "1" : undefined} data-hold={holdOn ? "1" : undefined}
+              {...holdProps} onClick={onPill}>
               <Face a={top} now={now} />
               {(rest.length > 0 || more > 0) && (
                 <span class="d-more" aria-hidden="true">
@@ -96,9 +130,12 @@ export function Dock(p: DockProps) {
               )}
             </button>
           ) : (
-            <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
+            holdOn
+              // Idle, the pill is still the island: with the shell's controls on it is a button whose only press is the hold.
+              ? <button type="button" class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
+              : <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && all.length > 0 && (
           <div class="card" role="dialog" aria-label="Activity">

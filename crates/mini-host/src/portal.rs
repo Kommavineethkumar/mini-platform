@@ -1,25 +1,58 @@
 //! Portal client (PORTAL_API.md): accounts, `/me` tree, catalog merge, downloads, templates, proxy, publish.
-//! Blocking `ureq` calls run inside `spawn_blocking`. An unreachable portal marks the account `offline`
+//! Ordinary `ureq` calls run inside `spawn_blocking`; long-lived event streams use cancellable async reads.
+//! An unreachable portal marks the account `offline`
 //! and the cached tree keeps working. A portal that answers `429 rate_limited` is spoken to again only after its `Retry-After`.
 //!
 //! Org event sync (PORTAL_API.md § Org events): [`poll_org_events`] reads `GET /orgs/{org}/events?since=&limit=` for one
 //! `(account, org)`, keeps the cursor, and turns what it reads into host events (`portal.event`, `portal.invalidate`, ...) so the
 //! shell and the team apps stay live. [`spawn_event_sync`] runs it for every connected org in the background.
 
+#[cfg(feature = "agent-progress-checkpoints")]
+pub(crate) mod agent_progress;
+mod tls;
+
 use crate::apps;
 use crate::backends::portal_token_item;
 use crate::state::{random_token, S};
 use mini_contract::{
-    new_id, now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, MiniError, MiniResult, Scope, ScopeKind,
+    new_id, now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, MiniError, MiniResult,
+    Scope, ScopeKind,
 };
 use mini_store::AccountRow;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
-use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const MAX_BODY: u64 = 60 * 1024 * 1024;
+
+/// Test-only counters of event-sync wakeups and account-row reads on this thread (a current-thread test runtime runs the
+/// supervisor and every org watcher here).
+#[cfg(test)]
+pub(crate) mod probe {
+    use std::cell::Cell;
+    thread_local! {
+        static WAKES: Cell<u64> = const { Cell::new(0) };
+        static READS: Cell<u64> = const { Cell::new(0) };
+    }
+    thread_local! {
+        static SEEN_REV: Cell<u64> = const { Cell::new(u64::MAX) };
+    }
+    pub fn wake() {
+        WAKES.with(|c| c.set(c.get() + 1));
+    }
+    /// A read of the account list: counted only when revision `rev` is new on this thread, as `cached_accounts` goes
+    /// to the store only then.
+    pub fn read(rev: u64) {
+        if SEEN_REV.with(|c| c.replace(rev)) != rev {
+            READS.with(|c| c.set(c.get() + 1));
+        }
+    }
+    /// `(wakeups, account reads)` since the last call.
+    pub fn take() -> (u64, u64) {
+        (WAKES.with(|c| c.replace(0)), READS.with(|c| c.replace(0)))
+    }
+}
 
 pub struct PortalResponse {
     pub status: u16,
@@ -58,12 +91,16 @@ impl PortalResponse {
             return Ok(self.json());
         }
         let body = self.json();
-        let msg = body["error"]["message"].as_str().unwrap_or("The portal refused the request.").to_string();
+        let msg = body["error"]["message"]
+            .as_str()
+            .unwrap_or("The portal refused the request.")
+            .to_string();
         // A 429 is `rate_limited` whatever the body says.
         let code: ErrorCode = if self.status == 429 {
             ErrorCode::RateLimited
         } else {
-            serde_json::from_value(body["error"]["code"].clone()).unwrap_or(ErrorCode::UpstreamError)
+            serde_json::from_value(body["error"]["code"].clone())
+                .unwrap_or(ErrorCode::UpstreamError)
         };
         // Keep the portal's own `detail` (PS1): `{code: "device_pending", reason, deviceId}` is how the shell
         // tells "waiting for an administrator" from a refusal. The host adds `portalStatus` next to it.
@@ -83,12 +120,15 @@ impl PortalResponse {
 
     /// How long to wait after a `429`: the `Retry-After` the portal sent (or [`DEFAULT_RETRY_AFTER_MS`]), kept within sane bounds.
     pub fn backoff_ms(&self) -> u64 {
-        self.retry_after_ms.unwrap_or(DEFAULT_RETRY_AFTER_MS).clamp(MIN_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS)
+        self.retry_after_ms
+            .unwrap_or(DEFAULT_RETRY_AFTER_MS)
+            .clamp(MIN_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS)
     }
 
     /// `403` with `detail.code == "device_pending"`: this device signed in but an administrator has not approved it.
     pub fn device_pending(&self) -> bool {
-        self.status == 403 && self.json()["error"]["detail"]["code"].as_str() == Some("device_pending")
+        self.status == 403
+            && self.json()["error"]["detail"]["code"].as_str() == Some("device_pending")
     }
 }
 
@@ -96,32 +136,49 @@ impl PortalResponse {
 pub const STATUS_PENDING: &str = "pending_approval";
 
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
-fn agent() -> ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+fn agent() -> MiniResult<ureq::Agent> {
+    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
     AGENT
-        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into())
+        .get_or_init(|| {
+            tls::build_agent(
+                ureq::Agent::config_builder()
+                    .http_status_as_error(false)
+                    .timeout_global(Some(Duration::from_secs(30)))
+                    .build(),
+            )
+        })
         .clone()
 }
 
-fn sse_agent() -> ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT
-        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into())
-        .clone()
+fn sse_client() -> MiniResult<&'static reqwest::Client> {
+    static CLIENT: OnceLock<MiniResult<reqwest::Client>> = OnceLock::new();
+    CLIENT.get_or_init(tls::build_sse_client).as_ref().map_err(Clone::clone)
 }
 
 pub fn normalize_url(u: &str) -> MiniResult<String> {
     let u = u.trim().trim_end_matches('/');
     if !(u.starts_with("http://") || u.starts_with("https://")) || u.len() < 10 {
-        return Err(MiniError::invalid("Portal address must start with http:// or https://"));
+        return Err(MiniError::invalid(
+            "Portal address must start with http:// or https://",
+        ));
     }
     Ok(u.to_string())
 }
 
-fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
-    let a = agent();
+fn blocking_request(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<(Vec<u8>, String)>,
+    a: ureq::Agent,
+) -> MiniResult<PortalResponse> {
     let auth = token.map(|t| format!("Bearer {t}"));
-    let upstream = |e: ureq::Error| MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}"));
+    let upstream = |e: ureq::Error| {
+        MiniError::new(
+            ErrorCode::UpstreamError,
+            format!("Could not reach the portal: {e}"),
+        )
+    };
     let resp = match method {
         "GET" | "DELETE" | "HEAD" => {
             let mut rb = match method {
@@ -145,7 +202,9 @@ fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(
                 rb = rb.header("Authorization", h);
             }
             let (bytes, ct) = body.unwrap_or_else(|| (b"{}".to_vec(), "application/json".into()));
-            rb = rb.header("Content-Type", &ct).header("Accept", "application/json");
+            rb = rb
+                .header("Content-Type", &ct)
+                .header("Accept", "application/json");
             rb.send(&bytes[..]).map_err(upstream)?
         }
         other => return Err(MiniError::invalid(format!("Unsupported method {other}"))),
@@ -157,26 +216,49 @@ fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let retry_after_ms = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(parse_retry_after);
+    let retry_after_ms = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_retry_after);
     let mut resp = resp;
     let body = resp
         .body_mut()
         .with_config()
         .limit(MAX_BODY)
         .read_to_vec()
-        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Portal answer was cut off: {e}")))?;
-    Ok(PortalResponse { status, content_type, body, retry_after_ms })
+        .map_err(|e| {
+            MiniError::new(
+                ErrorCode::UpstreamError,
+                format!("Portal answer was cut off: {e}"),
+            )
+        })?;
+    Ok(PortalResponse {
+        status,
+        content_type,
+        body,
+        retry_after_ms,
+    })
 }
 
-pub async fn request(method: &str, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
+pub async fn request(
+    method: &str,
+    url: String,
+    token: Option<String>,
+    body: Option<(Vec<u8>, String)>,
+) -> MiniResult<PortalResponse> {
     let method = method.to_ascii_uppercase();
-    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body))
+    let a = agent()?;
+    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a))
         .await
         .map_err(|e| MiniError::internal(e.to_string()))?
 }
 
 fn json_body(v: &Value) -> Option<(Vec<u8>, String)> {
-    Some((serde_json::to_vec(v).unwrap_or_default(), "application/json".into()))
+    Some((
+        serde_json::to_vec(v).unwrap_or_default(),
+        "application/json".into(),
+    ))
 }
 
 fn api(url: &str, path: &str) -> String {
@@ -186,39 +268,71 @@ fn api(url: &str, path: &str) -> String {
 // ---------------------------------------------------------------- accounts
 
 pub fn account(state: &S, id: &str) -> MiniResult<AccountRow> {
-    state.store.account_get(id)?.ok_or_else(|| MiniError::not_found("No such portal account."))
+    state
+        .store
+        .account_get(id)?
+        .ok_or_else(|| MiniError::not_found("No such portal account."))
 }
 
 pub fn token(state: &S, acct: &AccountRow) -> MiniResult<String> {
-    let item = acct
-        .token_item
-        .as_deref()
-        .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to this portal again."))?;
+    let item = acct.token_item.as_deref().ok_or_else(|| {
+        MiniError::new(ErrorCode::Unauthenticated, "Sign in to this portal again.")
+    })?;
     state.vault()?.secret(item, "token")
 }
 
 /// Ask the account's portal whether `password` is the account's password. Creates no device or token there. A refusal
 /// of the request itself (rate limit, bad token, pending device) is an error, not `false`.
 pub async fn verify_password(state: &S, acct: &AccountRow, password: &str) -> MiniResult<bool> {
-    let answer = call(state, acct, "POST", "auth/verify-password", json_body(&json!({ "password": password }))).await?.into_result()?;
+    validate_recovery_origin(&acct.portal_url)?;
+    let answer = credential_post(
+        api(&acct.portal_url, "auth/verify-password"),
+        Some(token(state, acct)?),
+        json_body(&json!({ "password": password })),
+    ).await?.into_result()?;
     answer["valid"].as_bool().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "The portal gave an unexpected answer."))
 }
 
 fn set_status(state: &S, acct: &AccountRow, status: &str) {
     // Compare with what is stored now, not with the row the caller loaded: one refresh makes several calls.
-    let current = state.store.account_get(&acct.id).ok().flatten().map(|a| a.status).unwrap_or_else(|| acct.status.clone());
+    let current = state
+        .cached_account(&acct.id)
+        .ok()
+        .flatten()
+        .map(|a| a.status)
+        .unwrap_or_else(|| acct.status.clone());
     if current != status {
         let _ = state.store.account_set_status(&acct.id, status);
-        state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
+        accounts_changed();
+        state.emit(Event::new(
+            "portal.status",
+            json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status }),
+        ));
     }
 }
 
 /// Authenticated call to an account's portal. Marks the account offline/online.
-pub async fn call(state: &S, acct: &AccountRow, method: &str, path: &str, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
+pub async fn call(
+    state: &S,
+    acct: &AccountRow,
+    method: &str,
+    path: &str,
+    body: Option<(Vec<u8>, String)>,
+) -> MiniResult<PortalResponse> {
     let tok = token(state, acct)?;
     match request(method, api(&acct.portal_url, path), Some(tok), body).await {
         Ok(r) => {
-            set_status(state, acct, if r.status == 401 { "signed_out" } else if r.device_pending() { STATUS_PENDING } else { "online" });
+            set_status(
+                state,
+                acct,
+                if r.status == 401 {
+                    "signed_out"
+                } else if r.device_pending() {
+                    STATUS_PENDING
+                } else {
+                    "online"
+                },
+            );
             Ok(r)
         }
         Err(e) => {
@@ -230,32 +344,153 @@ pub async fn call(state: &S, acct: &AccountRow, method: &str, path: &str, body: 
     }
 }
 
+fn validate_recovery_origin(url: &str) -> MiniResult<()> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| MiniError::invalid("Enter a valid portal address."))?;
+    if !parsed.username().is_empty() || parsed.password().is_some() || parsed.path() != "/" || parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(MiniError::invalid("Use the portal origin without a path or credentials."));
+    }
+    let local = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local) {
+        return Err(MiniError::invalid("Use HTTPS to recover an account outside this computer."));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn recovery_origin_rejects_plaintext_remote_userinfo_and_paths() {
+    for url in ["https://portal.example.test", "http://127.0.0.1:7420", "http://localhost:7420", "http://[::1]:7420"] {
+        assert!(validate_recovery_origin(url).is_ok(), "{url}");
+    }
+    for url in ["http://example.test", "http://localhost:123@evil.test", "https://user@evil.test", "https://example.test/path", "https://example.test?x=1"] {
+        assert!(validate_recovery_origin(url).is_err(), "{url}");
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn recovery_request_does_not_forward_credentials_to_a_redirect() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    let intended = TcpListener::bind("127.0.0.1:0").unwrap();
+    let elsewhere = TcpListener::bind("127.0.0.1:0").unwrap();
+    elsewhere.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/portal/v1/auth/recover", intended.local_addr().unwrap());
+    let other = elsewhere.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut conn, _) = intended.accept().unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        // Take the whole request before answering. The client writes its head and its body
+        // separately; closing with the body still unread resets the connection, and the client
+        // then reports the reset instead of the redirect it was sent.
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let n = conn.read(&mut buf).unwrap();
+            assert!(n > 0, "the request ended early");
+            seen.extend_from_slice(&buf[..n]);
+            let Some(head) = seen.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+            let length = String::from_utf8_lossy(&seen[..head])
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+                .expect("the request states its length");
+            if seen.len() >= head + 4 + length {
+                break;
+            }
+        }
+        write!(conn, "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{other}/never\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+    });
+    let result = credential_post(url, None, json_body(&json!({"code":"synthetic-fixture-only"}))).await;
+    server.join().unwrap();
+    let refusal = result.err().map(|err| err.message);
+    assert!(
+        refusal.as_deref().is_some_and(|m| m.contains("does not follow redirects")),
+        "expected the redirect to be refused, got {refusal:?}"
+    );
+    assert!(matches!(elsewhere.accept(), Err(err) if err.kind() == std::io::ErrorKind::WouldBlock));
+}
+
+async fn credential_post(url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
+    let direct = tls::build_agent(ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(30))).build())?;
+    let response = tokio::task::spawn_blocking(move || blocking_request("POST", &url, token.as_deref(), body, direct))
+        .await.map_err(|e| MiniError::internal(e.to_string()))??;
+    if (300..400).contains(&response.status) {
+        return Err(MiniError::invalid("Use the exact Portal address. Mini does not follow redirects with credentials."));
+    }
+    Ok(response)
+}
+
 pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
-    let url = normalize_url(body["portalUrl"].as_str().ok_or_else(|| MiniError::invalid("portalUrl is required"))?)?;
-    let email = body["email"].as_str().ok_or_else(|| MiniError::invalid("email is required"))?.trim().to_string();
-    let password = body["password"].as_str().ok_or_else(|| MiniError::invalid("password is required"))?.to_string();
+    let url = normalize_url(
+        body["portalUrl"]
+            .as_str()
+            .ok_or_else(|| MiniError::invalid("portalUrl is required"))?,
+    )?;
+    let email = body["email"]
+        .as_str()
+        .ok_or_else(|| MiniError::invalid("email is required"))?
+        .trim()
+        .to_string();
+    let password = body["password"]
+        .as_str()
+        .ok_or_else(|| MiniError::invalid("password is required"))?
+        .to_string();
     let device = json!({ "name": hostname(), "os": std::env::consts::OS, "miniVersion": env!("CARGO_PKG_VERSION") });
     let vault = state.vault()?.clone();
 
-    let auth = if let Some(invite) = body["inviteToken"].as_str() {
+    let auth = if let Some(code) = body["recoveryCode"].as_str() {
+        if !body["inviteToken"].is_null() || !body["setupCode"].is_null() || body["register"].as_bool() == Some(true) {
+            return Err(MiniError::invalid("Recover an existing account without an invite or setup code."));
+        }
+        validate_recovery_origin(&url)?;
+        credential_post(api(&url, "auth/recover"), None, json_body(&json!({ "email": email, "code": code, "password": password })))
+            .await?.into_result()?;
+        credential_post(api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
+            .await?.into_result()?
+    } else if let Some(invite) = body["inviteToken"].as_str() {
         let name = body["name"].as_str().unwrap_or(&email).to_string();
         let r = request(
             "POST",
             api(&url, "auth/register"),
             None,
-            json_body(&json!({ "email": email, "name": name, "password": password, "inviteToken": invite })),
+            json_body(&json!({ "email": email, "name": name, "password": password, "inviteToken": invite, "device": device })),
         )
         .await?;
         if r.status == 409 {
             // Existing user: sign in, then accept the invite.
-            let login = request("POST", api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
-                .await?
-                .into_result()?;
+            let login = request(
+                "POST",
+                api(&url, "auth/login"),
+                None,
+                json_body(&json!({ "email": email, "password": password, "device": device })),
+            )
+            .await?
+            .into_result()?;
             let tok = login["token"].as_str().unwrap_or_default().to_string();
-            request("POST", api(&url, "invites/accept"), Some(tok), json_body(&json!({ "token": invite }))).await?.into_result()?;
+            request(
+                "POST",
+                api(&url, "invites/accept"),
+                Some(tok),
+                json_body(&json!({ "token": invite })),
+            )
+            .await?
+            .into_result()?;
             login
         } else {
-            r.into_result()?
+            let registered = r.into_result()?;
+            if registered["device"]["id"].as_str().is_some() {
+                registered
+            } else {
+                // Older Portal versions register the user first. Bind Mini to a device session before onboarding proceeds.
+                if let Some(token) = registered["token"].as_str() {
+                    let _ = request("POST", api(&url, "auth/logout"), Some(token.to_owned()), None).await;
+                }
+                request("POST", api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
+                    .await?.into_result()?
+            }
         }
     } else if body["register"].as_bool().unwrap_or(false) {
         // First-time sign-up on a self-serve portal (or the first operator of a new one).
@@ -264,11 +499,18 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
             .await?
             .into_result()?
     } else {
-        request("POST", api(&url, "auth/login"), None, json_body(&json!({ "email": email, "password": password, "device": device })))
-            .await?
-            .into_result()?
+        request(
+            "POST",
+            api(&url, "auth/login"),
+            None,
+            json_body(&json!({ "email": email, "password": password, "device": device })),
+        )
+        .await?
+        .into_result()?
     };
-    let portal_token = auth["token"].as_str().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token."))?;
+    let portal_token = auth["token"].as_str().ok_or_else(|| {
+        MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token.")
+    })?;
     let user = auth["user"].clone();
 
     // Reuse the account for the same portal + user.
@@ -284,13 +526,25 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     let url_for_item = url.clone();
     let item = {
         let v = vault.clone();
-        let it = portal_token_item(&format!("Mini portal ({host})"), &url_for_item, portal_token);
-        tokio::task::spawn_blocking(move || v.create(it)).await.map_err(|e| MiniError::internal(e.to_string()))??
+        let it = portal_token_item(
+            &format!("Mini portal ({host})"),
+            &url_for_item,
+            portal_token,
+        );
+        tokio::task::spawn_blocking(move || v.create(it))
+            .await
+            .map_err(|e| MiniError::internal(e.to_string()))??
     };
-    let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?.to_string();
+    let item_id = item["id"]
+        .as_str()
+        .ok_or_else(|| MiniError::internal("Vault did not return an item id."))?
+        .to_string();
     let now = now_ms();
     let mut acct = AccountRow {
-        id: existing.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| new_id("acct")),
+        id: existing
+            .as_ref()
+            .map(|a| a.id.clone())
+            .unwrap_or_else(|| new_id("acct")),
         portal_url: url,
         user,
         me: json!({ "orgs": [] }),
@@ -305,21 +559,143 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         acct.me = me;
     }
     // `refresh_me` has set the real status (a device an administrator has not approved yet is `pending_approval`).
-    let status = state.store.account_get(&acct.id).ok().flatten().map(|a| a.status).unwrap_or_else(|| "online".into());
+    let status = state
+        .store
+        .account_get(&acct.id)
+        .ok()
+        .flatten()
+        .map(|a| a.status)
+        .unwrap_or_else(|| "online".into());
     acct.status = status.clone();
-    state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
-    state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
+    state.emit(Event::new(
+        "portal.status",
+        json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status }),
+    ));
+    state.log(
+        &mini_contract::Actor::User,
+        None,
+        "account.connected",
+        None,
+        format!("Connected to {}", acct.portal_url),
+        "ok",
+        json!({ "account": acct.id }),
+        None,
+        None,
+    );
     record_signin_epochs(state, &acct).await;
     spawn_event_sync(state);
     Ok(account_json(&acct))
 }
 
-fn hostname() -> String {
+/// This Mac's name as the Portal knows it (the device it registered).
+pub(crate) fn hostname() -> String {
     std::env::var("HOSTNAME")
         .ok()
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|s| s.trim().to_string()))
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|s| s.trim().to_string())
+        })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Mini".into())
+}
+
+// ---------------------------------------------------------------- personal account
+
+/// Where the vault item holding the personal account's password is recorded: `{ "item": <vault item id> }` under `password`.
+const PERSONAL_NS: &str = "core:portal-personal";
+const PERSONAL_EMAIL: &str = "owner@personal.mini";
+const PERSONAL_NAME: &str = "Me";
+const PERSONAL_ORG: &str = "Personal";
+
+/// Make the host's own account on its personal portal at `url` usable: sign up as the first operator with `setup_code` when
+/// the portal is new, sign in again when the token stopped working, and create its one organization. It asks the portal for
+/// `/me` every time, so the caller decides how often. The account has the fixed id that
+/// [`mini_store::Store::account_list`] leaves out: the person never sees or manages it.
+pub async fn ensure_personal(state: &S, url: &str, setup_code: Option<&str>) -> MiniResult<()> {
+    let id = mini_store::PERSONAL_ACCOUNT_ID;
+    match state.store.account_get(id)? {
+        Some(mut acct) if acct.token_item.is_some() => {
+            // The portal takes another loopback port when its own is busy.
+            if acct.portal_url != url {
+                acct.portal_url = url.to_string();
+                acct.updated_at = now_ms();
+                state.store.account_upsert(&acct)?;
+            }
+        }
+        other => personal_sign_in(state, url, setup_code, other).await?,
+    }
+    let me = match refresh_me(state, id).await {
+        Ok(me) => me,
+        // The session ran out (30 days unused), or the portal's data was removed and it is new again.
+        Err(e) if e.code == ErrorCode::Unauthenticated => {
+            personal_sign_in(state, url, setup_code, state.store.account_get(id)?).await?;
+            refresh_me(state, id).await?
+        }
+        Err(e) => return Err(e),
+    };
+    if me["orgs"].as_array().is_none_or(Vec::is_empty) {
+        let acct = account(state, id)?;
+        call(state, &acct, "POST", "orgs", json_body(&json!({ "name": PERSONAL_ORG }))).await?.into_result()?;
+        refresh_me(state, id).await?;
+    }
+    record_signin_epochs(state, &account(state, id)?).await;
+    // Start (or wake) the org event sync: it stands down while there are no accounts, and this one may be the first.
+    spawn_event_sync(state);
+    Ok(())
+}
+
+/// Get a token for the personal account and save the account row. The password is made once and kept in the vault, saved
+/// before the sign-up that uses it, so a host that stops in between can still sign in.
+async fn personal_sign_in(state: &S, url: &str, setup_code: Option<&str>, existing: Option<AccountRow>) -> MiniResult<()> {
+    let vault = state.vault()?.clone();
+    let saved = state.store.kv_get(PERSONAL_NS, "password")?.and_then(|v| v["item"].as_str().map(String::from));
+    let password = match saved.and_then(|item| vault.secret(&item, "password").ok()) {
+        Some(password) => password,
+        None => {
+            let password = random_token("pw");
+            let item = json!({ "name": "Mini personal portal", "kind": "login", "site": url, "username": PERSONAL_EMAIL, "password": password });
+            let v = vault.clone();
+            let item = tokio::task::spawn_blocking(move || v.create(item)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?;
+            state.store.kv_set(PERSONAL_NS, "password", &json!({ "item": item_id }))?;
+            password
+        }
+    };
+    let sign_up = match setup_code {
+        Some(code) => {
+            let body = json!({ "email": PERSONAL_EMAIL, "name": PERSONAL_NAME, "password": password, "setupCode": code });
+            let r = request("POST", api(url, "auth/register"), None, json_body(&body)).await?;
+            // 409: the code stays in the portal's start-up output after it was used, and the operator exists.
+            if r.status == 409 { None } else { Some(r.into_result()?) }
+        }
+        None => None,
+    };
+    let auth = match sign_up {
+        Some(auth) => auth,
+        None => request("POST", api(url, "auth/login"), None, json_body(&json!({ "email": PERSONAL_EMAIL, "password": password })))
+            .await?
+            .into_result()?,
+    };
+    let portal_token = auth["token"].as_str().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "Portal did not return a token."))?;
+    if let Some(old) = existing.as_ref().and_then(|a| a.token_item.clone()) {
+        let _ = vault.delete(&old);
+    }
+    let item = portal_token_item("Mini personal portal", url, portal_token);
+    let item = tokio::task::spawn_blocking(move || vault.create(item)).await.map_err(|e| MiniError::internal(e.to_string()))??;
+    let item_id = item["id"].as_str().ok_or_else(|| MiniError::internal("Vault did not return an item id."))?.to_string();
+    let now = now_ms();
+    let _signing_in = SigningIn::enter(mini_store::PERSONAL_ACCOUNT_ID);
+    state.store.account_upsert(&AccountRow {
+        id: mini_store::PERSONAL_ACCOUNT_ID.into(),
+        portal_url: url.to_string(),
+        user: auth["user"].clone(),
+        me: existing.as_ref().map(|a| a.me.clone()).unwrap_or_else(|| json!({ "orgs": [] })),
+        status: "online".into(),
+        token_item: Some(item_id),
+        created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
+        updated_at: now,
+    })
 }
 
 pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
@@ -331,25 +707,44 @@ async fn refresh_me_for(state: &S, id: &str, event_org: Option<&str>) -> MiniRes
     let me = call(state, &acct, "GET", "me", None).await?.into_result()?;
     // A partial success response cannot establish that a saved workspace or project disappeared.
     fn valid_children(value: &Value, key: &str, check: impl Fn(&Value) -> bool) -> bool {
-        value[key].as_array().is_some_and(|children| children.iter().all(|child| {
-            child["id"].as_str().is_some_and(|id| !id.is_empty()) && check(child)
-        }))
+        value[key].as_array().is_some_and(|children| {
+            children
+                .iter()
+                .all(|child| child["id"].as_str().is_some_and(|id| !id.is_empty()) && check(child))
+        })
     }
     if !valid_children(&me, "orgs", |org| {
-        valid_children(org, "workspaces", |ws| valid_children(ws, "projects", |_| true))
+        valid_children(org, "workspaces", |ws| {
+            valid_children(ws, "projects", |_| true)
+        })
     }) {
-        return Err(MiniError::new(ErrorCode::UpstreamError, "Portal did not return an account tree."));
+        return Err(MiniError::new(
+            ErrorCode::UpstreamError,
+            "Portal did not return an account tree.",
+        ));
     }
     let mut acct = account(state, id)?;
     let tree_changed = acct.me["orgs"] != me["orgs"];
     acct.me = me;
-    let active = if tree_changed { reconcile_active(state, &acct)? } else { None };
-    let switched = state.store.account_set_me_with_active(id, &acct.me, active.as_ref().map(|(previous, next)| (previous, next)))?;
+    let active = if tree_changed {
+        reconcile_active(state, &acct)?
+    } else {
+        None
+    };
+    let switched = state.store.account_set_me_with_active(
+        id,
+        &acct.me,
+        active.as_ref().map(|(previous, next)| (previous, next)),
+    )?;
+    accounts_changed();
     if let Some((_, context)) = active.filter(|_| switched) {
         state.emit(Event::new("context.changed", json!({ "context": context })));
     }
     if let Some(org) = event_org {
-        state.emit(Event::new("contexts.changed", json!({ "account": id, "orgId": org })));
+        state.emit(Event::new(
+            "contexts.changed",
+            json!({ "account": id, "orgId": org }),
+        ));
     } else if tree_changed {
         state.emit(Event::new("contexts.changed", json!({ "account": id })));
     }
@@ -361,17 +756,29 @@ async fn refresh_me_for(state: &S, id: &str, event_org: Option<&str>) -> MiniRes
 }
 
 fn reconcile_active(state: &S, acct: &AccountRow) -> MiniResult<Option<(Context, Context)>> {
-    let Some(active) = state.store.active_get()?.filter(|ctx| ctx.account.as_deref() == Some(acct.id.as_str())) else { return Ok(None) };
+    let Some(active) = state
+        .store
+        .active_get()?
+        .filter(|ctx| ctx.account.as_deref() == Some(acct.id.as_str()))
+    else {
+        return Ok(None);
+    };
     if context_known(acct, &active) {
         return Ok(None);
     }
-    let mut next = Context { project: None, ..active.clone() };
+    let mut next = Context {
+        project: None,
+        ..active.clone()
+    };
     if !context_known(acct, &next) {
         let local = match state.store.workspace_list()?.into_iter().next() {
             Some(ws) => ws,
             None => state.create_local_workspace("Personal", None)?,
         };
-        next = Context { workspace: local.id, ..Default::default() };
+        next = Context {
+            workspace: local.id,
+            ..Default::default()
+        };
     }
     Ok(Some((active, next)))
 }
@@ -406,7 +813,7 @@ pub fn account_tree(a: &AccountRow) -> Value {
                 .unwrap_or_default()
                 .into_iter()
                 .map(|w| {
-                    json!({
+                    let mut node = json!({
                         "id": format!("{}/{}", a.id, w["id"].as_str().unwrap_or_default()),
                         "portalId": w["id"],
                         "name": w["name"],
@@ -414,10 +821,14 @@ pub fn account_tree(a: &AccountRow) -> Value {
                         "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| json!({
                             "id": p["id"], "name": p["name"], "role": p["role"]
                         })).collect::<Vec<_>>(),
-                    })
+                    });
+                    if let Some(slug) = w["slug"].as_str() { node["slug"] = json!(slug); }
+                    node
                 })
                 .collect();
-            json!({ "id": o["id"], "name": o["name"], "role": o["role"], "workspaces": workspaces })
+            let mut node = json!({ "id": o["id"], "name": o["name"], "role": o["role"], "workspaces": workspaces });
+            if let Some(slug) = o["slug"].as_str() { node["slug"] = json!(slug); }
+            node
         })
         .collect();
     json!({
@@ -431,13 +842,19 @@ pub fn account_tree(a: &AccountRow) -> Value {
 
 /// Is `ctx` a workspace (and project) that this account's cached tree knows?
 pub fn context_known(a: &AccountRow, ctx: &Context) -> bool {
-    let Some(raw_ws) = ctx.workspace.strip_prefix(&format!("{}/", a.id)) else { return false };
+    let Some(raw_ws) = ctx.workspace.strip_prefix(&format!("{}/", a.id)) else {
+        return false;
+    };
     a.me["orgs"].as_array().into_iter().flatten().any(|o| {
         (ctx.org.is_none() || o["id"].as_str() == ctx.org.as_deref())
             && o["workspaces"].as_array().into_iter().flatten().any(|w| {
                 w["id"].as_str() == Some(raw_ws)
                     && ctx.project.as_ref().is_none_or(|p| {
-                        w["projects"].as_array().into_iter().flatten().any(|x| x["id"].as_str() == Some(p))
+                        w["projects"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|x| x["id"].as_str() == Some(p))
                     })
             })
     })
@@ -445,23 +862,42 @@ pub fn context_known(a: &AccountRow, ctx: &Context) -> bool {
 
 pub fn raw_workspace(ctx: &Context) -> Option<String> {
     let acct = ctx.account.as_ref()?;
-    ctx.workspace.strip_prefix(&format!("{acct}/")).map(String::from)
+    ctx.workspace
+        .strip_prefix(&format!("{acct}/"))
+        .map(String::from)
 }
 
 pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
+    if id == mini_store::PERSONAL_ACCOUNT_ID {
+        return Err(MiniError::new(ErrorCode::Forbidden, "The personal account belongs to this Mini and cannot be removed."));
+    }
     let acct = account(state, id)?;
     // Remove org-scoped installs from this account first: if one cannot be removed, the account stays signed in.
     let removed: Vec<_> = state
         .store
         .app_list()?
         .into_iter()
-        .filter(|a| a.source == format!("portal:{id}") || a.scope.id.as_deref().map(|s| s.starts_with(&format!("{id}/"))).unwrap_or(false))
+        .filter(|a| {
+            a.source == format!("portal:{id}")
+                || a.scope
+                    .id
+                    .as_deref()
+                    .map(|s| s.starts_with(&format!("{id}/")))
+                    .unwrap_or(false)
+        })
         .collect();
     // Off the async runtime: each uninstall can wait seconds for the app's terminals to exit. An app that could
     // not be removed keeps the account, so the person can try again (a second try skips what already went).
     let s2 = state.clone();
     let failed: Vec<(String, MiniError)> = tokio::task::spawn_blocking(move || {
-        removed.into_iter().filter_map(|app| apps::uninstall(&s2, &app.id, &app.scope, false).err().map(|e| (app.id, e))).collect()
+        removed
+            .into_iter()
+            .filter_map(|app| {
+                apps::uninstall(&s2, &app.id, &app.scope, false)
+                    .err()
+                    .map(|e| (app.id, e))
+            })
+            .collect()
     })
     .await
     .map_err(|e| MiniError::internal(e.to_string()))?;
@@ -469,42 +905,72 @@ pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
         for (app, e) in &failed {
             tracing::warn!(account = id, app = %app, error = %e.message, "disconnect could not remove an app of the account");
         }
-        let which = failed.iter().map(|(app, e)| format!("{app} ({})", e.message)).collect::<Vec<_>>().join("; ");
+        let which = failed
+            .iter()
+            .map(|(app, e)| format!("{app} ({})", e.message))
+            .collect::<Vec<_>>()
+            .join("; ");
         return Err(MiniError::new(ErrorCode::Conflict, format!("Some apps from this account could not be removed: {which}. The account was not removed; try again."))
             .with_detail(json!({ "reason": "apps_not_removed", "apps": failed.iter().map(|(app, _)| app.as_str()).collect::<Vec<_>>() })));
     }
     // Every app is gone: sign out at the Portal and delete the token.
     if let Ok(tok) = token(state, &acct) {
-        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
+        let _ = request(
+            "POST",
+            api(&acct.portal_url, "auth/logout"),
+            Some(tok),
+            json_body(&json!({})),
+        )
+        .await;
     }
     if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
         let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
+    accounts_changed();
     crate::orgdata::forget_account(state, id);
     crate::portal_gateway::forget_account(state, id);
     forget_event_sync(state, id);
     let ctx = state.current_context()?;
     if ctx.account.as_deref() == Some(id) {
-        state.store.active_set(&Context { workspace: String::new(), ..Default::default() })?;
+        state.store.active_set(&Context {
+            workspace: String::new(),
+            ..Default::default()
+        })?;
         let ws = state.store.workspace_list()?.into_iter().next();
         let next = match ws {
             Some(w) => w,
             None => state.create_local_workspace("Personal", None)?,
         };
-        let c = Context { workspace: next.id, ..Default::default() };
+        let c = Context {
+            workspace: next.id,
+            ..Default::default()
+        };
         state.store.active_set(&c)?;
         state.emit(Event::new("context.changed", json!({ "context": c })));
     }
-    state.emit(Event::new("portal.status", json!({ "account": id, "status": "removed" })));
+    state.emit(Event::new(
+        "portal.status",
+        json!({ "account": id, "status": "removed" }),
+    ));
     Ok(())
 }
 
 // ---------------------------------------------------------------- proxy and capability
 
-pub async fn proxy(state: &S, account_id: &str, method: &str, path: &str, query: Option<&str>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
+pub async fn proxy(
+    state: &S,
+    account_id: &str,
+    method: &str,
+    path: &str,
+    query: Option<&str>,
+    body: Option<(Vec<u8>, String)>,
+) -> MiniResult<PortalResponse> {
     if path.split('/').any(|s| s == "..") {
         return Err(MiniError::invalid("Invalid portal path."));
+    }
+    if dedicated_progress_transport_path(path) {
+        return Err(MiniError::not_found("Agent progress needs its dedicated transport."));
     }
     let acct = account(state, account_id)?;
     let full = match query {
@@ -512,6 +978,13 @@ pub async fn proxy(state: &S, account_id: &str, method: &str, path: &str, query:
         _ => path.to_string(),
     };
     call(state, &acct, method, &full, body).await
+}
+
+/// Reserve the progress namespace rather than letting the Host's catch-all audience inherit it.
+fn dedicated_progress_transport_path(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or("");
+    let mut parts = route.split('/').filter(|s| !s.is_empty() && *s != ".");
+    matches!((parts.next(), parts.next(), parts.next()), (Some("projects"), Some(_), Some("agent-progress")))
 }
 
 // ---------------------------------------------------------------- who writes (`via`, `viaApp`)
@@ -530,28 +1003,59 @@ pub struct Stamp {
 /// Anything else is stamped: a third-party app is always the writer (whatever it says, for whoever it acts), an agent run is
 /// "Mini agent", an external agent its name, and an app another app's worker writes for is that app.
 pub fn writer_stamp(state: &S, actor: &Actor, caller_app: Option<&str>) -> Option<Stamp> {
-    let app = |id: &str| Stamp { via: id.chars().take(60).collect(), via_app: Some(id.to_string()) };
-    let first = caller_app.is_some_and(|id| apps::find_app(state, id).ok().flatten().is_some_and(|a| apps::is_first_party(&a)));
+    let app = |id: &str| Stamp {
+        via: id.chars().take(60).collect(),
+        via_app: Some(id.to_string()),
+    };
+    let first = caller_app.is_some_and(|id| {
+        apps::find_app(state, id)
+            .ok()
+            .flatten()
+            .is_some_and(|a| apps::is_first_party(&a))
+    });
     match (caller_app, actor) {
         (None, Actor::User | Actor::System) => None,
         // no app named: only an agent or external agent with a token of its own (no app's say to trust)
-        (None, Actor::Agent { .. }) => Some(Stamp { via: "Mini agent".into(), via_app: None }),
-        (None, Actor::External { name, .. }) => Some(Stamp { via: fit_via(name, "An agent"), via_app: None }),
+        (None, Actor::Agent { .. }) => Some(Stamp {
+            via: "Mini agent".into(),
+            via_app: None,
+        }),
+        (None, Actor::External { name, .. }) => Some(Stamp {
+            via: fit_via(name, "An agent"),
+            via_app: None,
+        }),
         (None, Actor::App { app_id }) => Some(app(app_id)),
         (Some(id), _) if !first => Some(app(id)),
         (Some(_), Actor::User | Actor::System) => None,
         (Some(id), Actor::App { app_id }) if app_id == id => None,
         (Some(_), Actor::App { app_id }) => Some(app(app_id)),
-        (Some(_), Actor::Agent { .. }) => Some(Stamp { via: "Mini agent".into(), via_app: None }),
-        (Some(_), Actor::External { name, .. }) => Some(Stamp { via: fit_via(name, "An agent"), via_app: None }),
+        (Some(_), Actor::Agent { .. }) => Some(Stamp {
+            via: "Mini agent".into(),
+            via_app: None,
+        }),
+        (Some(_), Actor::External { name, .. }) => Some(Stamp {
+            via: fit_via(name, "An agent"),
+            via_app: None,
+        }),
     }
 }
 
 /// At most 60 characters with no control characters (the portal's limit for `via`), or `empty` when nothing is left.
 fn fit_via(s: &str, empty: &str) -> String {
-    let t: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().chars().take(60).collect();
+    let t: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(60)
+        .collect();
     let t = t.trim().to_string();
-    if t.is_empty() { empty.to_string() } else { t }
+    if t.is_empty() {
+        empty.to_string()
+    } else {
+        t
+    }
 }
 
 /// What kind of portal write a request is, when it carries a writer: a task (new, changed, commented on) or a message.
@@ -563,9 +1067,20 @@ pub enum Written {
 
 /// The writes whose body names its writer, by method and path segments (`portal/v1/` already off, no query).
 pub fn written(method: &str, path: &str) -> Option<Written> {
-    let segs: Vec<&str> = path.split('?').next().unwrap_or_default().split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+    let segs: Vec<&str> = path
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
     match (method.to_ascii_uppercase().as_str(), segs.as_slice()) {
-        ("POST", ["workspaces", _, "tasks"]) | ("POST", ["projects", _, "tasks"]) | ("PATCH", ["tasks", _]) | ("POST", ["tasks", _, "comments" | "move" | "request-approval" | "approve" | "reject"]) => Some(Written::Task),
+        ("POST", ["workspaces", _, "tasks"])
+        | ("POST", ["projects", _, "tasks"])
+        | ("PATCH", ["tasks", _])
+        | ("POST", ["tasks", _, "comments" | "move" | "request-approval" | "approve" | "reject"]) => {
+            Some(Written::Task)
+        }
         ("POST", ["orgs", _, "conversations", _, "messages"]) => Some(Written::Message),
         _ => None,
     }
@@ -574,7 +1089,11 @@ pub fn written(method: &str, path: &str) -> Option<Written> {
 /// Put the host's word in a write's JSON body, replacing whatever the request said: `via` always, `viaApp` on tasks only (a
 /// message has no `viaApp`). A body that is not a JSON object is refused rather than sent without it.
 pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<()> {
-    let Some(o) = body.as_object_mut() else { return Err(MiniError::invalid("A write to the portal through an app sends a JSON object.")) };
+    let Some(o) = body.as_object_mut() else {
+        return Err(MiniError::invalid(
+            "A write to the portal through an app sends a JSON object.",
+        ));
+    };
     o.insert("via".into(), json!(stamp.via));
     match (kind, &stamp.via_app) {
         (Written::Task, Some(a)) => {
@@ -590,24 +1109,48 @@ pub fn stamp_body(body: &mut Value, kind: Written, stamp: &Stamp) -> MiniResult<
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     if call.op != "request" {
-        return Err(MiniError::not_found(format!("portal.api has no operation {}.", call.op)));
+        return Err(MiniError::not_found(format!(
+            "portal.api has no operation {}.",
+            call.op
+        )));
     }
     let a = &call.args;
     let account_id = a["account"]
         .as_str()
         .map(String::from)
         .or(call.context.account.clone())
-        .or_else(|| state.store.account_list().ok().and_then(|l| l.first().map(|x| x.id.clone())))
+        .or_else(|| {
+            state
+                .store
+                .account_list()
+                .ok()
+                .and_then(|l| l.first().map(|x| x.id.clone()))
+        })
         .ok_or_else(|| MiniError::invalid("No portal account is connected."))?;
     let method = a["method"].as_str().unwrap_or("GET").to_ascii_uppercase();
     let method = method.as_str();
     // the path as sent is the path judged below: empty and `.` segments go
-    let path: String = a["path"].as_str().ok_or_else(|| MiniError::invalid("path is required"))?.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/");
+    let path: String = a["path"]
+        .as_str()
+        .ok_or_else(|| MiniError::invalid("path is required"))?
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect::<Vec<_>>()
+        .join("/");
     let path = path.as_str();
     let query = match &a["query"] {
         Value::Object(m) => Some(
             m.iter()
-                .map(|(k, v)| format!("{}={}", enc(k), enc(&v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))))
+                .map(|(k, v)| {
+                    format!(
+                        "{}={}",
+                        enc(k),
+                        enc(&v
+                            .as_str()
+                            .map(String::from)
+                            .unwrap_or_else(|| v.to_string()))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("&"),
         ),
@@ -616,12 +1159,23 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     };
     let mut body = a["body"].clone();
     // a task or message written through an app names its writer by the host's word, never the app's
-    if let (Some(kind), Some(stamp)) = (written(method, path), writer_stamp(state, &call.actor, call.app_id.as_deref())) {
+    if let (Some(kind), Some(stamp)) = (
+        written(method, path),
+        writer_stamp(state, &call.actor, call.app_id.as_deref()),
+    ) {
         stamp_body(&mut body, kind, &stamp)?;
     }
-    let body = if body.is_null() { None } else { json_body(&body) };
+    let body = if body.is_null() {
+        None
+    } else {
+        json_body(&body)
+    };
     let r = proxy(state, &account_id, method, path, query.as_deref(), body).await?;
-    let body = if r.content_type.contains("json") { r.json() } else { Value::String(String::from_utf8_lossy(&r.body).into_owned()) };
+    let body = if r.content_type.contains("json") {
+        r.json()
+    } else {
+        Value::String(String::from_utf8_lossy(&r.body).into_owned())
+    };
     Ok(CapOutput::Json(json!({ "status": r.status, "body": body })))
 }
 
@@ -631,8 +1185,14 @@ pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
 /// organization settings, `values` is empty.
 pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Value> {
     let empty = |org: Option<&str>| json!({ "appId": app_id, "orgId": org, "level": null, "values": {}, "sources": {}, "fetchedAt": null, "stale": false });
-    let (Some(account), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return Ok(empty(None)) };
-    let key = format!("{account}:{org}:{app_id}:{}:{}", ctx.workspace, ctx.project.as_deref().unwrap_or(""));
+    let (Some(account), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else {
+        return Ok(empty(None));
+    };
+    let key = format!(
+        "{account}:{org}:{app_id}:{}:{}",
+        ctx.workspace,
+        ctx.project.as_deref().unwrap_or("")
+    );
     let mut params: Vec<String> = Vec::new();
     if let Some(w) = raw_workspace(ctx) {
         params.push(format!("workspace={}", enc(&w)));
@@ -640,7 +1200,16 @@ pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Va
     if let Some(p) = &ctx.project {
         params.push(format!("project={}", enc(p)));
     }
-    let path = format!("orgs/{}/apps/{}/config{}", enc(org), enc(app_id), if params.is_empty() { String::new() } else { format!("?{}", params.join("&")) });
+    let path = format!(
+        "orgs/{}/apps/{}/config{}",
+        enc(org),
+        enc(app_id),
+        if params.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", params.join("&"))
+        }
+    );
     let acct = self::account(state, account)?;
     let fresh = match call(state, &acct, "GET", &path, None).await {
         Ok(r) if r.ok() => Some(r.json()),
@@ -661,7 +1230,9 @@ pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Va
             cached["stale"] = json!(true);
             Ok(cached)
         }
-        None => Ok(json!({ "appId": app_id, "orgId": org, "level": null, "values": {}, "sources": {}, "fetchedAt": null, "stale": true })),
+        None => Ok(
+            json!({ "appId": app_id, "orgId": org, "level": null, "values": {}, "sources": {}, "fetchedAt": null, "stale": true }),
+        ),
     }
 }
 
@@ -680,9 +1251,28 @@ pub fn enc(s: &str) -> String {
 // ---------------------------------------------------------------- catalog, downloads, templates
 
 /// Portal listings for the catalog, normalized to the host listing shape.
-pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
-    let mut out = Vec::new();
-    let Ok(accounts) = state.store.account_list() else { return out };
+#[derive(Default)]
+pub(crate) struct CatalogRead {
+    pub entries: Vec<Value>,
+    pub checked_accounts: BTreeSet<String>,
+}
+
+pub(crate) async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> CatalogRead {
+    catalog_entries(state, ctx, q, None).await.unwrap_or_default()
+}
+
+/// For a manual update of a Portal-installed package, check only its recorded source and surface
+/// a failed check instead of treating an unreachable catalogue as an empty one.
+pub(crate) async fn catalog_for_update(state: &S, ctx: &Context, account_id: &str) -> MiniResult<Vec<Value>> {
+    Ok(catalog_entries(state, ctx, None, Some(account_id)).await?.entries)
+}
+
+async fn catalog_entries(state: &S, ctx: &Context, q: Option<&str>, only_account: Option<&str>) -> MiniResult<CatalogRead> {
+    let mut out = CatalogRead::default();
+    let accounts = match only_account {
+        Some(id) => vec![account(state, id)?],
+        None => state.store.account_list()?,
+    };
     for acct in accounts {
         let mut params: Vec<String> = Vec::new();
         if ctx.account.as_deref() == Some(acct.id.as_str()) {
@@ -699,21 +1289,47 @@ pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
         if let Some(q) = q.filter(|q| !q.is_empty()) {
             params.push(format!("q={}", enc(q)));
         }
-        let path = if params.is_empty() { "catalog".to_string() } else { format!("catalog?{}", params.join("&")) };
+        let path = if params.is_empty() {
+            "catalog".to_string()
+        } else {
+            format!("catalog?{}", params.join("&"))
+        };
         let resp = match call(state, &acct, "GET", &path, None).await {
             Ok(r) if r.ok() => r.json(),
+            Ok(r) if only_account.is_some() => r.into_result()?,
+            Err(e) if only_account.is_some() => {
+                if e.code == ErrorCode::UpstreamError {
+                    return Err(MiniError::new(ErrorCode::UpstreamError, "Mini couldn’t check this app’s Portal for updates. The installed app is unchanged.")
+                        .with_detail(json!({"reason": "portal_catalog_unavailable"})));
+                }
+                return Err(e);
+            }
             _ => continue,
         };
-        let items = resp.as_array().cloned().or_else(|| resp["items"].as_array().cloned()).unwrap_or_default();
+        let Some(items) = resp.as_array().or_else(|| resp["items"].as_array()) else { continue };
+        out.checked_accounts.insert(acct.id.clone());
         for it in items {
             let manifest = it.get("manifest").cloned().unwrap_or(Value::Null);
-            let pid = it["packageId"].as_str().or(it["id"].as_str()).or(manifest["id"].as_str()).unwrap_or_default().to_string();
+            let pid = it["packageId"]
+                .as_str()
+                .or(it["id"].as_str())
+                .or(manifest["id"].as_str())
+                .unwrap_or_default()
+                .to_string();
             if pid.is_empty() {
                 continue;
             }
-            let scope_kind = it["scopeKind"].as_str().or(it["scope"]["kind"].as_str()).or(it["scope_kind"].as_str()).unwrap_or("public");
-            let scope_id = it.get("scopeId").cloned().or_else(|| it["scope"].get("id").cloned()).unwrap_or(Value::Null);
-            out.push(json!({
+            let scope_kind = it["scopeKind"]
+                .as_str()
+                .or(it["scope"]["kind"].as_str())
+                .or(it["scope_kind"].as_str())
+                .unwrap_or("public");
+            let scope_id = it
+                .get("scopeId")
+                .cloned()
+                .or_else(|| it["scope"].get("id").cloned())
+                .unwrap_or(Value::Null);
+            let mut entry = json!({
                 "packageId": pid,
                 "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
                 "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
@@ -727,19 +1343,37 @@ pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
                 "sha256": it.get("sha256").cloned().unwrap_or(Value::Null),
                 "manifest": manifest,
                 "source": format!("portal:{}", acct.id),
-            }));
+            });
+            if let Some(rollout) = it.get("rollout") {
+                entry["rollout"] = rollout.clone();
+            }
+            // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
+            let blocked: Vec<Value> = it["blockedVersions"].as_array().into_iter().flatten()
+                .filter_map(|b| Some(json!({"version": b["version"].as_str()?, "blockedAt": b["blockedAt"].as_i64()})))
+                .collect();
+            if !blocked.is_empty() {
+                entry["blockedVersions"] = json!(blocked);
+            }
+            out.entries.push(entry);
         }
     }
-    out
+    Ok(out)
 }
 
-pub async fn download(state: &S, account_id: &str, package_id: &str, version: Option<&str>) -> MiniResult<Vec<u8>> {
+pub async fn download(
+    state: &S,
+    account_id: &str,
+    package_id: &str,
+    version: Option<&str>,
+) -> MiniResult<Vec<u8>> {
     let acct = account(state, account_id)?;
     let pid = enc(package_id);
     let version = match version {
         Some(v) => v.to_string(),
         None => {
-            let info = call(state, &acct, "GET", &format!("packages/{pid}"), None).await?.into_result()?;
+            let info = call(state, &acct, "GET", &format!("packages/{pid}"), None)
+                .await?
+                .into_result()?;
             info["latestVersion"]
                 .as_str()
                 .or(info["version"].as_str())
@@ -748,7 +1382,14 @@ pub async fn download(state: &S, account_id: &str, package_id: &str, version: Op
                 .to_string()
         }
     };
-    let r = call(state, &acct, "GET", &format!("packages/{pid}/versions/{}/download", enc(&version)), None).await?;
+    let r = call(
+        state,
+        &acct,
+        "GET",
+        &format!("packages/{pid}/versions/{}/download", enc(&version)),
+        None,
+    )
+    .await?;
     if !r.ok() {
         return Err(r.into_result().unwrap_err());
     }
@@ -759,25 +1400,50 @@ pub async fn download(state: &S, account_id: &str, package_id: &str, version: Op
 fn publisher_name(v: Option<&Value>) -> Option<String> {
     match v? {
         Value::String(s) => Some(s.clone()),
-        Value::Object(o) => o.get("name").or_else(|| o.get("id")).and_then(Value::as_str).map(String::from),
+        Value::Object(o) => o
+            .get("name")
+            .or_else(|| o.get("id"))
+            .and_then(Value::as_str)
+            .map(String::from),
         _ => None,
     }
 }
 
 /// On switch to a portal workspace: install `required` template apps, remember the suggested ones.
 pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
-    let (Some(acct_id), Some(org)) = (ctx.account.clone(), ctx.org.clone()) else { return Ok(json!({ "installed": [], "suggested": [] })) };
+    let (Some(acct_id), Some(org)) = (ctx.account.clone(), ctx.org.clone()) else {
+        return Ok(json!({ "installed": [], "suggested": [] }));
+    };
     let acct = account(state, &acct_id)?;
     let ws = raw_workspace(ctx).unwrap_or_default();
-    let resp = call(state, &acct, "GET", &format!("orgs/{}/templates/effective?workspace={}", enc(&org), enc(&ws)), None)
-        .await?
-        .into_result()?;
-    let items = resp.as_array().cloned().or_else(|| resp["items"].as_array().cloned()).unwrap_or_default();
-    let scope = Scope { kind: ScopeKind::Workspace, id: Some(ctx.workspace.clone()) };
+    let resp = call(
+        state,
+        &acct,
+        "GET",
+        &format!(
+            "orgs/{}/templates/effective?workspace={}",
+            enc(&org),
+            enc(&ws)
+        ),
+        None,
+    )
+    .await?
+    .into_result()?;
+    let items = resp
+        .as_array()
+        .cloned()
+        .or_else(|| resp["items"].as_array().cloned())
+        .unwrap_or_default();
+    let scope = Scope {
+        kind: ScopeKind::Workspace,
+        id: Some(ctx.workspace.clone()),
+    };
     let mut installed = Vec::new();
     let mut suggested = Vec::new();
     for it in items {
-        let Some(pid) = it["packageId"].as_str() else { continue };
+        let Some(pid) = it["packageId"].as_str() else {
+            continue;
+        };
         if it["required"].as_bool().unwrap_or(false) {
             let present = apps::visible_app(state, ctx, pid)?.is_some();
             if present {
@@ -788,13 +1454,21 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             let fetched = if mini_contract::namespace::id_is_reserved(pid) {
                 apps::local_package_bytes(pid).map(|b| (b, "local".to_string()))
             } else {
-                download(state, &acct_id, pid, it["version"].as_str()).await.map(|b| (b, format!("portal:{acct_id}")))
+                download(state, &acct_id, pid, it["version"].as_str())
+                    .await
+                    .map(|b| (b, format!("portal:{acct_id}")))
             };
             match fetched {
                 Ok((bytes, source)) => match apps::parse_package(bytes) {
                     // Outside this Mini's range: not suggested and not installed; the log says why.
-                    Ok(pkg) if apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).is_err() => {
-                        let why = apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).err().map(|e| e.message).unwrap_or_default();
+                    Ok(pkg)
+                        if apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))
+                            .is_err() =>
+                    {
+                        let why = apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))
+                            .err()
+                            .map(|e| e.message)
+                            .unwrap_or_default();
                         tracing::warn!(package = pid, error = %why, "required app is outside this Mini's version range");
                     }
                     Ok(pkg) if pkg.manifest.audience.as_deref() == Some("person") => {
@@ -802,27 +1476,54 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
                         suggestion["required"] = Value::Bool(false);
                         suggested.push(suggestion);
                     }
-                    Ok(pkg) => match apps::begin_install(state, pkg.bytes, scope.clone(), &source, true, true) {
+                    Ok(pkg) => match apps::begin_install(
+                        state,
+                        pkg.bytes,
+                        scope.clone(),
+                        &source,
+                        true,
+                        true,
+                    ) {
                         Ok(_) => installed.push(pid.to_string()),
-                        Err(e) => tracing::warn!(package = pid, error = %e.message, "required app install failed"),
+                        Err(e) => {
+                            tracing::warn!(package = pid, error = %e.message, "required app install failed")
+                        }
                     },
-                    Err(e) => tracing::warn!(package = pid, error = %e.message, "required app package was invalid"),
+                    Err(e) => {
+                        tracing::warn!(package = pid, error = %e.message, "required app package was invalid")
+                    }
                 },
-                Err(e) => tracing::warn!(package = pid, error = %e.message, "required app download failed"),
+                Err(e) => {
+                    tracing::warn!(package = pid, error = %e.message, "required app download failed")
+                }
             }
         } else {
             suggested.push(it.clone());
         }
     }
-    state.store.kv_set("core:suggestions", &ctx.workspace, &Value::Array(suggested.clone()))?;
+    state.store.kv_set(
+        "core:suggestions",
+        &ctx.workspace,
+        &Value::Array(suggested.clone()),
+    )?;
     if !suggested.is_empty() || !installed.is_empty() {
-        state.emit(Event::new("catalog.changed", json!({ "workspace": ctx.workspace, "installed": installed, "suggested": suggested })));
+        state.emit(Event::new(
+            "catalog.changed",
+            json!({ "workspace": ctx.workspace, "installed": installed, "suggested": suggested }),
+        ));
     }
     Ok(json!({ "installed": installed, "suggested": suggested }))
 }
 
 /// `POST /api/v1/packages/publish` → portal `POST /packages` (multipart).
-pub async fn publish(state: &S, account_id: &str, bytes: Vec<u8>, scope_kind: &str, scope_id: Option<&str>, availability: Option<&str>) -> MiniResult<Value> {
+pub async fn publish(
+    state: &S,
+    account_id: &str,
+    bytes: Vec<u8>,
+    scope_kind: &str,
+    scope_id: Option<&str>,
+    availability: Option<&str>,
+) -> MiniResult<Value> {
     let pkg = apps::parse_package(bytes)?;
     let acct = account(state, account_id)?;
     let boundary = format!("----mini{}", &random_token("b")[2..26]);
@@ -846,14 +1547,24 @@ pub async fn publish(state: &S, account_id: &str, bytes: Vec<u8>, scope_kind: &s
     );
     body.extend_from_slice(&pkg.bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    let r = call(state, &acct, "POST", "packages", Some((body, format!("multipart/form-data; boundary={boundary}")))).await?;
+    let r = call(
+        state,
+        &acct,
+        "POST",
+        "packages",
+        Some((body, format!("multipart/form-data; boundary={boundary}"))),
+    )
+    .await?;
     let out = r.into_result()?;
     state.log(
         &mini_contract::Actor::User,
         Some(&pkg.manifest.id),
         "package.published",
         None,
-        format!("Published {} {} to {}", pkg.manifest.name, pkg.manifest.version, acct.portal_url),
+        format!(
+            "Published {} {} to {}",
+            pkg.manifest.name, pkg.manifest.version, acct.portal_url
+        ),
         "ok",
         json!({ "scopeKind": scope_kind, "scopeId": scope_id, "sha256": pkg.sha256 }),
         None,
@@ -881,7 +1592,11 @@ const FAILURE_BACKOFF_MAX_MS: i64 = 60_000;
 const UNSUPPORTED_RECHECK_MS: i64 = 10 * 60_000;
 
 fn poll_interval_ms() -> i64 {
-    std::env::var(POLL_ENV).ok().and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(DEFAULT_POLL_MS).clamp(50, 10 * 60_000)
+    std::env::var(POLL_ENV)
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .unwrap_or(DEFAULT_POLL_MS)
+        .clamp(50, 10 * 60_000)
 }
 
 /// One entry of an org's event feed (`GET /orgs/{org}/events`), already filtered by the portal to what this member may see.
@@ -908,10 +1623,19 @@ impl OrgEvent {
             Some(Value::Null) | None => json!({}),
             Some(d) => d.clone(),
         };
-        let nested = |outer: &str, inner: &str| v[outer][inner].as_str().filter(|s| !s.is_empty()).map(String::from);
+        let nested = |outer: &str, inner: &str| {
+            v[outer][inner]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
         Some(OrgEvent {
             seq: v["seq"].as_u64()?,
-            ts: v.get("ts").or_else(|| v.get("at")).cloned().unwrap_or(Value::Null),
+            ts: v
+                .get("ts")
+                .or_else(|| v.get("at"))
+                .cloned()
+                .unwrap_or(Value::Null),
             action: text("action").or_else(|| text("type"))?,
             actor_id: text("actorId").unwrap_or_default(),
             workspace_id: text("workspaceId").or_else(|| nested("scope", "workspaceId")),
@@ -935,7 +1659,12 @@ impl OrgEvent {
             "account": account, "orgId": org, "seq": self.seq, "ts": self.ts, "action": self.action,
             "actorId": self.actor_id, "detail": detail,
         });
-        for (k, v) in [("workspaceId", &self.workspace_id), ("projectId", &self.project_id), ("targetType", &self.target_type), ("targetId", &self.target_id)] {
+        for (k, v) in [
+            ("workspaceId", &self.workspace_id),
+            ("projectId", &self.project_id),
+            ("targetType", &self.target_type),
+            ("targetId", &self.target_id),
+        ] {
             if let Some(v) = v {
                 m[k] = json!(v);
             }
@@ -956,13 +1685,21 @@ impl OrgEvent {
 
     /// The app a collab event belongs to: its target is `<appId>/<room>`.
     pub fn collab_app(&self) -> Option<&str> {
-        self.target_id.as_deref().and_then(|t| t.rsplit_once('/')).map(|(app, _)| app).filter(|a| !a.is_empty())
+        self.target_id
+            .as_deref()
+            .and_then(|t| t.rsplit_once('/'))
+            .map(|(app, _)| app)
+            .filter(|a| !a.is_empty())
     }
 
     /// The payload of `portal.collab.*`: the feed event as the portal sent it (`scope`, `target`, `data`), plus the account.
     pub fn collab_payload(&self, account: &str, org: &str, me: Option<&str>) -> Value {
-        let mut scope = json!({ "kind": if self.project_id.is_some() { "project" } else { "workspace" } });
-        for (k, v) in [("workspaceId", &self.workspace_id), ("projectId", &self.project_id)] {
+        let mut scope =
+            json!({ "kind": if self.project_id.is_some() { "project" } else { "workspace" } });
+        for (k, v) in [
+            ("workspaceId", &self.workspace_id),
+            ("projectId", &self.project_id),
+        ] {
             if let Some(v) = v {
                 scope[k] = json!(v);
             }
@@ -978,7 +1715,9 @@ impl OrgEvent {
 /// Forwards a collab room event to the shell (untagged) and to the app the room belongs to (an app token only receives events
 /// tagged with its own id, ws.rs `visible`). Anything that is not a collab event is left alone.
 fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option<&str>) {
-    let Some(kind) = event.collab_kind() else { return };
+    let Some(kind) = event.collab_kind() else {
+        return;
+    };
     let payload = event.collab_payload(account, org, me);
     state.emit(Event::new(kind, payload.clone()));
     if let Some(app) = event.collab_app() {
@@ -1005,14 +1744,19 @@ fn message_payload(event: &OrgEvent, account: &str, org: &str, me: Option<&str>)
 }
 
 /// Enabled apps that declare and hold `collab.messages`.
+///
+/// Reads the host's cached app list (W10 #1): every message would otherwise reload and parse each installed
+/// manifest. The cache is invalidated on any app mutation, so an install or toggle is seen on the next message.
 fn message_apps(state: &S) -> Vec<String> {
-    let mut ids: Vec<String> = state
-        .store
-        .app_list()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|a| a.enabled && a.manifest.declares(MESSAGES_CAPABILITY).is_some() && crate::dispatch::grant_constraints(state, a, MESSAGES_CAPABILITY).is_ok())
-        .map(|a| a.id)
+    let installed = state.cached_apps().unwrap_or_default();
+    let mut ids: Vec<String> = installed
+        .iter()
+        .filter(|a| {
+            a.enabled && apps::host_compatible(a)
+                && a.manifest.declares(MESSAGES_CAPABILITY).is_some()
+                && crate::dispatch::grant_constraints(state, a, MESSAGES_CAPABILITY).is_ok()
+        })
+        .map(|a| a.id.clone())
         .collect();
     ids.sort();
     ids.dedup();
@@ -1034,13 +1778,30 @@ fn emit_message(state: &S, event: &OrgEvent, account: &str, org: &str, me: Optio
 
 /// Where a messages call goes: the connected account and org named by `account`/`org`, or the only one there is. Not being
 /// connected is reported like an unreachable portal (`upstream_error`), so a client keeps its queue instead of dropping it.
-pub fn messages_target(state: &S, account: Option<&str>, org: Option<&str>) -> MiniResult<(AccountRow, String)> {
+///
+/// On a host that runs a personal portal, a call that names neither goes by the context the person is in: a personal
+/// workspace has the host's own account and nothing else, a team one has the connected accounts and never the host's own.
+pub fn messages_target(
+    state: &S,
+    account: Option<&str>,
+    org: Option<&str>,
+) -> MiniResult<(AccountRow, String)> {
+    let unnamed = account.is_none() && org.is_none();
+    let in_personal = unnamed && state.personal_portal.is_some() && state.current_context()?.account.is_none();
     let mut hits = Vec::new();
-    for a in state.store.account_list()? {
+    for a in state.store.account_list_with_personal()? {
         if account.is_some_and(|x| x != a.id) {
             continue;
         }
-        let orgs: Vec<String> = a.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+        if unnamed && (a.id == mini_store::PERSONAL_ACCOUNT_ID) != in_personal {
+            continue;
+        }
+        let orgs: Vec<String> = a.me["orgs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o["id"].as_str().map(String::from))
+            .collect();
         for id in orgs {
             if org.is_none_or(|x| x == id) {
                 hits.push((a.clone(), id));
@@ -1048,23 +1809,38 @@ pub fn messages_target(state: &S, account: Option<&str>, org: Option<&str>) -> M
         }
     }
     match hits.len() {
-        0 => Err(MiniError::new(ErrorCode::UpstreamError, "Not connected to the portal of this organization.")),
+        0 => Err(MiniError::new(
+            ErrorCode::UpstreamError,
+            "Not connected to the portal of this organization.",
+        )),
         1 => Ok(hits.remove(0)),
-        _ => Err(MiniError::invalid("Several organizations are connected: name one with org (and account).")),
+        _ => Err(MiniError::invalid(
+            "Several organizations are connected: name one with org (and account).",
+        )),
     }
 }
 
 /// Where a collab room lives: the connected account whose cached tree has this workspace or project, its org, and the portal's own
 /// id of the scope. `scope_id` may carry the account prefix of a context workspace (`<account>/<workspace>`).
-pub fn collab_target(state: &S, account: Option<&str>, org: Option<&str>, scope_kind: &str, scope_id: &str) -> MiniResult<(AccountRow, String, String)> {
+pub fn collab_target(
+    state: &S,
+    account: Option<&str>,
+    org: Option<&str>,
+    scope_kind: &str,
+    scope_id: &str,
+) -> MiniResult<(AccountRow, String, String)> {
     if !matches!(scope_kind, "workspace" | "project") {
-        return Err(MiniError::invalid("A room belongs to a workspace or a project."));
+        return Err(MiniError::invalid(
+            "A room belongs to a workspace or a project.",
+        ));
     }
     for a in state.store.account_list()? {
         if account.is_some_and(|x| x != a.id) {
             continue;
         }
-        let raw = scope_id.strip_prefix(&format!("{}/", a.id)).unwrap_or(scope_id);
+        let raw = scope_id
+            .strip_prefix(&format!("{}/", a.id))
+            .unwrap_or(scope_id);
         let found = a.me["orgs"].as_array().into_iter().flatten().find_map(|o| {
             let id = o["id"].as_str()?;
             if org.is_some_and(|x| x != id) {
@@ -1073,7 +1849,13 @@ pub fn collab_target(state: &S, account: Option<&str>, org: Option<&str>, scope_
             let mut workspaces = o["workspaces"].as_array().into_iter().flatten();
             let hit = match scope_kind {
                 "workspace" => workspaces.any(|w| w["id"].as_str() == Some(raw)),
-                _ => workspaces.any(|w| w["projects"].as_array().into_iter().flatten().any(|p| p["id"].as_str() == Some(raw))),
+                _ => workspaces.any(|w| {
+                    w["projects"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|p| p["id"].as_str() == Some(raw))
+                }),
             };
             hit.then(|| id.to_string())
         });
@@ -1082,7 +1864,9 @@ pub fn collab_target(state: &S, account: Option<&str>, org: Option<&str>, scope_
             return Ok((a, org, raw));
         }
     }
-    Err(MiniError::not_found("This workspace or project is not on a connected portal."))
+    Err(MiniError::not_found(
+        "This workspace or project is not on a connected portal.",
+    ))
 }
 
 /// One answer of the feed: `{events, nextSeq/cursor, resync}`.
@@ -1097,12 +1881,24 @@ pub struct EventPage {
 
 /// Read an answer. `since` stands in for a missing `nextSeq`/`cursor`; events come back in `seq` order.
 pub fn parse_page(v: &Value, since: u64) -> EventPage {
-    let raw = v["events"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let raw = v["events"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let mut events: Vec<OrgEvent> = raw.iter().filter_map(OrgEvent::parse).collect();
     events.sort_by_key(|e| e.seq);
     let last = events.last().map(|e| e.seq).unwrap_or(since);
-    let next_seq = v["nextSeq"].as_u64().or_else(|| v["cursor"].as_u64()).or_else(|| v["head"].as_u64()).unwrap_or(last);
-    EventPage { next_seq, resync: v["resync"].as_bool().unwrap_or(false), raw_len: raw.len(), events }
+    let next_seq = v["nextSeq"]
+        .as_u64()
+        .or_else(|| v["cursor"].as_u64())
+        .or_else(|| v["head"].as_u64())
+        .unwrap_or(last);
+    EventPage {
+        next_seq,
+        resync: v["resync"].as_bool().unwrap_or(false),
+        raw_len: raw.len(),
+        events,
+    }
 }
 
 /// What a batch of events means for the host's caches and for the screens.
@@ -1128,13 +1924,29 @@ impl Effects {
     }
     /// The names in `portal.invalidate.scopes`, in a fixed order.
     pub fn scopes(&self) -> Vec<&'static str> {
-        [("tasks", self.tasks), ("snapshots", self.snapshots), ("members", self.members), ("catalog", self.catalog), ("tree", self.tree), ("policy", self.org_data)]
-            .into_iter()
-            .filter_map(|(n, on)| on.then_some(n))
-            .collect()
+        [
+            ("tasks", self.tasks),
+            ("snapshots", self.snapshots),
+            ("members", self.members),
+            ("catalog", self.catalog),
+            ("tree", self.tree),
+            ("policy", self.org_data),
+        ]
+        .into_iter()
+        .filter_map(|(n, on)| on.then_some(n))
+        .collect()
     }
     fn all() -> Effects {
-        Effects { tasks: true, snapshots: true, members: true, catalog: true, tree: true, org_data: true, gateway: true, ..Default::default() }
+        Effects {
+            tasks: true,
+            snapshots: true,
+            members: true,
+            catalog: true,
+            tree: true,
+            org_data: true,
+            gateway: true,
+            ..Default::default()
+        }
     }
 }
 
@@ -1193,7 +2005,12 @@ fn cursor_key(account: &str, org: &str) -> String {
 
 /// The newest `seq` this host has handled for `(account, org)`; `None` before the first poll.
 pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
-    state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
+    state
+        .store
+        .kv_get(CURSOR_NS, &cursor_key(account, org))
+        .ok()
+        .flatten()
+        .and_then(|v| v["since"].as_u64())
 }
 
 /// The portal epoch this host last saw for `(account, org)`, handed to rooms with each read (`collab_forward` in api.rs).
@@ -1202,7 +2019,12 @@ pub fn restore_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
 }
 
 fn event_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
-    state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["epoch"].as_i64())
+    state
+        .store
+        .kv_get(CURSOR_NS, &cursor_key(account, org))
+        .ok()
+        .flatten()
+        .and_then(|v| v["epoch"].as_i64())
 }
 
 fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
@@ -1210,13 +2032,20 @@ fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
     if let Some(epoch) = event_epoch(state, account, org) {
         value["epoch"] = json!(epoch);
     }
-    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &value) {
+    if let Err(e) = state
+        .store
+        .kv_set(CURSOR_NS, &cursor_key(account, org), &value)
+    {
         tracing::warn!(account, org, error = %e.message, "could not save the portal event cursor");
     }
 }
 
 fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64) {
-    if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": cursor, "epoch": epoch, "at": now_ms() })) {
+    if let Err(e) = state.store.kv_set(
+        CURSOR_NS,
+        &cursor_key(account, org),
+        &json!({ "since": cursor, "epoch": epoch, "at": now_ms() }),
+    ) {
         tracing::warn!(account, org, error = %e.message, "could not save the portal event epoch");
     }
 }
@@ -1226,19 +2055,38 @@ fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64)
 /// Only the epoch is saved, not a cursor, so the first poll still starts from the head as a baseline. A sign-in whose
 /// feed read fails saves nothing, and that host's first poll still counts as a restore: the safe side, a re-send.
 async fn record_signin_epochs(state: &S, acct: &AccountRow) {
-    let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+    let orgs: Vec<String> = acct.me["orgs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|o| o["id"].as_str().map(String::from))
+        .collect();
     for org in orgs {
         if event_epoch(state, &acct.id, &org).is_some() {
             continue;
         }
-        let epoch = match call(state, acct, "GET", &format!("orgs/{}/events?limit=1", enc(&org)), None).await {
+        let epoch = match call(
+            state,
+            acct,
+            "GET",
+            &format!("orgs/{}/events?limit=1", enc(&org)),
+            None,
+        )
+        .await
+        {
             Ok(r) if r.status < 300 => r.into_result().ok().and_then(|b| b["epoch"].as_i64()),
             _ => None,
         };
         let Some(epoch) = epoch else { continue };
         // A cursor saved by an older host (no epoch) keeps its `since`, so the feed still resumes where it stopped.
         let key = cursor_key(&acct.id, &org);
-        let mut value = state.store.kv_get(CURSOR_NS, &key).ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        let mut value = state
+            .store
+            .kv_get(CURSOR_NS, &key)
+            .ok()
+            .flatten()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
         value["epoch"] = json!(epoch);
         value["at"] = json!(now_ms());
         if let Err(e) = state.store.kv_set(CURSOR_NS, &key, &value) {
@@ -1295,77 +2143,187 @@ impl SigningIn {
 impl Drop for SigningIn {
     fn drop(&mut self) {
         signing_in().lock().unwrap().remove(&self.0);
+        accounts_changed();
     }
 }
+
+/// Bumped, with a wake of every event-sync task, whenever what the sync watches may have changed in a way the store's
+/// account revision does not show: a sign-in ended or an org watcher stopped.
+static SYNC_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn sync_kick() -> &'static tokio::sync::Notify {
+    static KICK: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    KICK.get_or_init(tokio::sync::Notify::new)
+}
+
+/// The accounts, a sign-in or a watcher changed: wake the event-sync supervisor and the org watchers to look again.
+fn accounts_changed() {
+    SYNC_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    sync_kick().notify_waiters();
+}
+
+/// What the event sync has to react to, read without touching the store: the account revision and [`SYNC_GENERATION`].
+fn sync_mark(state: &S) -> (u64, u64) {
+    (
+        state.store.account_revision(),
+        SYNC_GENERATION.load(std::sync::atomic::Ordering::SeqCst),
+    )
+}
+
+/// The accounts, from the host's revision-checked cache: the store is read only after an account changed.
+/// On a host that runs a personal portal the host's own account is in the list too, so its events sync like any other's.
+fn sync_accounts(state: &S) -> Arc<Vec<AccountRow>> {
+    #[cfg(test)]
+    probe::read(state.store.account_revision());
+    let accounts = state.cached_accounts().unwrap_or_default();
+    if state.personal_portal.is_none() {
+        return accounts;
+    }
+    match state.store.account_get(mini_store::PERSONAL_ACCOUNT_ID) {
+        Ok(Some(own)) => {
+            let mut all = (*accounts).clone();
+            all.push(own);
+            Arc::new(all)
+        }
+        _ => accounts,
+    }
+}
+
+/// How long an idle event-sync task waits before it checks the accounts anyway (a cheap counter comparison). Every account
+/// change in this module wakes it at once; this only bounds how stale it can get if something writes accounts elsewhere.
+const SYNC_IDLE_CHECK: Duration = Duration::from_secs(60);
 
 fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
     f(rt().lock().unwrap().entry(key.clone()).or_default())
 }
 
-struct SseFrame { event: String, id: Option<String>, data: String }
+struct SseFrame {
+    event: String,
+    id: Option<String>,
+    data: String,
+}
 
 fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
     let mut frames = Vec::new();
     loop {
-        let lf = buffer.windows(2).position(|w| w == b"\n\n").map(|at| (at, 2));
-        let crlf = buffer.windows(4).position(|w| w == b"\r\n\r\n").map(|at| (at, 4));
-        let Some((end, delimiter)) = [lf, crlf].into_iter().flatten().min_by_key(|(at, _)| *at) else { break };
-        let mut frame = SseFrame { event: "message".into(), id: None, data: String::new() };
+        let lf = buffer
+            .windows(2)
+            .position(|w| w == b"\n\n")
+            .map(|at| (at, 2));
+        let crlf = buffer
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map(|at| (at, 4));
+        let Some((end, delimiter)) = [lf, crlf].into_iter().flatten().min_by_key(|(at, _)| *at)
+        else {
+            break;
+        };
+        let mut frame = SseFrame {
+            event: "message".into(),
+            id: None,
+            data: String::new(),
+        };
         for mut line in buffer[..end].split(|b| *b == b'\n') {
-            if line.last() == Some(&b'\r') { line = &line[..line.len() - 1]; }
-            if line.first() == Some(&b':') { continue; }
+            if line.last() == Some(&b'\r') {
+                line = &line[..line.len() - 1];
+            }
+            if line.first() == Some(&b':') {
+                continue;
+            }
             let text = String::from_utf8_lossy(line);
             let (field, value) = text.split_once(':').unwrap_or((&text, ""));
             let value = value.strip_prefix(' ').unwrap_or(value);
             match field {
                 "event" => frame.event = value.to_string(),
                 "id" if !value.contains('\0') => frame.id = Some(value.to_string()),
-                "data" => { frame.data.push_str(value); frame.data.push('\n'); },
+                "data" => {
+                    frame.data.push_str(value);
+                    frame.data.push('\n');
+                }
                 _ => {}
             }
         }
-        if frame.data.ends_with('\n') { frame.data.pop(); }
-        if !frame.data.is_empty() { frames.push(frame); }
+        if frame.data.ends_with('\n') {
+            frame.data.pop();
+        }
+        if !frame.data.is_empty() {
+            frames.push(frame);
+        }
         buffer.drain(..end + delimiter);
     }
     frames
 }
 
-async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Option<u64>) -> MiniResult<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>> {
+/// Start the authenticated Portal SSE response. Bounds connection and headers, not the lifetime of a healthy stream.
+pub async fn request_event_stream(url: &str, authorization: &str, cursor: Option<u64>) -> MiniResult<reqwest::Response> {
+    let request = sse_client()?
+        .get(url)
+        .header("Authorization", authorization)
+        .header("Accept", "text/event-stream")
+        .header("Last-Event-ID", cursor.map(|n| n.to_string()).unwrap_or_default());
+    let upstream = |message: String| MiniError::new(ErrorCode::UpstreamError, message);
+    match tokio::time::timeout(Duration::from_secs(30), request.send()).await {
+        Err(_) => Err(upstream("The Portal event stream did not start in time.".into())),
+        Ok(Err(e)) => Err(upstream(format!("Could not reach the portal: {}", error_chain(&e)))),
+        Ok(Ok(response)) => Ok(response),
+    }
+}
+
+/// An error with its sources, so TLS causes such as `UnknownIssuer` reach the message.
+fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    for cause in std::iter::successors(e.source(), |cause| cause.source()) {
+        let cause = cause.to_string();
+        if !out.contains(&cause) {
+            out.push_str(": ");
+            out.push_str(&cause);
+        }
+    }
+    out
+}
+
+async fn open_event_stream(
+    state: &S,
+    acct: &AccountRow,
+    org: &str,
+    cursor: Option<u64>,
+) -> MiniResult<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>> {
     let auth = format!("Bearer {}", token(state, acct)?);
     let mut path = format!("orgs/{}/events", enc(org));
-    if let Some(cursor) = cursor { path.push_str(&format!("?since={cursor}")); }
+    if let Some(cursor) = cursor {
+        path.push_str(&format!("?since={cursor}"));
+    }
     let url = api(&acct.portal_url, &path);
+    let mut response = request_event_stream(&url, &auth, cursor).await.inspect_err(|_| set_status(state, acct, "offline"))?;
+    let status = response.status().as_u16();
+    let content_type = response.headers().get("content-type")
+        .and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let is_sse = (200..300).contains(&status)
+        && content_type.to_ascii_lowercase().starts_with("text/event-stream");
+    set_status(state, acct, if status == 401 { "signed_out" } else { "online" });
+    if !is_sse {
+        return Ok(None);
+    }
+
     let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
-    let (headers_tx, headers_rx) = tokio::sync::oneshot::channel();
-    tokio::task::spawn_blocking(move || {
-        let response = sse_agent().get(&url).header("Authorization", &auth).header("Accept", "text/event-stream")
-            .header("Last-Event-ID", &cursor.map(|n| n.to_string()).unwrap_or_default()).call();
-        let mut response = match response {
-            Ok(response) => response,
-            Err(e) => { let _ = headers_tx.send(Err(MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}")))); return; }
-        };
-        let status = response.status().as_u16();
-        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
-        let is_sse = (200..300).contains(&status) && content_type.starts_with("text/event-stream");
-        let _ = headers_tx.send(Ok((status, is_sse)));
-        if !is_sse { return; }
-        let mut reader = response.body_mut().as_reader();
-        let mut chunk = [0u8; 8192];
+    tokio::spawn(async move {
         loop {
-            match reader.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
-                Ok(n) if chunks_tx.blocking_send(chunk[..n].to_vec()).is_err() => break,
-                Ok(_) => {}
+            // Dropping the watcher must drop the HTTP response even while the Portal is quiet.
+            // Blocking body reads outlived shutdown until the next Portal keepalive.
+            let chunk = tokio::select! {
+                biased;
+                _ = chunks_tx.closed() => return,
+                chunk = response.chunk() => chunk,
+            };
+            let Ok(Some(bytes)) = chunk else { return };
+            for part in bytes.chunks(8192) {
+                if chunks_tx.send(part.to_vec()).await.is_err() {
+                    return;
+                }
             }
         }
     });
-    let (status, is_sse) = match headers_rx.await.map_err(|e| MiniError::internal(e.to_string()))? {
-        Ok(headers) => headers,
-        Err(e) => { set_status(state, acct, "offline"); return Err(e); }
-    };
-    set_status(state, acct, if status == 401 { "signed_out" } else { "online" });
-    Ok(is_sse.then_some(chunks_rx))
+    Ok(Some(chunks_rx))
 }
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
@@ -1386,10 +2344,21 @@ fn resync_payload(account: &str, org: &str, seq: u64, restored: bool) -> Value {
     json!({ "account": account, "orgId": org, "seq": seq, "restored": restored })
 }
 
-async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor: u64, epoch: Option<i64>) -> MiniResult<()> {
+async fn resync_org(
+    state: &S,
+    live: &[String],
+    account: &str,
+    org: &str,
+    cursor: u64,
+    epoch: Option<i64>,
+) -> MiniResult<()> {
     refresh_me(state, account).await?;
     let restored = epoch_changed(state, account, org, epoch);
-    if let Some(epoch) = epoch { set_event_epoch(state, account, org, epoch, cursor); } else { set_event_cursor(state, account, org, cursor); }
+    if let Some(epoch) = epoch {
+        set_event_epoch(state, account, org, epoch, cursor);
+    } else {
+        set_event_cursor(state, account, org, cursor);
+    }
     emit_resync(state, resync_payload(account, org, cursor, restored));
     emit_invalidate(state, live, account, org, &Effects::all(), cursor);
     crate::botwork::on_resync(state, account, org);
@@ -1412,7 +2381,13 @@ fn portal_is_loopback(url: &str) -> bool {
 
 /// `ready_epoch` carries a `ready` frame's epoch over to the `resync` frame it announced, which older portals send
 /// without one: otherwise a restore that also lost the cursor would look like the same epoch.
-async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame, ready_epoch: &mut Option<i64>) -> MiniResult<()> {
+async fn handle_sse_frame(
+    state: &S,
+    acct: &AccountRow,
+    org: &str,
+    frame: SseFrame,
+    ready_epoch: &mut Option<i64>,
+) -> MiniResult<()> {
     let live = live_apps(state);
     let cursor = event_cursor(state, &acct.id, org).unwrap_or(0);
     let me_id = acct.user["id"].as_str();
@@ -1420,34 +2395,66 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
         "ready" => {
             let ready: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
             let epoch = ready["epoch"].as_i64();
-            if ready["resync"].as_bool() == Some(true) { *ready_epoch = epoch; return Ok(()) }
+            if ready["resync"].as_bool() == Some(true) {
+                *ready_epoch = epoch;
+                return Ok(());
+            }
             let head = ready["head"].as_u64().unwrap_or(cursor);
-            if epoch_changed(state, &acct.id, org, epoch) { resync_org(state, &live, &acct.id, org, head, epoch).await?; return Ok(()); }
-            if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org, epoch, cursor); }
+            if epoch_changed(state, &acct.id, org, epoch) {
+                resync_org(state, &live, &acct.id, org, head, epoch).await?;
+                return Ok(());
+            }
+            if let Some(epoch) = epoch {
+                set_event_epoch(state, &acct.id, org, epoch, cursor);
+            }
         }
         "resync" => {
             let v: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
-            let head = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()).or_else(|| v["head"].as_u64()).or_else(|| v["nextSeq"].as_u64()).unwrap_or(cursor);
-            let epoch = v["epoch"].as_i64().or(ready_epoch.take()).or_else(|| event_epoch(state, &acct.id, org));
+            let head = frame
+                .id
+                .as_deref()
+                .and_then(|s| s.parse::<u64>().ok())
+                .or_else(|| v["head"].as_u64())
+                .or_else(|| v["nextSeq"].as_u64())
+                .unwrap_or(cursor);
+            let epoch = v["epoch"]
+                .as_i64()
+                .or(ready_epoch.take())
+                .or_else(|| event_epoch(state, &acct.id, org));
             resync_org(state, &live, &acct.id, org, head, epoch).await?;
         }
         event_type => {
-            let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) else { return Ok(()) };
-            let Some(object) = payload.as_object_mut() else { return Ok(()) };
+            let Ok(mut payload) = serde_json::from_str::<Value>(&frame.data) else {
+                return Ok(());
+            };
+            let Some(object) = payload.as_object_mut() else {
+                return Ok(());
+            };
             if !object.contains_key("type") && !object.contains_key("action") {
                 object.insert("type".into(), json!(event_type));
             }
-            let Some(mut event) = OrgEvent::parse(&payload) else { return Ok(()) };
-            if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) { event.seq = id; }
+            let Some(mut event) = OrgEvent::parse(&payload) else {
+                return Ok(());
+            };
+            if let Some(id) = frame.id.as_deref().and_then(|s| s.parse::<u64>().ok()) {
+                event.seq = id;
+            }
             // Presence is not part of the sequence (no id, never replayed): forward it and leave the cursor alone.
             if event.action == "collab.presence" {
                 emit_collab(state, &event, &acct.id, org, me_id);
                 return Ok(());
             }
-            if event.seq <= cursor { return Ok(()); }
+            if event.seq <= cursor {
+                return Ok(());
+            }
             emit_collab(state, &event, &acct.id, org, me_id);
             emit_message(state, &event, &acct.id, org, me_id);
-            emit_live(state, &live, "portal.event", event.host_payload(&acct.id, org, me_id));
+            emit_live(
+                state,
+                &live,
+                "portal.event",
+                event.host_payload(&acct.id, org, me_id),
+            );
             crate::botwork::on_events(state, acct, org, std::slice::from_ref(&event));
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
@@ -1466,7 +2473,13 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             // `gateway.updated` has no invalidation scope (so `fx.none()` holds); `ModelCap` offers the org's gateway from the cached
             // summary, so re-read it now unless the tree / policy refresh above already did.
             if fx.gateway && !(fx.tree || fx.org_data) {
-                let me = state.store.account_get(&acct.id).ok().flatten().map(|a| a.me).unwrap_or(Value::Null);
+                let me = state
+                    .store
+                    .account_get(&acct.id)
+                    .ok()
+                    .flatten()
+                    .map(|a| a.me)
+                    .unwrap_or(Value::Null);
                 crate::portal_gateway::sync_org(state, acct, &me, org).await;
             }
             set_event_cursor(state, &acct.id, org, event.seq);
@@ -1476,9 +2489,18 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
 }
 
 fn active_account(state: &S, account: &str, org: &str) -> Option<AccountRow> {
-    let acct = state.store.account_get(account).ok().flatten()?;
-    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { return None; }
-    acct.me["orgs"].as_array()?.iter().any(|o| o["id"].as_str() == Some(org)).then_some(acct)
+    let acct = sync_accounts(state)
+        .iter()
+        .find(|a| a.id == account)
+        .cloned()?;
+    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() {
+        return None;
+    }
+    acct.me["orgs"]
+        .as_array()?
+        .iter()
+        .any(|o| o["id"].as_str() == Some(org))
+        .then_some(acct)
 }
 
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
@@ -1486,10 +2508,14 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut last_portal_url = String::new();
     loop {
         let Some(state) = weak.upgrade() else { return };
-        let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
+        let Some(acct) = active_account(&state, &key.0, &key.1) else {
+            return;
+        };
         last_portal_url.clone_from(&acct.portal_url);
         if event_cursor(&state, &key.0, &key.1).is_none() {
-            if let Err(e) = poll_org_events(&state, &acct, &key.1).await { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event baseline failed"); }
+            if let Err(e) = poll_org_events(&state, &acct, &key.1).await {
+                tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event baseline failed");
+            }
         }
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
@@ -1502,7 +2528,21 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 failures = 0;
                 let mut buffer = Vec::new();
                 let mut ready_epoch = None;
+                let mut seen = None;
                 'stream: loop {
+                    // Registered before the mark is read, so an account change in between still wakes this loop.
+                    let kicked = sync_kick().notified();
+                    tokio::pin!(kicked);
+                    kicked.as_mut().enable();
+                    {
+                        let Some(state) = weak.upgrade() else { return };
+                        let mark = sync_mark(&state);
+                        if seen.replace(mark).is_some_and(|m| m != mark)
+                            && active_account(&state, &key.0, &key.1).is_none()
+                        {
+                            return;
+                        }
+                    }
                     tokio::select! {
                         chunk = chunks.recv() => match chunk {
                             Some(chunk) => {
@@ -1520,7 +2560,12 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                             }
                             None => break,
                         },
-                        _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                        // An account changed (checked at the top of the loop), or the idle check is due.
+                        _ = &mut kicked => {}
+                        _ = tokio::time::sleep(SYNC_IDLE_CHECK) => {
+                            #[cfg(test)]
+                            probe::wake();
+                            seen = None;
                             let Some(state) = weak.upgrade() else { return };
                             let active = active_account(&state, &key.0, &key.1).is_some();
                             drop(state);
@@ -1532,15 +2577,22 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
             Ok(None) => {
                 // Older portals and intermediaries that reject SSE continue to work through the established JSON feed.
-                let until_retry = tokio::time::Instant::now() + Duration::from_millis(UNSUPPORTED_RECHECK_MS as u64);
+                let until_retry = tokio::time::Instant::now()
+                    + Duration::from_millis(UNSUPPORTED_RECHECK_MS as u64);
                 let poll_key = (key.0.clone(), key.1.clone());
                 while tokio::time::Instant::now() < until_retry {
                     tokio::time::sleep(Duration::from_millis(poll_interval_ms() as u64)).await;
                     let Some(state) = weak.upgrade() else { return };
-                    let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
-                    if with_timing(&poll_key, |t| t.next_at) > now_ms() { continue; }
+                    let Some(acct) = active_account(&state, &key.0, &key.1) else {
+                        return;
+                    };
+                    if with_timing(&poll_key, |t| t.next_at) > now_ms() {
+                        continue;
+                    }
                     let result = poll_org_events(&state, &acct, &key.1).await;
-                    if let Err(e) = &result { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event poll failed"); }
+                    if let Err(e) = &result {
+                        tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event poll failed");
+                    }
                     schedule_next(&poll_key, &result, now_ms());
                 }
                 failures = 0;
@@ -1550,7 +2602,8 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                 failures = failures.saturating_add(1);
             }
         }
-        let base = (poll_interval_ms() << failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS).max(100);
+        let base = (poll_interval_ms() << failures.saturating_sub(1).min(10))
+            .clamp(100, FAILURE_BACKOFF_MAX_MS);
         // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
         let wait_ms = if portal_is_loopback(&last_portal_url) {
             base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
@@ -1567,7 +2620,8 @@ struct PollGuard(Key);
 
 impl PollGuard {
     fn enter(key: &Key) -> Option<PollGuard> {
-        with_timing(key, |t| !std::mem::replace(&mut t.polling, true)).then(|| PollGuard(key.clone()))
+        with_timing(key, |t| !std::mem::replace(&mut t.polling, true))
+            .then(|| PollGuard(key.clone()))
     }
 }
 
@@ -1606,14 +2660,24 @@ pub struct PollOutcome {
 /// * `resync: true` re-reads `/me` and the org data first; if that fails the cursor stays and the error is returned, so the next poll asks again.
 /// * `429` stores the wait (`Retry-After`), emits `portal.rate_limited` and returns `rate_limited` with `detail.retryAfterMs`; no request is made until it passes.
 /// * An unreachable portal marks the account offline (as every call does) and returns the `upstream_error`; nothing panics.
-pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> MiniResult<PollOutcome> {
+pub async fn poll_org_events(
+    state: &S,
+    acct: &AccountRow,
+    org_id: &str,
+) -> MiniResult<PollOutcome> {
     let key: Key = (acct.id.clone(), org_id.to_string());
     let now = now_ms();
     let until = with_timing(&key, |t| t.backoff_until);
     if until > now {
-        return Err(MiniError::rate_limited("The portal asked for a pause.", (until - now) as u64));
+        return Err(MiniError::rate_limited(
+            "The portal asked for a pause.",
+            (until - now) as u64,
+        ));
     }
-    let mut out = PollOutcome { since: event_cursor(state, &acct.id, org_id), ..Default::default() };
+    let mut out = PollOutcome {
+        since: event_cursor(state, &acct.id, org_id),
+        ..Default::default()
+    };
     out.cursor = out.since.unwrap_or(0);
     let Some(_guard) = PollGuard::enter(&key) else {
         out.skipped = true;
@@ -1641,8 +2705,16 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 let wait = resp.backoff_ms();
                 with_timing(&key, |t| t.backoff_until = now_ms() + wait as i64);
                 tracing::info!(account = %acct.id, org = org_id, retry_after_ms = wait, "portal rate limited the event feed");
-                emit_live(state, &live, "portal.rate_limited", json!({ "account": acct.id, "orgId": org_id, "retryAfterMs": wait }));
-                return Err(MiniError::rate_limited("The portal is rate limiting this device; Mini will try again later.", wait));
+                emit_live(
+                    state,
+                    &live,
+                    "portal.rate_limited",
+                    json!({ "account": acct.id, "orgId": org_id, "retryAfterMs": wait }),
+                );
+                return Err(MiniError::rate_limited(
+                    "The portal is rate limiting this device; Mini will try again later.",
+                    wait,
+                ));
             }
             404 => {
                 out.unsupported = true;
@@ -1669,24 +2741,49 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 note_failure(&key);
                 return Err(e);
             }
-            out.cursor = if page.resync { page.next_seq } else { body["head"].as_u64().unwrap_or(page.next_seq) };
+            out.cursor = if page.resync {
+                page.next_seq
+            } else {
+                body["head"].as_u64().unwrap_or(page.next_seq)
+            };
             out.since = Some(out.cursor);
             out.resynced = true;
-            if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, out.cursor); } else { set_event_cursor(state, &acct.id, org_id, out.cursor); }
-            emit_resync(state, resync_payload(&acct.id, org_id, out.cursor, restored));
+            if let Some(epoch) = epoch {
+                set_event_epoch(state, &acct.id, org_id, epoch, out.cursor);
+            } else {
+                set_event_cursor(state, &acct.id, org_id, out.cursor);
+            }
+            emit_resync(
+                state,
+                resync_payload(&acct.id, org_id, out.cursor, restored),
+            );
             emit_invalidate(state, &live, &acct.id, org_id, &Effects::all(), out.cursor);
             crate::botwork::on_resync(state, &acct.id, org_id);
             break;
         }
 
         let before = out.cursor;
-        let fresh: Vec<OrgEvent> = page.events.into_iter().filter(|e| out.since.is_none() || e.seq > out.cursor).collect();
-        let top = fresh.last().map(|e| e.seq).unwrap_or(0).max(page.next_seq).max(out.cursor);
+        let fresh: Vec<OrgEvent> = page
+            .events
+            .into_iter()
+            .filter(|e| out.since.is_none() || e.seq > out.cursor)
+            .collect();
+        let top = fresh
+            .last()
+            .map(|e| e.seq)
+            .unwrap_or(0)
+            .max(page.next_seq)
+            .max(out.cursor);
         if !baseline {
             for e in &fresh {
                 emit_collab(state, e, &acct.id, org_id, me_id.as_deref());
                 emit_message(state, e, &acct.id, org_id, me_id.as_deref());
-                emit_live(state, &live, "portal.event", e.host_payload(&acct.id, org_id, me_id.as_deref()));
+                emit_live(
+                    state,
+                    &live,
+                    "portal.event",
+                    e.host_payload(&acct.id, org_id, me_id.as_deref()),
+                );
             }
             out.delivered += fresh.len();
             crate::botwork::on_events(state, acct, org_id, &fresh);
@@ -1704,7 +2801,13 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
             // `gateway.updated`: `ModelCap` offers the org's gateway from this cached summary, so keep it current (a tree or policy
             // refresh above has already re-read it).
             if fx.gateway && !(fx.tree || fx.org_data) {
-                let me = state.store.account_get(&acct.id).ok().flatten().map(|a| a.me).unwrap_or(Value::Null);
+                let me = state
+                    .store
+                    .account_get(&acct.id)
+                    .ok()
+                    .flatten()
+                    .map(|a| a.me)
+                    .unwrap_or(Value::Null);
                 crate::portal_gateway::sync_org(state, acct, &me, org_id).await;
             }
         }
@@ -1713,7 +2816,11 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
         }
         out.cursor = top;
         out.since = Some(top);
-        if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org_id, epoch, top); } else { set_event_cursor(state, &acct.id, org_id, top); }
+        if let Some(epoch) = epoch {
+            set_event_epoch(state, &acct.id, org_id, epoch, top);
+        } else {
+            set_event_cursor(state, &acct.id, org_id, top);
+        }
         // A short page is the end of the feed; so is a page that moved nothing.
         if page.raw_len < EVENTS_PAGE || top == before && !baseline {
             break;
@@ -1726,16 +2833,25 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
 /// First-party apps that follow the org live (Team Board, Portal, Dashboard). An app token only receives events tagged with its own id
 /// (ws.rs `visible`), so each installed one gets its own tagged copy of the `portal.*` events; the shell gets the untagged one (and, being
 /// the shell, sees the copies too: it should use the event that has no `app_id`).
-pub const LIVE_APPS: &[&str] = &["dev.mini.teamboard", "dev.mini.portal", "dev.mini.dashboard"];
+pub const LIVE_APPS: &[&str] = &[
+    "dev.mini.teamboard",
+    "dev.mini.portal",
+    "dev.mini.dashboard",
+];
 
 fn live_apps(state: &S) -> Vec<String> {
-    let installed = state.store.app_list().unwrap_or_default();
-    LIVE_APPS.iter().filter(|id| installed.iter().any(|a| a.id == **id && a.enabled)).map(|s| s.to_string()).collect()
+    // The cached list (W10 #1): this runs for every SSE frame and poll page.
+    let installed = state.cached_apps().unwrap_or_default();
+    LIVE_APPS
+        .iter()
+        .filter(|id| installed.iter().any(|a| a.id == **id && a.enabled && apps::host_compatible(a)))
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// Every enabled app: any of them may hold a team collab room, and a resync carries no data, so all get it.
 fn enabled_apps(state: &S) -> Vec<String> {
-    state.store.app_list().unwrap_or_default().into_iter().filter(|a| a.enabled).map(|a| a.id).collect()
+    state.cached_apps().unwrap_or_default().iter().filter(|a| a.enabled && apps::host_compatible(a)).map(|a| a.id.clone()).collect()
 }
 
 fn emit_live(state: &S, live: &[String], kind: &str, payload: Value) {
@@ -1751,7 +2867,12 @@ fn emit_resync(state: &S, payload: Value) {
 }
 
 fn emit_invalidate(state: &S, live: &[String], account: &str, org: &str, fx: &Effects, seq: u64) {
-    emit_live(state, live, "portal.invalidate", json!({ "account": account, "orgId": org, "scopes": fx.scopes(), "workspaceIds": fx.workspaces, "projectIds": fx.projects, "seq": seq }));
+    emit_live(
+        state,
+        live,
+        "portal.invalidate",
+        json!({ "account": account, "orgId": org, "scopes": fx.scopes(), "workspaceIds": fx.workspaces, "projectIds": fx.projects, "seq": seq }),
+    );
     if fx.catalog {
         // The shell's catalog list refetches on this one (CONTRACT § 7); the shape stays `{workspace, installed, suggested}` plus where it came from.
         state.emit(Event::new("catalog.changed", json!({ "workspace": "", "installed": [], "suggested": [], "account": account, "orgId": org, "reason": "portal.event" })));
@@ -1766,7 +2887,10 @@ fn schedule_next(key: &Key, result: &MiniResult<PollOutcome>, now: i64) {
             Ok(o) if o.unsupported => now + UNSUPPORTED_RECHECK_MS,
             Ok(_) => now + spacing,
             Err(e) if e.code == ErrorCode::RateLimited => t.backoff_until.max(now + spacing),
-            Err(_) => now + (spacing << t.failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS.max(spacing)),
+            Err(_) => {
+                now + (spacing << t.failures.saturating_sub(1).min(10))
+                    .min(FAILURE_BACKOFF_MAX_MS.max(spacing))
+            }
         };
     });
 }
@@ -1775,19 +2899,30 @@ fn schedule_next(key: &Key, result: &MiniResult<PollOutcome>, now: i64) {
 /// until a refresh brings them back. Returns what each poll did.
 pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<PollOutcome>)> {
     let mut done = Vec::new();
-    let Ok(accounts) = state.store.account_list() else { return done };
+    let Ok(accounts) = state.store.account_list_with_personal() else {
+        return done;
+    };
     for acct in accounts {
-        if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() {
+        if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING)
+            || acct.token_item.is_none()
+        {
             continue;
         }
-        let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+        let orgs: Vec<String> = acct.me["orgs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o["id"].as_str().map(String::from))
+            .collect();
         for org in orgs {
             let key: Key = (acct.id.clone(), org.clone());
             if with_timing(&key, |t| t.next_at) > now {
                 continue;
             }
             // The row may have changed while an earlier poll ran (a resync re-reads it): poll with the latest status.
-            let Ok(Some(fresh)) = state.store.account_get(&acct.id) else { continue };
+            let Ok(Some(fresh)) = state.store.account_get(&acct.id) else {
+                continue;
+            };
             let r = poll_org_events(state, &fresh, &org).await;
             if let Err(e) = &r {
                 tracing::debug!(account = %acct.id, org = %org, code = ?e.code, error = %e.message, "portal events not synced");
@@ -1799,26 +2934,61 @@ pub async fn sync_due(state: &S, now: i64) -> Vec<(String, String, MiniResult<Po
     done
 }
 
-/// Start the background org event sync for this host (once; later calls do nothing). It wakes about once a second, polls the orgs
-/// that are due, and stops when the host is dropped. Called by [`refresh_all`], which the host runs at start-up.
+/// Start the background org event sync for this host when it has accounts; with one running, wake it to look again. It
+/// starts a watcher for each connected org, sleeps until an account changes, and stops when the host is dropped or the last
+/// account is gone (the next account to connect starts it again). Called by [`refresh_all`] at start-up and by [`connect`].
 pub fn spawn_event_sync(state: &S) -> bool {
-    if state.event_sync_started.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if state.event_sync_started.load(SeqCst)
+        || sync_accounts(state).is_empty()
+        || state.event_sync_started.swap(true, SeqCst)
+    {
+        accounts_changed();
         return false;
     }
     let weak = Arc::downgrade(state);
-    let mut events = state.events.subscribe();
     tokio::spawn(async move {
+        let mut seen = None;
         loop {
+            // Registered before the mark is read, so a change in between still wakes the next wait.
+            let kicked = sync_kick().notified();
+            tokio::pin!(kicked);
+            kicked.as_mut().enable();
             let Some(s) = weak.upgrade() else { break };
-            let mut has_accounts = false;
-            if let Ok(accounts) = s.store.account_list() {
-                has_accounts = !accounts.is_empty();
-                for acct in accounts {
-                    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
-                    if signing_in().lock().unwrap().contains(&acct.id) { continue; }
-                    for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
+            let mark = sync_mark(&s);
+            if seen != Some(mark) {
+                seen = Some(mark);
+                #[cfg(test)]
+                probe::wake();
+                let accounts = sync_accounts(&s);
+                if accounts.is_empty() {
+                    // Stand down, unless an account arrived after the check (its `spawn_event_sync` found this task running).
+                    s.event_sync_started.store(false, SeqCst);
+                    if sync_accounts(&s).is_empty() || s.event_sync_started.swap(true, SeqCst) {
+                        break;
+                    }
+                    seen = None;
+                    continue;
+                }
+                for acct in accounts.iter() {
+                    if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING)
+                        || acct.token_item.is_none()
+                    {
+                        continue;
+                    }
+                    if signing_in().lock().unwrap().contains(&acct.id) {
+                        continue;
+                    }
+                    for org in acct.me["orgs"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|o| o["id"].as_str())
+                    {
                         let key = (acct.id.clone(), org.to_string());
-                        if !s.watching_orgs.lock().unwrap().insert(key.clone()) { continue; }
+                        if !s.watching_orgs.lock().unwrap().insert(key.clone()) {
+                            continue;
+                        }
                         let watch_weak = weak.clone();
                         let watch_key = key.clone();
                         tokio::spawn(async move {
@@ -1826,23 +2996,16 @@ pub fn spawn_event_sync(state: &S) -> bool {
                             if let Some(s) = watch_weak.upgrade() {
                                 s.watching_orgs.lock().unwrap().remove(&watch_key);
                             }
+                            // The org may be due a new watcher (its account came back while this one was ending).
+                            accounts_changed();
                         });
                     }
                 }
             }
             drop(s);
-            let tick = if has_accounts {
-                poll_interval_ms().clamp(50, 1_000) as u64
-            } else {
-                5_000
-            };
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(tick)) => {}
-                res = events.recv() => {
-                    if matches!(res, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
-                        break;
-                    }
-                }
+                _ = &mut kicked => {}
+                _ = tokio::time::sleep(SYNC_IDLE_CHECK) => {}
             }
         }
     });
@@ -1853,8 +3016,36 @@ pub fn spawn_event_sync(state: &S) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn generic_portal_proxy_reserves_the_agent_progress_namespace() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .detect_agents(false).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        // No connected account is needed to refuse any standard progress operation.
+        for (method, path) in [
+            ("POST", "projects/fixture/agent-progress"),
+            ("GET", "/projects/fixture/agent-progress/receipt"),
+            ("GET", "projects/fixture/agent-progress/requests/key"),
+            ("GET", "projects/fixture/agent-progress/requests/key/terminal"),
+            ("POST", "projects/fixture/agent-progress/receipt/revoke"),
+            ("GET", "projects/fixture/agent-progress/receipt/revoke"),
+        ] {
+            let error = proxy(&host.state, "disposable", method, path, None, None).await.err().expect("the generic proxy must refuse the request");
+            assert_eq!(error.code, ErrorCode::NotFound);
+            assert_eq!(error.message, "Agent progress needs its dedicated transport.");
+        }
+        // A neighboring project request is still handled by ordinary account lookup.
+        let error = proxy(&host.state, "disposable", "GET", "projects/fixture/research-packets/packet", None, None).await.err().expect("the generic proxy must refuse the request");
+        assert_eq!(error.message, "No such portal account.");
+    }
+
     fn resp(status: u16, body: Value) -> PortalResponse {
-        PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap(), retry_after_ms: None }
+        PortalResponse {
+            status,
+            content_type: "application/json".into(),
+            body: serde_json::to_vec(&body).unwrap(),
+            retry_after_ms: None,
+        }
     }
 
     #[tokio::test]
@@ -1869,67 +3060,157 @@ mod tests {
         let me_reply = me.clone();
         let feed_reply = feed.clone();
         let router = Router::new()
-            .route("/portal/v1/me", get(move || {
-                let (status, body) = me_reply.lock().unwrap().clone();
-                async move { (status, Json(body)) }
-            }))
-            .route("/portal/v1/orgs/org_1/events", get(move || {
-                let body = feed_reply.lock().unwrap().clone();
-                async move { Json(body) }
-            }));
+            .route(
+                "/portal/v1/me",
+                get(move || {
+                    let (status, body) = me_reply.lock().unwrap().clone();
+                    async move { (status, Json(body)) }
+                }),
+            )
+            .route(
+                "/portal/v1/orgs/org_1/events",
+                get(move || {
+                    let body = feed_reply.lock().unwrap().clone();
+                    async move { Json(body) }
+                }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let portal_url = format!("http://{}", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
 
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let state = &host.state;
         let local = state.current_context().unwrap();
-        let item = state.vault().unwrap().create(portal_token_item("Lifecycle fixture", &portal_url, "fixture-token")).unwrap();
+        let item = state
+            .vault()
+            .unwrap()
+            .create(portal_token_item(
+                "Lifecycle fixture",
+                &portal_url,
+                "fixture-token",
+            ))
+            .unwrap();
         let acct = AccountRow {
-            id: "acct_1".into(), portal_url, user: json!({"id": "u1"}), me: initial,
-            status: "online".into(), token_item: item["id"].as_str().map(String::from), created_at: 0, updated_at: 0,
+            id: "acct_1".into(),
+            portal_url,
+            user: json!({"id": "u1"}),
+            me: initial,
+            status: "online".into(),
+            token_item: item["id"].as_str().map(String::from),
+            created_at: 0,
+            updated_at: 0,
         };
         state.store.account_upsert(&acct).unwrap();
-        let workspace_context = Context { account: Some(acct.id.clone()), org: Some("org_1".into()), workspace: "acct_1/ws_1".into(), project: None };
-        let project_context = Context { project: Some("prj_active".into()), ..workspace_context.clone() };
+        let workspace_context = Context {
+            account: Some(acct.id.clone()),
+            org: Some("org_1".into()),
+            workspace: "acct_1/ws_1".into(),
+            project: None,
+        };
+        let project_context = Context {
+            project: Some("prj_active".into()),
+            ..workspace_context.clone()
+        };
         state.store.active_set(&project_context).unwrap();
-        assert!(poll_org_events(state, &acct, "org_1").await.unwrap().baseline);
+        assert!(
+            poll_org_events(state, &acct, "org_1")
+                .await
+                .unwrap()
+                .baseline
+        );
         let mut events = state.events.subscribe();
 
         let with_new_project = tree(workspace(json!([{"id": "prj_active"}, {"id": "prj_new"}])));
         let without_active_project = tree(workspace(json!([{"id": "prj_new"}])));
         let without_workspace = tree(json!([]));
         let steps = [
-            ("project.created", StatusCode::OK, with_new_project.clone(), &project_context, true),
-            ("org.tree_changed", StatusCode::SERVICE_UNAVAILABLE, json!({}), &project_context, false),
-            ("org.tree_changed", StatusCode::OK, tree(json!([{"id": "ws_1"}])), &project_context, false),
-            ("org.tree_changed", StatusCode::OK, with_new_project, &project_context, true),
-            ("org.tree_changed", StatusCode::OK, without_active_project, &workspace_context, true),
-            ("org.tree_changed", StatusCode::OK, without_workspace, &local, true),
+            (
+                "project.created",
+                StatusCode::OK,
+                with_new_project.clone(),
+                &project_context,
+                true,
+            ),
+            (
+                "org.tree_changed",
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({}),
+                &project_context,
+                false,
+            ),
+            (
+                "org.tree_changed",
+                StatusCode::OK,
+                tree(json!([{"id": "ws_1"}])),
+                &project_context,
+                false,
+            ),
+            (
+                "org.tree_changed",
+                StatusCode::OK,
+                with_new_project,
+                &project_context,
+                true,
+            ),
+            (
+                "org.tree_changed",
+                StatusCode::OK,
+                without_active_project,
+                &workspace_context,
+                true,
+            ),
+            (
+                "org.tree_changed",
+                StatusCode::OK,
+                without_workspace,
+                &local,
+                true,
+            ),
         ];
         let mut persisted = acct.me.clone();
         let mut previous = &project_context;
         for (i, (action, status, body, expected, accepted)) in steps.into_iter().enumerate() {
-            if accepted { persisted = body.clone(); }
+            if accepted {
+                persisted = body.clone();
+            }
             *me.lock().unwrap() = (status, body);
             let seq = i as u64 + 1;
-            *feed.lock().unwrap() = json!({"events": [{"seq": seq, "type": action}], "head": seq, "cursor": seq});
+            *feed.lock().unwrap() =
+                json!({"events": [{"seq": seq, "type": action}], "head": seq, "cursor": seq});
             let outcome = poll_org_events(state, &acct, "org_1").await.unwrap();
             assert_eq!(outcome.cursor, seq);
             assert_eq!(&state.current_context().unwrap(), expected);
-            assert_eq!(state.store.account_get(&acct.id).unwrap().unwrap().me, persisted);
+            assert_eq!(
+                state.store.account_get(&acct.id).unwrap().unwrap().me,
+                persisted
+            );
 
             let delivered: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
-            let notifications: Vec<_> = delivered.iter().filter(|event| event.kind == "contexts.changed").collect();
+            let notifications: Vec<_> = delivered
+                .iter()
+                .filter(|event| event.kind == "contexts.changed")
+                .collect();
             assert_eq!(notifications.len(), usize::from(accepted));
             if let Some(event) = notifications.first() {
                 assert_eq!(event.payload["account"], acct.id);
                 assert_eq!(event.payload["orgId"], "org_1");
             }
-            let selection: Vec<_> = delivered.iter().filter(|event| event.kind == "context.changed").collect();
+            let selection: Vec<_> = delivered
+                .iter()
+                .filter(|event| event.kind == "context.changed")
+                .collect();
             assert_eq!(selection.len(), usize::from(previous != expected));
-            if let Some(event) = selection.first() { assert_eq!(event.payload["context"], json!(expected)); }
+            if let Some(event) = selection.first() {
+                assert_eq!(event.payload["context"], json!(expected));
+            }
             previous = expected;
         }
         server.abort();
@@ -1938,37 +3219,86 @@ mod tests {
     /// PS1 / PL-26: the portal's `detail` survives, so "waiting for approval" is not a generic refusal.
     #[test]
     fn a_pending_device_keeps_its_detail() {
-        let r = resp(403, json!({"error": {"code": "forbidden", "message": "This device is waiting for an administrator.", "detail": {"code": "device_pending", "reason": "device_pending", "deviceId": "dev_1"}}}));
+        let r = resp(
+            403,
+            json!({"error": {"code": "forbidden", "message": "This device is waiting for an administrator.", "detail": {"code": "device_pending", "reason": "device_pending", "deviceId": "dev_1"}}}),
+        );
         assert!(r.device_pending());
         let e = r.into_result().unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden);
         assert_eq!(e.message, "This device is waiting for an administrator.");
         let d = e.detail.unwrap();
-        assert_eq!((d["code"].as_str(), d["reason"].as_str(), d["deviceId"].as_str(), d["portalStatus"].as_u64()), (Some("device_pending"), Some("device_pending"), Some("dev_1"), Some(403)));
+        assert_eq!(
+            (
+                d["code"].as_str(),
+                d["reason"].as_str(),
+                d["deviceId"].as_str(),
+                d["portalStatus"].as_u64()
+            ),
+            (
+                Some("device_pending"),
+                Some("device_pending"),
+                Some("dev_1"),
+                Some(403)
+            )
+        );
         // an ordinary refusal is not mistaken for it
-        let other = resp(403, json!({"error": {"code": "forbidden", "message": "No.", "detail": {"reason": "role"}}}));
+        let other = resp(
+            403,
+            json!({"error": {"code": "forbidden", "message": "No.", "detail": {"reason": "role"}}}),
+        );
         assert!(!other.device_pending());
-        assert_eq!(other.into_result().unwrap_err().detail.unwrap()["reason"], "role");
-        assert_eq!(resp(500, json!("oops")).into_result().unwrap_err().detail.unwrap(), json!({"portalStatus": 500}));
+        assert_eq!(
+            other.into_result().unwrap_err().detail.unwrap()["reason"],
+            "role"
+        );
+        assert_eq!(
+            resp(500, json!("oops"))
+                .into_result()
+                .unwrap_err()
+                .detail
+                .unwrap(),
+            json!({"portalStatus": 500})
+        );
     }
 
     #[test]
     fn a_429_is_rate_limited_with_the_wait_from_retry_after() {
-        let mut r = resp(429, json!({"error": {"code": "rate_limited", "message": "Slow down."}}));
+        let mut r = resp(
+            429,
+            json!({"error": {"code": "rate_limited", "message": "Slow down."}}),
+        );
         r.retry_after_ms = parse_retry_after("2");
         let e = r.into_result().unwrap_err();
-        assert_eq!((e.code, e.message.as_str()), (ErrorCode::RateLimited, "Slow down."));
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (ErrorCode::RateLimited, "Slow down.")
+        );
         let d = e.detail.unwrap();
-        assert_eq!((d["retryAfterMs"].as_u64(), d["portalStatus"].as_u64()), (Some(2000), Some(429)));
+        assert_eq!(
+            (d["retryAfterMs"].as_u64(), d["portalStatus"].as_u64()),
+            (Some(2000), Some(429))
+        );
         // a 429 is rate_limited even when the body says nothing useful; no header → the default; absurd values are bounded
         let e = resp(429, json!("slow")).into_result().unwrap_err();
-        assert_eq!((e.code, e.detail.unwrap()["retryAfterMs"].as_u64()), (ErrorCode::RateLimited, Some(DEFAULT_RETRY_AFTER_MS)));
+        assert_eq!(
+            (e.code, e.detail.unwrap()["retryAfterMs"].as_u64()),
+            (ErrorCode::RateLimited, Some(DEFAULT_RETRY_AFTER_MS))
+        );
         let mut r = resp(429, Value::Null);
         r.retry_after_ms = Some(10_000_000);
         assert_eq!(r.backoff_ms(), 15 * 60_000);
         r.retry_after_ms = Some(0);
         assert_eq!(r.backoff_ms(), 1_000);
-        assert_eq!((parse_retry_after("3"), parse_retry_after(" 0.5 "), parse_retry_after("-1"), parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT")), (Some(3000), Some(500), None, None));
+        assert_eq!(
+            (
+                parse_retry_after("3"),
+                parse_retry_after(" 0.5 "),
+                parse_retry_after("-1"),
+                parse_retry_after("Wed, 21 Oct 2026 07:28:00 GMT")
+            ),
+            (Some(3000), Some(500), None, None)
+        );
     }
 
     #[test]
@@ -1981,12 +3311,31 @@ mod tests {
             {"seq": "x", "action": "a.b"},
         ], "nextSeq": 7, "resync": false});
         let p = parse_page(&v, 4);
-        assert_eq!((p.events.iter().map(|e| e.seq).collect::<Vec<_>>(), p.next_seq, p.resync, p.raw_len), (vec![5, 7], 7, false, 5));
+        assert_eq!(
+            (
+                p.events.iter().map(|e| e.seq).collect::<Vec<_>>(),
+                p.next_seq,
+                p.resync,
+                p.raw_len
+            ),
+            (vec![5, 7], 7, false, 5)
+        );
         assert_eq!(p.events[0].detail, json!({}));
         assert_eq!(p.events[1].workspace_id.as_deref(), Some("ws_1"));
         // a missing nextSeq falls back to the last event, then to where we were
-        assert_eq!(parse_page(&json!({"events": [{"seq": 9, "action": "task.create"}]}), 4).next_seq, 9);
-        assert_eq!(parse_page(&json!({}), 4), EventPage { events: vec![], next_seq: 4, resync: false, raw_len: 0 });
+        assert_eq!(
+            parse_page(&json!({"events": [{"seq": 9, "action": "task.create"}]}), 4).next_seq,
+            9
+        );
+        assert_eq!(
+            parse_page(&json!({}), 4),
+            EventPage {
+                events: vec![],
+                next_seq: 4,
+                resync: false,
+                raw_len: 0
+            }
+        );
         assert!(parse_page(&json!({"events": [], "nextSeq": 80, "resync": true}), 4).resync);
     }
 
@@ -1997,16 +3346,28 @@ mod tests {
         bytes.extend_from_slice(b"data: \"action\":\"task.create\"}\r\n\r\n:keep-alive\n\nevent: resync\ndata: {\"head\":4}\n\n");
         let frames = take_sse_frames(&mut bytes);
         assert_eq!(frames.len(), 2);
-        assert_eq!((frames[0].event.as_str(), frames[0].id.as_deref()), ("org", Some("3")));
-        assert_eq!(serde_json::from_str::<Value>(&frames[0].data).unwrap(), json!({"seq":3,"action":"task.create"}));
-        assert_eq!((frames[1].event.as_str(), frames[1].data.as_str()), ("resync", "{\"head\":4}"));
+        assert_eq!(
+            (frames[0].event.as_str(), frames[0].id.as_deref()),
+            ("org", Some("3"))
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&frames[0].data).unwrap(),
+            json!({"seq":3,"action":"task.create"})
+        );
+        assert_eq!(
+            (frames[1].event.as_str(), frames[1].data.as_str()),
+            ("resync", "{\"head\":4}")
+        );
         assert!(bytes.is_empty());
     }
 
     #[test]
     fn a_huge_detail_is_cut_and_the_host_payload_has_only_what_is_known() {
         let big = "x".repeat(DETAIL_CAP + 1);
-        let e = OrgEvent::parse(&json!({"seq": 1, "action": "task.update", "actorId": "u1", "detail": {"notes": big}})).unwrap();
+        let e = OrgEvent::parse(
+            &json!({"seq": 1, "action": "task.update", "actorId": "u1", "detail": {"notes": big}}),
+        )
+        .unwrap();
         assert_eq!(e.detail, json!({"truncated": true}));
         let p = e.host_payload("acct_1", "org_1", Some("u1"));
         assert_eq!(p["mine"], true);
@@ -2016,37 +3377,109 @@ mod tests {
     }
 
     fn ev(action: &str, ws: Option<&str>, project: Option<&str>) -> OrgEvent {
-        OrgEvent::parse(&json!({"seq": 1, "action": action, "workspaceId": ws, "projectId": project})).unwrap()
+        OrgEvent::parse(
+            &json!({"seq": 1, "action": action, "workspaceId": ws, "projectId": project}),
+        )
+        .unwrap()
     }
 
     #[test]
     fn actions_map_to_the_caches_they_stale() {
-        let fx = effects_of(&[ev("task.move", Some("ws_1"), Some("prj_1")), ev("task.comment", Some("ws_1"), None)]);
-        assert_eq!((fx.scopes(), fx.workspaces.len(), fx.projects.len()), (vec!["tasks"], 1, 1));
-        for action in ["milestone.created", "milestone.deleted", "project_update.created", "project_update.deleted"] {
-            assert_eq!(effects_of(&[ev(action, Some("ws_1"), Some("prj_1"))]).scopes(), vec!["tasks"], "{action}");
+        let fx = effects_of(&[
+            ev("task.move", Some("ws_1"), Some("prj_1")),
+            ev("task.comment", Some("ws_1"), None),
+        ]);
+        assert_eq!(
+            (fx.scopes(), fx.workspaces.len(), fx.projects.len()),
+            (vec!["tasks"], 1, 1)
+        );
+        for action in [
+            "milestone.created",
+            "milestone.deleted",
+            "project_update.created",
+            "project_update.deleted",
+        ] {
+            assert_eq!(
+                effects_of(&[ev(action, Some("ws_1"), Some("prj_1"))]).scopes(),
+                vec!["tasks"],
+                "{action}"
+            );
         }
-        assert_eq!(effects_of(&[ev("snapshot.delete", None, None)]).scopes(), vec!["snapshots"]);
-        assert_eq!(effects_of(&[ev("member.role", None, None)]).scopes(), vec!["members", "tree"]);
-        assert_eq!(effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(), vec!["members", "tree"]);
-        assert_eq!(effects_of(&[ev("project.update", None, None)]).scopes(), vec!["tree"]);
-        assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
-        assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
-        assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        assert_eq!(
+            effects_of(&[ev("snapshot.delete", None, None)]).scopes(),
+            vec!["snapshots"]
+        );
+        assert_eq!(
+            effects_of(&[ev("member.role", None, None)]).scopes(),
+            vec!["members", "tree"]
+        );
+        assert_eq!(
+            effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(),
+            vec!["members", "tree"]
+        );
+        assert_eq!(
+            effects_of(&[ev("project.update", None, None)]).scopes(),
+            vec!["tree"]
+        );
+        assert_eq!(
+            effects_of(&[ev("invite.create", None, None)]).scopes(),
+            vec!["members"]
+        );
+        assert_eq!(
+            effects_of(&[
+                ev("package.upload", None, None),
+                ev("template.create", None, None)
+            ])
+            .scopes(),
+            vec!["catalog"]
+        );
+        assert_eq!(
+            effects_of(&[ev("policy.publish", None, None)]).scopes(),
+            vec!["policy"]
+        );
         // Task 8b: the Portal's member, escalation, decision, share and federation events, and agent requests
-        for action in ["member.offboard", "member.remove", "invite.accept", "project.members"] {
+        for action in [
+            "member.offboard",
+            "member.remove",
+            "invite.accept",
+            "project.members",
+        ] {
             assert!(effects_of(&[ev(action, None, None)]).members, "{action}");
         }
-        for action in ["escalation.created", "escalation.acknowledged", "decision.registered", "decision.resolved"] {
+        for action in [
+            "escalation.created",
+            "escalation.acknowledged",
+            "decision.registered",
+            "decision.resolved",
+        ] {
             let fx = effects_of(&[ev(action, Some("ws_1"), None)]);
-            assert_eq!((fx.scopes(), fx.workspaces.len()), (vec!["tasks"], 1), "{action}");
+            assert_eq!(
+                (fx.scopes(), fx.workspaces.len()),
+                (vec!["tasks"], 1),
+                "{action}"
+            );
         }
-        for action in ["partner_share.created", "partner_share.opened", "partner_share.revoked"] {
-            assert_eq!(effects_of(&[ev(action, None, Some("prj_1"))]).scopes(), vec!["snapshots"], "{action}");
+        for action in [
+            "partner_share.created",
+            "partner_share.opened",
+            "partner_share.revoked",
+        ] {
+            assert_eq!(
+                effects_of(&[ev(action, None, Some("prj_1"))]).scopes(),
+                vec!["snapshots"],
+                "{action}"
+            );
         }
-        assert_eq!(effects_of(&[ev("federation.policy", None, None)]).scopes(), vec!["policy"]);
+        assert_eq!(
+            effects_of(&[ev("federation.policy", None, None)]).scopes(),
+            vec!["policy"]
+        );
         for action in ["agent_request.created", "agent_request.decided"] {
-            assert_eq!(effects_of(&[ev(action, None, None)]).scopes(), vec!["members"], "{action}");
+            assert_eq!(
+                effects_of(&[ev(action, None, None)]).scopes(),
+                vec!["members"],
+                "{action}"
+            );
         }
         // the org gateway changing refreshes the host's cached summary, not a screen
         for action in ["gateway.updated", "gateway.update"] {
@@ -2055,7 +3488,10 @@ mod tests {
         }
         // unknown actions arrive as portal.event only
         assert!(effects_of(&[ev("device.approve", None, None), ev("plain", None, None)]).none());
-        assert_eq!(Effects::all().scopes(), vec!["tasks", "snapshots", "members", "catalog", "tree", "policy"]);
+        assert_eq!(
+            Effects::all().scopes(),
+            vec!["tasks", "snapshots", "members", "catalog", "tree", "policy"]
+        );
     }
 
     #[test]
@@ -2065,10 +3501,21 @@ mod tests {
         let now = 1_000_000;
         schedule_next(&key, &ok, now);
         assert_eq!(with_timing(&key, |t| t.next_at), now + poll_interval_ms());
-        schedule_next(&key, &Ok(PollOutcome { unsupported: true, ..Default::default() }), now);
-        assert_eq!(with_timing(&key, |t| t.next_at), now + UNSUPPORTED_RECHECK_MS);
+        schedule_next(
+            &key,
+            &Ok(PollOutcome {
+                unsupported: true,
+                ..Default::default()
+            }),
+            now,
+        );
+        assert_eq!(
+            with_timing(&key, |t| t.next_at),
+            now + UNSUPPORTED_RECHECK_MS
+        );
         // failures double the wait, up to a minute
-        let down: MiniResult<PollOutcome> = Err(MiniError::new(ErrorCode::UpstreamError, "offline"));
+        let down: MiniResult<PollOutcome> =
+            Err(MiniError::new(ErrorCode::UpstreamError, "offline"));
         let spacing = poll_interval_ms();
         for n in 1..=12u32 {
             note_failure(&key);
@@ -2095,23 +3542,58 @@ mod tests {
     #[test]
     fn collab_events_go_to_the_shell_and_to_the_app_of_the_room() {
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let s = &host.state;
         let ops = OrgEvent::parse(&json!({"seq": 7, "type": "collab.ops", "at": 5, "actorId": "u1", "orgId": "org_1",
             "scope": {"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"}, "target": {"kind": "collab", "id": "dev.acme.board/main"},
             "data": {"head": 3, "session": "s_1", "ops": [{"op": "set", "id": "a", "value": 1, "seq": 3}]}})).unwrap();
-        assert_eq!((ops.collab_kind(), ops.collab_app()), (Some("portal.collab.ops"), Some("dev.acme.board")));
+        assert_eq!(
+            (ops.collab_kind(), ops.collab_app()),
+            (Some("portal.collab.ops"), Some("dev.acme.board"))
+        );
         let mut rx = s.events.subscribe();
         emit_collab(s, &ops, "acc_1", "org_1", Some("u1"));
         let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
-        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.collab.ops", None));
-        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.collab.ops", Some("dev.acme.board")));
+        assert_eq!(
+            (a.kind.as_str(), a.app_id.as_deref()),
+            ("portal.collab.ops", None)
+        );
+        assert_eq!(
+            (b.kind.as_str(), b.app_id.as_deref()),
+            ("portal.collab.ops", Some("dev.acme.board"))
+        );
         assert_eq!(a.payload, b.payload);
-        let p = Value::Object(a.payload);
-        assert_eq!(p["scope"], json!({"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"}));
-        assert_eq!(p["target"], json!({"kind": "collab", "id": "dev.acme.board/main"}));
-        assert_eq!((p["account"].as_str(), p["orgId"].as_str(), p["seq"].as_u64(), p["mine"].as_bool()), (Some("acc_1"), Some("org_1"), Some(7), Some(true)));
-        assert_eq!((p["data"]["head"].as_u64(), p["data"]["session"].as_str(), p["data"]["ops"][0]["id"].as_str()), (Some(3), Some("s_1"), Some("a")));
+        let p = Value::Object(a.payload.clone());
+        assert_eq!(
+            p["scope"],
+            json!({"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"})
+        );
+        assert_eq!(
+            p["target"],
+            json!({"kind": "collab", "id": "dev.acme.board/main"})
+        );
+        assert_eq!(
+            (
+                p["account"].as_str(),
+                p["orgId"].as_str(),
+                p["seq"].as_u64(),
+                p["mine"].as_bool()
+            ),
+            (Some("acc_1"), Some("org_1"), Some(7), Some(true))
+        );
+        assert_eq!(
+            (
+                p["data"]["head"].as_u64(),
+                p["data"]["session"].as_str(),
+                p["data"]["ops"][0]["id"].as_str()
+            ),
+            (Some(3), Some("s_1"), Some("a"))
+        );
         // the wire form has one `type` and one `at`
         assert!(p.get("type").is_none() && p.get("at").is_none());
 
@@ -2120,10 +3602,26 @@ mod tests {
             "data": {"session": "s_2", "peer": {"session": "s_2", "name": "Bo"}}})).unwrap();
         emit_collab(s, &presence, "acc_1", "org_1", Some("u1"));
         let a = rx.try_recv().unwrap();
-        assert_eq!((a.kind.as_str(), a.payload["scope"]["kind"].as_str(), a.payload["mine"].as_bool()), ("portal.collab.presence", Some("workspace"), Some(false)));
-        assert_eq!(rx.try_recv().unwrap().app_id.as_deref(), Some("dev.acme.board"));
+        assert_eq!(
+            (
+                a.kind.as_str(),
+                a.payload["scope"]["kind"].as_str(),
+                a.payload["mine"].as_bool()
+            ),
+            ("portal.collab.presence", Some("workspace"), Some(false))
+        );
+        assert_eq!(
+            rx.try_recv().unwrap().app_id.as_deref(),
+            Some("dev.acme.board")
+        );
         // anything else is not a collab event
-        emit_collab(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
+        emit_collab(
+            s,
+            &ev("task.move", Some("ws_1"), None),
+            "acc_1",
+            "org_1",
+            None,
+        );
         assert!(rx.try_recv().is_err());
     }
 
@@ -2131,29 +3629,61 @@ mod tests {
     fn message_events_go_to_the_shell_and_to_apps_holding_collab_messages_only() {
         use mini_contract::{Grant, InstalledApp, RuleDecision};
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let s = &host.state;
-        let app = |id: &str, caps: Value| InstalledApp {
+        let app = |id: &str, caps: Value| {
+            InstalledApp {
             id: id.into(), version: "1.0.0".into(),
             manifest: serde_json::from_value(json!({"schema": "mini.app/v1", "id": id, "name": id, "version": "1.0.0", "publisher": {"id": "acme", "name": "Acme"}, "capabilities": caps})).unwrap(),
             scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: "local".into(), sha256: "x".into(), installed_at: 0,
             dir: std::env::temp_dir().join("mini-portal-message-test-not-used"),
+        }
         };
         let declares = json!([{"id": "collab.messages", "reason": "chat"}]);
-        s.store.app_upsert(&app("dev.acme.chat", declares.clone())).unwrap();
-        s.store.app_upsert(&app("dev.acme.asked", declares)).unwrap(); // declared, never allowed
-        s.store.app_upsert(&app("dev.acme.board", json!([]))).unwrap();
+        s.store
+            .app_upsert(&app("dev.acme.chat", declares.clone()))
+            .unwrap();
+        s.store
+            .app_upsert(&app("dev.acme.asked", declares))
+            .unwrap(); // declared, never allowed
+        s.store
+            .app_upsert(&app("dev.acme.board", json!([])))
+            .unwrap();
         // allowed, but turned off: it is not running, so it gets no message bodies
-        let mut off = app("dev.acme.off", json!([{"id": "collab.messages", "reason": "chat"}]));
+        let mut off = app(
+            "dev.acme.off",
+            json!([{"id": "collab.messages", "reason": "chat"}]),
+        );
         off.enabled = false;
         s.store.app_upsert(&off).unwrap();
         let grant = |app: &str, decision| Grant {
-            id: format!("g_{app}"), app_id: app.into(), capability: "collab.messages".into(), constraints: json!({}),
-            scope: Scope { kind: ScopeKind::User, id: None }, decision, granted_by: "user".into(), created_at: 0, expires_at: None,
+            id: format!("g_{app}"),
+            app_id: app.into(),
+            capability: "collab.messages".into(),
+            constraints: json!({}),
+            scope: Scope {
+                kind: ScopeKind::User,
+                id: None,
+            },
+            decision,
+            granted_by: "user".into(),
+            created_at: 0,
+            expires_at: None,
         };
-        s.store.grant_insert(&grant("dev.acme.chat", RuleDecision::Allow)).unwrap();
-        s.store.grant_insert(&grant("dev.acme.asked", RuleDecision::Deny)).unwrap();
-        s.store.grant_insert(&grant("dev.acme.off", RuleDecision::Allow)).unwrap();
+        s.store
+            .grant_insert(&grant("dev.acme.chat", RuleDecision::Allow))
+            .unwrap();
+        s.store
+            .grant_insert(&grant("dev.acme.asked", RuleDecision::Deny))
+            .unwrap();
+        s.store
+            .grant_insert(&grant("dev.acme.off", RuleDecision::Allow))
+            .unwrap();
         assert_eq!(message_apps(s), vec!["dev.acme.chat".to_string()]);
 
         let created = OrgEvent::parse(&json!({"seq": 9, "type": "message.created", "at": 5, "actorId": "u2", "orgId": "org_1",
@@ -2163,91 +3693,493 @@ mod tests {
         emit_message(s, &created, "acc_1", "org_1", Some("u1"));
         let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
         assert!(rx.try_recv().is_err(), "nobody else gets a copy");
-        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.message.created", None));
-        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.message.created", Some("dev.acme.chat")));
-        let p = Value::Object(a.payload);
-        assert_eq!((p["scope"].clone(), p["target"].clone()), (json!({"kind": "org"}), json!({"kind": "conversation", "id": "cnv_1"})));
-        assert_eq!((p["seq"].as_u64(), p["data"]["seq"].as_u64(), p["data"]["message"]["id"].as_str(), p["mine"].as_bool()), (Some(9), Some(3), Some("msg_1"), Some(false)));
+        assert_eq!(
+            (a.kind.as_str(), a.app_id.as_deref()),
+            ("portal.message.created", None)
+        );
+        assert_eq!(
+            (b.kind.as_str(), b.app_id.as_deref()),
+            ("portal.message.created", Some("dev.acme.chat"))
+        );
+        let p = Value::Object(a.payload.clone());
+        assert_eq!(
+            (p["scope"].clone(), p["target"].clone()),
+            (
+                json!({"kind": "org"}),
+                json!({"kind": "conversation", "id": "cnv_1"})
+            )
+        );
+        assert_eq!(
+            (
+                p["seq"].as_u64(),
+                p["data"]["seq"].as_u64(),
+                p["data"]["message"]["id"].as_str(),
+                p["mine"].as_bool()
+            ),
+            (Some(9), Some(3), Some("msg_1"), Some(false))
+        );
         // a collab event is not a message
-        emit_message(s, &ev("task.move", Some("ws_1"), None), "acc_1", "org_1", None);
+        emit_message(
+            s,
+            &ev("task.move", Some("ws_1"), None),
+            "acc_1",
+            "org_1",
+            None,
+        );
         assert!(rx.try_recv().is_err());
 
         // The general feed copy (first-party apps get it without the grant) never carries the body.
         let feed = created.host_payload("acc_1", "org_1", None);
-        assert_eq!(feed["detail"], json!({"conversation": "cnv_1", "seq": 3, "kind": "channel"}));
+        assert_eq!(
+            feed["detail"],
+            json!({"conversation": "cnv_1", "seq": 3, "kind": "channel"})
+        );
         assert!(!feed.to_string().contains("hi"));
 
         // A resync reaches every enabled app (rooms and message queues refetch on it).
         emit_resync(s, json!({"account": "acc_1", "orgId": "org_1", "seq": 9}));
-        let mut got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).map(|e| (e.kind, e.app_id)).collect();
+        let mut got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .map(|e| (e.kind.clone(), e.app_id.clone()))
+            .collect();
         got.sort();
         let want = |a: Option<&str>| ("portal.resync".to_string(), a.map(String::from));
-        assert_eq!(got, vec![want(None), want(Some("dev.acme.asked")), want(Some("dev.acme.board")), want(Some("dev.acme.chat"))]);
+        assert_eq!(
+            got,
+            vec![
+                want(None),
+                want(Some("dev.acme.asked")),
+                want(Some("dev.acme.board")),
+                want(Some("dev.acme.chat"))
+            ]
+        );
     }
 
     #[test]
     fn a_messages_call_goes_to_the_one_connected_org_or_the_one_named() {
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let s = &host.state;
-        assert_eq!(messages_target(s, None, None).unwrap_err().code, ErrorCode::UpstreamError, "not connected reads as offline");
+        assert_eq!(
+            messages_target(s, None, None).unwrap_err().code,
+            ErrorCode::UpstreamError,
+            "not connected reads as offline"
+        );
         let account = |id: &str, orgs: Value| AccountRow {
-            id: id.into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}), me: json!({"orgs": orgs}),
+            id: id.into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": orgs}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        s.store
+            .account_upsert(&account("acc_1", json!([{"id": "org_1"}])))
+            .unwrap();
+        let find = |a: Option<&str>, o: Option<&str>| {
+            messages_target(s, a, o)
+                .map(|(acct, org)| (acct.id, org))
+                .map_err(|e| e.code)
+        };
+        assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())));
+        s.store
+            .account_upsert(&account("acc_2", json!([{"id": "org_2"}, {"id": "org_3"}])))
+            .unwrap();
+        assert_eq!(find(None, None), Err(ErrorCode::InvalidInput));
+        assert_eq!(
+            find(None, Some("org_3")),
+            Ok(("acc_2".into(), "org_3".into()))
+        );
+        assert_eq!(
+            find(Some("acc_1"), Some("org_3")),
+            Err(ErrorCode::UpstreamError)
+        );
+    }
+
+    #[test]
+    fn an_unnamed_messages_call_goes_by_the_context_on_a_host_with_a_personal_portal() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).personal_portal(true).build().unwrap();
+        let s = &host.state;
+        let personal = mini_store::PERSONAL_ACCOUNT_ID;
+        let account = |id: &str, org: &str| AccountRow {
+            id: id.into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}), me: json!({"orgs": [{"id": org}]}),
             status: "online".into(), token_item: None, created_at: 0, updated_at: 0,
         };
-        s.store.account_upsert(&account("acc_1", json!([{"id": "org_1"}]))).unwrap();
         let find = |a: Option<&str>, o: Option<&str>| messages_target(s, a, o).map(|(acct, org)| (acct.id, org)).map_err(|e| e.code);
-        assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())));
-        s.store.account_upsert(&account("acc_2", json!([{"id": "org_2"}, {"id": "org_3"}]))).unwrap();
-        assert_eq!(find(None, None), Err(ErrorCode::InvalidInput));
-        assert_eq!(find(None, Some("org_3")), Ok(("acc_2".into(), "org_3".into())));
-        assert_eq!(find(Some("acc_1"), Some("org_3")), Err(ErrorCode::UpstreamError));
+        s.store.account_upsert(&account("acc_1", "org_1")).unwrap();
+        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organization");
+        s.store.account_upsert(&account(personal, "org_p")).unwrap();
+        assert_eq!(find(None, None), Ok((personal.into(), "org_p".into())));
+        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organization is reached from anywhere");
+
+        s.store.active_set(&Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: None }).unwrap();
+        assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())), "a team context never reaches the personal account unnamed");
+        assert_eq!(find(Some(personal), None), Ok((personal.into(), "org_p".into())));
+        assert_eq!(find(None, Some("org_p")), Ok((personal.into(), "org_p".into())));
     }
 
     #[test]
     fn a_collab_room_is_found_in_the_tree_of_a_connected_account() {
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let s = &host.state;
         s.store.account_upsert(&AccountRow {
             id: "acc_1".into(), portal_url: "http://127.0.0.1:1".into(), user: json!({"id": "u1"}),
             me: json!({"orgs": [{"id": "org_1", "workspaces": [{"id": "ws_1", "projects": [{"id": "prj_1"}]}]}]}),
             status: "online".into(), token_item: None, created_at: 0, updated_at: 0,
         }).unwrap();
-        let find = |account: Option<&str>, org: Option<&str>, kind: &str, id: &str| collab_target(s, account, org, kind, id).map(|(a, o, raw)| (a.id, o, raw));
+        let find = |account: Option<&str>, org: Option<&str>, kind: &str, id: &str| {
+            collab_target(s, account, org, kind, id).map(|(a, o, raw)| (a.id, o, raw))
+        };
         let hit = |raw: &str| Ok(("acc_1".to_string(), "org_1".to_string(), raw.to_string()));
-        assert_eq!(find(None, None, "workspace", "acc_1/ws_1").map_err(|e| e.code), hit("ws_1"));
-        assert_eq!(find(Some("acc_1"), Some("org_1"), "workspace", "ws_1").map_err(|e| e.code), hit("ws_1"));
-        assert_eq!(find(None, None, "project", "prj_1").map_err(|e| e.code), hit("prj_1"));
-        for (account, org, kind, id) in [(Some("acc_2"), None, "workspace", "ws_1"), (None, Some("org_2"), "workspace", "ws_1"), (None, None, "workspace", "prj_1"), (None, None, "project", "ws_1"), (None, None, "workspace", "local:ws_1")] {
-            assert_eq!(find(account, org, kind, id).unwrap_err().code, ErrorCode::NotFound, "{kind} {id}");
+        assert_eq!(
+            find(None, None, "workspace", "acc_1/ws_1").map_err(|e| e.code),
+            hit("ws_1")
+        );
+        assert_eq!(
+            find(Some("acc_1"), Some("org_1"), "workspace", "ws_1").map_err(|e| e.code),
+            hit("ws_1")
+        );
+        assert_eq!(
+            find(None, None, "project", "prj_1").map_err(|e| e.code),
+            hit("prj_1")
+        );
+        for (account, org, kind, id) in [
+            (Some("acc_2"), None, "workspace", "ws_1"),
+            (None, Some("org_2"), "workspace", "ws_1"),
+            (None, None, "workspace", "prj_1"),
+            (None, None, "project", "ws_1"),
+            (None, None, "workspace", "local:ws_1"),
+        ] {
+            assert_eq!(
+                find(account, org, kind, id).unwrap_err().code,
+                ErrorCode::NotFound,
+                "{kind} {id}"
+            );
         }
-        assert_eq!(find(None, None, "org", "org_1").unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(
+            find(None, None, "org", "org_1").unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
     }
 
     #[test]
     fn live_events_are_tagged_for_the_first_party_apps_that_are_installed_and_on() {
         use mini_contract::InstalledApp;
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
         let s = &host.state;
-        let app = |id: &str, enabled: bool| InstalledApp {
+        let app = |id: &str, enabled: bool| {
+            InstalledApp {
             id: id.into(), version: "1.0.0".into(),
             manifest: serde_json::from_value(json!({"schema": "mini.app/v1", "id": id, "name": "A", "version": "1.0.0", "publisher": {"id": "mini", "name": "Mini"}})).unwrap(),
             scope: Scope { kind: ScopeKind::User, id: None }, enabled, required: false, source: "local".into(), sha256: "x".into(), installed_at: 0,
             dir: std::env::temp_dir().join("mini-portal-live-test-not-used"),
+        }
         };
-        s.store.app_upsert(&app("dev.mini.teamboard", true)).unwrap();
+        s.store
+            .app_upsert(&app("dev.mini.teamboard", true))
+            .unwrap();
         s.store.app_upsert(&app("dev.mini.portal", false)).unwrap(); // switched off: no copy
         s.store.app_upsert(&app("dev.acme.board", true)).unwrap(); // not first-party: never
         let live = live_apps(s);
         assert_eq!(live, vec!["dev.mini.teamboard".to_string()]);
         let mut rx = s.events.subscribe();
-        emit_live(s, &live, "portal.event", json!({"seq": 1, "action": "task.create"}));
+        emit_live(
+            s,
+            &live,
+            "portal.event",
+            json!({"seq": 1, "action": "task.create"}),
+        );
         let (a, b) = (rx.try_recv().unwrap(), rx.try_recv().unwrap());
-        assert_eq!((a.kind.as_str(), a.app_id.as_deref()), ("portal.event", None));
-        assert_eq!((b.kind.as_str(), b.app_id.as_deref()), ("portal.event", Some("dev.mini.teamboard")));
+        assert_eq!(
+            (a.kind.as_str(), a.app_id.as_deref()),
+            ("portal.event", None)
+        );
+        assert_eq!(
+            (b.kind.as_str(), b.app_id.as_deref()),
+            ("portal.event", Some("dev.mini.teamboard"))
+        );
         assert_eq!(a.payload, b.payload);
         assert!(rx.try_recv().is_err());
+    }
+
+    /// A portal whose `orgs/org_1/events` answers the JSON baseline, or with `Accept: text/event-stream` an SSE stream that
+    /// opens and then stays quiet. Returns its URL.
+    async fn quiet_sse_portal() -> String {
+        use axum::{body::Body, http::HeaderMap, response::Response, routing::get, Router};
+        let router = Router::new().route(
+            "/portal/v1/orgs/org_1/events",
+            get(|headers: HeaderMap| async move {
+                let sse = headers
+                    .get("accept")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.contains("text/event-stream"));
+                if sse {
+                    let open = futures_util::stream::once(async {
+                        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from_static(
+                            b": open\n\n",
+                        ))
+                    });
+                    let body = Body::from_stream(futures_util::StreamExt::chain(
+                        open,
+                        futures_util::stream::pending(),
+                    ));
+                    Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(body)
+                        .unwrap()
+                } else {
+                    Response::builder()
+                        .header("content-type", "application/json")
+                        .body(Body::from(r#"{"events":[],"head":0,"cursor":0}"#))
+                        .unwrap()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        url
+    }
+
+    fn sync_host() -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
+        (dir, host)
+    }
+
+    /// An online account of `portal_url` that is a member of `org_1`, with its token in the vault.
+    fn org_member(state: &S, id: &str, portal_url: &str) -> AccountRow {
+        let item = state
+            .vault()
+            .unwrap()
+            .create(portal_token_item("Fixture", portal_url, "fixture-token"))
+            .unwrap();
+        let acct = AccountRow {
+            id: id.into(),
+            portal_url: portal_url.into(),
+            user: json!({"id": id}),
+            me: json!({"orgs": [{"id": "org_1", "workspaces": []}]}),
+            status: "online".into(),
+            token_item: item["id"].as_str().map(String::from),
+            created_at: 0,
+            updated_at: 0,
+        };
+        state.store.account_upsert(&acct).unwrap();
+        acct
+    }
+
+    async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !ok() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting until {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn watching(state: &S, account: &str) -> bool {
+        state
+            .watching_orgs
+            .lock()
+            .unwrap()
+            .contains(&(account.to_string(), "org_1".to_string()))
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[ignore = "measurement: prints idle event-sync wakeups and account reads per minute"]
+    async fn measure_idle_event_sync_cost() {
+        const WINDOW_S: u64 = 10;
+        let per_min = |n: u64| n * 60 / WINDOW_S;
+        let (_d0, idle) = sync_host();
+        refresh_all(&idle.state).await;
+        probe::take();
+        tokio::time::sleep(Duration::from_secs(WINDOW_S)).await;
+        let (w, r) = probe::take();
+        println!(
+            "MEASURE portal 0 accounts: wakeups/min={} account reads/min={}",
+            per_min(w),
+            per_min(r)
+        );
+        for i in 0..100 {
+            idle.state
+                .emit(Event::new("activity.appended", json!({ "i": i })));
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (w, r) = probe::take();
+        println!(
+            "MEASURE portal 0 accounts, 100 unrelated bus events: wakeups={w} account reads={r}"
+        );
+        drop(idle);
+
+        let url = quiet_sse_portal().await;
+        let (_d1, host) = sync_host();
+        org_member(&host.state, "acct_measure", &url);
+        spawn_event_sync(&host.state);
+        until("the org is watched", || {
+            watching(&host.state, "acct_measure")
+        })
+        .await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        probe::take();
+        tokio::time::sleep(Duration::from_secs(WINDOW_S)).await;
+        let (w, r) = probe::take();
+        println!(
+            "MEASURE portal 1 account/1 org streaming: wakeups/min={} account reads/min={}",
+            per_min(w),
+            per_min(r)
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn event_sync_starts_only_with_accounts_including_one_added_after_boot() {
+        let url = quiet_sse_portal().await;
+        let (_dir, host) = sync_host();
+        let state = &host.state;
+        use std::sync::atomic::Ordering::SeqCst;
+        // Boot without accounts: no supervisor.
+        refresh_all(state).await;
+        assert!(!state.event_sync_started.load(SeqCst));
+
+        // What `connect` does: the account is stored while it is signing in, the sync is asked to start, then sign-in ends.
+        let signing = SigningIn::enter("acct_late");
+        org_member(state, "acct_late", &url);
+        assert!(spawn_event_sync(state));
+        assert!(
+            !spawn_event_sync(state),
+            "a second call only wakes the running supervisor"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !watching(state, "acct_late"),
+            "an account that is signing in is not watched yet"
+        );
+        drop(signing);
+        until("the late account's org is watched", || {
+            watching(state, "acct_late")
+        })
+        .await;
+
+        // The last account goes: its watcher and the supervisor stop, well before the idle check.
+        disconnect(state, "acct_late").await.unwrap();
+        until("the watcher stopped", || !watching(state, "acct_late")).await;
+        until("the supervisor stood down", || {
+            !state.event_sync_started.load(SeqCst)
+        })
+        .await;
+
+        // A new account after that starts it again.
+        org_member(state, "acct_again", &url);
+        assert!(spawn_event_sync(state));
+        until("the new account's org is watched", || {
+            watching(state, "acct_again")
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn dropping_portal_event_receiver_closes_a_quiet_stream() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let mut peer = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                assert!(headers.len() < 4096);
+                headers.push(socket.read_u8().await.unwrap());
+            }
+            let headers = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+            assert!(headers.starts_with("get /portal/v1/orgs/org_1/events?since=41 "));
+            assert!(headers.contains("authorization: bearer fixture-token\r\n"));
+            assert!(headers.contains("last-event-id: 41\r\n"));
+            let frame = ": fixture ready\n\n";
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{frame}\r\n", frame.len()).as_bytes()).await.unwrap();
+            // No more messages or keepalives. We should see EOF without having to wake the client reader.
+            socket.read(&mut [0]).await.unwrap()
+        });
+        let (_dir, host) = sync_host();
+        let acct = org_member(&host.state, "quiet_event_stream", &url);
+        let mut chunks = open_event_stream(&host.state, &acct, "org_1", Some(41)).await.unwrap().unwrap();
+        assert_eq!(chunks.recv().await.as_deref(), Some(b": fixture ready\n\n".as_slice()));
+        drop(chunks);
+        let stopped = tokio::time::timeout(Duration::from_secs(2), &mut peer).await;
+        if stopped.is_err() {
+            // Close the fixture socket even for the broken implementation so the test runtime can exit.
+            peer.abort();
+            let _ = peer.await;
+        }
+        assert_eq!(stopped.expect("dropping the receiver did not close the Portal connection").unwrap(), 0);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn org_watcher_stops_on_sign_out_and_streams_without_reading_accounts() {
+        let url = quiet_sse_portal().await;
+        let (_dir, host) = sync_host();
+        let state = &host.state;
+        let acct = org_member(state, "acct_idle", &url);
+        assert!(spawn_event_sync(state));
+        until("the org is watched", || watching(state, "acct_idle")).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // While nothing changes, the open stream and the supervisor leave the store alone (before: a read every second).
+        probe::take();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(probe::take().1, 0, "no account reads while idle");
+
+        // Signing out ends the stream at once rather than at the next timer.
+        set_status(state, &acct, "signed_out");
+        until("the signed-out account's watcher stopped", || {
+            !watching(state, "acct_idle")
+        })
+        .await;
+        assert!(
+            state
+                .event_sync_started
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "the account still exists"
+        );
+
+        // Back online: watched again.
+        set_status(
+            state,
+            &AccountRow {
+                status: "signed_out".into(),
+                ..acct
+            },
+            "online",
+        );
+        until("the account is watched again", || {
+            watching(state, "acct_idle")
+        })
+        .await;
     }
 }

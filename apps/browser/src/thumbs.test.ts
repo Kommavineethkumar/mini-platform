@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./mini", () => ({ mini: { kv: { get: async () => undefined, set: vi.fn(async () => {}) } }, standalone: true }));
 const T = await import("./thumbs");
+type ThumbSource = import("./thumbs").ThumbSource;
 const png = "iVBORw0KGgo=";
 
 beforeEach(() => T.resetThumbs());
@@ -46,6 +47,47 @@ describe("thumbnails for Stacks", () => {
     expect(Object.keys(T.thumbs.value)).toHaveLength(40);
     T.dropThumbs(new Set(["t49"]));
     expect(Object.keys(T.thumbs.value)).toEqual(["t49"]);
+  });
+
+  it("forgets the capture time of closed tabs too", async () => {
+    const capture = vi.fn(async () => ({ png }));
+    for (let i = 0; i < 200; i++) await T.maybeCapture(`t${i}`, capture, 1_000_000 + i * 10_000);
+    const before = T.throttledTabsForTests();
+    T.dropThumbs(new Set(["t199"]));
+    console.log(`[measure] per-tab capture times kept after 200 tabs, 1 open: before=${before} after=${T.throttledTabsForTests()}`);
+    expect(T.throttledTabsForTests()).toBe(1);
+  });
+
+  it("shrinks a canvas source once, then encodes only the small image asynchronously (no full-size PNG)", async () => {
+    const resized: Array<{ resizeWidth?: number; resizeHeight?: number }> = [];
+    const drawn: Array<[number, number]> = [];
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", vi.fn(async (_src: unknown, o: { resizeWidth: number; resizeHeight: number }) => { resized.push(o); return { width: o.resizeWidth, height: o.resizeHeight, close }; }));
+    vi.stubGlobal("OffscreenCanvas", class {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { fillRect() {}, drawImage: (_s: unknown, _x: number, _y: number, w: number, h: number) => drawn.push([w, h]), fillStyle: "" }; }
+      async convertToBlob(o: { type: string }) { return new Blob([new Uint8Array(10)], { type: o.type }); }
+    });
+    const canvas = { width: 3200, height: 2000, toDataURL: vi.fn() };
+    const out = await T.shrinkSource(canvas as unknown as ThumbSource);
+    expect(out?.startsWith("data:image/jpeg;base64,")).toBe(true);
+    expect(resized).toEqual([{ resizeWidth: 200, resizeHeight: 125, resizeQuality: "medium" }]);
+    expect(drawn).toEqual([[200, 125]]);
+    expect(canvas.toDataURL).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("stores a thumbnail from a capture that gives a source", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn(async (_s: unknown, o: { resizeWidth: number; resizeHeight: number }) => ({ width: o.resizeWidth, height: o.resizeHeight })));
+    vi.stubGlobal("OffscreenCanvas", class {
+      constructor(public width: number, public height: number) {}
+      getContext() { return { fillRect() {}, drawImage() {}, fillStyle: "" }; }
+      async convertToBlob(o: { type: string }) { return new Blob([new Uint8Array(10)], { type: o.type }); }
+    });
+    expect(await T.maybeCapture("src1", async () => ({ source: { width: 800, height: 600 } as unknown as ThumbSource }), 5_000_000)).toBe(true);
+    expect(T.thumbs.value.src1?.startsWith("data:image/jpeg;base64,")).toBe(true);
+    vi.unstubAllGlobals();
   });
 
   void png;

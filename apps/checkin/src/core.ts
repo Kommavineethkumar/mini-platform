@@ -36,7 +36,7 @@ export const healthLabel = (h: Health) => h === "on_track" ? "On track" : h === 
 export type SourceId = "board" | "agent" | "focus" | "notes";
 export type Bucket = "done" | "today" | "blockers";
 export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string }
-export const sourceLabel: Record<SourceId, string> = { board: "Team board", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
+export const sourceLabel: Record<SourceId, string> = { board: "Board", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);

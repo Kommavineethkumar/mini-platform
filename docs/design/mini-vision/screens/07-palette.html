@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 07 The bar knows the pane</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes' rules are in screens.css (apps/notes/src/styles.css); .md-body as in 01-home. */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 20px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+.notes .md-body ul.chk { list-style: none; padding-left: 2px; }
+.notes .md-body ul.chk li { display: flex; gap: 8px; align-items: baseline; }
+.notes .md-body ul.chk li::before { content: ""; width: 12px; height: 12px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1.4px var(--hair3, var(--muted)); transform: translateY(1px); }
+
+/* Terminal (apps/terminal/src/styles.css; .main renamed .tmain so the shell's .main rule does not reach it). */
+.term { display: flex; height: 100%; min-width: 0; gap: 0; padding: 0; background: var(--term-bg); }
+.term .tmain { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.term .tabs { flex: none; display: flex; align-items: center; height: 34px; background: var(--side); border-bottom: 1px solid var(--hair); gap: 2px; padding: 0 6px; box-sizing: border-box; }
+.term .tab { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; font: 12px var(--mono); color: var(--muted); white-space: nowrap; flex: none; }
+.term .tab[aria-selected="true"] { color: var(--ink); font-weight: 500; background: var(--sel); }
+.term .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+.term .screen { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--term-bg); }
+.term .pane-term { position: absolute; inset: 0; padding: 8px 12px 4px 12px; box-sizing: border-box; overflow: auto; font: 12.5px/1.55 var(--mono); color: var(--term-ink); white-space: pre-wrap; }
+.term .ok { color: var(--ok-ink); } .term .bad { color: var(--danger-ink); } .term .dim { color: var(--muted); }
+
+/* Screen only: the palette anchored to a pane (the real .palette, docked under the pane head instead of centred). */
+.palette.mk-anchored { left: var(--x); top: var(--y); width: var(--w); transform: none; max-height: 420px; animation: mk-pal-in var(--dur-layout) var(--ease); }
+@keyframes mk-pal-in { from { opacity: 0; transform: translateY(-6px) scale(.98) } to { opacity: 1; transform: none } }
+.palette.mk-anchored .pal-head { gap: 8px; padding: 10px 12px; }
+.palette.mk-anchored .pal-head input { font-size: calc(15px * var(--text-scale)); }
+.mk-where { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.mk-dim { position: absolute; inset: 0; z-index: 8; background: var(--scrim-dark); opacity: .45; pointer-events: none; }
+.pane[data-mk-anchor] > .phead { box-shadow: inset 0 -2px 0 var(--sys-accent); }
+.mk-prev { position: absolute; left: 0; right: 0; top: 0; z-index: 7; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; font-size: var(--fs-sm); background: var(--wash); border-bottom: 1px solid var(--hair); color: var(--muted); }
+.mk-prev b { color: var(--ink); font-weight: 600; }
+.mk-changed { background: color-mix(in srgb, var(--sys-accent) 12%, transparent); border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 12%, transparent); }
+.mk-sumcard { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #f5f3ee; font: 13.5px/1.55 system-ui, sans-serif; color: #333; }
+@media (prefers-reduced-motion: reduce) { .palette.mk-anchored { animation: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // ---------------------------------------------------------------- the three panes' content, and the previews each verb can show
+  const NOTE = {
+    base: `<h1>Standup · Q3</h1><p>Release train slips to Thursday if the migration review lands late. We agreed to keep the pricing page and the staging work moving in parallel so the slip does not spread to the launch.</p><ul><li>Priya: pricing page copy, first draft by Wednesday</li><li>Marco: staging environment, needs the new database snapshot</li><li>Jun: on call this week, handing over Friday</li></ul><p>Open question: do we tell customers about Thursday now, or wait for the review?</p>`,
+    shorter: `<h1>Standup · Q3</h1><p><span class="mk-changed">Release moves to Thursday if the migration review is late.</span></p><ul><li>Priya: pricing copy, Wednesday</li><li>Marco: staging, needs the snapshot</li><li>Jun: on call, hands over Friday</li></ul><p><span class="mk-changed">Open: tell customers now or after the review?</span></p>`,
+    checklist: `<h1>Standup · Q3</h1><p>Release train slips to Thursday if the migration review lands late.</p><ul class="chk"><li class="mk-changed">Priya: pricing page copy, first draft by Wednesday</li><li class="mk-changed">Marco: staging environment, needs the new database snapshot</li><li class="mk-changed">Jun: on call this week, handing over Friday</li><li class="mk-changed">Decide: tell customers about Thursday now or after the review</li></ul>`,
+    summary: `<h1>Standup · Q3</h1><p><span class="mk-changed"><b>For the team:</b> launch holds, release may move to Thursday. Pricing copy Wednesday, staging after the snapshot, Jun on call.</span></p><p>Release train slips to Thursday if the migration review lands late. We agreed to keep the pricing page and the staging work moving in parallel so the slip does not spread to the launch.</p><ul><li>Priya: pricing page copy, first draft by Wednesday</li><li>Marco: staging environment, needs the new database snapshot</li><li>Jun: on call this week, handing over Friday</li></ul>`,
+  };
+  const PAGE = {
+    base: `<article><div class="w-kicker">Harbour blog</div><h1>Launch week: what we learned</h1><div class="w-by">By the Harbour team · 6 min read</div><p>We cut onboarding from nine screens to four and activation rose by a third. Most of the gain came from one change: asking for the workspace name after the first project, not before.</p><p>The second lesson was about pricing. Two plans tested better than three, and the annual toggle did more when it was off by default.</p><p>The last lesson was the hardest. A launch that slips by a day costs less than a launch that ships with a broken import.</p></article>`,
+    summary: `<article><div class="mk-sumcard mk-changed"><b>Summary</b> · Onboarding went from nine screens to four (activation up a third). Two plans beat three. A one-day slip is cheaper than a broken import.</div><div class="w-kicker">Harbour blog</div><h1>Launch week: what we learned</h1><div class="w-by">By the Harbour team · 6 min read</div><p>We cut onboarding from nine screens to four and activation rose by a third.</p></article>`,
+    find: `<article><div class="w-kicker">Harbour blog</div><h1>Launch week: what we learned</h1><div class="w-by">By the Harbour team · 6 min read</div><p>We cut onboarding from nine screens to four and <span class="mk-changed">activation</span> rose by a third. Most of the gain came from one change: asking for the workspace name after the first project, not before.</p><p>The second lesson was about pricing. Two plans tested better than three, and the annual toggle did more when it was off by default.</p></article>`,
+  };
+  const TERM = {
+    base: `<span class="dim">harbour/api $</span> pnpm test pricing\n\n <span class="bad">FAIL</span>  src/pricing/plans.test.ts\n  × renders the plan table\n    Snapshot mismatch: 2 lines differ\n    - Annual <span class="dim">(save 20%)</span>\n    + Annual <span class="dim">(save 2 months)</span>\n\n Tests  <span class="bad">1 failed</span>, <span class="ok">41 passed</span> (42)\n\n<span class="dim">harbour/api $</span> `,
+    explain: null, rerun: null, snap: null,
+  };
+  TERM.explain = TERM.base + `\n\n<span class="mk-changed"># The test still expects the old label "save 20%".\n# plans.tsx now says "save 2 months" (changed in the last commit).\n# Update the snapshot if the new label is right.</span>`;
+  TERM.rerun = TERM.base + `\n<span class="mk-changed">pnpm test pricing -t "renders the plan table"   # dry run: 1 test, about 2 s</span>`;
+  TERM.snap = TERM.base + `\n<span class="mk-changed">pnpm test pricing -u   # dry run: would rewrite 1 snapshot in plans.test.ts.snap</span>`;
+
+  const VERBS = {
+    0: [
+      { id: "short", icon: "edit", title: "Make this shorter", sub: "Notes · rewrites the note", prev: NOTE.shorter, done: "Made “Standup · Q3” shorter" },
+      { id: "check", icon: "check", title: "Turn into a checklist", sub: "Notes · keeps your words", prev: NOTE.checklist, done: "Turned the note into a checklist" },
+      { id: "sum", icon: "list", title: "Summarise for the team", sub: "Notes · adds a line on top", prev: NOTE.summary, done: "Added a summary line" },
+      { id: "pin", icon: "pin", title: "Pin note", sub: "Notes · ⌥⌘P", prev: null, done: "Pinned “Standup · Q3”" },
+    ],
+    1: [
+      { id: "psum", icon: "list", title: "Summarise this page", sub: "Browser · in the page, not sent anywhere", prev: PAGE.summary, done: "Summary kept with the page" },
+      { id: "find", icon: "search", title: "Find “activation” on the page", sub: "Browser · ⌘F", prev: PAGE.find, done: "Found 1 match" },
+      { id: "read", icon: "reader", title: "Open in Reader", sub: "Browser · ⌥⌘R", prev: null, done: "Opened in Reader" },
+      { id: "save", icon: "bookmark", title: "Save to Reading list", sub: "Browser", prev: null, done: "Saved to Reading list" },
+    ],
+    2: [
+      { id: "exp", icon: "info", title: "Explain the failure", sub: "Terminal · reads the last output", prev: TERM.explain, done: "Explanation added below the output" },
+      { id: "rerun", icon: "refresh", title: "Re-run the failed test", sub: "Terminal · 1 test", prev: TERM.rerun, done: "Re-ran 1 test: passed" },
+      { id: "snap", icon: "sync", title: "Update the snapshot", sub: "Terminal · pnpm test -u", prev: TERM.snap, done: "Updated 1 snapshot" },
+      { id: "copy", icon: "copy", title: "Copy last output", sub: "Terminal", prev: null, done: "Copied 9 lines" },
+    ],
+  };
+  const OPEN = [
+    { id: "o1", icon: "note", title: "Release checklist", sub: "Notes · edited yesterday", open: true },
+    { id: "o2", icon: "term", title: "harbour/web", sub: "Terminal · session", open: true },
+    { id: "o3", icon: "globe", title: "Harbour status", sub: "status.harbour.example", open: true },
+  ];
+
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><button type="button" class="ib" aria-label="Show notes list" title="Show notes list">${I("left", 16)}</button><span class="grow">Standup · Q3</span><div class="editor-actions"><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button></div></div>
+    <div class="md-body" data-mk-body role="document" tabindex="0" aria-label="Note">${NOTE.base}</div>
+    <div class="foot" role="status">Saved · <span class="num">78</span> words</div>
+  </section></div></div></div>`;
+  const webHtml = `<div class="mk-app"><div class="mk-web" data-mk-body role="document" tabindex="0" aria-label="Web page: Launch week">${PAGE.base}</div></div>`;
+  const termHtml = `<div class="mk-app"><div class="term mini-root"><div class="tmain">
+    <div class="tabs" role="tablist" aria-label="Terminal tabs"><div role="tab" tabindex="0" aria-selected="true" class="tab"><span class="dot" aria-hidden="true"></span><span class="tlabel">harbour/api</span></div><div role="tab" tabindex="-1" aria-selected="false" class="tab"><span class="dot" aria-hidden="true"></span><span class="tlabel">web</span></div></div>
+    <div class="screen"><div class="pane-term" data-mk-body role="log" tabindex="0" aria-label="Terminal output">${TERM.base}</div></div>
+  </div></div></div>`;
+  const BASE = [NOTE.base, PAGE.base, TERM.base];
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour",
+      user: "Sam Rivera",
+      pins: ["browser", "notes", "terminal", "files", "teamboard"],
+      layouts: [{ name: "Release day", hint: "3 panes", cols: 3, sel: true }, { name: "Writing", hint: "1 pane", cols: 1 }],
+      sections: [
+        { title: "Tabs", rows: [{ icon: "globe", title: "Launch week: what we learned", sub: "harbour.dev", sel: true }, { icon: "globe", title: "Harbour status", sub: "status.harbour.example" }] },
+        { title: "Notes", count: 3, rows: [{ app: "notes", title: "Standup · Q3" }, { app: "notes", title: "Release checklist" }] },
+        { title: "Terminal", rows: [{ app: "terminal", title: "harbour/api", meta: "1 failed" }] },
+      ],
+    },
+    band: { url: "harbour.dev/blog/launch", secure: true, width: 260 },
+    island: null,
+    panes: [
+      { app: "notes", title: "Standup · Q3", html: notesHtml, width: 1.15 },
+      { app: "browser", title: "Launch week", html: webHtml, width: 1.1 },
+      { app: "terminal", title: "harbour/api", html: termHtml, width: 1 },
+    ],
+    focus: 0,
+  });
+
+  const bodies = f.bodies.map((b) => b.querySelector("[data-mk-body]"));
+  const cur = BASE.slice();        // what each pane shows now (after commits)
+  const history = [];              // committed changes, newest last (⌘Z undoes, for 10 minutes)
+  let pal = null;
+
+  const focusedIndex = () => Math.max(0, f.panes.findIndex((p) => p.hasAttribute("data-focus")));
+  const setFocus = (i) => { f.panes.forEach((p, j) => p.toggleAttribute("data-focus", j === i)); f.shell.dataset.focusCol = i === 0 ? "first" : "other"; };
+  f.panes.forEach((p, i) => p.addEventListener("focusin", () => { if (!pal) setFocus(i); }));
+
+  function showPreview(i, html, label) {
+    bodies[i].innerHTML = html == null ? cur[i] : html;
+    f.bodies[i].querySelectorAll(".mk-prev").forEach((o) => o.remove());
+    bodies[i].style.paddingTop = ""; bodies[i].style.top = "";
+    if (html == null) return;
+    const strip = `<div class="mk-prev" role="status"${i === 0 ? ' style="position:relative"' : ""}>${I("eye", 13)}<span><b>Preview</b> · ${esc(label)}</span><span style="flex:1"></span><span class="kbd">↵</span> keep <span class="kbd">esc</span> put back</div>`;
+    if (i === 0) bodies[0].insertAdjacentHTML("beforebegin", strip);
+    else if (i === 1) { f.bodies[1].insertAdjacentHTML("afterbegin", strip); bodies[1].style.top = "28px"; }
+    else { bodies[2].insertAdjacentHTML("beforebegin", strip); bodies[2].style.paddingTop = "36px"; }
+  }
+
+  // ---------------------------------------------------------------- the anchored bar
+  function openBar(i) {
+    if (pal) closeBar(false);
+    setFocus(i);
+    const pane = f.panes[i], r = Mini.rect(pane.querySelector(".phead")), pr = Mini.rect(pane);
+    const app = Mini.appName(pane.querySelector(".phead .app").textContent.toLowerCase()) || "";
+    const title = (pane.querySelector(".phead .ttl") || {}).textContent || "";
+    const w = Math.min(560, pr.width - 20), x = Math.min(pr.left + 10, 1440 - w - 8);
+    f.panes.forEach((p, j) => { if (j !== i) p.querySelector(".pbody").insertAdjacentHTML("beforeend", `<div class="mk-dim" aria-hidden="true"></div>`); });
+    pane.setAttribute("data-mk-anchor", "");
+    const appIcon = ["notes", "browser", "terminal"][i];
+    const el = document.createElement("div");
+    el.className = "palette mk-anchored";
+    el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", `Command bar for ${app}`);
+    el.style.cssText = `--x:${x}px;--y:${r.bottom + 6}px;--w:${w}px`;
+    el.innerHTML = `<div class="pal-head">${I("search", 16, "var(--muted)")}
+        <input id="mk-pal-q" placeholder="Do something in ${esc(app)}, or type plain words" aria-label="Command for ${esc(app)}" role="combobox" aria-haspopup="listbox" aria-expanded="true" aria-controls="mk-pal-list" aria-autocomplete="list" aria-describedby="mk-pal-hints" autocomplete="off" spellcheck="false">
+        <span class="mk-where chip" title="The bar acts on this pane">${Mini.appIcon(appIcon, 13)}<span>in ${esc(app)}${title ? " · " + esc(title) : ""}</span></span></div>
+      <div class="pal-body"><div class="pal-list" id="mk-pal-list" role="listbox" aria-label="Results"></div></div>
+      <div class="pal-foot" id="mk-pal-hints"><span><span class="kbd">↑↓</span> preview</span><span><span class="kbd">↵</span> keep</span><span><span class="kbd">⇧⌘K</span> everywhere</span><span style="flex:1"></span><span><span class="kbd">esc</span> put back</span></div>`;
+    f.shell.appendChild(el);
+    const scrim = document.createElement("div"); scrim.className = "mini-menu-backdrop"; scrim.setAttribute("aria-hidden", "true"); scrim.style.background = "transparent";
+    f.shell.insertBefore(scrim, el);
+    scrim.addEventListener("mousedown", () => closeBar(false));
+    const input = el.querySelector("input"), list = el.querySelector(".pal-list");
+    pal = { i, el, scrim, input, list, sel: 0, items: [] };
+    input.addEventListener("input", () => { pal.sel = 0; render(); });
+    input.addEventListener("keydown", onKey);
+    list.addEventListener("mousemove", (e) => { const b = e.target.closest(".pal-item"); if (b && +b.dataset.n !== pal.sel) { pal.sel = +b.dataset.n; render(true); } });
+    list.addEventListener("click", (e) => { const b = e.target.closest(".pal-item"); if (b) { pal.sel = +b.dataset.n; commit(); } });
+    render();
+    input.focus();
+  }
+
+  function matches(q) {
+    const verbs = VERBS[pal.i];
+    if (!q) return { groups: [[Mini.appName(["notes", "browser", "terminal"][pal.i]), verbs], ["Open", OPEN]] };
+    const ql = q.toLowerCase();
+    const hit = (it) => it.title.toLowerCase().includes(ql);
+    const v = verbs.filter(hit), o = OPEN.filter(hit);
+    // Plain words: the closest verb is previewed; anything else goes to the agent beside the pane.
+    const plain = { id: "plain", icon: "agent", title: `“${q}”`, sub: "Plain words · previewed here first", agent: true };
+    const guess = verbs.find((it) => it.prev && ql.split(/\s+/).some((wd) => wd.length > 3 && (it.title.toLowerCase().includes(wd) || (wd.startsWith("short") && it.id === "short") || (wd.startsWith("summar") && /sum/.test(it.id)) || (/^(todo|tick|check)/.test(wd) && it.id === "check") || (wd.startsWith("explain") && it.id === "exp"))));
+    if (guess) { plain.prev = guess.prev; plain.done = guess.done; plain.sub = `Plain words · reads as “${guess.title}”`; }
+    else { plain.prev = null; plain.done = "Asked the agent beside this pane"; plain.sub = "Plain words · no preview, the agent answers beside the pane"; }
+    const groups = [];
+    if (!v.some((it) => it.title.toLowerCase() === ql)) groups.push(["Plain words", [plain]]);
+    if (v.length) groups.push([Mini.appName(["notes", "browser", "terminal"][pal.i]), v]);
+    if (o.length) groups.push(["Open", o]);
+    return { groups };
+  }
+
+  function render(keepScroll) {
+    const { groups } = matches(pal.input.value.trim());
+    const flat = []; let html = "";
+    groups.forEach(([title, items]) => {
+      html += `<div role="group" aria-label="${esc(title)}"><div class="pal-sec" aria-hidden="true">${esc(title)}</div>`;
+      items.forEach((it) => {
+        const n = flat.length; flat.push(it);
+        const tile = `<span style="width:26px;height:26px;flex:none;border-radius:7px;background:var(--raised);box-shadow:var(--pill-shadow);display:inline-flex;align-items:center;justify-content:center;color:${it.agent ? "var(--agent)" : "var(--ink)"}">${I(it.icon, 14)}</span>`;
+        html += `<button type="button" id="mk-opt-${n}" class="pal-item" role="option" aria-selected="${n === pal.sel}" tabindex="-1" data-n="${n}">${tile}<span class="tl"><span class="a">${esc(it.title)}</span><span class="b">${esc(it.sub)}</span></span>${n === pal.sel ? `<span class="kbd">↵</span>` : ""}</button>`;
+      });
+      html += `</div>`;
+    });
+    if (!flat.length) html = `<div class="pal-empty" role="status">Nothing matches.</div>`;
+    pal.list.innerHTML = html; pal.items = flat;
+    pal.input.setAttribute("aria-activedescendant", flat.length ? `mk-opt-${pal.sel}` : "");
+    const it = flat[pal.sel];
+    showPreview(pal.i, it && !it.open ? it.prev : null, it ? it.title : "");
+    const s = pal.list.querySelector('[aria-selected="true"]'); if (s && !keepScroll && s.scrollIntoView) s.scrollIntoView({ block: "nearest" });
+  }
+
+  function onKey(e) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = pal.items.length; if (!n) return; pal.sel = (pal.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; render(); }
+    else if (e.key === "Enter") { e.preventDefault(); commit(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeBar(false); }
+    else if (e.key === "Tab") { e.preventDefault(); const k = (focusedIndex() + (e.shiftKey ? 2 : 1)) % 3; const q = pal.input.value; openBar(k); pal.input.value = q; render(); }
+  }
+
+  function closeBar(keep) {
+    if (!pal) return;
+    const i = pal.i;
+    if (!keep) showPreview(i, null);
+    pal.el.remove(); pal.scrim.remove();
+    f.shell.querySelectorAll(".mk-dim").forEach((d) => d.remove());
+    f.panes[i].removeAttribute("data-mk-anchor");
+    pal = null;
+    bodies[i].focus();
+  }
+
+  function commit() {
+    const it = pal.items[pal.sel]; if (!it) return;
+    const i = pal.i;
+    if (it.open) { closeBar(false); Mini.toast({ text: `Opened “${it.title}” beside`, icon: "check" }); return; }
+    const before = cur[i];
+    if (it.prev) { cur[i] = it.prev.replace(/ class="mk-changed"/g, "").replace(/ mk-changed/g, "").replace(/<span>(.*?)<\/span>/g, "$1"); }
+    closeBar(true);
+    showPreview(i, null);
+    const entry = { i, before, at: Date.now() };
+    history.push(entry);
+    const undo = () => { const k = history.indexOf(entry); if (k < 0) return; history.splice(k, 1); cur[i] = before; showPreview(i, null); Mini.toast({ text: "Put back as it was", icon: "history", ms: 3000 }); };
+    Mini.toast({ text: it.done, sub: it.prev ? "Undo for 10 minutes · ⌘Z in the pane" : undefined, kind: it.agent && !it.prev ? "agent" : "neutral", icon: it.agent && !it.prev ? "agent" : "check", undo: it.prev ? undo : undefined, ms: 10000 });
+    entry.undo = undo;
+  }
+
+  // ---------------------------------------------------------------- keys and the search pill
+  document.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && (e.key === "k" || e.key === "K") && !e.shiftKey) { e.preventDefault(); if (pal) closeBar(false); else openBar(focusedIndex()); }
+    else if (mod && (e.key === "k" || e.key === "K") && e.shiftKey) { e.preventDefault(); if (pal) closeBar(false); Mini.toast({ text: "The global hotkey opens the everywhere bar", sub: "Same palette as today, not tied to a pane", icon: "search", ms: 4000 }); }
+    else if (mod && (e.key === "z" || e.key === "Z") && !pal) {
+      const last = history[history.length - 1];
+      if (last && Date.now() - last.at < 10 * 60 * 1000) { e.preventDefault(); last.undo(); }
+    }
+  });
+  const pill = f.sidebar.querySelector(".search-pill");
+  pill.addEventListener("click", () => openBar(focusedIndex()));
+
+  // Open on arrival, anchored to Notes, so the screen shows the feature at once.
+  openBar(0);
+})();
+</script>
+</body>
+</html>

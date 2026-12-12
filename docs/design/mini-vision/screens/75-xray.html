@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 75 X-ray</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* X-ray: an overlay in the Browser's page host (apps/browser/src/ui/styles.css .br-page is the stand-in). Composed from kit
+   surfaces only: the mat-regular panel, list rows, .btn and .chip. */
+.xr { position: relative; height: 100%; overflow: hidden; }
+.xr .mk-web { transition: filter var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.xr[data-on="1"] .mk-web { filter: grayscale(1); opacity: .35; }
+.xr-layer { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.xr[data-on="1"] .xr-layer { opacity: 1; pointer-events: auto; }
+.xr-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.xr-svg path { fill: none; stroke-width: 1.5; }
+.xr-svg path.cut { stroke-dasharray: 3 5; opacity: .45; }
+.xr-src { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--raised); box-shadow: 0 0 0 2px var(--ink2); transform: translate(-50%, -50%); }
+.xr-co { position: absolute; right: 16px; top: 16px; width: 270px; padding: 6px; border-radius: var(--r-lg); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); }
+.xr-co .sec { padding: 6px 8px 4px; font-size: var(--fs-meta); color: var(--muted); font-weight: 600; }
+.xr-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; font-size: var(--fs-sm); }
+.xr-row:hover { background: var(--hover); }
+.xr-row .n { flex: 1; min-width: 0; }
+.xr-row .n b { display: block; font-weight: 600; }
+.xr-row .n span { color: var(--muted); font-size: var(--fs-meta); }
+.xr-row[data-cut="1"] .n b { text-decoration: line-through; color: var(--muted); }
+.xr-layers { position: absolute; left: 16px; top: 16px; width: 230px; display: flex; flex-direction: column; gap: 6px; }
+.xr-lay { padding: 8px 10px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); }
+.xr-lay b { display: block; }
+.xr-lay span { color: var(--muted); font-size: var(--fs-meta); }
+.xr-store { position: absolute; left: 16px; bottom: 16px; width: 260px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); line-height: 1.5; }
+.xr-store .t { font-weight: 600; margin-bottom: 2px; }
+.xr-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); font-size: var(--fs-sm); z-index: 2; }
+.xr-bar label { display: flex; align-items: center; gap: 6px; }
+.xr-bar .btn[aria-pressed="true"] { background: var(--ink-fill); color: var(--on-ink); }
+@media (prefers-reduced-motion: reduce) { .xr .mk-web, .xr-layer { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Requests grouped by company (fictional). from = where on the page the script sits (percent of the stage).
+  const CO = [
+    { id: "c1", name: "Pixeltrail Ads", kind: "Ads", n: 3, kb: 410, from: [28, 34], c: "var(--danger)" },
+    { id: "c2", name: "Countwise Analytics", kind: "Analytics", n: 2, kb: 88, from: [52, 22], c: "var(--warn-ink)" },
+    { id: "c3", name: "Shareloop", kind: "Social widgets", n: 1, kb: 54, from: [44, 70], c: "var(--warn-ink)" },
+    { id: "c4", name: "Harbourline CDN", kind: "First party", n: 4, kb: 61, from: [36, 52], c: "var(--ok)" },
+  ];
+  const page = `<div class="mk-app"><div class="xr" id="xr" data-on="0" tabindex="0" aria-label="Page. Hold X to see through it" aria-describedby="xr-hint">
+  <div class="mk-web" role="document" aria-label="Web page: The ferry that taught a harbour town to wait"><div class="w-nav"><b>Harbourline</b><span>World</span><span>Local</span><span>Sea</span></div><article><div class="w-kicker">Local · Winter timetable</div><h1>The ferry that taught a harbour town to wait</h1><div class="w-by">By Oona Hale · 6 min read</div><div class="w-fig" role="img" aria-label="Illustration of a ferry"></div><p>When the winter timetable cut the crossings to four a day, the town did something unexpected: it slowed down with the boat.</p><p>The bakery opens with the first sailing; the library stays open for the last.</p></article></div>
+  <div class="xr-layer" id="xr-layer" aria-hidden="true" inert>
+    <svg class="xr-svg" id="xr-svg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+    <div id="xr-dots"></div>
+    <div class="xr-layers" aria-label="Scripts as layers"><div class="xr-lay"><b>First party</b><span>4 scripts · 61 kB</span></div><div class="xr-lay"><b>Ads</b><span>3 scripts · 410 kB</span></div><div class="xr-lay"><b>Analytics</b><span>2 scripts · 88 kB</span></div></div>
+    <div class="xr-co" role="group" aria-label="Who this page talks to"><div class="sec">This page talks to</div><div id="xr-list"></div></div>
+    <div class="xr-store" role="note"><div class="t">Stored about you</div>14 cookies · 3.2 MB localStorage · 1 IndexedDB<br><span class="muted">Longest cookie lives 400 days</span></div>
+  </div>
+  <div class="xr-bar" role="group" aria-label="X-ray"><span id="xr-hint">Hold <kbd class="kbd">X</kbd> to see through the page</span><button type="button" class="btn sm" id="xr-hold" aria-pressed="false">${I("eye", 13)}Hold to X-ray</button><label><input type="checkbox" id="xr-keep"> Keep on</label></div>
+</div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files"], sections: [{ title: "Tabs", rows: [{ icon: "globe", title: "The ferry that taught a harbour town to wait", sub: "harbourline.example", sel: true }, { icon: "globe", title: "Tide tables", sub: "tides.example" }] }] },
+    band: { url: "harbourline.example/local/ferry-winter", secure: true, width: 380 },
+    island: null,
+    panes: [{ app: "browser", title: "Harbourline", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const xr = $("#xr"), cut = new Set();
+  function drawList() {
+    $("#xr-list").innerHTML = CO.map((c) => `<div class="xr-row" data-cut="${cut.has(c.id) ? 1 : 0}"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:${c.c}" aria-hidden="true"></span><div class="n"><b>${esc(c.name)}</b><span>${esc(c.kind)} · ${c.n} request${c.n > 1 ? "s" : ""} · ${c.kb} kB</span></div>${c.kind === "First party" ? `<span class="muted" style="font-size:var(--fs-meta)">This site</span>` : `<button type="button" class="btn sm ghost" data-cut="${c.id}" aria-label="${cut.has(c.id) ? "Restore" : "Cut"} the thread to ${esc(c.name)}">${cut.has(c.id) ? "Restore" : "Cut"}</button>`}</div>`).join("");
+    // Threads from each script on the page to its company on the right (company rows start at y≈12% and step ≈7%).
+    $("#xr-svg").innerHTML = CO.map((c, i) => { const y = 13 + i * 6.4; return `<path d="M${c.from[0]} ${c.from[1]} C ${c.from[0] + 20} ${c.from[1]}, 62 ${y}, 79 ${y}" stroke="${c.c}" class="${cut.has(c.id) ? "cut" : ""}" vector-effect="non-scaling-stroke"></path>`; }).join("");
+    $("#xr-dots").innerHTML = CO.map((c) => `<span class="xr-src" style="left:${c.from[0]}%;top:${c.from[1]}%;box-shadow:0 0 0 2px ${c.c}"></span>`).join("");
+    const live = CO.filter((c) => c.kind !== "First party" && !cut.has(c.id)).length;
+    const meta = f.sidebar.querySelector(".sb-item .sb-meta"); if (meta) meta.textContent = cut.size ? `${cut.size} cut` : "";
+    xr.setAttribute("aria-label", `Page. X-ray ${xr.dataset.on === "1" ? "on" : "off"}. ${live} outside companies still connected`);
+  }
+  const on = (v) => { if (!v && $("#xr-keep").checked) return; xr.dataset.on = v ? "1" : "0"; $("#xr-hold").setAttribute("aria-pressed", String(v)); $("#xr-layer").setAttribute("aria-hidden", String(!v)); $("#xr-layer").toggleAttribute("inert", !v); drawList(); };
+  xr.addEventListener("keydown", (e) => { if ((e.key === "x" || e.key === "X") && !e.repeat && !e.target.closest("input,button")) { e.preventDefault(); on(true); } });
+  xr.addEventListener("keyup", (e) => { if (e.key === "x" || e.key === "X") on(false); });
+  xr.addEventListener("blur", () => on(false));
+  const hold = $("#xr-hold");
+  hold.addEventListener("pointerdown", () => on(true));
+  ["pointerup", "pointerleave", "pointercancel"].forEach((t) => hold.addEventListener(t, () => on(false)));
+  hold.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); on(xr.dataset.on !== "1"); } });
+  $("#xr-keep").addEventListener("change", (e) => { if (e.target.checked) on(true); else { xr.dataset.on = "1"; on(false); } });
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cut]"); if (!b || b.classList.contains("xr-row")) return;
+    const c = CO.find((x) => x.id === b.dataset.cut), was = cut.has(c.id);
+    was ? cut.delete(c.id) : cut.add(c.id); drawList();
+    if (!was) Mini.toast({ text: `Cut ${c.name} on harbourline.example`, sub: `${c.n} request${c.n > 1 ? "s" : ""} blocked from now on. The shield in the address counts it.`, icon: "shield", ms: 8000, undo: () => { cut.delete(c.id); drawList(); } });
+    const again = root.querySelector(`[data-cut="${c.id}"].btn`); again && again.focus();
+  });
+  drawList();
+  setTimeout(() => xr.focus(), 50);
+})();
+</script>
+</body>
+</html>

@@ -153,11 +153,12 @@ export function nowIndex(items: WgItem[] | undefined, now = Date.now()): number 
 
 // ---------------------------------------------------------------- small parts
 
+/** `data-wact` names the action, so a host can tell which one a button runs (the shell's Copy as call reads it). */
 function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
   const [busy, setBusy] = useState(false);
   if (!act?.run) return <span class="wv-act-t">{a.label}</span>;
   return (
-    <button type="button" class="wv-act" disabled={busy} onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await act.run!(a); } finally { setBusy(false); } }}>
+    <button type="button" class="wv-act" data-wact={a.id} disabled={busy} onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await act.run!(a); } finally { setBusy(false); } }}>
       {busy ? "Working…" : a.label}
     </button>
   );

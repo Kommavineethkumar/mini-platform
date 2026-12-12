@@ -29,7 +29,7 @@ The host decides which protocol a registered runtime speaks in one place, `Regis
 
 Make it speak ACP over standard input and output, then register its command. Nothing in Mini has to change, and it gets everything in the ACP row above.
 
-Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body of `name`, `command`, `args` and `allowTurns`. Turns are refused until `allowTurns` is true. `POST /api/v1/models/acp/{id}/check` starts it once and reports its models and whether it offers sign-in.
+Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body of `name`, `command`, `args` and `allowTurns`. Turns are refused until `allowTurns` is true. `POST /api/v1/models/acp/{id}/check` starts it once and reports its models and whether it offers sign-in. When the runtime reports quota, the answer carries it in `status.usage`, and `status.usageAt` (ms) says when that reading was taken. `?quiet=1` is for a refresh nobody asked for (Settings → Models uses it to keep the quota current): a failed check is answered but not recorded on the registration.
 
 ### What Mini sends
 
@@ -44,7 +44,7 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 ### What Mini reads
 
 - `session/update` with `agent_message_chunk` (the reply), `agent_thought_chunk` (thinking), `tool_call` and `tool_call_update` (shown as steps of the run), and `plan` (shown as the run's plan, first 50 entries).
-- `session/request_permission`: shown to the person as a request, with up to 8 of the offered choices. The answer picks `allow_once`, `allow_always` or `reject_once` from what was offered. If nobody answers, the outcome is `cancelled`. Time spent waiting for the person does not count against the turn.
+- `session/request_permission`: shown to the person as a request, with up to 8 of the offered choices and a card built from the agent's title (see [When an agent asks](#when-an-agent-asks)). The answer picks `allow_once`, `allow_always` or `reject_once` from what was offered. If nobody answers, the outcome is `cancelled`. Time spent waiting for the person does not count against the turn.
 - Any other request from the agent (file system, terminal) gets error `-32601`. Mini advertises no client capabilities, so a well-behaved agent does not send them.
 
 ### Limits
@@ -59,6 +59,16 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 On the next turn of the same conversation, a kept agent is sent only what the person added since its last reply. It is expected to remember the rest.
 
 If the conversation no longer matches what the agent was sent (an earlier message was edited or removed, or the model or the registration changed), Mini ends that process, starts a new one, and sends the whole conversation as text.
+
+## When an agent asks
+
+Claude Code (`can_use_tool`), Codex (past its sandbox) and ACP agents (`session/request_permission`) ask before they act, and the person answers on an approval card the host builds (`card::harness` in `crates/mini-host/src/card.rs`).
+
+- **The cells.** Claude Code and Codex send the call itself (tool, input, working folder), so What and Where come from it in Mini's voice ("Run: npm test", "Terminal · ~/Projects/site", "Edit app.ts", "Files · ~/Projects/site"). Where Mini only has the agent's words, as with an ACP title, the cell is marked as from the agent. Cost is "Not stated". Undo is "Can't be undone" and "Runs outside Mini's checkpoints", except for a read. The agent's own words go in the because line, quoted: Codex's reason ("Asked because it wants to go beyond its sandbox: …") or the call's description (`{agent} says: "…"`).
+- **The buttons.** Don't allow, Allow once and, where a task yes would be offered at that risk and the agent offers a lasting choice, **Allow for this conversation**. Never Always: the harness has no Mini rule to write. At high risk (a command Mini can't see, a delete, a sensitive file) only Allow once and Don't allow. The card's note says who keeps the choice: "{agent} keeps this until it exits or Mini ends it (idle 10 minutes)." for Claude Code and Codex, and "This agent keeps this choice itself. Mini can end it by ending the agent." for an ACP agent.
+- **What the agent is told.** Allow for this conversation is Claude Code's session-only rule (`destination: "session"`), Codex's `acceptForSession`, and an ACP agent's `allow_always` when it offered one.
+- **The harness line.** That answer also records a line in Settings › Agent and access › Trust: `harness:<agentId>:<n>`, source `harness`, "This conversation", "Ends with the conversation". It is kept in memory and lives as long as the agent's process; when the process ends (idle, replaced, or the conversation changed) the line ends with it and a `trust.ended` activity row is written. Pi asks nothing, and the ledger has a static row saying so.
+- **Ending it.** Striking a harness line (`POST /api/v1/trust/harness:<agentId>:<n>/revoke`, body `{when: "after_turn" | "now"}`, default `after_turn`) ends the kept agent process: after the current turn, or at once, when the turn fails with "Mini ended this agent because you struck its permission." It cannot be restored (`harness_cannot_restore`); the next turn starts a new agent, which asks again.
 
 ## What does not change with the harness
 

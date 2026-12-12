@@ -1,7 +1,7 @@
 // A bot's past chats on its profile: the chats "Start fresh" filed, newest first, each one opened to read and deleted
 // on its own. A filed chat is read-only: it shows what was said and never a way to send, retry or change anything.
 // A read that fails says so; it is never drawn as a bot with no past chats.
-import { Button, Dialog, IconButton, Spinner, useFieldId } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, IconButton, Spinner, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { BotPastChat, BotPastChatSummary, ConvItem, Conversation, Run } from "../../core/types";
 import { stampText } from "../bot";
@@ -50,12 +50,17 @@ function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiSta
   const [failed, setFailed] = useState("");
   const [branch, setBranch] = useState("");
   const pickId = useFieldId("bot-past-branch");
+  const loading = useRef(false);
   const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
     setFailed("");
     try {
       setRead(await c.readBotPastChat(conv.id, past.id) ?? "missing");
     } catch (e) {
       setFailed(errText(e));
+    } finally {
+      loading.current = false;
     }
   }, [c, conv.id, past.id]);
   useEffect(() => { void load(); }, [load]);
@@ -117,7 +122,7 @@ export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Con
       <div class="bs-card-title">Past chats</div>
       {failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load()} />
         : !list ? <div class="muted bs-note" role="status">Loading…</div>
-        : !list.length ? <div class="muted bs-note">None yet. “Start fresh” in {name}’s menu files its chat here and gives it an empty one.</div>
+        : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet." body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
         : (
           <ol class="bot-past-list">
             {list.map((p) => {
@@ -135,7 +140,7 @@ export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Con
             })}
           </ol>
         )}
-      {reading && <PastChatReader c={c} s={s} conv={conv} past={reading} onClose={() => setReading(undefined)} />}
+      {reading && <PastChatReader key={JSON.stringify([conv.id, reading.id])} c={c} s={s} conv={conv} past={reading} onClose={() => setReading(undefined)} />}
       {asking && (
         <Confirm title="Delete this past chat?" confirmLabel="Delete chat"
           body={`“${pastChatTitle(asking)}” is deleted with its runs and the file copies kept for it. This cannot be undone. ${conv.title.trim() || "The bot"} and its current chat stay as they are.`}

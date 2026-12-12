@@ -1,7 +1,7 @@
-import { Button, Icon, Pill } from "@mini/kit";
+import { Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useCallback, useEffect, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, appInfo, formatWhen, deviceTzOffset } from "../core";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 
 /** Everything the views show, loaded together and refreshed on demand, on focus and when a routine fires. */
@@ -11,28 +11,53 @@ export function useData() {
   const [routines, setRoutines] = useState<RoutineRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
+  const inflightRef = useRef<Promise<void> | null>(null);
+  const lastWakeRef = useRef(0);
+  /** An event asked for a refresh that has not run yet (the frame was parked, or a refresh was running). */
+  const owedRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
-    if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
-    if (a.status === "fulfilled") setActions(a.value);
-    if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
+    const p = (async () => {
+      const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+      if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
+      if (a.status === "fulfilled") setActions(a.value);
+      if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
+    })();
+    inflightRef.current = p;
+    try { await p; } finally { if (inflightRef.current === p) inflightRef.current = null; }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const offVis = mini.on("visibility", (v) => { if (v) void refresh(); });
-    const offCtx = mini.on("context", () => void refresh());
+    // Run an owed refresh once the frame is on screen and no refresh is running (then right after it ends).
+    let live = true;
+    const payOwed = () => {
+      if (!live || !owedRef.current || !mini.visible) return;
+      const running = inflightRef.current;
+      if (running) { void running.then(payOwed); return; }
+      owedRef.current = false;
+      void refresh();
+    };
+    const owe = () => { owedRef.current = true; payOwed(); };
+    const refreshOnWake = () => {
+      const now = Date.now();
+      if (inflightRef.current || now - lastWakeRef.current < 300) { payOwed(); return; }
+      lastWakeRef.current = now;
+      owedRef.current = false;
+      void refresh();
+    };
+    const offVis = mini.on("visibility", (v) => { if (v) refreshOnWake(); });
+    const offActive = mini.onActive((a) => { if (a) payOwed(); });
+    const offCtx = mini.on("context", owe);
     let offFired = () => {};
-    try { offFired = mini.on("schedule.fired" as never, () => void refresh()); } catch { /* events socket unavailable */ }
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
+    try { offFired = mini.on("schedule.fired" as never, owe); } catch { /* events socket unavailable */ }
+    window.addEventListener("focus", refreshOnWake);
     // No polling (every list call is an action, logged in Activity): the host's `schedule.fired` event, focus and
-    // visibility refresh it.
-    return () => { offVis(); offCtx(); offFired(); window.removeEventListener("focus", onFocus); };
+    // visibility refresh it. A parked frame keeps those events as one owed refresh; a burst during a refresh adds one.
+    return () => { live = false; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
   }, [refresh]);
 
-  const installed = new Set(actions.map((a) => a.appId));
+  const installed = useMemo(() => new Set(actions.map((a) => a.appId)), [actions]);
   return { recipes, actions, routines, error, routineError, refresh, installed };
 }
 
@@ -46,6 +71,55 @@ export function DayPicker({ days, onChange }: { days: number[]; onChange: (days:
         <button key={d} type="button" class="rc-day" aria-pressed={days.includes(d)} aria-label={name} onClick={() => onChange(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{s}</button>
       ))}
     </div>
+  );
+}
+
+/** Events a routine can wait for (core.ts). Re-exported for callers that read them from here. */
+export { KNOWN_EVENTS };
+
+/**
+ * "Event trigger (optional)" (flow AGT-67): what the routine waits for now, with Choose or Change. That opens a picker of the
+ * known app events grouped by app, with a search; "Another event…" (or "Use" on a searched name that is not listed) keeps any
+ * other event name typed in by hand.
+ */
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value: string; onChange: (v: string) => void; events?: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [other, setOther] = useState(value !== "" && !events.includes(value));
+  const groups = useMemo(() => eventGroups(events, q), [events, q]);
+  const now = value ? eventChoice(value) : null;
+  const typed = q.trim();
+  const pick = (v: string) => { onChange(v); setOther(false); setOpen(false); setQ(""); };
+  return (
+    <fieldset class="rc-evt">
+      <legend class="lbl">Event trigger (optional)</legend>
+      <div class="rc-evt-now">
+        <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>
+        <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
+      </div>
+      {open && (
+        <div class="rc-evt-pick">
+          <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />
+          {groups.map((g) => (
+            <fieldset key={g.appId} class="rc-evt-app">
+              <legend class="rc-evt-cap">{g.app}</legend>
+              {g.items.map((e) => (
+                <button key={e.event} type="button" class="rc-evt-opt" aria-pressed={value === e.event} onClick={() => pick(e.event)}>
+                  <span>{e.label}</span><code class="rc-mono">{e.event}</code>
+                </button>
+              ))}
+            </fieldset>
+          ))}
+          {groups.length === 0 && <div class="rc-sub">No listed event matches “{typed}”.</div>}
+          {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
+          <div class="rc-evt-foot">
+            {value && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
+            <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
+          </div>
+        </div>
+      )}
+      {other && !open && <Field label="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
+    </fieldset>
   );
 }
 
@@ -67,7 +141,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span>{s.label ?? s.action} <code>{s.action}</code></span></li>
+        <li key={i}><span class="n">{i + 1}</span><span>{s.label ?? s.action} <code>{s.action}</code>{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <code>{recipe.actions.join(", ")}</code></> : null}</span></li>
@@ -93,7 +167,7 @@ export const StatusPill = ({ status }: { status?: string | null }) => {
 function stepLine(s: StepResult) {
   const icon = s.status === "ok" ? "check" : s.status === "skipped" ? "minus" : "warn";
   return (
-    <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+    <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       <span class="rc-mono">{s.ms} ms</span>
@@ -105,7 +179,7 @@ export function RunResult({ run }: { run: RunRecord }) {
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (
     <div class={`rc-result ${tone}`} role="status">
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
         <StatusPill status={run.status} />
         <span style={{ flex: 1 }}>{run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
@@ -113,7 +187,7 @@ export function RunResult({ run }: { run: RunRecord }) {
       {run.steps.map((s, i) => <div key={i}>{stepLine(s)}</div>)}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {run.status === "handoff" && run.prompt && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
           <Button size="sm" icon="copy" onClick={() => copyText(run.prompt!)}>Copy prompt</Button>
         </div>
@@ -124,9 +198,9 @@ export function RunResult({ run }: { run: RunRecord }) {
 
 function copyText(text: string) {
   const done = () => mini.ui.toast("Prompt copied");
-  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toast("Could not copy")); return; }
+  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => mini.ui.toastError("Could not copy")); return; }
   const ta = document.createElement("textarea");
   ta.value = text; document.body.append(ta); ta.select();
   const ok = document.execCommand("copy"); ta.remove();
-  mini.ui.toast(ok ? "Prompt copied" : "Could not copy");
+  ok ? mini.ui.toast("Prompt copied") : mini.ui.toastError("Could not copy");
 }

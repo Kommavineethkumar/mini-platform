@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import { MiniApiError } from "../src";
 import { FakeWS, readyMini, tick } from "./harness";
@@ -90,6 +91,20 @@ describe("invoke", () => {
     expect((await mini.invoke("x.y.v1")).status).toBe("denied");
   });
 
+  it("sends a stain only when given, on every invoke of invokeOrWait (TRUST-HOST.md Part 2)", async () => {
+    let invokes = 0;
+    const { mini, calls } = await readyMini((c) => {
+      if (c.url.endsWith("/actions/invoke")) return ++invokes === 1 ? { status: 202, json: { status: "pending", request: "req_s", expiresAt: 9, invocation: "i" } } : { json: { status: "ok", output: {}, invocation: "j" } };
+      return { json: { status: "allowed" } };
+    });
+    const stain = { from: ["docs.example"], to: "mail.example" };
+    await mini.invokeOrWait("mail.send.v1", { to: ["a@b.example"] }, { stain });
+    await mini.invoke("notes.list.v1", {});
+    const bodies = calls.filter((c) => c.url.endsWith("/actions/invoke")).map((c) => c.body as Record<string, unknown>);
+    expect(bodies.map((b) => b.stain)).toEqual([stain, stain, undefined]);
+    expect(bodies[2]).not.toHaveProperty("stain");
+  });
+
   it("throws for real failures (unknown action)", async () => {
     const { mini } = await readyMini(() => ({ status: 404, json: { error: { code: "not_found", message: "no such action" } } }));
     await expect(mini.invoke("nope.v1")).rejects.toMatchObject({ code: "not_found" });
@@ -125,6 +140,65 @@ describe("invoke", () => {
 });
 
 describe("capStream", () => {
+  it("aborts a pending SSE read and closes the connection to the host", async () => {
+    let closeResponse: (() => void) | undefined;
+    const responseClosed = new Promise<void>((resolve) => { closeResponse = resolve; });
+    const server = createServer((_request, response) => {
+      response.on("close", () => closeResponse?.());
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write('data: {"type":"text","text":"first"}\n\n');
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const abort = new AbortController();
+    const address = server.address();
+    let forwarded: AbortSignal | null | undefined;
+    try {
+      if (!address || typeof address === "string") throw new Error("Expected a loopback port");
+      const { mini, shell } = await readyMini(undefined, {
+        fetch: (url, init) => {
+          forwarded = init?.signal;
+          const target = new URL(url);
+          target.port = String(address.port);
+          return fetch(target, init);
+        },
+      });
+      try {
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
+        expect(await stream.next()).toMatchObject({ value: { text: "first" }, done: false });
+        expect(forwarded).toBe(abort.signal);
+        const pending = stream.next();
+        abort.abort();
+        await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        await responseClosed;
+      } finally {
+        shell.close();
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("rejects with the signal's own reason when it was aborted with one, not with a network error", async () => {
+    // `fetch` rejects with `signal.reason`: an `AbortError` only when `abort()` was called without a reason.
+    const { mini, shell } = await readyMini(undefined, {
+      fetch: (_url, init) => (init?.signal?.aborted ? Promise.reject(init.signal.reason) : new Promise<Response>(() => {})),
+    });
+    try {
+      for (const reason of [new Error("left the board"), new DOMException("too slow", "TimeoutError")]) {
+        const abort = new AbortController();
+        abort.abort(reason);
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
+        await expect(stream.next()).rejects.toBe(reason);
+      }
+    } finally {
+      shell.close();
+    }
+  });
+
   it("yields parsed SSE chunks, merges event names, stops at [DONE]", async () => {
     const { mini, calls } = await readyMini(() => sse('data: {"type":"text","text":"Hel"}\n\n', 'data: {"type":"text","te', 'xt":"lo"}\n\nevent: done\ndata: {"usage":1}\n\ndata: [DONE]\n\ndata: {"type":"text","text":"never"}\n\n'));
     const got: any[] = [];
@@ -209,7 +283,8 @@ describe("host events", () => {
     const off = mini.on("pty.exit", (e) => seen.push(e));
     expect(FakeWS.instances).toHaveLength(1);
     const ws = FakeWS.instances[0]!;
-    expect(ws.url).toBe("ws://127.0.0.1:7410/api/v1/events?token=tok_0123456789abcdef");
+    expect(ws.url).toBe("ws://127.0.0.1:7410/api/v1/events?token=tok_0123456789abcdef&frames=binary");
+    expect(ws.binaryType).toBe("arraybuffer");
     await tick();
     ws.serverSend(JSON.stringify({ type: "pty.exit", at: 1, id: "p" }));
     ws.serverSend(JSON.stringify({ type: "toast", at: 1 }));

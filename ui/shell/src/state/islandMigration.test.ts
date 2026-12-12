@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { mapVoiceIslandSettings, planMigration, runMigration, type CatalogLite, type InstalledLite, type MigrationEnv } from "./islandMigration";
+import { mapVoiceIslandSettings, planMigration, runMigration, stepsFor, type CatalogLite, type InstalledLite, type MigrationEnv, type MigrationStep } from "./islandMigration";
 
 const app = (id: string, views: string[], o: Partial<InstalledLite> = {}): InstalledLite => ({ id, version: "1.0.0", enabled: true, views, scope: { kind: "user" }, ...o });
 const old = app("dev.mini.voice-island", ["main", "bar"]);
@@ -60,6 +60,18 @@ describe("running the switch", () => {
     expect(e.saved).toEqual([{ wake: "tap", shortcut: "F9" }]);
     expect(e.removed).toEqual(["dev.mini.voice-island"]);
   });
+  it("reports each step as it starts and which settings were carried over, for the Moving your settings sheet (VOI-11)", async () => {
+    const e = env();
+    const plan = planMigration([old], cat("dev.mini.voice", "dev.mini.island"));
+    const seen: MigrationStep[] = [];
+    let kept: string[] = [];
+    expect(await runMigration(e, plan, { step: (x) => seen.push(x), kept: (k) => { kept = k; } })).toEqual({ ok: true });
+    expect(seen).toEqual(["check", "island", "remove", "voice", "settings"]);
+    expect(seen).toEqual(stepsFor(plan));
+    expect(kept).toEqual(["shortcut", "wake"]);
+    expect(stepsFor({ kind: "retire" })).toEqual(["check", "remove", "settings"]);
+    expect(stepsFor({ kind: "none", reason: "x" })).toEqual([]);
+  });
   it("when Voice was already installed, what the person set on it wins over the carried values (quiet retire)", async () => {
     const e = env();
     const voice: InstalledLite = { ...app("dev.mini.voice", ["main", "session"]) };
@@ -91,6 +103,13 @@ describe("running the switch", () => {
     expect(await runMigration(e, planMigration([old], c))).toMatchObject({ ok: false });
     expect(e.install).not.toHaveBeenCalled();
     expect(e.removed).toEqual([]);
+  });
+  it("does not require an old grant for an automatically granted capability", async () => {
+    const e = env();
+    const c = cat("dev.mini.voice", "dev.mini.island");
+    c[0] = { ...c[0], capabilities: ["model", "storage.docs"] };
+    expect(await runMigration(e, planMigration([old], c))).toEqual({ ok: true });
+    expect(e.install).toHaveBeenCalledTimes(2);
   });
   it("puts Voice Island back when Voice will not install after the removal", async () => {
     const log: string[] = [];

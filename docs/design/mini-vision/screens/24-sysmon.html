@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 24 System</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/sysmon/src/styles.css, every rule scoped under .mk-app .sm (the compact sidebar view and forced-colors block are unused here). */
+.mk-app .sm { --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --series-rest: #8b8d99; --grid: var(--hair); --axis: var(--faint); }
+.mk-app .sm { color: var(--ink); background: var(--ground); font-family: var(--font); font-size: var(--fs-body); }
+.mk-app .sm.page { max-width: 940px; margin: 0 auto; padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 12px; }
+.mk-app .sm h1 { font-size: var(--fs-head); line-height: var(--lh-tight); margin: 0; font-weight: 600; letter-spacing: var(--track-head); }
+.mk-app .sm h2 { font-size: var(--fs-title); line-height: var(--lh-tight); margin: 0; font-weight: 600; letter-spacing: var(--track-title); }
+.mk-app .sm p { margin: 0; }
+.mk-app .sm .num { font-variant-numeric: tabular-nums; }
+.mk-app .sm .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+.mk-app .sm .btn.primary:hover:not(:disabled) { filter: none; opacity: .9; box-shadow: none; }
+.mk-app .sm .page-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 2px; }
+.mk-app .sm .page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); }
+.mk-app .sm .row-gap { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mk-app .sm .card { background: var(--raised); border: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mk-app .sm .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.mk-app .sm .card-h p { margin-top: 2px; font-size: var(--fs-sm); }
+.mk-app .sm .empty { padding: 18px 4px; text-align: center; font-size: var(--fs-sm); }
+.mk-app .sm .banner { padding: 8px 12px; border-radius: var(--r-md); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-size: var(--fs-sm); }
+.mk-app .sm .banner.ok { background: var(--ok-wash); }
+.mk-app .sm .note { font-size: var(--fs-sm); }
+.mk-app .sm .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+.mk-app .sm .tile { background: var(--raised); border: 0; border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mk-app .sm .tile-l, .mk-app .sm .c-l { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.3; letter-spacing: 0; }
+.mk-app .sm .tile-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; color: var(--ink); }
+.mk-app .sm .tile .t-meta { font-size: var(--fs-meta); color: var(--muted); }
+.mk-app .sm .tile .spark { margin-top: 6px; }
+.mk-app .sm .lc { position: relative; min-width: 0; }
+.mk-app .sm .lc svg { display: block; width: 100%; height: auto; overflow: visible; border-radius: var(--r-md); }
+.mk-app .sm .lc svg:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mk-app .sm .lc .grid { stroke: var(--grid); stroke-width: 1; }
+.mk-app .sm .lc .axis { fill: var(--axis); font-family: var(--mono); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.mk-app .sm .lc .line, .mk-app .sm .spark .line { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.mk-app .sm .lc .area, .mk-app .sm .spark .area { opacity: .08; }
+.mk-app .sm .lc .dot, .mk-app .sm .spark .dot { stroke: var(--raised); stroke-width: 1.75; }
+.mk-app .sm .lc .cross { stroke: var(--hair3); stroke-width: 1; }
+.mk-app .sm .tip { position: absolute; top: 4px; transform: translateX(-50%); pointer-events: none; background: var(--pop); box-shadow: var(--pop-shadow); border-radius: var(--r-md); padding: 7px 10px; font-size: var(--fs-sm); min-width: 150px; z-index: 2; }
+.mk-app .sm .tip-t { color: var(--muted); font-family: var(--mono); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.mk-app .sm .tip-r { display: flex; align-items: baseline; gap: 7px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.mk-app .sm .tip-r b { font-family: var(--mono); font-weight: 600; min-width: 52px; }
+.mk-app .sm .key { display: inline-block; width: 10px; height: 2px; border-radius: 1px; align-self: center; flex: none; }
+.mk-app .sm .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: var(--fs-sm); }
+.mk-app .sm .legend li { display: inline-flex; align-items: center; gap: 7px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.mk-app .sm .legend b { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+.mk-app .sm .bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.mk-app .sm .bar-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: var(--fs-body); }
+.mk-app .sm .bar-name { color: var(--ink); font-weight: 500; }
+.mk-app .sm .bar-val { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; font-size: var(--fs-sm); }
+.mk-app .sm .bar-track { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--fill2); overflow: hidden; }
+.mk-app .sm .bar-track:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mk-app .sm .bar-fill { height: 100%; background: var(--s1); border-radius: 3px; transition: width var(--dur-layout) var(--ease); }
+.mk-app .sm .bar-fill.faint { background: var(--series-rest); }
+.mk-app .sm .bar-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 5px; font-size: var(--fs-sm); flex-wrap: wrap; }
+.mk-app .sm .bar-actions { display: inline-flex; gap: 6px; }
+@media (prefers-reduced-motion: reduce) {
+
+}
+.mk-app .sm .confirm { border-radius: var(--r-md); background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.mk-app .sm .confirm .muted { font-size: var(--fs-sm); }
+.mk-app .sm .tbl-wrap { overflow-x: auto; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .sm .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.mk-app .sm .tbl th, .mk-app .sm .tbl td { height: 32px; padding: 0 10px; text-align: left; border-bottom: 1px solid var(--hair); white-space: nowrap; border-radius: 0; }
+.mk-app .sm .tbl thead th { font-family: var(--font); color: var(--muted); font-weight: 500; font-size: 12px; letter-spacing: 0; text-transform: none; height: 30px; background: var(--raised); position: sticky; top: 0; }
+.mk-app .sm .tbl td.num, .mk-app .sm .tbl .r { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; }
+.mk-app .sm .tbl .r { text-align: right; }
+.mk-app .sm .tbl tr.grp th, .mk-app .sm .tbl tr.grp td { background: var(--wash); font-weight: 600; color: var(--ink); }
+.mk-app .sm .tbl tr.grp td.muted { font-family: var(--font); font-weight: 400; color: var(--muted); }
+.mk-app .sm .tbl tbody tr:not(.grp):hover td, .mk-app .sm .tbl tbody tr:not(.grp):hover th { background: var(--hover); }
+.mk-app .sm .tbl tbody tr:last-child td, .mk-app .sm .tbl tbody tr:last-child th { border-bottom: 0; }
+.mk-app .sm .kv { display: grid; grid-template-columns: max-content 1fr; gap: 7px 20px; margin: 0; font-size: var(--fs-body); }
+.mk-app .sm .kv dt { color: var(--muted); }
+.mk-app .sm .kv dd { margin: 0; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.mk-app .sm .report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); }
+.mk-app .sm.compact { margin: 8px 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; border-radius: 10px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .sm .c-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; min-width: 0; }
+.mk-app .sm .c-row .spark { max-width: 45%; height: auto; flex-shrink: 1; }
+.mk-app .sm .c-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; line-height: 1.2; }
+
+html.dark .mk-app .sm { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --series-rest: #6a6c77; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const MB = 1024 * 1024;
+  const bytes = (b) => b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} GB` : `${Math.round(b / MB)} MB`;
+  const pct = (v) => `${v.toFixed(v < 10 ? 1 : 0)}%`;
+  // Parts of Mini (core/model.ts groups); slots follow the app's categorical palette --s1..--s5.
+  const G = [
+    { id: "shell", name: "Mini", slot: 1, cpu: 3.2, rss: 312 * MB, procs: [["mini", "shell"], ["mini-helper", "renderer"]] },
+    { id: "browser", name: "Browser engine", slot: 2, cpu: 6.8, rss: 640 * MB, procs: [["engine", "main"], ["engine", "gpu"], ["engine", "3 tabs"]] },
+    { id: "notes", name: "Notes", slot: 3, cpu: 0.6, rss: 180 * MB, procs: [["notes", "app"]] },
+    { id: "terminal", name: "Terminal", slot: 4, cpu: 1.4, rss: 96 * MB, procs: [["zsh", "2 sessions"], ["node", "dev server"]] },
+    { id: "rest", name: "Other apps", slot: 5, cpu: 0.9, rss: 210 * MB, procs: [["apps", "6 apps"]] },
+  ];
+  const N = 40, hist = { cpu: {}, rss: {} };
+  G.forEach((g) => { hist.cpu[g.id] = Array.from({ length: N }, () => Math.max(0, g.cpu + (Math.random() - .5) * g.cpu * .6)); hist.rss[g.id] = Array.from({ length: N }, () => g.rss * (0.96 + Math.random() * .06)); });
+  let leaking = false, said = false, dismissed = false, table = { cpu: false, rss: false }, t0 = 10 * 3600 + 24 * 60;
+  const clock = (s) => `${Math.floor(s / 3600) % 24}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const col = (slot) => `var(--s${slot})`;
+
+  function chart(kind, fmt, floor) {
+    const w = 860, h = 170, b = { left: 54, right: 8, top: 8, bottom: 22 };
+    const top = Math.max(floor, ...G.map((g) => Math.max(...hist[kind][g.id]))) * 1.1;
+    const x = (i) => b.left + (i / (N - 1)) * (w - b.left - b.right), y = (v) => b.top + (1 - v / top) * (h - b.top - b.bottom);
+    const grid = [0, .25, .5, .75, 1].map((k) => `<line class="grid" x1="${b.left}" x2="${w - b.right}" y1="${y(top * k)}" y2="${y(top * k)}"></line><text class="axis" x="${b.left - 8}" y="${y(top * k) + 3.5}" text-anchor="end">${fmt(top * k)}</text>`).join("");
+    const xt = [0, 20, 39].map((i, k) => `<text class="axis" x="${x(i)}" y="${h - 6}" text-anchor="${k === 0 ? "start" : k === 2 ? "end" : "middle"}">${k === 2 ? "now" : k === 1 ? "40 s ago" : "80 s ago"}</text>`).join("");
+    const lines = G.map((g) => `<path class="line" d="${hist[kind][g.id].map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("")}" stroke="${col(g.slot)}"></path>`).join("");
+    return `<div class="lc" data-chart="${kind}"><svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" tabindex="0" aria-label="${kind === "cpu" ? "Processor" : "Memory"} use by part of Mini over the last minutes. Use the arrow keys to read each sample.">${grid}${xt}${lines}<g class="hov"></g></svg><div class="tip" role="status" hidden></div></div>
+      <ul class="legend">${G.map((g) => `<li><span class="key" style="background:${col(g.slot)}"></span>${esc(g.name)} <b>${fmt(hist[kind][g.id][N - 1])}</b></li>`).join("")}</ul>`;
+  }
+  function tableOf(kind, fmt) {
+    const idx = [N - 1, N - 6, N - 11, N - 16, N - 21];
+    return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">Time</th>${G.map((g) => `<th scope="col" class="r">${esc(g.name)}</th>`).join("")}</tr></thead><tbody>${idx.map((i) => `<tr><td class="num">${clock(t0 - (N - 1 - i) * 2)}</td>${G.map((g) => `<td class="r num">${fmt(hist[kind][g.id][i])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  const spark = (vals) => { const w = 150, h = 28, mx = Math.max(...vals) * 1.15, mn = 0; return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="line" stroke="var(--s1)" d="${vals.map((v, i) => `${i ? "L" : "M"}${(i / (vals.length - 1) * w).toFixed(1)} ${(h - 2 - (v - mn) / (mx - mn) * (h - 4)).toFixed(1)}`).join("")}"></path></svg>`; };
+  const tot = (k) => G.reduce((a, g) => a + hist[k][g.id][N - 1], 0);
+  const totSeries = (k) => Array.from({ length: 20 }, (_, i) => G.reduce((a, g) => a + hist[k][g.id][N - 20 + i], 0));
+  const notesNow = () => hist.rss.notes[N - 1];
+
+  const html = `<div class="mk-app"><div style="position:absolute;inset:0;overflow:auto" id="sm-scroll"><main class="sm page" id="sm-page"></main></div></div>`;
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      pins: ["browser", "notes", "files", "terminal", "sysmon"],
+      sections: [{ title: "System", rows: [{ app: "sysmon", title: "Diagnostics", sel: true }] }, { title: "Tabs", rows: [{ icon: "globe", title: "Atlas 2.3 release board" }, { icon: "globe", title: "Weather: Lisbon, 7 days" }] }],
+    },
+    panes: [{ app: "sysmon", title: "Diagnostics", sub: "System", html }],
+    focus: 0,
+  });
+  const root = f.bodies[0], page = root.querySelector("#sm-page");
+  let msg = "", confirm = false, cleared = false;
+
+  function render() {
+    const lead = leaking && notesNow() > 600 * MB && !dismissed;
+    const before = page.querySelector("[data-chart]") ? null : null; void before;
+    page.innerHTML = `<header class="page-h"><div><p class="muted">Mini only, never your other programs. Updated ${clock(t0)}. Up for 3 h 12 min.</p></div><div class="row-gap"><button type="button" class="btn" id="sm-refresh">Refresh</button><button type="button" class="btn primary" id="sm-copy">Copy diagnostics</button></div></header>
+      ${lead ? `<section class="card" aria-label="What needs your attention" role="status" style="box-shadow:0 0 0 1px var(--hair2), var(--card-shadow)">
+        <div class="card-h"><div style="display:flex;gap:12px;align-items:flex-start">${Mini.appIcon("notes", 28)}<div><h2 style="font-size:17px">Notes is using ${bytes(notesNow())}, more than usual.</h2><p class="muted">It was ${bytes(180 * MB)} an hour ago and has grown every minute since you opened “Launch checklist”. Everything else is normal.</p></div></div></div>
+        <div class="row-gap"><button type="button" class="btn primary" id="sm-restart">Restart Notes</button><button type="button" class="btn" id="sm-show">Show in the table</button><button type="button" class="btn ghost" id="sm-notnow">Not now</button><span class="muted note">Restarting keeps your notes; anything unsaved is saved first.</span></div>
+      </section>` : ""}
+      ${msg ? `<p class="banner ok" role="status">${esc(msg)}</p>` : ""}
+      <div class="tiles">
+        <div class="tile"><div class="tile-l">Processor</div><div class="tile-v num">${pct(tot("cpu"))}</div><div class="t-meta">of one core · 10 cores in this computer</div>${spark(totSeries("cpu"))}</div>
+        <div class="tile"><div class="tile-l">Memory</div><div class="tile-v num"${lead ? ' style="color:var(--warn-ink)"' : ""}>${bytes(tot("rss"))}</div><div class="t-meta">14 processes · of 16.0 GB</div>${spark(totSeries("rss"))}</div>
+        <div class="tile"><div class="tile-l">Disk</div><div class="tile-v num">${cleared ? "2.1 GB" : "2.9 GB"}</div><div class="t-meta">Mini's own folders</div></div>
+        <div class="tile"><div class="tile-l">Health</div><div class="tile-v num">4 ms</div><div class="t-meta">event loop lag · 6 open connections</div></div>
+      </div>
+      <section class="card" aria-label="Processor"><header class="card-h"><div><h2>Processor</h2><p class="muted">Percent of one core, by part of Mini</p></div><button type="button" class="btn sm ghost" aria-pressed="${table.cpu}" data-table="cpu">${table.cpu ? "Show chart" : "Show as table"}</button></header>${table.cpu ? tableOf("cpu", pct) : chart("cpu", pct, 10)}</section>
+      <section class="card" aria-label="Memory"><header class="card-h"><div><h2>Memory</h2><p class="muted">Resident memory over time, by part of Mini</p></div><button type="button" class="btn sm ghost" aria-pressed="${table.rss}" data-table="rss">${table.rss ? "Show chart" : "Show as table"}</button></header>${table.rss ? tableOf("rss", bytes) : chart("rss", bytes, 64 * MB)}</section>
+      <section class="card" aria-label="Disk"><header class="card-h"><div><h2>Disk</h2><p class="muted">Counted 4 min ago.</p></div><button type="button" class="btn sm ghost" id="sm-measure">Measure again</button></header>
+        <ul class="bars" aria-label="Disk use by folder">${[["Caches", cleared ? 0.05 : 0.86, "Copies Mini keeps to load pages faster", true], ["Browser profile", 0.92], ["App data", 0.61], ["Workspace index", 0.38], ["Logs", 0.09]].map(([n, gb, note, act]) => `<li class="bar-row"><div class="bar-head"><span class="bar-name">${n}</span><span class="bar-val num">${gb < 1 ? Math.round(gb * 1024) + " MB" : gb.toFixed(1) + " GB"}</span></div><div class="bar-track" tabindex="0" role="img" aria-label="${n}: ${gb} GB"><div class="bar-fill${act ? "" : " faint"}" style="width:${Math.max(.8, gb / .92 * 100)}%"></div></div>${note ? `<div class="bar-foot"><span class="muted">${note}</span><span class="bar-actions"><button type="button" class="btn sm" id="sm-open">Open folder</button><button type="button" class="btn sm danger" id="sm-clear"${cleared ? " disabled" : ""}>Clear cache…</button></span></div>` : ""}</li>`).join("")}</ul>
+        ${confirm ? `<div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d"><b id="clr-t">Clear 880 MB of caches?</b><p id="clr-d" class="muted">These are copies Mini keeps to load pages faster. Mini builds them again as you browse. Your sign-ins, history, settings and files stay. A browser engine that is running keeps its cache.</p><div class="row-gap"><button type="button" class="btn" id="sm-keep">Keep caches</button><button type="button" class="btn danger" id="sm-doclear">Clear caches</button></div></div>` : ""}</section>
+      <section class="card" aria-label="Processes" id="sm-procs"><header class="card-h"><div><h2>Processes</h2><p class="muted">Programs that belong to Mini. What you run inside a terminal is summed, not named.</p></div></header>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th scope="col">Part of Mini</th><th scope="col">Process</th><th scope="col" class="r">Processor</th><th scope="col" class="r">Memory</th></tr></thead><tbody>${G.map((g) => `<tr class="grp"${g.id === "notes" && lead ? ' style="outline:1.5px solid var(--warn-ink);outline-offset:-1.5px"' : ""}><th scope="row">${esc(g.name)}</th><td class="muted">${g.procs.length} ${g.procs.length === 1 ? "process" : "processes"}</td><td class="r num">${pct(hist.cpu[g.id][N - 1])}</td><td class="r num">${bytes(hist.rss[g.id][N - 1])}</td></tr>${g.procs.map(([n, r]) => `<tr><td></td><td>${esc(n)}<span class="muted"> · ${esc(r)}</span></td><td class="r num">${pct(hist.cpu[g.id][N - 1] / g.procs.length)}</td><td class="r num">${bytes(hist.rss[g.id][N - 1] / g.procs.length)}</td></tr>`).join("")}`).join("")}</tbody></table></div></section>
+      <section class="card" aria-label="Health"><header class="card-h"><div><h2>Health</h2><p class="muted">Signs that Mini is keeping up.</p></div></header>
+        <dl class="kv"><dt>Event loop lag</dt><dd class="num">4 ms now, 19 ms worst recently</dd><dt>Open connections</dt><dd class="num">3 events · 2 terminals · 1 helpers</dd><dt>Requests being served</dt><dd class="num">0</dd><dt>Waiting for your decision</dt><dd class="num">0</dd><dt>Mini</dt><dd class="num">0.9.4 · macOS arm64</dd></dl></section>`;
+  }
+
+  // Live: a sample every 2 seconds. From the third sample Notes starts to grow (the hub's "Make Notes leak", happening on its own).
+  let ticks = 0;
+  function tick() {
+    t0 += 2; ticks++;
+    if (ticks === 3) leaking = true;
+    G.forEach((g) => {
+      hist.cpu[g.id].shift(); hist.cpu[g.id].push(Math.max(0, g.cpu * (g.id === "notes" && leaking ? 6 : 1) + (Math.random() - .5) * g.cpu * .6));
+      const last = hist.rss[g.id][N - 1];
+      hist.rss[g.id].shift(); hist.rss[g.id].push(g.id === "notes" && leaking ? last * 1.22 : g.rss * (0.96 + Math.random() * .06));
+    });
+    const y = root.querySelector("#sm-scroll").scrollTop; render(); root.querySelector("#sm-scroll").scrollTop = y;
+    if (leaking && notesNow() > 600 * MB && !said) { said = true; Mini.island.set({ kind: "needs", text: "Notes is using more memory than usual" }); }
+    if (notesNow() > 1.4 * 1024 * MB) { leaking = false; }
+  }
+  setInterval(tick, Mini.reduced ? 4000 : 2000);
+
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("#sm-refresh")) { tick(); return; }
+    if (t.closest("#sm-copy")) { msg = "Copied the diagnostics report. It holds counts and versions, never what's in your notes or pages."; render(); return; }
+    if (t.closest("#sm-restart")) { leaking = false; dismissed = false; said = false; hist.rss.notes = hist.rss.notes.map((v, i) => i < N - 1 ? v : 140 * MB); hist.cpu.notes[N - 1] = 0.4; G[2].cpu = 0.6; Mini.island.set(null); msg = "Restarted Notes. It's using 140 MB."; render(); return; }
+    if (t.closest("#sm-notnow")) { dismissed = true; Mini.island.set(null); render(); return; }
+    if (t.closest("#sm-show")) { const p = root.querySelector("#sm-procs"); p && p.scrollIntoView && p.scrollIntoView({ behavior: Mini.reduced ? "auto" : "smooth" }); return; }
+    const tb = t.closest("[data-table]"); if (tb) { table[tb.dataset.table] = !table[tb.dataset.table]; render(); return; }
+    if (t.closest("#sm-clear")) { confirm = true; render(); return; }
+    if (t.closest("#sm-keep")) { confirm = false; render(); return; }
+    if (t.closest("#sm-doclear")) { confirm = false; cleared = true; msg = "Cleared 880 MB of caches."; render(); return; }
+    if (t.closest("#sm-open")) { Mini.toast({ text: "Opened the cache folder", sub: "In Files", icon: "folder", ms: 2500 }); return; }
+    if (t.closest("#sm-measure")) { Mini.toast({ text: "Counting Mini's folders again", icon: "refresh", ms: 2000 }); }
+  });
+  // Chart tooltips: hover or arrow keys read each sample (ui/LineChart.tsx).
+  function hover(svg, i) {
+    const lc = svg.closest(".lc"), kind = lc.dataset.chart, fmt = kind === "cpu" ? pct : bytes, tip = lc.querySelector(".tip");
+    const w = 860, x = 54 + (i / (N - 1)) * (w - 62);
+    svg.querySelector(".hov").innerHTML = `<line class="cross" x1="${x}" x2="${x}" y1="8" y2="148"></line>`;
+    tip.hidden = false; tip.style.left = `${Math.min(Math.max(x / w * 100, 12), 88)}%`;
+    tip.innerHTML = `<div class="tip-t">${clock(t0 - (N - 1 - i) * 2)}</div>${G.map((g) => `<div class="tip-r"><span class="key" style="background:${col(g.slot)}"></span><b>${fmt(hist[kind][g.id][i])}</b>${esc(g.name)}</div>`).join("")}`;
+    svg.dataset.i = i;
+  }
+  root.addEventListener("mousemove", (e) => {
+    const svg = e.target.closest && e.target.closest(".lc svg"); if (!svg) return;
+    const r = svg.getBoundingClientRect(); const fx = (e.clientX - r.left) / (r.width || 1);
+    hover(svg, Math.max(0, Math.min(N - 1, Math.round(((fx * 860) - 54) / (860 - 62) * (N - 1)))));
+  });
+  root.addEventListener("mouseout", (e) => { const lc = e.target.closest && e.target.closest(".lc"); if (lc && !lc.contains(e.relatedTarget)) { lc.querySelector(".tip").hidden = true; lc.querySelector(".hov").innerHTML = ""; } });
+  root.addEventListener("keydown", (e) => {
+    const svg = e.target.closest && e.target.closest(".lc svg"); if (!svg || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); const i = svg.dataset.i ? +svg.dataset.i : N - 1; hover(svg, Math.max(0, Math.min(N - 1, i + (e.key === "ArrowRight" ? 1 : -1))));
+  });
+  render();
+})();
+</script>
+</body>
+</html>

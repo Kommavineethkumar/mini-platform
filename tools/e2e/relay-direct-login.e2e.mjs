@@ -309,7 +309,7 @@ try {
     await signInPage(page);
     await fillAndSubmit(page, PW);
     await page.locator("#connected:not([hidden])").waitFor({ timeout: 30000 });
-    must(/Full access/.test(await page.locator("#scope").innerText()), "scope is not Full access");
+    must(/Full access/.test(await page.locator("#scope").textContent()), "scope is not Full access");
     await page.click('a:has-text("Open Full Mini")');
     await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
     // From the start of the sign-in page load to the loaded shell: no uncaught page error, no console error, no CSP violation.
@@ -317,7 +317,7 @@ try {
     must(new URL(page.url()).origin === publicUrl, `the shell is not on the public address: ${new URL(page.url()).origin}`);
     const cookies = await context.cookies(publicUrl);
     const c = cookies.find((k) => k.name === "__Host-mini-relay");
-    must(c && c.secure && c.httpOnly, "no secure HttpOnly __Host-mini-relay cookie", cookies.map((k) => k.name));
+    must(c?.secure && c.httpOnly, "no secure HttpOnly __Host-mini-relay cookie", cookies.map((k) => k.name));
     secret(c.value);
     session = `${c.name}=${c.value}`;
     const st = await asSession(session, "/api/v1/status");
@@ -381,7 +381,7 @@ try {
     await page.locator("#signin-status", { hasText: /Too many attempts\. Try again in \d+ (min \d+ )?s\./ }).waitFor({ timeout: 15000 });
     must(await page.locator("#signin-go").isDisabled(), "the Sign in button is enabled during the wait");
     must(await page.locator("#connected").isHidden(), "the connected panel shows during the wait");
-    return { text: await page.locator("#signin-status").innerText() };
+    return { text: await page.locator("#signin-status").textContent() };
   });
 
   await check("a `mini relay pair` code still opens a session during the lockout", async () => {

@@ -1,0 +1,8 @@
+/* The page sketch inside a Themes preview pane (PackPreview.tsx): neutral blocks in the kit's colours, no text. */
+.pv-page { position: absolute; inset: 0; background: var(--ground); padding: var(--sp-8) var(--sp-10); display: flex; flex-direction: column; gap: var(--sp-3); overflow: hidden; }
+.pv-hero { height: 32%; min-height: 120px; border-radius: var(--r-lg); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 22%, var(--raised)), var(--raised)); margin-bottom: var(--sp-4); }
+.pv-line { height: 12px; width: 70%; border-radius: var(--r-pill); background: var(--hair); }
+.pv-h { height: 20px; width: 40%; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.pv-short { width: 45%; }
+.pv-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); margin: var(--sp-4) 0; }
+.pv-cards > div { height: 120px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--hair); }

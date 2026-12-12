@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 25 Capital</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/capital/src/styles.css, every rule scoped under .mk-app .capital (its :root and body rules folded in; forced-colors and coarse-pointer blocks left out). */
+.mk-app .capital * { box-sizing: border-box; }
+.mk-app .capital { max-width: 960px; margin: 0 auto; padding: clamp(16px, 3.5vw, 32px); }
+.mk-app .capital.in-shell { padding-top: 14px; }
+.mk-app .capital .masthead { margin-bottom: 18px; }
+.mk-app .capital .masthead h1 { font-family: var(--font-display, var(--font)); font-size: 22px; font-weight: 600; margin: 2px 0 4px; letter-spacing: -.015em; }
+.mk-app .capital .masthead p { margin: 0; font-size: 13px; color: var(--muted); }
+.mk-app .capital .eyebrow { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin: 0 0 2px; }
+.mk-app .capital h2 { margin-top: 0; }
+.mk-app .capital .sections { display: flex; gap: 2px; flex-wrap: wrap; margin: 0 0 18px; padding: 3px; width: fit-content; max-width: 100%; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .capital.in-shell .sections { margin-top: 0; }
+.mk-app .capital .sections button { border: 0; border-radius: var(--r-sm); padding: 5px 11px; font-size: 12.5px; font-weight: 500; background: transparent; box-shadow: none; color: var(--muted); transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease); }
+.mk-app .capital .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
+.mk-app .capital .sections button[aria-current] { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .capital button { font: inherit; font-size: 12.5px; font-weight: 500; border: 0; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); border-radius: var(--r-sm); padding: 7px 12px; color: var(--ink); cursor: pointer; white-space: nowrap; transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease); }
+.mk-app .capital button:hover:not(:disabled) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+.mk-app .capital button.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+.mk-app .capital button.primary:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); opacity: .92; box-shadow: none; }
+.mk-app .capital button:disabled { opacity: .45; cursor: default; }
+.mk-app .capital section { background: var(--raised); border: 0; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); padding: 18px 20px; margin: 12px 0; }
+.mk-app .capital section > h2 { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 14px; color: var(--ink); }
+.mk-app .capital section h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.mk-app .capital form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; align-items: end; }
+.mk-app .capital label { display: grid; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.mk-app .capital label.inline-check { display: inline-flex; align-items: center; gap: 8px; color: var(--ink2, var(--ink)); cursor: pointer; margin-bottom: 6px; }
+.mk-app .capital label.inline-check input[type="checkbox"] { width: auto; margin: 0; padding: 0; }
+.mk-app .capital input, .mk-app .capital select, .mk-app .capital textarea { font: inherit; font-size: 13px; width: 100%; border: 1px solid var(--hair); border-radius: var(--r-sm); padding: 7px 10px; background: var(--field); color: var(--ink); transition: border-color var(--dur-fast, 120ms) var(--ease, ease); }
+.mk-app .capital input:hover, .mk-app .capital select:hover, .mk-app .capital textarea:hover { border-color: var(--hair2); }
+.mk-app .capital input[type="date"], .mk-app .capital input[type="time"], .mk-app .capital input[type="number"] { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; }
+.mk-app .capital textarea { min-height: 72px; resize: vertical; }
+.mk-app .capital article { padding: 12px 8px; border-top: 1px solid var(--hair); overflow-wrap: anywhere; transition: background var(--dur-fast, 120ms) var(--ease, ease); }
+.mk-app .capital article:hover { background: var(--hover); }
+.mk-app .capital article strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.mk-app .capital article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+.mk-app .capital article p { margin: 4px 0 8px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk-app .capital .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; margin: 14px 0 4px; }
+.mk-app .capital .kpi { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--wash); box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .capital .kpi-l { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.mk-app .capital .kpi-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; color: var(--ink); }
+.mk-app .capital .delta { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: var(--r-sm); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; background: var(--fill2); color: var(--muted); }
+.mk-app .capital .delta.up { background: var(--ok-wash); color: var(--ok-ink); }
+.mk-app .capital .delta.down { background: var(--warn-wash); color: var(--warn-ink); }
+.mk-app .capital .cat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; margin: 0; padding: 8px 0; border-top: 1px solid var(--hair); font-size: 13px; color: var(--ink); }
+.mk-app .capital .cat:first-of-type { border-top: 0; }
+.mk-app .capital .cat-n { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+.mk-app .capital .cat progress { grid-column: 1 / -1; width: 100%; }
+.mk-app .capital progress { appearance: none; -webkit-appearance: none; max-width: 100%; height: 5px; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--fill); accent-color: var(--ink2); }
+.mk-app .capital progress::-webkit-progress-bar { background: var(--fill); border-radius: var(--r-xs); }
+.mk-app .capital progress::-webkit-progress-value { background: var(--ink2); border-radius: var(--r-xs); }
+.mk-app .capital progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs); }
+.mk-app .capital .splits { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mk-app .capital .splits li { display: inline-flex; align-items: baseline; gap: 7px; padding: 5px 10px; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
+.mk-app .capital .splits b { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
+.mk-app .capital .error { padding: 8px 12px; border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: 12.5px; }
+.mk-app .capital dialog { border: 1px solid var(--hair2); border-radius: var(--r-xl); background: var(--pop, var(--raised)); box-shadow: var(--pop-shadow); color: var(--ink); padding: 18px 20px; max-width: min(520px, calc(100% - 32px)); }
+.mk-app .capital dialog::backdrop { background: var(--scrim); }
+.mk-app .capital button:focus-visible, .mk-app .capital input:focus-visible, .mk-app .capital textarea:focus-visible, .mk-app .capital select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mk-app .capital .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) {
+.mk-app .capital .sections button, .mk-app .capital button, .mk-app .capital input, .mk-app .capital select, .mk-app .capital textarea, .mk-app .capital article { transition: none; }
+}
+
+.mk-app .capital { font-size: 13.5px; } /* from its :root rule */
+/* Mock additions for the hub's "Capital in plain sentences", built from Capital's own type and the kit's segmented control. */
+.mk-app .capital .pt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.mk-app .capital .pt-head h2 { margin: 0; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; }
+.mk-app .capital .pt-head .mini-seg button { padding: 0 10px; box-shadow: none; background: transparent; }
+.mk-app .capital .prose p { margin: 0 0 8px; font-size: 16px; line-height: 1.55; color: var(--ink); max-width: 62ch; }
+.mk-app .capital .fig { display: inline; padding: 0 3px; border: 0; border-radius: 4px; background: var(--fill2); box-shadow: none; font: 600 15px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); white-space: normal; }
+.mk-app .capital .fig:hover { background: var(--hover); }
+.mk-app .capital .link { padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+.mk-app .capital .why { font-size: 12.5px; margin: 6px 0 0; max-width: 62ch; }
+.mk-app .capital .adjust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+.mk-app .capital .adj { grid-template-columns: 1fr auto; align-items: center; }
+.mk-app .capital .adj input { grid-column: 1 / -1; padding: 0; border: 0; background: transparent; accent-color: var(--ink2); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const CATS = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"]; // core.ts
+  const TABS = ["Today", "7-Day Patterns", "Backlog", "Agent Queue", "History & Backup"];
+  const hours = [
+    { id: "h1", startTime: "08:00", intention: "Read the migration plan and leave comments", status: "completed", category: "Work & Domain Depth", score: 4 },
+    { id: "h2", startTime: "09:00", intention: "Release notes, first draft", status: "completed", category: "Artifact Creation", score: 5 },
+    { id: "h3", startTime: "10:00", intention: "Go / no-go, then fix the venue fee rounding", status: "planned", category: "Work & Domain Depth" },
+    { id: "h4", startTime: "13:00", intention: "Write the automation for the release checklist", status: "planned", category: "Automation & Leverage" },
+  ];
+  const backlog = [
+    { id: "b1", title: "Sketch the 2.4 onboarding flow", minutes: 60, energy: "High", category: "Opportunity Development" },
+    { id: "b2", title: "Tidy the snippets in Terminal", minutes: 15, energy: "Low", category: "Automation & Leverage" },
+    { id: "b3", title: "Read: three essays on attention", minutes: 30, energy: "Medium", category: "Learning" },
+  ];
+  const tasks = [{ id: "q1", title: "Collect venue quotes for March", status: "queued", statusMessage: "waiting for you to hand it over" }];
+  // The week, as the worker's weekly analytics returns it (core.ts Weekly). Hours per category are what the left side changes.
+  const W = { cats: { "Learning": 3, "Artifact Creation": 6, "Opportunity Development": 2, "Automation & Leverage": 1, "Work & Domain Depth": 9, "Reflection & Optimization": 1 }, value: 3.9, outputs: 7, interruptions: 5, modes: { human: 16, agent: 3, oversight: 3 }, bands: { morning: 12, afternoon: 8, evening: 2 } };
+  let tab = "Today", closing = null, words = true, why = false;
+  const label = (t, el) => `<label>${t}${el}</label>`;
+  const opts = (xs, sel) => xs.map((x) => `<option${x === sel ? " selected" : ""}>${esc(x)}</option>`).join("");
+
+  // Hub: "Capital in plain sentences" (apps.html#capital-sentences). The week as a paragraph first; every figure is a button to its row.
+  const prose = (s1, s2, s3, s4) => `<p>${s1}</p><p>${s2} ${s3}</p><p>${s4}</p>`;
+  function sentences() {
+    const count = Object.values(W.cats).reduce((a, b) => a + b, 0);
+    const top = Object.entries(W.cats).sort((a, b) => b[1] - a[1]);
+    const fig = (v, k) => `<button type="button" class="fig" data-fig="${esc(k)}">${esc(String(v))}</button>`;
+    const s1 = `You closed ${fig(count, "count")} hours this week, most of them in ${fig(top[0][0], top[0][0])} (${top[0][1]}) and ${fig(top[1][0], top[1][0])} (${top[1][1]}).`;
+    const s2 = W.cats["Learning"] >= 3 ? `Learning got ${fig(W.cats["Learning"], "Learning")} hours, about what you planned.` : `Learning got ${fig(W.cats["Learning"], "Learning")} ${W.cats["Learning"] === 1 ? "hour" : "hours"}; the backlog has a 30-minute read if you want one.`;
+    const s3 = `Mornings carried the work: ${fig(W.bands.morning, "morning")} of your hours started before noon, and ${fig(W.outputs, "outputs")} of them shipped something.`;
+    const s4 = W.interruptions > 4 ? `${fig(W.interruptions, "interruptions")} interruptions, most on Tuesday afternoon.` : `Few interruptions this week.`;
+    return `<div class="prose" aria-live="polite">${prose(s1, s2, s3, s4)}</div>
+      <button type="button" class="link" id="cp-why" aria-expanded="${why}">${I(why ? "down" : "right", 11)} Why this sentence?</button>
+      ${why ? `<p class="why muted">Each sentence is built from the same weekly numbers as the table below: closed hours by category, start time and output. Nothing is scored, ranked or compared with anyone. Change an hour's category on the left and the sentence follows.</p>` : ""}`;
+  }
+  function render() {
+    const nav = `<nav class="sections" aria-label="Capital sections">${TABS.map((t) => `<button type="button" data-tab="${esc(t)}"${t === tab ? ' aria-current="page"' : ""}>${esc(t)}</button>`).join("")}</nav>`;
+    let body = "";
+    if (tab === "Today") body = `<section><h2>Plan an hour</h2><form id="cp-plan">${label("Intention (Ctrl/⌘+Shift+K)", `<input id="intention" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" required>`)}${label("Expected output", `<input id="cp-exp">`)}${label("Category", `<select id="cp-cat">${opts(CATS)}</select>`)}${label("Work mode", `<select id="cp-mode"><option value="human">Human</option><option value="agent">Agent</option><option value="oversight">Oversight</option></select>`)}${label("Date", `<input type="date" required value="2026-12-04" id="cp-date">`)}${label("Start time", `<input type="time" required value="14:00" id="cp-time">`)}<button type="submit" class="primary">Plan hour</button></form></section>
+      <section><h2>Timeline</h2><p role="status" id="cp-focusmsg" hidden></p><label class="inline-check"><input type="checkbox" id="cp-rem"> Gentle close-out reminders</label>
+        ${hours.map((h) => `<article><strong><span class="time">${h.startTime}</span> · ${esc(h.intention)}</strong><p>${h.status} · ${esc(h.category)}${h.score ? ` · value ${h.score}` : ""}</p>${h.status !== "completed" ? `<button type="button" data-close="${h.id}">Close out</button> <button type="button" data-focus="${h.id}">Start Focus timer</button>` : ""}</article>`).join("")}</section>
+      ${closing ? `<section><h2>Close out</h2><form id="cp-closeform">${label("Actual activity", `<input id="close-activity" required value="${esc(hours.find((h) => h.id === closing).intention)}">`)}${label("Output", `<input id="cp-out">`)}${label("Value (1–5)", `<input type="number" min="1" max="5" value="4" id="cp-score">`)}${label("Focus (1–5)", `<input type="number" min="1" max="5" value="3" id="cp-focus">`)}${label("Energy", `<select id="cp-energy">${opts(["Low", "Medium", "High"], "Medium")}</select>`)}${label("Interruptions", `<input type="number" min="0" value="0" id="cp-int">`)}${label("Notes", `<textarea id="cp-notes"></textarea>`)}${label("Follow-up", `<input id="cp-follow">`)}<button class="primary" type="submit">Save close-out</button></form></section>` : ""}`;
+    else if (tab === "7-Day Patterns") {
+      const count = Object.values(W.cats).reduce((a, b) => a + b, 0), max = Math.max(count, 1);
+      body = `<section class="patterns"><div class="pt-head"><h2>7-Day Patterns</h2><div role="tablist" aria-label="Show the week as" class="mini-seg" id="cp-seg"><button type="button" role="tab" data-w="1" aria-selected="${words}" tabindex="${words ? 0 : -1}"${words ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Sentences</button><button type="button" role="tab" data-w="0" aria-selected="${!words}" tabindex="${words ? -1 : 0}"${!words ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Numbers</button></div></div>
+        ${words ? sentences() + `<h3>Change the week</h3><div class="adjust">${CATS.map((c, i) => `<label class="adj">${esc(c)}<input type="range" min="0" max="12" value="${W.cats[c]}" data-adj="${esc(c)}" aria-valuetext="${W.cats[c]} hours"><span class="cat-n">${W.cats[c]}</span></label>`).join("")}</div>`
+        : `<p>Your mornings were your best hours. Keep the deep work there.</p>
+        <dl class="kpis" aria-label="This week"><div class="kpi"><dt class="kpi-l">Closed hours</dt><dd class="kpi-v" style="margin:0">${count}</dd></div><div class="kpi"><dt class="kpi-l">Average value</dt><dd class="kpi-v" style="margin:0">${W.value.toFixed(1)}</dd></div><div class="kpi"><dt class="kpi-l">Outputs</dt><dd class="kpi-v" style="margin:0">${W.outputs}</dd><span class="delta up">Shipped</span></div><div class="kpi"><dt class="kpi-l">Interruptions</dt><dd class="kpi-v" style="margin:0">${W.interruptions}</dd><span class="delta down">Focus lost</span></div></dl>`}
+        <h3>Categories</h3>${CATS.map((c) => `<p class="cat" data-row="${esc(c)}"><span>${esc(c)}</span><span class="cat-n">${W.cats[c]}</span><progress max="${max}" value="${W.cats[c]}" aria-label="${esc(c)}: ${W.cats[c]} of ${count} closed hours"></progress></p>`).join("")}
+        <h3>Work modes</h3><ul class="splits"><li>Human <b>${W.modes.human}</b></li><li>Agent <b>${W.modes.agent}</b></li><li>Oversight <b>${W.modes.oversight}</b></li></ul>
+        <h3>Time of day</h3><ul class="splits" data-row="morning"><li>Morning <b>${W.bands.morning}</b></li><li>Afternoon <b>${W.bands.afternoon}</b></li><li>Evening <b>${W.bands.evening}</b></li></ul></section>`;
+    } else if (tab === "Backlog") body = `<section><h2>Opportunity backlog</h2><form id="cp-bl">${label("Title", `<input required id="cp-bt">`)}${label("Category", `<select id="cp-bc">${opts(CATS)}</select>`)}${label("Energy", `<select id="cp-be">${opts(["Low", "Medium", "High"], "Medium")}</select>`)}${label("Minutes", `<input type="number" min="1" value="60" id="cp-bm">`)}<button type="submit">Add opportunity</button></form>
+        ${backlog.map((b) => `<article><strong>${esc(b.title)}</strong><p>${b.minutes} minutes · ${b.energy}</p><button type="button" data-planb="${b.id}">Plan this hour</button> <button type="button" data-doneb="${b.id}">Complete</button> <button type="button" data-shareb="${b.id}">Share to Team board…</button></article>`).join("")}</section>`;
+    else if (tab === "Agent Queue") body = `<section><h2>Agent queue</h2><form id="cp-aq"><label>Task<input required id="cp-aqt"></label><label>Instructions<textarea id="cp-aqi"></textarea></label><button type="submit">Queue task</button></form>${tasks.map((t) => `<article><strong>${esc(t.title)}</strong><p>${t.status} · ${esc(t.statusMessage)}</p><button type="button" data-hand="${t.id}">Hand to Agent</button></article>`).join("")}</section>`;
+    else body = `<section><h2>History &amp; Backup</h2><button type="button" data-exp="csv">Export CSV</button> <button type="button" data-exp="json">Export JSON</button> <label style="margin-top:12px">Import backup<input type="file" accept="application/json" id="cp-imp"></label></section>`;
+    root.querySelector(".capital").innerHTML = `<h1 class="sr-only">${esc(tab)}</h1>${nav}${body}`;
+    f.panes[0].querySelector(".phead .ttl").textContent = tab;
+  }
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", pins: ["capital", "focus", "schedule", "notes", "browser"],
+      sections: [{ title: "Capital", rows: [{ app: "capital", title: "Today", sel: true }, { app: "capital", title: "7-Day Patterns" }] }, { title: "Focus", rows: [{ app: "focus", title: "Release notes, first draft", meta: "Done" }] }] },
+    panes: [{ app: "capital", title: "Today", sub: "Capital", html: `<div class="mk-app"><div style="position:absolute;inset:0;overflow:auto"><main class="capital in-shell"></main></div></div>` }],
+    focus: 0,
+  });
+  const root = f.bodies[0];
+  render();
+  const val = (id) => root.querySelector("#" + id).value;
+
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const tb = t.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; render(); return; }
+    const cl = t.closest("[data-close]"); if (cl) { closing = cl.dataset.close; render(); root.querySelector("#close-activity").focus(); return; }
+    const fo = t.closest("[data-focus]"); if (fo) { const m = root.querySelector("#cp-focusmsg"); m.hidden = false; m.textContent = "Focus timer started."; Mini.island.set({ kind: "plain", icon: "clock", text: "Focus · 60:00" }); return; }
+    const sg = t.closest("#cp-seg [role=tab]"); if (sg) { words = sg.dataset.w === "1"; render(); return; }
+    if (t.closest("#cp-why")) { why = !why; render(); root.querySelector("#cp-why").focus(); return; }
+    const fg = t.closest("[data-fig]");
+    if (fg) { const k = fg.dataset.fig, row = root.querySelector(`[data-row="${CSS.escape(k)}"]`) || root.querySelector(".kpis") || root.querySelector(".cat");
+      if (row) { row.scrollIntoView && row.scrollIntoView({ block: "center", behavior: Mini.reduced ? "auto" : "smooth" }); row.style.outline = "2px solid var(--focus-ring)"; row.style.outlineOffset = "4px"; row.style.borderRadius = "6px"; setTimeout(() => { row.style.outline = ""; }, 1800); }
+      return; }
+    const pb = t.closest("[data-planb]"); if (pb) { const b = backlog.find((x) => x.id === pb.dataset.planb); tab = "Today"; render(); root.querySelector("#intention").value = b.title; root.querySelector("#cp-cat").value = b.category; root.querySelector("#intention").focus(); return; }
+    const db = t.closest("[data-doneb]"); if (db) { const i = backlog.findIndex((x) => x.id === db.dataset.doneb), b = backlog[i]; backlog.splice(i, 1); render(); Mini.toast({ text: `Completed “${b.title}”`, icon: "check", ms: 10000, undo: () => { backlog.splice(i, 0, b); render(); } }); return; }
+    const sh = t.closest("[data-shareb]");
+    if (sh) { const b = backlog.find((x) => x.id === sh.dataset.shareb);
+      const d = Mini.dialog({ title: "Share to Team board", width: 480, html: `<p class="muted" style="margin:0 0 12px">Private scores, energy, focus and notes stay on this device. Only the title and notes below are shared.</p><div style="display:grid;gap:10px"><label class="lbl" for="cp-st">Title to share</label><input class="inp" id="cp-st" value="${esc(b.title)}"><label class="lbl" for="cp-sn">Notes to share</label><textarea class="inp" id="cp-sn" rows="3" style="height:auto"></textarea></div>`, footer: `<span style="flex:1"></span><button type="button" class="btn" data-no="1">Cancel</button><button type="button" class="btn primary" data-ok="1">Share</button>` });
+      d.el.addEventListener("click", (ev) => { if (ev.target.closest("[data-no]")) d.close(); if (ev.target.closest("[data-ok]")) { d.close(); Mini.toast({ text: "Shared to Atlas 2.3", sub: "As a card in To do. Only the title and notes went.", icon: "kanban" }); } });
+      return; }
+    const hd = t.closest("[data-hand]"); if (hd) { const q = tasks.find((x) => x.id === hd.dataset.hand); q.status = "running"; q.statusMessage = "the agent is working on it"; render(); Mini.island.set({ kind: "agent", text: "Collecting venue quotes" }); return; }
+    const ex = t.closest("[data-exp]"); if (ex) { Mini.toast({ text: `Saved capital-${ex.dataset.exp === "csv" ? "hours.csv" : "backup.json"}`, sub: "In Downloads", icon: "download", ms: 3000 }); }
+  });
+  root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const id = e.target.id;
+    if (id === "cp-plan") { const t = val("intention").trim(); if (!t) return; hours.push({ id: "h" + Date.now(), startTime: val("cp-time"), intention: t, status: "planned", category: val("cp-cat") }); hours.sort((a, b) => a.startTime.localeCompare(b.startTime)); render(); }
+    if (id === "cp-closeform") { const h = hours.find((x) => x.id === closing); h.status = "completed"; h.score = +val("cp-score"); W.cats[h.category]++; closing = null; render(); Mini.toast({ text: "Hour closed", sub: `${h.startTime} · ${h.intention}`, icon: "check", ms: 3000 }); }
+    if (id === "cp-bl") { backlog.push({ id: "b" + Date.now(), title: val("cp-bt"), minutes: +val("cp-bm"), energy: val("cp-be"), category: val("cp-bc") }); render(); }
+    if (id === "cp-aq") { tasks.push({ id: "q" + Date.now(), title: val("cp-aqt"), status: "queued", statusMessage: "waiting for you to hand it over" }); render(); }
+  });
+  root.addEventListener("input", (e) => {
+    const r = e.target.closest && e.target.closest("[data-adj]"); if (!r) return;
+    W.cats[r.dataset.adj] = +r.value; r.setAttribute("aria-valuetext", `${r.value} hours`); r.nextElementSibling.textContent = r.value;
+    const fresh = document.createElement("div"); fresh.innerHTML = sentences();
+    root.querySelector(".prose").innerHTML = fresh.querySelector(".prose").innerHTML;
+    const count = Object.values(W.cats).reduce((a, b) => a + b, 0);
+    root.querySelectorAll(".cat").forEach((p) => { const c = p.dataset.row; p.querySelector(".cat-n").textContent = W.cats[c]; const pr = p.querySelector("progress"); pr.max = Math.max(count, 1); pr.value = W.cats[c]; });
+  });
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === "KeyK") { e.preventDefault(); tab = "Today"; render(); root.querySelector("#intention").focus(); } });
+})();
+</script>
+</body>
+</html>

@@ -38,21 +38,35 @@ export async function loadCheck(env: CheckEnv, id: string): Promise<ProjectCheck
 export async function loadRuns(env: CheckEnv, id: string): Promise<CheckRun[]> { return (await env.client.get<CheckRun[]>(runsKv(id))) ?? []; }
 async function saveCheck(env: CheckEnv, c: ProjectCheck) { await env.client.set(checkKv(c.id), c); }
 async function saveRun(env: CheckEnv, id: string, run: CheckRun): Promise<CheckRun[]> { const runs = upsertRun(await loadRuns(env, id), run); await env.client.set(runsKv(id), runs); return runs; }
-async function syncHost(env: CheckEnv, c: ProjectCheck): Promise<string | undefined> {
+const hostEntryKey = (e: ReturnType<typeof hostEntry>) => `${e.enabled ? 1 : 0}|${e.daily}|${e.days.join(",")}|${e.tzOffsetMinutes}|${e.label}`;
+async function syncHost(env: CheckEnv, c: ProjectCheck, persist = true): Promise<string | undefined> {
   if (!env.schedule) return undefined;
-  try { await env.schedule.set(hostEntry(c, env.now())); return undefined; } catch (e) { return `The host schedule was not updated: ${message(e)}`; }
+  const entry = hostEntry(c, env.now());
+  const key = hostEntryKey(entry);
+  if (c.hostSyncKey === key) return undefined;
+  try {
+    await env.schedule.set(entry);
+    c.hostSyncKey = key;
+    if (persist) await saveCheck(env, c);
+    return undefined;
+  } catch (e) {
+    return `The host schedule was not updated: ${message(e)}`;
+  }
 }
 
 interface Live { owner: Member; audience: Member[]; tasks: Task[]; doneColumn: string }
 /** Reads, as whoever is signed in, who they are, who can open the project (and so read a digest), and its board. */
 async function readProject(client: Client, project: string, withBoard: boolean): Promise<Omit<Live, "tasks" | "doneColumn"> & Partial<Live>> {
-  const me = (await client.request<{ user: { id: string; name: string } }>("GET", "me")).user;
   // Everyone the portal lets open the project (org admins, workspace and project members), not only its member list.
-  const readers = (await client.request<{ readers: { userId: string; name: string }[] }>("GET", `projects/${enc(project)}/check-digests/audience`)).readers;
-  const audience = sortMembers(readers.map(m => ({ userId: m.userId, name: m.name })));
-  if (!withBoard) return { owner: { userId: me.id, name: me.name }, audience };
-  const b = await client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `projects/${enc(project)}/board`);
-  return { owner: { userId: me.id, name: me.name }, audience, tasks: b.tasks, doneColumn: b.board.columns.at(-1)?.id ?? "done" };
+  const [meRes, readersRes, boardRes] = await Promise.all([
+    client.request<{ user: { id: string; name: string } }>("GET", "me"),
+    client.request<{ readers: { userId: string; name: string }[] }>("GET", `projects/${enc(project)}/check-digests/audience`),
+    withBoard ? client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `projects/${enc(project)}/board`) : Promise.resolve(null),
+  ]);
+  const me = meRes.user;
+  const audience = sortMembers(readersRes.readers.map(m => ({ userId: m.userId, name: m.name })));
+  if (!boardRes) return { owner: { userId: me.id, name: me.name }, audience };
+  return { owner: { userId: me.id, name: me.name }, audience, tasks: boardRes.tasks, doneColumn: boardRes.board.columns.at(-1)?.id ?? "done" };
 }
 
 // ------------------------------------------------------------------------------------------------- preview and save
@@ -104,12 +118,12 @@ export async function saveCheckFromPreview(env: CheckEnv, ctx: Context, input: C
   const approval = existing?.approval?.scopeHash === p.scopeHash ? existing.approval : undefined;
   const check: ProjectCheck = {
     ...p.check, id, createdAt: existing?.createdAt ?? now, updatedAt: now, approval, provider: existing?.provider ?? "mock",
-    ...(existing ? { status: existing.status, pausedReason: existing.pausedReason, activeSince: existing.activeSince } : {}),
+    ...(existing ? { status: existing.status, pausedReason: existing.pausedReason, activeSince: existing.activeSince, hostSyncKey: existing.hostSyncKey } : {}),
   };
+  const note = await syncHost(env, check, false);
   await saveCheck(env, check);
   const ids = await listCheckIds(env);
   if (!ids.includes(id)) await env.client.set(CHECKS_KEY, [...ids, id]);
-  const note = await syncHost(env, check);
   return { check, when: describeSchedule(check, now), note };
 }
 
@@ -126,8 +140,9 @@ export async function setPaused(env: CheckEnv, id: string, paused: boolean, acto
   }
   // Weeks that passed while paused are not "missed": the ledger restarts from now.
   const next: ProjectCheck = { ...c, status: paused ? "paused" : "active", pausedReason: paused ? "owner" : undefined, updatedAt: now, ...(paused ? {} : { activeSince: now }) };
+  const note = await syncHost(env, next, false);
   await saveCheck(env, next);
-  return { check: next, when: describeSchedule(next, now), note: await syncHost(env, next) };
+  return { check: next, when: describeSchedule(next, now), note };
 }
 
 export async function removeCheck(env: CheckEnv, id: string, actor: Actor = { kind: "user" }) {
@@ -142,41 +157,48 @@ export async function removeCheck(env: CheckEnv, id: string, actor: Actor = { ki
 // ------------------------------------------------------------------------------------------------- a run
 
 type Trigger = CheckRun["trigger"];
-export interface RunResult { run: CheckRun | null; duplicate?: boolean; missed?: string[]; note?: string; unknown?: boolean }
+export interface RunResult { run: CheckRun | null; duplicate?: boolean; missed?: string[]; note?: string; unknown?: boolean; retryUnavailable?: boolean }
+interface RunInput { checkId: string; scheduledFor?: number; trigger?: Trigger; retryPeriod?: string }
 
 const activeSince = (c: ProjectCheck) => c.activeSince ?? c.createdAt;
 
 /** Writes down the weeks that passed with no run. Safe to call on every wake and every open. */
-export async function recordMissed(env: CheckEnv, c: ProjectCheck, excluding?: string): Promise<string[]> {
-  if (c.status !== "active") return [];
+export async function recordMissed(env: CheckEnv, c: ProjectCheck, excluding?: string): Promise<{ missed: string[]; runs: CheckRun[] }> {
   const runs = await loadRuns(env, c.id);
+  if (c.status !== "active") return { missed: [], runs };
   const missed = missedPeriods(c, runs, activeSince(c), env.now(), excluding);
   let next = runs;
   for (const m of missed) next = upsertRun(next, { period: m.period, scheduledFor: m.scheduledFor, status: "missed", trigger: "ledger", startedAt: env.now(), finishedAt: env.now(), attempts: 0, duplicateWakes: 0, note: "The window passed while Mini was closed, asleep or paused; it was not run late." });
   if (missed.length) await env.client.set(runsKv(c.id), next);
-  return missed.map(m => m.period);
+  return { missed: missed.map(m => m.period), runs: next };
 }
 
 /**
  * One window of a check: the host's wake (`scheduledFor`), the owner's "Run now", or a retry. Idempotent per week. Whatever
  * the outcome, the host entry is set again afterwards for the offset at the next window (and off while paused).
  */
-export async function runCheck(env: CheckEnv, input: { checkId: string; scheduledFor?: number; trigger?: Trigger }): Promise<RunResult> {
+export async function runCheck(env: CheckEnv, input: RunInput): Promise<RunResult> {
   const r = await runWindow(env, input);
-  if (r.unknown) return r;
+  if (r.unknown || r.retryUnavailable) return r;
   const c = await loadCheck(env, input.checkId);
   const note = c ? await syncHost(env, c) : undefined;
   return note ? { ...r, note } : r;
 }
 
-async function runWindow(env: CheckEnv, input: { checkId: string; scheduledFor?: number; trigger?: Trigger }): Promise<RunResult> {
+async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
   const c = await loadCheck(env, input.checkId);
   if (!c) { try { await env.schedule?.remove(`pc.${input.checkId}`.slice(0, 64)); } catch { /* gone already */ } return { run: null, unknown: true }; }
   const now = env.now(), trigger: Trigger = input.trigger ?? "schedule";
   const at = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? input.scheduledFor : now;
-  const period = periodOf(at, c.schedule.timeZone);
-  const missed = await recordMissed(env, c, period);
-  const existing = (await loadRuns(env, c.id)).find(r => r.period === period);
+  const retryPeriod = trigger === "retry" ? input.retryPeriod : undefined;
+  const exactRetry = retryPeriod !== undefined;
+  if (trigger === "retry" && !exactRetry && !Number.isFinite(input.scheduledFor)) return { run: null, retryUnavailable: true };
+  const period = retryPeriod ?? periodOf(at, c.schedule.timeZone);
+  const { missed, runs } = exactRetry ? { missed: [], runs: await loadRuns(env, c.id) } : await recordMissed(env, c, period);
+  const existing = runs.find(r => r.period === period);
+  if (exactRetry && (!existing?.failure?.retryable || (existing.status !== "failed" && existing.status !== "publishing"))) {
+    return { run: null, retryUnavailable: true };
+  }
   if (c.status === "paused" && trigger === "schedule") {
     if (existing) return { run: existing, duplicate: true, missed };
     const run: CheckRun = { period, scheduledFor: at, status: "skipped_paused", trigger, startedAt: now, finishedAt: now, attempts: 0, duplicateWakes: 0, note: c.pausedReason === "owner_access_lost" ? "Paused: the owner lost access to the project." : c.pausedReason === "scope_widened" ? "Paused: the audience grew and waits for the owner's approval." : "Paused by the owner." };
@@ -232,8 +254,8 @@ async function runWindow(env: CheckEnv, input: { checkId: string; scheduledFor?:
 
 async function pauseFor(env: CheckEnv, c: ProjectCheck, reason: "owner_access_lost" | "scope_widened") {
   const paused: ProjectCheck = { ...c, status: "paused", pausedReason: reason, updatedAt: env.now() };
+  await syncHost(env, paused, false);
   await saveCheck(env, paused);
-  await syncHost(env, paused);
 }
 
 async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p: Partial<CheckRun>) => Promise<CheckRun>): Promise<CheckRun> {
@@ -255,13 +277,21 @@ async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p
 }
 
 /** The owner approves a run that waits for them (the first publication, or a grown audience), as themselves. */
-export async function approveRun(env: CheckEnv, input: { checkId: string; period: string }, actor: Actor) {
+export async function approveRun(env: CheckEnv, input: { checkId: string; period: string; reviewedScopeHash?: string }, actor: Actor) {
   if (!isPerson(actor)) throw PERSON_ONLY("approve a publication");
   const c = await loadCheck(env, input.checkId);
   if (!c) throw new Error("No such check.");
-  const run = (await loadRuns(env, c.id)).find(r => r.period === input.period);
+  const readStamp = async () => (await loadRuns(env, c.id)).find(r => r.period === input.period);
+  const run = await readStamp();
   if (!run || !["awaiting_approval", "held_scope"].includes(run.status) || !run.digest) throw Object.assign(new Error("That run is not waiting for approval."), { code: "not_waiting" });
+  const staleReview = () => Object.assign(new Error("The audience shown in this pane is out of date. Review the current audience before approving."), { code: "approval_stale" });
+  const reviewed = input.reviewedScopeHash;
+  if (reviewed !== undefined && (!reviewed || reviewed !== run.scopeHash)) throw staleReview();
   const live = await readProject(env.client, c.scope.project, false);
+  if (reviewed !== undefined) {
+    const latest = await readStamp();
+    if (latest?.scopeHash !== reviewed || latest.status !== run.status || latest.attempts !== run.attempts) throw staleReview();
+  }
   if (live.owner.userId !== c.owner.userId) throw Object.assign(new Error(`Only ${c.owner.name} can approve this check.`), { code: "not_owner" });
   const hash = scopeHash({ ...c.scope, audience: live.audience });
   if (hash !== run.scopeHash) {
@@ -273,8 +303,8 @@ export async function approveRun(env: CheckEnv, input: { checkId: string; period
   const now = env.now();
   const reopened = c.pausedReason === "scope_widened";
   const approved: ProjectCheck = { ...c, scope: { ...c.scope, audience: live.audience }, approval: { scopeHash: hash, approvedAt: now }, ...(reopened ? { status: "active" as const, pausedReason: undefined, activeSince: now } : {}), updatedAt: now };
+  const note = approved.status !== c.status ? await syncHost(env, approved, false) : undefined;
   await saveCheck(env, approved);
-  const note = approved.status !== c.status ? await syncHost(env, approved) : undefined;
   const finish = async (patch: Partial<CheckRun>) => { const r = { ...run, trigger: "approve" as const, widenedBy: undefined, ...patch, finishedAt: env.now() }; await saveRun(env, c.id, r); return r; };
   return { run: await publish(env, approved, run, finish), note };
 }
@@ -284,29 +314,31 @@ export async function approveRun(env: CheckEnv, input: { checkId: string; period
 export interface Seen { count: number; names: string[] | null }
 /** Every check of this workspace with when it runs next, its runs, and who saw each published digest. */
 export async function listChecks(env: CheckEnv) {
-  const out = [];
-  for (const id of await listCheckIds(env)) {
+  const ids = await listCheckIds(env);
+  const items = await Promise.all(ids.map(async (id) => {
     const c = await loadCheck(env, id);
-    if (!c) continue;
-    await recordMissed(env, c);
+    if (!c) return null;
     // Opening the app is a chance to move the host entry to the offset at the next window (daylight saving, a new zone).
-    await syncHost(env, c);
-    const runs = await loadRuns(env, id);
+    const [{ runs }] = await Promise.all([recordMissed(env, c), syncHost(env, c)]);
     const seen: Record<string, Seen> = {};
-    for (const r of runs.filter(r => r.publication).slice(0, 6)) {
+    const published = runs.filter(r => r.publication).slice(0, 6);
+    await Promise.all(published.map(async (r) => {
       try {
         const s = await env.client.request<{ count: number; seen: { name: string }[] | null }>("GET", `project-updates/${enc(r.publication!.updateId)}/seen`);
         seen[r.period] = { count: s.count, names: s.seen ? s.seen.map(x => x.name) : null };
       } catch { /* the portal is unreachable: say nothing rather than "nobody" */ }
-    }
-    out.push({ check: c, when: describeSchedule(c, env.now()), runs, seen });
-  }
-  return { checks: out };
+    }));
+    return { check: c, when: describeSchedule(c, env.now()), runs, seen };
+  }));
+  return { checks: items.filter((x): x is NonNullable<typeof x> => x !== null) };
 }
 
 /** Sets every active check's host entry again for the offset at its next window (daylight saving, a new zone). */
 export async function resyncSchedules(env: CheckEnv): Promise<number> {
-  let n = 0;
-  for (const id of await listCheckIds(env)) { const c = await loadCheck(env, id); if (c && !(await syncHost(env, c))) n++; }
-  return n;
+  const ids = await listCheckIds(env);
+  const results = await Promise.all(ids.map(async (id) => {
+    const c = await loadCheck(env, id);
+    return c && !(await syncHost(env, c)) ? 1 : 0;
+  }));
+  return results.reduce<number>((sum, x) => sum + x, 0);
 }

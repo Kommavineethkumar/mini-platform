@@ -1,11 +1,26 @@
 import { mini } from "@mini/sdk";
+import type { Context } from "@mini/types";
 import type { Rotation } from "./core";
 import type { ReaderActions } from "./worker";
 
 const reader = mini.typed<ReaderActions>();
+/** A call that names its workspace runs there, wherever the person is by then (the host refuses one it no longer has); one that names none runs in the active workspace. */
+const callIn = <K extends keyof ReaderActions & string>(context: Context | undefined, action: K, input: ReaderActions[K]["input"]) => (context ? reader.call(action, input, { context }) : reader.call(action, input));
+
+/** The workspace this view is in now, copied; undefined when the SDK has none to name (not ready yet, or a test harness without one). */
+export function activeContext(): Context | undefined {
+  try {
+    const context: Context | undefined = mini.context;
+    return context?.workspace ? { ...context } : undefined;
+  } catch { return undefined; }
+}
+/** Did the person stay in one workspace (and project) between two readings of `activeContext`? */
+export const sameWorkspace = (a: Context | undefined, b: Context | undefined) =>
+  a?.workspace === b?.workspace && a?.project === b?.project && a?.account === b?.account && a?.org === b?.org;
+
 export const api = {
-  library: (limit = 20) => reader.call("reader.library.list.v1", { limit }),
-  saveProgress: (path: string, page: number, pages: number, title?: string, rotation?: Rotation) => reader.call("reader.progress.save.v1", { path, page, pages, ...(title ? { title } : {}), ...(rotation === undefined ? {} : { rotation }) }),
+  library: (limit = 20, context?: Context) => callIn(context, "reader.library.list.v1", { limit }),
+  saveProgress: (path: string, page: number, pages: number, title?: string, rotation?: Rotation, context?: Context) => callIn(context, "reader.progress.save.v1", { path, page, pages, ...(title ? { title } : {}), ...(rotation === undefined ? {} : { rotation }) }),
   forget: (path: string) => reader.call("reader.forget.v1", { path }),
   prefs: () => reader.call("reader.prefs.get.v1", undefined),
   savePrefs: (prefs: ReaderActions["reader.prefs.save.v1"]["input"]) => reader.call("reader.prefs.save.v1", prefs),

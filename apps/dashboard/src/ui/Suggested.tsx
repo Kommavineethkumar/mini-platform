@@ -1,9 +1,10 @@
 // The Dashboard's Suggested shelf (AK10). A card names an app and a widget and gives a reason in at most 80 characters; it never shows
-// an item of the app's data. "Add" / "Build one" / "Not now" / "Don't suggest this" are messages to the shell, which owns the limits and
-// the ledger. The shelf is a part of the page, never a modal.
+// an item of the app's data. "Add" / "Build one" / "Not now" / "Don't suggest" (a menu: this one, or from my usage / from the app) are messages to the shell, which owns the limits and
+// the ledger. The shelf is a part of the page, never a modal. A `build` card with `steps` suggests a small app instead of a widget.
 import { signal } from "@preact/signals";
-import { Button, Icon } from "@mini/kit";
-import type { SuggestionCard, SuggestionOp } from "@mini/types";
+import { useState } from "preact/hooks";
+import { Button, Icon, MenuItem, Popover } from "@mini/kit";
+import { dontSuggestChoices, type SuggestionCard, type SuggestionOp } from "@mini/types";
 import { parseCards, shelfCards } from "../core/suggested";
 import type { Bridge } from "../bridge";
 import type { Store } from "../store";
@@ -30,11 +31,11 @@ export function Suggested({ store }: { store: Store }) {
       <h2 class="sg-title">Suggested</h2>
       <div class="sg-grid">
         {list.map((c) => (
-          <article key={c.id} class="sg-card" aria-label={`Suggested: ${c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : "a widget for this"}, ${c.appName}`} data-suggestion={c.id} data-source={c.source}>
+          <article key={c.id} class="sg-card" aria-label={`Suggested: ${c.kind === "add" ? `${c.widgetTitle ?? c.widget} widget` : c.steps ? "a small app for this" : "a widget for this"}, ${c.appName}`} data-suggestion={c.id} data-source={c.source}>
             <div class="sg-head">
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div class="sg-t">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : "Build a widget for this?"}</div>
-                <div class="sg-s">{c.appName}{c.kind === "build" && c.actionTitle ? ` · ${c.actionTitle}` : ""}</div>
+                <div class="sg-t">{c.kind === "add" ? `Add the ${c.widgetTitle ?? c.widget} widget?` : c.steps ? "Build a small app for this?" : "Build a widget for this?"}</div>
+                <div class="sg-s">{c.steps ? c.steps.map((s) => s.actionTitle).join(" · ") : `${c.appName}${c.kind === "build" && c.actionTitle ? ` · ${c.actionTitle}` : ""}`}</div>
               </div>
               <span class="sg-from" title={c.source === "usage" ? "From how you use Mini. Only counts are kept, on this computer." : `Suggested by ${c.appName}`}><Icon name={c.source === "usage" ? "clock" : "layers"} size={12} /></span>
             </div>
@@ -42,11 +43,29 @@ export function Suggested({ store }: { store: Store }) {
             <div class="sg-actions">
               {c.kind === "add" ? <Button size="sm" kind="primary" onClick={() => sendOp(c.id, "add")}>Add</Button> : <Button size="sm" kind="primary" onClick={() => sendOp(c.id, "build")}>Build one</Button>}
               <Button size="sm" kind="ghost" onClick={() => sendOp(c.id, "notNow")}>Not now</Button>
-              <Button size="sm" kind="ghost" onClick={() => sendOp(c.id, c.source === "usage" ? "neverUsage" : "neverApp")}>{c.source === "usage" ? "Don't suggest from my usage" : "Don't suggest this"}</Button>
+              <DontSuggest card={c} onPick={(op) => sendOp(c.id, op)} />
             </div>
           </article>
         ))}
       </div>
     </section>
+  );
+}
+
+/** LIB-21: one "Don't suggest" button; its menu says how far it goes (the same choices as the shell's shelf). */
+function DontSuggest({ card, onPick }: { card: SuggestionCard; onPick: (op: SuggestionOp) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} onClick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        setAt({ x: r.left, y: r.bottom + 4 });
+      }}>Don't suggest</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} label="Don't suggest" onClose={() => setAt(null)}>
+          {dontSuggestChoices(card).map((o) => <MenuItem sub={o.sub} onClick={() => { setAt(null); onPick(o.op); }}>{o.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
   );
 }

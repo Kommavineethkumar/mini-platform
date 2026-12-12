@@ -1,8 +1,8 @@
-.sb-statuses { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 0 9px 2px; }
-.sb-status { display: flex; align-items: center; gap: 7px; min-width: 0; border: 0; background: transparent; border-radius: 7px; padding: 4px 6px; color: var(--sb-label2); font-size: var(--fs-sm); text-align: left; }
+.sb-statuses { flex: none; display: flex; flex-direction: column; gap: var(--sp-05); padding: 0 9px var(--sp-05); }
+.sb-status { display: flex; align-items: center; gap: 7px; min-width: 0; border: 0; background: transparent; border-radius: 7px; padding: var(--sp-1) var(--sp-15); color: var(--sb-label2); font-size: var(--fs-sm); text-align: left; }
 .sb-status:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-status .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-status .bar { flex: none; width: 34px; height: 4px; border-radius: 2px; background: var(--sb-fill2); overflow: hidden; }
+.sb-status .bar { flex: none; width: 34px; height: 4px; border-radius: var(--r-2xs); background: var(--sb-fill2); overflow: hidden; }
 .sb-status .bar i { display: block; height: 100%; background: var(--accent); }
 .sb-status.t-ok .bar i { background: var(--ok); }
 .sb-status.t-warn .bar i, .sb-status.t-warn { color: var(--warn-ink); }

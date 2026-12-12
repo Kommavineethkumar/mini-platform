@@ -18,9 +18,19 @@ export interface OwnedPool extends PoolBase { teams: ComputeTeam[]; runners: Com
 export interface GrantedPool extends PoolBase { owner: string; queueDepth: number; share: ComputeShare; runners: ComputeRunnerBrief[] }
 export interface ComputePools { owned: OwnedPool[]; granted: GrantedPool[] }
 
+const waitLabels = {
+  team_limit: "Waiting for a slot in your team’s share",
+  no_eligible_runner: "Waiting: no ready runner here accepts this kind of job. It will not run elsewhere.",
+  no_recent_runner: "Waiting for a compatible runner to check in",
+  runner_cleanup: "Waiting for compatible runners to finish cleanup",
+  runners_in_use: "Waiting for a compatible runner to become available",
+  awaiting_claim: "Queued for a runner to pick up",
+} as const;
+type WaitDetail = keyof typeof waitLabels;
+
 export interface ComputeJob {
   id: string; poolId: string; kind: string; state: string; attempts: number; maxAttempts: number;
-  ahead: number; waiting: string | null; result: unknown; error: string | null; inputHash: string; cleanedUp: boolean;
+  ahead: number; waiting: string | null; waitDetail?: WaitDetail; result: unknown; error: string | null; inputHash: string; cleanedUp: boolean;
   createdAt: number; startedAt?: number | null; finishedAt?: number | null;
 }
 
@@ -54,7 +64,9 @@ export function normPools(r: any): ComputePools {
 export function normJob(j: any): ComputeJob {
   return {
     id: String(j?.id ?? ""), poolId: String(j?.poolId ?? ""), kind: String(j?.kind ?? ""), state: String(j?.state ?? ""), attempts: n(j?.attempts), maxAttempts: n(j?.maxAttempts),
-    ahead: n(j?.ahead), waiting: typeof j?.waiting === "string" ? j.waiting : null, result: j?.result ?? null, error: typeof j?.error === "string" ? j.error : null,
+    ahead: n(j?.ahead), waiting: typeof j?.waiting === "string" ? j.waiting : null,
+    waitDetail: typeof j?.waitDetail === "string" && Object.hasOwn(waitLabels,j.waitDetail) ? j.waitDetail as WaitDetail : undefined,
+    result: j?.result ?? null, error: typeof j?.error === "string" ? j.error : null,
     inputHash: String(j?.inputHash ?? ""), cleanedUp: j?.cleanedUp === true, createdAt: n(j?.createdAt), startedAt: j?.startedAt ?? null, finishedAt: j?.finishedAt ?? null,
   };
 }
@@ -80,6 +92,7 @@ export function runnerState(r: { status: string; online: boolean; needsCleanup?:
 export function jobStateLine(j: ComputeJob): string {
   switch (j.state) {
     case "queued":
+      if (j.waitDetail) return waitLabels[j.waitDetail];
       if (j.waiting === "no_eligible_runner") return "Waiting: no runner here takes this kind of job. It is not run anywhere else.";
       return j.ahead > 0 ? `Waiting · ${j.ahead} of your team's jobs ahead` : "Waiting for a free runner";
     case "leased": return j.attempts > 1 ? `Running · attempt ${j.attempts} of ${j.maxAttempts}` : "Running";
@@ -150,3 +163,21 @@ export function grantBody(d: GrantDraft, pool: { maxQueue: number; teams: { id: 
 
 /** How much of the queue is not yet promised to a team. */
 export const unallocated = (pool: { maxQueue: number; teams: { maxQueued: number }[] }): number => pool.maxQueue - pool.teams.reduce((s, t) => s + t.maxQueued, 0);
+
+// ---------------------------------------------------------------- summary strip (PTL-17)
+
+export interface ComputeSummary { runnersOnline: number; runners: number; running: number; queued: number }
+
+/**
+ * The strip above the pools: runners online of all the runners in pools this organisation owns or was given (a drained
+ * runner is not counted as online), and this team's own jobs running and waiting, from the same pools and jobs reads.
+ */
+export function computeSummary(pools: ComputePools, jobs: readonly ComputeJob[]): ComputeSummary {
+  const all = [...pools.owned.flatMap((p) => p.runners), ...pools.granted.flatMap((p) => p.runners)];
+  return {
+    runners: all.length,
+    runnersOnline: all.filter((r) => r.online && r.status !== "drained").length,
+    running: jobs.filter((j) => j.state === "leased").length,
+    queued: jobs.filter((j) => j.state === "queued").length,
+  };
+}

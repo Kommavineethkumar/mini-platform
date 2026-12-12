@@ -137,6 +137,9 @@ describe("runTurn", () => {
     const res = blocks(p.requests[1].messages[p.requests[1].messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
     expect(res).toMatchObject({ isError: true });
     expect(res.content).toMatch(/request_denied/);
+    // The person's no stops the model retrying alone, but a later ask for the same thing is a new ask.
+    expect(res.content).toMatch(/Do not retry mail\.send\.v1 on your own/);
+    expect(res.content).toMatch(/If the person later asks for it again, call it again and they will be asked again/);
     expect(r.run.grantsUsed).toEqual([]);
   });
 
@@ -195,6 +198,60 @@ describe("runTurn", () => {
     expect(r.run.status).toBe("done");
   });
 
+  it.each(["files_read_v1", "Files__Read__V1", "files.read.v1", "files__read"])("runs the one offered tool a near-miss name stands for (%s)", async (name) => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1", "none")],
+      invoke: () => ({ status: "ok", output: { content: "hello" }, invocation: "i" }),
+      script: [[tool("t", name, { path: "a" }), done("tool_use")], (req) => {
+        const res = blocks(req.messages[req.messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+        expect(res.isError).not.toBe(true);
+        expect(res.content).toContain("hello");
+        return [text("read it"), done()];
+      }],
+    });
+    const r = await runTurn(p, { text: "Read a", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1"]);
+  });
+
+  it("names the closest offered tools when a made-up name fits more than one", async () => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1", "none"), action("files.read.v2", "none")],
+      script: [[tool("t", "files_read", { path: "a" }), done("tool_use")], (req) => {
+        const res = blocks(req.messages[req.messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+        expect(res.isError).toBe(true);
+        expect(res.content).toMatch(/Unknown tool/);
+        expect(res.content).toContain("files__read__v1");
+        expect(res.content).toContain("files__read__v2");
+        return [text("sorry"), done()];
+      }],
+    });
+    const r = await runTurn(p, { text: "Read a", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations).toHaveLength(0);
+  });
+
+  it("does not run a call whose arguments the provider could not read, and lets the model send them again", async () => {
+    const p = new FakePlatform({
+      actions: [action("files.read.v1", "none")],
+      invoke: () => ({ status: "ok", output: { content: "hello" }, invocation: "i" }),
+      script: [
+        [tool("t1", "files__read__v1", { _unparsed: '{"path":"a' }), done("tool_use")],
+        (req) => {
+          const res = blocks(req.messages[req.messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
+          expect(res.isError).toBe(true);
+          expect(res.content).toMatch(/not valid JSON/);
+          return [tool("t2", "files__read__v1", { path: "a" }), done("tool_use")];
+        },
+        [text("read it"), done()],
+      ],
+    });
+    const r = await runTurn(p, { text: "Read a", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(p.invocations.map((i) => i.input)).toEqual([{ path: "a" }]);
+    expect(r.run.steps.filter((s) => s.kind === "tool").map((s) => s.status)).toEqual(["error", "ok"]);
+  });
+
   it("marks model errors on the run", async () => {
     const p = new FakePlatform({ script: [[text("par"), { type: "error", error: { code: "upstream_error", message: "Rate limited" } }]] });
     const r = await runTurn(p, { text: "x", options: opts() });
@@ -224,7 +281,7 @@ describe("runTurn", () => {
 
 describe("tool names", () => {
   it("sanitizes and maps back", () => {
-    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", "a".repeat(80) + ".v1"];
+    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", `${"a".repeat(80)}.v1`];
     const map = buildTools(ids.map((id) => action(id)), { mode: "full", excludeApps: [] });
     for (const id of ids) {
       const name = map.nameOf.get(id)!;

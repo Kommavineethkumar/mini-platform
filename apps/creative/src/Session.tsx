@@ -1,11 +1,13 @@
 // One session: its board of cards, with the live-session bar and the people list of the kit on top.
 //
+// With Doorway on (Labs), people arriving and leaving move in both the stack and the people list (kit doorway.tsx).
+//
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Banner, Button, Chip, CollabStatusPill, DoorwayPresence, doorwayLab, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -28,9 +30,11 @@ interface CardActions {
   look(id: string): void;
 }
 
-interface CardProps { view: CardView; lanes: readonly Lane[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
+type LaneOption = { value: string; label: string };
 
-function CardItem({ view, lanes, lane, readonly, onScreen, canShow, act }: CardProps) {
+interface CardProps { view: CardView; laneOptions: LaneOption[]; lane: Lane; readonly: boolean; onScreen: boolean; canShow: boolean; act: CardActions }
+
+function CardItem({ view, laneOptions, lane, readonly, onScreen, canShow, act }: CardProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const { card } = view;
   const short = oneLine(card.text, 40);
@@ -67,7 +71,7 @@ function CardItem({ view, lanes, lane, readonly, onScreen, canShow, act }: CardP
       </div>
       {!readonly && draft === null && (
         <div class="card-tools">
-          <Select ariaLabel={`Move ${short} to`} value={lane.id} options={lanes.map((l) => ({ value: l.id, label: l.title }))} onChange={(v) => act.move(view, v)} />
+          <Select ariaLabel={`Move ${short} to`} value={lane.id} options={laneOptions} onChange={(v) => act.move(view, v)} />
           <span class="grow" />
           {canShow && (
             <IconButton icon={onScreen ? "eyeoff" : "eye"} pressed={onScreen} label={onScreen ? `Take ${short} off screen` : `Show ${short} to everyone`} onClick={() => act.show(onScreen ? null : view.id)} />
@@ -80,9 +84,9 @@ function CardItem({ view, lanes, lane, readonly, onScreen, canShow, act }: CardP
   );
 }
 
-interface LaneProps { view: LaneView; lanes: readonly Lane[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
+interface LaneProps { view: LaneView; laneOptions: LaneOption[]; readonly: boolean; spot: string | null; canShow: boolean; act: CardActions; onAdd: (lane: string, text: string) => void }
 
-function LaneColumn({ view, lanes, readonly, spot, canShow, act, onAdd }: LaneProps) {
+function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: LaneProps) {
   const [text, setText] = useState("");
   const { lane, cards } = view;
   const add = () => {
@@ -94,9 +98,9 @@ function LaneColumn({ view, lanes, readonly, spot, canShow, act, onAdd }: LanePr
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}<span class="count">{cards.length}</span></h2>
-      {cards.length === 0 ? <p class="lane-empty">Nothing here yet.</p> : (
+      {cards.length === 0 ? <EmptyPanel size="compact" fill icon={null} title="Nothing here yet." /> : (
         <ul>
-          {cards.map((c) => <CardItem key={c.id} view={c} lanes={lanes} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
+          {cards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
         </ul>
       )}
       {!readonly && (
@@ -109,6 +113,66 @@ function LaneColumn({ view, lanes, readonly, spot, canShow, act, onAdd }: LanePr
   );
 }
 
+interface LiveBoardState {
+  running: boolean;
+  liveKind: string | undefined;
+  spot: string | null;
+  canShow: boolean;
+}
+
+function readLiveBoardState(live: LiveSession | null): LiveBoardState {
+  const snap = live?.snapshot() ?? null;
+  const running = snap?.phase === "live";
+  return {
+    running,
+    liveKind: running ? snap?.state?.kind : undefined,
+    spot: running ? snap?.state?.spotlight ?? null : null,
+    canShow: running && !!snap?.canControl,
+  };
+}
+
+/** Subscribes only to the board-relevant slice of a live session so reactions, hands and focus changes do not re-render card lanes. */
+function useLiveBoardState(live: LiveSession | null): LiveBoardState {
+  const [state, setState] = useState<LiveBoardState>(() => readLiveBoardState(live));
+  useEffect(() => {
+    const sync = () => {
+      const next = readLiveBoardState(live);
+      setState((prev) =>
+        prev.running === next.running && prev.liveKind === next.liveKind && prev.spot === next.spot && prev.canShow === next.canShow
+          ? prev
+          : next,
+      );
+    };
+    sync();
+    if (!live) return;
+    return live.subscribe(sync);
+  }, [live]);
+  return state;
+}
+
+function LiveHeader({ live, onPeople, onStart }: { live: LiveSession; onPeople: () => void; onStart: () => void }) {
+  const snap = useLiveSession(live);
+  if (!snap) return null;
+  return (
+    <>
+      <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={onPeople} />
+      {snap.phase !== "live" && (
+        <section class="start" aria-label="Start the session">
+          <div>
+            <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
+            <span class="muted">
+              {snap.canStart
+                ? "Start it to give everyone here a countdown, raised hands, reactions and a card on screen. The board works either way."
+                : "Someone who can host has to start it. You can read the board meanwhile."}
+            </span>
+          </div>
+          {snap.canStart && <Button kind="primary" icon="play" onClick={onStart}>{snap.phase === "ended" ? "Start again" : "Start session"}</Button>}
+        </section>
+      )}
+    </>
+  );
+}
+
 export function Session({ opening, onBack }: { opening: Opening; onBack: () => void }) {
   const { room, error } = useRoom<Item>(roomOf(opening.session), validItem);
   const rs = useCollabRoom<Item, unknown>(room);
@@ -116,6 +180,9 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
   const [order, setOrder] = useState<Order>("written");
   const [people, setPeople] = useState(true);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
+  const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => { try { return mini.on("settings", (s) => setDoorway(doorwayLab(s))); } catch { return undefined; } }, []);
 
   useEffect(() => {
     if (!room) { setLive(null); return; }
@@ -123,22 +190,19 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
     setLive(s);
     return () => s.close();
   }, [room]);
-  const snap = useLiveSession(live);
+  const { running, liveKind, spot, canShow } = useLiveBoardState(live);
 
   useEffect(() => {
     try { mini.ui.setTitle("Creative", opening.title); } catch { /* a host without titles */ }
   }, [opening.title]);
 
   const me = room?.scope.self ?? ME;
-  const running = snap?.phase === "live";
   // While a session runs, everyone sees the lanes of the kind it was started as.
-  const liveKind = snap?.state?.kind;
   const kind: Kind = running && isKind(liveKind) ? liveKind : opening.kind;
+  const laneOptions = useMemo<LaneOption[]>(() => LANES[kind].map((l) => ({ value: l.id, label: l.title })), [kind]);
   const board = useMemo(() => boardOf(rs.entries, kind, me.id, order === "votes"), [rs.entries, kind, me.id, order]);
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
-  const spot = running ? snap?.state?.spotlight ?? null : null;
   const shown = spot === null ? undefined : cards.get(spot);
-  const canShow = running && !!snap?.canControl;
 
   const failed = (what: string) => (e: unknown) => setNotice({ text: `${what}: ${explain(e)}`, tone: "error" });
   const host = (p: Promise<{ ok: true } | { ok: false; reason: string }> | undefined) => {
@@ -193,7 +257,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span> · {board.cards === 1 ? "1 card" : `${board.cards} cards`}</p>
         </div>
         <span class="grow" />
-        {room && <PresenceStack peers={rs.peers} />}
+        {room && (doorway ? <DoorwayPresence peers={rs.peers} /> : <PresenceStack peers={rs.peers} />)}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
         <Segmented label="Order of cards" items={ORDERS} value={order} onChange={setOrder} />
         <Button size="sm" icon="copy" onClick={() => void copy()} disabled={!room || board.cards === 0}>Copy summary</Button>
@@ -202,31 +266,16 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {error && <ErrorNote error={error} />}
       {notice && (
-        <p class={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-          {notice.text}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} />
-        </p>
+        <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
-      {live && snap && (
+      {live && (
         <>
-          <LiveBar session={live} kindLabels={KIND_LABEL} showEnded onPeople={() => setPeople(true)} />
-          {!running && (
-            <section class="start" aria-label="Start the session">
-              <div>
-                <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
-                <span class="muted">
-                  {snap.canStart
-                    ? "Start it to give everyone here a countdown, raised hands, reactions and a card on screen. The board works either way."
-                    : "Someone who can host has to start it. You can read the board meanwhile."}
-                </span>
-              </div>
-              {snap.canStart && <Button kind="primary" icon="play" onClick={start}>{snap.phase === "ended" ? "Start again" : "Start session"}</Button>}
-            </section>
-          )}
+          <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
           {shown && (
             <section class="stage" aria-label="On screen for everyone" aria-live="polite">
-              <span class="stage-tag"><Icon name="eye" size={12} />On screen</span>
+              <Chip icon="eye">On screen</Chip>
               <p class="stage-text">{shown.card.text}</p>
               <span class="muted">{laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
               {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}
@@ -239,13 +288,13 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
         <div class={`work${people ? " with-people" : ""}`}>
           <div class="lanes">
             {board.lanes.map((l) => (
-              <LaneColumn key={l.lane.id} view={l} lanes={LANES[kind]} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
+              <LaneColumn key={l.lane.id} view={l} laneOptions={laneOptions} readonly={rs.readOnly} spot={spot} canShow={canShow} act={act} onAdd={add} />
             ))}
           </div>
           {people && live && (
             <aside class="people" aria-label="People">
               <h2>People</h2>
-              <LivePeople session={live} focusLabel={focusLabel} />
+              <LivePeople session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
           )}
         </div>

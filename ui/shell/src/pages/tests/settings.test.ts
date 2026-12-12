@@ -117,6 +117,17 @@ describe("models", () => {
     expect(validateProvider({ kind: "openai_compatible", baseUrl: "https://x.test/v1", apiKey: "", models: "m" })).toEqual({});
     expect(validateProvider({ kind: "openai", baseUrl: "", apiKey: "k", models: "bad name" }).models).toBeDefined();
   });
+  it("lets a provider declare speech models, and a speech-only server skip chat models", () => {
+    const local = { kind: "openai_compatible" as const, baseUrl: "http://127.0.0.1:8080/v1", apiKey: "" };
+    expect(validateProvider({ ...local, models: "", transcribe: "ggml-base.en" })).toEqual({});
+    expect(validateProvider({ ...local, models: "", voice: "af_heart" })).toEqual({ models: expect.any(String), voice: expect.any(String) });
+    expect(validateProvider({ ...local, models: "m", speak: "x".repeat(101) }).speak).toBeDefined();
+    expect(validateProvider({ kind: "openai", baseUrl: "", apiKey: "k", models: "", speak: "tts-1" }).models).toBeDefined();
+    expect(validateProvider({ kind: "openai", baseUrl: "", apiKey: "k", models: "gpt-5", voice: "nova" })).toEqual({});
+    expect(providerBody({ ...local, models: "", transcribe: " ggml-base.en ", speak: " ", voice: "" })).toEqual({ kind: "openai_compatible", baseUrl: "http://127.0.0.1:8080/v1", models: [], default: undefined, speech: { transcribe: "ggml-base.en" } });
+    expect(providerBody({ ...local, models: "m" }).speech).toBeUndefined();
+    expect(providerBody({ kind: "ollama", baseUrl: "http://localhost:11434", apiKey: "", models: "llama", speak: "kokoro" }).speech).toBeUndefined();
+  });
   it("builds provider bodies with the first model as default and the key only when given", () => {
     expect(providerBody({ kind: "anthropic", baseUrl: "", apiKey: " sk ", models: "a, b" })).toEqual({ kind: "anthropic", models: ["a", "b"], default: "a", apiKey: "sk" });
     expect(providerBody({ kind: "ollama", baseUrl: "http://localhost:11434/", apiKey: "", models: "llama" })).toEqual({ kind: "ollama", models: ["llama"], default: "llama", baseUrl: "http://localhost:11434" });

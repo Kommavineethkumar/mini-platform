@@ -6,6 +6,8 @@
 // roles keep alternating. Thinking blocks go with the part that is summarised.
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
+import { keptRooms, tagMessage, walledHistory } from "./customs-results";
+import type { RoomTag } from "./memory/rooms";
 import type { AgentHooks, AgentPlatform, ContentBlock, ContextBreakdown, ContextUse, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
 export const AUTO_COMPACT_AT = 0.75;
@@ -348,6 +350,29 @@ function structuredState(conv: Conversation, files: readonly string[]): string {
  * Mutates `conv.history`, `conv.items`, `conv.compactions` and `conv.context`; the caller saves. Returns
  * `undefined` when nothing could be done. A failing summary call leaves the history as it was apart from shrinking.
  */
+/**
+ * The Room a summary of the older messages is kept in: the one Room they were kept in, if exactly one (core/customs-results.ts).
+ * Undefined when none or several: then the summary belongs to every Room.
+ */
+function summaryRoom(history: readonly ModelMessage[], cut: number): RoomTag | undefined {
+  const rooms = keptRooms(history.slice(0, cut));
+  return rooms.length === 1 ? rooms[0] : undefined;
+}
+
+/**
+ * The older messages a summary is written from. Kept in one Room only: as that Room reads them (the summary is then kept
+ * there too). Otherwise every block kept in a Room (tool results, replies, the person's messages) is held back.
+ */
+function summarySource(history: readonly ModelMessage[], cut: number, room: RoomTag | undefined): ModelMessage[] {
+  const older = history.slice(0, cut);
+  return room ? walledHistory(older, room.id).messages : walledHistory(older, undefined, { hideAllTagged: true }).messages;
+}
+
+/** The summary's blocks, kept in `room` when there is one (so a run in another Room reads a customs note instead). */
+function keptIn(blocks: ContentBlock[], room: RoomTag | undefined): ContentBlock[] {
+  return room ? (tagMessage(blocks, room) as ContentBlock[]) : blocks;
+}
+
 export async function compactConversation(p: AgentPlatform, conv: Conversation, opts: CompactOptions): Promise<CompactResult | undefined> {
   let o = opts;
   if (o.hooks?.beforeCompact) {
@@ -361,9 +386,11 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
   let usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let replaced = 0;
   let failure: unknown;
+  const room = cut !== undefined ? summaryRoom(conv.history, cut) : undefined;
   if (cut !== undefined) {
     try {
-      const r = await summarize(p, conv.history.slice(0, cut), o, preservationHint(conv, o.files));
+      // Customs (labs): a summary of a history kept in one Room is kept in it; one of several Rooms is written without any.
+      const r = await summarize(p, summarySource(conv.history, cut, room), o, preservationHint(conv, o.files));
       summary = r.text;
       usage = r.usage;
     } catch (e) {
@@ -374,8 +401,8 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       const head = conv.history[cut];
       const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
-      const facts = pinnedFacts(conv.history.slice(0, cut));
-      head.content = [{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
+      const facts = pinnedFacts(summarySource(conv.history, cut, room));
+      head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = conv.history.slice(cut);
       const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${o.auto ? "Context was nearly full: " : ""}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };

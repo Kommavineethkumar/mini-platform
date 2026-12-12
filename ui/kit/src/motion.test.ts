@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { applyMotion, getMotion, onMotion, reducedMotion, setMotion } from "./motion";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyFrameHidden, applyMotion, frameHidden, getMotion, motionLevel, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
 
 const attrs = new Map<string, string>();
 const g = globalThis as any;
@@ -40,5 +40,75 @@ describe("motion preference", () => {
     expect(seen).toEqual(["reduced"]);
     g.localStorage.setItem("mini.motion", "{bad");
     expect(getMotion()).toBe("system");
+  });
+});
+
+describe("motion off", () => {
+  it("is reduced with a second mark, so every reduced rule still applies", () => {
+    setMotion("off");
+    expect(getMotion()).toBe("off");
+    expect(attrs.get("data-motion")).toBe("reduced");
+    expect(attrs.has("data-motion-off")).toBe(true);
+    expect(reducedMotion()).toBe(true);
+    expect(motionLevel()).toBe("off");
+  });
+  it("leaving off takes the second mark away", () => {
+    setMotion("off");
+    setMotion("reduced");
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("reduced");
+    setMotion("off");
+    setMotion("system");
+    expect(attrs.has("data-motion")).toBe(false);
+    expect(attrs.has("data-motion-off")).toBe(false);
+    expect(motionLevel()).toBe("full");
+  });
+  it("the level follows the system when nothing was picked", () => {
+    expect(motionLevel()).toBe("full");
+    g.__osReduce = true;
+    expect(motionLevel()).toBe("reduced");
+    setMotion("full");
+    expect(motionLevel()).toBe("full");
+  });
+});
+
+describe("frame hidden", () => {
+  it("reads the mark and tells listeners only when it changes", () => {
+    const seen: boolean[] = [];
+    const off = onFrameHidden((h) => seen.push(h));
+    expect(frameHidden()).toBe(false);
+    applyFrameHidden(true);
+    applyFrameHidden(true);
+    expect(frameHidden()).toBe(true);
+    applyFrameHidden(false);
+    off();
+    applyFrameHidden(true);
+    expect(seen).toEqual([true, false]);
+  });
+  it("never touches data-frame, which names the shell's theme pack frame", () => {
+    attrs.set("data-frame", "lamp");
+    applyFrameHidden(true);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(true);
+    applyFrameHidden(false);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(false);
+  });
+  it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
+    const parent = {};
+    const on = new Map<string, (e: unknown) => void>();
+    g.window = { parent, addEventListener: (t: string, f: (e: unknown) => void) => on.set(t, f) };
+    g.document.visibilityState = "visible";
+    g.document.addEventListener = (t: string, f: (e: unknown) => void) => on.set(`doc:${t}`, f);
+    try {
+      vi.resetModules();
+      const fresh = await import("./motion");
+      on.get("message")?.({ source: parent, data: { type: "init", visible: false } });
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("doc:visibilitychange")?.({});
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("message")?.({ source: parent, data: { type: "visibility", visible: true } });
+      expect(fresh.frameHidden()).toBe(false);
+    } finally { delete g.window; }
   });
 });

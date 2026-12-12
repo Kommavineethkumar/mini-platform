@@ -80,6 +80,7 @@ function people(room: Room, keep: (id: string) => boolean): Peer[] {
 
 export interface FollowerView { id: string; name: string; signal: FollowerSignal | null }
 
+export type EndStatus = "active" | "pending" | "refused" | "confirmed";
 export interface Presenter {
   readonly self: WalkthroughPerson;
   /** Adds people to the invited list (never the presenter; at most `WALKTHROUGH_LIMITS.guests`). */
@@ -89,7 +90,9 @@ export interface Presenter {
   guests(): WalkthroughPerson[];
   /** Publishes a tab and the selected text as the next step; the reason when it cannot be shared, else null. */
   share(tab: { url: string; title: string; private: boolean }, highlight?: string): Promise<string | null>;
-  end(): Promise<void>;
+  end(): Promise<EndStatus>;
+  /** The room may queue End offline: the presenter's bar stays until the exact end is acknowledged. */
+  endStatus(): EndStatus;
   /** Invited teammates in the room now, one row per person (their latest session). */
   followers(): FollowerView[];
   /** People in the room who are not invited yet, one row per person: they see nothing until invited. */
@@ -119,37 +122,102 @@ export async function present(room: Room, title: string, now: () => number = Dat
     own[id] = value;
     await room.update(id, value);
   };
+  // Calculate each guest edit after the prior one settles. The room rolls back a rejected
+  // optimistic update; mirror that here so a later invite or retry doesn't build on the refused list.
+  let guestWrites = Promise.resolve();
+  const editGuests = (edit: (previous: WalkthroughAccess) => WalkthroughAccess | undefined) => {
+    const write = guestWrites.then(async () => {
+      const before = own.access;
+      const next = edit(before);
+      if (!next) return;
+      try { await put("access", next); }
+      catch (error) {
+        own.access = entryBy<WalkthroughAccess>(room, "access", self.id) ?? before;
+        throw error;
+      }
+    });
+    guestWrites = write.catch(() => {});
+    return write;
+  };
+  let ending: Promise<EndStatus> | undefined;
+  let pendingEnd: WalkthroughMeta | undefined;
+  let refused = false;
+  const matchesEnd = (value: WalkthroughEntry | undefined, intended: WalkthroughMeta): boolean =>
+    !!value && walkthroughProblem("meta", value) === null && "started" in value
+    && value.started === intended.started && value.ended === intended.ended && value.title === intended.title;
+  const endStatus = (): EndStatus => {
+    if (pendingEnd) {
+      const shown = room.get("meta");
+      if (shown && !shown.pending && shown.by === self.id && matchesEnd(shown.value, pendingEnd)) {
+        own.meta = pendingEnd;
+        pendingEnd = undefined;
+      }
+    }
+    return pendingEnd ? "pending" : own.meta?.ended !== undefined ? "confirmed" : refused ? "refused" : "active";
+  };
   const repair = () => {
     for (const id of ["meta", "access", "step"] as const) {
       const mine = own[id], e = room.get(id);
       // A repair that fails (offline, access lost) is retried by the next change; nobody is waiting on it.
+      if (id === "meta" && (pendingEnd || refused)) continue;
       if (mine && e && e.by !== self.id) room.update(id, mine).catch(() => undefined);
     }
   };
-  const unsubs: (() => void)[] = [room.subscribe("change", repair)];
+  const unsubs: (() => void)[] = [
+    room.subscribe("change", repair),
+    room.subscribe("conflict", ({ id, mine, theirs }) => {
+      const intended = pendingEnd;
+      if (id !== "meta" || !intended || !matchesEnd(mine, intended) || room.scope.self?.id !== self.id) return;
+      // The exact End might already be stored after a replay. Otherwise, an explicit refusal
+      // ends only the local attempt; it does not end the walkthrough for anyone.
+      if (theirs.by === self.id && theirs.seq > 0 && !theirs.pending && matchesEnd(theirs.value, intended)) {
+        own.meta = intended;
+      } else refused = true;
+      pendingEnd = undefined;
+    }),
+  ];
   repair();
 
   return {
     self,
     guests: () => own.access.guests,
-    async invite(people) {
-      const byId = new Map(own.access.guests.map((g) => [g.id, g]));
-      for (const p of people) if (p.id !== self.id && !byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name.slice(0, WALKTHROUGH_LIMITS.titleChars) });
-      await put("access", { guests: [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests) });
+    invite(people) {
+      return editGuests(({ guests }) => {
+        if (ending || endStatus() !== "active") throw new Error("This walkthrough is ending or has ended.");
+        const byId = new Map(guests.map((g) => [g.id, g]));
+        for (const p of people) if (p.id !== self.id && !byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name.slice(0, WALKTHROUGH_LIMITS.titleChars) });
+        const next = [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests);
+        return next.length === guests.length ? undefined : { guests: next };
+      });
     },
-    async revoke(id) {
-      const list = own.access.guests;
-      if (list.some((g) => g.id === id)) await put("access", { guests: list.filter((g) => g.id !== id) });
+    revoke(id) {
+      return editGuests(({ guests }) => guests.some((g) => g.id === id) ? { guests: guests.filter((g) => g.id !== id) } : undefined);
     },
     async share(tab, highlight) {
+      if (ending || endStatus() !== "active") return "This walkthrough is ending or has ended.";
       const next = stepFrom(tab, highlight, (own.step?.seq ?? 0) + 1, now());
       if (!next.ok) return next.reason;
       await put("step", next.step);
       return null;
     },
     async end() {
-      if (own.meta && own.meta.ended === undefined) await put("meta", { ...own.meta, ended: now() });
+      if (ending) return ending;
+      const status = endStatus();
+      if ((status !== "active" && status !== "refused") || !own.meta) return status;
+      const ended = { ...own.meta, ended: now() };
+      pendingEnd = ended;
+      refused = false;
+      ending = room.update("meta", ended).then((receipt) => {
+        if (!receipt.pending) { own.meta = ended; pendingEnd = undefined; refused = false; }
+        return endStatus();
+      }).catch((error) => {
+        pendingEnd = undefined;
+        if (status === "refused") refused = true;
+        throw error;
+      }).finally(() => { ending = undefined; });
+      return ending;
     },
+    endStatus,
     followers() {
       const invited = new Set(own.access.guests.map((g) => g.id));
       return people(room, (id) => invited.has(id)).map((p) => ({ id: p.id, name: p.name, signal: parseFollowerSignal(p.live) }));
@@ -188,13 +256,14 @@ export interface Follower {
 }
 
 /** Follows the walkthrough `presenter` (their person id, as the invitation names them) publishes in `room`. */
-export function follow(room: Room, presenter: string): Follower {
+export function follow(room: Room, presenter: string, options?: { paused?: boolean }): Follower {
   const self = selfOf(room);
   const subs = new Set<(s: FollowState) => void>();
   let s = initialFollow(), signalSent = "";
+  if (options?.paused) s = followReducer(s, { type: "explore" });
 
-  const apply = (a: FollowAction) => {
-    const next = followReducer(s, a);
+  const apply = (...actions: FollowAction[]) => {
+    const next = actions.reduce(followReducer, s);
     if (next === s) return;
     s = next;
     const signal = followerSignal(s), sent = JSON.stringify(signal);
@@ -204,10 +273,13 @@ export function follow(room: Room, presenter: string): Follower {
 
   const read = () => {
     const access = entryBy<WalkthroughAccess>(room, "access", presenter);
-    if (access) apply({ type: "access", guests: access.guests, self: self.id });
     const step = entryBy<WalkthroughStep>(room, "step", presenter);
-    if (step) apply({ type: "step", step });
-    if (entryBy<WalkthroughMeta>(room, "meta", presenter)?.ended !== undefined) apply({ type: "ended" });
+    const actions: FollowAction[] = [];
+    if (access) actions.push({ type: "access", guests: access.guests, self: self.id });
+    if (entryBy<WalkthroughMeta>(room, "meta", presenter)?.ended !== undefined) actions.push({ type: "ended" });
+    if (step) actions.push({ type: "step", step });
+    // Notify once with a coherent snapshot. An intermediate step can immediately trigger Browser navigation.
+    apply(...actions);
   };
 
   const seen = (peers: { id: string }[]) => apply({ type: "presenter", here: peers.some((p) => p.id === presenter) });

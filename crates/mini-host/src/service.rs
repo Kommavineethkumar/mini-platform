@@ -88,7 +88,8 @@ impl Svc {
     fn running(&self) -> bool {
         !*self.done.borrow()
     }
-    fn view(&self) -> Value {
+    /// `stats`: a sample from `Services::stats_for` (empty for a helper known to have exited).
+    fn view(&self, stats: &HashMap<u32, GroupStats>) -> Value {
         let exit = self.exit.lock().unwrap().clone();
         let tail = {
             let l = self.log.lock().unwrap();
@@ -112,7 +113,7 @@ impl Svc {
             "startedAt": self.started_at,
             "exit": exit,
             "proxy": format!("/api/v1/service/{}/{}", self.app_id, self.id),
-            "stats": if running { self.pid.and_then(group_stats) } else { None },
+            "stats": if running { self.pid.and_then(|p| stats.get(&p)).map(GroupStats::json) } else { None },
             "logTail": tail_chars(&tail, 2048),
         })
     }
@@ -131,11 +132,57 @@ pub struct Services {
     profile: PathBuf,
     map: Mutex<HashMap<(String, String), Arc<Svc>>>,
     state: OnceLock<Weak<HostState>>,
+    /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
+    /// meanwhile wait for it instead of starting their own.
+    stats: tokio::sync::Mutex<Option<StatsSample>>,
+    #[cfg(test)]
+    samples: std::sync::atomic::AtomicUsize,
+}
+
+/// How long one process-table sample answers status calls.
+const STATS_TTL: Duration = Duration::from_secs(2);
+
+struct StatsSample {
+    at: std::time::Instant,
+    /// The process groups it covered (sorted).
+    pgids: Vec<u32>,
+    groups: HashMap<u32, GroupStats>,
 }
 
 impl Services {
     pub fn new(profile: impl Into<PathBuf>) -> Arc<Self> {
-        Arc::new(Self { profile: profile.into(), map: Mutex::new(HashMap::new()), state: OnceLock::new() })
+        Arc::new(Self {
+            profile: profile.into(),
+            map: Mutex::new(HashMap::new()),
+            state: OnceLock::new(),
+            stats: tokio::sync::Mutex::new(None),
+            #[cfg(test)]
+            samples: Default::default(),
+        })
+    }
+
+    /// Memory and CPU of the running helpers in `list`, keyed by process group. One blocking pass over the process table
+    /// (on the blocking pool, never a runtime worker) covers every running helper of every app, and answers for about 2 s;
+    /// a helper the last pass did not cover (just started) takes a fresh one.
+    async fn stats_for(&self, list: &[Arc<Svc>]) -> HashMap<u32, GroupStats> {
+        let want: Vec<u32> = list.iter().filter(|s| s.running()).filter_map(|s| s.pid).collect();
+        if want.is_empty() {
+            return HashMap::new();
+        }
+        let mut cache = self.stats.lock().await;
+        if let Some(c) = cache.as_ref().filter(|c| c.at.elapsed() < STATS_TTL && want.iter().all(|p| c.pgids.binary_search(p).is_ok())) {
+            return c.groups.clone();
+        }
+        let mut pgids: Vec<u32> = self.map.lock().unwrap().values().filter(|s| s.running()).filter_map(|s| s.pid).collect();
+        pgids.extend_from_slice(&want);
+        pgids.sort_unstable();
+        pgids.dedup();
+        #[cfg(test)]
+        self.samples.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = pgids.clone();
+        let groups = tokio::task::spawn_blocking(move || sample_groups(&p)).await.unwrap_or_default();
+        *cache = Some(StatsSample { at: std::time::Instant::now(), pgids, groups: groups.clone() });
+        groups
     }
 
     pub fn bind(&self, state: &S) {
@@ -255,7 +302,11 @@ impl Services {
                         self.stop_app(app).await;
                         let dir = self.data_dir(app);
                         if dir.starts_with(self.profile.join("services")) && dir.exists() {
-                            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                            // Thousands of files, perhaps: delete them off the async workers.
+                            let removed =
+                                tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir))
+                                    .await;
+                            if let Err(e) = removed.map_err(std::io::Error::other).and_then(|r| r) {
                                 tracing::warn!(app, error = %e, "could not delete service data");
                             }
                         }
@@ -281,6 +332,21 @@ async fn stop_svc(s: &Arc<Svc>, now: bool) {
         }
     })
     .await;
+}
+
+/// SIGKILLs a helper's process group once: on [`GroupGuard::kill`], or on drop if that never ran.
+struct GroupGuard(Option<u32>);
+
+impl GroupGuard {
+    fn kill(mut self) {
+        kill_group(self.0.take(), true);
+    }
+}
+
+impl Drop for GroupGuard {
+    fn drop(&mut self) {
+        kill_group(self.0.take(), true);
+    }
 }
 
 fn kill_group(pid: Option<u32>, hard: bool) {
@@ -348,13 +414,19 @@ impl Capability for ServiceCap {
                     Some(_) => {
                         let id = service_id(&call.args)?;
                         let full_log = call.args.get("log").and_then(Value::as_bool).unwrap_or(false);
-                        json!({ "service": svcs.get(&app_id, &id).map(|s| {
-                            let mut v = s.view();
+                        let svc = svcs.get(&app_id, &id);
+                        let stats = svcs.stats_for(svc.as_slice()).await;
+                        json!({ "service": svc.map(|s| {
+                            let mut v = s.view(&stats);
                             if full_log { v["log"] = Value::String(String::from_utf8_lossy(&s.log.lock().unwrap().iter().copied().collect::<Vec<u8>>()).into_owned()); }
                             v
                         }) })
                     }
-                    None => json!({ "services": svcs.of_app(&app_id).iter().map(|s| s.view()).collect::<Vec<_>>() }),
+                    None => {
+                        let list = svcs.of_app(&app_id);
+                        let stats = svcs.stats_for(&list).await;
+                        json!({ "services": list.iter().map(|s| s.view(&stats)).collect::<Vec<_>>() })
+                    }
                 },
                 "probe" => {
                     let dir = svcs.data_dir(&app_id);
@@ -470,7 +542,8 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     }
     if let Some(s) = svcs.get(app_id, &id) {
         if s.running() {
-            let mut v = s.view();
+            let stats = svcs.stats_for(std::slice::from_ref(&s)).await;
+            let mut v = s.view(&stats);
             v["alreadyRunning"] = Value::Bool(true);
             return Ok(json!({ "service": v }));
         }
@@ -563,6 +636,10 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
     {
         let svc = svc.clone();
         let state = svcs.state.get().cloned();
+        // Armed until the helper's group is killed below. Made outside the task so it also fires if the task is
+        // dropped before it first runs: when the runtime shuts down without `kill_all_now`, `kill_on_drop` alone
+        // would kill only the leader and orphan what it started.
+        let group = GroupGuard(svc.pid);
         tokio::spawn(async move {
             let status = tokio::select! {
                 st = child.wait() => st.ok(),
@@ -580,7 +657,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
                 }
             };
             // Whatever the helper left behind in its group goes too.
-            kill_group(svc.pid, true);
+            group.kill();
             let (code, signal) = exit_parts(status);
             *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
             let _ = done_tx.send(true);
@@ -593,16 +670,20 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
                     )
                     .for_app(&svc.app_id),
                 );
+                crate::background::announce_changed(&st, "service");
             }
         });
     }
     svcs.map.lock().unwrap().insert((app_id.to_string(), id.clone()), svc.clone());
+    if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
+        crate::background::announce_changed(&st, "service");
+    }
 
     if let Some(p) = port {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(ready_ms);
         loop {
             if !svc.running() {
-                let v = svc.view();
+                let v = svc.view(&HashMap::new());
                 svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
                 return Err(MiniError::new(ErrorCode::UpstreamError, format!("`{command}` exited before it was ready"))
                     .with_detail(json!({ "reason": "exited", "exit": v["exit"], "logTail": v["logTail"] })));
@@ -611,7 +692,7 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
-                let v = svc.view();
+                let v = svc.view(&HashMap::new()); // only `logTail` is used: no sample
                 stop_svc(&svc, true).await;
                 svcs.map.lock().unwrap().remove(&(app_id.to_string(), id.clone()));
                 return Err(MiniError::new(ErrorCode::Timeout, format!("`{command}` did not open its port within {ready_ms} ms"))
@@ -620,7 +701,8 @@ async fn start(svcs: &Arc<Services>, app_id: &str, constraints: &Value, args: &V
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
-    Ok(json!({ "service": svc.view() }))
+    let stats = svcs.stats_for(std::slice::from_ref(&svc)).await;
+    Ok(json!({ "service": svc.view(&stats) }))
 }
 
 #[cfg(unix)]
@@ -652,55 +734,86 @@ async fn drain<R: AsyncRead + Unpin>(mut r: R, svc: Arc<Svc>) {
     }
 }
 
-/// Memory and CPU of a helper's whole process group.
+/// Memory and CPU of one process group.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct GroupStats {
+    processes: u32,
+    memory_bytes: u64,
+    cpu_ms: u64,
+}
+
+impl GroupStats {
+    fn json(&self) -> Value {
+        json!({ "processes": self.processes, "memoryBytes": self.memory_bytes, "cpuMs": self.cpu_ms })
+    }
+}
+
+/// Memory and CPU of a helper's whole process group. Blocking: one pass over the process table.
 pub fn group_stats(pgid: u32) -> Option<Value> {
+    sample_groups(&[pgid]).get(&pgid).map(GroupStats::json)
+}
+
+/// One blocking pass over the process table for all of `pgids` (Linux: `/proc`; macOS: a single `ps`). A group with no
+/// process left is absent on macOS and zero on Linux, as before.
+fn sample_groups(pgids: &[u32]) -> HashMap<u32, GroupStats> {
+    if pgids.is_empty() {
+        return HashMap::new();
+    }
     #[cfg(target_os = "linux")]
     {
         let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
-        let (mut rss, mut cpu_ticks, mut procs) = (0u64, 0u64, 0u32);
-        for e in std::fs::read_dir("/proc").ok()?.flatten() {
+        let Ok(dir) = std::fs::read_dir("/proc") else { return HashMap::new() };
+        // `cpu_ms` holds clock ticks until the end, so the rounding is the same as for one group.
+        let mut out: HashMap<u32, GroupStats> = pgids.iter().map(|&g| (g, GroupStats::default())).collect();
+        for e in dir.flatten() {
             let name = e.file_name();
             let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
             let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { continue };
             // Fields after the `(comm)`: state ppid pgrp … utime(14) stime(15) … rss(24).
             let Some(rest) = stat.rfind(')').map(|i| &stat[i + 2..]) else { continue };
             let f: Vec<&str> = rest.split_whitespace().collect();
-            if f.len() < 22 || f[2].parse::<u32>().ok() != Some(pgid) {
+            if f.len() < 22 {
                 continue;
             }
-            procs += 1;
-            cpu_ticks += f[11].parse::<u64>().unwrap_or(0) + f[12].parse::<u64>().unwrap_or(0);
+            let Some(g) = f[2].parse::<u32>().ok().and_then(|pgrp| out.get_mut(&pgrp)) else { continue };
+            g.processes += 1;
+            g.cpu_ms += f[11].parse::<u64>().unwrap_or(0) + f[12].parse::<u64>().unwrap_or(0);
             // Proportional set size is fairer for multi-process engines (shared pages counted once).
             let pss = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok().and_then(|s| {
                 s.lines().find(|l| l.starts_with("Pss:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|kb| kb.parse::<u64>().ok())
             });
-            rss += match pss {
+            g.memory_bytes += match pss {
                 Some(kb) => kb * 1024,
                 None => f[21].parse::<u64>().unwrap_or(0) * page,
             };
         }
-        Some(json!({ "processes": procs, "memoryBytes": rss, "cpuMs": cpu_ticks * 1000 / tick }))
+        for g in out.values_mut() {
+            g.cpu_ms = g.cpu_ms * 1000 / tick;
+        }
+        out
     }
     #[cfg(target_os = "macos")]
     {
-        let output = std::process::Command::new("ps").args(["-axo", "pid=,pgid=,rss=,time="]).output().ok()?;
-        if !output.status.success() { return None; }
-        parse_group_stats(&String::from_utf8_lossy(&output.stdout), pgid)
+        let Ok(output) = std::process::Command::new("ps").args(["-axo", "pid=,pgid=,rss=,time="]).output() else { return HashMap::new() };
+        if !output.status.success() {
+            return HashMap::new();
+        }
+        parse_groups(&String::from_utf8_lossy(&output.stdout), pgids)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = pgid;
-        None
+        HashMap::new()
     }
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn parse_group_stats(output: &str, pgid: u32) -> Option<Value> {
-    let (mut processes, mut memory_bytes, mut cpu_ms) = (0u32, 0u64, 0u64);
+fn parse_groups(output: &str, pgids: &[u32]) -> HashMap<u32, GroupStats> {
+    let mut out: HashMap<u32, GroupStats> = HashMap::new();
     for line in output.lines() {
         let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() != 4 || fields[0].parse::<u32>().is_err() || fields[1].parse::<u32>().ok() != Some(pgid) { continue; }
+        if fields.len() != 4 || fields[0].parse::<u32>().is_err() { continue; }
+        let Some(pgid) = fields[1].parse::<u32>().ok().filter(|g| pgids.contains(g)) else { continue };
         let Some(rss) = fields[2].parse::<u64>().ok().and_then(|v| v.checked_mul(1024)) else { continue };
         let time = fields[3];
         let (days, time) = match time.split_once('-') {
@@ -716,11 +829,17 @@ fn parse_group_stats(output: &str, pgid: u32) -> Option<Value> {
         let (Some(hours), Some(minutes), Ok(seconds)) = (hours, minutes, seconds.parse::<f64>()) else { continue };
         if !seconds.is_finite() || !(0.0..60.0).contains(&seconds) { continue; }
         let Some(ms) = days.checked_mul(24).and_then(|v| v.checked_add(hours)).and_then(|v| v.checked_mul(60)).and_then(|v| v.checked_add(minutes)).and_then(|v| v.checked_mul(60_000)).and_then(|v| v.checked_add((seconds * 1000.0).round() as u64)) else { continue };
-        processes += 1;
-        memory_bytes = memory_bytes.saturating_add(rss);
-        cpu_ms = cpu_ms.saturating_add(ms);
+        let g = out.entry(pgid).or_default();
+        g.processes += 1;
+        g.memory_bytes = g.memory_bytes.saturating_add(rss);
+        g.cpu_ms = g.cpu_ms.saturating_add(ms);
     }
-    (processes > 0).then(|| json!({ "processes": processes, "memoryBytes": memory_bytes, "cpuMs": cpu_ms }))
+    out
+}
+
+#[cfg(test)]
+fn parse_group_stats(output: &str, pgid: u32) -> Option<Value> {
+    parse_groups(output, &[pgid]).get(&pgid).map(GroupStats::json)
 }
 
 // ---------------------------------------------------------------- loopback proxy
@@ -965,6 +1084,34 @@ mod tests {
         assert_eq!(parse_group_stats("1 42 1 1-02:03:04.00", 42).unwrap()["cpuMs"], 93784000);
     }
 
+    /// Before: the runtime dropping the supervisor killed only the leader (`kill_on_drop`); its children lived on.
+    #[cfg(unix)]
+    #[test]
+    fn a_supervisor_dropped_with_its_runtime_kills_the_helpers_whole_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let svcs = Services::new(dir.path());
+        let pid_file = dir.path().join("grandchild.pid");
+        let script = format!("sleep 30 & echo $! > '{}'; wait", pid_file.display());
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let started = runtime.block_on(start(&svcs, "dev.test", &json!({"commands": ["sh"]}), &json!({"id": "g", "command": "sh", "args": ["-c", script]})));
+        assert!(started.is_ok(), "{started:?}");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let grandchild = loop {
+            if let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<i32>().ok()) {
+                break pid;
+            }
+            assert!(std::time::Instant::now() < deadline, "the helper never started its child");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(unsafe { libc::kill(grandchild, 0) }, 0);
+        drop(runtime);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while unsafe { libc::kill(grandchild, 0) } == 0 {
+            assert!(std::time::Instant::now() < deadline, "the helper's child outlived its supervisor");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn group_stats_finds_own_process_group() {
@@ -972,6 +1119,53 @@ mod tests {
         let stats = group_stats(pgid).expect("own process group is visible");
         assert!(stats["processes"].as_u64().unwrap() > 0);
         assert!(stats["memoryBytes"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
+    fn one_ps_pass_reads_every_wanted_group() {
+        let ps = " 12 42 100 1:02.50\n13 42 200 1:02:03.25\n14 7 999 0:01.00\n15 8 1 0:00.01\n16 42 bad 0:01.00\n";
+        let g = parse_groups(ps, &[42, 7, 99]);
+        assert_eq!(g.len(), 2, "unwanted (8) and absent (99) groups are left out: {g:?}");
+        assert_eq!(g[&42], GroupStats { processes: 2, memory_bytes: 307200, cpu_ms: 3785750 });
+        assert_eq!(g[&7], GroupStats { processes: 1, memory_bytes: 999 * 1024, cpu_ms: 1000 });
+        assert!(parse_groups(ps, &[]).is_empty());
+    }
+
+    /// Before: every `status` ran `ps` (or scanned `/proc`) once per helper, on a runtime worker. Now one sample covers all
+    /// running helpers and answers for `STATS_TTL`; a helper it did not cover, or an old sample, takes a new one.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn status_reuses_one_sample_for_all_helpers_for_two_seconds() {
+        use std::sync::atomic::Ordering;
+        let dir = tempfile::tempdir().unwrap();
+        let svcs = Services::new(dir.path());
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let allow = json!({ "commands": ["sh"] });
+        runtime.block_on(async {
+            for id in ["a", "b"] {
+                let r = start(&svcs, "dev.test", &allow, &json!({ "id": id, "command": "sh", "args": ["-c", "sleep 30"] })).await;
+                assert!(r.as_ref().is_ok_and(|v| v["service"]["stats"]["processes"].as_u64() >= Some(1)), "{r:?}");
+            }
+            assert_eq!(svcs.samples.load(Ordering::Relaxed), 2, "each new helper is sampled once at start");
+            let list = svcs.of_app("dev.test");
+            for _ in 0..5 {
+                let stats = svcs.stats_for(&list).await;
+                for s in &list {
+                    assert!(s.view(&stats)["stats"]["processes"].as_u64() >= Some(1), "{stats:?}");
+                }
+                svcs.stats_for(&list[..1]).await;
+            }
+            assert_eq!(svcs.samples.load(Ordering::Relaxed), 2, "status calls within the window reuse the sample");
+            if let Some(c) = svcs.stats.lock().await.as_mut() {
+                c.at = c.at.checked_sub(STATS_TTL).unwrap();
+            }
+            let stats = svcs.stats_for(&list).await;
+            assert_eq!(svcs.samples.load(Ordering::Relaxed), 3, "an old sample is taken again");
+            assert_eq!(stats.len(), 2);
+            assert!(svcs.stats_for(&[]).await.is_empty());
+            assert_eq!(svcs.samples.load(Ordering::Relaxed), 3, "nothing running: no sample");
+        });
+        drop(runtime);
     }
 
     #[test]

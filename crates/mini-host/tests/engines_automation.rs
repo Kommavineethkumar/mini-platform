@@ -655,16 +655,18 @@ async fn native_input_works_on_background_pages_and_dialogs_wait_for_answers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn auth_permissions_file_choosers_and_cookie_policy() {
-    if !ready() {
-        return;
-    }
+async fn fixture_c_ac2_site_permissions_and_http_auth() {
+    assert!(ready(), "AC-2 requires real Chrome and the automation pages");
     let mut t = start().await;
+    check_site_permissions_and_http_auth(&mut t).await;
+}
 
+async fn check_site_permissions_and_http_auth(t: &mut T) -> (String, String) {
     // HTTP auth: the request is reported, cancelling shows the 401 page, answering logs in.
     let id = t.open(&t.page("/secret"), true).await;
     let a = t.wait("authRequest", 20, |e| e["event"] == "authRequest").await;
     assert_eq!((a["scheme"].clone(), a["realm"].clone(), a["isProxy"].clone(), a["host"].clone()), (json!("basic"), json!("Mini test"), json!(false), json!(format!("127.0.0.1:{}", t.web.a))), "{a}");
+    assert_eq!(t.wv("answerAuth", json!({ "id": id, "requestId": "wrong-request", "username": "ada", "password": "lovelace" })).await.code(), "not_found");
     t.ok("answerAuth", json!({ "id": id, "requestId": a["requestId"], "cancel": true })).await;
     t.loaded(&id, "/secret").await;
     assert_eq!(t.eval(&id, "document.getElementById('who').textContent").await, "denied");
@@ -685,6 +687,7 @@ async fn auth_permissions_file_choosers_and_cookie_policy() {
     t.ok("input", json!({ "id": id, "action": "click", "ref": mic })).await;
     let p = t.wait("permission", 15, |e| e["event"] == "permission").await;
     assert_eq!((p["permission"].clone(), p["origin"].clone()), (json!("microphone"), json!(format!("http://127.0.0.1:{}", t.web.a))), "{p}");
+    assert_eq!(t.wv("answerPermission", json!({ "id": id, "requestId": "wrong-request", "allow": true })).await.code(), "not_found");
     t.ok("answerPermission", json!({ "id": id, "requestId": p["requestId"], "allow": false })).await;
     let out = t.until(&id, "(() => { const o = document.getElementById('out').textContent; return o !== 'asking' && o !== 'idle' ? o : ''; })()", "a denied request").await;
     // The page is refused: NotAllowedError, or NotFoundError on a machine with no microphone (Chrome checks devices first).
@@ -699,6 +702,46 @@ async fn auth_permissions_file_choosers_and_cookie_policy() {
     let out = t.until(&id, "(() => { const o = document.getElementById('out').textContent; return o !== 'asking' && o !== 'idle' && o !== 'denied-seen' ? o : ''; })()", "an allowed request").await;
     t.eval(&id, "window.__ps = ''; navigator.permissions.query({name:'microphone'}).then(s => { window.__ps = s.state; })").await;
     assert_eq!(t.until(&id, "window.__ps", "the permission state").await, "granted", "allowed and remembered ({out})");
+    (id, mic)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fixture_c_ac3_third_party_cookie_allow_and_block() {
+    assert!(ready(), "AC-3 requires real Chrome and the automation pages");
+    let mut t = start().await;
+    let id = t.open("about:blank", true).await;
+    for (policy, phase) in [("allow", "initial"), ("block", "blocked"), ("allow", "restored")] {
+        t.ok("setStorePolicy", json!({ "store": "personal", "thirdPartyCookies": policy })).await;
+        t.goto(&id, &t.page(&format!("/cookie.html?set={phase}"))).await;
+        t.until(&id, "document.title === 'pixel loaded'", "the third-party cookie setter").await;
+        if policy == "block" {
+            t.eval(&id, "document.cookie = 'first_party=1; Path=/'").await;
+        }
+        t.goto(&id, &t.page(&format!("/cookie.html?probe={phase}"))).await;
+        t.until(&id, "document.title === 'pixel loaded'", "the third-party cookie probe").await;
+        if policy == "block" {
+            assert_eq!(t.eval(&id, "document.cookie.split('; ').includes('first_party=1')").await, true, "first-party cookie under Block");
+        }
+        let path = format!("/pixel?probe={phase}");
+        let seen = t.web.seen.lock().unwrap();
+        let (_, header) = seen.iter().find(|(p, _)| p == &path).expect("missing third-party probe request");
+        let has = |pair| header.split(';').any(|c| c.trim() == pair);
+        assert_eq!(has("initial=1"), policy == "allow", "{phase}: Cookie header {header:?}");
+        assert!(!has("blocked=1"), "{phase}: cookie set under Block was sent: {header:?}");
+        if phase == "restored" {
+            assert!(has("restored=1"), "new cookie after restoring Allow: {header:?}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn auth_permissions_file_choosers_and_cookie_policy() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+
+    let (id, mic) = check_site_permissions_and_http_auth(&mut t).await;
     // A remembered decision is applied without asking again.
     while t.ev.try_recv().is_ok() {}
     t.eval(&id, "document.getElementById('out').textContent = 'idle'").await;

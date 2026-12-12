@@ -37,7 +37,11 @@ const FAMILY_ORDER: StepFamily[] = ["read", "edit", "command", "mcp", "subagent"
 /** "3 reads, 2 edits, 1 command": steps counted by family. */
 export function familySummary(steps: readonly Step[]): string {
   const n = new Map<StepFamily, number>();
-  for (const s of steps) n.set(stepFamily(s), (n.get(stepFamily(s)) ?? 0) + 1);
+  for (const s of steps) {
+    const f = stepFamily(s);
+    // One call that fans out to sub-agents is that many sub-tasks, not one.
+    n.set(f, (n.get(f) ?? 0) + (f === "subagent" && s.children?.length ? s.children.length : 1));
+  }
   return FAMILY_ORDER.filter((f) => n.has(f)).map((f) => `${n.get(f)} ${FAMILY_NOUN[f][n.get(f) === 1 ? 0 : 1]}`).join(", ");
 }
 
@@ -46,7 +50,7 @@ export function familySummary(steps: readonly Step[]): string {
  * something, waits for the person, failed, was refused, or was only simulated stays a row of its own.
  */
 export function isExplore(step: Step): boolean {
-  return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && stepFamily(step) === "read";
+  return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && !step.customs && stepFamily(step) === "read";
 }
 
 export type StepGroup = { kind: "explore"; steps: Step[] } | { kind: "step"; step: Step };
@@ -99,7 +103,9 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
   const stepById = new Map(run.steps.map((s) => [s.id, s]));
   // A model turn is thinking, text, then its tool calls: the next turn starts at the first text after steps. With one
   // attempt only, the turns line up with the run's model steps, which say how long each took.
-  const turns = (run.attempts?.length ?? 0) > 1 ? [] : run.steps.filter((s) => s.kind === "model" && s.action !== "compact");
+  // A stop at the border before the first model turn (Customs, labs) is the loop's own note, not a turn.
+  const border = (s: Step | undefined) => s?.kind === "model" && s.action === "customs";
+  const turns = (run.attempts?.length ?? 0) > 1 ? [] : run.steps.filter((s) => s.kind === "model" && s.action !== "compact" && !border(s));
   let turn = 0;
   let afterSteps = false;
   const out: TimelineItem[] = [];
@@ -120,7 +126,7 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
     } else {
       const st = stepById.get(seg.stepId);
       // A local agent's own tool calls happen inside one reply, so text after them is still the same model turn.
-      if (st?.kind !== "agent") afterSteps = true;
+      if (st?.kind !== "agent" && !border(st)) afterSteps = true;
       if (!st) continue;
       const last = out[out.length - 1];
       if (last?.kind === "steps") last.steps.push(st);
@@ -129,4 +135,15 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
   }
   for (const item of out) if (item.kind === "steps") item.groups = groupSteps(item.steps);
   return out;
+}
+
+const num = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * "Showing first 2,000 of 48,213 chars": how much of an output is on screen. Empty when all of it is. It lives here and
+ * not with the full-output viewer so a step can say it without loading the viewer.
+ */
+export function truncationLabel(shown: number, total: number | undefined): string {
+  if (!total || shown >= total) return "";
+  return `Showing first ${num(shown)} of ${num(total)} chars`;
 }

@@ -7,9 +7,11 @@
 //
 // Meaning is never carried by colour alone: "Live", the host, a raised hand and a finished countdown are all words.
 import type { JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { peerHue, peerInitials, peerShape } from "./collab";
 import { Button, Icon, MenuItem, MenuSep, Pill, Popover } from "./components";
+import { frameHidden, onFrameHidden } from "./motion";
+import { useDoorMotion, useDoorway, type DoorPlace } from "./doorway";
 
 // ---------------------------------------------------------------- structural types
 
@@ -147,14 +149,24 @@ export function useLiveSession(session: LiveSessionLike | null | undefined): Liv
   return snap;
 }
 
-/** The time, kept current while `active`: a countdown and an elapsed clock need a tick of their own. */
+/**
+ * The time, kept current while `active`: a countdown and an elapsed clock need a tick of their own. The tick stops
+ * while the frame is hidden (parked by the shell or in a hidden window) and catches up at once when it is shown.
+ */
 export function useLiveNow(active: boolean, everyMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setInterval> | undefined;
+    const follow = (hidden: boolean) => {
+      if (hidden) { clearInterval(t); t = undefined; return; }
+      if (t !== undefined) return;
+      setNow(Date.now());
+      t = setInterval(() => setNow(Date.now()), everyMs);
+    };
+    follow(frameHidden());
+    const off = onFrameHidden(follow);
+    return () => { off(); clearInterval(t); };
   }, [active, everyMs]);
   return now;
 }
@@ -353,15 +365,44 @@ export interface LivePeopleProps {
   session: LiveSessionLike;
   /** The app's name for what a person is looking at (a `focus` id). Return null to say nothing. */
   focusLabel?: (id: string) => string | null;
+  /**
+   * Doorway (doorway.tsx): people unfold into the list when it opens, newcomers slide in a beat apart, someone who leaves
+   * stays a moment as "left" before the list closes up, a return pulses once, and anyone the order moves (a raised
+   * hand, a new host) travels to their new place. Off: the list as it was.
+   */
+  doorway?: boolean;
 }
 
 /**
  * Everyone in the room, in the session's order: the host, then raised hands (earliest first), then the rest.
  * The host can hand the session to anyone else who is here.
  */
-export function LivePeople({ session, focusLabel }: LivePeopleProps): JSX.Element {
+export function LivePeople({ session, focusLabel, doorway = false }: LivePeopleProps): JSX.Element {
   const snap = useLiveSession(session)!;
   const [notice, setNotice] = useState<string | null>(null);
+  const door = useDoorway(snap.people);
+  // Ghosts keep the place they had, between the people the session still lists.
+  const lastIndex = useRef(new Map<string, number>());
+  const rows: { person: LivePersonLike; phase?: DoorPlace["phase"]; since?: number; delay?: number }[] = snap.people.map((person) => {
+    const it = doorway ? door.items.find((i) => i.key === person.id) : undefined;
+    return { person, phase: it?.phase, since: it?.since, delay: it?.delay };
+  });
+  if (doorway) {
+    for (const it of door.items) {
+      if (it.phase !== "leaving") continue;
+      const at = Math.min(lastIndex.current.get(it.key) ?? rows.length, rows.length);
+      rows.splice(at, 0, { person: it.peer, phase: "leaving", since: it.since, delay: 0 });
+    }
+  }
+  // Remember where everyone was drawn. Someone the session has just dropped keeps their old place until the model makes
+  // them a ghost (a render later), so their place is only forgotten once the model has let them go too.
+  useLayoutEffect(() => {
+    const keep = new Set([...rows.map((r) => r.person.id), ...door.items.map((i) => i.key)]);
+    const next = new Map([...lastIndex.current].filter(([k]) => keep.has(k)));
+    for (const [i, r] of rows.entries()) next.set(r.person.id, i);
+    lastIndex.current = next;
+  });
+  const bind = useDoorMotion(doorway ? rows.map((r) => ({ key: r.person.id, phase: r.phase, since: r.since, delay: r.delay })) : [], { enter: { x: -14 } });
   const pass = (id: string): void => {
     void session.passHost(id).then(
       (r) => setNotice(r.ok ? null : liveRefusalText(r.reason)),
@@ -371,16 +412,29 @@ export function LivePeople({ session, focusLabel }: LivePeopleProps): JSX.Elemen
   return (
     <div class="live-people-wrap">
       <ul class="live-people" aria-label={snap.phase === "live" ? "People in this session" : "People here"}>
-        {snap.people.map((person) => {
+        {rows.map(({ person, phase, since }) => {
           const looking = person.focus === null ? null : focusLabel?.(person.focus) ?? null;
           // A personal workspace has nobody signed in, so its one person arrives without a name.
           const given = person.name.trim();
           const name = given || (person.me ? "You" : "Someone");
+          if (phase === "leaving") {
+            return (
+              <li key={person.id} ref={bind(person.id)} data-door="leaving" aria-hidden="true">
+                <span class="peer-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)}>
+                  {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
+                  <span>{peerInitials(name)}</span>
+                </span>
+                <span class="live-person-name">{name}</span>
+                <span class="live-person-left">left</span>
+              </li>
+            );
+          }
           return (
-            <li key={person.id} data-me={person.me ? "true" : undefined}>
-              <span class="peer-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)} aria-hidden="true">
+            <li key={person.id} ref={doorway ? bind(person.id) : undefined} data-door={doorway ? phase : undefined} data-me={person.me ? "true" : undefined}>
+              <span class="peer-chip door-chip" data-peer-hue={person.hue === null ? undefined : peerHue(person.hue)} aria-hidden="true">
                 {person.hue !== null && <span class="peer-glyph">{peerShape(person.hue)}</span>}
                 <span>{peerInitials(name)}</span>
+                {doorway && (phase === "enter" || phase === "back") && <span key={since} class="door-bloom" />}
               </span>
               <span class="live-person-name">{name}{person.me && given !== "" && <span class="live-bar-meta"> (you)</span>}</span>
               {looking && <span class="live-person-focus">Looking at {looking}</span>}
@@ -399,6 +453,7 @@ export function LivePeople({ session, focusLabel }: LivePeopleProps): JSX.Elemen
         })}
       </ul>
       {notice && <p class="live-bar-note" role="alert">{notice}</p>}
+      {doorway && <span class="sr-only" role="status" aria-live="polite">{door.said}</span>}
     </div>
   );
 }

@@ -1,62 +1,95 @@
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
-import { Frame, Gate, hasOnboardingPage } from "./frame/Frame";
-import { installUiInvoke } from "./frame/uiInvoke";
-import { IntentChooser, installIntents } from "./frame/IntentChooser";
-import "./state/developerMode"; // answers the bridge message `developerMode.ask`
-import { pushAllSettings, pushSettingsNow } from "./frame/settingsPush";
-import {
-  boot, firstRun, hooks, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme,
-} from "./state/store";
-import { RuntimeWindow } from "./frame/PopWindow";
+import { lazyComponent } from "./frame/lazy";
+import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, desktopAppearance, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
-import { wireRemoteSync } from "./state/remoteSync";
-import { wireAudience } from "./state/audience";
-import { wireSuggestions } from "./state/suggestions"; // widget suggestions (AK10)
-import { Palette } from "./frame/Palette";
-import { MenuBarPopover } from "./pages/menubar/MenuBarPopover";
-import { NotchIsland } from "./pages/island/NotchIsland";
 import { postDesktop } from "./state/popWindows";
-import { wireGlance } from "./state/glanceBoot";
+import { themePackPref } from "./state/themePack";
+import { transparencyPref } from "./state/appearance";
+import { groundHex } from "./state/ground";
+import { PREVIEW } from "./state/packPreview";
+import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
+import { effect } from "@preact/signals";
+import { labPremended, labsKnown } from "./state/labSignals";
+import { HostLost } from "./frame/HostLost";
+import { keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
+
+// Each kind of window loads only what it draws: the frame (frame/WindowApp.tsx, through windowModule.ts) for a main or
+// runtime window, one small chunk for the palette, the menu bar popover or the notch island.
+const loadPalette = () => import("./frame/Palette").then((m) => m.Palette);
+const loadMenuBarPopover = () => import("./pages/menubar/MenuBarPopover").then((m) => m.MenuBarPopover);
+const loadNotchIsland = () => import("./pages/island/NotchIsland").then((m) => m.NotchIsland);
+const Palette = lazyComponent(loadPalette);
+const MenuBarPopover = lazyComponent(loadMenuBarPopover);
+const NotchIsland = lazyComponent(loadNotchIsland);
+
+/** Start fetching this window's own chunk. main.tsx calls it before the first render, so it overlaps the host bootstrap. */
+export function preloadWindow() {
+  const quiet = (p: Promise<unknown>) => { p.catch(() => {}); }; // the component that renders it reports a failed load
+  if (isPaletteWindow) quiet(loadPalette());
+  else if (isMenubarWindow) quiet(loadMenuBarPopover());
+  else if (isIslandWindow) quiet(loadNotchIsland());
+  else quiet(loadWindowModule());
+}
+
+/** Local storage, or undefined where the window has none it may use. */
+const store = (): Storage | undefined => { try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; } };
+
+/** Pre-mended (STA-10): keep the last switch value read from the host on this device, so a window that cannot reach its
+ *  host at start can still follow it. Only once the host's settings were read; "not read yet" keeps nothing. */
+let keeping = false;
+function keepPremendedSwitch() {
+  if (keeping) return;
+  keeping = true;
+  effect(() => { if (labsKnown.value) keepBootSwitch(store(), labPremended.value); });
+}
+
+function Failed({ detail, code }: { detail?: string; code?: boolean }) {
+  // With Pre-mended on (as this device last read it), the three-part card: what happened, what is safe, the one thing to do.
+  if (readBootSwitch(store())) return <HostLost error={detail ?? ""} code={code} />;
+  return (
+    <div class="boot" role="alert">
+      <Icon name="warn" size={22} />
+      <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", color: "var(--ink)" }}>Mini cannot reach its host</div>
+      <div style={{ maxWidth: 420 }}>{detail}</div>
+      <Button onClick={() => location.reload()}>Try again</Button>
+    </div>
+  );
+}
 
 export function App() {
   useEffect(() => {
-    if (!isAuxiliaryWindow) {
-      installUiInvoke();
-      installIntents();
-      hooks.afterApps = (ids) => { void pushAllSettings(ids); };
-      hooks.pushSettings = pushSettingsNow;
-    }
+    if (!isAuxiliaryWindow) { preloadWindow(); keepPremendedSwitch(); }
     void init();
   }, []);
   const b = boot.value;
   useEffect(() => {
-    if (b.state === "ready" && !isAuxiliaryWindow) {
-      wireAudience();
-      wireSuggestions();
-      if (!isRuntimeWindow) wireRemoteSync();
-      if (!isRuntimeWindow) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
-    }
-  }, [b.state]); // who is looking at widgets: locked, presenting, org ceilings (AK9)
+    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value });
+  }, [desktopAppearance.value]);
+  // Reduce transparency "Off": the desktop keeps the window's glass under the system's own Reduce Transparency. Every
+  // window says so (the choice is one per profile), so a window opened later is covered by its own shell.
+  const forceGlass = transparencyPref.value === "full";
+  useEffect(() => { postDesktop({ type: "window", op: "forceGlass", value: forceGlass }); }, [forceGlass]);
+  // The main window tells the desktop app the stage's ground (the pack's, in this scheme), which it keeps for the next
+  // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
   useEffect(() => {
-    if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value });
-  }, [resolvedTheme.value]);
+    if (isAuxiliaryWindow || PREVIEW) return;
+    const hex = groundHex();
+    if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value });
+  }, [resolvedTheme.value, themePackPref.value]);
+  // Every kind of window is covered while the device is locked, so the hook stays here rather than with the frame.
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;
   if (isIslandWindow) return <NotchIsland />;
-  if (b.state === "loading") return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
-  if (b.state === "error") {
-    return (
-      <div class="boot" role="alert">
-        <Icon name="warn" size={22} />
-        <div style={{ fontSize: "var(--fs-lead)", fontWeight: 600, color: "var(--ink)" }}>Mini cannot reach its host</div>
-        <div style={{ maxWidth: 420 }}>{b.error}</div>
-        <Button onClick={() => location.reload()}>Try again</Button>
-      </div>
-    );
-  }
-  if (isPaletteWindow) return <Palette standalone />;
-  if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /></>;
-  if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <><Frame /><IntentChooser /></>;
+  if (b.state === "error") return <Failed detail={b.error} />;
+  if (isPaletteWindow) return b.state === "loading" ? <Connecting /> : <Palette standalone />;
+  // A main or runtime window: its code arrives alongside the host's answer, and the frame needs both.
+  const win = windowModule.value;
+  if (!win && windowModuleError.value) return <Failed detail={windowModuleError.value} code />;
+  if (b.state === "loading" || !win) return <Connecting />;
+  return <win.WindowApp />;
+}
+
+function Connecting() {
+  return <div class="boot" role="status"><Icon name="agent" size={22} />Connecting to Mini…</div>;
 }

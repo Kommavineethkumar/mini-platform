@@ -38,7 +38,7 @@ function waiting(p: Platform): Platform {
       if (w.status === "pending") continue; // long-poll timed out; keep waiting
       if (w.status === "allowed") {
         if (w.result) return w.result;
-        if (w.execution === "not_run") return call(action, input, task, mode, ctx);
+        if (w.execution === "not_run") return call(action, w.input ?? input, task, mode, ctx);
         throw new Error("It was approved, but the host did not say whether it ran; Mini did not run it again.");
       }
       const expired = w.status === "expired";

@@ -4,7 +4,7 @@ import worker from "../src/worker";
 function fake(options: {legacy?: boolean; failGuard?: boolean} = {}) {
  const store=new Map<string,unknown>();
  const notifications: unknown[]=[];
- const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
+ const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange" && options.legacy) throw new Error("Unknown capability op storage.kv/compareExchange"); if(op === "compareExchange" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
  return Object.assign(ctx,{store,notifications});
 }
 describe("focus sessions",()=>{
@@ -16,10 +16,94 @@ describe("focus sessions",()=>{
  it("preserves paused time",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.pause.v1"]({},c);vi.advanceTimersByTime(60000);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"paused",remainingSeconds:1440});}finally{vi.useRealTimers();}});
  it("resumes with the remaining duration",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.pause.v1"]({},c);vi.advanceTimersByTime(60000);await worker["focus.session.resume.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"active",remainingSeconds:1440});}finally{vi.useRealTimers();}});
  it("completes expired sessions during a headless status check",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({status:"idle",todayCount:1,session:{status:"completed",notifiedAt:expect.any(String)}});}finally{vi.useRealTimers();}});
- it("notifies and counts an expired session only once across concurrent checks",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);await Promise.all([worker["focus.session.status.v1"]({},c),worker["focus.session.status.v1"]({},c)]);await worker["focus.session.status.v1"]({},c);expect(c.notifications.filter((n: any)=>n.state === "done")).toHaveLength(1);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({todayCount:1});}finally{vi.useRealTimers();}});
+ it("notifies and counts an expired session only once across concurrent checks",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:15},c);vi.advanceTimersByTime(900000);await Promise.all([worker["focus.session.status.v1"]({},c),worker["focus.session.status.v1"]({},c)]);await worker["focus.session.status.v1"]({},c);expect(c.notifications.filter((n)=>(n as { state?: string }).state === "done")).toHaveLength(1);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({todayCount:1});}finally{vi.useRealTimers();}});
  it("saves and lists custom presets",async()=>{const c=fake();const presets=[{title:"Writing",minutes:35}];await worker["focus.presets.save.v1"]({presets},c);expect(await worker["focus.presets.list.v1"]({},c)).toEqual({presets});});
  it("rejects invalid custom presets",async()=>{await expect(worker["focus.presets.save.v1"]({presets:[{title:"Short",minutes:2}]},fake())).rejects.toThrow("Invalid presets");});
  it("falls back when guarded storage is unsupported",async()=>{const c=fake({legacy:true});await worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c);expect(c.store.has("focus.session")).toBe(true);});
  it("does not fall back on a guarded storage failure",async()=>{const c=fake({failGuard:true});await expect(worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c)).rejects.toThrow("Workspace changed");expect(c.store.has("focus.session")).toBe(false);});
- it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications).toHaveLength(1);});
+ it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications.filter((n)=>(n as { state?: string }).state === "done")).toHaveLength(0);expect(c.notifications.at(-1)).toEqual({state:"rest",text:""});});
+ it("says on its island line when the timer pauses and resumes, in words Mini can follow",async()=>{vi.useFakeTimers();try{const c=fake();await worker["focus.session.start.v1"]({minutes:25},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 25m left"});vi.advanceTimersByTime(5*60000);await worker["focus.session.pause.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · paused"});await worker["focus.session.resume.v1"]({},c);expect(c.notifications.at(-1)).toEqual({state:"working",text:"Focus · 20m left"});}finally{vi.useRealTimers();}});
+});
+
+it("claims an idle Focus session once across concurrent worker callers", async () => {
+  const c = fake();
+  const start = worker["focus.session.start.v1"];
+  const results = await Promise.allSettled([
+    start({ title: "First view's plan", minutes: 25, expectedWorkspace: "local:one" }, c),
+    start({ title: "Second view's plan", minutes: 50, expectedWorkspace: "local:one" }, c),
+  ]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter(r => r.status === "rejected")).toEqual([
+    { status: "rejected", reason: expect.objectContaining({ code: "conflict", message: "A focus block is already active" }) },
+  ]);
+  const winner = results.find(r => r.status === "fulfilled");
+  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
+  expect(c.notifications).toHaveLength(1);
+});
+
+it.each(["pause", "resume", "cancel"] as const)("does not apply a delayed %s to a replaced Focus block", async (action) => {
+  const c = fake();
+  await worker["focus.session.start.v1"]({ title: "Old block" }, c);
+  if (action === "resume") await worker["focus.session.pause.v1"]({}, c);
+  const newer = {
+    title: "New block", startedAt: new Date(Date.now() + 1000).toISOString(),
+    endsAt: new Date(Date.now() + 26 * 60000).toISOString(), durationMin: 25, status: "active",
+  };
+  const original = c.cap.bind(c);
+  let replaced = false;
+  const spy = vi.spyOn(c, "cap").mockImplementation(async (id, op, args) => {
+    const snapshot = await original(id, op, args);
+    if (!replaced && id === "storage.kv" && op === "get" && (args as { key?: string }).key === "focus.session") {
+      c.store.set("focus.session", newer);
+      replaced = true;
+    }
+    return snapshot;
+  });
+  await expect(worker[`focus.session.${action}.v1`]({ expectedWorkspace: "local:one" }, c))
+    .rejects.toMatchObject({ code: "conflict", message: "The focus block changed. Check the timer and try again." });
+  expect(replaced).toBe(true);
+  expect(c.store.get("focus.session")).toEqual(newer);
+  expect(spy.mock.calls.filter(([id]) => id === "schedule" || id === "notify")).toHaveLength(0);
+});
+
+it.each(["pause", "resume", "cancel", "complete"] as const)("refuses %s from a view still showing a replaced block", async (action) => {
+  const c = fake();
+  await worker["focus.session.start.v1"]({ title: "Same title" }, c);
+  if (action === "resume") await worker["focus.session.pause.v1"]({}, c);
+  const reviewed = c.store.get("focus.session") as { startedAt: string; endsAt: string; status: string; remainingMs?: number };
+  const newer = { ...reviewed, startedAt: new Date(Date.parse(reviewed.startedAt) + 1).toISOString() };
+  c.store.set("focus.session", newer);
+  const spy = vi.spyOn(c, "cap");
+  await expect(worker[`focus.session.${action}.v1`]({ expectedWorkspace: "local:one",
+    expectedTimer: { startedAt: reviewed.startedAt, endsAt: reviewed.endsAt, status: reviewed.status, remainingMs: reviewed.remainingMs } }, c))
+    .rejects.toMatchObject({ code: "conflict", message: "The focus block changed. Check the timer and try again." });
+  expect(c.store.get("focus.session")).toEqual(newer);
+  expect(spy.mock.calls.filter(([id, op]) => id === "schedule" || id === "notify" || op === "compareExchange")).toHaveLength(0);
+});
+
+it("lets only one preset list change win if two views loaded the same list", async () => {
+  const c = fake();
+  const { presets: reviewed } = await worker["focus.presets.list.v1"]({}, c) as { presets: { title: string; minutes: number }[] };
+  const first = { title: "First window", minutes: 35 }, second = { title: "Second window", minutes: 55 };
+  const save = worker["focus.presets.save.v1"];
+  const results = await Promise.allSettled([
+    save({ presets: [...reviewed, first], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
+    save({ presets: [...reviewed, second], expectedPresets: reviewed, expectedWorkspace: "local:one" }, c),
+  ]);
+  expect(results.map(r => r.status)).toEqual(["fulfilled", "rejected"]);
+  expect(results[1]).toMatchObject({ reason: { code: "conflict" } });
+  expect(c.store.get("focus.presets")).toEqual([...reviewed, first]);
+  const { presets: rebased } = await worker["focus.presets.list.v1"]({}, c) as { presets: unknown[] };
+  await save({ presets: [...rebased, second], expectedPresets: rebased, expectedWorkspace: "local:one" }, c);
+  expect(c.store.get("focus.presets")).toEqual([...reviewed, first, second]);
+});
+
+it("does not overwrite newer presets or fall back to an unguarded write", async () => {
+  const c = fake({ legacy: true });
+  const original = [{ title: "Saved elsewhere", minutes: 30 }];
+  c.store.set("focus.presets", original);
+  const save = worker["focus.presets.save.v1"];
+  await expect(save({ presets: [], expectedPresets: [], expectedWorkspace: "local:one" }, c)).rejects.toMatchObject({ code: "conflict" });
+  await expect(save({ presets: [], expectedPresets: original, expectedWorkspace: "local:one" }, c)).rejects.toThrow(/Update Mini/);
+  expect(c.store.get("focus.presets")).toEqual(original);
 });

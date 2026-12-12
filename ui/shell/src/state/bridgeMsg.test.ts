@@ -7,6 +7,49 @@ const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = 
 const ok = (data: unknown) => parseAppMessage(ev(data), win, "http://127.0.0.1:7410");
 
 describe("bridge message validation", () => {
+  it("accepts a forwarded shell shortcut only by its reserved name", () => {
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
+    expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
+    // ⌘, may say where the frame's pointer points (Change it by pointing); a malformed point is dropped, the key is kept.
+    const part = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 0, w: 240, h: 500 } };
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+,", point: { here: true, part } });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+,", point: { here: true, part: { ...part, section: "x" } } })).toEqual({ type: "shell.key", combo: "Mod+," });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K", point: { here: true, part } })).toEqual({ type: "shell.key", combo: "Mod+K" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "next" })).toEqual({ type: "shell.glide", act: "next" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "release", key: "Control" })).toEqual({ type: "shell.glide", act: "release" });
+    expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.glide" })).toBeNull();
+    // Copy as call's ring: Escape or a press in a frame, the kind only; a position or a key sent along is dropped.
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "escape", key: "Escape" })).toEqual({ type: "shell.dismiss", by: "escape" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "press", x: 4, y: 5 })).toEqual({ type: "shell.dismiss", by: "press" });
+    expect(ok({ mini: 1, type: "shell.dismiss", by: "key" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.dismiss" })).toBeNull();
+  });
+  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    // A reserved combo is not a lab key, and a lab key is not a reserved combo.
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.labkey" })).toBeNull();
+  });
+  it("accepts Chrome on demand's activity by its kind alone (labs.chromeond)", () => {
+    for (const act of ["type", "read", "f6", "alt"]) expect(ok({ mini: 1, type: "shell.busy", act })).toEqual({ type: "shell.busy", act });
+    // Anything else the frame sends along is dropped: the kind is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.busy", act: "type", key: "a", text: "secret" })).toEqual({ type: "shell.busy", act: "type" });
+    expect(ok({ mini: 1, type: "shell.busy", act: "click" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.busy" })).toBeNull();
+  });
+  it("accepts a pane or room swipe from a frame by its direction alone (labs.phoneshell, labs.tabletrooms)", () => {
+    for (const dir of ["next", "prev"]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toEqual({ type: "shell.swipe", dir });
+    // Anything else the frame sends along is dropped: the direction is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.swipe", dir: "next", x: 120, y: 300, target: "div.carousel" })).toEqual({ type: "shell.swipe", dir: "next" });
+    for (const dir of ["left", "up", "", 1, null, ["next"]]) expect(ok({ mini: 1, type: "shell.swipe", dir })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.swipe" })).toBeNull();
+  });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: null }), null)).toBeNull();
@@ -53,12 +96,22 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.teamboard", view: "main", context: ctx })).toMatchObject({ context: ctx });
     expect(ok({ mini: 1, type: "openView", view: "m", context: { workspace: " local:ws_1 ", project: "" } })).toMatchObject({ context: { workspace: "local:ws_1" } });
     expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("context");
+    // AGT-11: `undoName` words the shell's "Opened … in a pane · Undo" toast; a malformed one is left out, the open still goes.
+    expect(ok({ mini: 1, type: "openView", view: "run", slot: "pane", undoName: "  Tidy Downloads " })).toMatchObject({ view: "run", undoName: "Tidy Downloads" });
+    for (const bad of [3, "", "   ", "x".repeat(201), "a\nb", "a\u202eb"]) {
+      const m = ok({ mini: 1, type: "openView", view: "run", undoName: bad });
+      expect(m).toMatchObject({ view: "run" });
+      expect(m).not.toHaveProperty("undoName");
+    }
+    expect(ok({ mini: 1, type: "openView", view: "m" })).not.toHaveProperty("undoName");
     for (const bad of ["acct_1/ws_b", { workspace: "" }, { workspace: 3 }, { org: "org_b" }, [], { workspace: "w", account: 7 }]) {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
   });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
+    expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
   });
@@ -74,6 +127,18 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "commandResult", re: "c1", output: { a: 1 } })).toMatchObject({ re: "c1", output: { a: 1 } });
     expect(ok({ mini: 1, type: "commandResult", re: "c1", error: { code: "x", message: "bad" } })).toMatchObject({ error: { code: "x", message: "bad" } });
     expect(ok({ mini: 1, type: "commandResult" })).toBeNull();
+  });
+  it("toolbar.state keeps the engine lens the Browser names, and drops one it can't draw without dropping the state", () => {
+    const state = { v: 1, url: "https://huddle.example/", text: "huddle.example", security: "secure", web: true, items: [], menu: [] };
+    const lens = { id: "engine", kind: "webkit", name: "WebKit", label: "Engine lens: WebKit. WebKit is the engine new tabs use." };
+    const kept = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: { ...lens, pageTitle: "Secret plans" } } });
+    expect(kept).toMatchObject({ type: "toolbar.state", state: { lens } });
+    expect((kept as { state: { lens: object } }).state.lens).toEqual(lens); // a field the contract does not name never reaches the band
+    for (const bad of [{ ...lens, kind: "gecko" }, { ...lens, kind: "WEBKIT" }, { ...lens, name: "" }, { ...lens, id: "back" }]) {
+      const out = ok({ mini: 1, type: "toolbar.state", state: { ...state, lens: bad } }) as { state: { lens?: unknown; url: string } } | null;
+      expect(out?.state.url, JSON.stringify(bad)).toBe(state.url);
+      expect(out?.state.lens, JSON.stringify(bad)).toBeUndefined();
+    }
   });
   it("rejects oversized or non-string ids", () => {
     expect(ok({ mini: 1, type: "requestRect", id: 5 })).toBeNull();
@@ -91,6 +156,14 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: 5 })).toBeNull();
     expect(ok({ mini: 1, type: "island.act", op: "tap", key: "k", action: "pause" })).toEqual({ type: "island.act", op: "tap", key: "k", action: "pause" });
     expect(ok({ mini: 1, type: "island.start" })).toEqual({ type: "island.start" });
+  });
+
+  it("validates island.hold: a gesture phase and nothing else", () => {
+    for (const phase of ["start", "held", "end"]) expect(ok({ mini: 1, type: "island.hold", phase })).toEqual({ type: "island.hold", phase });
+    expect(ok({ mini: 1, type: "island.hold" })).toBeNull();
+    expect(ok({ mini: 1, type: "island.hold", phase: "open" })).toBeNull();
+    // Whatever else is sent along (a position, a key, an entry) is dropped.
+    expect(ok({ mini: 1, type: "island.hold", phase: "held", x: 4, key: "a/b", action: "approve" })).toEqual({ type: "island.hold", phase: "held" });
   });
   it("hands link.* to the link parser and drops malformed ones", () => {
     expect(ok({ mini: 1, type: "link.hello", link: "island.activities", role: "provider", version: "1.0.0", features: ["compact"] }))
@@ -111,6 +184,7 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "suggestion.act", op: "add" })).toBeNull();
     expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
     expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "dashwrite.clear", extra: "ignored" })).toEqual({ type: "dashwrite.clear" });
     expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
     // the Dashboard catalog's "Add to sidebar" and "Get app"
     expect(ok({ mini: 1, type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" })).toEqual({ type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" });
@@ -210,6 +284,41 @@ it("preserves validated pane/window routing", () => {
   expect(ok({ ...base, popout: 1 })).toBeNull();
 });
 
+describe("kin.open (a press on a Kin line in the Browser's Highlights rail)", () => {
+  const m = (rest: Record<string, unknown>) => ok({ mini: 1, type: "kin.open", ...rest });
+  it("takes a tab id and a token, each 1 to 200 characters with no control characters, and nothing else", () => {
+    expect(m({ tabId: "t1", ref: "k3" })).toEqual({ type: "kin.open", tabId: "t1", ref: "k3" });
+    expect(m({ tabId: "t1", ref: "k3", key: "dev.mini.agent\u001fc1", url: "https://x.example" })).toEqual({ type: "kin.open", tabId: "t1", ref: "k3" });
+    expect(m({ tabId: "t".repeat(200), ref: "k".repeat(200) })).toEqual({ type: "kin.open", tabId: "t".repeat(200), ref: "k".repeat(200) });
+  });
+  it("refuses a missing, empty, long, non-string or control-character value", () => {
+    expect(m({ tabId: "t1" })).toBeNull();
+    expect(m({ ref: "k3" })).toBeNull();
+    expect(m({ tabId: "", ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "" })).toBeNull();
+    expect(m({ tabId: "t".repeat(201), ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "k".repeat(201) })).toBeNull();
+    expect(m({ tabId: 1, ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: ["k3"] })).toBeNull();
+    expect(m({ tabId: "t\n1", ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "k\u007f3" })).toBeNull();
+  });
+});
+
+describe("app.error", () => {
+  const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
+  it("takes a kind, a blank flag and a short plain message", () => {
+    expect(m("app.error", { kind: "error", blank: false, message: "x is undefined" })).toEqual({ type: "app.error", kind: "error", blank: false, message: "x is undefined" });
+    expect(m("app.error", { kind: "rejection", blank: true, message: "  a\n\n b " })).toEqual({ type: "app.error", kind: "rejection", blank: true, message: "a b" });
+  });
+  it("cuts a long message and accepts a missing one, but refuses an unknown kind or a non-boolean blank", () => {
+    expect((m("app.error", { kind: "error", blank: false, message: "y".repeat(500) }) as { message: string }).message).toHaveLength(160);
+    expect(m("app.error", { kind: "error", blank: false })).toEqual({ type: "app.error", kind: "error", blank: false, message: "" });
+    expect(m("app.error", { kind: "crash", blank: false, message: "" })).toBeNull();
+    expect(m("app.error", { kind: "error", blank: "yes", message: "" })).toBeNull();
+  });
+});
+
 describe("collab and announce messages", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
 
@@ -267,5 +376,39 @@ describe("collab and announce messages", () => {
     expect(m("announce", { text: 5 })).toBeNull();
     expect(m("announce")).toBeNull();
     expect(m("announce", { text: "Hi", priority: "loud" })).toBeNull();
+  });
+});
+
+describe("selection", () => {
+  const sel = (over: Record<string, unknown>) => ok({ mini: 1, type: "selection", text: "hi", ...over });
+  it("needs a string text and cuts it to 4000 characters", () => {
+    expect(sel({ text: 5 })).toBeNull();
+    expect(ok({ mini: 1, type: "selection" })).toBeNull();
+    expect(sel({})).toEqual({ type: "selection", text: "hi" });
+    expect((sel({ text: "a".repeat(5000) }) as { text: string }).text.length).toBe(4000);
+    expect(sel({ text: "" })).toEqual({ type: "selection", text: "" });
+  });
+  it("keeps a rect only when all four are finite and the size is not negative", () => {
+    expect(sel({ rect: { x: 1, y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi", rect: { x: 1, y: 2, w: 3, h: 4 } });
+    expect(sel({ rect: { x: 1, y: 2, w: 0, h: 0 } })).toMatchObject({ rect: { x: 1, y: 2, w: 0, h: 0 } });
+    expect(sel({ rect: { x: 1, y: 2, w: -3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: 1, y: 2, w: 3 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: "1", y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: Infinity, y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("keeps url only when it is a short http(s) address, and cuts title to 300", () => {
+    expect(sel({ url: "https://a.example/p?q=1" })).toMatchObject({ url: "https://a.example/p?q=1" });
+    expect(sel({ url: "javascript:alert(1)" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: "file:///etc/passwd" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: "not a url" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: `https://a.example/${"x".repeat(2048)}` })).toEqual({ type: "selection", text: "hi" });
+    expect((sel({ title: "t".repeat(400) }) as { title: string }).title.length).toBe(300);
+  });
+  it("keeps editable only when boolean", () => {
+    expect(sel({ editable: true })).toMatchObject({ editable: true });
+    expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("forces the text empty when private", () => {
+    expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
   });
 });

@@ -1,0 +1,149 @@
+// Downloads land (Labs, `labsDownloads`): unhappy paths. A private download can be taken off the shelf (for the session only),
+// a strip closed under the pointer does not keep the next card from settling, several downloads finishing together all land,
+// a failed copy says so, and the switch flipping while a card shows takes it away and does not bring it back.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { DEFAULT_SETTINGS } from "../core/types";
+
+const storage = new Map<string, unknown>();
+vi.mock("../mini", () => ({
+  standalone: false, isVisible: () => true, viewInstance: () => "pane", viewId: () => "main", viewParams: () => ({}),
+  mini: { app: { id: "dev.mini.browser" }, on: () => () => {}, cap: vi.fn(async () => ({})),
+    kv: { get: async (k: string) => storage.get(k), set: async (k: string, v: unknown) => { storage.set(k, v); } },
+    ui: { toast: vi.fn(), toastError: vi.fn() }, intents: { send: vi.fn(async () => ({ ok: true })) },
+  },
+}));
+vi.mock("../tabActions", () => ({ copyText: vi.fn(async () => true) }));
+
+const live = await import("../live");
+const state = await import("../state");
+const L = await import("../landing");
+const { mini } = await import("../mini");
+const { copyText } = await import("../tabActions");
+const { DownloadLanding } = await import("./Landing");
+const { SETTLE_MS } = await import("../core/landing");
+
+let root: HTMLElement;
+const on = (v: boolean) => { state.settings.value = { ...DEFAULT_SETTINGS, labsDownloads: v }; };
+const show = () => act(() => { render(h(DownloadLanding, {}), root); });
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
+const strip = () => root.querySelector<HTMLElement>(".dl-land");
+const cards = () => [...root.querySelectorAll<HTMLElement>(".dll-card")];
+const find = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+const btn = (label: string) => must(find(label));
+const finish = (id: string, name: string, ctx: { private?: boolean } = {}) => act(() => {
+  live.noteDownload({ downloadId: id, state: "started", suggestedFilename: name }, { wvId: "w1", ...ctx });
+  live.noteDownload({ downloadId: id, state: "completed", path: `/Users/me/Downloads/${name}`, totalBytes: 1000 }, { wvId: "w1", ...ctx });
+});
+
+beforeEach(() => {
+  storage.clear(); live.downloads.value = []; live.downloadsUnseen.value = 0; L.resetLandingForTest();
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); on(false); vi.useRealTimers(); vi.clearAllMocks(); });
+
+describe("Downloads land: unhappy paths", () => {
+  it("takes a private download off the shelf for the session, and never saves its id", async () => {
+    on(true); await show();
+    await finish("p", "secret.pdf", { private: true });
+    await act(() => { btn("Put secret.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    expect(cards()).toHaveLength(1);
+    await act(() => { btn("Take secret.pdf off the shelf").click(); });
+    expect(cards()).toHaveLength(0);
+    expect(L.shelf.value).toHaveLength(0);
+    expect(storage.get("browser.downloadShelf")).toEqual([]);
+  });
+
+  it("keeps a private removal when a saved removal is read back later", async () => {
+    storage.set("browser.downloadShelf", ["saved-one"]);
+    on(true); await show();
+    await finish("p", "secret.pdf", { private: true });
+    await act(() => { btn("Put secret.pdf on the shelf").click(); });
+    await act(() => { L.takeOffShelf(must(live.downloads.value[0]).id); });
+    await act(async () => { await L.openShelf(); });
+    expect(L.shelf.value).toHaveLength(0);
+  });
+
+  it("settles the next card even when the strip was closed with the pointer on it", async () => {
+    vi.useFakeTimers();
+    on(true); await show();
+    await finish("a", "a.pdf");
+    await act(() => { must(strip()).dispatchEvent(new Event("pointerenter")); });
+    await act(() => { btn("Close the downloads strip").click(); });
+    expect(strip()).toBeNull();
+    await finish("b", "b.pdf");
+    expect(cards()).toHaveLength(1);
+    await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
+    expect(strip()).toBeNull();
+  });
+
+  it("lands several downloads that finish together, newest first", async () => {
+    on(true); await show();
+    await finish("a", "a.pdf");
+    await finish("b", "b.zip");
+    expect(cards().map((c) => c.getAttribute("data-download"))).toHaveLength(2);
+    expect(must(cards()[0]).textContent).toContain("b.zip");
+    expect(must(cards()[1]).textContent).toContain("a.pdf");
+  });
+
+  it("does not copy a cleared download from an old shelf card", async () => {
+    on(true); await show();
+    await finish("old", "old.pdf", { private: true });
+    await act(() => { btn("Put old.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    const retained = btn("Copy the location of old.pdf");
+    await act(async () => { live.clearDownloads(); retained.click(); });
+    expect(copyText).not.toHaveBeenCalled();
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+
+    await finish("new", "new.pdf", { private: true });
+    await act(async () => { btn("Copy the location of new.pdf").click(); });
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("/Users/me/Downloads/new.pdf", expect.any(Function));
+  });
+
+  it("retires actions and late copy feedback when a download shelf card is hidden", async () => {
+    on(true); await show();
+    await finish("shelf", "shelf.pdf", { private: true });
+    await act(() => { btn("Put shelf.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    let finishCopy!: (ok: boolean) => void;
+    vi.mocked(copyText).mockReturnValueOnce(new Promise(resolve => { finishCopy = resolve; }));
+    const copy = btn("Copy the location of shelf.pdf");
+    const open = btn("Open shelf.pdf in Reader");
+    await act(() => copy.click());
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(() => { btn("Hide shelf").click(); open.click(); copy.click(); });
+    expect(mini.intents.send).not.toHaveBeenCalled();
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(async () => { finishCopy(true); });
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+    expect(mini.ui.toastError).not.toHaveBeenCalled();
+    await act(async () => { await L.openShelf(); });
+    await act(async () => { btn("Open shelf.pdf in Reader").click(); });
+    expect(mini.intents.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the location cannot be copied", async () => {
+    vi.mocked(copyText).mockResolvedValueOnce(false);
+    on(true); await show();
+    await finish("a", "a.pdf");
+    await act(async () => { btn("Copy the location of a.pdf").click(); });
+    expect(mini.ui.toastError).toHaveBeenCalledWith("Couldn't copy the location");
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+  });
+
+  it("takes the card away when the switch goes off, and does not bring it back when it goes on", async () => {
+    on(true); await show();
+    await finish("a", "a.pdf");
+    expect(cards()).toHaveLength(1);
+    await act(() => { on(false); });
+    expect(strip()).toBeNull();
+    await finish("b", "b.pdf");
+    expect(strip()).toBeNull();
+    await act(() => { on(true); });
+    expect(strip()).toBeNull();
+    expect(L.landedIds.value).toEqual([]);
+  });
+});

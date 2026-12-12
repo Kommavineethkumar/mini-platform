@@ -371,7 +371,7 @@ async fn denied_runs_count_too_and_without_the_setting_nothing_is_paused() {
     let (_, r) = t.sched(&tok, "set", json!({ "id": "blocked", "every": 1, "action": JOB, "pauseAfterFailures": 2 })).await;
     let mut at = r["schedule"]["nextAt"].as_i64().unwrap();
     for _ in 0..2 {
-        assert_eq!(t.host.run_schedules(at).await >= 1, true);
+        assert!(t.host.run_schedules(at).await >= 1);
         at += 60_000;
     }
     let e = t.entry(&tok, "blocked").await;

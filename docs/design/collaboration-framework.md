@@ -32,12 +32,35 @@ This matches Figma's published model closely: a server-authoritative per-propert
 ```ts
 // Presence, extended (sdk/types/collab.ts). Bounded by the portal's 4 KB presence limit.
 interface WirePresence { session; id; name; role; selection?; cursor?; editing?; live?: Record<string, unknown>; at }
+// Canvas puts two things in `live`, always sent together because presence replaces `live` whole (apps/canvas/src/collab.ts):
+// live.drag    an in-flight drag
+// live.present { slide: ShapeId | null; index: number }   where this person's presentation stands; absent when not presenting.
+//              Never written to the board: a follower's view is worked out from it (slides.ts `followSlide`).
 
 // Canvas document (apps/canvas). One room entry per shape.
 type ShapeId = `${ClientId}:${number}`;            // client id plus counter, created offline-safe
-interface Shape { kind: "rect" | "ellipse" | "text" | "frame"; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
+type ShapeKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky" | "connector";
+interface BoxShape { kind: Exclude<ShapeKind, "connector">; parent: { id: ShapeId | "root"; pos: string }; // parent and fractional index move together
   x; y;                                            // top-left, relative to the parent frame's origin (the canvas origin at the root)
-  w; h; rot; fill; stroke; text? }                 // rot turns the shape about its centre
+  w; h; rot; fill; stroke; text?;                  // rot turns the shape about its centre
+  mind?: { dir?: "both" | "right" | "left" | "down" | "up"; folded?: boolean };   // mind-map mark; only the mark is stored
+  skip?: boolean;                                 // on a top-level frame: passed over when the board is presented, for everyone
+  clip?: boolean }                                 // on a frame: what it holds shows only inside its box; stored only when true
+// Mind-map structure is not stored: it is read from the marked boxes and the connectors between them (a node with
+// several incoming connectors takes the smallest id; a loop is cut at its smallest id). dir counts on the root; folded hides the branch.
+interface Connector { kind: "connector"; parent;   // same parent rules as a box; no x/y/w/h/rot: geometry is derived from the joined shapes
+  from: End; to: End;                              // End = { shape: ShapeId; side: "top"|"right"|"bottom"|"left"|"auto" } | { x; y }
+  route: "elbow" | "straight"; fromHead: Head; toHead: Head;  // Head = "none" | "arrow"
+  stroke; text?;                                   // a box field on a connector is refused by validate; no connector joins a shape to itself
+  line?: "dashed" | "thick" }                      // absent = plain. Added in Canvas 0.3.0. From 0.3.0 a connector keeps keys it does not know (DECISIONS D75, D77)
+// Board history (apps/canvas/src/history.ts): a second room beside the board's. Name: "canvas-history" for the shared board,
+// "canvas.past.<suffix>" for a copy board. One entry per moment:
+interface Moment { v: 1; at; by: string[]; base: MomentId | null; set: Record<ShapeId, Shape>; del: ShapeId[]; hidden?; note? }
+// A moment is a delta (shapes set, ids deleted) against its base, not a whole board; an oversized delta is written as hidden entries
+// ending in the visible one. Caps: 120 moments, 400 entries, 3 MiB, 48 KiB an entry (portal: 2000 entries, 4 MB, 64 KB).
+// Thinning (thinStep, one safe write at a time): drop hidden entries nothing depends on once their grace is over, fold a
+// hidden entry into its one dependent, past 120 moments hide the one that leaves the timeline most even for its age
+// (newest two stay), and past the entry or byte caps rewrite the oldest moment as a snapshot (rebase) or let it go.
 // Arrangement key "coords": { relativeAfter: seq }. Entries last written at or before that seq still hold the first
 // Canvas's canvas coordinates; no marker means every entry does (§ Canvas rendering).
 

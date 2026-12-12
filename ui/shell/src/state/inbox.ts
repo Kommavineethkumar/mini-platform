@@ -8,7 +8,9 @@ import { api, explain } from "../api/client";
 import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { contexts, eventTaps, openView, toast } from "./store";
+import { contexts, eventTaps, openView, failToast, toast } from "./store";
+import { visibleInterval } from "./visibleInterval";
+import { focusDimActive } from "./focusDimSignals";
 
 export const inboxOpen = signal(false);
 export const inboxItems = signal<InboxItem[]>([]);
@@ -51,7 +53,8 @@ export async function refreshInbox(): Promise<void> {
     known = new Set(merged.map((i) => i.key));
     inboxItems.value = merged;
     inboxError.value = null;
-    if (fresh.length && !inboxOpen.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
+    // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
+    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
@@ -78,7 +81,7 @@ export async function markInboxRead(key: string): Promise<void> {
   for (const k of back.keys()) locallyRead.delete(k);
   inboxItems.value = inboxItems.peek().map((i) => back.get(i.key) ?? i);
   const why = results.find((r): r is PromiseRejectedResult => r.status === "rejected")?.reason;
-  toast(`Could not mark it read. ${explain(why)}`, { icon: "warn" });
+  failToast(why, { lead: "Could not mark it read. " });
 }
 
 /**
@@ -134,7 +137,8 @@ export function wireInbox(): void {
     if (!team) inboxOpen.value = false;
     if (team) void refreshInbox();
   });
-  setInterval(() => {
+  // Presence ages out only for someone looking at it: paused while the window is hidden, caught up when it is shown.
+  visibleInterval(() => {
     now.value = Date.now();
     const pruned = pruneBook(book.peek(), now.value);
     if (pruned !== book.peek()) book.value = pruned;

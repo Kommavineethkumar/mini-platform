@@ -1,12 +1,16 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
-import { KEY as MEM_KEY } from "./memory/engine";
+import { KEY as MEM_KEY } from "./memory/keys";
 import { clearBotRunLedger } from "./bot-ledger";
 import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import type { IssueBook } from "./run-health-issues";
+import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
@@ -234,12 +238,23 @@ export const K = {
   botState: botStateKey,
   /** A bot's structured working memory (`BotMemoryDoc`, see `bot-state.ts`). */
   botMem: botMemoryKey,
+  /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
+  botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
+  /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
+  botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
+  botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
   /** A bot's run ledger. */
   botRuns: (convId: string) => `bot-runs:${convId}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
+  /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
+  askRun: (runId: string) => `ask-run:${runId}`,
   recipes: "recipes",
+  /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
+  worktreeTrust: "worktree-trust",
+  /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
+  skillHints: "skillHints",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -462,7 +477,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -508,7 +523,7 @@ function pastChatOf(c: Conversation, now: number): BotPastChat {
 const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
 
 /** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
-const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints"] as const satisfies readonly (keyof Conversation)[];
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "marks", "replayUndo", "replayStepUndo", "replayStepUndoEarlier", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** How long an entry of `K.queued` speaks for a waiting run: its window writes it again well inside this, and one that
  * closed while waiting leaves an entry that every reader then passes over. */
@@ -902,6 +917,7 @@ export class ConversationFencedError extends Error {
 /** A durable repair marker: `attempt` names the save that wrote it (markers of older versions have none). */
 type RepairMarker = { id: string; attempt?: string; at: number };
 const sameMarker = (a: RepairMarker, b: RepairMarker) => a.id === b.id && a.attempt === b.attempt && a.at === b.at;
+type CandidateKeys = (words: readonly string[]) => Promise<readonly string[] | undefined>;
 
 export class AgentStore {
   // Serialize writes per key so overlapping saves from one process never interleave read-modify-write.
@@ -914,7 +930,11 @@ export class AgentStore {
   private indexed = new Map<string, string>();
   private readonly now: () => number;
   /** `onIndexError` hears of a chat whose index entry could not be updated after its save committed (it is marked for `reconcileIndex`). */
-  constructor(readonly kv: KvStore, private readonly o: { now?: () => number; onIndexError?: (id: string, error: unknown) => void } = {}) {
+  constructor(readonly kv: KvStore, private readonly o: {
+    now?: () => number;
+    onIndexError?: (id: string, error: unknown) => void;
+    candidateKeys?: CandidateKeys;
+  } = {}) {
     this.now = o.now ?? Date.now;
   }
 
@@ -1321,17 +1341,48 @@ export class AgentStore {
   }
 
   async listConversations(): Promise<ConversationSummary[]> {
-    const pending = await this.kv.get<unknown>(K.convIndexPending).catch(() => undefined);
-    if (Array.isArray(pending) && pending.length) await this.reconcileIndex().catch(() => undefined);
+    const [pending, repairs, deleting, initialIndex, initialDigests] = await Promise.all([
+      this.kv.get<unknown>(K.convIndexPending).catch(() => undefined),
+      this.pendingRepairs().catch(() => []),
+      this.kv.get<{ id?: unknown }[]>(K.deleting).catch(() => undefined),
+      this.kv.get<ConversationSummary[]>(K.convIndex).then(
+        (v) => ({ ok: true as const, v }),
+        (err: unknown) => ({ ok: false as const, err }),
+      ),
+      this.catalogDigests().then(
+        (v) => ({ ok: true as const, v }),
+        (err: unknown) => ({ ok: false as const, err }),
+      ),
+    ]);
+    let mutated = false;
+    if (Array.isArray(pending) && pending.length) {
+      await this.reconcileIndex().catch(() => undefined);
+      mutated = true;
+    }
     // Reconcile durable repair markers first: a chat saved by any view whose list write failed (or that crashed after
     // its record) is listed again from its record; a deleted one never is.
-    const ids = new Set((await this.pendingRepairs().catch(() => [])).map((m) => m.id));
+    const ids = new Set(repairs.map((m) => m.id));
     // A deletion under way (or stopped part way, in any view) keeps its route back: listed until it is confirmed done.
-    for (const d of await this.kv.get<{ id?: unknown }[]>(K.deleting).catch(() => undefined) ?? []) if (d && typeof d.id === "string") ids.add(d.id);
-    for (const id of ids) await this.reindexConversation(id).catch(() => undefined);
-    const v = await this.kv.get<ConversationSummary[]>(K.convIndex);
+    for (const d of deleting ?? []) if (d && typeof d.id === "string") ids.add(d.id);
+    if (ids.size) {
+      for (const id of ids) await this.reindexConversation(id).catch(() => undefined);
+      mutated = true;
+    }
+    let v: ConversationSummary[] | undefined;
+    if (mutated) {
+      v = await this.kv.get<ConversationSummary[]>(K.convIndex);
+    } else if (initialIndex.ok) {
+      v = initialIndex.v;
+    } else {
+      throw initialIndex.err;
+    }
     const list = Array.isArray(v) ? v : [];
-    const back = await this.writtenBackByOlderVersions(list);
+    const digests = mutated
+      ? await this.catalogDigests()
+      : initialDigests.ok
+        ? initialDigests.v
+        : (() => { throw initialDigests.err; })();
+    const back = await this.writtenBackByOlderVersions(list, digests);
     return back.size ? list.filter((x) => !back.has(x.id)) : list;
   }
 
@@ -1341,8 +1392,8 @@ export class AgentStore {
    * never listed, even when that cleanup fails (it is tried again on the next list read). Throws when the tombstones
    * cannot be read: a list that cannot rule out a deleted chat is not shown.
    */
-  private async writtenBackByOlderVersions(list: ConversationSummary[]): Promise<Set<string>> {
-    const digests = await this.catalogDigests();
+  private async writtenBackByOlderVersions(list: ConversationSummary[], prefetchedDigests?: Set<string>): Promise<Set<string>> {
+    const digests = prefetchedDigests ?? (await this.catalogDigests());
     const back = new Set<string>();
     if (!digests.size) return back;
     const ids = new Set([...list.map((x) => x.id), ...(await this.rawRuns()).map((r) => r.conversationId)]);
@@ -1873,24 +1924,50 @@ export class AgentStore {
   /** Full catalog pages, cached: they never change again. */
   private readonly fullPages = new Map<string, string[]>();
 
-  /** Every catalogued tombstone digest: the legacy single catalog and every page of every shard. Read failures throw. */
+  /** Read several keys in one round trip where the host can (`getMany`), else all at once with `get`. Missing keys
+   * read as `undefined`. Read failures throw. */
+  private async readMany(keys: readonly string[]): Promise<unknown[]> {
+    if (!keys.length) return [];
+    if (this.kv.getMany) return (await this.kv.getMany(keys)).map((v) => v ?? undefined);
+    return Promise.all(keys.map((k) => this.kv.get<unknown>(k)));
+  }
+
+  /** Every catalogued tombstone digest: the legacy single catalog and every page of every shard. Read failures throw.
+   * Each round reads the next page of every shard still going in one batch, so a listing costs one round trip in the
+   * usual case (no shard has a full page yet) instead of one per shard. */
   private async catalogDigests(): Promise<Set<string>> {
     const out = new Set<string>();
-    const legacy = await this.kv.get<unknown>(K.tombstones);
-    if (Array.isArray(legacy)) for (const d of legacy) if (typeof d === "string") out.add(d);
-    for (let s = 0; s < CATALOG_SHARDS; s++) {
-      const shard = s.toString(16);
-      for (let page = 0; ; page++) {
-        const key = K.tombstoneShard(shard, page);
-        let list = this.fullPages.get(key);
-        if (!list) {
-          const v = await this.kv.get<unknown>(key);
-          if (!Array.isArray(v)) break;
-          list = v.filter((d): d is string => typeof d === "string");
-          if (list.length >= CATALOG_PAGE_MAX) this.fullPages.set(key, list);
+    const add = (list: readonly string[]) => { for (const d of list) out.add(d); };
+    const shards = new Map<string, number>(Array.from({ length: CATALOG_SHARDS }, (_, s) => [s.toString(16), 0]));
+    let legacy = true;
+    while (shards.size || legacy) {
+      const pending: [shard: string, page: number][] = [];
+      for (const [shard, first] of shards) {
+        // Cached full pages never change: skip past them to the first page that still has to be read.
+        let page = first;
+        for (;;) {
+          const full = this.fullPages.get(K.tombstoneShard(shard, page));
+          if (!full) break;
+          add(full);
+          page++;
         }
-        for (const d of list) out.add(d);
-        if (list.length < CATALOG_PAGE_MAX) break;
+        pending.push([shard, page]);
+      }
+      const keys = [...(legacy ? [K.tombstones] : []), ...pending.map(([shard, page]) => K.tombstoneShard(shard, page))];
+      const values = await this.readMany(keys);
+      if (legacy) {
+        const v = values.shift();
+        if (Array.isArray(v)) for (const d of v) if (typeof d === "string") out.add(d);
+        legacy = false;
+      }
+      for (const [i, [shard, page]] of pending.entries()) {
+        const v = values[i];
+        if (!Array.isArray(v)) { shards.delete(shard); continue; }
+        const list = v.filter((d): d is string => typeof d === "string");
+        add(list);
+        if (list.length < CATALOG_PAGE_MAX) { shards.delete(shard); continue; }
+        this.fullPages.set(K.tombstoneShard(shard, page), list);
+        shards.set(shard, page + 1);
       }
     }
     return out;
@@ -1965,6 +2042,35 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
+    // The runs no longer count toward a skill offer. A task the person said "Not now" to stays dismissed.
+    // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
+    await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
+    await this.removeRunHealth(id, runs);
+  }
+
+  /**
+   * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
+   * rows, the Issues of the chat when it is a bot, and the runs' ids in other Issues (the `chats` ones). Last, and never
+   * fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps its ring and book
+   * (a row ages out; the stamps, the records that count, go anyway).
+   */
+  private async removeRunHealth(id: string, runs: Set<string>): Promise<void> {
+    for (const rid of runs) {
+      try { await this.kv.delete?.(runStampKey(rid)); } catch { /* the 30-day sweep takes it */ }
+    }
+    const subject = `bot:${id}`;
+    try {
+      await updateKvAtomic<Ring>(this.kv, RING_KEY, (cur) => {
+        const ring = ringOf(cur);
+        return ring.rows.some((r) => runs.has(r.runId)) ? ringWithoutRuns(ring, runs) : undefined;
+      });
+    } catch { /* left to age out */ }
+    try {
+      await updateKvAtomic<IssueBook>(this.kv, ISSUES_KEY, (cur) => {
+        const book = bookOf(cur);
+        return book.issues.some((i) => i.subject === subject || i.runIds.some((r) => runs.has(r))) ? bookWithoutRuns(book, runs, subject) : undefined;
+      });
+    } catch { /* left to age out */ }
   }
 
   private async removeQueued(id: string): Promise<void> {
@@ -2372,8 +2478,13 @@ export class AgentStore {
    * title or anywhere in the messages (what the person typed and the model's text replies), ignoring case. Chats whose
    * title holds every word come first, then the rest, each newest first. A hit's `preview` holds the words its title
    * lacks, so a caller that filters on `title + summary + preview` (the shell's palette) keeps every hit.
+   *
+   * `candidateKeys` is an optional index lookup: given the query's words it answers with the `conv:` keys of every chat
+   * whose record could hold them. An unusable answer starts a scan, which can check again once if the scan runs long.
+   * Every kept record is still checked, so order, scope and excerpts are preserved. The first lookup can fail the
+   * search. If the retry fails, the scan continues.
    */
-  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[] } = {}): Promise<ConversationSearchHit[]> {
+  async fullTextSearch(query: string, o: { limit?: number; includeBots?: boolean; conversationIds?: readonly string[]; candidateKeys?: CandidateKeys } = {}): Promise<ConversationSearchHit[]> {
     const words = searchWords(query);
     if (!words.length) return [];
     const limit = typeof o.limit === "number" && Number.isFinite(o.limit) ? Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(o.limit))) : DEFAULT_SEARCH_LIMIT;
@@ -2382,11 +2493,27 @@ export class AgentStore {
     const titled = list.filter((s) => words.every((w) => inTitle(s, w)));
     const hits: ConversationSearchHit[] = [];
     const titledIds = new Set(titled.map((s) => s.id));
-    const candidates = [...titled, ...list.filter((s) => !titledIds.has(s.id))];
+    let rest = list.filter((s) => !titledIds.has(s.id));
+    // Ask the index only when it can save reads: title hits alone do not fill the limit (each is a hit without its
+    // record), and more chats are left than a few batches of eight would cover. The index is asked about one of the
+    // words, and that word may sit in a chat's title rather than its record, so a chat with any word in its title stays.
+    const candidateKeys = o.candidateKeys ?? this.o.candidateKeys;
+    const narrow = (rows: ConversationSummary[], keys: readonly string[]) => {
+      const indexed = new Set(keys);
+      return rows.filter((s) => indexed.has(K.conv(s.id)) || words.some((w) => inTitle(s, w)));
+    };
+    let retryAt = 0;
+    if (candidateKeys && titled.length < limit && rest.length > SEARCH_INDEX_MIN_CANDIDATES) {
+      const keys = await candidateKeys(words);
+      if (keys) rest = narrow(rest, keys);
+      else retryAt = Date.now() + SEARCH_INDEX_RETRY_MS;
+    }
+    let candidates = [...titled, ...rest];
     for (let offset = 0; offset < candidates.length && hits.length < limit;) {
-      // Bound relay round trips without reading more candidates than could still fit in the result.
+      // Bound relay round trips without reading more candidates than could still fit in the result: one `getMany` per
+      // batch where the host has it, else that batch's `get`s at once. A fence-only stub or missing key reads as no record.
       const batch = candidates.slice(offset, offset + Math.min(8, limit - hits.length));
-      const conversations = await Promise.all(batch.map((s) => this.getConversation(s.id)));
+      const conversations = (await this.readMany(batch.map((s) => K.conv(s.id)))).map((v) => bareRecord(v));
       for (const [i, s] of batch.entries()) {
         const c = conversations[i];
         const missing = words.filter((w) => !inTitle(s, w));
@@ -2396,6 +2523,16 @@ export class AgentStore {
         if (missing.every((w) => body.includes(w))) hits.push(searchHit(s, texts, missing));
       }
       offset += batch.length;
+      if (candidateKeys && retryAt && hits.length < limit && candidates.length - offset > SEARCH_INDEX_MIN_CANDIDATES
+          && Date.now() >= retryAt) {
+        // The host can build a cold index while this scan reads records. Retry once on a long scan, with no delay.
+        retryAt = 0;
+        const keys = await candidateKeys(words).catch(() => undefined);
+        if (keys) {
+          candidates = narrow(candidates.slice(offset), keys);
+          offset = 0;
+        }
+      }
     }
     return hits;
   }
@@ -2470,8 +2607,9 @@ export class AgentStore {
    * Write run `r`'s index entry, then read its record: a fenced record means a deletion took the run and may already have
    * cleared the index (it fences first, `removeRuns`), so the entry is taken out again and the save fails. A writer that
    * crashes between the two leaves at most an entry of a deleted top-level chat; the next chat list read deletes that
-   * chat again (`writtenBackByOlderVersions`), clearing it. The index keeps the newest MAX_INDEX runs; the records of
-   * finished runs that fall out of it go too, so they never pile up unreachable. A run still going is never deleted here.
+   * chat again (`writtenBackByOlderVersions`), clearing it. The index keeps the newest MAX_INDEX runs. Finished runs
+   * with a retained owning chat stay readable outside the index and are removed by that chat's deletion manifest.
+   * Only detached finished runs may be pruned here. A run still going is never deleted here.
    */
   private async admitIndexEntry(r: Run, owner: string | undefined): Promise<void> {
     const signature = indexSignature(r);
@@ -2493,6 +2631,8 @@ export class AgentStore {
       try {
         const rec = await this.getRun(old.id);
         if (!rec) continue; // already gone (or fenced by a deletion): nothing to take out
+        const chat = runOwner(rec);
+        if (chat && await this.getConversation(chat)) continue;
         await deleteRefs(this.kv, runRefs(rec));
         await this.kv.delete(K.run(old.id));
         await this.kv.delete(K.stop(old.id));
@@ -2502,6 +2642,19 @@ export class AgentStore {
         // Best effort: a record left behind costs space, never correctness.
       }
     }
+  }
+
+  /** The setup scripts the person approved for worktree threads, by main checkout. */
+  async worktreeTrust(): Promise<WorktreeTrust> {
+    return readWorktreeTrust(await this.kv.get<unknown>(K.worktreeTrust));
+  }
+  /** Change the approved setup scripts. `change` gets the stored list; returning it unchanged writes nothing. */
+  async saveWorktreeTrust(change: (trust: WorktreeTrust) => WorktreeTrust): Promise<void> {
+    await this.serial(K.worktreeTrust, async () => {
+      const trust = await this.worktreeTrust();
+      const next = change(trust);
+      if (next !== trust) await this.kv.set(K.worktreeTrust, next);
+    });
   }
 
   async listRecipes(): Promise<Recipe[]> {
@@ -2569,6 +2722,10 @@ export interface ConversationSearchHit {
 
 export const DEFAULT_SEARCH_LIMIT = 10;
 export const MAX_SEARCH_LIMIT = 50;
+/** Search asks its index only with more than this many chats still to read: up to here that is four batches of eight, about what the lookup costs. */
+export const SEARCH_INDEX_MIN_CANDIDATES = 32;
+/** Give the cold build time to finish while the scan is already reading chats. */
+const SEARCH_INDEX_RETRY_MS = 650;
 /** About how long a search preview is; it grows only when the words it must show are far apart. */
 export const SEARCH_PREVIEW_CHARS = 160;
 /** Context kept around each further word a preview has to show, after its first window. */

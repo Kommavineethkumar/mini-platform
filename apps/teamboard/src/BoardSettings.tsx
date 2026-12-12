@@ -1,7 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, Pill, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, NumberField, Pill, Select, Sheet } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -21,6 +21,12 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const choices = levelChoices(board, can);
   const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can, board.sources?.fields));
   const [columns, setColumns] = useState<Column[]>(board.columns);
+  const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
+  const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
+  const [reviewRevision] = useState(board.reviewWorkflow?.revision ?? "none");
+  const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
+  const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
+  const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
   const [fields, setFields] = useState<FieldDef[]>(board.fields ?? []);
   const [cardFields, setCardFields] = useState<string[]>(board.cardFields ?? []);
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
@@ -28,15 +34,36 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [saveTpl, setSaveTpl] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [discard, setDiscard] = useState(false);
+  const [discard, showDiscard] = useState<symbol>();
+  const discardReview = useRef<symbol>();
+  const setDiscard = (review?: symbol) => {
+    discardReview.current = review;
+    showDiscard(review);
+  };
+  const savingNow = useRef(false);
+  const closed = useRef(false);
+  const leave = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
 
   const draft = { columns, fields, cardFields };
   const problems = useMemo(() => setupProblems(draft), [columns, fields, cardFields]);
-  const dirty = JSON.stringify(cleanSetup(draft)) !== JSON.stringify(cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const hasReviewSetting = level === "project" && !!board.project && !board.personal;
+  const supportsExactReview = board.exactReviewVersion === 1;
+  const savedExactReview = board.reviewWorkflow?.requireExactReview === true;
+  const exactReviewChanged = supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
+  const ruleChanged = hasReviewSetting && (reviewEnabled !== !!board.reviewWorkflow ||
+    (reviewEnabled && (reviewColumn !== board.reviewWorkflow?.reviewColumn || doneColumn !== board.reviewWorkflow?.doneColumn || reviewerId !== board.reviewWorkflow?.reviewerId || exactReviewChanged)));
+  const reviewInvalid = hasReviewSetting && reviewEnabled && (reviewColumn === doneColumn ||
+    !columns.some((c) => c.id === reviewColumn) || !columns.some((c) => c.id === doneColumn) || !reviewerId);
+  const dirty = ruleChanged || JSON.stringify(cleanSetup(draft)) !== JSON.stringify(cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
   const tasksIn = (id: string) => data.tasks.filter((t) => t.column === id).length;
 
   const save = async () => {
-    if (!dirty || problems.length || saving) return;
+    if (closed.current || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    savingNow.current = true;
     setSaving(true); setError(null);
     try {
       const clean = cleanSetup(draft);
@@ -46,13 +73,26 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
       if (JSON.stringify(clean.columns) !== JSON.stringify(was.columns)) values.columns = clean.columns;
       if (JSON.stringify(clean.fields) !== JSON.stringify(was.fields)) values.fields = clean.fields;
       if (JSON.stringify(clean.cardFields) !== JSON.stringify(was.cardFields)) values.cardFields = clean.cardFields;
+      if (ruleChanged) {
+        values.reviewWorkflow = reviewEnabled ? {
+          reviewColumn, doneColumn, reviewerId,
+          ...(exactReviewChanged ? { requireExactReview: exactReviewDraft, expectedRevision: reviewRevision } : {}),
+        } : null;
+        if (reviewEnabled) values.columns = clean.columns;
+      }
       await api.putConfig(targetOf(board, level), values);
       mini.ui.toast("Board settings saved");
       onSaved();
-      onClose();
+      leave();
     } catch (e) { setError(explain(e)); setSaving(false); }
+    finally { savingNow.current = false; }
   };
-  const close = () => { if (dirty && !discard) setDiscard(true); else onClose(); };
+  const close = () => {
+    if (closed.current || savingNow.current) return;
+    if (discardReview.current) setDiscard();
+    else if (dirty) setDiscard(Symbol());
+    else leave();
+  };
 
   const setColumn = (i: number, name: string) => setColumns((cs) => cs.map((c, k) => (k === i ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
@@ -71,13 +111,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
+          <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="copy" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
             <span class="grow" />
-            <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-            <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || saving}>{saving ? "Saving…" : "Save"}</Button>
+            <Button onClick={close} disabled={saving}>{dirty ? "Cancel" : "Close"}</Button>
+            <Button kind="primary" onClick={() => void save()} disabled={!dirty || problems.length > 0 || reviewInvalid || saving}>{saving ? "Saving…" : "Save"}</Button>
           </>
         )}>
         <div class="bs">
@@ -91,10 +131,24 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             </div>
             <div class="bs-row">
               <div class="grow"><div class="bs-h">Start from a template</div><div class="muted">Replaces the columns and fields below. Tasks are kept.</div></div>
-              <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty}>Templates…</Button>
+              <Button size="sm" icon="layers" onClick={() => setPicking(true)} disabled={dirty || (hasReviewSetting && reviewEnabled)}>Templates…</Button>
             </div>
             {dirty && <div class="hint">Save or cancel your edits to use templates.</div>}
           </section>
+
+          {hasReviewSetting && <section class="bs-sec" aria-label="Review workflow">
+            <div class="bs-h">Review workflow</div>
+            <div class="muted">A designated reviewer can mark tasks done after they enter the review column. The columns are saved for this project.</div>
+            <Checkbox checked={reviewEnabled} onChange={setReviewEnabled} label="Require review before Done" />
+            {reviewEnabled && <>
+              <Select label="Review column" value={reviewColumn} onChange={setReviewColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
+              <Select label="Done column" value={doneColumn} onChange={setDoneColumn} options={[{ value: "", label: "Choose a column" }, ...columns.map((c) => ({ value: c.id, label: c.name }))]} />
+              <Select label="Reviewer" value={reviewerId} onChange={setReviewerId} options={[{ value: "", label: "Choose a teammate" }, ...data.people.map((p) => ({ value: p.id, label: `${p.name} · ${p.email}` }))]} />
+              {supportsExactReview && <Checkbox checked={exactReviewDraft ?? savedExactReview} onChange={setExactReviewDraft}
+                label="Require review of the exact task version"
+                sub="If the task changes during review, it stays in Review. Older Mini versions cannot mark it Done on this project." />}
+            </>}
+          </section>}
 
           <section class="bs-sec" aria-label="Preview">
             <div class="bs-h">Preview</div>
@@ -111,7 +165,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <section class="bs-sec">
             <div class="bs-title"><span class="bs-h">Fields</span><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
             <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
-            {fields.length === 0 && <div class="bs-none">No custom fields yet.</div>}
+            {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet." />}
             <ul class="bs-list">
               {fields.map((f, i) => (
                 <li key={f.id} class={f.hidden ? "off" : ""}>
@@ -247,8 +301,8 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       )}
       {d.type === "number" && (
         <div class="two">
-          <div><label class="lbl" for="fe-min">Smallest (optional)</label><input id="fe-min" class="inp" type="number" step="any" value={d.min ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ min: v === "" ? undefined : Number(v) }); }} /></div>
-          <div><label class="lbl" for="fe-max">Largest (optional)</label><input id="fe-max" class="inp" type="number" step="any" value={d.max ?? ""} onInput={(e) => { const v = (e.target as HTMLInputElement).value; set({ max: v === "" ? undefined : Number(v) }); }} /></div>
+          <div><NumberField label="Smallest (optional)" step={0.01} value={d.min ?? null} onInput={(v) => set({ min: v ?? undefined })} /></div>
+          <div><NumberField label="Largest (optional)" step={0.01} value={d.max ?? null} onInput={(v) => set({ max: v ?? undefined })} /></div>
           {bad && <div class="hint err">The smallest value is larger than the largest.</div>}
         </div>
       )}

@@ -9,10 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
-import { Controller, REMOTE_PROMPT_EVENT } from "../src/ui/controller";
+import { Controller, REMOTE_PROMPT_EVENT, STREAM_NOTIFY_MS } from "../src/ui/controller";
 import { BOT_TEMPLATES } from "../src/ui/bots/draft";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
+
+// Some tests start from a chat with no conversation yet and set only its items.
+type Conv = NonNullable<Controller["state"]["conv"]>;
 
 type Invoke = (action: string, input: any) => any;
 
@@ -131,8 +134,12 @@ describe("Bot Studio: blueprints", () => {
     const preview = root.querySelector<HTMLElement>('[aria-label="Preview"]')!;
     expect(preview.textContent).toContain("Daybreak");
     const previewHue = preview.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
-    await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
-    expect(root.querySelector(".mini-sheet")).toBeNull();
+    // the first bot action loads the controller's bot actions on demand, so wait for the sheet to close, not a fixed time
+    await act(() => { btn("Create bot")!.click(); });
+    await vi.waitFor(async () => {
+      await act(async () => { await Promise.resolve(); });
+      expect(root.querySelector(".mini-sheet")).toBeNull();
+    });
     const saved = data.get(`conv:${c.state.conv!.id}`) as any;
     expect(saved).toMatchObject({ bot: true, title: "Daybreak", botRole: "Daily briefing writer", botMode: "read", botModel: "test::deep", botAllowedActions: ["notes.*", "teamboard.*"] });
     // the template's tagline, first words and starters are the new bot's own
@@ -207,7 +214,7 @@ describe("Bot Studio: settings and recovery", () => {
     // The person's check is their word that the holder stopped: the release goes through on it.
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
-    expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+    expect(root.querySelector(".bot-recovery-note")!.textContent).toContain("Hold released. Scout is ready.");
     // A hold its run sealed (it stopped writing, but did not end cleanly) asks only for a check of what it changed.
     data.set(`conv-lock:${id}`, { id: "run_failed", at: Date.now() - LOCK_QUIET_MS - 1000, sealed: { at: Date.now(), reason: "run_unfinished" } });
     await act(async () => { await c.refreshBotStatus(id); });
@@ -219,7 +226,7 @@ describe("Bot Studio: settings and recovery", () => {
     await act(() => { sealedCheck.click(); });
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
-    expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+    expect(root.querySelector(".bot-recovery-note")!.textContent).toContain("Hold released. Scout is ready.");
   });
 
   it("a hold with approval requests left open names each request id and is released only once every one is confirmed", async () => {
@@ -624,5 +631,94 @@ describe("file commands and ordinary chat schedules", () => {
     expect(c.state.schedules?.[0].enabled).toBe(true);
     await c.send(`/schedule delete ${schedule.id}`);
     expect(c.state.schedules).toEqual([]);
+  });
+});
+
+describe("Long chats", () => {
+  const notes = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: "note" as const, id: `n${i}`, text: `Note ${i}`, at: i }));
+  const open = async (n: number) => {
+    const { c } = await setup();
+    await act(async () => { await c.newChat(); });
+    await act(() => { c.set({ conv: { ...c.state.conv, items: notes(n) } as Conv }); });
+    await show(c);
+    return c;
+  };
+  const shown = () => root.querySelectorAll(".note-line").length;
+
+  it("mounts every item of a chat of 40 or fewer", async () => {
+    await open(40);
+    expect(shown()).toBe(40);
+    expect(btn("Show earlier messages (10)")).toBeUndefined();
+  });
+
+  it("mounts the latest 30 of a longer chat, and the earlier ones on request", async () => {
+    await open(75);
+    expect(shown()).toBe(30);
+    expect(root.querySelector('[data-item="n45"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="n44"]')).toBeNull();
+    await act(() => btn("Show earlier messages (45)")?.click());
+    expect(shown()).toBe(60);
+    await act(() => btn("Show earlier messages (15)")?.click());
+    expect(shown()).toBe(75);
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("mounts back to an earlier item a timeline jump asks for", async () => {
+    await open(75);
+    const { scrollToItem } = await import("../src/ui/scrollItem");
+    Element.prototype.scrollIntoView = vi.fn();
+    let found = false;
+    await act(() => { found = scrollToItem("n5"); });
+    expect(found).toBe(true);
+    await settle();
+    expect(root.querySelector('[data-item="n5"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="n4"]')).toBeNull();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    // An id the chat does not hold is left alone.
+    expect(scrollToItem("nope")).toBe(false);
+  });
+});
+
+describe("Streamed tokens", () => {
+  const run = (id: string) => ({ id, status: "running", steps: [], sources: [], segments: [] }) as never;
+
+  it("redraw only their own run, and the rest of the view once per interval", async () => {
+    const { c } = await setup();
+    vi.useFakeTimers();
+    c.set({ runs: { ...c.state.runs, r1: run("r1"), r2: run("r2") } });
+    let all = 0, mine = 0, other = 0;
+    const offAll = c.subscribe(() => all++);
+    const offMine = c.subscribeRun("r1", () => mine++);
+    const offOther = c.subscribeRun("r2", () => other++);
+    const onEvent = (ev: unknown) => (c as unknown as { onEvent(ev: unknown): void }).onEvent(ev);
+    for (let i = 0; i < 50; i++) onEvent({ type: "text", runId: "r1", delta: `${i} ` });
+    onEvent({ type: "thinking", runId: "r1", delta: "hm" });
+    expect(mine).toBe(51);
+    expect(other).toBe(0);
+    expect(all).toBe(0);
+    expect(c.state.runs.r1.segments.map((s) => s.type)).toEqual(["text", "thinking"]);
+    expect((c.state.runs.r1.segments[0] as { text?: string }).text).toBe(Array.from({ length: 50 }, (_, i) => `${i} `).join(""));
+    vi.advanceTimersByTime(STREAM_NOTIFY_MS);
+    expect(all).toBe(1);
+    // Any other change catches the view up at once, and the pending catch-up is dropped.
+    onEvent({ type: "text", runId: "r1", delta: "more" });
+    c.set({ error: undefined });
+    expect(all).toBe(2);
+    vi.advanceTimersByTime(STREAM_NOTIFY_MS * 2);
+    expect(all).toBe(2);
+    offMine();
+    onEvent({ type: "text", runId: "r1", delta: "!" });
+    expect(mine).toBe(52);
+    offAll(); offOther();
+  });
+
+  it("show in the chat's running message before the rest of the view redraws", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.newChat(); });
+    await act(() => { c.set({ runs: { ...c.state.runs, r1: run("r1") }, conv: { ...c.state.conv, items: [{ kind: "run", id: "i1", runId: "r1" } as never] } as Conv }); });
+    await show(c);
+    vi.useFakeTimers();
+    await act(() => { (c as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "text", runId: "r1", delta: "Hello there" }); });
+    expect(root.querySelector('[data-item="i1"]')?.textContent).toContain("Hello there");
   });
 });

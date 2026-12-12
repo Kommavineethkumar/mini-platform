@@ -1,0 +1,60 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "matte",
+    "name": "Matte",
+    "material": "solid",
+    "radius": 1.5,
+    "frame": "sheet",
+    "layout": {
+      "sidebar": "rail"
+    },
+    "backdrop": {"particles": "dust", "density": 0.3, "speed": 0.8, "light": "top-right", "glow": 0.5, "shade": 0.5, "grain": 0.35},
+    "tokens": {
+      "light": {
+        "ground": "#f2f2ef",
+        "raised": "#fdfdfc",
+        "desk": "#dcdcd8",
+        "side": "#dcdcd8",
+        "field": "#e7e7e3",
+        "ink": "#1a1b1d",
+        "muted": "#45474a",
+        "faint": "#55575b",
+        "accent": "#0978d1",
+        "on-accent": "#ffffff",
+        "x-lit": "#0a74cc",
+        "x-tray": "#cfcfcb",
+        "x-dash": "#00000042",
+        "x-hover": "#0000000d",
+        "x-grip": "#8b8d90",
+        "x-ok-ink": "#126333",
+        "x-agent-ink": "#8f4007",
+        "x-warn-ink": "#794f00",
+        "x-danger-ink": "#a62027",
+        "x-progress-ink": "#1b50b8"
+      },
+      "dark": {
+        "ground": "#1e1f21",
+        "raised": "#2c2e30",
+        "desk": "#131415",
+        "side": "#131415",
+        "field": "#17181a",
+        "ink": "#f3f3f1",
+        "muted": "#abadb0",
+        "faint": "#9a9ca0",
+        "accent": "#087acb",
+        "on-accent": "#ffffff",
+        "x-lit": "#087acb",
+        "x-tray": "#111213",
+        "x-dash": "#ffffff3d",
+        "x-hover": "#ffffff0f",
+        "x-grip": "#7d7f83",
+        "x-ok-ink": "#6ee79a",
+        "x-agent-ink": "#ff9466",
+        "x-warn-ink": "#f2c14e",
+        "x-danger-ink": "#ff8a85",
+        "x-progress-ink": "#8fb0ff"
+      }
+    }
+  }
+}

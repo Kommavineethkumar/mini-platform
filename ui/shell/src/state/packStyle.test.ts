@@ -39,6 +39,11 @@ describe("what a pack can say", () => {
     expect(css('/* a note */ [data-part="pane"] { /* inside */ color: #fff; }')).toBe(`${SCOPE} .pane{color:#fff}`);
     expect(sanitizePackStyle("  /* nothing */ ", SCOPE)).toEqual({ ok: true, css: "", rules: 0 });
   });
+  it("restyles First look's note: the card, its badge and its button, with their pseudo states", () => {
+    expect(css('[data-part="note"] { background: var(--raised); color: var(--ink); border-radius: 0 }')).toBe(`${SCOPE} .flk{background:var(--raised);color:var(--ink);border-radius:0}`);
+    expect(css('[data-part="note-badge"] { color: #fff }')).toBe(`${SCOPE} .flk .flk-badge{color:#fff}`);
+    expect(css('[data-part="note-button"]:hover, [data-part="note-button"]:focus-visible { background: #000 }')).toBe(`${SCOPE} .flk .flk-btn:hover,${SCOPE} .flk .flk-btn:focus-visible{background:#000}`);
+  });
   it("publishes every part with a selector of the shell's", () => {
     for (const [name, to] of Object.entries(PACK_PARTS)) expect(css(`[data-part="${name}"] { color: #fff }`)).toBe(`${SCOPE} ${to}{color:#fff}`);
   });
@@ -56,6 +61,15 @@ describe("what a pack cannot say", () => {
       expect(errors(`${sel} { color: #fff }`), sel).toHaveLength(1);
     }
     expect(errors('[data-part="settings"] { color: #fff }')[0]).toContain("settings is not a part");
+  });
+  it("cannot hide, move or take the focus ring off First look's note, and the note has no states", () => {
+    for (const part of ["note", "note-badge", "note-button"]) {
+      for (const prop of ["display", "opacity", "position", "transform", "outline", "visibility"]) {
+        expect(errors(`[data-part="${part}"] { ${prop}: none }`)).toEqual([`rule 1: ${prop} is not a property a pack can set`]);
+      }
+    }
+    expect(errors('[data-part="note"][data-state~="current"] { color: #fff }')).toEqual(["rule 1: note has no state current"]);
+    expect(errors('[data-part="note"] .flk-title { color: #fff }')).toHaveLength(1);
   });
   it("cannot use a state a part does not have", () => {
     expect(errors('[data-part="sidebar"][data-state~="current"] { color: #fff }')).toEqual(["rule 1: sidebar has no state current"]);
@@ -110,15 +124,22 @@ describe("a stylesheet inside a theme file", () => {
     expect(parseThemePack(packFile(r.pack))).toEqual(r);
   });
   it("leaves a pack without one exactly as it was", () => {
-    const plain = BUILTIN_PACKS.find((p) => !p.style);
-    if (!plain) throw new Error("every built-in has a stylesheet");
+    const plain = BUILTIN_PACKS[0] as (typeof BUILTIN_PACKS)[number];
+    expect(plain.style).toBe("");
     expect(packFile(plain).theme).not.toHaveProperty("style");
     expect(themePackCss(plain)).not.toContain(".sidebar");
   });
-  it("draws Night's lamp and Poster's type from the parts", () => {
+  it("is in no built-in: Night's lamp and Poster's type are drawn by their frames", () => {
+    // frame/frames/lamp/ and frame/frames/poster/ draw them, so the packs carry no stylesheet of their own.
+    for (const p of BUILTIN_PACKS) expect(p.style, p.id).toBe("");
     const by = (id: string) => themePackCss(BUILTIN_PACKS.find((p) => p.id === id) as (typeof BUILTIN_PACKS)[number]);
-    expect(by("night")).toContain(':root[data-theme-pack="night"] .sidebar .sb-item.sel,:root[data-theme-pack="night"] .sidebar .app-btn:is([aria-pressed="true"],[aria-current="true"]){box-shadow:inset 2px 0 0 var(--x-lamp)}');
-    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
+    expect(by("night")).not.toContain("box-shadow");
+    expect(by("poster")).not.toContain(".phead");
+  });
+  it("writes a part with a state as the shell's own selector", () => {
+    const r = parseThemePack(file('[data-part="item"][data-state~="current"] { font-weight: 800; border-bottom: 2px solid var(--ink) }'));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(themePackCss(r.pack)).toContain(':root[data-theme-pack="mine"] .sidebar .sb-item.sel{font-weight:800;border-bottom:2px solid var(--ink)}');
   });
 });
 

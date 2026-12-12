@@ -4,16 +4,17 @@
 //! hours and never adds a permission; the organisation's `apps.autoUpdate` and pins override the person; a version that cannot
 //! start is not installed (or is rolled back); a package with too many or too large screenshots is refused.
 
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
 use axum::extract::Path as AxPath;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use mini_host::{HostBuilder, RunningHost};
-use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::Mutex;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 const ID: &str = "dev.test.board";
@@ -29,6 +30,10 @@ struct Pkg {
 struct PortalState {
     packages: Mutex<Vec<Pkg>>,
     policy: Mutex<Value>,
+    rollout: Mutex<Value>,
+    bad_rollback_hash: Mutex<bool>,
+    /// Versions the portal operator blocked, with `blockedAt`: left out of the catalogue's newest and named in `blockedVersions`.
+    blocked: Mutex<Vec<(String, i64)>>,
 }
 
 fn manifest(version: &str, caps: Value) -> Value {
@@ -92,7 +97,7 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
         "user": {"id": "u1", "email": "ada@acme.test", "name": "Ada"},
         "orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [{"id": "ws_e", "name": "Engineering", "role": "member", "projects": []}]}]
     });
-    let (s_pol, s_cat, s_dl) = (state.clone(), state.clone(), state.clone());
+    let (s_pol, s_cat, s_dl, s_versions) = (state.clone(), state.clone(), state.clone(), state.clone());
     let app = Router::new()
         .route("/portal/v1/auth/login", axum::routing::post(|Json(b): Json<Value>| async move { Json(json!({"token": "ptok", "user": {"id": "u1", "email": b["email"], "name": "Ada"}, "device": {"id": "dev_1"}})) }))
         .route("/portal/v1/me", get(move || { let me = me.clone(); async move { Json(me) } }))
@@ -102,12 +107,26 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
         // Like a real portal, the catalogue lists the newest version of each package.
         .route("/portal/v1/catalog", get(move || { let s = s_cat.clone(); async move {
             let pkgs = s.packages.lock().unwrap();
-            let newest = pkgs.iter().max_by(|a, b| semver_cmp(&a.version, &b.version));
-            Json(Value::Array(newest.into_iter().map(|p| json!({
-                "packageId": ID, "version": p.version, "name": "Board", "description": "A board.", "category": "productivity",
-                "scope": {"kind": "org", "id": "org_1"}, "availability": "available",
-                "sha256": hex::encode(Sha256::digest(&p.bytes)), "manifest": p.manifest,
-            })).collect()))
+            let blocked = s.blocked.lock().unwrap().clone();
+            let newest = pkgs.iter().filter(|p| !blocked.iter().any(|(v, _)| *v == p.version)).max_by(|a, b| semver_cmp(&a.version, &b.version));
+            let rollout = s.rollout.lock().unwrap().clone();
+            Json(Value::Array(newest.into_iter().map(|p| {
+                let mut entry = json!({
+                    "packageId": ID, "version": p.version, "name": "Board", "description": "A board.", "category": "productivity",
+                    "scope": {"kind": "org", "id": "org_1"}, "availability": "available",
+                    "sha256": hex::encode(Sha256::digest(&p.bytes)), "manifest": p.manifest,
+                });
+                if !rollout.is_null() { entry["rollout"] = rollout.clone(); }
+                if !blocked.is_empty() {
+                    entry["blockedVersions"] = json!(blocked.iter().map(|(v, at)| json!({"version": v, "blockedAt": at})).collect::<Vec<_>>());
+                }
+                entry
+            }).collect()))
+        }}))
+        .route("/portal/v1/packages/{id}/versions", get(move || { let s = s_versions.clone(); async move {
+            let pkgs = s.packages.lock().unwrap();
+            let bad = *s.bad_rollback_hash.lock().unwrap();
+            Json(json!({"versions": pkgs.iter().map(|p| json!({"version": p.version, "sha256": if bad { "0".repeat(64) } else { hex::encode(Sha256::digest(&p.bytes)) }, "blockedAt": null})).collect::<Vec<_>>() }))
         }}))
         .route("/portal/v1/packages/{id}/versions/{v}/download", get(move |AxPath((_id, v)): AxPath<(String, String)>| { let s = s_dl.clone(); async move {
             let pkgs = s.packages.lock().unwrap();
@@ -211,6 +230,11 @@ impl T {
     }
     fn publish(&self, p: Pkg) {
         self.portal.packages.lock().unwrap().push(p);
+    }
+    fn package_dir(&self, version: &str) -> std::path::PathBuf {
+        let packages = self.portal.packages.lock().unwrap();
+        let pkg = packages.iter().find(|p| p.version == version).unwrap();
+        self.dir.path().join("profile/packages").join(ID).join(hex::encode(Sha256::digest(&pkg.bytes)))
     }
     /// Install `version` from the portal and accept every permission.
     async fn install(&self, version: &str) {
@@ -399,6 +423,18 @@ async fn the_organisation_policy_and_pins_override_the_person() {
 // ---------------------------------------------------------------- rollback
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rollback_restores_grant_removed_by_candidate() {
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    assert_eq!(T::grant(&t.app().await, "net.fetch").as_deref(), Some("allow"));
+    t.publish(package("1.0.1", json!([{"id": "storage.kv"}]), "export default {};", &[]));
+    assert_eq!(t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await.0, 200);
+    assert_eq!(T::grant(&t.app().await, "net.fetch"), None);
+    assert_eq!(t.failed_to_start().await.0, 200);
+    assert_eq!(T::grant(&t.app().await, "net.fetch").as_deref(), Some("allow"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_is_rolled_back() {
     let t = T::start().await;
     t.install("1.0.0").await;
@@ -462,6 +498,155 @@ async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_i
     let (_, tok) = t.sh("POST", &format!("/api/v1/apps/{ID}/token"), Some(json!({}))).await;
     let (st, _) = call("POST", format!("{}/api/v1/apps/{ID}/started", t.host.url()), tok["token"].as_str().unwrap(), Some(json!({"ok": false}))).await;
     assert_eq!(st, 403, "an app cannot roll itself or another app back");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn portal_rollback_restores_matching_probation_only() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/apps/install", Some(json!({"source": {"kind": "catalog", "from": t.acct, "packageId": ID, "version": "1.0.0"}, "scope": {"kind":"workspace", "id":format!("{}/ws_e", t.acct)}}))).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let caps: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        let (st, r) = t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({"reviewId": r["review"]["id"], "grants": caps}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(t.version().await, "1.0.1");
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": true}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(t.package_dir("1.0.0").exists());
+
+    let other = Arc::new(PortalState::default());
+    other.packages.lock().unwrap().push(package("1.0.0", fetch_caps(), "export default {};", &[]));
+    *other.rollout.lock().unwrap() = json!({"id":"forged", "stage":"rolledBack", "fromVersion":"1.0.0", "toVersion":"1.0.1", "rollBack":true});
+    let (url, _stop) = fake_portal(other).await;
+    let (st, r) = t.sh("POST", "/api/v1/accounts", Some(json!({"portalUrl": url, "email": "other@acme.test", "password": "right"}))).await;
+    assert_eq!(st, 200, "{r}");
+    t.updates().await;
+    assert_eq!(t.version().await, "1.0.1", "another account cannot roll back this install");
+
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"stopped", "fromVersion":"1.0.0", "toVersion":"1.0.1", "rollBack":false});
+    let (_, cat) = t.sh("GET", "/api/v1/catalog?context=current", None).await;
+    assert_eq!(cat.as_array().unwrap().iter().find(|e| e["packageId"] == ID && e["source"] == format!("portal:{}", t.acct)).unwrap()["rollout"]["stage"], "stopped");
+    assert_eq!(t.version().await, "1.0.1", "stop leaves installed copies alone");
+
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"rolledBack", "fromVersion":"0.9.0", "toVersion":"1.0.1", "rollBack":true});
+    let (st, cat) = t.sh("GET", "/api/v1/catalog?context=current", None).await;
+    assert_eq!(st, 200, "{cat}");
+    let entry = cat.as_array().unwrap().iter().find(|e| e["packageId"] == ID && e["source"] == format!("portal:{}", t.acct)).unwrap();
+    assert_eq!(entry["rollout"]["rollbackError"]["detail"]["reason"], "rollback_version_unavailable");
+    assert_eq!(t.version().await, "1.0.1", "never restore the wrong previous version");
+
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"rolledBack", "fromVersion":"1.0.0", "toVersion":"1.0.1", "rollBack":true});
+    t.updates().await;
+    let app = t.app().await;
+    assert_eq!(app["version"], "1.0.0");
+    assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"));
+    assert_eq!(app["updateHistory"][0]["result"], "rolled-back");
+    assert!(app["updateError"]["message"].as_str().unwrap().contains("Portal rolled back"));
+    t.updates().await;
+    assert_eq!(t.version().await, "1.0.0");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn portal_rollback_restores_an_older_installed_version() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/apps/install", Some(json!({"source": {"kind": "catalog", "from": t.acct, "packageId": ID, "version": "1.0.0"}, "scope": {"kind":"workspace", "id":format!("{}/ws_e", t.acct)}}))).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let caps: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        let (st, r) = t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({"reviewId": r["review"]["id"], "grants": caps}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    for version in ["1.0.1", "1.0.2"] {
+        t.publish(package(version, fetch_caps(), "export default {};", &[]));
+        let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+        assert_eq!(st, 200, "{r}");
+        let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": true}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    assert!(t.package_dir("1.0.0").exists());
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"rolledBack", "fromVersion":"1.0.0", "toVersion":"1.0.2", "rollBack":true});
+    t.updates().await;
+    let app = t.app().await;
+    assert_eq!(app["version"], "1.0.0");
+    assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"));
+    assert_eq!(app["updateHistory"][0]["from"], "1.0.2");
+    assert_eq!(app["updateHistory"][0]["to"], "1.0.0");
+}
+
+/// The Library card's Blocked pill: the catalogue marks the installed copy as `blocked` once the portal operator blocks its
+/// version, offers no "update" to the older allowed one, and clears the mark after the unblock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_catalogue_marks_an_installed_copy_whose_version_the_portal_operator_blocked() {
+    let t = T::start().await;
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    t.install("1.0.1").await;
+    let entry = || async {
+        let (st, cat) = t.sh("GET", "/api/v1/catalog?context=current", None).await;
+        assert_eq!(st, 200, "{cat}");
+        cat.as_array().unwrap().iter().find(|e| e["packageId"] == ID && e["source"] == format!("portal:{}", t.acct)).cloned().unwrap()
+    };
+    let before = entry().await;
+    assert_eq!(before["blocked"], Value::Null, "{before}");
+    assert_eq!(before["installedVersion"], "1.0.1");
+
+    t.portal.blocked.lock().unwrap().push(("1.0.1".into(), 1_700_000_000_000));
+    let after = entry().await;
+    assert_eq!(after["version"], "1.0.0", "the catalogue offers the newest allowed version");
+    assert_eq!(after["blocked"], json!({"version": "1.0.1", "blockedAt": 1_700_000_000_000_i64}));
+    assert_eq!(after["installedVersion"], "1.0.1");
+    assert_eq!(after["updateAvailable"], false, "an older allowed version is not an update");
+    assert!(after["blocked"].get("blockedBy").is_none() && after["blocked"].get("note").is_none());
+
+    t.portal.blocked.lock().unwrap().clear();
+    assert_eq!(entry().await["blocked"], Value::Null, "cleared after the unblock");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn portal_recovers_evicted_rollback_version_with_permissions_denied() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/apps/install", Some(json!({"source": {"kind": "catalog", "from": t.acct, "packageId": ID, "version": "1.0.0"}, "scope": {"kind":"workspace", "id":format!("{}/ws_e", t.acct)}}))).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let caps: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        let (st, r) = t.sh("POST", "/api/v1/apps/install/confirm", Some(json!({"reviewId": r["review"]["id"], "grants": caps}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    for version in ["1.0.1", "1.0.2", "1.0.3"] {
+        t.publish(package(version, json!([{"id":"storage.kv"}]), "export default {};", &[]));
+        let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+        assert_eq!(st, 200, "{r}");
+        let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": true}))).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    assert!(!t.package_dir("1.0.0").exists());
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"rolledBack", "fromVersion":"1.0.0", "toVersion":"1.0.3", "rollBack":true});
+    *t.portal.bad_rollback_hash.lock().unwrap() = true;
+    let (st, cat) = t.sh("GET", "/api/v1/catalog?context=current", None).await;
+    assert_eq!(st, 200, "{cat}");
+    let entry = cat.as_array().unwrap().iter().find(|e| e["packageId"] == ID && e["source"] == format!("portal:{}", t.acct)).unwrap();
+    assert!(entry["rollout"]["rollbackError"]["message"].as_str().unwrap().contains("does not match"));
+    assert_eq!(t.version().await, "1.0.3");
+    *t.portal.bad_rollback_hash.lock().unwrap() = false;
+    t.updates().await;
+    let app = t.app().await;
+    assert_eq!(app["version"], "1.0.0");
+    assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("deny"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rollout_does_not_touch_personal_installs() {
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
+    assert_eq!(st, 200, "{r}");
+    *t.portal.rollout.lock().unwrap() = json!({"id":"r1", "stage":"rolledBack", "fromVersion":"1.0.0", "toVersion":"1.0.1", "rollBack":true});
+    t.updates().await;
+    assert_eq!(t.version().await, "1.0.1");
 }
 
 // ---------------------------------------------------------------- AK5: listing

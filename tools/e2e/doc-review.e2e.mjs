@@ -321,6 +321,8 @@ try {
       await r.frame.locator("input[type=file]").setInputFiles({ name: "vendor-plan.pdf", mimeType: "application/pdf", buffer: PDF2 });
       await until("version 2 opened for the comparison", has(r.frame, "Launch plan, revised"));
       await r.frame.getByRole("button", { name: "More" }).click({ force: true });
+      // Count the menu's items only once the menu is on screen; a count taken before it renders is 0 whatever it offers.
+      await r.frame.getByRole("menu", { name: "More" }).waitFor({ state: "visible", timeout: 20000 });
       const items = await r.frame.getByRole("menuitem", { name: /Share for review/ }).count();
       if (items) await r.frame.getByRole("menuitem", { name: /Share for review/ }).click();
       const targets = items ? await r.frame.locator(`#share-target option[value="${reviewId}"]`).count() : 0;

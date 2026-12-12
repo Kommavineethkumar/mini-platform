@@ -7,11 +7,12 @@ use super::access::{self, AccessFile};
 use super::git::{self, GitError, TreeItem};
 use super::indexer::{self, OrgShape};
 use super::layout::{self, FileKind, Manifest};
-use super::{CHUNK_BYTES, CHUNK_ENTRIES, FETCH_INTERVAL_SECS, MAX_ACCESS_BYTES, MAX_ENTRY_BYTES, MIN_GIT};
+use super::{
+    CHUNK_BYTES, CHUNK_ENTRIES, FETCH_INTERVAL_SECS, MAX_ACCESS_BYTES, MAX_ENTRY_BYTES, MIN_GIT,
+};
 use crate::service::{audit, knowledge as svc};
 use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnRepo};
 use crate::store::{Store, Tx};
-use futures_util::future::try_join_all;
 use mini_contract::{now_ms, MiniResult};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -164,7 +165,12 @@ impl Jobs {
 
     /// Starts the loop that re-reads every connected repository each `every`, until `stop` turns true. At most one
     /// loop runs per portal: `true` only for the call that started it.
-    pub fn ensure_timer(self: &Arc<Self>, store: Store, stop: watch::Receiver<bool>, every: Duration) -> bool {
+    pub fn ensure_timer(
+        self: &Arc<Self>,
+        store: Store,
+        stop: watch::Receiver<bool>,
+        every: Duration,
+    ) -> bool {
         if self.timer_started.swap(true, Ordering::SeqCst) {
             return false;
         }
@@ -173,7 +179,12 @@ impl Jobs {
     }
 
     /// Waits `every` after each round, so a slow round is not followed by a burst to catch up.
-    async fn timer(self: Arc<Self>, store: Store, mut stop: watch::Receiver<bool>, every: Duration) {
+    async fn timer(
+        self: Arc<Self>,
+        store: Store,
+        mut stop: watch::Receiver<bool>,
+        every: Duration,
+    ) {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(every) => {}
@@ -195,7 +206,10 @@ impl Jobs {
         let orgs = match store.read(|tx| tx.kn_connected_orgs()).await {
             Ok(orgs) => orgs,
             Err(e) => {
-                tracing::warn!("knowledge timer could not list the connected organisations: {}", e.message);
+                tracing::warn!(
+                    "knowledge timer could not list the connected organisations: {}",
+                    e.message
+                );
                 return;
             }
         };
@@ -203,7 +217,7 @@ impl Jobs {
             if *stop.borrow() {
                 return;
             }
-            let Some(job) = self.spawn_run(store.clone(), org_id.clone()) else {
+            let Some(job) = self.spawn_run(store.clone(), org_id.clone(), true) else {
                 continue;
             };
             if let Err(e) = job.await {
@@ -252,14 +266,24 @@ impl Jobs {
         // The first connected repository starts the timer, once the portal has handed over its stop signal.
         let stop = self.stop.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(stop) = stop {
-            self.ensure_timer(store.clone(), stop, Duration::from_secs(FETCH_INTERVAL_SECS));
+            self.ensure_timer(
+                store.clone(),
+                stop,
+                Duration::from_secs(FETCH_INTERVAL_SECS),
+            );
         }
-        self.spawn_run(store, org_id).is_some()
+        self.spawn_run(store, org_id, false).is_some()
     }
 
     /// Marks the organisation as running and runs one sync of it in a task of its own. `None` when it is already
     /// running. The mark goes when the task ends, however it ends (it returns, fails or panics).
-    fn spawn_run(self: &Arc<Self>, store: Store, org_id: String) -> Option<tokio::task::JoinHandle<()>> {
+    /// `quiet` is the timer's kind of run ([`Jobs::run_quiet`]); a run someone asked for is not quiet.
+    fn spawn_run(
+        self: &Arc<Self>,
+        store: Store,
+        org_id: String,
+        quiet: bool,
+    ) -> Option<tokio::task::JoinHandle<()>> {
         if !self.running_set().insert(org_id.clone()) {
             return None;
         }
@@ -268,7 +292,7 @@ impl Jobs {
             org_id,
         };
         Some(tokio::spawn(async move {
-            if let Err(e) = guard.jobs.run(&store, &guard.org_id).await {
+            if let Err(e) = guard.jobs.run_as(&store, &guard.org_id, quiet).await {
                 tracing::warn!(org = %guard.org_id, "knowledge sync failed: {}", e.message);
             }
         }))
@@ -277,12 +301,28 @@ impl Jobs {
     /// One sync of the organisation, holding its lock. Starts over (at most [`MAX_ATTEMPTS`] times in all) when the
     /// connection changes while it runs; after the last attempt it leaves the stale row to the next run.
     pub async fn run(&self, store: &Store, org_id: &str) -> MiniResult<()> {
+        self.run_as(store, org_id, false).await
+    }
+
+    /// [`Jobs::run`] as the timer does it: a sync that finds the repository exactly as the index has it (the same
+    /// commit, the same folders, no error on record) writes nothing. Every organisation is checked every
+    /// [`FETCH_INTERVAL_SECS`], and most checks find nothing new; a write for each of them would only move the "last
+    /// synced" time. That time therefore says when the index last changed or a person last pressed sync-now (which is
+    /// not quiet, and always records the time).
+    pub async fn run_quiet(&self, store: &Store, org_id: &str) -> MiniResult<()> {
+        self.run_as(store, org_id, true).await
+    }
+
+    async fn run_as(&self, store: &Store, org_id: &str, quiet: bool) -> MiniResult<()> {
         #[cfg(test)]
-        assert!(!self.panic_on.lock().unwrap().contains(org_id), "a run made to panic");
+        assert!(
+            !self.panic_on.lock().unwrap().contains(org_id),
+            "a run made to panic"
+        );
         let lock = self.lock_of(org_id);
         let _held = lock.lock().await;
         for _ in 0..MAX_ATTEMPTS {
-            if let Attempt::Done = self.attempt(store, org_id).await? {
+            if let Attempt::Done = self.attempt(store, org_id, quiet).await? {
                 break;
             }
         }
@@ -303,7 +343,7 @@ impl Jobs {
         }
     }
 
-    async fn attempt(&self, store: &Store, org_id: &str) -> MiniResult<Attempt> {
+    async fn attempt(&self, store: &Store, org_id: &str, quiet: bool) -> MiniResult<Attempt> {
         // 1. The connection.
         let id = org_id.to_string();
         let Some(repo) = store.read(move |tx| tx.kn_repo(&id)).await? else {
@@ -311,8 +351,15 @@ impl Jobs {
         };
         let stamp = Stamp::of(&repo);
 
-        // 2. Fetch. A connection that no longer passes the checks is an error like any other.
-        let fetched = match svc::remote_of(&repo.config, &self.root, org_id) {
+        // 2. Fetch. A connection that no longer passes the checks is an error like any other. The checks resolve
+        // paths on disk (the SSH key, a local repository), so they run off the async threads.
+        let (config, root, id) = (repo.config.clone(), self.root.clone(), org_id.to_string());
+        let checked = tokio::task::spawn_blocking(move || svc::remote_of(&config, &root, &id))
+            .await
+            .map_err(|e| {
+                mini_contract::MiniError::internal(format!("the connection check stopped: {e}"))
+            })?;
+        let fetched = match checked {
             Err(e) => Err(GitError {
                 message: e.message,
                 unreachable: false,
@@ -328,7 +375,10 @@ impl Jobs {
             Ok(v) => v,
             Err(e) => return self.record_error(store, org_id, &stamp, e).await,
         };
-        match self.index(store, &repo, &stamp, &clone, &commit).await {
+        match self
+            .index(store, &repo, &stamp, &clone, &commit, quiet)
+            .await
+        {
             Ok(attempt) => Ok(attempt),
             // Reading the fetched commit failed: the remote was reached, so this is not "unreachable".
             Err(IndexError::Git(e)) => {
@@ -378,36 +428,45 @@ impl Jobs {
         stamp: &Stamp,
         clone: &Path,
         commit: &str,
+        quiet: bool,
     ) -> Result<Attempt, IndexError> {
         let org_id = repo.org_id.clone();
         // 3. The tree, the manifest, the `ACCESS` files and the organisation's shape.
         let tree = git::ls_tree(clone, commit).await?;
         let by_path: BTreeMap<&str, &TreeItem> =
             tree.iter().map(|t| (t.path.as_str(), t)).collect();
+        // The manifest and every `ACCESS` file, each within its own limit, are read by one `git` program.
+        let manifest_item = by_path.get(MANIFEST_PATH).copied();
+        let access_items: Vec<&TreeItem> = tree
+            .iter()
+            .filter(|item| kind_of(item) == FileKind::Access)
+            .collect();
+        let wanted: Vec<(&TreeItem, usize)> = manifest_item
+            .map(|item| (item, MAX_ENTRY_BYTES))
+            .into_iter()
+            .chain(access_items.iter().map(|item| (*item, MAX_ACCESS_BYTES)))
+            .collect();
+        let mut blobs = git::read_blobs(clone, &wanted).await?.into_iter();
         // A manifest that is too large or does not parse is a fault of the root folder, never a skipped file.
-        let manifest: Result<Option<Manifest>, String> = match by_path.get(MANIFEST_PATH) {
-            None => Ok(None),
-            Some(item) => match git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? {
-                None => Err(format!(
+        let manifest: Result<Option<Manifest>, String> =
+            match manifest_item.and_then(|_| blobs.next()).transpose()? {
+                None => Ok(None),
+                Some(None) => Err(format!(
                     "{MANIFEST_PATH} is larger than {} KB.",
                     MAX_ENTRY_BYTES / 1024
                 )),
-                Some(bytes) => layout::parse_manifest(&bytes)
+                Some(Some(bytes)) => layout::parse_manifest(&bytes)
                     .map(Some)
                     .map_err(|e| format!("{MANIFEST_PATH}: {e}.")),
-            },
-        };
+            };
         let mut access_files: HashMap<String, Result<AccessFile, String>> = HashMap::new();
-        for item in &tree {
-            if kind_of(item) != FileKind::Access {
-                continue;
-            }
+        for (item, blob) in access_items.into_iter().zip(blobs) {
             let dir = item
                 .path
                 .rsplit_once('/')
                 .map_or("", |(d, _)| d)
                 .to_string();
-            let parsed = match git::read_blob(clone, &item.oid, MAX_ACCESS_BYTES).await? {
+            let parsed = match blob? {
                 None => Err("The ACCESS file is too large.".to_string()),
                 Some(bytes) => match String::from_utf8(bytes) {
                     Ok(text) => access::parse(&text),
@@ -463,6 +522,28 @@ impl Jobs {
                 },
             })
             .collect();
+
+        // A quiet run that found nothing to change has nothing to write. It still reads the row once: a connection
+        // saved or removed meanwhile makes the run stale, as the closing transaction would have found.
+        if quiet && work.is_empty() {
+            let (id, stamp, commit, digest) = (
+                org_id.clone(),
+                stamp.clone(),
+                commit.to_string(),
+                digest.clone(),
+            );
+            let settled = store
+                .read(move |tx| {
+                    let row = tx.kn_repo(&id)?.filter(|r| stamp.matches(Some(r)));
+                    Ok(row.map(|r| nothing_to_record(&r, &commit, &digest)))
+                })
+                .await?;
+            match settled {
+                None => return Ok(Attempt::Stale),
+                Some(true) => return Ok(Attempt::Done),
+                Some(false) => {}
+            }
+        }
 
         // 5. Write. A run that fits one transaction reads every body first and writes it all at once.
         let total: usize = work.iter().map(Work::bytes).sum();
@@ -550,89 +631,105 @@ impl Jobs {
         Ok(paths)
     }
 
-    async fn read_batch<'a>(
+    /// What each path of `items` comes to, in order; only an entry's body is read. The bodies come from one `git`
+    /// program and the last changes of the entries from one more. An error names the file it happened on (for a
+    /// failure of a whole program: the first file it was reading).
+    async fn read_batch(
         &self,
         org_id: &str,
         clone: &Path,
         commit: &str,
-        items: Vec<Work<'a>>,
+        items: Vec<Work<'_>>,
     ) -> Result<Vec<Op>, GitError> {
-        let mut ops = Vec::with_capacity(items.len());
-        let mut iter = items.into_iter();
-        loop {
-            let batch: Vec<Work<'a>> = iter.by_ref().take(8).collect();
-            if batch.is_empty() {
-                break;
-            }
-            let futs = batch.into_iter().map(|w| self.read(org_id, clone, commit, w));
-            ops.extend(try_join_all(futs).await?);
-        }
-        Ok(ops)
-    }
-
-    /// What one path of the work list comes to; only an entry's body is read. An error names the file it happened on.
-    async fn read(
-        &self,
-        org_id: &str,
-        clone: &Path,
-        commit: &str,
-        work: Work<'_>,
-    ) -> Result<Op, GitError> {
-        let item = match work {
-            Work::Remove { path, skipped } => return Ok(Op::Remove { path, skipped }),
-            Work::Read(item) => item,
+        let reads: Vec<(&TreeItem, usize)> = items
+            .iter()
+            .filter_map(|work| match work {
+                Work::Read(item) => Some((*item, MAX_ENTRY_BYTES)),
+                Work::Remove { .. } => None,
+            })
+            .collect();
+        let named = |e: GitError, first: Option<&str>| match first {
+            Some(path) => e.for_path(path),
+            None => e,
         };
-        self.read_entry(org_id, clone, commit, item)
+        let first = reads.first().map(|(item, _)| item.path.as_str());
+        let mut blobs = git::read_blobs(clone, &reads)
             .await
-            .map_err(|e| e.for_path(&item.path))
-    }
-
-    async fn read_entry(
-        &self,
-        org_id: &str,
-        clone: &Path,
-        commit: &str,
-        item: &TreeItem,
-    ) -> Result<Op, GitError> {
-        let path = item.path.clone();
-        let Some(bytes) = git::read_blob(clone, &item.oid, MAX_ENTRY_BYTES).await? else {
-            return Ok(Op::Remove {
-                path,
-                skipped: Some("too_large"),
-            });
-        };
-        let doc = match layout::parse_entry(&item.path, &bytes) {
-            Ok(doc) => doc,
-            Err(reason) => {
-                return Ok(Op::Remove {
+            .map_err(|e| named(e, first))?
+            .into_iter();
+        // Every op in order; an entry's waits for its last change.
+        let mut ops: Vec<Option<Op>> = Vec::with_capacity(items.len());
+        let mut entries = Vec::new();
+        for work in items {
+            let item = match work {
+                Work::Remove { path, skipped } => {
+                    ops.push(Some(Op::Remove { path, skipped }));
+                    continue;
+                }
+                Work::Read(item) => item,
+            };
+            // One blob for each read, in order.
+            let blob = blobs
+                .next()
+                .transpose()
+                .map_err(|e| e.for_path(&item.path))?
+                .flatten();
+            let (path, slot) = (item.path.clone(), ops.len());
+            ops.push(match blob {
+                None => Some(Op::Remove {
                     path,
-                    skipped: Some(reason),
-                })
-            }
-        };
-        let last = git::last_change(clone, commit, &item.path).await?;
-        let folder = item
-            .path
-            .rsplit_once('/')
-            .map_or("", |(d, _)| d)
-            .to_string();
-        Ok(Op::Upsert(Box::new(KnEntry {
-            org_id: org_id.to_string(),
-            head: KnEntryHead {
-                path,
-                folder,
-                title: doc.title,
-                kind: doc.kind,
-                share: doc.share,
-                pin: doc.pin,
-                url: doc.url,
-                commit_id: last.commit,
-                author: last.author,
-                updated_at: last.at_ms,
-            },
-            body: doc.body,
-        })))
+                    skipped: Some("too_large"),
+                }),
+                Some(bytes) => match layout::parse_entry(&item.path, &bytes) {
+                    Err(reason) => Some(Op::Remove {
+                        path,
+                        skipped: Some(reason),
+                    }),
+                    Ok(doc) => {
+                        entries.push((slot, item, doc));
+                        None
+                    }
+                },
+            });
+        }
+        let paths: Vec<&str> = entries
+            .iter()
+            .map(|(_, item, _)| item.path.as_str())
+            .collect();
+        let changes = git::last_changes(clone, commit, &paths)
+            .await
+            .map_err(|e| named(e, paths.first().copied()))?;
+        for ((slot, item, doc), last) in entries.into_iter().zip(changes) {
+            let last = last.map_err(|e| e.for_path(&item.path))?;
+            ops[slot] = Some(entry_op(org_id, item, doc, last));
+        }
+        Ok(ops.into_iter().flatten().collect())
     }
+}
+
+/// The index entry of `item`, from its parsed body and the commit that last changed it.
+fn entry_op(org_id: &str, item: &TreeItem, doc: layout::EntryDoc, last: git::LastChange) -> Op {
+    let folder = item
+        .path
+        .rsplit_once('/')
+        .map_or("", |(d, _)| d)
+        .to_string();
+    Op::Upsert(Box::new(KnEntry {
+        org_id: org_id.to_string(),
+        head: KnEntryHead {
+            path: item.path.clone(),
+            folder,
+            title: doc.title,
+            kind: doc.kind,
+            share: doc.share,
+            pin: doc.pin,
+            url: doc.url,
+            commit_id: last.commit,
+            author: last.author,
+            updated_at: last.at_ms,
+        },
+        body: doc.body,
+    }))
 }
 
 /// What a file of the tree is. `ACCESS` files and the manifest are picked by name and place alone: one over its size
@@ -696,6 +793,15 @@ fn open_large(
     Ok(true)
 }
 
+/// True when [`finish`] with no changes would alter nothing in `row` but its `last_sync_at`: the index is at `commit`
+/// with these folders, and there is no error on record for a sync that worked to clear.
+fn nothing_to_record(row: &KnRepo, commit: &str, digest: &str) -> bool {
+    row.indexed_commit.as_deref() == Some(commit)
+        && row.folders_digest.as_deref() == Some(digest)
+        && row.last_error.is_none()
+        && row.last_error_at.is_none()
+        && row.unreachable_since.is_none()
+}
 /// The closing transaction of a run: the last changes, the folder rows when they changed (`rows` is `None` once the
 /// opening transaction wrote them), the repo row, and the audit row when the commit or the folders changed. An index
 /// that claims no commit may hold folder rows from a run that did not finish, so they are always rewritten then.
@@ -947,7 +1053,7 @@ mod tests {
         };
 
         let e = Jobs::new(dir.path().join("knowledge"))
-            .read("a", dir.path(), &commit, Work::Read(&item))
+            .read_batch("a", dir.path(), &commit, vec![Work::Read(&item)])
             .await
             .err()
             .expect("the blob is not there");
@@ -1000,6 +1106,83 @@ mod tests {
         assert_eq!(repo.indexed_commit.as_deref(), Some(commit.as_str()));
     }
 
+    /// The timer checks every organisation every few minutes, and most checks find the commit the index already has.
+    /// Each of those used to rewrite the repo row only to move its "last synced" time.
+    #[tokio::test]
+    async fn a_quiet_run_that_finds_nothing_new_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = root.join("local").join("a").join("notes");
+        std::fs::create_dir_all(repo.join("org")).unwrap();
+        std::fs::write(repo.join("org/keep.md"), "# Keep\nA body.\n").unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "fixture"]);
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Jobs::new(root);
+        let row = || async { store.read(|tx| tx.kn_repo("a")).await.unwrap().unwrap() };
+        // `last_sync_at` set to a time long past shows whether a run wrote the row.
+        let st = &store;
+        let mark = |r: KnRepo| {
+            let marked = KnRepo {
+                last_sync_at: Some(5),
+                ..r
+            };
+            async move {
+                st.write(move |tx| tx.kn_put_repo(&marked)).await.unwrap();
+            }
+        };
+
+        // A quiet run with everything still to index writes like any other.
+        jobs.run_quiet(&store, "a").await.unwrap();
+        let first = row().await;
+        assert_eq!(
+            first.indexed_commit,
+            Some(git(&repo, &["rev-parse", "HEAD"]))
+        );
+        assert!(first.last_sync_at > Some(5));
+
+        // The same commit, the same folders, no error: nothing to write.
+        mark(first).await;
+        jobs.run_quiet(&store, "a").await.unwrap();
+        assert_eq!(row().await.last_sync_at, Some(5));
+
+        // Sync-now is not quiet: it records the time even when nothing changed.
+        jobs.run(&store, "a").await.unwrap();
+        assert!(row().await.last_sync_at > Some(5));
+
+        // A quiet run that works still clears the error an earlier one left.
+        mark(with_error(row().await, "down", true, 6)).await;
+        jobs.run_quiet(&store, "a").await.unwrap();
+        let cleared = row().await;
+        assert_eq!(
+            (
+                cleared.last_error.clone(),
+                cleared.last_error_at,
+                cleared.unreachable_since
+            ),
+            (None, None, None)
+        );
+        assert!(cleared.last_sync_at > Some(5));
+
+        // And one that finds a new commit indexes it.
+        mark(cleared).await;
+        std::fs::write(repo.join("org/new.md"), "# New\nAnother body.\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "more"]);
+        jobs.run_quiet(&store, "a").await.unwrap();
+        let moved = row().await;
+        assert_eq!(
+            moved.indexed_commit,
+            Some(git(&repo, &["rev-parse", "HEAD"]))
+        );
+        assert!(moved.last_sync_at > Some(5));
+        assert!(store
+            .read(|tx| tx.kn_entry("a", "org/new.md"))
+            .await
+            .unwrap()
+            .is_some());
+    }
     #[tokio::test]
     async fn the_opening_transaction_leaves_nothing_under_old_rules() {
         let dir = tempfile::tempdir().unwrap();
@@ -1186,7 +1369,10 @@ mod tests {
         let (stop, stop_rx) = watch::channel(false);
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
         let newer = commit_note(&repo, "second.md");
-        assert!(reaches(&store, "a", &newer).await, "the timer never indexed {newer}");
+        assert!(
+            reaches(&store, "a", &newer).await,
+            "the timer never indexed {newer}"
+        );
         let _ = stop.send(true);
     }
 
@@ -1227,7 +1413,10 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         // From here on a live timer would have fetched this commit many times over.
         let newer = commit_note(&repo, "late.md");
-        assert!(stays_off(&store, "a", &newer).await, "the timer ran after stop");
+        assert!(
+            stays_off(&store, "a", &newer).await,
+            "the timer ran after stop"
+        );
     }
 
     #[tokio::test]
@@ -1243,8 +1432,14 @@ mod tests {
         jobs.running_set().insert("a".to_string());
         let (stop, stop_rx) = watch::channel(false);
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
-        assert!(stays_off(&store, "a", &newer).await, "the timer ran an organisation that was running");
-        assert!(jobs.running_now().contains("a"), "the timer released a run that was not its own");
+        assert!(
+            stays_off(&store, "a", &newer).await,
+            "the timer ran an organisation that was running"
+        );
+        assert!(
+            jobs.running_now().contains("a"),
+            "the timer released a run that was not its own"
+        );
         // Once the other run is over, the next round indexes the new commit.
         jobs.running_set().remove("a");
         assert!(reaches(&store, "a", &newer).await);
@@ -1282,11 +1477,20 @@ mod tests {
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
         // The same round goes on to the next organisation.
         let first = git(&repo, &["rev-parse", "HEAD"]);
-        assert!(reaches(&store, "a", &first).await, "the round stopped at the panic");
-        assert!(!jobs.running_set().contains("0bad"), "the panicked run is still marked running");
+        assert!(
+            reaches(&store, "a", &first).await,
+            "the round stopped at the panic"
+        );
+        assert!(
+            !jobs.running_set().contains("0bad"),
+            "the panicked run is still marked running"
+        );
         // A later round still runs.
         let newer = commit_note(&repo, "second.md");
-        assert!(reaches(&store, "a", &newer).await, "the timer ended at the panic");
+        assert!(
+            reaches(&store, "a", &newer).await,
+            "the timer ended at the panic"
+        );
         let _ = stop.send(true);
     }
 
@@ -1318,7 +1522,10 @@ mod tests {
         let (stop, stop_rx) = watch::channel(false);
         assert!(jobs.ensure_timer(store.clone(), stop_rx, TICK));
         let head = git(&repo, &["rev-parse", "HEAD"]);
-        assert!(reaches(&store, "a", &head).await, "the good organisation was never reached");
+        assert!(
+            reaches(&store, "a", &head).await,
+            "the good organisation was never reached"
+        );
         let _ = stop.send(true);
     }
 
@@ -1344,5 +1551,128 @@ mod tests {
         assert!(jobs.start(store.clone(), org.into()));
         assert!(!jobs.ensure_timer(store.clone(), stop_rx, TICK));
         let _ = stop.send(true);
+    }
+
+    /// A notes repository of `files` entries over many commits, with a side branch merged in.
+    fn bench_repo(root: &Path, files: usize) -> PathBuf {
+        let repo = root.join("local").join("a").join("notes");
+        std::fs::create_dir_all(repo.join("org")).unwrap();
+        git(&repo, &["init", "-q", "-b", "main"]);
+        for start in (0..files).step_by(10) {
+            for i in start..(start + 10).min(files) {
+                std::fs::write(
+                    repo.join(format!("org/n{i}.md")),
+                    format!("# Note {i}\nBody.\n"),
+                )
+                .unwrap();
+            }
+            git(&repo, &["add", "-A"]);
+            git(
+                &repo,
+                &["commit", "-q", "-m", &format!("notes from {start}")],
+            );
+        }
+        git(&repo, &["checkout", "-q", "-b", "side"]);
+        for i in (0..files).step_by(7) {
+            std::fs::write(
+                repo.join(format!("org/n{i}.md")),
+                format!("# Note {i}\nSide.\n"),
+            )
+            .unwrap();
+            git(&repo, &["commit", "-q", "-am", &format!("side {i}")]);
+        }
+        git(&repo, &["checkout", "-q", "main"]);
+        for i in (3..files).step_by(11).filter(|i| i % 7 != 0) {
+            std::fs::write(
+                repo.join(format!("org/n{i}.md")),
+                format!("# Note {i}\nMain.\n"),
+            )
+            .unwrap();
+            git(&repo, &["commit", "-q", "-am", &format!("main {i}")]);
+        }
+        git(
+            &repo,
+            &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
+        );
+        repo
+    }
+
+    /// The `git` programs started while `f` runs, counted through a wrapper put first on `PATH`.
+    async fn count_spawns<F: std::future::Future<Output = ()>>(bin: &Path, f: F) -> usize {
+        let log = bin.join("spawns.log");
+        let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|d| d.join("git"))
+            .find(|p| p.is_file())
+            .unwrap();
+        let shim = bin.join("git");
+        std::fs::write(
+            &shim,
+            format!(
+                "#!/bin/sh\necho x >> '{}'\nexec '{}' \"$@\"\n",
+                log.display(),
+                real.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let old = std::env::var_os("PATH").unwrap();
+        let mut paths = vec![bin.to_path_buf()];
+        paths.extend(std::env::split_paths(&old));
+        std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+        f.await;
+        std::env::set_var("PATH", old);
+        std::fs::read_to_string(&log).map_or(0, |s| s.lines().count())
+    }
+
+    /// Git programs and wall time of a full sync of 200 entries, then of a sync after one more commit. Run alone:
+    /// `cargo test -p mini-portal --locked -- --ignored --exact knowledge::jobs::tests::sync_git_cost`.
+    #[tokio::test]
+    #[ignore = "a measurement, not a check"]
+    async fn sync_git_cost() {
+        const FILES: usize = 200;
+        // Timed runs, without the counting wrapper.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = bench_repo(&root, FILES);
+        let store = store_with(dir.path(), seeded(None)).await;
+        let jobs = Jobs::new(root.clone());
+        let t = std::time::Instant::now();
+        jobs.run(&store, "a").await.unwrap();
+        let full = t.elapsed();
+        assert_eq!(
+            store.read(|tx| tx.kn_entry_paths("a")).await.unwrap().len(),
+            FILES
+        );
+        commit_note(&repo, "n0.md");
+        let t = std::time::Instant::now();
+        jobs.run(&store, "a").await.unwrap();
+        let one = t.elapsed();
+
+        // Counted runs on a fresh copy.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("knowledge");
+        let repo = bench_repo(&root, FILES);
+        let store = store_with(dir.path(), seeded(None)).await;
+        let bin = tempfile::tempdir().unwrap();
+        let jobs = Jobs::new(root.clone());
+        let full_spawns =
+            count_spawns(bin.path(), async { jobs.run(&store, "a").await.unwrap() }).await;
+        commit_note(&repo, "n0.md");
+        std::fs::remove_file(bin.path().join("spawns.log")).unwrap();
+        let one_spawns =
+            count_spawns(bin.path(), async { jobs.run(&store, "a").await.unwrap() }).await;
+        assert!(store
+            .read(|tx| tx.kn_repo("a"))
+            .await
+            .unwrap()
+            .unwrap()
+            .last_error
+            .is_none());
+        println!("full sync of {FILES}: {full_spawns} git spawns, {full:?}");
+        println!("sync of one changed file: {one_spawns} git spawns, {one:?}");
     }
 }

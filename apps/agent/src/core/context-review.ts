@@ -15,9 +15,18 @@
  *
  * The run keeps a `ConsumedContext` record of what was sent, what was left out and why, or why it was blocked.
  */
-import { coreBlock, pageBlock, pageValid, redactSecrets, retrievedBlock, NONE, type Injected, type MemoryConfig, type MemoryContext, type MemoryEngine, type MemoryItem, type Page, type ScopedPage } from "./memory";
+import { estimateTokens } from "./compact";
+import { attachmentDisplayName } from "./launch";
+import type { MemoryConfig } from "./memory/config";
+import type { MemoryEngine } from "./memory/engine";
+import { coreBlock, retrievedBlock, NONE, type Injected } from "./memory/inject";
+import { pageBlock, pageValid, type ScopedPage } from "./memory/onepager";
+import { redactSecrets } from "./memory/safety";
+import type { MemoryContext, MemoryItem, Page } from "./memory/types";
 import { joinProjectInstructions, projectInstructionBodies } from "./project-context";
-import type { AgentPlatform, ContextAttachment, PinnedContextItem, ProjectContextInfo, RunContext, SkillBody, SkillInfo } from "./types";
+import { matchesRunSkillRead } from "./skillUse";
+import { imageAttachment } from "./vision";
+import type { AgentPlatform, ContentBlock, ContextAttachment, PinnedContextItem, ProjectContextInfo, RunContext, SkillBody, SkillInfo } from "./types";
 
 export type ContextItemKind = "attachment" | "pinned" | "instruction" | "memory" | "skill";
 
@@ -47,6 +56,11 @@ export interface ContextItem {
   bytes: number;
   /** Secrets that will be replaced with `[redacted]` before the body is sent. */
   redactions: number;
+  /**
+   * About how many tokens the item adds to the request, by the same estimate the context meter uses (`estimateTokens`).
+   * An estimate, never the provider's count; absent on a review saved before sizes were kept.
+   */
+  tokens?: number;
 }
 
 /** An item the run would read but cannot, because the host refused access. */
@@ -81,7 +95,7 @@ export type LeftOutReason = "removed" | "not_reviewed" | ContextProblem;
 export interface ConsumedContext {
   scope: ContextScope;
   destination: ContextDestination;
-  sent: { id: string; kind: ContextItemKind; label: string; revision: string; redactions: number }[];
+  sent: { id: string; kind: ContextItemKind; label: string; revision: string; redactions: number; tokens?: number }[];
   leftOut: { id: string; label?: string; reason: LeftOutReason }[];
   blocked?: { problems: { id: string; label?: string; reason: ContextProblem }[] };
   at: number;
@@ -102,6 +116,7 @@ export interface RunSources {
   /** One-pagers the daily tidy wrote, shown as written. */
   memoryPages?: readonly ScopedPage[];
   skills?: readonly { name: string; body: string }[];
+  unverifiedSkills?: readonly string[];
 }
 
 const encoder = new TextEncoder();
@@ -130,11 +145,17 @@ export async function revisionOf(text: string): Promise<string> {
   return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Let the local review UI confirm the text it displays from a draft is the exact reviewed capture. */
+export function attachmentRevision(attachment: ContextAttachment): Promise<string> {
+  return revisionOf(attachmentBody(attachment));
+}
+
 /** Every item the run will read, in the order they reach the model. */
 export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   const { scope } = src;
-  const raw: { kind: ContextItemKind; local: string; label: string; reason: string; body: string; sent: string }[] = [];
-  (src.attachments ?? []).forEach((a, i) => raw.push({ kind: "attachment", local: attachmentKey(a, i), label: a.label, reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}` }));
+  const raw: { kind: ContextItemKind; local: string; label: string; reason: string; body: string; sent: string; size?: ContentBlock[] }[] = [];
+  const attachments = src.attachments ?? [];
+  attachments.forEach((a, i) => { raw.push({ kind: "attachment", local: attachmentKey(a, i), label: attachmentDisplayName(attachments, i), reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}`, size: attachmentSize(a) }); });
   for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
   for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: "Instruction file of this project", body: f.body, sent: f.body });
   for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
@@ -142,21 +163,51 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   for (const m of src.memoryProfile ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note in the memory summary", body: m.text, sent: m.text });
   for (const x of src.memoryPages ?? []) raw.push({ kind: "memory", local: pageLocalId(x), label: `Memory summary (${x.scope})`, reason: "Summary the daily tidy wrote from saved notes", body: x.page.text, sent: x.page.text });
   for (const s of src.skills ?? []) raw.push({ kind: "skill", local: s.name, label: s.name, reason: "Skill this bot always works with", body: s.body, sent: s.body });
-  return Promise.all(raw.map(async (r) => ({
-    id: contextItemId(r.kind, scope, r.local),
-    kind: r.kind,
-    label: r.label,
-    reason: r.reason,
-    revision: await revisionOf(r.body),
-    scope: { ...scope },
-    bytes: encoder.encode(r.body).byteLength,
-    redactions: redactSecrets(r.sent).count,
-  })));
+  return Promise.all(raw.map(async (r) => {
+    const sent = redactSecrets(r.sent);
+    return {
+      id: contextItemId(r.kind, scope, r.local),
+      kind: r.kind,
+      label: r.label,
+      reason: r.reason,
+      revision: await revisionOf(r.body),
+      scope: { ...scope },
+      bytes: encoder.encode(r.body).byteLength,
+      redactions: sent.count,
+      tokens: r.size ? sizeTokens(r.size) : estimateTokens([], sent.text),
+    };
+  }));
+}
+
+/** Longest attachment text a message carries (as `userContent` cuts it). */
+const ATTACHMENT_TEXT_CHARS = 40_000;
+const SKILL_TEXT_CHARS = 60_000;
+
+function sizeTokens(size: ContentBlock[]): number {
+  return estimateTokens([{ role: "user", content: size }]);
+}
+
+/**
+ * About how many tokens an attachment adds to the message: the same estimate the run's context review gives it
+ * (`contextItems`), so the composer's "N attached · about X tokens" line and the review agree.
+ */
+export function attachmentTokens(a: ContextAttachment): number {
+  return sizeTokens(attachmentSize(a));
+}
+
+/** What an attachment puts in the message, for its size: its text as cut and, for a picture, the picture itself. */
+function attachmentSize(a: ContextAttachment): ContentBlock[] {
+  const image = imageAttachment(a);
+  const text = redactSecrets(a.text.slice(0, a.kind === "skill" ? SKILL_TEXT_CHARS : ATTACHMENT_TEXT_CHARS)).text;
+  return [...(image ? [image] : []), ...(text ? [{ type: "text" as const, text }] : [])];
 }
 
 /** Instruction files the host refused, as items the person can see are missing. */
-export function deniedItems(src: Pick<RunSources, "scope" | "project">): DeniedContextItem[] {
-  return (src.project?.denied ?? []).map((path) => ({ id: contextItemId("instruction", src.scope, path), kind: "instruction", label: path }));
+export function deniedItems(src: Pick<RunSources, "scope" | "project" | "unverifiedSkills">): DeniedContextItem[] {
+  return [
+    ...(src.project?.denied ?? []).map(path => ({ id: contextItemId("instruction", src.scope, path), kind: "instruction" as const, label: path })),
+    ...(src.unverifiedSkills ?? []).map(name => ({ id: contextItemId("skill", src.scope, name), kind: "skill" as const, label: name })),
+  ];
 }
 
 const sameScope = (a: ContextScope, b: ContextScope) => (a.workspace ?? "") === (b.workspace ?? "") && (a.project ?? "") === (b.project ?? "");
@@ -195,7 +246,7 @@ export function gateContext(
   const block = hard.length > 0 || (problems.length > 0 && (review.onProblem ?? "block") === "block");
   if (block) return { allowed: new Set(), consumed: { ...base, sent: [], leftOut, blocked: { problems: [...hard, ...problems] } } };
   leftOut.push(...problems);
-  const sent = current.filter((x) => allowed.has(x.id)).map((x) => ({ id: x.id, kind: x.kind, label: x.label, revision: x.revision, redactions: x.redactions }));
+  const sent = current.filter((x) => allowed.has(x.id)).map((x) => ({ id: x.id, kind: x.kind, label: x.label, revision: x.revision, redactions: x.redactions, ...(x.tokens === undefined ? {} : { tokens: x.tokens }) }));
   return { allowed, consumed: { ...base, sent, leftOut } };
 }
 
@@ -245,24 +296,29 @@ export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;
 
 /** Skills a bot always works with, read in full (bounded). */
-export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<BotSkill[]> {
-  const out: BotSkill[] = [];
-  if (!names?.length || !p.readSkill) return out;
-  // Listed and read in the run's own workspace and project, as the loop does, so another project's skill is never used.
-  const known = listed?.length ? listed : await p.listSkills?.(scope).catch(() => [] as SkillInfo[]) ?? [];
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[] }> {
+  const skills: BotSkill[] = [];
+  const unverified: string[] = [];
+  if (!names?.length) return { skills, unverified };
+  // An empty catalog captured by the run is still a snapshot; do not replace it with a later list.
+  const known = listed ?? await p.listSkills?.(scope).catch(() => []) ?? [];
   let total = 0;
   for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
     const name = raw.replace(/^\/+/, "").trim();
     if (!name) continue;
-    const info = known.find((x) => x.name === name || x.id === name);
-    const body = await p.readSkill(info?.id ?? name, scope).catch(() => undefined);
+    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name);
+    const body = await p.readSkill?.(info?.id ?? name, scope).catch(() => undefined);
+    if (!matchesRunSkillRead({ name: info?.id ?? name }, body, known)) {
+      unverified.push(info?.name ?? name);
+      continue;
+    }
     const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
     if (!text) continue;
     total += text.length;
-    out.push({ name: body?.name || name, body: text, skill: body! });
+    skills.push({ name: body?.name || name, body: text, skill: body! });
     if (total >= MAX_BOT_SKILLS_TOTAL) break;
   }
-  return out;
+  return { skills, unverified };
 }
 
 /** A bot skill read into the system prompt; `skill` is the host's record of it (id, version), for the run's skill use. */

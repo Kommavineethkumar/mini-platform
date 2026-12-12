@@ -164,7 +164,8 @@ export function followReducer(s: FollowState, a: FollowAction): FollowState {
 
 /** The step the teammate's own Browser should open now, or null. */
 export function followTarget(s: FollowState): WalkthroughStep | null {
-  if (s.mode !== "following" || s.access !== "invited" || s.ended || !s.step) return null;
+  // A delayed room update may arrive after presence reported the presenter away.
+  if (s.mode !== "following" || s.access !== "invited" || s.ended || s.presenterHere === false || !s.step) return null;
   if (s.shown === s.step.seq || s.blocked?.seq === s.step.seq) return null;
   return s.step;
 }
@@ -194,4 +195,18 @@ export function parseFollowerSignal(v: unknown): FollowerSignal | null {
   const seq = (x: unknown) => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : undefined);
   const on = seq(v.on), blocked = seq(v.blocked);
   return { mode: v.mode, ...(on !== undefined ? { on } : {}), ...(blocked !== undefined ? { blocked } : {}) };
+}
+
+/**
+ * Flow BRW-26: which tab a follower's step goes to. Each shared page opens in its own tab, so this answers the current walkthrough tab
+ * when it already shows the step's page (a new highlight on the same page), else the tab opened earlier for that page if it is still
+ * open, else null: open a new tab. Pages are compared without their #fragment. `pages` maps a page (no fragment) to the tab opened for it.
+ */
+export function stepTab(url: string, nav: { tab: string | null; pages: ReadonlyMap<string, string> }, open: readonly { id: string; url: string }[]): string | null {
+  const page = (u: string) => u.split("#")[0];
+  const key = page(url);
+  const showing = nav.tab ? open.find((t) => t.id === nav.tab) : undefined;
+  if (showing && page(showing.url) === key) return showing.id;
+  const opened = nav.pages.get(key);
+  return opened && open.some((t) => t.id === opened) ? opened : null;
 }

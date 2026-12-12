@@ -49,3 +49,18 @@ describe("openBuilder", () => {
     expect(builderRequest.value).toEqual(PREFILL);
   });
 });
+
+describe("openBuilder with a sentence (an app to build)", () => {
+  const SENTENCE: BuilderPrefill = { app: BUILDER_APP, appName: "Builder", sentence: "A small app with a button for each of these: Search notes (Notes) and New event (Schedule)", from: "suggestion" };
+  it("opens the Builder with the sentence as `prefill`, and none of the widget's fields", () => {
+    apps.value = [app(BUILDER_APP)];
+    expect(openBuilder(SENTENCE)).toBe("app");
+    expect(builderRequest.value).toBeNull();
+    expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ prefill: SENTENCE.sentence, from: "suggestion", source: "suggestion" });
+  });
+  it("keeps the sentence for the dialog when the Builder cannot be opened", () => {
+    expect(openBuilder(SENTENCE)).toBe("dialog");
+    expect(builderRequest.value).toEqual(SENTENCE);
+    expect(layout.value.items).toEqual([]);
+  });
+});

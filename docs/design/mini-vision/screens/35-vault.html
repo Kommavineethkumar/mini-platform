@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 35 Vault at the field</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Vault app, verbatim from apps/vault/src/styles.css (.status, .dot, .section-heading, .count, .search, .item-list, .item-row, .item, .item-icon, .item-text), scoped under .vlt */
+.vlt { position: absolute; inset: 0; overflow: auto; background: var(--ground); }
+.vlt .shell { max-width: 720px; margin: 0 auto; padding: 16px 22px 28px; display: flex; flex-direction: column; gap: 14px; }
+.vlt h2 { margin: 0; }
+.vlt .status { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
+.vlt .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-ink); flex: none; }
+.vlt .dot.unlocked { background: var(--ok); }
+.vlt .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vlt .section-heading h2 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; display: inline-flex; align-items: center; gap: 6px; }
+.vlt .count { font: 500 11.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); border-radius: 5px; padding: 1px 6px; }
+.vlt .search { flex: 1 1 200px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; color: var(--faint); background: var(--field); box-shadow: 0 0 0 1px var(--hair2); }
+.vlt .search:focus-within { color: var(--ink2); box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.vlt .search input { border: 0; background: transparent; color: var(--ink); width: 100%; font-size: 12.5px; outline: none; }
+.vlt .item-list { display: flex; flex-direction: column; background: var(--raised); border-radius: 10px; box-shadow: 0 0 0 1px var(--hair); overflow: hidden; }
+.vlt .item-row + .item-row { border-top: 1px solid var(--hair); }
+.vlt .item-row.selected { background: var(--sel); }
+.vlt .item { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; border: 0; background: transparent; color: inherit; padding: 8px 12px; min-height: 44px; font: inherit; cursor: pointer; }
+.vlt .item:hover { background: var(--hover); }
+.vlt .item-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; background: var(--fill2); color: var(--ink2); box-shadow: inset 0 0 0 1px var(--hair); font-weight: 700; font-size: 12px; }
+.vlt .item-text { flex: 1; min-width: 0; }
+.vlt .item-text strong, .vlt .item-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vlt .item-text strong { font-size: 13px; font-weight: 500; color: var(--ink); }
+.vlt .item-text small { color: var(--muted); font: 11.5px var(--mono); margin-top: 1px; }
+/* Detail and the "at this page" box: settings rows (settingsUi.css .set-group / .set-row) */
+.vlt .set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 14px; }
+.vlt .set-row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.vlt .set-row:first-child { border-top: 0; }
+.vlt .set-row .tx { flex: 1; min-width: 0; }
+.vlt .set-row .ti { font-weight: 500; font-size: var(--fs-body); }
+.vlt .set-row .su { color: var(--muted); margin-top: 2px; }
+.vlt .here { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
+.vlt .here.warn { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
+.vlt .log { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }
+.vlt .log li { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); color: var(--ink2); }
+.vlt .log li:first-child { border-top: 0; }
+.vlt .log .when { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* The fictional sign-in page (third-party content, not Mini's look) */
+.vf { position: absolute; inset: 0; overflow: auto; background: #f6f7f9; color: #1b2430; font: 14px/1.5 system-ui, -apple-system, sans-serif; }
+.vf-nav { display: flex; align-items: center; gap: 10px; padding: 14px 32px; background: #fff; border-bottom: 1px solid #e3e6ea; font-weight: 700; }
+.vf-logo { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; }
+.vf-card { width: 360px; margin: 56px auto; padding: 28px 28px 24px; background: #fff; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 0 0 1px #e3e6ea; }
+.vf-card h1 { font-size: 22px; margin: 0 0 4px; }
+.vf-card p { margin: 0 0 18px; color: #5b6573; font-size: 13px; }
+.vf-card label { display: block; font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
+.vf-card input { width: 100%; box-sizing: border-box; height: 36px; padding: 0 10px; border: 1px solid #c9ced6; border-radius: 6px; font: inherit; background: #fff; color: #1b2430; }
+.vf-card input:focus { outline: 2px solid #3b6fd8; outline-offset: 0; border-color: #3b6fd8; }
+.vf-card .go { margin-top: 18px; width: 100%; height: 38px; border: 0; border-radius: 6px; color: #fff; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+.vf-foot { text-align: center; font-size: 12px; color: #7a8492; }
+.dark .vf { color-scheme: light; }
+/* The field offer: a kit .mini-menu anchored to the field */
+.vo-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 4px; font-size: var(--fs-meta); color: var(--muted); font-weight: 600; }
+.vo-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.vo-item:hover, .vo-item:focus-visible { background: var(--sel); outline: none; }
+.vo-item .lg { width: 24px; height: 24px; flex: none; border-radius: 6px; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 11px; }
+.vo-item .tx { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.vo-item .tx small { display: block; color: var(--muted); font-size: var(--fs-meta); }
+.vo-foot { padding: 6px 10px 4px; border-top: 1px solid var(--hair); margin-top: 4px; font-size: var(--fs-meta); color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.vt { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0 4px; text-align: center; font-size: var(--fs-sm); color: var(--ink2); }
+.vt .fp { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--danger-wash); color: var(--danger-ink); }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // The three pages this mock can show. Offers match by exact site only.
+  const SITES = {
+    northwind: { url: "northwind.example/login", host: "northwind.example", name: "Northwind", color: "#1f6f5c", mode: "signin", item: "nw" },
+    lookalike: { url: "northwlnd.example/login", host: "northwlnd.example", name: "Northwind", color: "#1f6f5c", mode: "signin", item: null },
+    tidepool: { url: "tidepool.example/signup", host: "tidepool.example", name: "Tidepool", color: "#2f5fb3", mode: "signup", item: null },
+  };
+  const ITEMS = [
+    { id: "nw", t: "Northwind", u: "sam@harbourlight.example", host: "northwind.example", c: "#1f6f5c", rule: "ask" },
+    { id: "ql", t: "Quayline", u: "sam.rivera", host: "quayline.example", c: "#8a4fb8", rule: "never" },
+    { id: "gh", t: "Granary Hub", u: "sam@harbourlight.example", host: "granary.example", c: "#b5651d", rule: "allow" },
+    { id: "api", t: "Tidetable API key", u: "Key ending 4F2A", host: "api.tidetable.example", c: "#555b66", rule: "never" },
+  ];
+  let site = "northwind", sel = "nw";
+  const logo = (c, l, cls) => `<span class="${cls}" style="background:${c}" aria-hidden="true">${esc(l[0])}</span>`;
+
+  const pageHtml = (s) => `<div class="vf" id="vf"><div class="vf-nav">${logo(s.color, s.name, "vf-logo")}${esc(s.name)}</div>
+    <form class="vf-card" id="vf-form" autocomplete="off" aria-label="${esc(s.name)} ${s.mode === "signup" ? "sign up" : "sign in"}">
+      <h1>${s.mode === "signup" ? "Create your account" : "Sign in"}</h1><p>${s.mode === "signup" ? "Start tracking tides for free." : "Welcome back to " + esc(s.name) + "."}</p>
+      <label for="vf-email">Email</label><input id="vf-email" type="email" data-field="email">
+      <label for="vf-pass">Password</label><input id="vf-pass" type="password" data-field="pass">
+      <button class="go" type="submit" style="background:${s.color}">${s.mode === "signup" ? "Create account" : "Sign in"}</button>
+    </form><div class="vf-foot">${esc(s.host)}</div></div>`;
+
+  const vaultHtml = `<div class="mk-app"><div class="vlt"><div class="shell">
+    <div class="section-heading"><h2>Items <span class="count">${ITEMS.length}</span></h2><span class="status"><span class="dot unlocked"></span>Unlocked · locks in 10 minutes</span></div>
+    <div class="here" id="vl-here" role="status" aria-live="polite"></div>
+    <label class="search" for="vl-q">${I("search", 13)}<input id="vl-q" type="search" placeholder="Search items" aria-label="Search items"></label>
+    <div class="item-list" id="vl-list"></div>
+    <div class="set-group" id="vl-detail"></div>
+    <div><div style="font-size:var(--fs-sm);font-weight:600;margin:0 0 4px">Recent use</div><ul class="log" id="vl-log"><li>${I("key", 12)}<span>Filled Granary Hub at granary.example</span><span class="when">Yesterday</span></li><li>${I("agent", 12)}<span>Agent asked to sign in to Quayline · not allowed</span><span class="when">Tue</span></li></ul></div>
+  </div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "vault", "schedule"],
+      sections: [{ title: "Tabs", rows: [{ icon: "globe", title: "Northwind · Sign in", sel: true, sub: "northwind.example" }, { icon: "globe", title: "Northwind · Sign in", sub: "northwlnd.example" }, { icon: "globe", title: "Tidepool · Create account", sub: "tidepool.example" }] },
+        { title: "Notes", rows: [{ app: "notes", title: "Weekly plan" }] }] },
+    band: { url: SITES.northwind.url, secure: true, width: 330 },
+    island: null,
+    panes: [
+      { app: "browser", title: "Northwind · Sign in", html: `<div class="mk-app" id="vf-host">${pageHtml(SITES.northwind)}</div>`, width: 1.25 },
+      { app: "vault", title: "Vault", html: vaultHtml, width: 0.75 },
+    ],
+    focus: 0,
+  });
+  const web = f.bodies[0], vb = f.bodies[1];
+  let pop = null;
+
+  // Sidebar tabs switch the page: exact host decides whether Vault offers anything.
+  const tabRows = [...f.sidebar.querySelectorAll(".sb-item")].filter((r) => /northw|tidepool/i.test(r.querySelector(".sb-r").getAttribute("title") || ""));
+  const keys = ["northwind", "lookalike", "tidepool"];
+  tabRows.slice(0, 3).forEach((r, i) => r.addEventListener("click", (e) => { e.preventDefault(); go(keys[i]); tabRows.forEach((x, j) => { x.classList.toggle("sel", j === i); const b = x.querySelector(".sb-r"); j === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"); }); }));
+
+  function setUrl(u) { const t = f.band.querySelector(".bb-t"), b = f.band.querySelector(".bb-text"); if (t) t.textContent = u; if (b) b.setAttribute("aria-label", "Address: " + u + ". Search or type an address"); }
+  function go(k) {
+    site = k; if (pop) { pop.close(); pop = null; }
+    const s = SITES[k];
+    web.querySelector("#vf-host").innerHTML = pageHtml(s);
+    setUrl(s.url);
+    const ph = f.panes[0].querySelector(".phead .ttl"); if (ph) ph.textContent = s.name + (s.mode === "signup" ? " · Create account" : " · Sign in");
+    wirePage(); drawVault();
+  }
+  function wirePage() {
+    web.querySelectorAll("[data-field]").forEach((inp) => { inp.addEventListener("focus", () => offer(inp)); inp.addEventListener("click", () => { if (!pop) offer(inp); }); });
+    web.querySelector("#vf-form").addEventListener("submit", (e) => { e.preventDefault(); Mini.toast({ text: "Mock page", sub: "Signing in isn't part of this screen.", icon: "info", ms: 2500 }); });
+  }
+  function offer(inp) {
+    if (pop) { pop.close(); pop = null; }
+    const s = SITES[site];
+    if (!s.item && s.mode === "signin") return; // a look-alike gets no offer at all: the absence is the warning
+    const it = ITEMS.find((x) => x.id === s.item);
+    const html = s.mode === "signup"
+      ? `<div class="vo-head">${I("key", 11)}Mini Vault</div><button type="button" class="vo-item" data-o="gen">${logo(s.color, s.name, "lg")}<span class="tx">Use a strong password<small>20 characters, saved to Vault for ${esc(s.host)}</small></span></button><div class="vo-foot">${I("lock", 11)}Saved only after the page accepts it</div>`
+      : `<div class="vo-head">${I("key", 11)}Mini Vault · ${esc(s.host)}</div><button type="button" class="vo-item" data-o="fill">${logo(it.c, it.t, "lg")}<span class="tx">${esc(it.u)}<small>${esc(it.t)} · fill email and password</small></span>${I("hand", 14)}</button><div class="vo-foot">${I("shield", 11)}Matched by exact site. Touch ID to fill.</div>`;
+    pop = Mini.popover({ anchor: inp, html, width: 300, label: "Vault offer", role: "dialog" });
+    const r = Mini.rect(inp); pop.el.style.left = r.left + "px";
+    pop.el.addEventListener("click", (e) => { const b = e.target.closest("[data-o]"); if (!b) return; pop.close(); pop = null; b.dataset.o === "fill" ? touch(it) : gen(); });
+    pop.el.addEventListener("keydown", (e) => { if (e.key === "Escape") { pop && pop.close(); pop = null; inp.focus(); } });
+  }
+  function touch(it) {
+    const d = Mini.dialog({ title: "Fill Northwind?", sub: "Mini Vault wants to fill your sign-in on northwind.example.", width: 380,
+      html: `<div class="vt"><span class="fp">${I("hand", 26)}</span><div>Touch ID, or press Use password.</div></div>`,
+      footer: `<button type="button" class="btn sm ghost" data-t="no">Cancel</button><span style="flex:1"></span><button type="button" class="btn sm" data-t="pw">Use password…</button><button type="button" class="btn sm primary" data-t="ok">Touch ID</button>` });
+    d.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-t]"); if (!b) return; d.close();
+      if (b.dataset.t !== "ok") return;
+      web.querySelector("#vf-email").value = it.u; web.querySelector("#vf-pass").value = "••••••••••••••";
+      vb.querySelector("#vl-log").insertAdjacentHTML("afterbegin", `<li>${I("key", 12)}<span>Filled Northwind at northwind.example</span><span class="when">Just now</span></li>`);
+      Mini.toast({ text: "Filled Northwind", sub: "The password went into the page. Mini never showed it.", icon: "key" });
+      web.querySelector("#vf-form .go").focus();
+    });
+  }
+  function gen() {
+    web.querySelector("#vf-email").value = "sam@harbourlight.example"; web.querySelector("#vf-pass").value = "••••••••••••••••••••";
+    vb.querySelector("#vl-here").innerHTML = `${I("check", 13)}<span>Strong password ready for tidepool.example. Vault saves it after the page accepts the account.</span>`;
+    Mini.toast({ text: "Strong password filled", sub: "Saved to Vault once Tidepool accepts it.", icon: "key" });
+  }
+
+  function drawVault() {
+    const s = SITES[site], q = (vb.querySelector("#vl-q").value || "").toLowerCase();
+    const here = vb.querySelector("#vl-here");
+    here.className = "here" + (site === "lookalike" ? " warn" : "");
+    here.innerHTML = site === "lookalike"
+      ? `${I("warn", 13)}<span><b>Nothing offered at northwlnd.example.</b> Your Northwind sign-in is for northwind.example. If you expected an offer, this page may be a look-alike.</span>`
+      : site === "tidepool" ? `${I("plus", 13)}<span>No item for tidepool.example. Focus the password field and Vault offers a strong one.</span>`
+      : `${I("check", 13)}<span>1 item matches northwind.example. Focus a field in the page to fill it.</span>`;
+    vb.querySelector("#vl-list").innerHTML = ITEMS.filter((it) => !q || (it.t + it.u + it.host).toLowerCase().includes(q)).map((it) => `<div class="item-row${it.id === sel ? " selected" : ""}"><button type="button" class="item" data-i="${it.id}" aria-pressed="${it.id === sel}"><span class="item-icon" style="background:${it.c};color:#fff;box-shadow:none">${esc(it.t[0])}</span><span class="item-text"><strong>${esc(it.t)}</strong><small>${esc(it.u)} · ${esc(it.host)}</small></span>${I("right", 13)}</button></div>`).join("");
+    const it = ITEMS.find((x) => x.id === sel);
+    const RULES = [["ask", "Ask"], ["allow", "Allow"], ["never", "Never"]];
+    vb.querySelector("#vl-detail").innerHTML = `<div class="set-row"><div class="tx"><div class="ti">${esc(it.t)}</div><div class="su">Offered only at ${esc(it.host)}</div></div><button type="button" class="btn sm" id="vl-reveal">${I("eye", 13)}<span style="margin-left:5px">Reveal</span></button></div>
+      <div class="set-row"><div class="tx"><div class="ti">Agent access</div><div class="su">The agent's sign-in tool never sees the secret.</div></div><div role="radiogroup" aria-label="Agent access for ${esc(it.t)}" class="mini-seg" id="vl-rule">${RULES.map(([v, l]) => `<button type="button" role="radio" data-r="${v}" aria-checked="${v === it.rule}" tabindex="${v === it.rule ? 0 : -1}"${v === it.rule ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div></div>`;
+  }
+  vb.addEventListener("click", (e) => {
+    const i = e.target.closest("[data-i]"); if (i) { sel = i.dataset.i; drawVault(); return; }
+    const r = e.target.closest("[data-r]"); if (r) { const it = ITEMS.find((x) => x.id === sel), was = it.rule; it.rule = r.dataset.r; drawVault(); Mini.toast({ text: `Agent access for ${it.t}: ${r.textContent}`, icon: "agent", undo: () => { it.rule = was; drawVault(); } }); return; }
+    if (e.target.closest("#vl-reveal")) touchReveal();
+  });
+  vb.querySelector("#vl-q").addEventListener("input", drawVault);
+  function touchReveal() { Mini.toast({ text: "Touch ID to reveal", sub: "Hidden again after 10 seconds.", icon: "hand", ms: 2500 }); }
+  wirePage(); drawVault();
+})();
+</script>
+</body>
+</html>

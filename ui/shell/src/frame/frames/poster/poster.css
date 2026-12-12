@@ -1,0 +1,359 @@
+/* Poster, the frame of the Poster pack (frames/poster/PosterFrame.tsx). Every size, colour and timing is the mock's
+   (ui/mock/designs/poster.css); the mock's names map to the pack's tokens:
+     --m-bg → --ground, --m-fill → --field, --m-line → --hair, --m-ink → --ink, --m-ink2 → --muted, --m-ink3 → --faint,
+     --m-accent → --sys-accent, --m-find → --find; an app's colour --c and its ink --k → the pack's pair --x-cN / --x-kN.
+   No corner is rounded. Controls the mock draws under the shell's floor for a target are hit boxes (frames.css .frame-hit). */
+
+:root[data-frame="poster"] {
+  --po-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --po-w: round(clamp(240px, 21vw, 340px), 1px);  /* whole pixels: 21vw is 302.4px at 1440, which put every pane edge on .4px */ --po-band: 72px; --po-row: 32px; --po-traffic: 0px;
+  /* The mock's body line height (core.css: 400 15px/1.55). The kit's steps are 1.25, 1.45 (--lh) and 1.65; none is 1.55. */
+  --po-lh: 1.55;
+  /* frames.css: the stage starts where the field ends, flush, square; the seam is the mock's 10px bar of ink. */
+  --frame-left: var(--po-w); --frame-top: 0px;
+  --frame-seam: var(--ink); --frame-seam-held: var(--ink); --frame-seam-inset: 0px; --frame-seam-width: 10px;
+  /* The mock's panes are square at every width; the hosted field's address takes the line's free width. */
+  --frame-pane-radius: 0; --frame-field-grow: 1;
+  /* Empty pane slots (styles.css .slot-empty) are square and ringless like every Poster pane; the 4px rules between panes divide them. */
+  --pane-r: 0px; --slot-r: 0px; --slot-ring-w: 0px;
+}
+/* The mock's popovers: square, with a 3px ring of ink instead of a soft shadow (the pack's radius 0 already squares them). */
+:root[data-frame="poster"], :root[data-frame="poster"] .mini { --pop-shadow: 0 0 0 3px var(--ink); }
+/* The mock's palette, menus and toasts are flat paper, not glass (POSTER-2): the kit's materials are opaque in this frame, no blur and no rim. */
+:root[data-frame="poster"], :root[data-frame="poster"] .mini {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+  --mat-rim: 0 0 0 0 transparent;
+}
+/* The lifted-overlay tint (native.css) is restated on the surfaces themselves; restate Poster's paper there too. */
+:root[data-frame="poster"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
+/* A finger needs more room than a pointer. */
+:root[data-frame="poster"][data-pointer="coarse"] { --po-row: 44px; }
+/* Under macOS's window buttons the number starts below them. */
+:root[data-frame="poster"] .shell.traffic { --po-traffic: 28px; }
+
+:root[data-frame="poster"] .shell { background: var(--ground); }
+
+/* ───────────── the colour pairs: an app's colour and the ink that reads on it ───────────── */
+:root[data-frame="poster"] :is(.po-field, .po-band, .po-blk) { --c: var(--field); --k: var(--ink); }
+:root[data-frame="poster"] [data-pair="1"] { --c: var(--x-c1); --k: var(--x-k1); }
+:root[data-frame="poster"] [data-pair="2"] { --c: var(--x-c2); --k: var(--x-k2); }
+:root[data-frame="poster"] [data-pair="3"] { --c: var(--x-c3); --k: var(--x-k3); }
+:root[data-frame="poster"] [data-pair="4"] { --c: var(--x-c4); --k: var(--x-k4); }
+:root[data-frame="poster"] [data-pair="5"] { --c: var(--x-c5); --k: var(--x-k5); }
+:root[data-frame="poster"] [data-pair="6"] { --c: var(--x-c6); --k: var(--x-k6); }
+
+@keyframes po-slide { to { transform: translateX(300%); } }
+@keyframes po-sweep { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+@keyframes po-blink { 50% { opacity: 0; } }
+
+/* The mock's text runs at 1.55 with no tracking, and its headings keep the poster face (the shell's own heading face would replace it). */
+:root[data-frame="poster"] :is(.po-field, .po-band) { line-height: var(--po-lh); letter-spacing: normal; }
+:root[data-frame="poster"] :is(.po-name, .po-h, .po-tag) { font-family: var(--po-font); }
+
+/* ───────────── the field: a tall block of the focused app's colour ───────────── */
+:root[data-frame="poster"] .po-field {
+  position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--po-w); min-height: 0;
+  padding: calc(20px + var(--po-traffic)) var(--sp-5) 0; container-type: inline-size;
+  background: var(--c); color: var(--k); font-family: var(--po-font); transition: background-color .35s, color .35s;
+}
+:root[data-frame="poster"] .po-field button { margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; cursor: default; }
+:root[data-frame="poster"] .po-num { display: block; min-height: 1em; font-size: 15cqi; font-weight: 800; line-height: 1; letter-spacing: -.06em; }
+:root[data-frame="poster"] .po-head { min-height: calc(21cqi * .86); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); }
+:root[data-frame="poster"] .po-name { margin: 0; min-width: 0; font-size: 21cqi; font-weight: 800; line-height: .86; letter-spacing: -.065em; overflow-wrap: anywhere; }
+:root[data-frame="poster"] .po-field .po-lbtn { display: none; }
+
+:root[data-frame="poster"] .po-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--sp-6); }
+:root[data-frame="poster"] .po-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="poster"] .po-run::-webkit-scrollbar { display: none; }
+:root[data-frame="poster"] .po-run[data-more] :is(.po-pick, .po-h) { scroll-snap-align: start; }
+:root[data-frame="poster"] .po-run[data-more] { scroll-snap-type: y proximity; }
+/* More rows below (data-more, PosterFrame.tsx): a flat block of the field's colour stands on the foot's rule and says so, in place of
+   a row cut through by the rule. No gradient: the mock's only marks are flat colour and heavy rules. */
+:root[data-frame="poster"] .po-run[data-more]::after {
+  content: attr(data-below) " more \2193" / ""; position: sticky; bottom: 0; display: block; box-sizing: border-box; min-height: var(--po-more-h, 0px); padding: var(--sp-1) var(--sp-1) var(--sp-15); background: var(--c); color: var(--k);
+  font-size: var(--fs-meta); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
+}
+:root[data-frame="poster"] .po-run[data-bare] .po-h { display: none; }
+/* When even bare no row fits, the list keeps room for one row and its "More" (the app blocks below give way) instead of shrinking to a
+   sliver that the "More" block would cover whole: the first row stays on screen and the rest scroll under it. */
+:root[data-frame="poster"] .po-body:has(.po-run[data-bare]) { flex: 1 0 auto; }
+:root[data-frame="poster"] .po-run[data-bare] { flex: 0 0 calc(var(--po-row) + 27px); }
+:root[data-frame="poster"] .po-grp { margin-bottom: var(--sp-5); }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="poster"] .po-h {
+  margin: 0; padding: var(--sp-15) 0 var(--sp-1); border-top: 4px solid var(--k);
+  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: .04em; text-transform: uppercase;
+}
+:root[data-frame="poster"] .po-grp ul { margin: 0; padding: 0; list-style: none; }
+
+/* a numbered row, strictly left-aligned on one grid */
+:root[data-frame="poster"] .po-row { display: flex; align-items: center; min-height: var(--po-row); }
+:root[data-frame="poster"] .po-field .po-pick {
+  flex: 1; display: grid; grid-template-columns: 3ch minmax(0, 1fr); align-items: center; gap: var(--sp-2); min-width: 0; height: var(--po-row);
+  padding: 0 var(--sp-1); text-align: left; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium);
+}
+:root[data-frame="poster"] .po-pick b { font-weight: 800; font-variant-numeric: tabular-nums; }
+:root[data-frame="poster"] .po-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { background: var(--k); color: var(--c); }
+:root[data-frame="poster"] :is(.po-row[data-st="working"], .po-row[data-st="new"]) .po-pick span::after {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-left: var(--sp-2); background: currentColor; animation: po-blink 1s steps(1) infinite;
+}
+/* The close button: the mock's 32px square, shown on hover, focus, the current row and wherever there is no hover. */
+:root[data-frame="poster"] .po-field .po-x { --hit: 32px; --draw: 32px; opacity: 0; }
+:root[data-frame="poster"][data-pointer="coarse"] .po-field .po-x { --hit: 44px; --draw: 44px; }
+:root[data-frame="poster"] .po-row:is(:hover, :focus-within) .po-x,
+:root[data-frame="poster"] .po-row:has(.po-pick[aria-current="true"]) .po-x { opacity: 1; }
+@media (hover: none) { :root[data-frame="poster"] .po-field .po-x { opacity: 1; } }
+:root[data-frame="poster"] .po-field .po-x:hover { color: var(--c); }
+:root[data-frame="poster"] .po-x:hover::after { background: var(--k); }
+
+/* the Agent working: a bold block slides along a bar, and the bar opens the Agent */
+:root[data-frame="poster"] .po-field .po-work {
+  position: relative; display: flex; align-items: center; flex: none; height: 44px; margin-bottom: var(--sp-3); padding: 0 var(--sp-3); overflow: hidden;
+  background: var(--k); color: var(--c); font-size: calc(13px * var(--text-scale, 1)); font-weight: 800; letter-spacing: .02em; text-transform: uppercase;
+}
+:root[data-frame="poster"] .po-work i { position: absolute; inset: 0 auto 0 0; width: 28%; background: var(--c); animation: po-sweep 1.1s steps(14) infinite; }
+:root[data-frame="poster"] .po-work span { position: relative; }
+
+/* the apps as solid blocks, each its own colour, bled to the field's edges */
+:root[data-frame="poster"] .po-dock { order: 3; display: grid; grid-template-columns: 1fr 1fr; margin: 0 -20px; padding: 0; list-style: none; }
+:root[data-frame="poster"] .po-cell { position: relative; display: grid; min-width: 0; }
+:root[data-frame="poster"] .po-field .po-blk {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; box-sizing: border-box;
+  min-width: 0; height: 64px; padding: var(--sp-2) var(--sp-35); text-align: left; background: var(--c); color: var(--k);
+  border-bottom: 0 solid var(--k); transition: background-color .35s, color .35s;
+}
+:root[data-frame="poster"] .po-blk b { font-size: calc(12px * var(--text-scale, 1)); font-weight: 800; }
+:root[data-frame="poster"] .po-blk span { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: 800; letter-spacing: -.02em; }
+:root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 10px; }
+/* With more than six apps the pairs cycle, so a tile can wear the field's own colour and float in it (the 7th when the 1st is
+   current). The mock's only edges are heavy rules: such a tile gets a 3px frame in its ink, the weight of the mock's popover ring. */
+:root[data-frame="poster"] :is(.po-field[data-pair="1"] .po-blk[data-pair="1"], .po-field[data-pair="2"] .po-blk[data-pair="2"], .po-field[data-pair="3"] .po-blk[data-pair="3"],
+  .po-field[data-pair="4"] .po-blk[data-pair="4"], .po-field[data-pair="5"] .po-blk[data-pair="5"], .po-field[data-pair="6"] .po-blk[data-pair="6"]):not([aria-current="true"]) {
+  box-shadow: inset 0 0 0 3px var(--k); /* style-ok: a flat 3px rule in the tile's ink (the mock's ring weight), not a shadow */
+}
+:root[data-frame="poster"] .po-blk:is([data-st="open"], [data-working], [data-new])::after {
+  content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; background: var(--k);
+}
+:root[data-frame="poster"] .po-blk:is([data-working], [data-new])::after { animation: po-blink 1s steps(1) infinite; }
+:root[data-frame="poster"] .po-upd { position: absolute; top: 0; right: 0; }
+
+:root[data-frame="poster"] .po-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0; padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
+/* the person spans the row; the three keys (Search, Inbox, Layout) share the next as one group, edge to edge, so they cost the
+   lists one row. They wrap only when they cannot fit (Text size Larger in the 240px rail), where the row used to run 12px
+   past the rail's edge and over the page beside it */
+:root[data-frame="poster"] .po-foot .po-me { flex: 0 0 100%; min-width: 0; }
+:root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox) {
+  display: flex; align-items: center; gap: var(--sp-25); height: 40px; padding: 0 var(--sp-1); text-align: left;
+  font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-bold); white-space: nowrap;
+}
+:root[data-frame="poster"][data-pointer="coarse"] .po-field :is(.po-me, .po-key, .po-inbox) { height: 44px; }
+/* The inbox row (Poster has no top bar): bell, the word, and the unread count set inline in ink, not a floating dot. */
+:root[data-frame="poster"] .po-inbox { width: auto; color: inherit; background: none; }
+:root[data-frame="poster"] .po-inbox .tb-inbox-badge { position: static; background: var(--k); color: var(--c); border-radius: 0; }
+:root[data-frame="poster"] .po-me b { display: grid; place-items: center; flex: none; width: 28px; height: 28px; background: var(--k); color: var(--c); font-size: calc(13px * var(--text-scale, 1)); }
+:root[data-frame="poster"] .po-me span { min-width: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="poster"] .po-me small { display: block; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
+/* The hover underlines come after every plain span rule above (a hover rule outranks them, so it must not precede one). */
+:root[data-frame="poster"] .po-pick:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:root[data-frame="poster"] .po-work:hover span { text-decoration: underline; text-underline-offset: 3px; }
+:root[data-frame="poster"] .po-blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
+:root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* Pressed (the mock has none): a tile swaps its pair, ink ground and field-colour type, at once rather than over the .35s fade; text keys and icon keys press 1px down. */
+:root[data-frame="poster"] .po-field .po-blk:active { background: var(--k); color: var(--c); transition: none; }
+:root[data-frame="poster"] :is(.po-me, .po-pick, .po-work, .po-lbtn, .po-ib, .po-x):active > *,
+:root[data-frame="poster"] :is(.po-key, .po-inbox):active { transform: translateY(1px); }
+/* Every control state has its own mark, in the pair's own ink and field colour (so it holds in light and dark): hover is the mock's underline plus a
+   rule of ink (4px on a row's left edge, 3px under a key, 6px under a tile); pressed swaps the pair; a selected icon key is the swap with a rule inside.
+   The mock stops at the underline; that left hover too faint to find on a field-coloured block. */
+:root[data-frame="poster"] .po-field .po-pick:hover:not([aria-current="true"]) { box-shadow: inset 4px 0 0 var(--k); /* style-ok: a flat rule of ink, the mock's heavy-rule language, not a shadow */ }
+:root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox, .po-work):hover { box-shadow: inset 0 -3px 0 var(--k); /* style-ok: a flat rule of ink under the key */ }
+:root[data-frame="poster"] .po-field .po-blk::before { content: ""; position: absolute; inset: auto 0 0 0; height: 0; background: var(--k); pointer-events: none; }
+:root[data-frame="poster"] .po-field .po-blk:hover:not([aria-current="true"])::before { height: 6px; }
+:root[data-frame="poster"] .po-field .po-blk:active::before { height: 0; }
+:root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox):active,
+:root[data-frame="poster"] .po-field .po-pick:active:not([aria-current="true"]) { background: var(--k); color: var(--c); box-shadow: none; }
+:root[data-frame="poster"] .po-field .po-lbtn:active { background: var(--k); color: var(--c); }
+:root[data-frame="poster"] .po-field .po-pick[aria-current="true"]:active { background: var(--c); color: var(--k); box-shadow: inset 0 0 0 3px var(--k); /* style-ok: a flat ring of ink; the current row flips back to the field while pressed */ }
+:root[data-frame="poster"] :is(.po-ib, .po-x):active::after { background: var(--k); box-shadow: inset 0 0 0 3px var(--c); /* style-ok: a flat ring of the field colour inside the swapped key */ }
+:root[data-frame="poster"] .po-ib[aria-pressed="true"]::after { box-shadow: inset 0 -4px 0 var(--c); /* style-ok: a flat rule of the field colour under the selected key */ }
+:root[data-frame="poster"] :is(.po-ib, .po-x, .po-lbtn):disabled { opacity: .5; }
+/* The Browser band's own keys (BrowserBand.tsx): the kit's soft hover tint is invisible on a field colour, so they take the same swap. */
+:root[data-frame="poster"] .po-band .bb-btn { border-radius: 0; color: inherit; }
+:root[data-frame="poster"] .po-band .bb-btn:hover:not(:disabled) { background: var(--k); color: var(--c); }
+:root[data-frame="poster"] .po-band .bb-btn:active:not(:disabled) { background: var(--k); color: var(--c); box-shadow: inset 0 0 0 3px var(--c); /* style-ok: a flat ring inside the swapped key */ }
+:root[data-frame="poster"] .po-band .bb-btn.on { background: var(--k); color: var(--c); box-shadow: inset 0 -4px 0 var(--c); /* style-ok: a flat rule under the selected key */ }
+:root[data-frame="poster"] .po-band .bb-btn:disabled { opacity: .5; }
+:root[data-frame="poster"] :is(.po-field, .po-band) :focus-visible { outline: 3px solid var(--k); outline-offset: 2px; }
+:root[data-frame="poster"] .po-field .po-blk:focus-visible { outline-offset: -5px; }
+/* The tab list scrolls and clips at its edges, so its rows draw the ring inside; the current row is the field's ink, so its ring takes the field colour. */
+:root[data-frame="poster"] .po-run :focus-visible { outline-offset: -3px; }
+:root[data-frame="poster"] .po-run .po-pick[aria-current="true"]:focus-visible { outline-color: var(--c); }
+
+/* ───────────── a pane head: a band in the pane app's colour ───────────── */
+:root[data-frame="poster"] .po-band {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 var(--sp-3); box-sizing: border-box;
+  min-height: var(--po-band); padding: 0 var(--sp-3) 0 var(--sp-4); background: var(--c); color: var(--k); font-family: var(--po-font);
+  border-bottom: 8px solid transparent; transition: background-color .35s, color .35s;
+}
+:root[data-frame="poster"] .po-band[data-focus] { border-bottom-color: var(--ink); }
+/* An empty pane slot (Panes.tsx EmptySlot, no frame head of its own) wears the band's height and tag in ink, so it reads as a pane
+   waiting for an app, not as a hole; its text and buttons sit below the band. */
+:root[data-frame="poster"] .panes > .slot-empty { position: relative; box-sizing: border-box; padding-top: var(--po-band); }
+:root[data-frame="poster"] .panes > .slot-empty::before {
+  content: "Empty" / ""; position: absolute; inset: 0 0 auto 0; box-sizing: border-box; display: flex; align-items: center; height: var(--po-band); padding: 0 var(--sp-3) var(--sp-2) var(--sp-4);
+  background: var(--ink); color: var(--raised); font-family: var(--po-font); font-size: var(--fs-body); font-weight: 800; letter-spacing: -.01em; text-transform: uppercase;
+}
+:root[data-frame="poster"] .po-tag {
+  align-self: center; min-width: 5.2em; margin: 0 var(--sp-2) 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: calc(13px * var(--text-scale, 1)); font-weight: 800; letter-spacing: -.01em; text-transform: uppercase;
+}
+:root[data-frame="poster"] .po-tools { display: flex; align-items: center; align-self: center; gap: var(--sp-05); }
+:root[data-frame="poster"] .po-band .po-ib { --hit: 40px; --draw: 40px; color: inherit; transition: color var(--t-swap); }
+:root[data-frame="poster"][data-pointer="coarse"] .po-band .po-ib { --hit: 44px; --draw: 44px; }
+:root[data-frame="poster"] .po-ib::after { transition: background-color var(--t-swap); }
+:root[data-frame="poster"] .po-band .po-ib:is(:hover, [aria-pressed="true"]) { color: var(--c); }
+:root[data-frame="poster"] .po-ib:is(:hover, [aria-pressed="true"])::after { background: var(--k); }
+/* A key that is on is the hovered key's ink block already (the mock draws both alike) and carries a 4px rule of the field's colour at its foot, so the
+   pointer over it doubles that rule: the same rule at the same height would leave the selected key looking unanswered. */
+:root[data-frame="poster"] .po-ib[aria-pressed="true"]:hover::after { box-shadow: inset 0 calc(-1 * var(--sp-2)) 0 var(--c); }
+
+/* The hosted field: the mock's 40px line (rule included), 18px/700, over a 4px rule of the band's ink (8px while focused, drawn inside the 40px), 8px off the bottom. */
+:root[data-frame="poster"] .po-band .po-line {
+  display: flex; align-items: center; gap: var(--sp-05); align-self: end; box-sizing: border-box; min-width: 0; height: 40px; margin-bottom: var(--sp-2);
+  border-bottom: 4px solid var(--k); color: inherit;
+}
+:root[data-frame="poster"] .po-band span.po-line { border-bottom: 0; }
+:root[data-frame="poster"] .po-band .po-line:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: inset 0 calc(-1 * var(--sp-1)) 0 var(--k); }
+:root[data-frame="poster"] .po-line .bb-pill { height: 100%; margin-left: 0; color: inherit; font: 700 calc(18px * var(--text-scale, 1))/1 var(--po-font); letter-spacing: -.02em; }
+:root[data-frame="poster"] .po-line :is(.bb-ic, .bb-lock, .bb-pill .bb-t.ph, .bb-tag) { color: inherit; }
+/* The lock chip is square like everything else in the band. */
+:root[data-frame="poster"] .po-line .bb-lock { border-radius: 0; }
+:root[data-frame="poster"] .po-line .bb-pill .bb-t.ph { opacity: .78; }
+/* Every button on the line, the page items on its right included, is drawn in the band's ink and swaps the pair under the pointer. */
+:root[data-frame="poster"] .po-line :is(.bb-left, .bb-right) button { color: inherit; }
+:root[data-frame="poster"] .po-line :is(.bb-left, .bb-right) button:hover:not(:disabled) { background: var(--k); color: var(--c); }
+:root[data-frame="poster"] .po-line :is(.bb-left, .bb-right) button:disabled { opacity: .5; }
+/* A busy pane (its app working): a block of ink slides along the band's bottom. */
+:root[data-frame="poster"] .po-band[data-working]::after {
+  content: ""; position: absolute; left: 0; bottom: 0; width: 24%; height: 8px; background: var(--k); animation: po-slide 1s steps(16) infinite;
+}
+
+/* ───────────── narrow: the field becomes a short band above the page, the lists a drop-down ───────────── */
+/* a short window: the twelve-app grid keeps its height, so the field gives up its numeral and some of the name's size, which
+   leaves the lists rows to show (at 700px tall they were squeezed to nothing under the rule) */
+@media (min-width: 721px) and (max-height: 780px) {
+  :root[data-frame="poster"] .po-num { display: none; }
+  :root[data-frame="poster"] .po-name { font-size: 12cqi; }
+  :root[data-frame="poster"] .po-head { min-height: calc(12cqi * .86); }
+  :root[data-frame="poster"] .po-body { margin-top: var(--sp-3); }
+  :root[data-frame="poster"] .po-foot { padding: var(--sp-2) 0; }
+}
+/* Shorter than 660px the six-row app grid (384px) would leave the Tabs list under 60px: no row, only "More". The blocks drop to
+   44px (number over name, tight padding), which hands the list 120px more. */
+@media (min-width: 721px) and (max-height: 660px) {
+  :root[data-frame="poster"] .po-field .po-blk { height: 44px; padding-block: var(--sp-1); }
+}
+/* Shorter than 540px nothing more can give: the list keeps its one row and "More", and the field itself scrolls, so the foot and the
+   app blocks stay clear of each other and everything stays reachable. */
+@media (min-width: 721px) and (max-height: 540px) {
+  :root[data-frame="poster"] .po-field { overflow-y: auto; scrollbar-width: none; }
+  :root[data-frame="poster"] .po-field::-webkit-scrollbar { display: none; }
+  :root[data-frame="poster"] .po-field > * { flex-shrink: 0; }
+}
+@media (max-width: 720px) {
+  :root[data-frame="poster"] {
+    --po-band: 56px;
+    /* The band's height is fixed from the mock's numbers: 12px padding, the one-line name (or the 40px button), 12px, the 40px
+       dock; a finger's 44px button and blocks grow it by their difference. */
+    --po-name: clamp(40px, 14vw, 64px);
+    --po-tap: 40px;
+    --frame-left: 0px; --frame-top: calc(12px + max(var(--po-tap), var(--po-name) * .86) + 12px + var(--po-tap));
+  }
+  :root[data-frame="poster"][data-pointer="coarse"] { --po-tap: 44px; }
+  :root[data-frame="poster"] .shell.traffic { --po-traffic: 0px; }
+  :root[data-frame="poster"] .po-field {
+    right: var(--safe-right, 0px); bottom: auto; z-index: 10; width: auto; height: var(--frame-top);
+    padding: var(--sp-3) var(--sp-4) 0 calc(16px + var(--frame-traffic-left, 0px));
+  }
+  :root[data-frame="poster"] .po-num { display: none; }
+  :root[data-frame="poster"] .po-head { margin-top: 0; min-height: 0; align-items: center; }
+  :root[data-frame="poster"] .po-name { flex: 1; container-type: inline-size; font-size: var(--po-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal;
+    /* The name is clipped to its box for the ellipsis, and the .86 line height is shorter than the glyphs: the box takes .2em more below, pulled back by a negative margin, so g, y and p keep their tails. */
+    padding-bottom: .2em; margin-bottom: -.2em; /* style-ok: em of the name's own size, the descender room */ }
+  /* The name fits the room beside the window buttons and LISTS: the mock's clamp, down to what --po-len characters need at the face's
+     ~.54em average advance, never under 28px (a longer name keeps the ellipsis). */
+  :root[data-frame="poster"] .po-nm { display: block; padding-bottom: .2em; margin-bottom: -.2em; /* style-ok: em of the name's own size, the descender room */ overflow: hidden; text-overflow: ellipsis; font-size: min(var(--po-name), max(calc(28px * var(--text-scale, 1)), calc(100cqi / (var(--po-len, 8) * .54)))); /* style-ok: a fit to the box, bounded by the mock's own clamp */ }
+  :root[data-frame="poster"] .po-field .po-lbtn {
+    display: block; flex: none; height: var(--po-tap); padding: 0 var(--sp-35); background: var(--k); color: var(--c);
+    font-size: calc(14px * var(--text-scale, 1)); font-weight: 800; text-transform: uppercase;
+  }
+  :root[data-frame="poster"] .po-field .po-lbtn:focus-visible { outline-offset: 3px; }
+  /* The mock gives LISTS no hover and hides the block's name here, which carried the block's: both underline their type, as the wide width does. */
+  :root[data-frame="poster"] :is(.po-field .po-lbtn:hover, .po-blk:hover b) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  /* The Lists key is ink with field-colour type: hover also draws a rule of the field colour inside; pressed flips it to the field with a ring of ink. */
+  :root[data-frame="poster"] .po-field .po-lbtn:hover { box-shadow: inset 0 -4px 0 var(--c); /* style-ok: a flat rule of the field colour inside the key */ }
+  :root[data-frame="poster"] .po-field .po-lbtn:active { background: var(--c); color: var(--k); box-shadow: inset 0 0 0 3px var(--k); /* style-ok: a flat ring of ink inside the pressed key */ }
+  /* The band is 56px here and its keys sit 2px off its top: the ring would be cut by the pane's edge, so it is drawn inside the key (over the fill, in the field colour, when the key is swapped). */
+  :root[data-frame="poster"] .po-band :is(.po-ib, .bb-btn):focus-visible { outline-offset: -3px; }
+  :root[data-frame="poster"] .po-band :is(.po-ib, .bb-btn):focus-visible:hover { outline-color: var(--c); }
+  /* One row of blocks however many apps there are, so the band keeps its height. */
+  :root[data-frame="poster"] .po-dock { order: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: var(--sp-3) -16px 0 calc(-16px - var(--frame-traffic-left, 0px)); }
+  :root[data-frame="poster"] .po-field .po-blk { height: var(--po-tap); padding: var(--sp-15) 0 var(--sp-1) var(--sp-2); }
+  :root[data-frame="poster"] .po-blk span { display: none; }
+  :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 6px; }
+  :root[data-frame="poster"] .po-body {
+    display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: calc(62 * var(--dvh)); margin: 0; padding: var(--sp-4) var(--sp-4) 0; overflow-y: auto;
+    background: var(--c); color: var(--k); border-bottom: 8px solid var(--k);
+  }
+  :root[data-frame="poster"] .po-field[data-open] .po-body { display: flex; }
+  :root[data-frame="poster"] .po-run { flex: none; overflow: visible; }
+  :root[data-frame="poster"] .po-band { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tag tools" "line line"; padding: 0 var(--sp-2) 0 var(--sp-3); }
+  :root[data-frame="poster"] .po-tag { grid-area: tag; min-width: 0; min-height: 44px; display: flex; align-items: center; }
+  /* The tag is a flex box here (to centre its line in the 44 px row), so the name is cut in its own box. */
+  :root[data-frame="poster"] .po-tag > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :root[data-frame="poster"] .po-tools { grid-area: tools; min-height: 44px; }
+  :root[data-frame="poster"] .po-band .po-line { grid-area: line; }
+  /* A pane with no hosted field (the Agent's) is one row: the empty line holds no room here, so the band is --po-band tall. */
+  :root[data-frame="poster"] .po-band span.po-line { display: none; }
+}
+
+/* ───────────── reduced motion: nothing slides or blinks; colour changes at once ───────────── */
+/* The setting's mark and the system's media query cannot share a selector list; the two blocks below must stay identical. */
+:root[data-frame="poster"][data-motion="reduced"] .po-work i,
+:root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after,
+:root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick span::after,
+:root[data-frame="poster"][data-motion="reduced"] .po-blk::after { animation: none; }
+:root[data-frame="poster"][data-motion="reduced"] .po-work i { width: 100%; opacity: .35; }
+:root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after { width: 100%; }
+:root[data-frame="poster"][data-motion="reduced"] :is(.po-field, .po-band, .po-blk) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-work i,
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after,
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-blk::after { animation: none; }
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-work i { width: 100%; opacity: .35; }
+  :root[data-frame="poster"]:not([data-motion="full"]) .po-band[data-working]::after { width: 100%; }
+  :root[data-frame="poster"]:not([data-motion="full"]) :is(.po-field, .po-band, .po-blk) { transition: none; }
+}
+
+/* ───────────── forced colours: the current row, the current block, open apps and working marks stay distinguishable ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="poster"] :is(.po-field, .po-band) { border-color: CanvasText; }
+  :root[data-frame="poster"] .po-field { border-right: 4px solid CanvasText; }
+  :root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :root[data-frame="poster"] .po-field .po-blk { border: 1px solid CanvasText; }
+  :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom: 10px solid Highlight; }
+  /* At the narrow width the current block's rule is 6px, as outside forced colours. */
+  @media (max-width: 720px) {
+    :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 6px; }
+  }
+  :root[data-frame="poster"] .po-blk::after,
+  :root[data-frame="poster"] .po-row[data-st] .po-pick span::after,
+  :root[data-frame="poster"] .po-band[data-working]::after { forced-color-adjust: none; background: Highlight; }
+  :root[data-frame="poster"] :is(.po-work, .po-me b, .po-lbtn) { border: 2px solid CanvasText; }
+}

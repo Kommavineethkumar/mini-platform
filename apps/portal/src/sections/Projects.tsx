@@ -6,14 +6,14 @@ import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
-import { AccessNotices, ProjectUnavailable } from "./AccessNotices";
+import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
-import type { Project, ProjectSummary } from "../types";
+import type { AccessNotice, Project, ProjectSummary } from "../types";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -26,7 +26,7 @@ export function openBoard(s: Session, where: { workspaceId: string; projectId?: 
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
-    toast("Team board could not be opened. Check that it is installed for this workspace.", "error");
+    toast("Board could not be opened. Check that it is installed for this workspace.", "error");
   }
 }
 
@@ -56,6 +56,7 @@ export function Projects() {
   }, [org, wsKey], false, ["tasks", "tree"]);
 
   const [q, setQ] = useState("");
+  const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
   const [sort, setSort] = useState<RowSort>("attention");
@@ -64,23 +65,29 @@ export function Projects() {
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
-  const rows = useMemo(() => sortRows(filterRows(all, { q, workspace: ws, scope }), sort), [all, q, ws, scope, sort]);
+  const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
-  const loadingCounts = tasks.data === undefined && !tasks.error && summaries.data === undefined;
+  const missingTaskList = tasks.data === undefined;
+  const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
+  const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
+  // Projects (and workspaces) this person lost sit in the list as "Removed" rows until they dismiss them (PTL-23).
+  const notices = useAccessNotices();
+  const lost = scope === "all" && !ws ? lostMatching(notices.list, typed) : [];
+  const inCards = view === "cards" && rows.length > 0;
 
   return (
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
         right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
-      {s.nav.params.project && !open ? <ProjectUnavailable id={s.nav.params.project} /> : <AccessNotices />}
+      {s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
-        <StatCard n={sum.open} label="Open tasks" loading={loadingCounts} />
-        <StatCard n={sum.overdue} label="Overdue" loading={loadingCounts} tone={sum.overdue > 0 ? "danger" : undefined} />
-        <StatCard n={sum.mineOpen} label="Assigned to you" loading={loadingCounts} />
-        <StatCard n={sum.attention} label="Need attention" loading={loadingCounts} tone={sum.attention > 0 ? "warn" : undefined} />
+        <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
+        <StatCard n={sum.overdue} label="Overdue" loading={unknownTotals} tone={sum.overdue > 0 ? "danger" : undefined} />
+        <StatCard n={sum.mineOpen} label="Assigned to you" loading={missingTaskList} />
+        <StatCard n={sum.attention} label="Need attention" loading={unknownTotals} tone={sum.attention > 0 ? "warn" : undefined} />
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
@@ -93,6 +100,9 @@ export function Projects() {
         {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
       </div>
 
+      {!inCards && lost.length > 0 && (
+        <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
+      )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
         <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
           action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
@@ -102,19 +112,28 @@ export function Projects() {
         <Roadmap rows={rows} today={today} onOpen={(key, tab) => setOpenKey({ key, tab })} />
       ) : (
         <ul class="portal-cards portal-list" aria-label="Projects">
-          {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today} loading={loadingCounts} onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
+          <NoticeItems list={lost} onChanged={notices.reload} />
+          {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today}
+            countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
+            onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
         </ul>
       )}
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} tasks={tasksOf(open, tasks.data ?? [])} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }
 
+/** The notices a search still matches: by the project or workspace name, as the project rows are. */
+export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
+  const t = q.trim().toLowerCase();
+  return t ? list.filter((n) => n.scopeName.toLowerCase().includes(t)) : list;
+}
+
 function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" | "warn" }) {
   return (
-    <div class="card" style={{ padding: "10px 14px" }}>
+    <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}>
       <Stat n={<span class="num" style={{ color: tone ? `var(--${tone}-ink)` : undefined }}>{loading ? "–" : n}</span>} label={label} size={22} />
     </div>
   );
@@ -128,7 +147,7 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
       <div role="img" aria-label={words}>
         {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--progress)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 8 }} aria-hidden="true">
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>
         {row.total > 0 && <span class="num" style={{ marginLeft: "auto" }}>{row.pct}%</span>}
       </div>
@@ -136,19 +155,21 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   );
 }
 
-function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow; today: string; loading: boolean; onOpen: () => void; onBoard: () => void }) {
+function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
   return (
-    <article class="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10, height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
-        <button type="button" class="portal-rowbtn" onClick={onOpen} style={{ padding: "2px 4px", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
+    <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
+        <button type="button" class="portal-rowbtn" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
-        {!loading && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {(countsStatus === "known" || row.healthFrom !== "tasks") && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
-      <Progress row={row} />
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
+        {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
+      </span>}
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         {row.overdue > 0 && <Pill kind="danger">{plural(row.overdue, "overdue task")}</Pill>}
         {row.blocked > 0 && <Pill kind="warn">{row.blocked} blocked</Pill>}
@@ -157,7 +178,7 @@ function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow
         {!row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill kind="neutral">{dueText(row.nextDue, today)}</Pill>}
         <Pill kind="neutral">{row.roleLabel}</Pill>
       </div>
-      <div style={{ display: "flex", gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" icon="kanban" onClick={onBoard}>Open board</Button>
         <Button size="sm" onClick={onOpen}>Details</Button>
       </div>

@@ -3,6 +3,7 @@
 // if the role may open it, and a failed fetch shows an error that retries.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import type { Session } from "./session";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,12 +70,23 @@ describe("entry", () => {
 });
 
 describe("sections", () => {
-  const mount = async (s: Session) => {
+  const mount = async (s: Session, answer?: AnswerLaunch) => {
     vi.doUnmock("./app");
     const { SessionProvider } = await import("./session");
     const { Shell } = await import("./app");
-    act(() => render(h(SessionProvider, { session: s }, h(Shell, { session: s, pendingSection: null, clearPending: () => {} })), root));
+    act(() => render(h(SessionProvider, { session: s }, h(Shell, { session: s, pendingSection: null, clearPending: () => {}, answer })), root));
   };
+
+  it("opens one answer only for the matching Portal organisation", async () => {
+    const id = `snap_${"a".repeat(64)}`;
+    const denied = session("member", "home");
+    await mount(denied, { id, org: "other-org" });
+    expect(denied.go).not.toHaveBeenCalled();
+    act(() => render(null, root));
+    const permitted = session("member", "home");
+    await mount(permitted, { id, org: "org1" });
+    await vi.waitFor(() => expect(permitted.go).toHaveBeenCalledExactlyOnceWith("shared", { tab: "snapshots", snapshot: id }));
+  });
 
   it("fetches only the open section, and the section still reads the session", async () => {
     await mount(session("member", "home"));
@@ -114,4 +126,15 @@ describe("sections", () => {
     await mainText("Approvals of Acme");
     expect(loaded.modules).toEqual(["Approvals"]);
   });
+});
+
+it("matches an answer launch only in the original account, workspace and project", () => {
+  const id = `snap_${"a".repeat(64)}`;
+  const context = { account: "acct", org: "acct/org1", workspace: "acct/workspace", project: "acct/project" };
+  const request = { section: "shared", account: "acct", org: "org1", workspace: context.workspace, project: context.project, answerSnapshot: id };
+  expect(answerLaunch(request, context)).toEqual({ id, org: "org1" });
+  expect(answerLaunch(request, { ...context, project: "acct/other" })).toBeUndefined();
+  expect(answerLaunch(request, { ...context, workspace: "acct/other" })).toBeUndefined();
+  expect(answerLaunch(request, { ...context, account: "other" })).toBeUndefined();
+  expect(answerLaunch({ ...request, answerSnapshot: "public-token" }, context)).toBeUndefined();
 });

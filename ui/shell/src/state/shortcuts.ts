@@ -1,0 +1,147 @@
+// Settings › Shortcuts and the Hyper key, the live half (the pure half is shortcutsModel.ts): the person's keys (core
+// setting `shortcuts`), the key dispatch the frame's handler asks first, Caps Lock as Hyper inside this window, and
+// whether the Hyper map is lit. Only keys change here: a chord runs the same command the bar runs, under the same rules.
+import { computed, signal } from "@preact/signals";
+import { platformKind } from "@mini/kit";
+import { api } from "../api/client";
+import { runCommandSoon } from "../frame/commandsLoader";
+import { labHyper } from "./labs";
+import {
+  bindings, chordFromEvent, chordHints, dispatchFor, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
+  bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
+} from "./shortcutsModel";
+import { eventTaps, openView, readSetting, failToast, toast } from "./store";
+
+export const shortcutOs: Os = osOf(platformKind());
+
+export const shortcutPrefs = signal<ShortcutPrefs>(EMPTY_PREFS);
+/** True while the Shortcuts page records a chord: no key runs anything then. */
+export const recordingChord = signal(false);
+/** Caps Lock is down in this window (only counted while "Caps Lock is Hyper" is on). */
+export const capsDown = signal(false);
+/** Hyper is held (⌃⌥⇧⌘, or Caps Lock when it is Hyper) long enough to light the map. */
+export const hyperHeldLit = signal(false);
+/** The page's "Hold Hyper" button is pressed. */
+export const mapButtonHeld = signal(false);
+/** The page's "Keep the map lit": the map stays on while the Shortcuts page is open. */
+export const mapKeepLit = signal(false);
+
+/** Every chord in use now. */
+export const activeBindings = computed<Binding[]>(() => bindings(shortcutPrefs.value.overrides, { os: shortcutOs, hyper: labHyper.value }));
+/** Caps Lock counts as Hyper: the lab is on and the person turned the switch on. */
+export const capsIsHyper = computed(() => labHyper.value && shortcutPrefs.value.capsHyper);
+/** Draw the Hyper map over the window. */
+export const hyperMapLit = computed(() => labHyper.value && (hyperHeldLit.value || mapButtonHeld.value || mapKeepLit.value));
+
+export async function loadShortcutPrefs(): Promise<void> {
+  const s = await api.coreSettings().catch(() => null);
+  if (!s) return;
+  const next = parsePrefs(readSetting<unknown>(s as Record<string, unknown>, SHORTCUTS_KEY, null));
+  if (JSON.stringify(next) !== JSON.stringify(shortcutPrefs.peek())) shortcutPrefs.value = next;
+}
+
+/** Keep `p` and store it under its own key; on failure the earlier keys come back and a toast says why. */
+export async function saveShortcutPrefs(p: ShortcutPrefs): Promise<boolean> {
+  const before = shortcutPrefs.peek();
+  shortcutPrefs.value = p;
+  try { await api.saveCoreSettings({ [SHORTCUTS_KEY]: serializePrefs(p) }); return true; }
+  catch (e) { shortcutPrefs.value = before; failToast(e); return false; }
+}
+
+/** Told the command a key press ran (a moved key or a Hyper chord), after it runs: first-run hints retire on it (state/firstHints.ts). */
+export const keyRunTaps = new Set<(cmd: string) => void>();
+const tapKeyRun = (cmd: string): void => { for (const t of keyRunTaps) t(cmd); };
+
+/** Run what a chord is bound to: a shell command, or `open:<appId>` to open that app. */
+export function runBinding(cmd: string): void {
+  if (cmd.startsWith("open:")) { openView({ appId: cmd.slice(5) }); return; }
+  runCommandSoon(cmd);
+}
+
+/**
+ * The frame asks this first for every key press. "run": a moved key or a Hyper chord ran (the press is the shell's now).
+ * "pass": a default key whose action has moved away, so the shell leaves the press to the page. "default": the shell's
+ * own handler decides, as before.
+ */
+export function shortcutKey(e: KeyboardEvent): "run" | "pass" | "default" {
+  if (recordingChord.peek() || e.isComposing || e.defaultPrevented || isModifierKey(e)) return "default";
+  const chord = chordFromEvent(e, shortcutOs, capsIsHyper.peek() && capsDown.peek());
+  const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
+  if (d.kind === "run") {
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) { runBinding(d.cmd); tapKeyRun(d.cmd); } // a held key repeats: one press, one action
+    return "run";
+  }
+  return d.kind;
+}
+
+/** A Hyper chord an app frame forwarded (`shell.hyper`, the physical key's code): run what it is bound to, if anything. */
+export function runForwardedHyper(code: string): boolean {
+  if (!labHyper.peek() || recordingChord.peek()) return false;
+  const chord = chordFromEvent({ key: "", code, ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }, shortcutOs);
+  const d = dispatchFor(chord, activeBindings.peek(), shortcutOs);
+  if (d.kind !== "run") return false;
+  runBinding(d.cmd);
+  tapKeyRun(d.cmd);
+  return true;
+}
+
+/** A reserved combo an app frame forwarded (`shell.key`): false when its action has moved to another key. */
+export function shellKeyStillBound(combo: string): boolean {
+  const chord = canonical(combo, shortcutOs);
+  return !chord || dispatchFor(chord, activeBindings.peek(), shortcutOs).kind === "default";
+}
+
+/** Each command's chord as the person has it now; reading it in a render re-runs that render when a binding changes. */
+export const activeChordHints = computed(() => chordHints(activeBindings.value));
+
+/** A command's key now (its "key" slot), or null when it has none. */
+export const keyFor = (cmd: string): string | null => bindingOf(shortcutPrefs.peek().overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.peek() });
+
+// ---------------------------------------------------------------- holding Hyper
+
+const LIGHT_AFTER_MS = 350;
+let lightTimer: ReturnType<typeof setTimeout> | undefined;
+function holding(on: boolean): void {
+  if (!on) { clearTimeout(lightTimer); lightTimer = undefined; hyperHeldLit.value = false; return; }
+  if (hyperHeldLit.peek() || lightTimer) return;
+  // A short wait, so typing a Hyper chord quickly does not flash the map.
+  lightTimer = setTimeout(() => { lightTimer = undefined; hyperHeldLit.value = true; }, LIGHT_AFTER_MS);
+}
+
+/** Follow Caps Lock and the four modifiers on this window's keyboard. Exported for tests. */
+export function onHyperKey(e: KeyboardEvent): void {
+  if (e.code === "CapsLock" || e.key === "CapsLock") capsDown.value = e.type === "keydown";
+  if (!labHyper.peek()) { holding(false); return; }
+  const held = hyperHeld(e) || (capsIsHyper.peek() && capsDown.peek());
+  // Holding ⌥ alone is never Hyper: it belongs to Copy as call.
+  holding(held && (e.type === "keyup" || isModifierKey(e)));
+}
+
+let wired = false;
+/** Load the keys, follow changes from other windows, and watch for Hyper. Idempotent. */
+export function wireShortcuts(): void {
+  if (wired) return;
+  wired = true;
+  void loadShortcutPrefs();
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => k === SHORTCUTS_KEY || (typeof k === "string" && k.startsWith(`${SHORTCUTS_KEY}.`)))) void loadShortcutPrefs();
+  });
+  if (typeof window === "undefined") return;
+  window.addEventListener("keydown", onHyperKey, true);
+  window.addEventListener("keyup", onHyperKey, true);
+  // Leaving the window (or an app frame taking the keyboard) ends a hold: no keyup comes back here.
+  window.addEventListener("blur", () => { capsDown.value = false; holding(false); });
+}
+
+/** Test hook. */
+export function resetShortcutsForTest(): void {
+  shortcutPrefs.value = EMPTY_PREFS;
+  recordingChord.value = false;
+  capsDown.value = false;
+  mapButtonHeld.value = false;
+  mapKeepLit.value = false;
+  holding(false);
+}

@@ -2,18 +2,60 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, Tabs } from "@mini/kit";
 import { preview } from "../core/views";
-import type { Services, SurfaceProps } from "../services";
-import { Coder } from "./Coder";
-import { Examples } from "./Examples";
-import { Inspector, type DockLayout } from "./Inspector";
-import { Notebook } from "./Notebook";
+import type { Labs, Services, SurfaceProps } from "../services";
+import type { DockLayout } from "./Inspector";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
-import { Spotter } from "./Spotter";
 import { SURFACES, type SurfaceId } from "./surfaces";
-import { Tools } from "./Tools";
 
-const OTHER_SURFACES = { notebook: Notebook, examples: Examples, code: Coder, tools: Tools };
+const loadNotebook = () => import("./Notebook").then((m) => m.Notebook);
+const loadExamples = () => import("./Examples").then((m) => m.Examples);
+const loadCoder = () => import("./Coder").then((m) => m.Coder);
+const loadTools = () => import("./Tools").then((m) => m.Tools);
+const loadInspector = () => import("./Inspector").then((m) => m.Inspector);
+const loadSpotter = () => import("./Spotter").then((m) => m.Spotter);
+
+const SURFACE_LOADERS = { notebook: loadNotebook, examples: loadExamples, code: loadCoder, tools: loadTools } as const;
+
+const lazyCache = new WeakMap<() => Promise<unknown>, unknown>();
+const lazyInflight = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
+
+function useLazy<T>(load: (() => Promise<T>) | null): T | null {
+  const cached = load ? (lazyCache.get(load) as T | undefined) : undefined;
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!load || lazyCache.has(load)) return;
+    let cancelled = false;
+    void fetchLazy(load).then(() => { if (!cancelled) bump((n) => n + 1); });
+    return () => { cancelled = true; };
+  }, [load]);
+  return cached ?? null;
+}
+
+/** One request per chunk, shared by `useLazy` and an idle prefetch. A failed load is forgotten, so the next use asks again. */
+function fetchLazy<T>(load: () => Promise<T>): Promise<T> {
+  let p = lazyInflight.get(load) as Promise<T> | undefined;
+  if (!p) {
+    p = load().then(
+      (m) => { lazyCache.set(load, m); lazyInflight.delete(load); return m; },
+      (e: unknown) => { lazyInflight.delete(load); throw e; },
+    );
+    lazyInflight.set(load, p);
+  }
+  return p;
+}
+
+/** `fn` once the main thread is idle after the first paint; a short timeout where there is no `requestIdleCallback` (WebKit). */
+function whenIdle(fn: () => void): () => void {
+  const w = globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+  if (typeof w.requestIdleCallback === "function") {
+    const id = w.requestIdleCallback(fn, { timeout: 2000 });
+    return () => { w.cancelIdleCallback?.(id); };
+  }
+  const t = setTimeout(fn, 150);
+  return () => { clearTimeout(t); };
+}
+
 /** Where F6 lands in each region. */
 const ENTRY = { nav: '[role="tab"][aria-selected="true"]', surface: "", dock: "[data-pane]" };
 type Region = keyof typeof ENTRY;
@@ -25,27 +67,47 @@ const layoutFor = (width: number): DockLayout => (width >= 1024 ? "right" : widt
 /** The drag handle between surface and dock; arrows resize it too. */
 function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: number; onChange(p: number): void; body: { current: HTMLElement | null } }) {
   const right = layout === "right";
-  const clamp = (p: number) => onChange(Math.max(MIN, Math.min(MAX, p)));
+  const dragBox = useRef<DOMRect | null>(null);
+  const dragPct = useRef(pct);
+  const clamp = (p: number) => Math.max(MIN, Math.min(MAX, p));
   const onKeyDown = (e: KeyboardEvent) => {
     const grow = right ? "ArrowLeft" : "ArrowUp";
     const shrink = right ? "ArrowRight" : "ArrowDown";
     if (e.key !== grow && e.key !== shrink) return;
     e.preventDefault();
-    clamp(pct + (e.key === grow ? 5 : -5));
+    onChange(clamp(pct + (e.key === grow ? 5 : -5)));
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragBox.current = body.current?.getBoundingClientRect() ?? null;
+    dragPct.current = pct;
   };
   const onPointerMove = (e: PointerEvent) => {
-    const box = body.current?.getBoundingClientRect();
-    if (!box || !(e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) return;
-    clamp(right ? ((box.right - e.clientX) / box.width) * 100 : ((box.bottom - e.clientY) / box.height) * 100);
+    const el = e.currentTarget as HTMLElement;
+    if (!el.hasPointerCapture?.(e.pointerId)) return;
+    const box = dragBox.current ?? body.current?.getBoundingClientRect();
+    if (!box) return;
+    const next = clamp(right ? ((box.right - e.clientX) / box.width) * 100 : ((box.bottom - e.clientY) / box.height) * 100);
+    dragPct.current = next;
+    body.current?.style.setProperty("--dock", `${next}%`);
+    el.setAttribute("aria-valuenow", String(Math.round(next)));
+  };
+  const onPointerEnd = (e: PointerEvent) => {
+    if (!dragBox.current && dragPct.current === pct) return;
+    dragBox.current = null;
+    if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
+      try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    }
+    onChange(dragPct.current);
   };
   return (
     <div class="mo-split" role="separator" tabIndex={0} aria-label="Resize inspector" aria-orientation={right ? "vertical" : "horizontal"}
       aria-valuenow={Math.round(pct)} aria-valuemin={MIN} aria-valuemax={MAX}
-      onKeyDown={onKeyDown} onPointerDown={(e) => (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)} onPointerMove={onPointerMove} />
+      onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} />
   );
 }
 
-export function App({ services }: { services: Services }) {
+export function App({ services, labs }: { services: Services; labs?: Labs }) {
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
@@ -58,6 +120,9 @@ export function App({ services }: { services: Services }) {
   const [rev, setRev] = useState(0);
 
   useEffect(() => services.session.onToolsChange(() => setRev((n) => n + 1)), [services]);
+  // Spotter (Cmd/Ctrl+K) is fetched once the app is idle, so the first press draws it at once. A press before that waits on
+  // the same request.
+  useEffect(() => whenIdle(() => { void fetchLazy(loadSpotter).catch(() => {}); }), []);
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -73,6 +138,7 @@ export function App({ services }: { services: Services }) {
 
   const props: SurfaceProps = {
     services,
+    labs,
     inspect: (value, label) => {
       setDock((d) => ({ panes: pushPane(d.panes, value, label), open: true, grab: null }));
       setMessage(`Opened ${label ?? preview(value, 40)} in the inspector.`);
@@ -99,7 +165,9 @@ export function App({ services }: { services: Services }) {
     e.preventDefault();
   };
 
-  const Other = surface === "play" ? null : OTHER_SURFACES[surface];
+  const Other = useLazy(surface === "play" ? null : SURFACE_LOADERS[surface]);
+  const InspectorComp = useLazy(shown ? loadInspector : null);
+  const SpotterComp = useLazy(spotter ? loadSpotter : null);
   const label = SURFACES.find((s) => s.id === surface)!.label;
   const pct = layout === "right" ? size.right : size.bottom;
   return (
@@ -121,10 +189,10 @@ export function App({ services }: { services: Services }) {
         {shown && layout !== "full" && (
           <Splitter layout={layout} pct={pct} body={body} onChange={(p) => setSize((s) => ({ ...s, [layout]: p }))} />
         )}
-        {shown && <Inspector dock={dock} setDock={setDock} services={services} rev={rev} layout={layout}
+        {shown && InspectorComp && <InspectorComp dock={dock} setDock={setDock} services={services} rev={rev} layout={layout}
           onHide={() => { setDock((d) => ({ ...d, open: false })); focusSurface(); }} />}
       </div>
-      <Spotter {...props} open={spotter} onClose={() => setSpotter(false)} onOpenSurface={go} />
+      {spotter && SpotterComp && <SpotterComp {...props} open={spotter} onClose={() => setSpotter(false)} onOpenSurface={go} />}
       <div class="mo-sr" role="status">{message}</div>
     </div>
   );

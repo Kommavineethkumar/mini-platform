@@ -16,6 +16,95 @@ const MAX_SIZE: f64 = 16_000.0;
 pub const STRIP_MIN_WIDTH: f64 = 200.0;
 pub const STRIP_DEFAULT_WIDTH: f64 = 300.0;
 
+/// Writes state files off the main thread. Each write is atomic (a temporary file, then a rename); writes queued for
+/// the same file before the thread gets to them collapse into the newest. [`Saver::flush`] waits until everything
+/// queued so far is on disk (at quit). Without a thread (it could not start, or [`Saver::inline`]) it writes at once.
+#[derive(Clone)]
+pub struct Saver {
+    tx: Option<std::sync::mpsc::Sender<SaveJob>>,
+}
+
+enum SaveJob {
+    Write { path: PathBuf, body: Vec<u8>, what: &'static str },
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+impl Saver {
+    /// A saver with its own thread, which ends when the last clone is dropped.
+    pub fn spawn() -> Saver {
+        let (tx, rx) = std::sync::mpsc::channel::<SaveJob>();
+        let started = std::thread::Builder::new().name("mini-state-saver".into()).spawn(move || {
+            while let Ok(first) = rx.recv() {
+                // Everything already queued goes in one pass; the newest body for a file wins.
+                let mut writes: Vec<(PathBuf, Vec<u8>, &'static str)> = Vec::new();
+                let mut acks = Vec::new();
+                for job in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+                    match job {
+                        SaveJob::Write { path, body, what } => match writes.iter_mut().find(|w| w.0 == path) {
+                            Some(w) => w.1 = body,
+                            None => writes.push((path, body, what)),
+                        },
+                        SaveJob::Flush(ack) => acks.push(ack),
+                    }
+                }
+                for (path, body, what) in writes {
+                    write_atomic(&path, &body, what);
+                }
+                for ack in acks {
+                    let _ = ack.send(());
+                }
+            }
+        });
+        match started {
+            Ok(_) => Saver { tx: Some(tx) },
+            Err(e) => {
+                tracing::debug!("could not start the state saver, saving on the caller's thread: {e}");
+                Saver::inline()
+            }
+        }
+    }
+
+    /// A saver that writes on the caller's thread.
+    pub fn inline() -> Saver {
+        Saver { tx: None }
+    }
+
+    pub fn save<T: Serialize>(&self, path: PathBuf, value: &T, what: &'static str) {
+        let body = match serde_json::to_vec_pretty(value) {
+            Ok(body) => body,
+            Err(e) => return tracing::debug!("could not save {what}: {e}"),
+        };
+        let job = SaveJob::Write { path, body, what };
+        let Some(tx) = &self.tx else { return run_inline(job) };
+        if let Err(std::sync::mpsc::SendError(job)) = tx.send(job) {
+            run_inline(job);
+        }
+    }
+
+    /// Wait (at most `timeout`) until every write queued before this call is on disk.
+    pub fn flush(&self, timeout: std::time::Duration) {
+        let Some(tx) = &self.tx else { return };
+        let (ack, done) = std::sync::mpsc::channel();
+        if tx.send(SaveJob::Flush(ack)).is_ok() && done.recv_timeout(timeout).is_err() {
+            tracing::debug!("the state saver did not finish in time");
+        }
+    }
+}
+
+fn run_inline(job: SaveJob) {
+    if let SaveJob::Write { path, body, what } = job {
+        write_atomic(&path, &body, what);
+    }
+}
+
+fn write_atomic(path: &Path, body: &[u8], what: &str) {
+    let tmp = path.with_extension("json.tmp");
+    let result = std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = result {
+        tracing::debug!("could not save {what}: {e}");
+    }
+}
+
 /// Pop-out windows (a single app view) may be much smaller than the main window.
 pub const POP_MIN_WIDTH: f64 = 420.0;
 pub const POP_MIN_HEIGHT: f64 = 280.0;
@@ -39,6 +128,10 @@ pub struct WindowState {
     pub y: Option<f64>,
     #[serde(default)]
     pub maximized: bool,
+    /// The window was in (macOS) full screen. `x`, `y`, `width` and `height` stay the frame from before it, so leaving full
+    /// screen after a restart lands on a sensible size. Files written before this existed load as `false`.
+    #[serde(default)]
+    pub fullscreen: bool,
     /// The environment the window showed (`None`: the running host). Files written before environments existed
     /// have no such field and load as local; an id of the wrong shape loads as local too.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_environment")]
@@ -47,7 +140,7 @@ pub struct WindowState {
 
 impl Default for WindowState {
     fn default() -> Self {
-        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false, environment: None }
+        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false, fullscreen: false, environment: None }
     }
 }
 
@@ -111,6 +204,96 @@ fn lenient_environment<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<
 /// A monitor's logical rectangle `(x, y, w, h)`.
 pub type MonitorRect = (f64, f64, f64, f64);
 
+/// What the shell last painted behind everything: the scheme and the stage's ground colour (a theme pack's, when one is
+/// on). Kept in `<profile>/ground.json` so the next start can give the window and the web view that colour before the
+/// page loads, and the first frame is not the system's default (white, or the vibrancy of the OS's own scheme).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ground {
+    pub rgb: [u8; 3],
+    pub dark: bool,
+}
+
+impl Ground {
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("ground.json")
+    }
+    pub fn load(profile: &Path) -> Option<Ground> {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<Ground>(&b).ok())
+    }
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the first-paint ground");
+    }
+    /// `#rrggbb`, as the shell sends it.
+    pub fn parse_hex(v: &str) -> Option<[u8; 3]> {
+        let h = v.strip_prefix('#')?;
+        if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let n = u32::from_str_radix(h, 16).ok()?;
+        Some([(n >> 16) as u8, (n >> 8) as u8, n as u8])
+    }
+}
+
+/// What sits behind a Windows window's content: the person's choice in Settings › Appearance (`appearance.backdrop`),
+/// kept in `<profile>/backdrop.json` because the main window must be created transparent for Mica or Acrylic and cannot
+/// be made so afterwards: a change takes effect at the next start. `MINI_WINDOWS_BACKDROP` overrides it for one launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backdrop {
+    /// Opaque window (the default): the shell paints its own background.
+    #[default]
+    None,
+    /// Windows 11 Mica: the sidebar shows the desktop's colour, like the macOS glass.
+    Mica,
+    /// Acrylic blur (Windows 10 1809 and later; it lags while the window is dragged or resized).
+    Acrylic,
+}
+
+impl Backdrop {
+    /// `none`, `mica` or `acrylic`, any case and spacing; anything else is not a backdrop.
+    pub fn parse(value: &str) -> Option<Backdrop> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "none" => Some(Backdrop::None),
+            "mica" => Some(Backdrop::Mica),
+            "acrylic" => Some(Backdrop::Acrylic),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Backdrop::None => "none",
+            Backdrop::Mica => "mica",
+            Backdrop::Acrylic => "acrylic",
+        }
+    }
+    /// `MINI_WINDOWS_BACKDROP`, when it is set to a backdrop: it wins over the saved choice for this launch.
+    pub fn env_override() -> Option<Backdrop> {
+        std::env::var("MINI_WINDOWS_BACKDROP").ok().as_deref().and_then(Backdrop::parse)
+    }
+    pub fn path(profile: &Path) -> PathBuf {
+        profile.join("backdrop.json")
+    }
+    /// The saved choice; nothing saved (or unreadable) is [`Backdrop::None`].
+    pub fn load(profile: &Path) -> Backdrop {
+        std::fs::read(Self::path(profile)).ok().and_then(|b| serde_json::from_slice::<Backdrop>(&b).ok()).unwrap_or_default()
+    }
+    pub fn save_with(self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), &self, "the window backdrop");
+    }
+    /// The backdrop state, to the shell that asked: `window.__MINI_SHELL__.backdrop({saved, wanted, active, override})`.
+    /// `saved` is the Settings choice (for the next start), `wanted` what this start asked for, `active` what the window
+    /// really shows (`none` when the system could not draw `wanted`), `override` the `MINI_WINDOWS_BACKDROP` value or null.
+    pub fn state_script(saved: Backdrop, wanted: Backdrop, active: Backdrop, env: Option<Backdrop>) -> String {
+        let env = env.map_or_else(|| "null".to_string(), |b| format!("\"{}\"", b.name()));
+        format!(
+            "window.__MINI_SHELL__ && window.__MINI_SHELL__.backdrop && window.__MINI_SHELL__.backdrop({{\"saved\":\"{}\",\"wanted\":\"{}\",\"active\":\"{}\",\"override\":{env}}})",
+            saved.name(),
+            wanted.name(),
+            active.name()
+        )
+    }
+}
+
 impl WindowState {
     pub fn path(profile: &Path) -> PathBuf {
         profile.join("window.json")
@@ -123,15 +306,12 @@ impl WindowState {
 
     /// Write atomically; failures are only logged (losing the window size is not worth an error).
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the window state: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the window state");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the window state");
     }
 
     /// Clamp the size and bring saved positions back onto the current displays.
@@ -163,6 +343,68 @@ impl WindowState {
         }
         self
     }
+}
+
+/// How long the main window, built hidden, waits for the page to say its first frame is on screen before it appears anyway
+/// (a page that failed to load or a script that threw never says it).
+pub const FIRST_PAINT_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// What made the main window appear, so the startup trace can tell a measured first paint from a safety timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevealCause {
+    FirstPaint,
+    Timeout,
+}
+
+impl RevealCause {
+    /// The startup milestone this cause is logged as.
+    pub fn milestone(self) -> &'static str {
+        match self {
+            RevealCause::FirstPaint => "window shown (first paint)",
+            RevealCause::Timeout => "window shown (first-paint timeout)",
+        }
+    }
+}
+
+/// The first appearance of the main window: it shows when the page's first frame is painted (the shell's `firstPaint`
+/// message) or, failing that, when [`FIRST_PAINT_TIMEOUT`] has run out; and if the last session ended in full screen it then
+/// enters full screen (macOS: a hidden window does not take native full screen well, so only after it is shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reveal {
+    deadline: std::time::Instant,
+    fullscreen: bool,
+}
+
+impl Reveal {
+    pub fn new(now: std::time::Instant, saved: &WindowState) -> Reveal {
+        Reveal { deadline: now + FIRST_PAINT_TIMEOUT, fullscreen: restores_fullscreen(saved) }
+    }
+
+    /// When the safety timeout is due (a wake-up for the event loop).
+    pub fn deadline(&self) -> std::time::Instant {
+        self.deadline
+    }
+
+    /// Why the window should show now, if it should: the page said so (`painted`) or time has passed.
+    pub fn cause(&self, painted: bool, now: std::time::Instant) -> Option<RevealCause> {
+        if painted {
+            Some(RevealCause::FirstPaint)
+        } else if now >= self.deadline {
+            Some(RevealCause::Timeout)
+        } else {
+            None
+        }
+    }
+
+    /// Whether to enter full screen once the window is shown.
+    pub fn fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+}
+
+/// Whether a start with `saved` brings the window back in full screen: only on macOS, whose full screen is a Space of its own.
+pub fn restores_fullscreen(saved: &WindowState) -> bool {
+    cfg!(target_os = "macos") && saved.fullscreen
 }
 
 /// The width of a window shrunk to the strip: what the shell asked for (else the default), at least
@@ -217,15 +459,12 @@ impl PopStates {
 
     /// Atomic like [`WindowState::save`]; failures are only logged.
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the pop-out window state: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the pop-out window state");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the pop-out window state");
     }
 
     pub fn get(&self, key: &str) -> Option<WindowState> {
@@ -318,19 +557,20 @@ impl OpenPops {
 
     /// Atomic like [`WindowState::save`]; failures are only logged.
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the open pop-out windows: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the open pop-out windows");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the open pop-out windows");
     }
 
     pub fn get(&self, workspace: &str) -> &[OpenPop] {
         self.by_workspace.get(workspace).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn for_restore(&self, workspace: &str, reopen: bool) -> &[OpenPop] {
+        if reopen { self.get(workspace) } else { &[] }
     }
 
     /// Replace a workspace's open set (at most [`MAX_POP_WINDOWS`]; an empty set drops the key). False when nothing changed.
@@ -381,7 +621,7 @@ pub fn place_pop(saved: Option<WindowState>, anchor: Option<(f64, f64)>, open: u
     let min = (POP_MIN_WIDTH, POP_MIN_HEIGHT);
     let default = (POP_DEFAULT_WIDTH, POP_DEFAULT_HEIGHT);
     let remembered_pos = saved.is_some_and(|s| s.x.is_some() && s.y.is_some());
-    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false, environment: None });
+    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false, fullscreen: false, environment: None });
     let mut s = base.sanitized_with(monitors, min, default);
     if monitors.is_empty() {
         return s;
@@ -466,7 +706,63 @@ pub fn popover_rect(anchor: (f64, f64, f64, f64), work_area: MonitorRect, width:
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_ground_round_trips_and_only_plain_hex_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Ground::load(dir.path()), None);
+        Ground { rgb: [235, 235, 234], dark: false }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Ground::load(dir.path()), Some(Ground { rgb: [235, 235, 234], dark: false }));
+        assert_eq!(Ground::parse_hex("#131314"), Some([19, 19, 20]));
+        for bad in ["131314", "#13131", "#13131g", "rgb(1,2,3)", "#1313141"] {
+            assert_eq!(Ground::parse_hex(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_backdrop_is_opt_in_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::None);
+        Backdrop::Mica.save_with(dir.path(), &Saver::inline());
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::Mica);
+        assert_eq!(std::fs::read_to_string(Backdrop::path(dir.path())).unwrap(), "\"mica\"");
+        std::fs::write(Backdrop::path(dir.path()), "\"sparkles\"").unwrap();
+        assert_eq!(Backdrop::load(dir.path()), Backdrop::None);
+        assert_eq!(Backdrop::parse("none"), Some(Backdrop::None));
+        assert_eq!(Backdrop::parse(" Mica "), Some(Backdrop::Mica));
+        assert_eq!(Backdrop::parse("ACRYLIC"), Some(Backdrop::Acrylic));
+        for bad in ["", "sparkles", "tabbed"] {
+            assert_eq!(Backdrop::parse(bad), None, "{bad}");
+        }
+        for b in [Backdrop::None, Backdrop::Mica, Backdrop::Acrylic] {
+            assert_eq!(Backdrop::parse(b.name()), Some(b));
+        }
+    }
+
+    #[test]
+    fn the_backdrop_state_script_names_every_part() {
+        assert_eq!(
+            Backdrop::state_script(Backdrop::Mica, Backdrop::Mica, Backdrop::None, None),
+            r#"window.__MINI_SHELL__ && window.__MINI_SHELL__.backdrop && window.__MINI_SHELL__.backdrop({"saved":"mica","wanted":"mica","active":"none","override":null})"#
+        );
+        assert!(Backdrop::state_script(Backdrop::None, Backdrop::Acrylic, Backdrop::Acrylic, Some(Backdrop::Acrylic)).ends_with(r#"{"saved":"none","wanted":"acrylic","active":"acrylic","override":"acrylic"})"#));
+    }
+
     const SCREEN: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);
+
+    #[test]
+    fn saver_writes_off_thread_keeps_the_newest_and_flushes() {
+        let dir = tempfile::tempdir().unwrap();
+        let saver = Saver::spawn();
+        for x in 0..20 {
+            WindowState { x: Some(f64::from(x)), ..WindowState::default() }.save_with(dir.path(), &saver);
+        }
+        saver.flush(std::time::Duration::from_secs(5));
+        assert_eq!(WindowState::load(dir.path()).x, Some(19.0));
+        assert!(!WindowState::path(dir.path()).with_extension("json.tmp").exists());
+        // A saver without a thread writes before it returns.
+        WindowState { x: Some(7.0), ..WindowState::default() }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(WindowState::load(dir.path()).x, Some(7.0));
+    }
 
     fn open_pop(app: &str, x: Option<f64>, y: Option<f64>) -> OpenPop {
         OpenPop {
@@ -474,7 +770,7 @@ mod tests {
             view_id: "main".into(),
             params: Some(serde_json::json!({ "note": "n_1" })),
             title: "Notes".into(),
-            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, environment: None },
+            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, fullscreen: false, environment: None },
         }
     }
 
@@ -605,6 +901,14 @@ mod tests {
     }
 
     #[test]
+    fn disabled_restore_skips_saved_popouts() {
+        let mut pops = OpenPops::default();
+        pops.set("work", vec![open_pop("editor", None, None)]);
+        assert!(pops.for_restore("work", false).is_empty());
+        assert_eq!(pops.for_restore("work", true).len(), 1);
+    }
+
+    #[test]
     fn restore_keeps_each_windows_own_geometry() {
         let saved = vec![open_pop("a", Some(100.0), Some(120.0)), open_pop("b", Some(900.0), Some(300.0))];
         let plan = plan_restore(&saved, None, &[SCREEN]);
@@ -645,7 +949,7 @@ mod tests {
     #[test]
     fn round_trips_through_the_profile_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true, environment: None };
+        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true, fullscreen: false, environment: None };
         s.save(dir.path());
         assert_eq!(WindowState::load(dir.path()), s);
         assert!(dir.path().join("window.json").exists());
@@ -665,15 +969,15 @@ mod tests {
 
     #[test]
     fn sizes_respect_the_minimum() {
-        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
+        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false, fullscreen: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (MIN_WIDTH, MIN_HEIGHT));
-        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
+        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false, fullscreen: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (DEFAULT_WIDTH, 16_000.0));
     }
 
     #[test]
     fn saved_positions_clamp_to_current_monitors() {
-        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false, environment: None };
+        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false, fullscreen: false, environment: None };
         assert_eq!(on.sanitized(&[SCREEN]).x, Some(100.0));
         // the monitor it was on is gone
         let off = WindowState { x: Some(4000.0), ..on };
@@ -692,7 +996,7 @@ mod tests {
 
     #[test]
     fn degenerate_monitors_and_oversized_windows_are_sanitized() {
-        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false, environment: None };
+        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false, fullscreen: false, environment: None };
         let s = saved.sanitized(&[(f64::NAN, 0.0, 100.0, 100.0), (0.0, 0.0, 800.0, 600.0)]);
         assert_eq!((s.width, s.height, s.x, s.y), (800.0, 600.0, Some(0.0), Some(0.0)));
         let no_screens = saved.sanitized(&[(0.0, 0.0, 0.0, 100.0)]);
@@ -734,7 +1038,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(PopStates::load(dir.path()).is_empty());
         let mut p = PopStates::default();
-        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false, environment: None };
+        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false, fullscreen: false, environment: None };
         p.set(&pop_key("dev.mini.notes", "main"), s);
         p.save(dir.path());
         assert_eq!(PopStates::load(dir.path()).get("dev.mini.notes/main"), Some(s));
@@ -772,7 +1076,7 @@ mod tests {
 
     #[test]
     fn a_remembered_pop_out_comes_back_where_it_was_unless_that_is_gone() {
-        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false, environment: None };
+        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false, fullscreen: false, environment: None };
         let w = place_pop(Some(saved), Some((0.0, 0.0)), 3, &[SCREEN]);
         assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(300.0), Some(200.0)));
         // its monitor was unplugged: keep the window on the remaining display
@@ -812,5 +1116,45 @@ mod tests {
         assert_eq!((mw, mh), (320.0, 380.0));
         assert_eq!(mx, 1440.0 - 320.0 - 8.0, "clamped to right edge of work area");
         assert_eq!(my, 30.0, "positioned just below tray click rect");
+    }
+
+    #[test]
+    fn fullscreen_loads_false_from_an_old_file_and_round_trips() {
+        let old: WindowState = serde_json::from_str(r#"{"width":1000.0,"height":700.0,"x":10.0,"y":20.0,"maximized":true}"#).unwrap();
+        assert!(!old.fullscreen && old.maximized);
+        let s = WindowState { width: 1000.0, height: 700.0, x: Some(10.0), y: Some(20.0), maximized: false, fullscreen: true, environment: None };
+        let back: WindowState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn fullscreen_keeps_the_frame_from_before_it_through_sanitizing() {
+        let s = WindowState { width: 1100.0, height: 750.0, x: Some(50.0), y: Some(40.0), maximized: false, fullscreen: true, environment: None }.sanitized(&[SCREEN]);
+        assert!(s.fullscreen);
+        assert_eq!((s.width, s.height, s.x, s.y), (1100.0, 750.0, Some(50.0), Some(40.0)));
+    }
+
+    #[test]
+    fn reveal_waits_for_the_page_or_the_timeout() {
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let r = Reveal::new(t0, &WindowState::default());
+        assert_eq!(r.cause(false, t0), None);
+        assert_eq!(r.cause(false, t0 + FIRST_PAINT_TIMEOUT - Duration::from_millis(1)), None);
+        assert_eq!(r.cause(true, t0), Some(RevealCause::FirstPaint));
+        assert_eq!(r.cause(false, t0 + FIRST_PAINT_TIMEOUT), Some(RevealCause::Timeout));
+        assert_eq!(r.cause(true, t0 + FIRST_PAINT_TIMEOUT), Some(RevealCause::FirstPaint));
+        assert_ne!(RevealCause::FirstPaint.milestone(), RevealCause::Timeout.milestone());
+        assert_eq!(r.deadline(), t0 + FIRST_PAINT_TIMEOUT);
+        assert!(!r.fullscreen());
+    }
+
+    #[test]
+    fn reveal_enters_fullscreen_only_where_it_is_restored() {
+        let saved = WindowState { fullscreen: true, ..WindowState::default() };
+        let r = Reveal::new(std::time::Instant::now(), &saved);
+        assert_eq!(r.fullscreen(), cfg!(target_os = "macos"));
+        assert_eq!(restores_fullscreen(&saved), cfg!(target_os = "macos"));
+        assert!(!restores_fullscreen(&WindowState::default()));
     }
 }

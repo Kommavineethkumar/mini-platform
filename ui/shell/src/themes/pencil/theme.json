@@ -9,24 +9,39 @@
       "sidebar": "full",
       "working": "mark"
     },
+    "frame": "leaf",
+    "backdrop": {"particles": "dust", "density": 0.35, "speed": 0.6, "light": "top-left", "glow": 0.3, "shade": 0.4, "grain": 0.5},
+    "wipe": {"from": "left", "line": "x-rule", "handle": "none"},
     "tokens": {
       "light": {
         "ground": "#f8f3e8",
         "raised": "#fcf9f1",
         "ink": "#1b1916",
         "muted": "#58524a",
-        "faint": "#6e675d",
+        "faint": "#6d665c",
         "accent": "#c6302a",
-        "on-accent": "#ffffff"
+        "on-accent": "#ffffff",
+        "field": "#eee6d4",
+        "wash": "#eee6d4",
+        "hair": "#3c2d1429",
+        "find": "#f2d46a",
+        "on-find": "#1b1916",
+        "x-rule": "#1b19168c"
       },
       "dark": {
         "ground": "#252624",
         "raised": "#2d2f2c",
         "ink": "#efebe0",
         "muted": "#bab5a9",
-        "faint": "#9d988d",
+        "faint": "#9e998e",
         "accent": "#ff8070",
-        "on-accent": "#2b1410"
+        "on-accent": "#2b1410",
+        "field": "#303230",
+        "wash": "#303230",
+        "hair": "#efebe02b",
+        "find": "#e6c75a",
+        "on-find": "#1b1916",
+        "x-rule": "#efebe080"
       }
     }
   }

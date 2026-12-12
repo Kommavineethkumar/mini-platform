@@ -9,7 +9,7 @@ import type { RunGuard } from "./guard";
 import type { TurnInput, TurnResult } from "./loop";
 import { SNAPSHOT_SINKS, type SnapshotRecorder } from "./snapshots";
 import type { AgentPlatform, Mode, PermissionRule, RoleSpec, Run, RunContext, RunOptions, Thinking } from "./types";
-import { unresolvedSentences } from "./unresolved";
+import { changesMadeSentence, unresolvedSentences } from "./unresolved";
 
 /** A sub-agent's report is cut at this length before it goes back to the parent model. */
 export const MAX_REPORT_CHARS = 12_000;
@@ -72,6 +72,27 @@ export class Mutex {
   }
 }
 
+/**
+ * At most `size` tasks at once; the rest wait in the order they asked. `Infinity` lets everything through, so a caller
+ * with no limit of its own behaves as if there were none.
+ */
+export class Slots {
+  private busy = 0;
+  private queue: (() => void)[] = [];
+  constructor(readonly size: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.busy >= this.size) await new Promise<void>((resolve) => this.queue.push(resolve));
+    this.busy++;
+    try {
+      return await fn();
+    } finally {
+      this.busy--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
 /** What a child run is told and runs with. */
 export interface SubAgentSpec {
   isolation?: "shared" | "worktree";
@@ -130,16 +151,63 @@ const FINISHED = "Status: finished.";
 /** A report as one display line. A plain "finished" says nothing a done step does not, so it is left out. */
 export function reportSummary(report: string, max: number): string {
   const body = report.startsWith(`${FINISHED}\n`) ? report.slice(FINISHED.length) : report;
-  return body.replace(/\s+/g, " ").trim().slice(0, max);
+  // The note about a read-only child is for the parent model; the person reading the step sees what the child said.
+  return body.replace(READ_ONLY_CHILD, "").replace(/\s+/g, " ").trim().slice(0, max);
 }
+
+/**
+ * Said to a parent whose sub-agent could only read while the parent can do more: a child that reports "I have no way to
+ * do that" is describing its own tools, and a parent that takes it as its own limit stops short of work it could do.
+ */
+export const READ_ONLY_CHILD = "The sub-agent could only read; it had none of your tools that change things. Anything it says it could not do is about its tools, not yours.";
 
 /** How the child really ended, in plain words: the first line of its report, so no cut can remove it. */
 function outcomeLine(run: Run): string {
+  // However the child ended, what it changed stays changed: said on the first line so the parent does not do it again.
+  const made = changesMadeSentence(run.steps);
+  return made ? `${endLine(run)} ${made}` : endLine(run);
+}
+
+function endLine(run: Run): string {
   const why = run.reason ?? run.status;
   if (run.status === "error") return `Status: failed: ${run.error || why || "the sub-agent failed"}`;
   // `done` is a finished run whatever word the provider gave for its stop: a cut-off or declined reply ends `stopped`.
   if (run.status === "done") return run.unresolved?.length ? `${FINISHED} ${unresolvedSentences(run.unresolved, "These actions did not happen", run.unresolved.length)}` : FINISHED;
   return `Status: stopped early (${why})${run.error ? `: ${run.error}` : ""}. The work below may be incomplete.`;
+}
+
+/** How many results and failures a cut-short child's report lists, and how much of each. */
+const DIGEST_ROWS = 6;
+const DIGEST_CHARS = 200;
+
+function brief(value: unknown, max: number): string {
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+  return text.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/**
+ * What a child that was cut short had already learned: a child that stops at a limit never writes its findings, so
+ * without this its parent repeats every call it made. Each distinct call is listed once with what came back, the
+ * successful ones first, ahead of the child's own words so a long report cannot push it past the cut. A child that finished wrote its own report, so it gets none.
+ */
+export function resultsDigest(run: Pick<Run, "status" | "steps">): string {
+  if (run.status === "done") return "";
+  const ok = new Map<string, string>();
+  const failed = new Map<string, string>();
+  for (const s of run.steps) {
+    if (s.kind !== "tool" || s.virtual || s.simulated || s.blocked) continue;
+    const call = `${s.title} ${brief(s.input, 120)}`.trim();
+    if (s.status === "ok") { failed.delete(call); ok.set(call, brief(s.output, DIGEST_CHARS)); }
+    else if (s.status === "error" && !ok.has(call)) failed.set(call, brief(s.error ?? s.output, DIGEST_CHARS));
+  }
+  if (!ok.size && !failed.size) return "";
+  const rows = (m: Map<string, string>, mark: string) => [...m].slice(-DIGEST_ROWS).map(([call, out]) => `- ${mark} ${call}: ${out}`);
+  const more = (m: Map<string, string>) => (m.size > DIGEST_ROWS ? [`- and ${m.size - DIGEST_ROWS} earlier`] : []);
+  return [
+    "Before it stopped, the sub-agent's calls returned this. Do not repeat them:",
+    ...more(ok), ...rows(ok, "ok"),
+    ...more(failed), ...rows(failed, "failed"),
+  ].join("\n");
 }
 
 /**
@@ -186,6 +254,8 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
         control,
         childDepth: (host.options.childDepth ?? 0) + 1,
         childRootRunId: host.options.childRootRunId ?? host.parentRunId,
+        // A parent that names a shortened output in the task means the child to read it, not to make the call again.
+        outputRefs: (host.options.outputRefs ?? []).filter((ref) => spec.text.includes(ref)),
         ...(isolation.worktree ? { worktree: isolation.worktree } : {}),
         parent: { runId: host.parentRunId, stepId: parentStepId, guard: childGuard, ...(host.rootConversationId ? { conversationId: host.rootConversationId } : {}) },
         interactionMode: undefined,
@@ -210,7 +280,9 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
     finalizedWorktree = true;
     const worktreeReport = await isolation.finish();
     if (worktreeReport) result.text = `${worktreeReport.trim()}\n\n${result.text}`;
-    result.text = `${outcomeLine(result.run)}${blocked ? " Its report was blocked by a hook." : ""}\n\n${result.text}`;
+    const seen = blocked ? "" : resultsDigest(result.run);
+    const narrower = spec.mode === "read" && host.guard.mode !== "read" ? `\n${READ_ONLY_CHILD}` : "";
+    result.text = `${outcomeLine(result.run)}${blocked ? " Its report was blocked by a hook." : ""}${narrower}\n\n${seen ? `${seen}\n\n` : ""}${result.text}`;
     return result;
   } finally {
     control.dispose();

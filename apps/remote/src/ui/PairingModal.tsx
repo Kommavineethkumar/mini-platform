@@ -1,7 +1,7 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { encodeQr, qrPath } from "../qr";
@@ -9,15 +9,31 @@ import { useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
 export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number }) {
-  const code = useMemo(() => { try { return encodeQr(text); } catch { return null; } }, [text]);
-  if (!code) return <p class="muted">This link is too long for a QR code. Copy it instead.</p>;
-  const border = 4;
-  const dim = code.size + border * 2;
+  const qr = useMemo(() => {
+    try {
+      const code = encodeQr(text);
+      const border = 4;
+      return { version: code.version, dim: code.size + border * 2, path: qrPath(code, border) };
+    } catch {
+      return null;
+    }
+  }, [text]);
+  if (!qr) return <p class="muted">This link is too long for a QR code. Copy it instead.</p>;
   return (
-    <svg class="qr" width={size} height={size} viewBox={`0 0 ${dim} ${dim}`} shape-rendering="crispEdges" role="img" aria-label="Pairing QR code" data-version={code.version}>
-      <rect width={dim} height={dim} fill="#fff" />
-      <path d={qrPath(code, border)} fill="#000" />
+    <svg class="qr" width={size} height={size} viewBox={`0 0 ${qr.dim} ${qr.dim}`} shape-rendering="crispEdges" role="img" aria-label="Pairing QR code" data-version={qr.version}>
+      <rect width={qr.dim} height={qr.dim} fill="#fff" />
+      <path d={qr.path} fill="#000" />
     </svg>
+  );
+}
+
+function PairExpiry({ expiresAt }: { expiresAt: number }) {
+  const now = useNow(true, 1000);
+  const left = expiresAt - now;
+  return (
+    <span class={`muted${left < 60_000 ? " soon" : ""}`}>
+      {left > 0 ? `Expires in ${fmtCountdown(left)}` : "This code has expired. Choose Rotate Code for a new one."}
+    </span>
   );
 }
 
@@ -55,17 +71,28 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const [custom, setCustom] = useState("");
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const now = useNow(!!p?.pairExpiresAt, 1000);
 
   // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
   useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", key);
     ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
-    void api?.status().catch(() => null);
-    // While open, pick up phones as they connect (the host may also push them with remote.state).
-    const poll = setInterval(() => void api?.status().catch(() => null), 4000);
-    return () => { document.removeEventListener("keydown", key); clearInterval(poll); };
+    // While open and visible, pick up phones as they connect (the host may also push them with remote.state).
+    const fetchStatus = () => { void api?.status().catch(() => null); };
+    let poll: ReturnType<typeof setInterval> | null = null;
+    const start = () => { if (!poll) poll = setInterval(fetchStatus, 4000); };
+    const stop = () => { if (poll) { clearInterval(poll); poll = null; } };
+    const onVis = () => {
+      if (document.hidden) stop();
+      else { fetchStatus(); start(); }
+    };
+    if (!document.hidden) { fetchStatus(); start(); }
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("visibilitychange", onVis);
+      stop();
+    };
   }, []);
   const portals = p?.availablePortals.filter(x => (x.status === "online" || x.status === "connected") && isPortalUrl(x.url)) ?? [];
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
@@ -78,7 +105,6 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
 
   const candidate = p?.pairingUrl ?? (p?.mode === "direct" ? p.directPairingUrl : null);
   const link = candidate && isPhoneUrl(candidate) ? candidate : null;
-  const left = p?.pairExpiresAt ? p.pairExpiresAt - now : null;
   const copy = async () => {
     if (!link) return;
     try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1600); }
@@ -117,7 +143,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                   <div class="pair-code" aria-label="Pairing code">
                     <span class="field-label">Code</span>
                     <span class="code num">{p.pairCode}</span>
-                    {left !== null && <span class={`muted${left < 60_000 ? " soon" : ""}`}>{left > 0 ? `Expires in ${fmtCountdown(left)}` : "This code has expired. Choose Rotate Code for a new one."}</span>}
+                    {p.pairExpiresAt && <PairExpiry expiresAt={p.pairExpiresAt} />}
                   </div>
                 )}
                 <div class="row-btns">
@@ -130,7 +156,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             <div class="pair-start">
               <label class="field">Access scope<select aria-label="Access scope" value={scope} onChange={e=>{const v=e.currentTarget.value;if(v==="full"||v==="read_only"||v==="approvals_only"||v==="selected_apps")setScope(v);}}><option value="full">Full Access</option><option value="read_only">Read Only</option><option value="approvals_only">Approvals Only</option><option value="selected_apps">Selected Apps</option></select></label>
               <label class="field">Session duration<select aria-label="Session duration" value={duration} onChange={e=>setDuration(Number(e.currentTarget.value))}><option value={30}>30 minutes</option><option value={240}>4 hours</option><option value={720}>12 hours</option><option value={1440}>24 hours</option></select></label>
-              {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><label style={{display:"block"}}><input type="checkbox" checked={selectedApps.includes(app.id)} onChange={e=>setSelectedApps(ids=>e.currentTarget.checked?[...ids,app.id]:ids.filter(id=>id!==app.id))}/>{app.name}</label>)}</fieldset>}
+              {scope==="selected_apps"&&<fieldset><legend>Apps this device may control</legend>{ctl.snapshot.apps.map(app=><Checkbox key={app.id} checked={selectedApps.includes(app.id)} onChange={on=>setSelectedApps(ids=>on?[...ids,app.id]:ids.filter(id=>id!==app.id))} label={app.name}/>)}</fieldset>}
               <h3>Direct Link <span class="muted">Same network</span></h3>
               <p class="muted">Connect your phone to the same LAN or Wi-Fi as this Mini.</p>
               <Button kind="primary" size="sm" icon="link" onClick={() => void start({ mode: "direct" }, "direct")} disabled={!!busy}>{busy === "direct" ? "Starting…" : "Start Direct Link Pairing"}</Button>
@@ -163,7 +189,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
               {p?.devices.length ? (
                 <ul>
                   {p.devices.map((d) => (
-                    <li class="dev-row">
+                    <li key={d.id} class="dev-row">
                       <Icon name="laptop" size={14} />
                       <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Relay" : "Direct"} · seen {ago(d.lastSeenAt)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>

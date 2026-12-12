@@ -1,4 +1,5 @@
 import { loadHooksForRun } from "./hook-config";
+import { ReviewedEditRejected } from "./reviewed-edit";
 import { RunGuard } from "./guard";
 import { MemoryKv } from "./store";
 import { estimateTokens } from "./compact";
@@ -34,6 +35,11 @@ function parseTask(text: string): { task: string; constraints?: TextConstraints 
 }
 
 export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn: (p: AgentPlatform, input: TurnInput) => Promise<TurnResult>): Promise<TurnResult> {
+  let prepared: ReturnType<typeof parseTask> | undefined;
+  if (input.reviewedEdit) {
+    try { prepared = parseTask(input.text); }
+    catch (error) { throw new ReviewedEditRejected(error instanceof Error ? error.message : String(error)); }
+  }
   input = { ...input, options: { ...input.options, hooks: await loadHooksForRun(p, { task: input.runId ?? "team", mode: "read", rules: input.options.permissionRules, scope: input.options.scope ?? input.options.context, signal: input.signal }, input.options.hooks) } };
   let facadeCalls = 0;
   let liveRun: Run | undefined;
@@ -72,7 +78,7 @@ export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn:
       let usage: Usage = { inputTokens: 0, outputTokens: 0 };
       let usageIncomplete = false;
       try {
-        const { task, constraints } = parseTask(input.text);
+        const { task, constraints } = prepared ?? parseTask(input.text);
         // The same tools a read-only run of this chat gets (runTurn passes the chat's allowlist and scope): reads only,
         // never the Agent's own actions, and every call runs in the chat's project.
         const readActions = filterActions(await p.listTools(), { mode: "read", memory: false, allowedActions: input.options.allowedActions });

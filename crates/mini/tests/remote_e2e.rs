@@ -243,10 +243,12 @@ async fn real_host_and_real_portal_relay_end_to_end() {
     let html = ui_body.as_str().unwrap().to_string();
     assert!(html.contains("mini-remote-bootstrap"), "{html}");
     assert!(html.contains("./assets/index-"), "Expected real Vite bundle in index.html: {html}");
+    // The page's first script is the small first-paint boot script; the bundle is the `assets/index-` module after it.
     let js_rel = html
         .split("src=\"./")
-        .nth(1)
-        .and_then(|s| s.split('"').next())
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .find(|src| src.starts_with("assets/index-"))
         .expect("Vite script src");
     let (js_st, js_body) = http_call(
         "GET",

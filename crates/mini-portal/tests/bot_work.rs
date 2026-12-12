@@ -275,6 +275,40 @@ fn only_the_report_waiting_now_can_be_let_go_and_a_declined_one_never() {
     assert_eq!(post("run_2", &hash2).0, 409, "and once only");
 }
 
+#[test]
+fn exact_report_decline_leaves_a_replacement_with_identical_text_waiting() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Review a report", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let endpoint = format!("/tasks/{id}/work/decline-report");
+    let body = "Identical synthetic report text.";
+    let hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(body.as_bytes()));
+    let hold = |run: &str| {
+        p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "h1"));
+        p.ok(work(&p, &c.rahul, &id, "claimed", "running", "h1"));
+        p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
+            "from": "running", "to": "waiting_owner", "host": "h1", "wait": "result",
+            "run": run, "reportHash": hash, "report": {"body": body, "via": "Triage"}
+        })));
+    };
+    let decline = |token: &str, run: &str, hash: &str| p.post(&endpoint, token, json!({"host": "h2", "run": run, "reportHash": hash}));
+    hold("run_a");
+    assert_eq!(state(&p.ok(decline(&c.rahul, "run_a", &hash))), "failed");
+    p.ok(work(&p, &c.rahul, &id, "failed", "queued", "h2"));
+    hold("run_b");
+    assert_eq!(decline(&c.rahul, "run_a", &hash).0, 409);
+    assert_eq!(decline(&c.rahul, "run_b", &"a".repeat(64)).0, 409);
+    assert!(matches!(decline(&c.priya, "run_b", &hash).0, 403 | 404));
+    let waiting = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
+    assert_eq!(waiting["task"]["work"]["held"], json!({"run": "run_b", "hash": hash, "body": body}));
+    let declined = p.ok(decline(&c.rahul, "run_b", &hash));
+    assert_eq!(declined["task"]["work"]["errorCode"], "declined");
+    assert!(declined["task"]["work"]["held"].is_null());
+    assert_eq!(decline(&c.rahul, "run_b", &hash).0, 409);
+    assert_eq!(p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul))["comments"], json!([]));
+}
+
 /// A report that waits for its owner is kept on the portal with its run and hash, so any of the owner's devices shows, edits and
 /// posts it; only the owner's work view reads it: not the board's readers, not an org admin, not events or the audit. Turning
 /// it down, letting it go or reassigning the task deletes it.
@@ -980,4 +1014,56 @@ fn a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_
     assert_eq!((after["column"].as_str(), state(&p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul))).as_str()), (Some("todo"), "queued"));
     // the next claim takes it
     p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
+}
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn rendered_agent_reviews_the_exact_held_report_before_posting() {
+    rehearse_rendered_held_report(false);
+}
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn rendered_agent_reviews_the_exact_held_report_before_declining() {
+    rehearse_rendered_held_report(true);
+}
+
+fn rehearse_rendered_held_report(decline: bool) {
+    use sha2::{Digest, Sha256};
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let task = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Fixture work review", "assignee": t.triage})));
+    let id = task["task"]["id"].as_str().unwrap();
+    let report = "Synthetic held report.";
+    let hash = format!("{:x}", Sha256::digest(report.as_bytes()));
+    p.ok(work(&p, &c.rahul, id, "queued", "claimed", "fixture-host"));
+    p.ok(work(&p, &c.rahul, id, "claimed", "running", "fixture-host"));
+    p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
+        "from": "running", "to": "waiting_owner", "host": "fixture-host", "wait": "result",
+        "run": "fixture_a", "reportHash": hash, "report": {"body": report, "via": "Triage"}
+    })));
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/agent", "exec", "vitest", "run", "test/held-report-portal.test.tsx"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P211_BASE", &p.base)
+        .env("MINI_P211_OWNER", &c.rahul)
+        .env("MINI_P211_READER", &c.priya)
+        .env("MINI_P211_ORG", &t.org)
+        .env("MINI_P211_WORKSPACE", &c.w.eng)
+        .env("MINI_P211_TASK", id)
+        .env("MINI_P211_DECISION", if decline { "decline" } else { "post" })
+        .status().unwrap();
+    assert!(status.success());
+    let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya));
+    let rows = comments["comments"].as_array().unwrap();
+    if decline {
+        assert!(rows.is_empty(), "turning down a report must not post it");
+        let current = p.ok(p.get(&format!("/tasks/{id}/work"), &c.rahul));
+        assert_eq!(current["task"]["work"]["errorCode"], "declined");
+        assert!(current["task"]["work"]["held"].is_null());
+    } else {
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["body"], "Edited and reviewed fixture B.");
+    }
 }

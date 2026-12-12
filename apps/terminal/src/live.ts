@@ -1,11 +1,14 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
+import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type IMarker } from "@xterm/xterm";
+import type { PaneNow } from "./callType";
+import { copilotView, type CopilotView } from "./copilot";
+import { dragLabel, readDropped, type Dropped } from "./drop";
+import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
 import { LineTracker } from "./linetrack";
@@ -14,9 +17,15 @@ import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type Renderer
 import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
+import { AskPill, pillPlace } from "./askPill";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
+
+export const invalidFindRegex = (regex: boolean, query: string) => {
+  if (!regex || !query) return false;
+  try { new RegExp(query); return false; } catch { return true; }
+};
 
 export interface LiveHooks {
   onSelection(text: string): void;
@@ -31,21 +40,28 @@ export interface LiveHooks {
   /** Font zoom: 1 bigger, -1 smaller, 0 back to the default. */
   onZoom(step: 1 | -1 | 0): void;
   /** Ask the person before pasting this text; resolve true to paste. */
-  onConfirmPaste(text: string): Promise<boolean>;
+  onConfirmPaste(text: string, valid: () => boolean): Promise<boolean>;
+  capturePasteScope?(id: string): () => boolean;
   /** A link was activated (Cmd/Ctrl-click). */
   onLink(uri: string): void;
   onRenderer?(kind: RendererKind, reason: string): void;
-  onFindResults?(index: number, count: number): void;
+  onFindResults?(index: number, count: number, id: string): void;
   /** Open the command history picker. */
   onHistory?(): void;
+  /** Labs, Co-pilot terminal: the person's own command history in Terminal, newest first (suggestions only; never sent anywhere). */
+  copilotHistory?(): readonly string[];
   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
   onCommand?(line: string, id: string): void;
   /** Any other app shortcut pressed inside the terminal (tabs, splits, prompt jumps, ...). */
   onShortcut?(sc: Shortcut): void;
   /** Keystrokes typed into this session (for broadcast input to the other panes of the tab). */
   onInput?(data: string, id: string): void;
+  /** Something was typed into this session or it printed output: the program in its foreground may have changed. */
+  onActivity?(id: string): void;
   /** The pane was clicked or focused (it becomes the tab's focused pane). */
   onFocus?(id: string): void;
+  /** Whether the selection pill may show (the Agent app is not known to be missing). Defaults to yes. */
+  askAvailable?(): boolean;
   /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
@@ -53,6 +69,10 @@ export interface LiveHooks {
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
+  /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
+  onDropped?(drop: Dropped, id: string): void;
+  /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
+  onPasted?(text: string, id: string): void;
 }
 
 export interface LiveOptions {
@@ -105,9 +125,14 @@ export function bufferTail(buf: { length: number; getLine(i: number): { translat
   return lastLines(out.join("\n"), n);
 }
 
+let webglMod: Promise<typeof import("@xterm/addon-webgl")> | null = null;
+const loadWebgl = () => (webglMod ??= import("@xterm/addon-webgl"));
+let searchMod: Promise<typeof import("@xterm/addon-search")> | null = null;
+const loadSearch = () => (searchMod ??= import("@xterm/addon-search"));
+
 const realDeps: RendererDeps = {
   probe: (() => { let v: GlProbe | null = null; return () => (v ??= probeGl()); })(),
-  createAddon: () => new WebglAddon(),
+  createAddon: async () => { const { WebglAddon } = await loadWebgl(); return new WebglAddon(); },
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
@@ -119,6 +144,10 @@ export const RETRY_MAX_MS = 4000;
 export const ATTEMPT_TIMEOUT_MS = 10_000;
 /** A reattached link that has delivered no data this long after opening has nothing to replay. */
 export const REPLAY_GRACE_MS = 250;
+/** Keys typed before the first socket is open are held up to these limits; past either one, none of them is sent. */
+export const TYPE_AHEAD_MAX_BYTES = 64 * 1024;
+export const TYPE_AHEAD_MAX_FRAMES = 1024;
+const utf8 = new TextEncoder();
 
 export interface ReconnectHooks {
   /** A new link to the same session (not yet open). */
@@ -226,14 +255,21 @@ export class Reconnector {
 export class LiveSession {
   readonly term: Terminal;
   readonly fit = new FitAddon();
-  readonly search = new SearchAddon({ highlightLimit: 2000 });
+  search: SearchAddon | null = null;
   readonly el: HTMLDivElement;
   readonly renderer: RendererHandle;
   id = "";
   conn: PtyLink | null = null;
   ended = false;
   exitCode: number | null = null;
+  private disposed = false;
+  private searchReady: Promise<SearchAddon | null> | null = null;
+  private findGeneration = 0;
   private offs: (() => void)[] = [];
+  /** Stream position handed to xterm so far (`null`: nothing yet, or the host gives no positions). It belongs to the session, not to a link. */
+  private at: number | null = null;
+  /** Where a replacement link should ask the host to continue from. */
+  get resumeAt(): number | null { return this.at; }
   /** Listeners on the current link only; replaced when the session reattaches. */
   private connOffs: (() => void)[] = [];
   private reconnector: Reconnector | null = null;
@@ -241,6 +277,12 @@ export class LiveSession {
   /** The reattached link whose replay is still being waited for; the only link that may end the offline state. */
   private settling: { link: PtyLink; grace: ReturnType<typeof setTimeout> | null } | null = null;
   private notice: HTMLDivElement | null = null;
+  /**
+   * What the person typed before the first socket opened (the pane takes the keyboard before `bind`, and a socket takes a
+   * moment to open). `null` once that socket has opened or failed: from then on keys are sent as typed, or dropped while
+   * disconnected. `frames` is `null` once too much was typed; the rest is dropped as well, so no part of a line is sent.
+   */
+  private ahead: { frames: (string | Uint8Array)[] | null; bytes: number } | null = { frames: [], bytes: 0 };
   private settings: TermSettings;
   private visible = false;
   private dark: boolean;
@@ -251,6 +293,15 @@ export class LiveSession {
   private prompts: IMarker[] = [];
   cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
+  /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
+  private copilot: CopilotView | null = null;
+  private copilotUi: CopilotOverlay;
+  private askPill: AskPill;
+  private dragging = false;
+  /** The document is listening for the end of a drag. */
+  private upHeard = false;
+  /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
+  private dropCue: HTMLDivElement | null = null;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -269,28 +320,56 @@ export class LiveSession {
       allowTransparency: false,
     });
     this.term.loadAddon(this.fit);
-    this.term.loadAddon(this.search);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    this.copilotUi = new CopilotOverlay(this.el);
+    this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
-    const sel = this.term.onSelectionChange(() => o.hooks.onSelection(this.term.getSelection()));
-    const res = this.search.onDidChangeResults((r) => o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
-    this.offs.push(() => sel.dispose(), () => res.dispose());
+    const input = this.term.onData((data) => this.input(data));
+    const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    this.offs.push(() => input.dispose(), () => binary.dispose());
+    const sel = this.term.onSelectionChange(() => { o.hooks.onSelection(this.term.getSelection()); this.refreshAskPill(); });
+    const pillOffs = [this.term.onScroll(() => this.refreshAskPill()), this.term.onResize(() => this.refreshAskPill())];
+    this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => { d.dispose(); }));
+    // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
+    const cp = () => this.refreshCopilot();
+    const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
+    this.offs.push(() => cpOffs.forEach((d) => { d.dispose(); }));
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
-    this.el.addEventListener("mouseup", this.onMouseUp);
     this.el.addEventListener("mousedown", this.onDown);
+    // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
+    this.el.addEventListener("dragenter", this.onDragOver, true);
+    this.el.addEventListener("dragover", this.onDragOver, true);
+    this.el.addEventListener("dragleave", this.onDragLeave, true);
+    this.el.addEventListener("drop", this.onDrop, true);
     this.el.classList.remove("boot");
     this.el.classList.add("hidden");
   }
 
-  private onDown = () => { if (this.id) this.o.hooks.onFocus?.(this.id); };
+  private onDown = (e: MouseEvent) => {
+    // Only a left press starts a selection drag; the release may land outside the pane, so it is heard on the document.
+    if (e.button === 0) {
+      this.dragging = true;
+      this.upHeard = true;
+      document.addEventListener("mouseup", this.onMouseUp, true);
+    }
+    if (this.id) this.o.hooks.onFocus?.(this.id);
+  };
+
+  /** The "Ask the agent" pill follows the selection, and waits for the drag to end before it appears. */
+  refreshAskPill(): void {
+    const g = this.cellGeometry();
+    const show = !this.dragging && !this.disposed && this.visible && g && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
+    const sel = show ? this.term.getSelectionPosition() : undefined;
+    this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
+  }
 
   /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
   private shellIntegration(): void {
@@ -374,14 +453,53 @@ export class LiveSession {
   setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
-  type(data: string): void { if (!this.ended && !this.offline && data) this.conn?.send(data); }
+  type(data: string): void { if (!this.ended && !this.offline && data && this.conn?.send(data)) this.sent++; }
+
+  // ---- Living seams (labs; seams.ts). A paste into this shell can be taken back out with Backspace on the person's press.
+
+  /** How many times input went to the shell through any path; a seam landing is unchanged only while this is. */
+  private sent = 0;
+
+  /** How this session stands, for a seam landing (seams.ts `ShellNow`, without `front`, which the app knows). */
+  seamNow(): { accepting: boolean; fullscreen: boolean; running: boolean; secret: boolean; sent: number; link: unknown } {
+    const buf = this.term.buffer.active;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    return {
+      accepting: this.accepting, fullscreen: buf.type === "alternate", running: this.marks.running,
+      secret: isSecretPrompt(prompt), sent: this.sent, link: this.conn,
+    };
+  }
+
+  /** Send keys to this shell only (never broadcast), followed like typing; returns whether they went. */
+  seamKeys(data: string): boolean {
+    if (!this.accepting || !data || !this.conn?.send(data)) return false;
+    this.sent++;
+    this.tracker.feed(data);
+    return true;
+  }
+
+  /** Put one line at this shell's prompt as a paste (bracketed when the shell asked for it), never with Enter. */
+  seamPaste(text: string): boolean {
+    const clean = sanitizePaste(text);
+    if (!clean || /[\r\n]/.test(clean)) return false;
+    return this.seamKeys(this.term.modes.bracketedPasteMode ? `\x1b[200~${clean}\x1b[201~` : clean);
+  }
 
   /** All of the scrollback as plain text (for export). */
   fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
+  private stopListeningForUp(): void {
+    if (!this.upHeard) return;
+    this.upHeard = false;
+    document.removeEventListener("mouseup", this.onMouseUp, true);
+  }
+
   private onMouseUp = () => {
+    this.stopListeningForUp();
+    this.dragging = false;
+    this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
   };
 
@@ -390,15 +508,73 @@ export class LiveSession {
     const text = e.clipboardData?.getData("text/plain") ?? "";
     if (!text) return;
     e.preventDefault(); e.stopPropagation();
-    void this.pasteText(text);
+    void this.pasteText(text, this.pasteScope(), true);
   };
 
-  async pasteText(raw: string): Promise<boolean> {
+  // ---- Labs: Drop files to paste paths (drop.ts). The drop is read here and handed to the app, which pastes through `pasteText`.
+
+  private onDragOver = (e: DragEvent) => {
+    if (!this.settings.labsTermDrop || this.disposed) return;
+    const label = dragLabel(e.dataTransfer);
+    if (!label) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    this.showDropCue(label);
+  };
+
+  private onDragLeave = (e: DragEvent) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && this.el.contains(to)) return;
+    this.hideDropCue();
+  };
+
+  private onDrop = (e: DragEvent) => {
+    this.hideDropCue();
+    if (!this.settings.labsTermDrop || this.disposed || !dragLabel(e.dataTransfer)) return;
+    e.preventDefault(); e.stopPropagation();
+    this.o.hooks.onDropped?.(readDropped(e.dataTransfer), this.id);
+  };
+
+  private showDropCue(label: string): void {
+    if (!this.dropCue) {
+      const cue = document.createElement("div");
+      cue.className = "drop-cue";
+      cue.setAttribute("aria-hidden", "true");
+      this.el.appendChild(cue);
+      this.dropCue = cue;
+    }
+    if (this.dropCue.textContent !== label) this.dropCue.textContent = label;
+  }
+
+  private hideDropCue(): void { this.dropCue?.remove(); this.dropCue = null; }
+
+  /** Is the drop cue showing (tests)? */
+  get dropCueLabel(): string | null { return this.dropCue?.textContent ?? null; }
+
+  /** Can a paste reach the shell now (bound, connected and running)? */
+  get accepting(): boolean { return Boolean(this.conn) && !this.disposed && !this.ended && !this.offline; }
+
+  private pasteScope(): () => boolean {
+    const currentPane = this.o.hooks.capturePasteScope?.(this.id);
+    const conn = this.conn;
+    return () => (currentPane?.() ?? true) && this.conn === conn && !this.disposed && !this.ended && !this.offline;
+  }
+
+  async pasteFromClipboard(read = () => navigator.clipboard.readText()): Promise<boolean> {
+    const valid = this.pasteScope();
+    return valid() && this.pasteText(await read(), valid, true);
+  }
+
+  /** `clipboard`: a paste from the clipboard, which Living seams reports (`onPasted`); a drop or a snippet is not one. */
+  async pasteText(raw: string, valid = this.pasteScope(), clipboard = false): Promise<boolean> {
+    if (!valid()) return false;
     const text = sanitizePaste(raw);
     if (!text) return false;
     const bracketed = this.term.modes.bracketedPasteMode;
-    if (needsPasteConfirm(text, { guard: this.settings.pasteGuard, bracketed }) && !(await this.o.hooks.onConfirmPaste(text))) return false;
+    if (needsPasteConfirm(text, { guard: this.settings.pasteGuard, bracketed }) && !(await this.o.hooks.onConfirmPaste(text, valid))) return false;
+    if (!valid()) return false;
     this.term.paste(text);
+    if (clipboard) this.o.hooks.onPasted?.(text, this.id);
     return true;
   }
 
@@ -409,7 +585,7 @@ export class LiveSession {
     const h = this.o.hooks;
     switch (sc) {
       case "copy": void this.copy(); break;
-      case "paste": void navigator.clipboard?.readText().then((t) => this.pasteText(t)).catch(() => {}); break;
+      case "paste": void this.pasteFromClipboard().catch(() => {}); break;
       case "find": h.onFind(); break;
       case "findNext": h.onFindStep(1); break;
       case "findPrev": h.onFindStep(-1); break;
@@ -447,6 +623,25 @@ export class LiveSession {
     this.term.focus();
   }
 
+  /**
+   * Copy as call (callType.ts): what this pane is doing now, for a `mini call` line Mini offers to type here. `agent` is the
+   * view's word (it follows the host's agent recognition). Reads only; types nothing.
+   */
+  callTypeNow(agent: boolean): PaneNow {
+    const buf = this.term.buffer.active;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    const typed = this.tracker.current;
+    return {
+      exists: true,
+      accepting: this.accepting,
+      fullscreen: buf.type === "alternate",
+      running: this.marks.running,
+      agent,
+      secret: isSecretPrompt(prompt),
+      typed: typed === null || typed.length > 0,
+    };
+  }
+
   async copy(quiet = false): Promise<void> {
     const t = this.term.getSelection();
     if (!t) return;
@@ -455,24 +650,110 @@ export class LiveSession {
   }
 
   /** Clear the screen and the scrollback, keeping the current prompt line. */
-  clear(): void { this.term.clear(); this.search.clearDecorations(); }
+  clear(): void { this.term.clear(); this.search?.clearDecorations(); }
+
+  // ---- Labs: Co-pilot terminal (copilot.ts). Only reads the screen and the keys already typed; it never sends anything itself.
+
+  /** What the co-pilot shows for this pane now, or null. */
+  get copilotState(): CopilotView | null { return this.copilot; }
+
+  /** Work out the view again from the screen and the followed line, and draw it. */
+  refreshCopilot(): void {
+    const v = this.computeCopilot();
+    this.copilot = v;
+    this.copilotUi.render(v, v ? this.cellGeometry() : null);
+  }
+
+  /** The text → would fill in now, checked against the screen at this moment; null when there is no ghost. */
+  private copilotGhost(): string | null {
+    const v = this.computeCopilot();
+    return v?.ghost ? v.ghost : null;
+  }
+
+  private computeCopilot(): CopilotView | null {
+    if (!this.settings.labsCopilot || !this.visible || this.disposed || this.ended || this.offline || this.ahead || !this.conn) return null;
+    const typed = this.tracker.current;
+    if (!typed?.trim()) return null; // nothing typed (or not followable): no need to read the screen, even during a flood of output
+    const buf = this.term.buffer.active;
+    // Not inside a full-screen program, and not while scrolled back.
+    if (buf.type === "alternate" || buf.viewportY !== buf.baseY) return null;
+    const row = buf.getLine(buf.baseY + buf.cursorY);
+    if (!row) return null;
+    const x = Math.min(buf.cursorX, this.term.cols);
+    const before = row.translateToString(false, 0, x);
+    // Never at an echo-off prompt ("Password:"): what is typed there is not a command.
+    if (isSecretPrompt(before.slice(0, Math.max(0, before.length - typed.length)))) return null;
+    const after = row.translateToString(false, x);
+    return copilotView(typed, this.o.hooks.copilotHistory?.() ?? [], { before, after, room: this.term.cols - x });
+  }
+
+  private cellGeometry(): CellGeometry | null {
+    const screen = this.el.querySelector<HTMLElement>(".xterm-screen");
+    if (!screen) return null;
+    const a = screen.getBoundingClientRect(), b = this.el.getBoundingClientRect();
+    const buf = this.term.buffer.active;
+    const opts = this.term.options;
+    return {
+      left: a.left - b.left, top: a.top - b.top,
+      cellW: this.term.cols ? a.width / this.term.cols : 0, cellH: this.term.rows ? a.height / this.term.rows : 0,
+      cursorX: buf.cursorX, cursorY: buf.cursorY, rows: this.term.rows,
+      fontFamily: String(opts.fontFamily ?? "monospace"), fontSize: Number(opts.fontSize ?? 13),
+    };
+  }
+
+  /** Something the person typed: held until the first socket opens, dropped while disconnected, otherwise sent now. */
+  private input(data: string | Uint8Array): void {
+    // Co-pilot: → with a ghost showing fills in the suggestion (as if typed; never Enter). Without one, → is the shell's.
+    if (typeof data === "string" && (data === "\x1b[C" || data === "\x1bOC")) {
+      const ghost = this.copilotGhost();
+      if (ghost) data = ghost;
+    }
+    const q = this.ahead;
+    if (q) {
+      if (!q.frames) return;
+      q.bytes += typeof data === "string" ? utf8.encode(data).length : data.length;
+      if (q.frames.length >= TYPE_AHEAD_MAX_FRAMES || q.bytes > TYPE_AHEAD_MAX_BYTES) q.frames = null;
+      else q.frames.push(data);
+      return;
+    }
+    if (!this.offline && !this.ended) this.accept(data);
+  }
+
+  /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
+  private accept(data: string | Uint8Array): void {
+    if (!this.conn?.send(data)) return;
+    this.sent++;
+    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
+  }
+
+  /** Send what was typed ahead once this link's socket is open. If it closes first, none of it is sent, to any link. */
+  private sendAhead(q: NonNullable<LiveSession["ahead"]>, conn: PtyLink): void {
+    const drop = (): void => { if (this.ahead === q) this.ahead = null; };
+    this.connOffs.push(conn.onClose(drop));
+    conn.ready.then(() => {
+      if (this.ahead !== q) return;
+      this.ahead = null;
+      if (this.conn !== conn || this.offline || this.ended || this.disposed) return;
+      for (const f of q.frames ?? []) this.accept(f);
+    }, drop);
+  }
 
   /**
    * Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too.
    * With `recover`, a connection that is lost (as opposed to ended) is reopened by itself until the session is closed.
    */
   bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }): void {
+    const ahead = this.conn ? null : this.ahead; // only the pane's first link is sent what was typed ahead
     this.id = id;
-    const d = this.term.onData((s) => { if (this.offline) return; this.conn?.send(s); this.track(s); this.o.hooks.onInput?.(s, this.id); });
-    const b = this.term.onBinary((s) => { if (!this.offline) this.conn?.send(Uint8Array.from(s, (c) => c.charCodeAt(0))); });
     const r = this.term.onResize(({ cols, rows }) => this.conn?.resize(cols, rows));
-    this.offs.push(() => d.dispose(), () => b.dispose(), () => r.dispose());
+    this.offs.push(() => r.dispose());
     this.wire(conn, false);
+    if (ahead) this.sendAhead(ahead, conn); else this.ahead = null;
     if (recover) {
       this.reconnector = new Reconnector({
         open: recover.open,
         exists: recover.exists,
-        lost: () => { this.cancelSettling(); this.offline = true; this.showNotice("Reconnecting…"); },
+        lost: () => { this.cancelSettling(); this.offline = true; this.copilotUi?.clear(); this.showNotice("Reconnecting…"); },
         attach: (link) => this.reattach(link),
         gone: () => this.finish(null, "This session ended while disconnected."),
       });
@@ -480,7 +761,10 @@ export class LiveSession {
     }
   }
 
-  /** Swap in a new link to the same session. The host replays scrollback on it; the screen is replaced by the replay. */
+  /**
+   * Swap in a new link to the same session. A host with stream positions sends only what followed `resumeAt` and the
+   * screen is kept; otherwise it replays the scrollback and the screen is replaced by the replay.
+   */
   reattach(link: PtyLink): void {
     const old = this.conn;
     this.wire(link, true);
@@ -499,19 +783,31 @@ export class LiveSession {
     let fresh = replaced; // nothing but possibly a hello has arrived: an exit now is the first message
     this.cancelSettling();
     if (replaced) {
+      this.ahead = null; // a replacement link is never sent what was typed for the first one
       const st: NonNullable<LiveSession["settling"]> = { link: conn, grace: null };
       st.grace = setTimeout(() => { st.grace = null; fresh = false; this.settle(conn); }, REPLAY_GRACE_MS);
       this.settling = st;
     }
     // xterm queues writes and parses them in time slices; the callback fires once a chunk is parsed, which is when the
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
-    this.connOffs.push(conn.onData((bytes) => {
-      // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
-      if (replay) { replay = false; this.term.reset(); this.search.clearDecorations(); }
+    this.connOffs.push(conn.onData((bytes, info) => {
+      // Only once a replay really arrives is the old screen dropped, so a person keeps it while disconnected. A host
+      // without positions replays everything on a new link; one with positions says when a chunk is a snapshot, and
+      // that replaces the screen only if this session has already shown output.
+      const wipe = info.end === null ? replay : info.fresh && this.at !== null;
+      replay = false;
+      if (wipe) { this.term.reset(); this.search?.clearDecorations(); }
       fresh = false;
+      this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
       if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
-      this.term.write(bytes, () => { conn.processed(bytes.length); this.settle(conn); });
+      // A continuation that starts before the position the screen reached repeats bytes already written: skip them.
+      // The whole chunk is still acknowledged, so the host's count of what this link has processed stays right.
+      const repeated = info.end !== null && !info.fresh && this.at !== null ? Math.max(0, this.at - (info.end - bytes.length)) : 0;
+      const done = () => { conn.processed(bytes.length); this.settle(conn); };
+      if (repeated >= bytes.length) { done(); return; }
+      this.at = info.end;
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, done);
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -536,9 +832,11 @@ export class LiveSession {
   /** The shell is over: a notice in the screen's own text, and the tab is told. */
   private finish(code: number | null, message: string | null): void {
     this.cancelSettling();
+    this.ahead = null;
     this.reconnector?.stop();
     this.showNotice(null);
     this.offline = false;
+    this.copilotUi?.clear();
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
@@ -570,17 +868,20 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); if (focus) this.term.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); if (focus) this.term.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
     if (!this.visible && this.el.classList.contains("hidden")) return;
     this.visible = false;
+    this.refreshCopilot();
     this.scheduleFit.cancel();
     this.el.classList.add("hidden");
     this.renderer.suspend();
   }
   focus(): void { this.term.focus(); }
+  /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
+  refreshTheme(): void { this.setTheme(this.dark); }
   setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = schemeTheme(this.scheme, dark); this.renderer.refresh(); }
 
   /** Apply changed settings to the live terminal. */
@@ -594,6 +895,8 @@ export class LiveSession {
       if (k === "fontFamily" || k === "fontSize" || k === "lineHeight" || k === "letterSpacing") metrics = true;
     }
     this.settings = s;
+    if (!s.labsTermDrop) this.hideDropCue();
+    this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
     if (metrics) { this.renderer.refresh(); this.scheduleFit(); }
@@ -606,24 +909,54 @@ export class LiveSession {
     this.scheduleFit();
   }
 
-  // ---- find
-  find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): boolean {
-    if (!term) { this.search.clearDecorations(); return false; }
-    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
-    try { return dir === 1 ? this.search.findNext(term, so) : this.search.findPrevious(term, so); } catch { return false; }
+  // ---- find (search addon is lazy-loaded on first Cmd+F)
+  private ensureSearch(): Promise<SearchAddon | null> {
+    if (this.search) return Promise.resolve(this.search);
+    if (this.disposed) return Promise.resolve(null);
+    if (!this.searchReady) {
+      this.searchReady = loadSearch().then(({ SearchAddon }) => {
+        if (this.disposed) return null;
+        if (this.search) return this.search;
+        const addon = new SearchAddon({ highlightLimit: 2000 });
+        this.term.loadAddon(addon);
+        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
+        this.offs.push(() => res.dispose());
+        this.search = addon;
+        return addon;
+      }, () => { this.searchReady = null; return null; });
+    }
+    return this.searchReady;
   }
-  clearFind(): void { this.search.clearDecorations(); this.term.clearSelection(); }
+  preloadFind(): void { void this.ensureSearch(); }
+  async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
+    const generation = ++this.findGeneration;
+    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
+    const addon = this.search ?? await this.ensureSearch();
+    if (!addon || this.disposed || generation !== this.findGeneration) return false;
+    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
+    try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
+  }
+  clearFind(): void { this.findGeneration++; this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
 
   dispose(): void {
+    this.disposed = true;
+    this.ahead = null;
     this.visible = false;
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
-    this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.stopListeningForUp();
+    this.askPill?.clear();
+    this.el.removeEventListener("dragenter", this.onDragOver, true);
+    this.el.removeEventListener("dragover", this.onDragOver, true);
+    this.el.removeEventListener("dragleave", this.onDragLeave, true);
+    this.el.removeEventListener("drop", this.onDrop, true);
+    this.hideDropCue();
     this.scheduleFit.cancel();
+    this.copilotUi?.clear();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

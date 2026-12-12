@@ -3,7 +3,7 @@
 // the Profile tab lists the last ones with what changed in plain words, and Restore puts one back as a new version
 // (so a restore can itself be undone). Schedules, triggers, handoffs and the picture are not versioned.
 import { act } from "preact/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BotVersion } from "../src/core/bot-history";
 import { K, convKeys } from "../src/core/store";
 import { studioHarness } from "./studioHarness";
@@ -147,7 +147,7 @@ describe("restoring a version", () => {
     expect(rows()).toHaveLength(3);
     expect(lines()[0]).toMatch(/^Restored the version from /);
     expect(rows()[0]?.textContent).toContain("Current");
-    expect([...history().querySelectorAll("[role='status']")].map((x) => x.textContent?.trim())).toContain("Restored.");
+    expect([...history().querySelectorAll("[role='status']")].map((x) => x.textContent?.trim())).toContain("Restored as a new version, so it can be undone.");
   });
 
   it("can be undone by restoring the version before it", async () => {
@@ -199,5 +199,103 @@ describe("restoring a version", () => {
     await h.click(restoreIn(rows()[1]));
     expect(history().querySelector("[role='alert']")?.textContent).toContain("no longer kept");
     expect(h.stored(data, scout)?.botRole).toBe("Editor");
+  });
+});
+
+it("restores a bot version once when the same control receives rapid clicks", async () => {
+  const { c, data, scout } = await h.setup();
+  await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+  await h.open(c, scout);
+  const restore = c.restoreBotVersion.bind(c);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(c, "restoreBotVersion").mockImplementation(async (...args) => {
+    await pending;
+    await restore(...args);
+  });
+  const button = restoreIn(rows()[1])!;
+  try {
+    await act(() => { button.click(); button.click(); });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    await act(async () => { release(); await pending; });
+    await vi.waitFor(() => expect(kept(data, scout)).toHaveLength(3));
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+  } finally { release(); spy.mockRestore(); }
+});
+
+describe("opening a version (AGT-43)", () => {
+  const openIn = (row: HTMLElement | undefined) => (row ? h.button("Open", row) : undefined);
+  const region = () => history().querySelector<HTMLElement>(".bs-version-open");
+  const cards = (kind: "removed" | "added") => [...(region()?.querySelectorAll(`.bs-version-card.${kind}`) ?? [])].map((x) => x.textContent ?? "");
+
+  it("shows what a save removed and added, in plain words, and everything the version holds, read-only", async () => {
+    const { c, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Researcher", "Never send mail without asking."); });
+    await act(async () => { await c.configureBot(scout, "Researcher", "Ask before sending."); });
+    await h.open(c, scout);
+    const open = openIn(rows()[0]);
+    expect(open?.getAttribute("aria-expanded")).toBe("false");
+    await h.click(open);
+    expect(open?.getAttribute("aria-expanded")).toBe("true");
+    expect(region()?.getAttribute("aria-label")).toMatch(/^The version from /);
+    expect(cards("removed")).toEqual(["RemovedNever send mail without asking."]);
+    expect(cards("added")).toEqual(["AddedAsk before sending."]);
+    const facts = region()?.querySelector(".bs-version-facts")?.textContent ?? "";
+    expect(facts).toContain("Instructions");
+    expect(facts).toContain("Researcher");
+    expect(region()?.querySelector("input, textarea, select")).toBeNull();
+    expect(region()?.textContent).toContain("This is the bot as it is now.");
+    await h.click(h.button("Close", region() ?? undefined));
+    expect(region()).toBeNull();
+  });
+
+  it("restores the opened version from inside it", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    await h.click(openIn(rows()[1]));
+    expect(region()?.textContent).toContain("The earliest version kept");
+    await h.click(h.button("Restore this version", region() ?? undefined));
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+    expect(region()).toBeNull();
+  });
+});
+
+describe("undoing a restore (AGT-43)", () => {
+  it("the restored row has an Undo that puts back the version before it, as a new version", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    expect(h.button("Undo", rows()[0])).toBeUndefined();
+    await h.click(restoreIn(rows()[1]));
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+    expect(rows()[0]?.textContent).toContain("Current");
+    const undo = h.button("Undo", rows()[0]);
+    expect(undo).toBeTruthy();
+    await h.click(undo);
+    expect(h.stored(data, scout)?.botRole).toBe("Editor");
+    expect(kept(data, scout)).toHaveLength(4);
+    expect(lines()[0]).toMatch(/^Restored the version from /);
+    expect([...history().querySelectorAll("[role='status']")].map((x) => x.textContent?.trim())).toContain("Undone: the bot is back as it was, as a new version.");
+  });
+
+  it("is not offered once the bot changed some other way since the restore", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    await h.click(restoreIn(rows()[1]));
+    await h.patchBot(c, data, scout, { botRole: "Imported" });
+    await h.settle();
+    expect(h.button("Undo", history())).toBeUndefined();
+  });
+
+  it("waits for a run to finish", async () => {
+    const { c, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    await h.click(restoreIn(rows()[1]));
+    await act(async () => { c.set({ sessions: { ...c.state.sessions, [scout]: { ...c.state.sessions[scout], running: true } as never } }); });
+    expect(h.button("Undo", rows()[0])?.disabled).toBe(true);
   });
 });

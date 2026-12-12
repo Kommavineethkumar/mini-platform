@@ -2,6 +2,7 @@
 // person's text size and line height. Pure Preact elements (PDF text is never parsed as markup). It is a real
 // <article> with headings, lists and tables, so a screen reader gets the document's structure, not a pile of canvases.
 import type { ComponentChildren, JSX } from "preact";
+import { memo } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { normalizeText, type Block, type ReadingModel, type Span } from "./reading/model";
 import { fold } from "./reading/queries";
@@ -73,21 +74,28 @@ export interface ReflowProps {
   lineHeight: number;
 }
 
-export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean }) {
+  return (
+    <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
+      <div class="pagemark" aria-hidden="true">Page {page.label}</div>
+      {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
+    </section>
+  );
+});
+
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
+  const lastIdx = model.pages.length - 1;
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page, i) => (
-        <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber} style={i === model.pages.length - 1 ? LAST_PAGE : undefined}>
-          <div class="pagemark" aria-hidden="true">Page {page.label}</div>
-          {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
-        </section>
+        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} />
       ))}
     </article>
   );
-}
+});
 
 /** The reading line, this many px below the top of the pane: a jump places its target (a page, or a block in it) here,
  *  and the page reported is the section holding it, so a placed target is the page reported in a pane of any height
@@ -107,18 +115,32 @@ export function readingLine(pane: HTMLElement): number {
  *  the line: a jump can bring it there, its label clears the toolbar, and no more space follows its text than that. */
 const LAST_PAGE = { minHeight: `calc(100cqh - ${READING_LINE}px - var(--reflow-end))` };
 
+const reflowSections = new WeakMap<HTMLElement, HTMLCollectionOf<Element>>();
+
 /** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections: the section holding the
- *  reading line. */
+ *  reading line. Uses a cached live HTMLCollection and binary search for O(log N) layout reads per scroll frame. */
 export function reflowPageAt(scroller: HTMLElement): number {
-  const sections = scroller.querySelectorAll<HTMLElement>(".rpage");
-  if (!sections.length) return 1;
-  const line = readingLine(scroller);
-  let page = Number(sections[0]!.dataset.page) || 1;
-  for (const s of sections) {
-    if (s.getBoundingClientRect().top > line) break;
-    page = Number(s.dataset.page) || page;
+  let sections = reflowSections.get(scroller);
+  if (!sections) {
+    sections = scroller.getElementsByClassName("rpage");
+    reflowSections.set(scroller, sections);
   }
-  return page;
+  const len = sections.length;
+  if (!len) return 1;
+  const line = readingLine(scroller);
+  let lo = 0;
+  let hi = len - 1;
+  let hit = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((sections[mid] as HTMLElement).getBoundingClientRect().top <= line) {
+      hit = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return Number((sections[hit] as HTMLElement).dataset.page) || Number((sections[0] as HTMLElement).dataset.page) || 1;
 }
 
 /** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even

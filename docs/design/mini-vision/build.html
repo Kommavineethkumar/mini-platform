@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>From vision to shipped · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  /* Ship status colours. Shipped uses the hub's grounded green, Partial the hub's orange (as the home checklist does),
+     Missing a red of its own; Shipped (unverified) is the green, hatched, so it never reads as solid. */
+  :root{
+    --s-ship:var(--ground-ink);--s-ship-w:var(--ground-wash);
+    --s-part:var(--wild);--s-part-w:var(--wild-wash);
+    --s-miss:light-dark(#c2352b,#ff7a6e);--s-miss-w:light-dark(rgba(194,53,43,.10),rgba(255,122,110,.14));
+    --s-none:light-dark(#8b8d98,#6f717c);--s-none-w:var(--surface-2);
+    --hatch:repeating-linear-gradient(135deg,var(--s-ship) 0 3px,color-mix(in srgb,var(--s-ship) 30%,transparent) 3px 6px);
+  }
+  .page-head h1{max-width:20ch}
+  .meter{margin-top:26px;padding:18px 20px 16px;border:1px solid var(--hair);border-radius:16px;background:var(--surface)}
+  .meter .big{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:12px}
+  .meter .big b{font:700 clamp(30px,5vw,40px)/1 var(--font);letter-spacing:-.03em}
+  .meter .big span{color:var(--ink-2);font-size:15px}
+  .sbar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--hair);gap:2px}
+  .sbar.thin{height:7px;gap:1px}
+  .sbar i{display:block;min-width:0;transition:flex-grow .5s cubic-bezier(.2,.8,.2,1)}
+  .sbar i.shipped,.dot.shipped{background:var(--s-ship)}
+  .sbar i.unverified,.dot.unverified{background:var(--hatch)}
+  .sbar i.partial,.dot.partial{background:var(--s-part)}
+  .sbar i.missing,.dot.missing{background:var(--s-miss)}
+  .sbar i.none,.dot.none{background:var(--s-none)}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;list-style:none;font-size:13px;color:var(--ink-2)}
+  .legend li{display:inline-flex;align-items:center;gap:7px}
+  .legend b{font:600 13px/1 var(--mono);color:var(--ink)}
+  .dot{flex:none;display:inline-block;width:10px;height:10px;border-radius:3px}
+  .meter .foot{margin-top:12px;font-size:13px;color:var(--muted);max-width:90ch}
+  .building{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--accent-wash);color:var(--ink);font-size:14px}
+  .building code{font-size:12.5px;overflow-wrap:anywhere}
+  .pulse{flex:none;width:9px;height:9px;margin-top:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 var(--accent);animation:pulse 2s ease-out infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+
+  .chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;font:600 11px/1 var(--mono);white-space:nowrap}
+  .chip.shipped{background:var(--s-ship-w);color:var(--s-ship)}
+  .chip.unverified{background:transparent;color:var(--s-ship);box-shadow:inset 0 0 0 1px var(--s-ship);border-style:dashed}
+  .chip.unverified{background-image:repeating-linear-gradient(135deg,var(--s-ship-w) 0 4px,transparent 4px 8px)}
+  .chip.partial{background:var(--s-part-w);color:var(--s-part)}
+  .chip.missing{background:var(--s-miss-w);color:var(--s-miss)}
+  .chip.none{background:var(--s-none-w);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair)}
+  .chip.build{background:var(--accent);color:var(--on-accent)}
+  .chip.wait{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+  .chip.now{background:var(--s-ship-w);color:var(--s-ship)}
+  .chip.top{background:var(--surface-2);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--hair)}
+
+  /* build-first five */
+  .five{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0;padding:0;list-style:none}
+  .fv{position:relative;display:flex;flex-direction:column;gap:9px;height:100%;padding:16px;border:1px solid var(--hair);border-radius:14px;background:var(--surface);overflow:hidden}
+  .fv.is-building{border-color:var(--accent);background:linear-gradient(180deg,var(--accent-wash),transparent 55%),var(--surface)}
+  .fv .n{font:700 12px/1 var(--mono);color:var(--accent)}
+  .fv h3{font-size:16.5px;line-height:1.2;letter-spacing:-.01em}
+  .fv h3 a{color:inherit;text-decoration:none}.fv h3 a:hover{color:var(--accent)}
+  .fv .ev{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:12.5px;color:var(--ink-2)}
+  .fv .ev li{display:grid;grid-template-columns:10px 1fr;gap:8px;align-items:start}
+  .fv .ev .dot{margin-top:4px}
+  .fv .ev cite{display:block;font:11px/1.4 var(--mono);color:var(--muted);font-style:normal}
+  .fv .flows{margin-top:auto;display:grid;gap:6px;font-size:12px;color:var(--muted)}
+  .fv .bnote{font-size:12.5px;color:var(--accent);font-weight:600}
+
+  /* queue */
+  .qctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .qctl .status{font-size:13px;color:var(--muted)}
+  .formula{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:var(--surface-2);font-size:13.5px;color:var(--ink-2);max-width:96ch}
+  .formula b{color:var(--ink)}
+  .queue{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+  .qi{display:grid;grid-template-columns:56px 1fr 190px;gap:4px 18px;padding:16px 18px;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+  .qi .rk{grid-row:span 3;font:700 26px/1 var(--mono);letter-spacing:-.04em;color:var(--ink);padding-top:2px}
+  .qi .rk small{display:block;margin-top:6px;font:600 10px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .qi .hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+  .qi h3{font-size:17px;letter-spacing:-.01em;margin-right:4px}
+  .qi h3 a{color:inherit;text-decoration:none}.qi h3 a:hover{color:var(--accent)}
+  .qi .sc{grid-row:span 3;align-self:start;display:grid;gap:6px;justify-items:end;text-align:right}
+  .qi .sc .val{font:700 22px/1 var(--mono);letter-spacing:-.03em}
+  .qi .sc .eq{font:12px/1.35 var(--mono);color:var(--muted)}
+  .qi .sc .track{width:100%;height:6px;border-radius:99px;background:var(--hair);overflow:hidden}
+  .qi .sc .track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 60%,var(--wild)))}
+  .qi .pr{font-size:14px;color:var(--ink)}
+  .qi .pr b{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-right:6px}
+  .qi .meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--muted)}
+  .qi .meta span b{color:var(--ink-2);font-weight:600}
+  .qi details{grid-column:2/-1;margin-top:2px}
+  .qi summary{cursor:pointer;font-size:12.5px;color:var(--muted);width:max-content}
+  .qi summary:hover{color:var(--ink)}
+  .qi .evl{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+  .qi .evl li{display:grid;grid-template-columns:10px 1fr;gap:9px}
+  .qi .evl .dot{margin-top:5px}
+  .qi .evl cite{font:11.5px/1.4 var(--mono);color:var(--muted);font-style:normal}
+  .fchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  .fchips a{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;border:1px solid var(--hair);background:var(--surface-2);font:11.5px/1 var(--mono);color:var(--ink-2);text-decoration:none}
+  .fchips a:hover{border-color:var(--accent);color:var(--accent)}
+  .fchips .dot{width:7px;height:7px;border-radius:2px}
+
+  /* areas */
+  .areas{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .ar{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+  .ar .top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .ar h3{font-size:17px;letter-spacing:-.01em}
+  .ar h3 a{color:inherit;text-decoration:none}.ar h3 a:hover{color:var(--accent)}
+  .ar .pc{font:700 20px/1 var(--mono);letter-spacing:-.03em}
+  .ar .pc small{font:500 11px/1 var(--mono);color:var(--muted);letter-spacing:0;margin-left:3px}
+  .ar .ct{display:flex;flex-wrap:wrap;gap:4px 12px;font:12px/1.4 var(--mono);color:var(--ink-2)}
+  .ar .ct span{display:inline-flex;align-items:center;gap:5px}
+  .ar .ct .dot{width:8px;height:8px;border-radius:2px}
+  .ar .go{align-self:flex-start;margin-top:auto}
+
+  /* flows */
+  .fctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  .fctl input[type=search]{flex:1 1 260px;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit}
+  .fctl select{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+  .fctl .status{flex:1 1 100%;font-size:13px;color:var(--muted)}
+  .fctl .seg button .c{font-family:var(--mono);font-weight:500;color:var(--muted);margin-left:4px}
+  .grp{border:1px solid var(--hair);border-radius:14px;background:var(--surface);margin-bottom:10px;overflow:hidden}
+  .gh{display:grid;grid-template-columns:18px auto 1fr auto;align-items:center;gap:12px;width:100%;padding:13px 16px;border:0;background:transparent;cursor:pointer;text-align:left;font-weight:600;font-size:15px}
+  .gh:hover{background:var(--surface-2)}
+  .gh .chev{width:18px;transition:transform .2s cubic-bezier(.2,.8,.2,1);color:var(--muted)}
+  .gh[aria-expanded=true] .chev{transform:rotate(90deg)}
+  .gh .sbar{max-width:260px;justify-self:end;width:100%}
+  .gh .cnt{font:12px/1.3 var(--mono);color:var(--muted);font-weight:500;text-align:right;white-space:nowrap}
+  .rows{list-style:none;margin:0;padding:0}
+  .fr{border-top:1px solid var(--hair)}
+  .fr .row{display:grid;grid-template-columns:118px 1fr auto;gap:3px 14px;align-items:start;padding:10px 16px}
+  .fr .fid{font:12px/1.5 var(--mono);color:var(--muted);padding-top:1px}
+  .fr .nm{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+  .fr .nm button{all:unset;cursor:pointer;border-radius:4px}
+  .fr .nm button:hover{color:var(--accent)}
+  .fr .nm button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .fr .nt{grid-column:2;font-size:12.5px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .fr.open .nt{display:block}
+  .fr .tg{grid-row:span 2;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+  .nw{height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;border:1px solid var(--accent);color:var(--accent);font:700 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+  .fr .more{grid-column:2/-1;display:grid;gap:8px;margin-top:6px;padding:12px 14px;border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--ink-2)}
+  .fr .more dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+  .fr .more dt{font:600 11px/1.6 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+  .fr .more dd{margin:0;overflow-wrap:anywhere}
+  .fr .more .steps{margin:0;padding-left:18px}
+  .fr .acts{display:flex;flex-wrap:wrap;gap:8px}
+  .fr .acts .btn{min-height:30px;font-size:12.5px}
+  .none{padding:22px;text-align:center;color:var(--muted)}
+
+  /* sources */
+  .src{width:100%;border-collapse:collapse;font-size:13.5px}
+  .src th{text-align:left;font:600 11px/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--hair-2)}
+  .src td{padding:10px;border-bottom:1px solid var(--hair);vertical-align:top;color:var(--ink-2)}
+  .src td:first-child{white-space:nowrap}
+  .src td.n{font-family:var(--mono);text-align:right;color:var(--ink)}
+  .src q{color:var(--ink)}
+  .srcwrap{overflow-x:auto;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+  .lt{display:inline-flex;height:20px;align-items:center;padding:0 7px;border-radius:999px;font:600 10.5px/1 var(--mono);background:var(--s-part-w);color:var(--s-part)}
+  .lt.ok{background:var(--s-ship-w);color:var(--s-ship)}
+  .rules{margin:16px 0 0;padding-left:20px;color:var(--ink-2);font-size:14px;max-width:90ch}
+  .rules li+li{margin-top:4px}
+  .note{padding:18px 20px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);max-width:82ch;color:var(--ink-2)}
+  .note p+p{margin-top:8px}
+
+  @media (max-width:1100px){.five{grid-template-columns:repeat(2,1fr)}.five li:last-child{grid-column:1/-1}}
+  @media (max-width:900px){.areas{grid-template-columns:repeat(2,1fr)}.qi{grid-template-columns:44px 1fr}.qi .sc{grid-row:auto;grid-column:2;justify-items:start;text-align:left}.qi .sc .track{max-width:240px}}
+  @media (max-width:720px){
+    .five,.areas{grid-template-columns:1fr}.five li:last-child{grid-column:auto}
+    .qi{grid-template-columns:1fr}.qi .rk{grid-row:auto;font-size:20px}.qi .rk small{display:inline;margin-left:8px}.qi .sc,.qi details{grid-column:1}
+    .fr .row{grid-template-columns:1fr}.fr .nt,.fr .more{grid-column:1}.fr .tg{grid-row:auto;justify-content:flex-start}
+    .gh{grid-template-columns:18px 1fr auto}.gh .sbar{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; Home</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Mini design hub &middot; vision to shipped</div>
+    <h1>From the vision to the Mini that ships</h1>
+    <p class="lede">Every flow this hub draws, checked against the code that ships today, and what to build next, in order. Each status is copied from a report that read the code; the report, its evidence and its words travel with the row.</p>
+    <div class="meter" id="meter"></div>
+  </div>
+  <nav class="toc" aria-label="Sections"></nav>
+
+  <section class="concept" id="first">
+    <div class="concept-head"><h2>The build-first five, today</h2></div>
+    <p class="sub">The five picks from the home page, each with what the reports found in the code. Two are merged (TypeScript side); the other three wait in the queue below.</p>
+    <ol class="five" id="five"></ol>
+  </section>
+
+  <section class="concept" id="queue">
+    <div class="concept-head"><h2>Next build queue</h2><span class="tag grounded">Ranked</span></div>
+    <p class="sub">What to build next, and in what order. Each item names where it comes from, its size and the first step small enough for one pull request.</p>
+    <p class="formula" id="formula"></p>
+    <div class="qctl">
+      <div class="seg" id="qseg" role="group" aria-label="Filter the queue"></div>
+      <span class="status" id="qstatus" aria-live="polite"></span>
+    </div>
+    <ol class="queue" id="qlist"></ol>
+  </section>
+
+  <section class="concept" id="areas">
+    <div class="concept-head"><h2>Area by area</h2></div>
+    <p class="sub">The nine area pages, each bar drawn from its flows. Open an area to list its flows below, filtered.</p>
+    <div class="areas" id="arealist"></div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow, by ship status</h2></div>
+    <p class="sub">All 640 flows. Pick a status or an area, or search by ID, name, area or what is missing. A row's name opens what the report says; Play opens the flow in its page's player, and Screen opens the full-window mock that draws it.</p>
+    <div class="fctl">
+      <input type="search" id="q" placeholder="Search, e.g. AGT, approval, Undo, native" aria-label="Search flows" autocomplete="off">
+      <select id="area" aria-label="Area"></select>
+      <button type="button" class="btn" id="newonly" aria-pressed="false">New in the vision only</button>
+      <div class="seg" id="sseg" role="group" aria-label="Filter by ship status"></div>
+      <div class="status" id="fstatus" aria-live="polite"></div>
+    </div>
+    <div id="groups"></div>
+    <p class="none" id="nomatch" hidden>No flow matches. Try an ID prefix such as TAB, or clear a filter.</p>
+  </section>
+
+  <section class="concept" id="decisions">
+    <div class="concept-head"><h2>Defaults until Vinny decides</h2></div>
+    <div class="note">
+      <p>Rooms leaves 11 open questions (ROOMS-SPEC.md &sect;9) and the approval card and Trust ledger leave 13 (TRUST-SPEC.md &sect;10). The builders on <code id="branch2"></code> are taking each spec's own recommendation as the default, so the work does not stop. They are defaults he can change, not his decisions.</p>
+      <p><a href="DECISIONS.md">All 24, with the default in force and what changes if he picks the other way &rarr;</a></p>
+    </div>
+  </section>
+
+  <section class="concept" id="sources">
+    <div class="concept-head"><h2>Where these numbers come from</h2></div>
+    <p class="sub">Ten reports in <code>docs/design/mini-vision-gap/</code>. For each flow, the first report in this list that gives it a real status wins; the two first passes come last and only fill what the deeper checks did not reach. Three call their own evidence thin in their read-first notes, and say so below in their own words.</p>
+    <div class="srcwrap"><table class="src" id="srctable"></table></div>
+    <ul class="rules" id="rules"></ul>
+  </section>
+
+  <section class="concept" id="honest">
+    <div class="concept-head"><h2>An honest note</h2></div>
+    <div class="note">
+      <p>Nothing here was run. Every report read code; none drove the app. A Shipped row says the behaviour was found, not that it looks or moves as drawn.</p>
+      <p>The flow count flatters Mini. <code>FLOWS.md</code> was written from the repo, so most of its 640 flows describe behaviour that existed already. The vision's new ideas (Rooms, Kin, Stain, Visible hands, the four-cell card) mostly have no flow id; the build-first five and the queue carry them instead, with their own evidence.</p>
+      <p>This page is generated: run <code>python3 gen-build-data.py</code> after a report changes. The same data, as a document, is in <a href="BUILD.md">BUILD.md</a>.</p>
+    </div>
+  </section>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; statuses from code reading, not a running app</span><a href="index.html">Back to the hub</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="build-data.js"></script>
+<script src="hub.js"></script>
+<script>
+{
+  const B = window.MINI_BUILD, FLOWS = window.MINI_FLOWS || [];
+  const ORDER = B.order, LABEL = B.labels;
+  const h = (tag, attrs, ...kids) => {
+    const el = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'class') el.className = attrs[k];
+      else if (attrs[k] === true) el.setAttribute(k, '');
+      else if (attrs[k] !== false && attrs[k] != null) el.setAttribute(k, attrs[k]);
+    }
+    kids.flat().forEach(c => { if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); });
+    return el;
+  };
+  const sum = t => ORDER.reduce((n, k) => n + (t[k] || 0), 0);
+  const pct = (n, d) => d ? Math.round(100 * n / d) : 0;
+  const bar = (t, thin) => {
+    const n = sum(t);
+    return h('div', { class: 'sbar' + (thin ? ' thin' : ''), role: 'img', 'aria-label': ORDER.filter(k => t[k]).map(k => `${LABEL[k]} ${t[k]}`).join(', ') + ` of ${n}` },
+      ORDER.filter(k => t[k]).map(k => h('i', { class: k, style: `flex-grow:${t[k]}`, title: `${LABEL[k]}: ${t[k]}` })));
+  };
+  const chip = (s, text) => h('span', { class: 'chip ' + s, text: text || LABEL[s] });
+  const flowHref = id => `${B.flows[id] ? (FLOWS.find(f => f.id === id) || {}).page : ''}#flow=${id}`;
+  const BY_ID = {}; FLOWS.forEach(f => { BY_ID[f.id] = f; });
+  const SHORT = { shipped: 'Shipped', unverified: 'Unverified', partial: 'Partial', missing: 'Missing', none: 'Not assessed' };
+  const reduced = () => window.hub && window.hub.reduced;
+
+  // ---------- meter ----------
+  const T = B.total, N = sum(T), nNew = sum(B.newTotal);
+  const meter = document.getElementById('meter');
+  const ev = B.shippedEvidence;
+  meter.append(
+    h('div', { class: 'big' }, h('b', { text: `${T.shipped} of ${N}` }), h('span', { text: `flows shipped as drawn, by the reports' reading of the code. ${T.partial} more are partial, ${T.missing} missing.` })),
+    bar(T),
+    h('ul', { class: 'legend' }, ORDER.map(k => h('li', null, h('span', { class: 'dot ' + k }), LABEL[k], h('b', { text: String(T[k]) }), h('span', { text: `${pct(T[k], N)}%` })))),
+    h('p', { class: 'foot', text: `Of the ${T.shipped} Shipped, ${ev.read || 0} were read in code, ${ev.shallow || 0} read shallowly and ${ev.grep || 0} located by grep only. Of the ${nNew} flows that are new in the vision, ${B.newTotal.shipped + B.newTotal.unverified} have shipped: ${B.newTotal.partial} partial, ${B.newTotal.missing} missing, ${B.newTotal.none} not assessed.` }),
+    h('div', { class: 'building' }, h('span', { class: 'pulse', 'aria-hidden': 'true' }),
+      h('span', null, h('b', { text: 'Rooms' }), ' and ', h('b', { text: 'the approval card + Trust ledger' }), ' are merged to main (TypeScript side, opt-in). Eighteen more first steps are on main from ', h('code', { text: B.labsBranch }), ', each with a switch in Settings › Labs. Seven are on by default (Kin, Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest stay off until they are finished. Earned leash is a model and card waiting to be wired into the Trust ledger.')));
+  document.getElementById('branch2').textContent = B.branch;
+
+  // ---------- build-first five ----------
+  const five = document.getElementById('five');
+  B.first.forEach((c, i) => {
+    const li = h('li', null, h('article', { class: 'fv' + (c.building ? ' is-building' : '') },
+      h('span', { class: 'n', text: String(i + 1).padStart(2, '0') + ' · cost ' + c.cost }),
+      h('h3', null, h('a', { href: c.href, text: c.n })),
+      c.building ? h('span', { class: 'chip build', text: 'Merged' }) : chip(worst(c), 'Today: ' + SHORT[worst(c)]),
+      c.building ? h('p', { class: 'bnote', text: B.building }) : null,
+      h('ul', { class: 'ev' }, c.ev.map(e => h('li', null, h('span', { class: 'dot ' + e.s, title: LABEL[e.s] }), h('span', null, e.t, h('cite', { text: e.cite }))))),
+      h('div', { class: 'flows' }, c.ft ? [bar(c.ft, true), h('span', { text: `${c.flows.length} linked flow${c.flows.length === 1 ? '' : 's'}: ` + ORDER.filter(k => c.ft[k]).map(k => `${c.ft[k]} ${SHORT[k].toLowerCase()}`).join(', ') })] : null,
+        h('span', { text: c.spec }))));
+    five.append(li);
+  });
+  function worst(c) { const s = c.ev.map(e => e.s); return s.includes('missing') ? 'missing' : s.includes('partial') ? 'partial' : s[0] || 'none'; }
+
+  // ---------- queue ----------
+  document.getElementById('formula').append(
+    h('b', { text: 'Score = value × gap. ' }),
+    'Value is Surprise × Usefulness from CRITIQUE.md (out of 25; its final top ten is marked). Gap is the concept\'s own status in the reports, Missing 1, Partial 0.6, Shipped but unverified 0.2, averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card are not in the queue: they are merged (TypeScript side). Items that stand on them say so. Items built behind Labs say what was built.');
+  const qlist = document.getElementById('qlist'), qItems = [];
+  const maxScore = Math.max(...B.queue.map(c => c.score), 1);
+  B.queue.forEach(c => {
+    const waits = !!c.waits;
+    const li = h('li', { class: 'qi' },
+      h('div', { class: 'rk', text: String(c.rank).padStart(2, '0') }, h('small', { text: c.size })),
+      h('div', { class: 'hd' },
+        h('h3', null, h('a', { href: c.href, text: c.n })),
+        c.top ? h('span', { class: 'chip top', text: `top ten #${c.top}` }) : null,
+        c.first ? h('span', { class: 'chip top', text: `build-first #${c.first}` }) : null,
+        waits ? h('span', { class: 'chip wait', text: 'after ' + c.after }) : h('span', { class: 'chip now', text: 'can start now' }),
+        c.built ? h('span', { class: 'chip build', text: 'Built behind Labs' }) : null),
+      h('div', { class: 'sc' },
+        h('span', { class: 'val', text: c.score.toFixed(1) }),
+        h('span', { class: 'eq', text: `${c.S}×${c.U} = ${c.su} · gap ${c.gap.toFixed(2)}` }),
+        h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: `width:${(c.score / maxScore * 100).toFixed(1)}%` }))),
+      h('p', { class: 'pr' }, h('b', { text: 'First PR' }), c.pr),
+      c.built ? h('p', { class: 'pr' }, h('b', { text: 'Built so far' }), c.built) : null,
+      h('div', { class: 'meta' }, h('span', null, h('b', { text: 'From ' }), c.spec), h('span', null, h('b', { text: 'Size ' }), c.size), h('span', null, h('b', { text: 'Feasibility ' }), `${c.F} of 5`)),
+      h('details', null, h('summary', { text: 'What the reports found' }),
+        h('ul', { class: 'evl' }, c.ev.length ? c.ev.map(e => h('li', null, h('span', { class: 'dot ' + e.s, title: LABEL[e.s] }), h('span', null, e.t, ' ', h('cite', { text: e.cite })))) :
+          h('li', null, h('span', { class: 'dot none' }), h('span', { text: 'No report assessed the concept itself; the gap comes from its linked flows.' }))),
+        c.flows.length ? h('div', { class: 'fchips' }, c.flows.map(id => h('a', { href: flowHref(id), title: `${BY_ID[id] ? BY_ID[id].name : id}: ${LABEL[B.flows[id].s]}` }, h('span', { class: 'dot ' + B.flows[id].s }), id))) : null));
+    qItems.push({ li, waits }); qlist.append(li);
+  });
+  let qf = 'all';
+  const qseg = document.getElementById('qseg'), qstatus = document.getElementById('qstatus');
+  const nNow = qItems.filter(x => !x.waits).length;
+  [['all', `All ${qItems.length}`], ['now', `Can start now ${nNow}`], ['wait', `Waiting on other work ${qItems.length - nNow}`]].forEach(([v, t]) => {
+    const b = h('button', { type: 'button', 'aria-pressed': String(v === qf), text: t });
+    b.addEventListener('click', () => { qf = v; qseg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paintQ(); });
+    qseg.append(b);
+  });
+  function paintQ() {
+    let n = 0;
+    qItems.forEach(x => { const ok = qf === 'all' || (qf === 'now' ? !x.waits : x.waits); x.li.hidden = !ok; if (ok) n++; });
+    qstatus.textContent = qf === 'all' ? `${qItems.length} items, highest score first` : `Showing ${n} of ${qItems.length}, still in score order`;
+  }
+  paintQ();
+
+  // ---------- areas ----------
+  const arealist = document.getElementById('arealist');
+  Object.keys(B.pages).forEach(p => {
+    const t = B.byPage[p], n = sum(t);
+    arealist.append(h('article', { class: 'ar' },
+      h('div', { class: 'top' }, h('h3', null, h('a', { href: p, text: B.pages[p] })), h('span', { class: 'pc', text: `${pct(t.shipped, n)}%` }, h('small', { text: 'shipped' }))),
+      bar(t),
+      h('div', { class: 'ct' }, ORDER.filter(k => t[k]).map(k => h('span', null, h('span', { class: 'dot ' + k }), `${t[k]} ${SHORT[k].toLowerCase()}`))),
+      (() => { const b = h('button', { type: 'button', class: 'btn go', text: `Show its ${n} flows` }); b.addEventListener('click', () => { setArea(p); }); return b; })()));
+  });
+
+  // ---------- every flow ----------
+  const chev = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 18 18'); s.setAttribute('class', 'chev'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', 'M6 3l6 6-6 6'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linecap', 'round'); s.append(p); return s; };
+  const EVW = { read: 'read in code', shallow: 'read shallowly (header and key handlers)', grep: 'located by grep', name: 'name or file only', search: 'a behaviour search found nothing', none: 'not checked' };
+  const groupsEl = document.getElementById('groups'), groups = [], rows = [];
+  Object.keys(B.pages).forEach(p => {
+    const G = { page: p, open: false, items: [] };
+    G.cnt = h('span', { class: 'cnt' });
+    G.bar = bar(B.byPage[p], true);
+    G.btn = h('button', { type: 'button', class: 'gh', 'aria-expanded': 'false' }, chev(), h('span', { text: B.pages[p] }), G.bar, G.cnt);
+    G.list = h('ul', { class: 'rows', hidden: true });
+    FLOWS.filter(f => f.page === p).forEach(f => {
+      const r = B.flows[f.id], src = r.src >= 0 ? B.sources[r.src] : null;
+      const nameBtn = h('button', { type: 'button', 'aria-expanded': 'false', text: f.name });
+      const more = h('div', { class: 'more', hidden: true },
+        h('dl', null,
+          h('dt', { text: 'Report says' }), h('dd', { text: r.raw || '—' }),
+          h('dt', { text: 'Evidence' }), h('dd', { text: EVW[r.ev] || r.ev }),
+          r.refs ? [h('dt', { text: 'Shipped at' }), h('dd', null, h('code', { text: r.refs }))] : null,
+          h('dt', { text: 'Report' }), h('dd', null, src ? h('a', { href: `../mini-vision-gap/${src.file}`, text: src.file }) : '—', r.fell ? ` (${r.fell} did not check it)` : ''),
+          h('dt', { text: 'Vision steps' }), h('dd', null, h('ol', { class: 'steps' }, f.steps.map(s => h('li', { text: s }))))),
+        h('div', { class: 'acts' },
+          h('a', { class: 'btn primary', href: `${f.page}#flow=${f.id}`, text: 'Play the flow' }),
+          r.scr ? h('a', { class: 'btn', href: `screens/${r.scr}.html`, text: `Screen ${r.scr.slice(0, 2)}: ${B.screens[r.scr] || ''}` }) : null));
+      const li = h('li', { class: 'fr' }, h('div', { class: 'row' },
+        h('span', { class: 'fid', text: f.id }),
+        h('div', { class: 'nm' }, nameBtn),
+        h('div', { class: 'tg' }, f.isNew ? h('span', { class: 'nw', text: 'new' }) : null, chip(r.s, SHORT[r.s]),
+          h('a', { class: 'btn ghost', href: `${f.page}#flow=${f.id}`, 'aria-label': `Play ${f.id} in its page`, text: 'Play →' })),
+        h('p', { class: 'nt', text: r.note || (r.s === 'shipped' ? 'Nothing missing noted.' : '') }),
+        more));
+      nameBtn.addEventListener('click', () => { const o = more.hidden; more.hidden = !o; li.classList.toggle('open', o); nameBtn.setAttribute('aria-expanded', String(o)); });
+      const o = { li, f, r, text: [f.id, f.name, f.area, r.note, r.refs, LABEL[r.s]].join(' ').toLowerCase() };
+      rows.push(o); G.items.push(o); G.list.append(li);
+    });
+    G.btn.addEventListener('click', () => { G.open = !G.open; paint(); });
+    groups.push(G); groupsEl.append(h('div', { class: 'grp' }, G.btn, G.list));
+  });
+
+  let sf = 'all', af = 'all', nf = false, query = '';
+  const sseg = document.getElementById('sseg'), areaSel = document.getElementById('area'), newBtn = document.getElementById('newonly');
+  const qEl = document.getElementById('q'), fstatus = document.getElementById('fstatus'), none = document.getElementById('nomatch');
+  areaSel.append(h('option', { value: 'all', text: 'All areas' }), Object.keys(B.pages).map(p => h('option', { value: p, text: B.pages[p] })));
+  const sBtns = {};
+  ['all'].concat(ORDER).forEach(v => {
+    const b = h('button', { type: 'button', 'aria-pressed': String(v === sf) }, v === 'all' ? 'All' : SHORT[v], h('span', { class: 'c' }));
+    b.addEventListener('click', () => { sf = v; paint(); });
+    sBtns[v] = b; sseg.append(b);
+  });
+  areaSel.addEventListener('change', () => { af = areaSel.value; paint(); });
+  newBtn.addEventListener('click', () => { nf = !nf; paint(); });
+  qEl.addEventListener('input', () => { query = qEl.value.trim().toLowerCase(); paint(); });
+  function setArea(p) {
+    af = p; areaSel.value = p;
+    groups.forEach(G => { G.open = G.page === p; });
+    paint();
+    document.getElementById('flows').scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+  }
+  const base = o => (af === 'all' || o.f.page === af) && (!nf || o.f.isNew) && (!query || query.split(/\s+/).every(t => o.text.includes(t)));
+  function paint() {
+    const counts = { all: 0 }; ORDER.forEach(k => { counts[k] = 0; });
+    rows.forEach(o => { if (base(o)) { counts.all++; counts[o.r.s]++; } });
+    Object.keys(sBtns).forEach(v => { sBtns[v].setAttribute('aria-pressed', String(v === sf)); sBtns[v].lastChild.textContent = String(counts[v]); });
+    newBtn.setAttribute('aria-pressed', String(nf));
+    const active = sf !== 'all' || af !== 'all' || nf || query !== '';
+    let shown = 0;
+    groups.forEach(G => {
+      let m = 0; const t = {}; ORDER.forEach(k => { t[k] = 0; });
+      G.items.forEach(o => { const ok = base(o) && (sf === 'all' || o.r.s === sf); o.li.hidden = !ok; if (ok) { m++; t[o.r.s]++; } });
+      shown += m;
+      const grp = G.btn.parentNode;
+      grp.hidden = active && m === 0;
+      const open = active ? m > 0 : G.open;
+      G.list.hidden = !open;
+      G.btn.setAttribute('aria-expanded', String(open));
+      G.cnt.textContent = active ? `${m} of ${G.items.length}` : `${G.items.length} flows · ${pct(B.byPage[G.page].shipped, G.items.length)}% shipped`;
+    });
+    none.hidden = shown !== 0;
+    fstatus.textContent = active ? `Showing ${shown} of ${rows.length} flows` : `${rows.length} flows in ${groups.length} areas. Open an area, or filter.`;
+  }
+  paint();
+
+  // ---------- sources ----------
+  const tbl = document.getElementById('srctable');
+  tbl.append(h('thead', null, h('tr', null, ['Report', 'Covers', 'Flows taken', 'Evidence', 'In its own words'].map(t => h('th', { text: t })))),
+    h('tbody', null, B.sources.map(s => h('tr', null,
+      h('td', null, h('a', { href: `../mini-vision-gap/${s.file}`, text: s.file })),
+      h('td', { text: s.scope }),
+      h('td', { class: 'n', text: String(s.used) }),
+      h('td', null, h('span', { class: 'lt' + (s.light ? '' : ' ok'), text: s.light ? 'evidence-light' : 'code read' })),
+      h('td', null, h('q', { text: s.quote }), ' ', s.remark)))));
+  const rules = document.getElementById('rules');
+  [['Shipped', ': "Shipped", "S", "Shipped (V)", "Shipped (read)", and later-pass corrections such as "S (was P)".'],
+   ['Shipped (unverified)', ': "Shipped*" (agent-trust.md), "Likely shipped", "Shipped (read, keyboard only)", and Apps rows the report itself marks "Low confidence".'],
+   ['Partial', ': "Partial", "P", "Partial (V)", "Partial (read)". Missing: "Missing", "M". Not assessed: "not checked", "Undetermined", or no row.'],
+   ['Screens', ': the screens carry no flow ids, so the screen beside a flow is curated in gen-build-data.py: the full-window mock that draws that flow or its area.']]
+    .forEach(([b, t]) => rules.append(h('li', null, h('b', { text: b }), t)));
+}
+</script>
+</body>
+</html>

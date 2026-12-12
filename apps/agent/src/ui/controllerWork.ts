@@ -3,13 +3,14 @@
 // owner starts here runs in this view, where Mini can ask them about each action, through the same steps (core/work-run.ts).
 import type { Mini } from "@mini/sdk";
 import { botAddress, type BotAddress } from "@mini/types";
-import { runTurn } from "../core/loop";
+import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
-import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
+import type { AgentPlatform, BotMemberInfo, Conversation, ConversationSummary, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
-import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
+import { teamScope, type TeamScope } from "./workScope";
 
 export interface WorkUiHost {
   readonly state: UiState;
@@ -23,26 +24,20 @@ export interface WorkUiHost {
   announce(): void;
 }
 
-interface TeamScope { account: string; org: string; owner: string; workspace: string }
-
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 export class ControllerWork {
-  private loading: Promise<void> | undefined;
+  private loading: { key: string; request: Promise<void> } | undefined;
+  private loadRevision = 0;
+  private displayedKey: string | undefined;
   private offs: (() => void)[] = [];
 
   constructor(private readonly h: WorkUiHost) {}
 
   /** The team scope this view is in, or `undefined` in a personal workspace or signed out. */
   scope(): TeamScope | undefined {
-    try {
-      const s = (this.h.mini as Partial<Mini>).collab?.scope() as { kind?: string; account?: string; orgId?: string; workspaceId?: string; self?: { id?: string } } | undefined;
-      if (!s || s.kind === "personal" || !s.account || !s.orgId || !s.self?.id) return undefined;
-      return { account: s.account, org: s.orgId, owner: s.self.id, workspace: (s.workspaceId ?? "").split("/").pop() ?? "" };
-    } catch {
-      return undefined;
-    }
+    return teamScope(this.h.mini);
   }
 
   private call(sc: TeamScope): PortalCall {
@@ -76,7 +71,7 @@ export class ControllerWork {
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(bot.id);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) };
         // stopped when another device took the task back (the run renews its claim while it waits on the owner's answers)
-        const r = await runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
+        const r = await (await loadEngine()).runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
         if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
         h.announce();
         return { runId: r.run.id, status: r.run.status, text: r.text, ...(r.run.error ? { error: r.run.error } : {}) };
@@ -90,33 +85,54 @@ export class ControllerWork {
     };
     on("portal.invalidate");
     on("portal.resync");
+    try {
+      this.offs.push(this.h.mini.collab.onScope(() => {
+        if (this.h.state.work) void this.load();
+      }));
+    } catch { /* outside Mini */ }
   }
 
   stop() {
     for (const off of this.offs.splice(0)) { try { off(); } catch { /* gone */ } }
   }
 
-  /** The Work page: the owner's bots' queue, by bot. One load at a time. */
-  load(): Promise<void> {
-    if (this.loading) return this.loading;
-    this.loading = this.loadOnce().finally(() => { this.loading = undefined; });
-    return this.loading;
+  private loadKey(scope: TeamScope | undefined, bots: readonly ConversationSummary[]): string {
+    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
   }
 
-  private async loadOnce() {
-    const { h } = this;
+  /** Coalesce reads for the same team and roster, not for a replaced set of bots. */
+  load(): Promise<void> {
     const sc = this.scope();
-    const bots = h.state.convs.filter((c) => c.bot);
+    const bots = this.h.state.convs.filter(c => c.bot);
+    const key = this.loadKey(sc, bots);
+    if (this.loading?.key === key) return this.loading.request;
+    const revision = ++this.loadRevision;
+    const current = () => !this.h.disposed && revision === this.loadRevision
+      && key === this.loadKey(this.scope(), this.h.state.convs.filter(c => c.bot));
+    const keepRows = this.displayedKey === key;
+    this.displayedKey = key;
+    const request = this.loadOnce(sc, bots, current, keepRows).finally(() => {
+      if (revision === this.loadRevision) this.loading = undefined;
+    });
+    this.loading = { key, request };
+    return request;
+  }
+
+  private async loadOnce(sc: TeamScope | undefined, bots: ConversationSummary[], current: () => boolean, keepRows: boolean) {
+    const { h } = this;
+    if (!current()) return;
     if (!sc) {
       h.set({ work: { loading: false, team: false, bots: bots.map((b) => ({ id: b.id, title: b.title, tasks: [] })) } });
       return;
     }
-    h.set({ work: { ...(h.state.work ?? { bots: [] }), loading: true, team: true } as WorkViewState });
+    h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true } as WorkViewState });
     try {
       const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
+      if (!current()) return;
       const held: Record<string, string> = {};
       const details: Record<string, string> = {};
       for (const t of queue) {
+        if (!current()) return;
         // a copy of a report another device turned down, or another run replaced, is dropped here
         const report = await heldReport(h.platform.store, t);
         if (report) held[t.id] = report.text;
@@ -125,15 +141,19 @@ export class ControllerWork {
           if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
         }
       }
-      const rows = bots.map((b) => {
+      // AGT-50 · each bot's tag (Bot Studio, Work rules), so the Work page can say why a task waits for the owner's Start
+      const tags = await Promise.all(bots.map((b) => h.store.getConversation(b.id).then((full) => resolveRules(full).tag, () => undefined)));
+      if (!current()) return;
+      const rows = bots.map((b, i) => {
         const address = botAddress(sc.owner, b.id);
+        const tag = tags[i];
         const tasks = queue.filter((t) => t.assignee === address);
         const member = members.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: rows } });
+      if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {
-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
+      if (current()) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
     }
   }
 
@@ -142,7 +162,7 @@ export class ControllerWork {
   }
 
   /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */
-  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string): Promise<WorkOutcome | { outcome: "retried" }> {
+  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string, reviewed?: HeldReportReview): Promise<WorkOutcome | { outcome: "retried" }> {
     const sc = this.scope();
     if (!sc) throw new Error("Bot work needs a team workspace.");
     const host = await this.hostId();
@@ -152,8 +172,8 @@ export class ControllerWork {
         await wh.portal.move(task.id, { from: "failed", to: "queued", host });
         return { outcome: "retried" };
       }
-      if (op === "post" && typeof text !== "string") throw new Error("Post the report as it is shown.");
-      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!) : await declineWaiting(wh, task.id, host);
+      if (op === "post" && (typeof text !== "string" || !reviewed)) throw new Error("Post the report as it is shown.");
+      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host, reviewed);
     } finally {
       void this.load();
     }

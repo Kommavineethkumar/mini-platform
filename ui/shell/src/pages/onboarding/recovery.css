@@ -1,0 +1,12 @@
+/* The locked panel (lock screen, Privacy, onboarding): its fields and buttons are the first thing a person has to hit to
+   get back in, so they sit at the onboarding size (36 px) on a mouse and at the full tap size (--hit, 44 px) under a finger. */
+.rk-lock .btn, .rk-lock .btn.sm, .rk-lock .btn.lg { min-height: max(36px, var(--hit)); min-width: max(36px, var(--hit)); }
+.rk-lock .inp { height: max(36px, var(--field-h)); }
+
+/* The recovery key field once the typed text has the right shape (56 characters the host can read): an --ok ring and a
+   check beside the hint. Shape only; a refusal from the host still paints the field's own danger ring (inline, so it wins). */
+.rk-keyfield[data-shape="ok"] .inp { box-shadow: 0 0 0 1.5px var(--ok); }
+.rk-keyfield[data-shape="ok"] .inp:focus { box-shadow: 0 0 0 1.5px var(--ok), 0 0 0 3.5px var(--focus-ring); }
+.rk-hint { display: flex; gap: 5px; align-items: flex-start; }
+.rk-hint > .ic, .rk-hint > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
+.rk-hint > span { min-width: 0; overflow-wrap: anywhere; }

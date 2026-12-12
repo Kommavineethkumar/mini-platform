@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
@@ -104,7 +105,7 @@ export function BoardCollaboration({
     <div
       style={{
         display: "flex",
-        gap: 10,
+        gap: "var(--sp-25)",
         alignItems: "center",
         flexWrap: "wrap",
       }}
@@ -116,6 +117,7 @@ export function BoardCollaboration({
       />
       <CollabAvatarStack peers={state.peers} />
       <select
+        class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
         onChange={(e) => {
@@ -133,7 +135,7 @@ export function BoardCollaboration({
           </option>
         ))}
       </select>
-      <details>
+      <details class="collab-disclosure">
         <summary>Activity stream</summary>
         {activity.length ? (
           <ul>
@@ -173,10 +175,10 @@ export function BoardMentions({
   useEffect(() => {
     if (!open) return;
     void refresh();
-    return mini.on("portal.invalidate", () => void refresh());
+    return onTaskChanges(() => void refresh(), { account, org });
   }, [open, account, org]);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
       {!items.length && <p>No mentions yet.</p>}

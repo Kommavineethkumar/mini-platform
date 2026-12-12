@@ -1,12 +1,12 @@
 // A6 "Edit routine": name, days and time (or an interval), time zone, when done, what it may do, next runs.
-import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet } from "@mini/kit";
+import { Button, Checkbox, Field, IconButton, Segmented, Select, Sheet, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, newId, nextRuns, resolveInputs, setAllowedAction, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { InputsForm, initialValues } from "./Detail";
-import { AppTiles, DayPicker, RunResult } from "./parts";
+import { AppTiles, DayPicker, EventTrigger, RunResult } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
 
@@ -38,7 +38,15 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
   const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"save" | "remove" | null>(null);
+  const mutating = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);
   const [ran, setRan] = useState<RoutineRow["history"][number] | null>(null);
@@ -61,6 +69,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   }, [actions, recipe]);
 
   const save = async (andRun = false) => {
+    if (!active.current || mutating.current) return;
     setError(null);
     if (!label.trim()) { setError("Give the routine a name."); return; }
     if (formError) { setError(formError); return; }
@@ -94,27 +103,41 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
     };
-    setBusy(true);
+    mutating.current = true;
+    setBusy("save");
     try {
       await api.saveRoutine(r);
       setSaved(r);
       if (andRun) { setRan(await api.fire(r.id)); onSaved(); return; }
       mini.ui.toast(`Routine saved · ${preview[0] ? "next " + formatWhen(preview[0], tz, Date.now(), form.timeZone) : "scheduled"}`);
       onSaved();
-      onClose();
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+      close();
+    } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
+  };
+
+  const remove = async () => {
+    if (!active.current || !routine || mutating.current) return;
+    mutating.current = true;
+    setBusy("remove");
+    setError(null);
+    try {
+      await api.removeRoutine(routine.id);
+      mini.ui.toast("Routine deleted");
+      onSaved();
+      close();
+    } catch (e) { setError(explain(e)); } finally { mutating.current = false; setBusy(null); }
   };
 
   const last = routine?.host?.lastAt ?? routine?.history[0]?.at;
   const sub = routine ? (last ? `Last ran ${formatWhen(last, tz, Date.now(), form.timeZone)}${routine.history[0] ? ` · finished in ${Math.max(1, Math.round(routine.history[0].durationMs / 1000))} s` : ""}` : "Not run yet") : `Runs “${recipe.title}” on a schedule while Mini is open`;
 
   return (
-    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={onClose} label="Routine"
+    <Sheet title={routine ? "Edit routine" : "New routine"} sub={sub} width={440} onClose={() => { if (!mutating.current) close(); }} label="Routine"
       footer={<>
-        {routine && <IconButton icon="trash" label="Delete routine" onClick={async () => { try { await api.removeRoutine(routine.id); mini.ui.toast("Routine deleted"); onSaved(); onClose(); } catch (e) { setError(explain(e)); } }} />}
+        {routine && <IconButton icon="trash" label={busy === "remove" ? "Deleting routine…" : "Delete routine"} onClick={remove} disabled={busy !== null} />}
         <span style={{ flex: 1 }} />
-        <Button icon="play" onClick={() => save(true)} disabled={busy}>Run now</Button>
-        <Button kind="primary" onClick={() => save(false)} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+        <Button icon="play" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>
+        <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       <AppTiles recipe={recipe} installed={installed} size={28} />
       <Field label="Name" value={label} onInput={setLabel} />
@@ -125,21 +148,18 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       {kind === "days" && <DayPicker days={days} onChange={setDays} />}
       {kind === "interval" ? (
         <div class="rc-two">
-          <Field label="Every" value={every} onInput={setEvery} type="number" />
+          <NumberField label="Every" value={every === "" ? null : Number(every)} onInput={(v) => setEvery(v == null ? "" : String(v))} steppers />
           <Select<"minutes" | "hours"> label="Unit" value={unit} onChange={setUnit} options={[{ value: "minutes", label: "Minutes" }, { value: "hours", label: "Hours" }]} />
         </div>
       ) : kind === "cron" ? (
         <Field label="Cron (minute hour day month weekday)" value={cron} onInput={setCron} mono />
       ) : (
-        <Field label="At" value={at} onInput={setAt} type="time" />
+        <TimeField label="At" value={at} onInput={setAt} />
       )}
       <div class="rc-sub" aria-label="Time zone">Time zone: {tzName(tz, form.timeZone)}</div>
       <Checkbox checked={catchUp ?? defaultCatchUp(form)} onChange={setCatchUp} label="Run missed check-in when Mini wakes" sub="Catches up once if Mini or your Mac was asleep at the scheduled time" />
-      <label>Event trigger (optional)
-        <input class="inp" list="routine-events" value={trigger} onInput={(e) => setTrigger((e.target as HTMLInputElement).value)} placeholder="Choose or enter an event" />
-        <datalist id="routine-events"><option value="teamboard.task.assigned" /><option value="teamboard.task.moved" /><option value="notes.updated" /><option value="portal.bot.published" /></datalist>
-      </label>
-      {trigger && <Field label="Cooldown (seconds)" value={cooldown} onInput={setCooldown} type="number" />}
+      <EventTrigger value={trigger} onChange={setTrigger} />
+      {trigger && <NumberField label="Cooldown (seconds)" value={cooldown === "" ? null : Number(cooldown)} onInput={(v) => setCooldown(v == null ? "" : String(v))} steppers />}
  <Checkbox checked={respectFocus} onChange={setRespectFocus} label="Wait for Focus to end" sub="If a Focus session is on when it is due, hold this run and try again after the session ends (never past the next scheduled run). Run now always runs." />
       <div class="rc-group">
         <div class="cap">Trigger a Bot after it runs (optional)</div>

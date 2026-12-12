@@ -1,45 +1,103 @@
 // A teammate who was removed from a project or workspace is told who removed them and when, instead of finding an
-// empty list or a bare "not found" (Prompt 30). The portal sends the notice with the `404` and at `GET /me/access-notices`.
-import { Card, Pill, Section } from "@mini/kit";
+// empty list or a bare "not found" (Prompt 30, PTL-23). The portal sends the notice with the `404` and at
+// `GET /me/access-notices`. Each lost project sits as a row in the project list; opening it shows the notice with
+// "Request access again" and "Dismiss" (put away for this person only, across reloads).
+import { Button, Card, Chip, LinkButton, ListRow, Section } from "@mini/kit";
+import { useState } from "preact/hooks";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Note, useResource } from "../kitx";
-import { noticeFromError, noticeMeta } from "../projectaccess";
+import { Note, toast, useBusy, useResource } from "../kitx";
+import { noticeFromError, noticeHeadline, noticeMeta, noticeRequested } from "../projectaccess";
 import type { AccessNotice } from "../types";
 
-function NoticeCard({ n }: { n: AccessNotice }) {
+const KIND_WORD = { project: "Project", workspace: "Workspace" } as const;
+
+/** The notice opened: who removed them and when, what stays, and what they can do about it. */
+export function NoticeCard({ n, onChanged }: { n: AccessNotice; onChanged?: () => void }) {
+  const [busy, wrap] = useBusy();
+  const asked = noticeRequested(n);
+  const ask = () => wrap(async () => {
+    try { await api.requestNoticeAccess(n); toast(`Request sent to get back into ${n.scopeName}`); onChanged?.(); }
+    catch (e) { toast(toPortalError(e).message, "error"); }
+  });
+  const withdraw = () => wrap(async () => {
+    try { await api.withdrawNoticeAccess(n, n.request!.id); toast("Request withdrawn"); onChanged?.(); }
+    catch (e) { toast(toPortalError(e).message, "error"); }
+  });
+  const dismiss = () => wrap(async () => {
+    try { await api.dismissAccessNotice(n.id); toast(`${n.scopeName} is gone from your list`); onChanged?.(); }
+    catch (e) { toast(toPortalError(e).message, "error"); }
+  });
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <b style={{ fontSize: 13.5 }}>{n.scopeName}</b>
-        <Pill kind="warn">{n.scopeKind === "project" ? "Project" : "Workspace"}</Pill>
+    <Card>
+      <div class="pt-notice">
+      <div class="pt-notice-head">
+        <b class="pt-notice-name">{n.scopeName}</b>
+        <Chip tone="danger" size="sm">Removed</Chip>
       </div>
-      <div style={{ fontSize: 13 }}>{n.message}</div>
-      <div class="muted" style={{ fontSize: 11.5 }}>{noticeMeta(n)}</div>
+      <div class="muted pt-notice-meta">{KIND_WORD[n.scopeKind] ?? "Project"} · You lost access</div>
+      <div class="pt-notice-body">{noticeHeadline(n)}</div>
+      <div class="muted pt-notice-meta">{noticeMeta(n)}</div>
+      {onChanged && (
+        <div class="pt-notice-actions">
+          {asked ? (
+            <>
+              <Chip tone="progress" size="sm" icon="clock">Request sent</Chip>
+              <LinkButton tone="muted" size="sm" disabled={busy} onClick={withdraw}>Withdraw request</LinkButton>
+            </>
+          ) : (
+            <Button kind="primary" size="sm" disabled={busy} onClick={ask}>Request access again</Button>
+          )}
+          <Button size="sm" disabled={busy} onClick={dismiss}>Dismiss</Button>
+        </div>
+      )}
+      </div>
     </Card>
   );
 }
 
-/** Projects and workspaces this person lost and cannot see now. Nothing is shown when there are none, or on a portal without them. */
-export function AccessNotices() {
+/** "Harbor · You lost access · Removed": one lost project or workspace as a row; opening it shows the notice. */
+export function NoticeRow({ n, onChanged }: { n: AccessNotice; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div class="pt-notice-row">
+      <ListRow icon="lock" title={n.scopeName} sub={`${KIND_WORD[n.scopeKind] ?? "Project"} · You lost access${noticeRequested(n) ? " · Request sent" : ""}`}
+        trail={<Chip tone="danger" size="sm">Removed</Chip>} selected={open} aria-expanded={open} onClick={() => setOpen(!open)} />
+      {open && <NoticeCard n={n} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+/** This person's notices, reloaded when membership changes. A portal without them gives none. */
+export function useAccessNotices(): { list: AccessNotice[]; reload: () => void } {
   const res = useResource(() => api.accessNotices().catch(() => [] as AccessNotice[]), [], false, ["members", "tree"]);
-  const list = res.data ?? [];
+  return { list: res.data ?? [], reload: () => void res.reload() };
+}
+
+/** Rows for the project list: each lost project or workspace as an `<li>`. */
+export function NoticeItems({ list, onChanged }: { list: AccessNotice[]; onChanged: () => void }) {
+  return <>{list.map((n) => <li key={n.id} class="pt-notice-item"><NoticeRow n={n} onChanged={onChanged} /></li>)}</>;
+}
+
+/** Projects and workspaces this person lost and cannot see now (Home). Nothing is shown when there are none. */
+export function AccessNotices() {
+  const { list, reload } = useAccessNotices();
   if (!list.length) return null;
   return (
-    <Section title="Access you no longer have" sub="Ask the person who removed you if you still need it.">
-      <ul class="portal-list gap" aria-label="Access you no longer have">
-        {list.map((n) => <li key={n.id}><NoticeCard n={n} /></li>)}
+    <Section title="Access you no longer have" sub="Open one to ask to be let back in, or dismiss it.">
+      <ul class="portal-list" aria-label="Access you no longer have">
+        <NoticeItems list={list} onChanged={reload} />
       </ul>
     </Section>
   );
 }
 
 /** A project that was asked for but is not in the person's list: says who removed them, or that they cannot open it. */
-export function ProjectUnavailable({ id }: { id: string }) {
+export function ProjectUnavailable({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const res = useResource(async () => {
     try { await api.milestones(id); return null; } catch (e) { return { notice: noticeFromError(e), message: toPortalError(e).message }; }
   }, [id]);
   const r = res.data;
   if (!r) return null;
-  return r.notice ? <NoticeCard n={r.notice} /> : <Note icon="lock">{r.message}</Note>;
+  return r.notice ? <NoticeCard n={r.notice} onChanged={() => { void res.reload(); onChanged?.(); }} /> : <Note icon="lock">{r.message}</Note>;
 }

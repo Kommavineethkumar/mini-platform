@@ -123,7 +123,7 @@ it("writes the pill's words in the full ink on glass: Mini, Voice and the restin
     expect(bodyOf(sel), sel).toContain("color: var(--ink);");
     expect(bodyOf(`${sel}:hover`), sel).toEqual(["background: var(--hover);"]);
   }
-  for (const sel of [".island-wrap[data-glass] .island .isl-idle-t", ".island-wrap[data-glass] .voice"]) expect(bodyOf(sel), sel).toContain("font-weight: 600;");
+  for (const sel of [".island-wrap[data-glass] .island .isl-idle-t", ".island-wrap[data-glass] .voice"]) expect(bodyOf(sel), sel).toContain("font-weight: var(--fw-semibold);");
   // The quieter inks are Classic's: no Liquid Glass rule puts the pill's words back in them.
   for (const r of rules) if (r.selectors.some((s) => /\.island|\.voice/.test(s))) expect(r.body).not.toMatch(/color: var\(--(ink2|muted|faint)\)/);
 });

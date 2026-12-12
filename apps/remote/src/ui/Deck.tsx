@@ -2,8 +2,8 @@
 // status (views, sessions, agent runs, routines, its widget), all its actions, its options, and the top bar.
 import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import { Badge, Icon, Toggle, ago } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Badge, Chip, EmptyPanel, Icon, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
@@ -30,7 +30,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
   const apps = ctl.snapshot.apps.filter((a) => a.id !== "dev.mini.remote");
   const current = ctl.target.app?.id;
   return (
-    <div class="rail">
+    <div class="rail" data-mini-region="rail" data-mini-region-label="Apps to control">
       <div class="chips" role="listbox" aria-label="Apps to control">
         {relay ? (
           <>
@@ -40,15 +40,12 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
             <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("relay"); }}>
               <Icon name="globe" size={14} />Follow Relay
             </button>
-            <button
-              type="button"
-              aria-pressed={relay.followHostApps}
-              class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+            <Chip
+              pressed={relay.followHostApps}
               title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+              lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
               onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
-            >
-              <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
-            </button>
+            >Follow App Opens</Chip>
           </>
         ) : (
           <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(null); }}>
@@ -56,7 +53,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
           </button>
         )}
         {apps.map((a) => (
-          <button type="button" role="option" aria-selected={!ctl.target.following && a.id === current} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(a.id); }}>
+          <button key={a.id} type="button" role="option" aria-selected={!ctl.target.following && a.id === current} class={`chip app-chip${a.id === current ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(a.id); }}>
             <AppGlyph app={a} size={14} via={ctl.via} />{a.name}
           </button>
         ))}
@@ -66,7 +63,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
           {views.map((v) => {
             const app = apps.find((a) => a.id === v.appId);
             return (
-              <li class={`view-row${v.focused ? " focused" : ""}${v.appId === current ? " current" : ""}`}>
+              <li key={v.id} class={`view-row${v.focused ? " focused" : ""}${v.appId === current ? " current" : ""}`}>
                 <button type="button" class="view-pick" onClick={() => ctl.focusOn(v.appId)} aria-label={`Control ${app?.name ?? v.appId}`}>
                   <AppGlyph app={app} size={16} via={ctl.via} />
                   <span class="view-text"><strong>{v.title || app?.name || v.appId}</strong><span class="muted">{v.subtitle ?? `${app?.name ?? v.appId} · ${v.slot}`}</span></span>
@@ -88,7 +85,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
 export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteCtl; askOpen?: boolean }) {
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
-  if (!app) return <p class="muted empty-line">No app to control yet. Open one in Mini.</p>;
+  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
@@ -123,7 +120,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
           {runs.map((r) => {
             const paused = r.paused || r.status === "paused";
             return (
-              <li class="run-row">
+              <li key={r.id} class="run-row">
                 <span class={`run-dot ${paused ? "paused" : r.status}`} aria-hidden="true" />
                 <span class="run-text"><strong>{r.title || "Agent run"}</strong><span class="muted">{r.steps ? `Step ${r.steps} · ` : ""}{paused ? "Paused" : r.status}{r.updatedAt ? ` · ${ago(r.updatedAt)}` : ""}</span></span>
                 <button type="button" class="tb-btn sm" onClick={() => void pauseRun(ctl, r)}><FeedbackIcon state={fb(`run:${r.id}:pause`)} icon={paused ? "play" : "pause"} size={12} />{paused ? "Resume" : "Pause"}</button>
@@ -138,7 +135,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
       {sessions.length > 0 && (
         <ul class="sessions" aria-label="Sessions">
           {sessions.map((x) => (
-            <li class="sess-row">
+            <li key={x.id} class="sess-row">
               <Icon name={x.kind === "pty" || app.id === "dev.mini.terminal" ? "term" : "server"} size={14} />
               <span class="sess-text"><strong>{x.title}</strong><span class="muted">{x.status}{x.startedAt ? ` · started ${ago(x.startedAt)}` : ""}</span></span>
               <Badge kind={x.status === "running" ? "ok" : "neutral"}>{x.status}</Badge>
@@ -150,7 +147,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
       {routines.length > 0 && (
         <ul class="routines" aria-label="Routines">
           {routines.map((r) => (
-            <li class="rout-row">
+            <li key={`${r.kind}:${r.id}`} class="rout-row">
               <Icon name={r.kind === "schedule" ? "clock" : "server"} size={14} />
               <span class="rout-text"><strong>{r.label}</strong><span class="muted">{r.describe ?? r.kind}{r.lastStatus ? ` · last ${r.lastStatus}` : ""}{r.nextAt ? ` · next ${new Date(r.nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
               {!r.enabled && <Badge>Off</Badge>}
@@ -192,9 +189,15 @@ interface WidgetState { status: "loading" | "ok" | "error"; data?: Record<string
 function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) {
   const w = app.widgets[0]!;
   const [st, setSt] = useState<WidgetState>({ status: "loading" });
+  const widgetKey = `${app.id}:${w.id}`;
+  const keyRef = useRef(widgetKey);
   useEffect(() => {
+    if (keyRef.current !== widgetKey) {
+      keyRef.current = widgetKey;
+      setSt({ status: "loading" });
+    }
+    if (!ctl.visible) return;
     let live = true;
-    setSt({ status: "loading" });
     const load = async (force = false) => {
       const r = await ctl.source.send({ op: "read_widget", appId: app.id, widgetId: w.id, ...(force ? { force } : {}) });
       if (!live) return;
@@ -203,10 +206,9 @@ function LiveWidget({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor }) 
       else setSt({ status: "error", error: r.widget?.error ?? r.error?.message ?? "Could not read this widget." });
     };
     void load();
-    if (!ctl.visible) return () => { live = false; };
     const t = setInterval(() => void load(), Math.max(30, w.refreshSec ?? 60) * 1000);
     return () => { live = false; clearInterval(t); };
-  }, [app.id, w.id, ctl.source, ctl.visible]);
+  }, [widgetKey, app.id, w.id, w.refreshSec, ctl.source, ctl.visible]);
   return (
     <div class="widget card" aria-label={`${w.title} widget`} aria-busy={st.status === "loading"}>
       <div class="widget-head"><strong>{(st.data?.title as string) || w.title}</strong>{st.data?.subtitle && <span class="muted">{st.data.subtitle}</span>}</div>
@@ -231,8 +233,8 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
     case "timeline":
       return (
         <ul class={`w-list${d.kind === "timeline" ? " timeline" : ""}`}>
-          {(Array.isArray(d.items) ? d.items : []).slice(0, 8).map((it: any) => (
-            <li>
+          {(Array.isArray(d.items) ? d.items : []).slice(0, 8).map((it, i) => (
+            <li key={it.id ?? i}>
               {it.icon && <Icon name={it.icon} size={13} />}
               <span class="w-item"><span>{it.title}</span>{it.subtitle && <span class="muted">{it.subtitle}</span>}</span>
               {d.kind === "timeline" && typeof it.time === "number" && <span class="muted num">{ago(it.time)}</span>}
@@ -254,24 +256,22 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
     case "table":
       return (
         <table class="w-table">
-          <thead><tr>{(d.columns ?? []).map((c: string) => <th>{c}</th>)}</tr></thead>
-          <tbody>{(d.rows ?? []).slice(0, 8).map((r: any[]) => <tr>{r.map((c) => <td>{String(c)}</td>)}</tr>)}</tbody>
+          <thead><tr>{(d.columns ?? []).map((c: string, i: number) => <th key={i}>{c}</th>)}</tr></thead>
+          <tbody>{((d.rows ?? []) as unknown[][]).slice(0, 8).map((r, ri) =><tr key={ri}>{r.map((c, ci) => <td key={ci}>{String(c)}</td>)}</tr>)}</tbody>
         </table>
       );
     case "markdown":
-      return <div class="w-md">{String(d.markdown ?? "").split(/\n{2,}/).slice(0, 6).map((p) => <p>{p.replace(/[*_`#>]/g, "")}</p>)}</div>;
+      return <div class="w-md">{String(d.markdown ?? "").split(/\n{2,}/).slice(0, 6).map((p, i) => <p key={i}>{p.replace(/[*_`#>]/g, "")}</p>)}</div>;
     case "chart": {
       const pts: number[] = (Array.isArray(d.series?.[0]?.points) ? d.series[0].points : []).map((p: any) => Number(p?.[1]) || 0);
       const max = Math.max(1, ...pts);
-      return <div class="w-chart" aria-label={d.series?.[0]?.name ?? "Chart"}>{pts.slice(-24).map((v) => <span style={{ height: `${(v / max) * 100}%` }} />)}</div>;
+      return <div class="w-chart" aria-label={d.series?.[0]?.name ?? "Chart"}>{pts.slice(-24).map((v, i) => <span key={i} style={{ height: `${(v / max) * 100}%` }} />)}</div>;
     }
     case "empty":
     default:
       return (
-        <div class="w-empty">
-          <span class="muted">{d.empty?.text ?? "Nothing to show."}</span>
-          {isObj(d.empty?.action) && <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label })}>{d.empty.action.label}</button>}
-        </div>
+        <EmptyPanel size="compact" icon={null} title={d.empty?.text ?? "Nothing to show."}
+          action={isObj(d.empty?.action) ? { label: d.empty.action.label, onClick: () => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label }) } : undefined} />
       );
   }
 }
@@ -288,9 +288,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
       {topbar.length > 0 && (
         <div class="chips" aria-label="Top-bar actions">
           {topbar.map(({ topbar: t, action }) => (
-            <button type="button" class="chip" onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>
-              <FeedbackIcon state={ctl.feedback[`tb:${t.id}`]} icon={t.icon} size={13} />{t.title}
-            </button>
+            <Chip key={t.id} lead={<FeedbackIcon state={ctl.feedback[`tb:${t.id}`]} icon={t.icon} size={13} />} onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>{t.title}</Chip>
           ))}
         </div>
       )}
@@ -298,7 +296,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
         {all.map((a) => {
           const pinned = ctl.isPinned(app.id, a.id);
           return (
-            <li class="act-row">
+            <li key={a.id} class="act-row">
               <button type="button" class={`star${pinned ? " on" : ""}`} aria-pressed={pinned} aria-label={`${pinned ? "Unpin" : "Pin"} ${a.title}`} title={pinned ? "Unpin from the Touch Bar" : "Pin to the Touch Bar"} onClick={() => { ctl.haptic(); ctl.togglePin(app.id, a.id); }}>
                 <Icon name="star" size={13} />
               </button>
@@ -340,7 +338,7 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
   useEffect(() => setDraft(value === undefined || value === null ? "" : String(value)), [value]);
   let control: ComponentChildren;
   if (f.type === "boolean") control = <Toggle on={value === true} onChange={onSet} label={f.title} />;
-  else if (f.type === "enum") control = <select aria-label={f.title} value={String(value ?? "")} onChange={(e) => onSet(e.currentTarget.value)}>{(f.options ?? []).map((o) => <option value={o}>{o}</option>)}</select>;
+  else if (f.type === "enum") control = <select aria-label={f.title} value={String(value ?? "")} onChange={(e) => onSet(e.currentTarget.value)}>{(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}</select>;
   else if (f.type === "number" || f.type === "integer") {
     const n = typeof value === "number" ? value : Number(value ?? 0);
     const step = f.type === "integer" || Number.isInteger(n) ? 1 : 0.5;

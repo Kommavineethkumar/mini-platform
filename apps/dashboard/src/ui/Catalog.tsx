@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
@@ -72,10 +72,10 @@ export function Catalog() {
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
-      <div class="cat-chips" role="group" aria-label="Show widgets from">
-        <button type="button" class="cat-chip" aria-pressed={app === "*"} onClick={() => setApp("*")}>All <span class="num">{all.length}</span></button>
-        {apps.map(([id, name]) => <button type="button" class="cat-chip" aria-pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</button>)}
-      </div>
+      <ChipGroup label="Show widgets from">
+        <Chip pressed={app === "*"} count={all.length} onClick={() => setApp("*")}>All</Chip>
+        {apps.map(([id, name]) => <Chip pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</Chip>)}
+      </ChipGroup>
       {drag && (
         <div ref={zone} class="cat-side" data-over={drag.over === "sidebar" ? "1" : undefined} data-ok={drag.sidebar ? "1" : "no"} role="status">
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
@@ -121,7 +121,9 @@ function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null 
   const [size, setSize] = useState<Size>(() => { const d = e.sizes.includes(e.defaultSize) ? e.defaultSize : e.sizes[0] ?? "m"; return d === "xl" ? (e.sizes.find((s) => s === "l" || s === "m") ?? d) : d; });
   const ok = onDashboard(e);
   const side = inSidebar(e) && !!store.toShell;
-  const add = () => addEntry(store, e, size);
+  const [asking, setAsking] = useState(false); // the install prompt for a widget whose app is not installed
+  const add = () => (e.kind === "library" ? setAsking(true) : addEntry(store, e, size));
+  const install = () => { setAsking(false); if (e.decl) store.installAndAdd({ appId: e.appId, appName: e.appName, widget: e.decl.id, title: e.title }, size); };
   const start = (ev: PointerEvent) => {
     const ctl = gridRef.current;
     if (!ctl || (ev.target as HTMLElement).closest("button,input")) return;
@@ -159,9 +161,15 @@ function CatalogCard({ e, zone }: { e: CatEntry; zone: () => HTMLElement | null 
         <span style={{ flex: 1 }} />
         {side && <Button size="sm" kind="ghost" onClick={() => store.addToSidebar(e.decl!, size)} label={`Add ${e.title} to the sidebar`}>Sidebar</Button>}
         {e.kind === "library"
-          ? <Button size="sm" onClick={() => { store.toShell?.({ target: "gallery", app: e.appId, widget: e.decl!.id, size }); if (!store.toShell) store.say(`Install ${e.appName} from Mini's Library first.`); }} label={`Get ${e.appName}`}>Get app</Button>
+          ? <Button size="sm" onClick={() => setAsking(true)} label={`Get ${e.appName}`}>Get app</Button>
           : <Button size="sm" kind={ok ? "primary" : ""} icon="plus" disabled={!ok} onClick={add} label={`Add ${e.title}`}>Add</Button>}
       </div>
+      {asking && (
+        <Dialog title={`${e.appName} is not installed`} label="Install app" alert width={400} onClose={() => setAsking(false)}
+          footer={<><Button onClick={() => setAsking(false)}>Not now</Button><Button kind="primary" onClick={install}>Install and add</Button></>}>
+          <p>Install {e.appName} and add "{e.title}" to your Dashboard?</p>
+        </Dialog>
+      )}
     </article>
   );
 }

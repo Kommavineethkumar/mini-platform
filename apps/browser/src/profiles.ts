@@ -2,19 +2,22 @@
 // Portal project, choose the profile new tabs use, open a link where it belongs, and clear one project profile alone.
 import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, storeOf, switchDefault, PERSONAL, type Identity, type LinkPlan, type LinkRequest, type ProjectProfile } from "./core/identity";
 import { KV } from "./core/types";
+import type { OpenedBy } from "./core/kinOpened";
 import { mini } from "./mini";
+import { snapshots } from "./lookAgain";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
 export async function loadProfiles() {
-  try { profiles.value = readProfiles(await mini.kv.get(KV.profiles)); } catch { profiles.value = []; }
-  try {
-    const stored = await mini.kv.get<string>(KV.newTabProfile);
-    const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
-    newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
-  } catch { newTabIdentity.value = PERSONAL; }
+  const [rawProfiles, stored] = await Promise.all([
+    mini.kv.get(KV.profiles).catch(() => undefined),
+    mini.kv.get<string>(KV.newTabProfile).catch(() => undefined),
+  ]);
+  try { profiles.value = readProfiles(rawProfiles); } catch { profiles.value = []; }
+  const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
+  newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
 }
 
 /** Another Browser view changed the list: read it again, and open the tabs that were waiting for a profile that is now here. */
@@ -26,19 +29,39 @@ export async function refreshProfiles() {
   }
 }
 
-async function saveProfiles(list: ProjectProfile[]) {
-  profiles.value = list;
-  await mini.kv.set(KV.profiles, list);
+let profileWrites: Promise<unknown> = Promise.resolve();
+
+/** A profile is not usable until storage confirms it; serialise saves made by this view. */
+function updateProfiles<T>(update: (list: ProjectProfile[]) => { list: ProjectProfile[]; value: T }): Promise<T> {
+  const { account, workspace, project } = mini.context ?? {};
+  const assertCurrent = () => {
+    const live = mini.context;
+    if (live?.account !== account || live?.workspace !== workspace || live?.project !== project)
+      throw new Error("The workspace changed. Open the project profile again.");
+  };
+  const next = profileWrites.then(async () => {
+    assertCurrent();
+    const latest = readProfiles(await mini.kv.get(KV.profiles, workspace));
+    assertCurrent();
+    const result = update(latest);
+    if (result.list !== latest) await mini.kv.set(KV.profiles, result.list, workspace);
+    assertCurrent();
+    profiles.value = result.list;
+    return result.value;
+  });
+  profileWrites = next.catch(() => {});
+  return next;
 }
 
-/** Make the profile of a Portal project (or find the one there is). */
-export async function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
-  const have = profiles.value.find((p) => p.projectId === project.id);
-  if (have) return have;
-  const p = newProfile(project, profiles.value, Date.now());
-  if (!p) throw new Error("This project's id cannot name a profile.");
-  await saveProfiles([...profiles.value, p]);
-  return p;
+/** Make the profile of a Portal project (or find the one that has already been saved). */
+export function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
+  return updateProfiles(list => {
+    const have = list.find(p => p.projectId === project.id);
+    if (have) return { list, value: have };
+    const p = newProfile(project, list, Date.now());
+    if (!p) throw new Error("This project's id cannot name a profile.");
+    return { list: [...list, p], value: p };
+  });
 }
 
 /** Choose the profile new tabs open in. Open tabs keep theirs; the answer says how many stay elsewhere. */
@@ -49,11 +72,11 @@ export async function chooseNewTabIdentity(to: Identity): Promise<{ others: numb
   return { others: r.others.length, label: labelOf(r.default, profiles.value).label };
 }
 
-/** Open a tab in an identity. */
-export async function openIn(url: string, id: Identity, opts: { after?: string; activate?: boolean; parentId?: string | null } = {}) {
+/** Open a tab in an identity. `openedBy` (Kin): the row in another app whose link this is; the reducer drops it on a private tab. */
+export async function openIn(url: string, id: Identity, opts: { after?: string; activate?: boolean; parentId?: string | null; openedBy?: OpenedBy } = {}) {
   const tabId = uid("t");
   const profile = profileField(id);
-  await dispatch({ type: "open", id: tabId, url, private: id.kind === "private", agent: false, after: opts.after, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}) });
+  await dispatch({ type: "open", id: tabId, url, private: id.kind === "private", agent: false, after: opts.after, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}), ...(opts.openedBy ? { openedBy: opts.openedBy } : {}) });
   return tabId;
 }
 
@@ -62,7 +85,7 @@ export const planFor = (req: LinkRequest): LinkPlan => planLink(req, profiles.va
 
 /**
  * Clear one project profile: its tabs close, the engines delete its cookies, site storage, cache and remembered permissions,
- * and its history goes (here and on the host). With `remove`, the profile itself is forgotten too. Personal is never touched.
+ * and its history goes (here and on the host), with the page text Look again kept in it. With `remove`, the profile itself is forgotten too. Personal is never touched.
  */
 export async function clearProfile(key: string, opts: { remove?: boolean } = {}): Promise<{ closed: number; engines: string[] }> {
   const plan = clearPlan(key, tabs.value.tabs);
@@ -75,10 +98,12 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   }
   const r = await wv.clearStore(plan.store);
   await clearHistory((h) => h.profile === plan.store);
+  // Look again: the text kept of this profile's pages goes with its history.
+  await snapshots().forgetProfile(plan.store).catch(() => 0);
   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
   if (opts.remove) {
-    await saveProfiles(profiles.value.filter((p) => p.key !== key));
+    await updateProfiles(list => ({ list: list.filter(p => p.key !== key), value: undefined }));
     if (newTabIdentity.value.kind === "project" && newTabIdentity.value.key === key) await chooseNewTabIdentity(PERSONAL);
   }
   return { closed: closeTabs.length, engines: r?.cleared ?? [] };

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseLaunch } from "../src/core/launch";
 import { MAX_PROVENANCE_EXCERPT } from "../src/core/types";
-import { reviewFor, sendReviewToEditor, type EditorReview } from "../src/ui/common";
+import { reviewFor, sendChangeSetToEditor, sendReviewToEditor, type EditorReview } from "../src/ui/common";
 
 const FIXTURE = "http://127.0.0.1:7422/fixture.html";
 const DIFF = "--- a/notes.md\n+++ b/notes.md\n@@ -1 +1,2 @@\n # Notes\n+Fixture excerpt: hello from the local page\n";
@@ -40,7 +40,7 @@ describe("reviewFor", () => {
 
   it("carries the diff, source, excerpt, project and run", () => {
     expect(reviewFor(step, "run-1", conv, { workspace: "ws-x", project: "proj-x" })).toEqual({
-      id: "step-1", runId: "run-1", path: "notes.md", diff: DIFF, sourceUrl: FIXTURE, excerpt: "hello from the local page", project: "proj-a", workspace: "ws-a",
+      id: "step-1", stepId: "step-1", runId: "run-1", path: "notes.md", diff: DIFF, sourceUrl: FIXTURE, excerpt: "hello from the local page", project: "proj-a", workspace: "ws-a",
     });
   });
 
@@ -64,6 +64,25 @@ describe("sendReviewToEditor", () => {
     const c = ctl(async () => ({ status: "ok", output: { opened: true, path: "notes.md", review: "shown" } }));
     expect(await sendReviewToEditor(c, review)).toEqual({ ok: true, status: "shown" });
     expect((c as { mini: { invoke: ReturnType<typeof vi.fn> } }).mini.invoke).toHaveBeenCalledWith("editor.open.v1", { path: "notes.md", review });
+  });
+
+  it("sends the actual step id separately from the review id", async () => {
+    const c = ctl(async () => ({ status: "ok", output: { review: "shown" } }));
+    const withStep = { ...review, id: "review-1", stepId: "step-1" };
+    await sendReviewToEditor(c, withStep);
+    expect((c as { mini: { invoke: ReturnType<typeof vi.fn> } }).mini.invoke).toHaveBeenCalledWith("editor.open.v1", { path: "notes.md", review: withStep });
+  });
+
+  it("does not invent a step id for a change-set review", async () => {
+    const invoke = vi.fn(async () => ({ status: "ok", output: { review: "shown" } }));
+    const cs = { id: "change-set", runId: "run-1", files: [{ path: "notes.md", diff: { path: "notes.md", unified: DIFF, additions: 1, deletions: 0 } }] };
+    await sendChangeSetToEditor({ mini: { invoke } } as never, cs as never);
+    expect(invoke).toHaveBeenCalledWith("editor.open.v1", { path: "notes.md", review: { id: "change-set:1", runId: "run-1", path: "notes.md", diff: DIFF } });
+  });
+
+  it.each(["hidden", "queued", undefined])("requires an explicit display confirmation (%s)", async (status) => {
+    expect(await sendReviewToEditor(ctl(async () => ({ status: "ok", output: { review: status } })), review))
+      .toEqual({ ok: false, error: expect.stringContaining("did not confirm") });
   });
 
   it("reports a duplicate", async () => {

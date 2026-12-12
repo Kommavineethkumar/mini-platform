@@ -26,8 +26,8 @@ beforeEach(() => {
     }
     return this.classList?.contains("panes") ? box(ROW, 800) : box(0, 0);
   });
-  // A grip drag writes the layout once per animation frame (Panes `frameCoalescer`); happy-dom has no frames, so each
-  // frame runs at once and every pointer move lands before the next assertion.
+  // A grip drag draws the grid once per animation frame (Panes `frameCoalescer`) and writes the layout once, on release;
+  // happy-dom has no frames, so each frame runs at once and every pointer move is drawn before the next assertion.
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((f: FrameRequestCallback) => { f(performance.now()); return 0; });
   winW.value = 1400; winH.value = 858; // the panes area is 800 px before and after the first render
   apps.value = [app("a", "Alpha"), app("b", "Beta"), app("d", "Dock")];
@@ -40,6 +40,16 @@ const grip = (sel = ".grip.v") => root.querySelector<HTMLElement>(sel)!;
 const ptr = (type: string, x: number, o: PointerEventInit = {}) => act(() => { grip().dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, pointerId: 1, ...o })); });
 const key = (k: string, o: KeyboardEventInit = {}, sel?: string) => act(() => { grip(sel).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
 const sizes = () => columns(layout.value).map((c) => c.size);
+/** The column widths on the grid right now: what a drag shows before its release writes them to the layout. */
+const drawn = () => {
+  const cols = root.querySelector<HTMLElement>(".panes")!.style.gridTemplateColumns;
+  // At rest the shell writes whole-pixel tracks (pixelTracks): every column in px but the last, which takes the rest of the row.
+  if (/^\d+px /.test(cols)) {
+    const px = cols.split(" 1px ").slice(0, -1).map((t) => Number.parseInt(t, 10));
+    return [...px, ROW - px.reduce((a, b) => a + b, 0) - px.length];
+  }
+  return [...cols.matchAll(/(\d+)fr/g)].map((m) => Number(m[1]));
+};
 const two = (): ShellLayout => ({ mode: 2, items: [item("a"), item("b")] });
 
 describe("dragging a grip", () => {
@@ -124,24 +134,26 @@ describe("dragging a grip", () => {
     show(two());
     ptr("pointerdown", 600);
     ptr("pointermove", 795);
-    expect(sizes()).toEqual([800, 400]);
+    expect(drawn()).toEqual([800, 400]);
     expect(grip().dataset.snapped).toBe("1");
     expect(root.querySelector(".snap-tick.on .lbl")!.textContent).toBe("67%");
     ptr("pointermove", 815);
-    expect(sizes()).toEqual([800, 400]);
+    expect(drawn()).toEqual([800, 400]);
     ptr("pointermove", 820);
-    expect(sizes()).toEqual([820, 380]);
+    expect(drawn()).toEqual([820, 380]);
     expect(grip().dataset.snapped).toBeUndefined();
     expect(root.querySelector(".snap-tick.on")).toBeNull();
     ptr("pointerup", 820);
+    expect(sizes()).toEqual([820, 380]);
     expect(detentCaught.value).toBe(0);
   });
   it("counts a grip that came to rest on a detent", () => {
     show(two());
     ptr("pointerdown", 600);
     ptr("pointermove", 405);
-    expect(sizes()).toEqual([400, 800]);
+    expect(drawn()).toEqual([400, 800]);
     ptr("pointerup", 405);
+    expect(sizes()).toEqual([400, 800]);
     expect(detentCaught.value).toBe(1);
     expect(grip().dataset.snapped).toBeUndefined();
   });
@@ -149,18 +161,20 @@ describe("dragging a grip", () => {
     show(two());
     ptr("pointerdown", 600);
     ptr("pointermove", 795, { altKey: true });
-    expect(sizes()).toEqual([795, 405]);
+    expect(drawn()).toEqual([795, 405]);
     expect(grip().dataset.snapped).toBeUndefined();
     ptr("pointerup", 795);
+    expect(sizes()).toEqual([795, 405]);
   });
   it("never goes below the minimum pane width", () => {
     show(two());
     ptr("pointerdown", 600);
     ptr("pointermove", 20, { altKey: true });
-    expect(sizes()).toEqual([280, 920]);
+    expect(drawn()).toEqual([280, 920]);
     ptr("pointerup", 20);
+    expect(sizes()).toEqual([280, 920]);
   });
-  it("writes the layout once per animation frame, with the latest pointer, and lands the last move on release", () => {
+  it("draws once per animation frame, with the latest pointer, and writes the layout once, on release, with the last move", () => {
     const frames: FrameRequestCallback[] = [];
     vi.mocked(window.requestAnimationFrame).mockImplementation((f) => { frames.push(f); return frames.length; });
     const writes = vi.fn();
@@ -176,13 +190,15 @@ describe("dragging a grip", () => {
     expect(writes).not.toHaveBeenCalled();
     expect(frames).toHaveLength(1);
     act(() => frames.shift()!(16));
-    expect(writes).toHaveBeenCalledTimes(1);
-    expect(sizes()).toEqual([730, 470]);
-    // The tracks are on the grid in the same frame, before Preact renders again.
+    // The tracks are on the grid in that frame; the layout (and with it every render, the save timer and the other windows) waits for the release.
     expect(root.querySelector<HTMLElement>(".panes")!.style.gridTemplateColumns).toBe("minmax(280px, 730fr) 1px minmax(280px, 470fr)");
+    expect(writes).not.toHaveBeenCalled();
+    expect(sizes()).toEqual([undefined, undefined]); // still the even split it started from
     ptr("pointermove", 760, { altKey: true });
     ptr("pointerup", 760);
+    expect(writes).toHaveBeenCalledTimes(1);
     expect(sizes()).toEqual([760, 440]);
+    expect(drawn()).toEqual([760, 440]); // happy-dom has no layout width (clientWidth 0), so the tracks stay in fr here
     expect(resizing.value).toBe(false);
     stop();
   });

@@ -1,9 +1,11 @@
+import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { kinSourceOf } from "@mini/types";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
-import { api, explain } from "./api";
+import { activeContext, api, explain, sameWorkspace } from "./api";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
-import { Presentation } from "./view/Presentation";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
@@ -11,9 +13,11 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
-import { Properties } from "./Properties";
-import { Shortcuts } from "./Shortcuts";
-import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
+import { usePlaces } from "./usePlaces";
+import { gravityLab } from "./placeLight";
+import { useGravityPlace } from "./placePane";
+import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
@@ -22,12 +26,34 @@ import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view
 import { usePageFind } from "./view/usePageFind";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { usePrint } from "./view/usePrint";
-import { PrintDialog } from "./view/PrintDialog";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
+
+/** Defer secondary modal/panel chunks until first open; subsequent opens render synchronously from cache. */
+function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  return function LazyPanel(props: P) {
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setComp(() => cached); return; }
+      let live = true;
+      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
+      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Comp ? <Comp {...props} /> : null;
+  };
+}
+
+const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m.Presentation));
+const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
+const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
+const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
+const ReviewPanel = lazyPanel(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 
 const session = new ReaderSession();
 
@@ -69,16 +95,25 @@ export function App() {
   // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [settledFind, setQuery] = useState("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const menuVisit = useRef(0);
+  const reviewedMenuVisit = menuVisit.current;
+  const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
+  const agentPending = useRef<number>();
+  const notesPending = useRef<number>();
+  const [, paintHandoffs] = useState(0);
+  const sendingToAgent = agentPending.current === s.generation;
+  const savingToNotes = notesPending.current === s.generation;
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewVisit = useRef(0);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
   const [printFor, setPrintFor] = useState<number | null>(null);
@@ -86,8 +121,9 @@ export function App() {
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
-  const [review, setReview] = useState<ActiveReview | null>(null);
-  const pendingRef = useRef<ReviewRef | null>(null);
+  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string }) | null>(null);
+  const [, refreshReviewContext] = useState(0);
+  const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
   const [picked, setPicked] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -217,24 +253,55 @@ export function App() {
   useEffect(() => { if (ready) reveal(); }, [ready, view]);
 
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
+  /** The pins (set below, every render): a hand-off that named its source tells them where the PDF came from. */
+  const placesRef = useRef<ReturnType<typeof usePlaces> | null>(null);
+  /** Living seams: session ids for the PDFs a copy or drag here came from (seams.ts), in this frame's memory only. */
+  const docRefs = useRef(new DocRefs());
+  // Living seams: a copy or drag names the PDF in front by its session id and the page (and paragraph) the selection
+  // starts on, never the words or the path. Asked at each copy or drag start; a PDF with no workspace path names nothing.
+  useEffect(() => placeSeams(() => {
+    const st = session.state;
+    if (st.status !== "ready" || !st.path) return null;
+    let at: ReturnType<typeof selectionSpot> = null;
+    try { at = selectionSpot(rootRef.current, window.getSelection()); } catch { at = null; }
+    const page = at?.page ?? st.page;
+    return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
+  }), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
+    const offContext = mini.on("context", () => refreshReviewContext(n => n + 1));
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
+      // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
+      const back = seamTarget(p, docRefs.current, activeContext(), sameWorkspace);
+      if (back === "gone") { mini.ui.toast?.(SEAM_GONE); return; }
+      if (back) {
+        // The paragraph is known only while that PDF is the one open here; otherwise the page is as close as it gets.
+        const st = session.state;
+        const id = st.path === back.path ? blockIdAt(st.model ?? st.preview, back.page, back.block) : undefined;
+        if (id) blockTarget.current = id;
+        void session.openPath(back.path, back.page).catch((e) => setNotice(explain(e)));
+        return;
+      }
       const ref = reviewTarget(p);
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
-      if (target.path) void session.openPath(target.path, target.page).catch((e) => setNotice(explain(e)));
+      if (!target.path) return;
+      // Kin: a hand-off that names the row it came from (its sender stamped by Mini) is remembered for the PDF it opened.
+      const source = kinSourceOf(p);
+      void session.openPath(target.path, target.page)
+        .then((st) => { if (source && st.status !== "error" && st.path) placesRef.current?.openedFrom(st.path, source); })
+        .catch((e) => setNotice(explain(e)));
     };
     openParams(mini.view.params);
     const initial = mini.intents.initial();
-    if (initial) openParams({ intent: initial.intent, data: initial.data });
-    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data }));
+    if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
+    const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { offTheme(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { pendingReview.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -262,7 +329,30 @@ export function App() {
     return () => offs.forEach((off) => off());
   }, []);
 
+  // The bar knows the pane: a dry run of going to a page, opening, searching, switching the view, forgetting a recent PDF or
+  // saving preferences, drawn from what the view already holds when the shell asks (BarDryRun.tsx, barPreview.ts).
+  const dryRun = useBarDryRun(() => {
+    const st = session.state;
+    return {
+      status: st.status, path: st.path, name: st.name, title: st.title, pages: st.pages, page: st.page, model: st.model,
+      textless: st.textless, extracted: st.extracted, outline: st.outline, view: ui.current.view(), prefs: prefsRef.current, recent,
+    };
+  });
+
   // ---- title, announcements, reading position ---------------------------------------------------------------
+  useEffect(() => {
+    const off = mini.on("lifecycle", ({ state }) => {
+      if (state !== "active") session.flushSave();
+    });
+    const visibility = () => {
+      if (document.hidden) session.flushSave();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
   const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
@@ -336,28 +426,50 @@ export function App() {
 
   const go = useCallback((n: number) => session.goto(n), []);
 
+  // ---- pins as places (place.ts, usePlaces.ts) ----------------------------------------------------------------------
+  // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
+  // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
+  const places = usePlaces({
+    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(), rotation: () => session.state.rotation,
+    sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
+    tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
+  });
+  placesRef.current = places;
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
+  useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
+
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef) {
+    reviewVisit.current += 1;
+    const request = Symbol();
+    pendingReview.current = request;
+    const account = mini.context?.account;
+    const workspace = mini.context?.workspace;
+    let generation = session.state.generation;
+    const current = () => pendingReview.current === request && session.state.generation === generation
+      && mini.context?.account === account && mini.context?.workspace === workspace;
     const client = reviewClient();
     setReviewOpen(true);
+    setNotice("");
     if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
     try {
       const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
-      pendingRef.current = ref;
+      if (!current()) return;
       setPicked("");
-      await session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
-      if (pendingRef.current !== ref) return;
-      // Tied to this document: opening any other file (picker, drop, path, intent) leaves the review behind.
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation: session.state.generation });
+      const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
+      generation = session.state.generation; // openBytes starts a new document synchronously.
+      await opening;
+      if (!current()) return;
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
       const model = await session.ensureModel();
-      if (pendingRef.current !== ref) return;
+      if (!current()) return;
       const at = locate(model, ref);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);
       if (!at.exact || at.reason) setReview((r) => (r ? { ...r, inexact: { page: at.page, reason: at.reason ?? "no_text" } } : r));
       say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
-    } catch (e) { setNotice(explainReview(e)); }
+    } catch (e) { if (current()) setNotice(explainReview(e)); }
   }
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
@@ -385,7 +497,12 @@ export function App() {
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  const shareAccount = mini.context?.account;
+  const shareWorkspace = mini.context?.workspace;
+  const shareVisit = reviewVisit.current;
   const sharedNow = (view: ReviewView) => {
+    if (reviewVisit.current !== shareVisit || session.state.generation !== s.generation
+        || mini.context?.account !== shareAccount || mini.context?.workspace !== shareWorkspace) return;
     setReview(null);
     mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
     void openReview({ reviewId: view.review.id, revision: view.review.latestRevision, page: session.state.page });
@@ -393,14 +510,19 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const typedFind = findText.trim();
+  const findPending = !!typedFind && typedFind !== settledFind;
+  const query = findOpen && typedFind === settledFind ? settledFind : "";
   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
-  useEffect(() => setCursor(0), [query]);
+  const liveCursor = useRef(0);
+  useEffect(() => { liveCursor.current = 0; setCursor(0); }, [model, query]);
   const jumpHit = useCallback((h: SearchHit) => { blockTarget.current = h.blockId; session.goto(h.page); }, []);
   const stepHit = (dir: 1 | -1) => {
     if (!found.hits.length) return;
-    const next = (cursor + dir + found.hits.length) % found.hits.length;
+    const next = (liveCursor.current + dir + found.hits.length) % found.hits.length;
+    liveCursor.current = next;
     setCursor(next); jumpHit(found.hits[next]!);
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
@@ -426,6 +548,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
+    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -466,27 +589,71 @@ export function App() {
   };
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
+  const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
-    if (!model) return;
+    if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
-    const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } }).catch(() => null);
-    setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
+    agentPending.current = s.generation;
+    paintHandoffs(n => n + 1);
+    setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } });
+      if (s.generation !== session.state.generation || r.ok) return;
+      if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Agent is installed to send this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      if (agentPending.current === s.generation) {
+        agentPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
+    }
   };
   const sendToNotes = async () => {
-    if (!model) return;
+    if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
-    const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } }).catch(() => null);
-    setPopover(""); if (r?.ok) mini.ui.toast("Saved to Notes"); else if (r) setNotice("No Notes app is installed to save this to.");
-  };
-  const copyCitation = async () => {
-    if (!model) return;
-    const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
-    try { await navigator.clipboard.writeText(c.text); mini.ui.toast("Citation copied"); } catch { setNotice(c.text); }
+    notesPending.current = s.generation;
+    paintHandoffs(n => n + 1);
     setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } });
+      if (s.generation !== session.state.generation) return;
+      if (r.ok) mini.ui.toast("Saved to Notes");
+      else if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      if (notesPending.current === s.generation) {
+        notesPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
+    }
+  };
+  const citationRequest = useRef(0);
+  const copyCitation = async () => {
+    if (!model || !currentMenuPage()) return;
+    const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
+    const request = ++citationRequest.current;
+    const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
+    setPopover("");
+    try {
+      await navigator.clipboard.writeText(c.text);
+      if (current()) mini.ui.toast("Citation copied");
+    } catch {
+      if (current()) setNotice(c.text);
+    }
   };
 
   // ---- keyboard ----------------------------------------------------------------------------------------------
@@ -527,6 +694,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -568,7 +736,8 @@ export function App() {
       observePage(page);
     },
     run: (action) => keyCommands.current[action](),
-    openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+    // Kin: a link followed in a pinned PDF names its row (`kinFrom`; the host stamps the Reader as sender).
+    openUrl: (url) => { const row = placesRef.current?.rowNow(); return mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }); },
     copy: (text) => navigator.clipboard.writeText(text),
     toast: (text) => mini.ui.toast(text),
     notice: setNotice,
@@ -632,13 +801,18 @@ export function App() {
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
+              }} />
             {view === "page"
-              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            {findPending && <span class="searching">Searching…</span>}
             {view === "page" && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
               <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
@@ -652,16 +826,22 @@ export function App() {
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {places.canPin && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.togglePin(); }}><Icon name="pin" size={14} />{places.pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</button>}
+          {places.canPin && places.pinned && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.rememberSpot(); }}><Icon name="bookmark" size={14} />Remember this spot</button>}
+          {places.canAddPlace && <button type="button" role="menuitem" onClick={() => { setPopover(""); void places.addPlace(); }}><Icon name="bookmark" size={14} />Keep another place here</button>}
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+          <button type="button" role="menuitem" onClick={() => {
+            if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
+            setPopover(""); setReview(null); session.close();
+          }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
       {ready && !presenting && sidebar && (
@@ -672,11 +852,13 @@ export function App() {
           : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
       {reviewOpen && (
-        <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
+        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page}
+          draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
+          isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
-          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
+          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
       {propertiesOpen && (
         <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
@@ -703,6 +885,7 @@ export function App() {
           {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
         </div>
       )}
+      {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
     </div>
@@ -719,6 +902,8 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
 export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
   const [path, setPath] = useState("");
+  const pathField = useRef<HTMLInputElement>(null);
+  const composingPath = useRef(false);
   const shell = inShell();
   return (
     <div class={`empty-state${shell ? " in-shell" : ""}`}>
@@ -728,9 +913,16 @@ export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent:
       <p class="lead">Read, search, and cite PDFs in page or reflow view.</p>
       <div class="open-row">
         <button type="button" class="open-primary" onClick={onPick}><Icon name="folder" size={14} />Open a PDF…</button>
-        <form class="path-field" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onOpen(path.trim()); }}>
+        <form class="path-field" onSubmit={(e) => {
+          e.preventDefault();
+          if (composingPath.current) return;
+          const current = pathField.current?.value.trim();
+          if (current) onOpen(current);
+        }}>
           <Icon name="search" size={14} />
-          <input class="inp" value={path} onInput={(e) => setPath((e.currentTarget as HTMLInputElement).value)} placeholder="Workspace path, e.g. papers/attention.pdf" aria-label="Workspace PDF path" spellcheck={false} />
+          <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
+            onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
+            placeholder="Workspace path, e.g. notes/a.pdf" aria-label="Workspace PDF path" spellcheck={false} />
         </form>
       </div>
       {notice && <p class="err-line" role="alert">{notice}</p>}

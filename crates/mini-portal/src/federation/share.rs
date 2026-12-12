@@ -34,7 +34,7 @@ pub const SHARE: &str = "/fed/v1/share";
 const MAX_OPEN_BYTES: usize = 4 * 1024;
 /// The largest snapshot the pilot sends; the answer limit leaves room for JSON escaping.
 pub const MAX_SHARE_BYTES: usize = 256 * 1024;
-const MAX_SHARE_ANSWER_BYTES: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_SHARE_ANSWER_BYTES: u64 = 2 * 1024 * 1024;
 const REF_PREFIX: &str = "mini-share:";
 const MAX_NOTE_CHARS: usize = 1000;
 
@@ -85,7 +85,7 @@ pub fn pilot_enabled(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
 }
 
 /// One remote human: `user:<id>@<host>` on a portal other than this one.
-fn recipient_of(fed: &FedCtx, raw: &str) -> MiniResult<(Address, Host)> {
+pub(super) fn recipient_of(fed: &FedCtx, raw: &str) -> MiniResult<(Address, Host)> {
     let a = Address::parse(raw.trim()).ok_or_else(|| MiniError::invalid("recipient must be an address like user:<id>@<portal>."))?;
     let a = fed.localize(a);
     match &a {
@@ -117,6 +117,28 @@ fn shareable(tx: &mut dyn Tx, user: &User, org: &Org, snapshot_id: &str) -> Mini
         return Err(MiniError::invalid(format!("The pilot shares snapshots up to {} KB.", MAX_SHARE_BYTES / 1024)));
     }
     Ok(s)
+}
+
+/// Select an existing, recipient-specific share for an agreement without opening or duplicating it.
+pub(super) fn result_candidate(
+    tx: &mut dyn Tx, user: &User, org: &str, id: &str, recipient: &Address,
+) -> MiniResult<(ShareRow, SnapshotRow)> {
+    let missing = || coded(
+        MiniError::not_found("This result share is not available for this agreement."),
+        "partner_result_share_unavailable", json!({}),
+    );
+    if !is_share_id(id) {
+        return Err(missing());
+    }
+    let s = tx.fed_share_by_id(id)?.filter(|s| {
+        s.org_id == org && s.created_by == user.id && s.revoked_at.is_none() &&
+        s.message_id.is_some() && Address::parse(&s.recipient).as_ref() == Some(recipient)
+    }).ok_or_else(missing)?;
+    let org = tx.org_by_id(org)?.ok_or_else(missing)?;
+    let snapshot = shareable(tx, user, &org, &s.snapshot_id).map_err(|e| {
+        if e.code == ErrorCode::Internal { e } else { missing() }
+    })?;
+    Ok((s, snapshot))
 }
 
 fn sharer_name(tx: &mut dyn Tx, id: &str) -> MiniResult<String> {
@@ -367,7 +389,7 @@ fn stopped() -> MiniError {
 
 /// Whether `signer`, opening for `recipient`, may read share `id` now. Wrong host, wrong person and an unknown id answer
 /// alike, so the endpoint tells nobody else that a share exists.
-fn authorize_open(tx: &mut dyn Tx, signer: &Host, id: &str, recipient: &str, now: i64) -> MiniResult<(ShareRow, SnapshotRow)> {
+pub(super) fn authorize_open(tx: &mut dyn Tx, signer: &Host, id: &str, recipient: &str, now: i64) -> MiniResult<(ShareRow, SnapshotRow)> {
     let s = tx.fed_share_by_id(id)?.ok_or_else(unavailable)?;
     let named = Address::parse(&s.recipient).ok_or_else(unavailable)?;
     let asked = Address::parse(recipient).ok_or_else(unavailable)?;
@@ -382,6 +404,12 @@ fn authorize_open(tx: &mut dyn Tx, signer: &Host, id: &str, recipient: &str, now
         return Err(stopped());
     }
     Ok((s, snap))
+}
+
+pub(super) fn record_open(tx: &mut dyn Tx, share: &ShareRow, snapshot: &SnapshotRow, now: i64) -> MiniResult<()> {
+    tx.fed_share_opened(&share.id, now)?;
+    audit(tx, Some(&share.org_id), None, "partner_share.open", "partner_share", &share.id,
+        json!({"recipient": share.recipient, "projectId": snapshot.project_id}))
 }
 
 async fn open_post(State(s): State<PortalState>, req: Request) -> Response {
@@ -426,8 +454,7 @@ async fn open_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
                     return Ok(Err(e));
                 }
             };
-            tx.fed_share_opened(&share.id, now)?;
-            audit(tx, Some(&share.org_id), None, "partner_share.open", "partner_share", &share.id, json!({"recipient": share.recipient, "projectId": snap.project_id}))?;
+            record_open(tx, &share, &snap, now)?;
             let by = sharer_name(tx, &share.created_by)?;
             Ok(Ok(json!({
                 "share": {

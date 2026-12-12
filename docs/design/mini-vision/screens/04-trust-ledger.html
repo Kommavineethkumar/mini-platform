@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 04 Trust ledger</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* ui/shell/src/pages/settings/settingsUi.css (verbatim) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group[data-flush] { padding: 0; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); transition: background-color var(--dur-layout) var(--ease); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+/* Four-cell approval card (TRUST-SPEC.md 5.1, 5.10): composed from kit parts. Pill colours are the kit's Pill KIND table
+   (ui/kit/src/components.tsx); KV-like cells use the kit's muted key + body value; .mono-box / .req-preview are real. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "“" "”"; }
+.mk-edge { width: 3px; align-self: stretch; border-radius: 2px; flex: none; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.mk-pane-flash { animation: mk-flash 1.2s var(--ease) 1; }
+@keyframes mk-flash { 0%, 50% { box-shadow: inset 0 0 0 2px var(--agent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mk-pane-flash { animation: none; box-shadow: inset 0 0 0 2px var(--agent-line); } }
+/* Ledger rows (TRUST-SPEC.md 6.11) composed from set-row; chips are the kit's .chip and Pill */
+.mk-led .set-row { align-items: flex-start; }
+.mk-led .ti .pl { color: var(--muted); font-weight: 400; }
+.mk-led .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mk-led .chip { color: var(--ink2); }
+.mk-led .because { font-size: var(--fs-sm); color: var(--ink2); margin-top: 4px; }
+.mk-led .acts { display: flex; gap: 4px; align-items: center; flex: none; }
+.mk-led .set-row.struck .ti > span:first-child { text-decoration: line-through; color: var(--muted); }
+.mk-led .set-row.ended .ti, .mk-led .set-row.ended .chips { opacity: .6; }
+.mk-beads { display: inline-flex; gap: 3px; align-items: center; flex: none; }
+.mk-beads i { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1.2px var(--agent-line); }
+.mk-beads i.on { background: var(--agent); box-shadow: none; }
+.mk-ticks { display: flex; gap: 3px; flex-wrap: wrap; }
+.mk-ticks button { width: 12px; height: 18px; border: 0; padding: 0; border-radius: 3px; background: var(--ok); opacity: .85; }
+.mk-ticks button.rw { background: var(--danger); }
+.mk-ticks button:hover { opacity: 1; transform: scaleY(1.1); }
+.mk-ticks button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mk-prop { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: inset 0 0 0 1px var(--agent-line), var(--card-shadow); }
+.mk-sum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // ---- shared trust helpers (kit Pill look; four-cell card from TRUST-SPEC.md 5.1) ----
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"], private: ["var(--private-wash)", "var(--private)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? Mini.icon(icon, 11) : ""}${Mini.esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${Mini.icon(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  // ---------------------------------------------------------------- Settings nav (pages/settings/index.tsx + kit SubNav)
+  const NAV = [{ g: "Mini" }, ["general", "General", "gear"], ["appearance", "Appearance", "eye"], ["notifications", "Notifications", "bell"], ["voice", "Voice", "mic"],
+    { g: "Agent" }, ["agent", "Agent and access", "shield"], ["models", "Models", "cpu"], ["agents", "Agents", "agent"], ["mcp", "MCP servers", "server"],
+    { g: "Privacy" }, ["privacy", "Privacy", "lock"], ["vault", "Vault", "key"], ["accounts", "Accounts", "user"],
+    { g: "System" }, ["running", "Running", "zap"], ["diagnostics", "Diagnostics", "info"], ["about", "About", "box"]];
+  const navHtml = `<nav aria-label="Settings sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto">
+    <h2 class="set-title">Settings</h2>
+    <div class="set-search"><div class="set-search-f"><span style="position:absolute;left:9px;display:flex;color:var(--faint);pointer-events:none">${I("search", 14)}</span><input class="inp" id="set-q" type="search" placeholder="Search settings" aria-label="Search settings" style="padding-left:28px;width:100%"></div></div>
+    <div style="flex:1">${NAV.map((n) => n.g ? `<div class="sec" style="padding:12px 12px 4px">${n.g}</div>` : `<button type="button" class="row" ${n[0] === "agent" ? 'aria-current="page"' : ""} style="margin:0 6px;width:calc(100% - 12px);border:0;text-align:left;background:${n[0] === "agent" ? "var(--sel)" : "transparent"};font-weight:${n[0] === "agent" ? 600 : 400}"><span style="color:${n[0] === "agent" ? "var(--ink)" : "var(--muted)"};display:flex">${I(n[2], 14)}</span><span class="t">${n[1]}</span></button>`).join("")}</div></nav>`;
+
+  // ---------------------------------------------------------------- ledger data (fictional)
+  const LV = { 1: "Asks every time", 2: "Asks once per task", 3: "Runs without asking" };
+  const beads = (n) => `<span class="mk-beads" role="img" aria-label="Leash: ${LV[n]}" title="Leash: ${LV[n]}">${[1, 2, 3].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+  const LINES = [
+    { who: "Agent (built in)", whoKind: "agent", rows: [
+      { id: "edit", s: "Edit files", pl: "in ~/Projects/mini-docs", leash: 2, src: "Earned leash", risk: ["agent", "Changes in Mini"], given: "Given 4 Dec in Agent", used: "Used 9 times, last today", ends: "Ends 3 Jan (30 days)", because: "You widened this to asks once per task on 4 Dec. It ends 3 January." },
+      { id: "npm", s: "Run npm test", pl: "in ~/Projects/mini-docs", src: "Always for this…", risk: ["agent", "Changes in Mini"], given: "Given 7 Nov in Agent", used: "Used 31 times, last yesterday", ends: "Ends in 2 days", endsKind: "warn" },
+      { id: "transit", s: "Open pages", pl: "on transit.example", src: "Always for this…", risk: ["neutral", "Reads"], given: "Given 2 Dec in Browser", used: "Used 22 times, last today", ends: "Ends 2 Mar (90 days)" },
+      { id: "nw", s: "Send mail", pl: "to northwind.example", src: "Allow for this task", risk: ["warn", "Sends or publishes"], given: "Given today in Agent", used: "Used once, today", ends: "Ends with the task Northwind over budget" },
+    ] },
+    { who: "Claude Code (harness)", whoKind: "neutral", rows: [
+      { id: "cc", s: "Edit files", pl: "in ~/Projects/site", src: "Claude Code settings", risk: ["agent", "Changes in Mini"], given: "Given 3 Sep in Claude Code", used: "Used 140 times, last Mon", ends: "Never ends", endsKind: "warn", legacy: true },
+    ] },
+    { who: "Guest: Figma helper", whoKind: "private", rows: [
+      { id: "guest", s: "Enter the Canvas pane", pl: "Canvas · Launch poster", src: "Connect", risk: ["neutral", "Reads"], given: "Given today", used: "Used 3 times, last 10 min ago", ends: "Ends with this session" },
+    ] },
+    { who: "Harbour Studio (organisation)", whoKind: "private", org: true, rows: [
+      { id: "org", s: "Never pay without asking", pl: "anywhere", src: "Set by Ada Okafor, admin", risk: ["danger", "Pays"], given: "Since 1 Oct", used: "", ends: "Until the organisation changes it", locked: true },
+    ] },
+    { who: "Ended", whoKind: "neutral", rows: [
+      { id: "old", s: "Delete files", pl: "in ~/Downloads/old", src: "Allow for this task", risk: ["danger", "Deletes"], given: "Given 25 Nov in Files", used: "Used 2 times", ends: "Ended 2 Dec. It asks again.", ended: true },
+    ] },
+  ];
+  const chipsOf = (r) => `<div class="chips">${pill(r.risk[0], r.risk[1], r.risk[0] === "warn" || r.risk[0] === "danger" ? "warn" : undefined)}<span class="chip">${esc(r.src)}</span><span class="chip">${esc(r.given)}</span>${r.used ? `<span class="chip">${esc(r.used)}</span>` : ""}${r.endsKind === "warn" ? pill("warn", r.ends, "clock") : `<span class="chip" data-ends>${I("clock", 11)}${esc(r.ends)}</span>`}</div>`;
+  const rowHtml = (r) => `<div class="set-row${r.ended ? " ended" : ""}" data-line="${r.id}">
+    <div class="tx"><div class="ti"><span>${esc(r.s)} <span class="pl">${esc(r.pl)}</span></span>${r.leash ? beads(r.leash) : ""}${r.locked ? `<span style="color:var(--muted);display:flex" title="Locked by your organisation">${I("lock", 12)}</span>` : ""}</div>
+      ${r.because ? `<div class="because" data-because>${esc(r.because)}</div>` : ""}
+      ${r.legacy ? `<div class="because" style="color:var(--warn-ink)">Made before yeses had an end date. Still right?</div>` : ""}
+      ${chipsOf(r)}</div>
+    <div class="acts">${r.locked ? "" : r.ended ? `<button type="button" class="btn sm" data-a="renew">Renew…</button>` : r.legacy ? `<button type="button" class="btn sm" data-a="keep30">Keep 30 days</button><button type="button" class="btn sm" data-a="strike">Strike</button>` : `<button type="button" class="btn sm" data-a="strike" aria-label="Strike: ${esc(r.s + " " + r.pl)}">Strike</button>`}${r.locked ? "" : `<button type="button" class="ib" data-a="more" aria-haspopup="menu" aria-label="More for ${esc(r.s + " " + r.pl)}" title="More">${I("more", 15)}</button>`}</div>
+  </div>`;
+  const groupsHtml = () => LINES.map((g) => `<div class="set-group mk-led" role="group" aria-label="${esc(g.who)}"><div class="set-group-head"><div class="t" style="display:flex;align-items:center;gap:6px">${g.whoKind === "agent" ? `<span style="color:var(--agent);display:flex">${I("agent", 13)}</span>` : g.whoKind === "private" ? `<span style="color:var(--private);display:flex">${I(g.org ? "org" : "users", 13)}</span>` : ""}${esc(g.who)}<span class="muted" style="font-weight:400">· ${g.rows.length}</span></div>${g.org ? `<div class="s">Locked lines come first. Only your organisation can change them.</div>` : ""}</div>${g.rows.map(rowHtml).join("")}</div>`).join("");
+
+  // Earned leash: the tick record behind the proposal (9 clean uses, one forgiven rewind earlier).
+  const TICKS = ["Edited budget.test.js, 3 lines", "Created notes/q3.md", "Edited README.md, 12 lines", "Edited budget.js, 2 lines", "Edited budget.test.js, 6 lines", "Created fixtures/q3.json", "Edited index.md, 1 line", "Edited budget.js, 4 lines", "Edited README.md, 3 lines"];
+  const DAYS = ["21 Nov", "22 Nov", "24 Nov", "25 Nov", "27 Nov", "28 Nov", "1 Dec", "2 Dec", "4 Dec"];
+  const propHtml = `<div class="card mk-prop" role="group" aria-labelledby="prop-t" id="prop">
+    <div style="display:flex;align-items:center;gap:8px">${pill("agent", "1 proposal", "agent")}<span class="muted" style="font-size:var(--fs-meta)">Earned leash</span><span style="flex:1"></span>${beads(2)}<span class="muted" style="font-size:var(--fs-meta)">→</span>${beads(3)}</div>
+    <div id="prop-t" style="font-size:var(--fs-title);font-weight:600">Let the agent edit files in ~/Projects/mini-docs without asking</div>
+    <div class="mk-because">Because the last 9 runs went clean: 9 uses since 21 November, no rewinds. Nothing widens until you accept, and it ends on its own.</div>
+    <div style="display:flex;align-items:center;gap:10px"><span class="muted" style="font-size:var(--fs-meta)">Record</span><div class="mk-ticks" role="group" aria-label="Uses of this yes. Press one to see it.">${TICKS.map((t, i) => `<button type="button" data-tick="${i}" aria-label="${esc(DAYS[i] + ": " + t)}" title="${esc(DAYS[i] + ": " + t)}"></button>`).join("")}</div><span class="muted" style="font-size:var(--fs-meta)">9 clean · 0 rewound</span></div>
+    ${cells({ what: "Widen to runs without asking", whatSub: "From asks once per task", where: "Editor · ~/Projects/mini-docs", whereSub: "This folder only", cost: "Nothing", undo: "Ends 3 January", undoSub: "30 days. A rewind shortens it at once.", undoKind: "yes" })}
+    <div style="display:flex;gap:6px;align-items:center"><span class="mk-trust-note">Sending, paying and deleting never earn past asking.</span><span style="flex:1"></span><button type="button" class="btn" id="prop-no">Not now</button><button type="button" class="btn primary" id="prop-yes">Widen for 30 days</button></div>
+  </div>`;
+
+  const pageHtml = `<div class="mk-app"><div style="position:relative;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-responsive"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    ${navHtml}
+    <div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div style="flex:1;min-height:0;overflow:auto" id="set-body"><div style="max-width:920px;margin:0 auto;padding:22px 28px 32px;display:flex;flex-direction:column;gap:20px">
+      <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><div class="muted" style="font-size:var(--fs-meta);margin-bottom:2px">Agent and access</div><h1 class="t-head" style="margin:0">Trust ledger</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Every yes that is still alive: what it covers, where, who it was for and when it ends. Strike one and it asks again next time.</div></div><button type="button" class="btn sm" id="add-line">${I("plus", 13)}Add a line…</button></div>
+      <div role="status" id="banner" style="display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--warn-wash);font-size:var(--fs-body)"><span style="color:var(--warn-ink);display:flex">${I("clock", 15)}</span><span style="flex:1">1 yes ends in 2 days: Run npm test in ~/Projects/mini-docs.</span><button type="button" class="btn sm" data-renew="npm">Renew…</button></div>
+      ${propHtml}
+      <div class="mk-sum"><div role="tablist" aria-label="Show" class="mini-seg"><button type="button" role="tab" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">Yeses</button><button type="button" role="tab" aria-selected="false" tabindex="-1">Ending soon</button><button type="button" role="tab" aria-selected="false" tabindex="-1">Blocks</button></div><span class="muted" style="font-size:var(--fs-sm)" id="sum">8 yeses, 1 ends this week, 1 never ends</span><span style="flex:1"></span><label class="muted" for="sort" style="font-size:var(--fs-sm)">Sort</label><select id="sort" class="inp" style="width:auto;height:28px"><option>Soonest end</option><option>Last used</option><option>Newest</option></select></div>
+      <div id="groups" style="display:flex;flex-direction:column;gap:14px">${groupsHtml()}</div>
+      <div class="muted" style="font-size:var(--fs-sm)">Pi runs without tools, so there is nothing to allow. Codex only asks beyond its sandbox, so reads and sandboxed commands never appear here.</div>
+    </div></div></div>
+  </div></div></div>
+  <div class="sr-only" role="status" id="led-status"></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour Studio", user: "Sam Rivera",
+      pins: ["browser", "notes", "files", "schedule", "terminal"],
+      layouts: [{ name: "Finance", hint: "2 panes", cols: 2 }, { name: "Writing", hint: "1 pane", cols: 1 }],
+      sections: [
+        { title: "Notes", count: 3, rows: [{ app: "notes", title: "Northwind: Q3 budget" }, { app: "notes", title: "Supplier list" }] },
+        { title: "Chats and runs", count: 2, rows: [{ icon: "agent", title: "Northwind over budget", meta: "Done" }, { icon: "agent", title: "Fix the budget tests", meta: "Done" }] },
+      ],
+    },
+    title: "Settings", sub: "Agent and access",
+    island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Trust ledger", html: pageHtml }],
+  });
+  const B = f.bodies[0];
+  const say = (t) => { B.querySelector("#led-status").textContent = t; };
+  const swap = (node, html) => { const d = document.createElement("div"); d.innerHTML = html; const n = d.firstElementChild; node.parentNode.replaceChild(n, node); return n; };
+  const lineOf = (id) => LINES.flatMap((g) => g.rows).find((r) => r.id === id);
+
+  // ---------------------------------------------------------------- strike / restore / menu
+  B.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-a]"); if (!a) return;
+    const row = a.closest(".set-row"), r = lineOf(row.dataset.line);
+    const label = `${r.s.toLowerCase()} ${r.pl}`;
+    if (a.dataset.a === "strike") {
+      row.classList.add("struck");
+      const acts = row.querySelector(".acts");
+      acts.dataset.was = acts.innerHTML;
+      acts.innerHTML = `<span class="chip">Struck just now</span><button type="button" class="btn sm" data-a="restore" aria-label="Restore: ${esc(label)}">Restore</button>`;
+      acts.querySelector("[data-a=restore]").focus();
+      say(`Struck: ${label}. It will ask next time.`);
+      Mini.toast({ text: `Struck: ${label}`, sub: "It asks next time. Restore for 30 days", icon: "x", ms: 8000, actions: [{ label: "Restore", run: () => restore(row) }] });
+    } else if (a.dataset.a === "restore") restore(row);
+    else if (a.dataset.a === "keep30") {
+      const c = row.querySelector(".chips .mk-pill:last-child"); if (c) swap(c, `<span class="chip">${I("clock", 11)}Ends 3 Jan (30 days)</span>`);
+      row.querySelector(".because").textContent = "Kept for 30 days on 4 Dec. It ends 3 January.";
+      row.querySelector(".because").style.color = "";
+      a.remove();
+      B.querySelector("#sum").textContent = "8 yeses, 1 ends this week, none never end";
+      Mini.toast({ text: "Kept for 30 days", sub: "Claude Code's yes now ends 3 January. Undo for 10 seconds", ms: 10000, undo: () => {} });
+    } else if (a.dataset.a === "renew") renew(r);
+    else if (a.dataset.a === "more") {
+      Mini.menu(a, [{ icon: "refresh", label: "Renew…", onClick: () => renew(r) }, { icon: "info", label: "Details" }, { icon: "history", label: "Show its uses" }, { icon: "download", label: "Export line" }, "-", { icon: "logout", label: "Disconnect " + (r.id === "guest" ? "Figma helper" : "this agent") }], { label: "Line options", width: 230 });
+    }
+  });
+  function restore(row) {
+    const acts = row.querySelector(".acts"); if (!acts.dataset.was) return;
+    row.classList.remove("struck"); acts.innerHTML = acts.dataset.was; delete acts.dataset.was;
+    const s = acts.querySelector("[data-a=strike]"); s && s.focus();
+    say("Restored.");
+  }
+  function renew(r) {
+    const d = Mini.dialog({ title: `Renew: ${r.s} ${r.pl}`, sub: "A renewal is a new yes. It never renews on its own.", width: 480,
+      html: `<div style="display:flex;flex-direction:column;gap:12px"><div style="font-size:var(--fs-body)">Let the agent <b>${esc(r.s.toLowerCase())}</b> ${esc(r.pl)}, for</div><div role="radiogroup" aria-label="How long" class="mini-seg" id="ren-seg">${["1 day", "7 days", "30 days"].map((t, i) => `<button type="button" role="radio" aria-checked="${i === 1}" ${i === 1 ? 'style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${t}</button>`).join("")}</div><div class="mk-trust-note">30 days is the longest a yes like this can last.</div></div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn primary" data-ok>Renew for 7 days</button>` });
+    let pick = "7 days";
+    d.el.querySelector("#ren-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; pick = b.textContent; d.el.querySelectorAll("#ren-seg button").forEach((x) => { const on = x === b; x.setAttribute("aria-checked", String(on)); x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); d.el.querySelector("[data-ok]").textContent = "Renew for " + pick; });
+    d.el.querySelector("[data-x]").addEventListener("click", d.close);
+    d.el.querySelector("[data-ok]").addEventListener("click", () => {
+      d.close();
+      const row = B.querySelector(`.set-row[data-line="${r.id}"]`);
+      const chip = row.querySelector(".chips > :last-child"); swap(chip, `<span class="chip">${I("clock", 11)}Ends in ${esc(pick)}</span>`);
+      row.classList.remove("ended");
+      if (r.id === "npm") { const bn = B.querySelector("#banner"); bn && bn.remove(); }
+      Mini.toast({ text: `Renewed for ${pick}`, sub: `${r.s} ${r.pl}`, icon: "check" });
+    });
+    d.el.querySelector("[data-ok]").focus();
+  }
+  B.querySelector("[data-renew]").addEventListener("click", () => renew(lineOf("npm")));
+  B.querySelector("#add-line").addEventListener("click", () => Mini.toast({ text: "Lasting yeses for sending, paying and deleting are made here", sub: "With the place typed out and at most 30 days", icon: "info" }));
+
+  // ---------------------------------------------------------------- earned leash: ticks, accept, not now
+  B.querySelector(".mk-ticks").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-tick]"); if (!t) return;
+    const i = +t.dataset.tick;
+    const p = Mini.popover({ anchor: t, width: 260, role: "dialog", label: "Use " + (i + 1), alignLeft: true, html: `<div style="padding:8px 10px;display:flex;flex-direction:column;gap:6px"><div style="font-weight:600;font-size:var(--fs-body)">${esc(TICKS[i])}</div><div class="muted" style="font-size:var(--fs-sm)">${esc(DAYS[i])} · Fix the budget tests · not rewound</div><div style="display:flex;gap:6px"><button type="button" class="btn sm" data-open>Open in Replay</button></div></div>` });
+    p.el.querySelector("[data-open]").addEventListener("click", p.close);
+  });
+  const prop = B.querySelector("#prop");
+  B.querySelector("#prop-yes").addEventListener("click", () => {
+    const r = lineOf("edit"); r.leash = 3;
+    const row = B.querySelector('.set-row[data-line="edit"]');
+    swap(row.querySelector(".mk-beads"), beads(3));
+    row.querySelector("[data-because]").textContent = "You widened this to runs without asking on 4 Dec. It ends 3 January. A rewind shortens it at once.";
+    row.querySelector("[data-ends]").innerHTML = `${I("clock", 11)}Ends 3 Jan (30 days)`;
+    swap(prop, `<div class="card" style="padding:12px 16px;display:flex;align-items:center;gap:10px;font-size:var(--fs-body)" id="prop-done" role="status"><span style="color:var(--ok-ink);display:flex">${I("check", 15)}</span><span style="flex:1">Widened: the agent edits files in ~/Projects/mini-docs without asking, until 3 January. It still shows in Replay.</span><button type="button" class="btn sm ghost" id="prop-undo">Undo</button></div>`);
+    B.querySelector("#prop-undo").focus();
+    B.querySelector("#prop-undo").addEventListener("click", () => location.reload());
+    Mini.toast({ text: "Leash widened for 30 days", sub: "Ends 3 January. Undo for 10 seconds", icon: "check", ms: 10000, undo: () => location.reload() });
+  });
+  B.querySelector("#prop-no").addEventListener("click", () => {
+    const row = B.querySelector('.set-row[data-line="edit"]');
+    row.querySelector("[data-because]").textContent = "Because you said not now, Mini won't propose again until 3 more clean uses. It still asks once per task.";
+    swap(prop, `<div class="card" style="padding:12px 16px;display:flex;align-items:center;gap:10px;font-size:var(--fs-body)" id="prop-done" role="status"><span style="color:var(--muted);display:flex">${I("clock", 15)}</span><span style="flex:1">Not now. Nothing widened. Mini will wait for 3 more clean uses before it asks again.</span></div>`);
+    Mini.toast({ text: "Not now", sub: "Nothing widened", icon: "x" });
+  });
+  // The tablist filters the list.
+  const seg = B.querySelector(".mk-sum .mini-seg");
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("[role=tab]"); if (!b) return;
+    seg.querySelectorAll("[role=tab]").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    const mode = b.textContent;
+    B.querySelectorAll("#groups .set-row").forEach((row) => {
+      const r = lineOf(row.dataset.line);
+      row.hidden = mode === "Ending soon" ? !(r.endsKind === "warn") : mode === "Blocks" ? !r.locked : false;
+    });
+    B.querySelectorAll("#groups .set-group").forEach((g) => { g.hidden = ![...g.querySelectorAll(".set-row")].some((r) => !r.hidden); });
+  });
+})();
+</script>
+</body>
+</html>

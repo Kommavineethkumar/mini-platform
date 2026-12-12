@@ -1,0 +1,228 @@
+// @vitest-environment happy-dom
+import { request as httpRequest } from "node:http";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { TaskProposalDraft } from "../src/ui/TaskProposalDraft";
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); });
+const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+async function click(name: string) {
+  await vi.waitFor(() => expect(button(name), root.textContent ?? "").toBeTruthy());
+  await act(async () => { const b = button(name); if (!b) throw new Error(`Missing ${name}`); b.click(); });
+}
+const params = { account: "fixture", org: "org-1", project: "p1", taskId: "t1" };
+const task = { id: "t1", orgId: "org-1", projectId: "p1", title: "Release checklist", notes: "Initial notes", risk: "low", approvalStatus: "none" };
+const rev = "a".repeat(64);
+function fixture(reply = '{"title":"Draft title","notes":"Agent suggested notes"}') {
+  let changed: () => void = () => {};
+  const context = { account: "fixture", org: "fixture/org-1", project: "fixture/p1", workspace: "fixture/w1" };
+  const request = vi.fn(async (_account: string, method: string, _path: string, _body?: unknown) =>
+    method === "GET" ? { task, reviewedRevision: rev } : { proposal: { id: "s1", projectId: "p1" } });
+  const complete = vi.fn(async function* (_request: unknown) {
+    yield { type: "text", text: reply }; yield { type: "done", stopReason: "stop" };
+  });
+  const catalog = vi.fn(async () => ({ models: [{ id: "fixture-model", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }));
+  const mini = { context, portal: { request }, model: { catalog, complete }, on: (_name: string, fn: () => void) => { changed = fn; return () => {}; } };
+  return { mini, context, request, complete, catalog, contextChanged: () => changed() };
+}
+type Services = Parameters<typeof TaskProposalDraft>[0]["mini"];
+async function show(mini: unknown, ref = params) {
+  await act(async () => { render(<TaskProposalDraft mini={mini as Services} params={ref} />, root); });
+}
+async function draft() {
+  await click("Choose a text model");
+  await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
+  await act(async () => { const s = need(root.querySelector("select"), "select"); s.value = "0"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  await click("Draft edits");
+}
+async function editNotes(text: string) {
+  await act(async () => { const s = need(root.querySelector("textarea"), "textarea"); s.value = text; s.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+
+it("asks before drafting, sends no tools and publishes only fields the person kept", async () => {
+  const f = fixture();
+  await show(f.mini);
+  expect(f.complete).not.toHaveBeenCalled();
+  await draft();
+  expect(f.complete).toHaveBeenCalledWith(expect.objectContaining({ model: "fixture-model", tools: [], textOnly: true,
+    messages: [{ role: "user", content: JSON.stringify({ title: task.title, notes: task.notes }) }] }));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toHaveLength(0);
+  await click("Omit title");
+  await editNotes("Human reviewed evidence");
+  await click("Share reviewed proposal");
+  await vi.waitFor(() => expect(root.textContent).toContain("The task itself was not changed."));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+    ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: "Human reviewed evidence" }],
+  ]);
+  expect(root.textContent).toContain("The task itself was not changed.");
+});
+
+it("drafts with only the latest text model selected before repaint", async () => {
+  const f = fixture();
+  f.catalog.mockResolvedValueOnce({ models: [
+    { id: "fixture-model", provider: "local", kind: "openai_compatible" },
+    { id: "fixture-model", provider: "other-fixture", kind: "anthropic" },
+  ], textOnlyOnce: true });
+  await show(f.mini);
+  await click("Choose a text model");
+  const select = await vi.waitFor(() => need(root.querySelector("select"), "text model"));
+  const choose = (value: string) => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); };
+  await act(() => choose("0"));
+  const run = need(button("Draft edits"), "draft edits");
+  await act(() => { choose(""); run.click(); });
+  expect(f.complete).not.toHaveBeenCalled();
+  await act(() => choose("0"));
+  await act(() => { choose("1"); run.click(); run.click(); });
+  await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(1));
+  expect(f.complete).toHaveBeenCalledWith(expect.objectContaining({ provider: "other-fixture", model: "fixture-model", textOnly: true, tools: [] }));
+  expect(f.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
+});
+
+it("shares only the final task proposal fields explicitly kept before repaint", async () => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  const omit = await vi.waitFor(() => need(button("Omit title"), "omit title"));
+  const share = need(button("Share reviewed proposal"), "share proposal");
+  const field = need(root.querySelector("textarea"), "proposed notes");
+  await act(() => {
+    omit.click();
+    field.value = "Final human-reviewed notes";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    share.click(); share.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("The task itself was not changed."));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+    ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: "Final human-reviewed notes" }],
+  ]);
+});
+
+it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal share after a fast %s", async result => {
+  const f = fixture();
+  f.request.mockImplementation(async (_account, method) => {
+    if (method === "GET") return { task, reviewedRevision: rev };
+    if (result === "reply lost") throw new Error("Fixture share reply missing");
+    return { proposal: { id: "s1", projectId: "p1" } };
+  });
+  await show(f.mini);
+  await draft();
+  const share = await vi.waitFor(() => need(button("Share reviewed proposal"), "share proposal"));
+  const oldDraft = need(button("Draft edits"), "draft edits");
+  await act(async () => {
+    share.click();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    share.click();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    oldDraft.click();
+  });
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toHaveLength(1);
+  expect(f.complete).toHaveBeenCalledTimes(1);
+  if (result === "confirmed") expect(root.textContent).toContain("Proposal shared");
+  else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
+});
+
+it("allows the next task to choose a model while the old catalog request is pending", async () => {
+  const f = fixture();
+  f.request.mockImplementation(async (_account, method, path) => method === "GET"
+    ? { task: path === "/tasks/t2" ? { ...task, id: "t2", title: "Next review" } : task, reviewedRevision: rev }
+    : { proposal: { id: "s1", projectId: "p1" } });
+  const pending: ((value: Awaited<ReturnType<typeof f.catalog>>) => void)[] = [];
+  f.catalog.mockImplementation(() => new Promise(resolve => { pending.push(resolve); }));
+  await show(f.mini);
+  await click("Choose a text model");
+  await show(f.mini, { ...params, taskId: "t2" });
+  await vi.waitFor(() => expect(root.textContent).toContain("Next review"));
+  await click("Choose a text model");
+  expect(f.catalog).toHaveBeenCalledTimes(2);
+
+  await act(async () => { pending[0]?.({ models: [{ id: "old", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  expect(root.querySelector("select")).toBeNull();
+  expect(button("Choose a text model")?.disabled).toBe(true);
+
+  await act(async () => { pending[1]?.({ models: [{ id: "current", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  expect(root.querySelector("select")?.textContent).toContain("current");
+  expect(root.querySelector("select")?.textContent).not.toContain("old");
+  expect(f.complete).not.toHaveBeenCalled();
+  expect(f.request.mock.calls.every(call => call[1] === "GET")).toBe(true);
+});
+
+it("rejects unexpected model fields, and stops a draft on a changed project", async () => {
+  const f = fixture('{"title":"Draft","assignee":"someone"}');
+  await show(f.mini);
+  await draft();
+  await vi.waitFor(() => expect(root.textContent).toContain("only change title and notes"));
+  expect(button("Share reviewed proposal")).toBeUndefined();
+  await act(async () => { f.context.project = "fixture/p2"; f.contextChanged(); });
+  expect(button("Draft edits")).toBeUndefined();
+  expect(root.textContent).toContain("active project changed");
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toHaveLength(0);
+});
+
+it("does not draft through an older host or after a stale task read", async () => {
+  const f = fixture();
+  await show(f.mini);
+  f.catalog.mockResolvedValueOnce({ models: [], textOnlyOnce: false });
+  await click("Choose a text model");
+  await vi.waitFor(() => expect(root.textContent).toContain("Update the Mini host"));
+  expect(f.complete).not.toHaveBeenCalled();
+  f.request.mockResolvedValueOnce({ task, reviewedRevision: "b".repeat(64) });
+  await draft();
+  expect(f.complete).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.textContent).toContain("The task changed"));
+});
+
+it("does not open a high-risk task without approval", async () => {
+  const f = fixture();
+  f.request.mockResolvedValueOnce({ task: { ...task, risk: "high" }, reviewedRevision: rev });
+  await show(f.mini);
+  await vi.waitFor(() => expect(root.textContent).toContain("needs approval"));
+  expect(button("Choose a text model")).toBeUndefined();
+});
+
+const env = process.env.MINI_P70_LOCAL_PORTAL;
+if (env) it("publishes the reviewed Agent draft to a real Portal without writing the task", async () => {
+  const uri = new URL(env);
+  if (uri.protocol !== "http:" || uri.hostname !== "127.0.0.1" || !uri.port) throw new Error("Disposable loopback only");
+  const client = (token: string) => <T,>(method: string, path: string, data?: unknown) => new Promise<T>((resolve, reject) => {
+    const payload = data === undefined ? undefined : JSON.stringify(data);
+    const req = httpRequest(uri.origin + uri.pathname.replace(/\/$/, "") + path, { method,
+      headers: { authorization: `Bearer ${token}`, ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) },
+    }, res => {
+      let value = "";
+      res.setEncoding("utf8"); res.on("data", part => { value += part; });
+      res.on("end", () => { try { const json = JSON.parse(value); (res.statusCode ?? 500) < 400 ? resolve(json) : reject(json.error); } catch (e) { reject(e); } });
+    });
+    req.setTimeout(2000, () => req.destroy(new Error("Fixture timed out")));
+    req.on("error", reject); req.end(payload);
+  });
+  const { MINI_P70_PEER_TOKEN: peerToken, MINI_P70_REVIEWER_TOKEN: myToken, MINI_P70_AGENT_TASK: taskId } = process.env;
+  if (!peerToken || !myToken || !taskId) throw new Error("Fixture identities and task required");
+  const path = `/tasks/${encodeURIComponent(taskId)}`;
+  const me = client(myToken), peer = client(peerToken);
+  const initial = await me<{ task: { id: string; title: string; notes: string; orgId: string; projectId: string; workspaceId: string } }>("GET", path);
+  const t = initial.task;
+  const f = fixture();
+  const ref = { account: "fixture", org: t.orgId, project: t.projectId, taskId };
+  const mini = { ...f.mini, context: { account: "fixture", org: t.orgId, project: t.projectId, workspace: t.workspaceId },
+    portal: { request: (_account: string, method: string, path: string, data?: unknown) => me(method, path, data) } };
+  await show(mini, ref);
+  await draft();
+  await click("Omit title");
+  await editNotes("Reviewed Agent evidence, not the raw model text");
+  expect((await peer<{ proposals: unknown[] }>("GET", `${path}/edit-proposals`)).proposals).toHaveLength(0);
+  await click("Share reviewed proposal");
+  await vi.waitFor(() => expect(root.textContent).toContain("Proposal shared"));
+  const { proposals } = await peer<{ proposals: { id: string }[] }>("GET", `${path}/edit-proposals`);
+  expect(proposals).toHaveLength(1);
+  const saved = await peer<{ content: string }>("GET", `/snapshots/${proposals[0]?.id}`);
+  expect(JSON.parse(saved.content)).toMatchObject({ taskId, notes: "Reviewed Agent evidence, not the raw model text", title: null });
+  expect((await peer<typeof initial>("GET", path)).task).toEqual(initial.task);
+});

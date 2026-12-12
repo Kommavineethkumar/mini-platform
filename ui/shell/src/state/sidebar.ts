@@ -5,8 +5,17 @@ import { computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
+import { glanceRow } from "./glanceSafe";
+import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
+import { visibleInterval } from "./visibleInterval";
+import { labClosedTabs, labKin } from "./labSignals";
+import { defaultLens, isLens, type Lens } from "./threadModel";
+import { PREVIEW } from "./packPreview";
+import { startAskPulse } from "./askPulse";
+import { isClosedRow } from "./sidebarHistory";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -19,10 +28,12 @@ const session = typeof sessionStorage === "undefined" ? undefined : sessionStora
 
 const WINDOW_KEY = "mini.sidebar.layout";
 const DEFAULT_KEY = "mini.sidebar.layoutDefault";
+/** What a window shows when nobody has picked a layout (Thread, with its Day, Stacks and Tabs lenses). Stored choices win. */
+export const DEFAULT_LAYOUT: SidebarLayout = "thread";
 const windowChoice = store.get<unknown>(session, WINDOW_KEY, null);
 /** The layout this window shows. */
-export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? windowChoice : (store.get<unknown>(local, DEFAULT_KEY, "browser") as SidebarLayout));
-if (!isLayout(sidebarLayout.value)) sidebarLayout.value = "browser";
+export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? windowChoice : (store.get<unknown>(local, DEFAULT_KEY, DEFAULT_LAYOUT) as SidebarLayout));
+if (!isLayout(sidebarLayout.value)) sidebarLayout.value = DEFAULT_LAYOUT;
 /** True once this window picked its own layout: later default changes from elsewhere leave it alone. */
 let ownChoice = isLayout(windowChoice);
 
@@ -60,10 +71,33 @@ export function setDetachedSidebarScope(v: DetachedSidebarScope) {
   store.set(local, DETACHED_KEY, v);
   void api.saveCoreSettings({ "sidebar.detachedScope": v }).catch((e) => console.warn("[mini] could not save sidebar.detachedScope", e));
 }
+
+// ---------------------------------------------------------------- what a row shows
+
+const ROW_SHOW_KEY = "mini.sidebar.rowShow";
+/** Which properties rows draw (Settings › Appearance › Sidebar › Row details). One choice for every window and layout. */
+export const rowShow = signal<RowShow>(parseRowShow(store.get<unknown>(local, ROW_SHOW_KEY, null)));
+function saveRowShow(next: RowShow) {
+  if (sameRowShow(next, rowShow.value)) return;
+  rowShow.value = next;
+  store.set(local, ROW_SHOW_KEY, next);
+  void api.saveCoreSettings({ "sidebar.rowShow": next }).catch((e) => console.warn("[mini] could not save sidebar.rowShow", e));
+}
+/** Show or hide one row property. Nothing happens when it already is that way. */
+export function setRowShow(prop: RowProp, on: boolean) { saveRowShow({ ...rowShow.value, [prop]: on }); }
+/** Back to what rows show out of the box. */
+export function resetRowShow() { saveRowShow(DEFAULT_ROW_SHOW); }
+
 /** Take the sidebar preferences from the core settings (boot, and when they change in another window). */
 export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
   const v = readSetting<unknown>(core, "sidebar.detachedScope", null);
   if (isScope(v) && v !== detachedSidebarScope.value) { detachedSidebarScope.value = v; store.set(local, DETACHED_KEY, v); }
+  // A missing or malformed value leaves the current choice alone; a stored object is completed with the defaults.
+  const stored = readSetting<unknown>(core, "sidebar.rowShow", null);
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    const next = parseRowShow(stored);
+    if (!sameRowShow(next, rowShow.value)) { rowShow.value = next; store.set(local, ROW_SHOW_KEY, next); }
+  }
 }
 /** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
 export const runtimeSidebarOpen = signal(false);
@@ -82,6 +116,8 @@ const snoozed = signal<Record<string, number>>({});
 let seq = 0;
 export async function refreshSidebar() {
   const my = ++seq;
+  // A pack preview draws fixtures and asks the host for nothing (api/client.ts): there is nothing to load, and nothing to warn about.
+  if (PREVIEW) { sidebarLoaded.value = true; return; }
   try {
     const body = await req<{ entries?: SbEntry[] }>("GET", "/api/v1/sidebar?context=current");
     if (my !== seq) return;
@@ -95,6 +131,28 @@ export async function refreshSidebar() {
   }
 }
 
+/** How long entries that came with the first load stand in for the first `GET /api/v1/sidebar`. */
+const SEED_FRESH_MS = 10_000;
+let seeded: { workspace: string; at: number } | null = null;
+/**
+ * The entries `GET /api/v1/bootstrap` carried for `workspace` (the host's active one), in the shape of `GET /api/v1/sidebar`.
+ * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
+ */
+export function seedSidebar(body: { entries?: unknown }, workspace: string) {
+  ++seq; // a read already in flight is older than this
+  sidebarEntries.value = Array.isArray(body.entries) ? (body.entries as SbEntry[]) : [];
+  hidden.value = new Set();
+  snoozed.value = {};
+  sidebarLoaded.value = true;
+  seeded = { workspace, at: Date.now() };
+}
+/** True once, for the first read after a seed that still describes `workspace`. */
+function takeSeed(workspace: string | undefined): boolean {
+  const s = seeded;
+  seeded = null;
+  return !!s && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
+}
+
 /** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
 const ptySessions = computed<SbEntry[]>(() => {
   const publishing = new Set(sidebarEntries.value.filter((e) => e.kind === "session").map((e) => e.appId));
@@ -104,15 +162,17 @@ const ptySessions = computed<SbEntry[]>(() => {
 });
 
 /**
- * What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
+ * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
  * `shell.sidebar` `privacy: "private"`. The one function is `redactSidebarEntry` (`@mini/types`), shared with the Rust contract.
+ * With Glance-safe on, `glanceRow` (state/glanceSafe.ts) then takes details off every row for the audience of the moment.
  */
-export const entries = computed<SbEntry[]>(() => {
+const published = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
+  const glance = glanceAudience.value;
   const only = sidebarAppScope.value;
   // App-published active means active within that app, not the focused shell view.
   const focusedAppId = focused.value?.appId;
@@ -120,19 +180,67 @@ export const entries = computed<SbEntry[]>(() => {
   for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
     const app = on.get(e0.appId);
     if (!app?.enabled || h.has(keyOf(e0)) || (only && !only.includes(e0.appId))) continue;
+    // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
+    if (!labKin.value && kinOnlyRow(e0)) continue;
     const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
     if (r.level !== "hidden" && r.entry) {
       const { selected: _selected, ...row } = r.entry;
-      out.push(row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row);
+      const shown = row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row;
+      // Glance-safe (Labs): beside, sharing or away, a row loses its details, and in the quieter two its title becomes the site or kind.
+      out.push(glanceRow(shown, glance));
     }
   }
   return out;
 });
+/**
+ * The live list every layout draws. Today's closed tabs (`closed:` rows, flows TAB-33 and TAB-11) are not on it: they are
+ * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
+ */
+export const entries = computed<SbEntry[]>(() => published.value.filter((e) => !isClosedRow(e)));
+/**
+ * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
+ * "Closed tabs in the sidebar" lab is off (labs.closedtabs, the default): then no layout lists them, the ribbon counts none
+ * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
+ */
+export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
+
+/** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
+export function kinOnlyRow(e: SbEntry): boolean {
+  return e.id.startsWith("found:") && !!e.from?.length && e.from.every((l) => l.rel === "found" || l.rel === "made");
+}
 
 export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
+
+// ---------------------------------------------------------------- lens (per app)
+
+const LENS_KEY = "mini.sidebar.lensByApp";
+/** The key for "no app in front" (a core page is focused, or nothing is open). */
+const ANY_APP = "*";
+const lensKey = (appId: string | null | undefined) => appId || ANY_APP;
+function readLenses(): Record<string, Lens> {
+  const raw = store.get<unknown>(local, LENS_KEY, {});
+  const out: Record<string, Lens> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (isLens(v)) out[k] = v;
+  return out;
+}
+/** The lens (Day, Stacks, Tabs) the person picked for each app. An app without a choice follows `defaultLens`. */
+export const lensByApp = signal<Record<string, Lens>>(readLenses());
+/** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
+export function lensFor(appId: string | null | undefined): Lens {
+  return lensByApp.value[lensKey(appId)] ?? defaultLens(appId, entries.value);
+}
+/** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
+export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
+/** Keep a lens for an app; `null` goes back to auto. */
+export function setLens(appId: string | null | undefined, lens: Lens | null) {
+  const next = { ...lensByApp.value };
+  if (lens === null) delete next[lensKey(appId)]; else next[lensKey(appId)] = lens;
+  lensByApp.value = next;
+  store.set(local, LENS_KEY, next);
+}
 
 // ---------------------------------------------------------------- folded sections, chosen pile, clock
 
@@ -170,28 +278,33 @@ const soon = (ms = 120) => { clearTimeout(timer); timer = setTimeout(() => void 
 export function wireSidebar() {
   if (wired) return;
   wired = true;
+  // Labs, Ask from where it asked: a permission card waiting in a background tab is announced once (state/askPulse.ts).
+  startAskPulse(entries);
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "sidebar.changed") {
       const ws = typeof ev.workspace === "string" ? ev.workspace : undefined;
       if (!ws || ws === activeWorkspaceId.value) soon(80);
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
     } else if (ev.type === "events.lagged") soon(0);
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).
   effect(() => {
     if (boot.value.state !== "ready") return;
-    void activeWorkspaceId.value;
+    const workspace = activeWorkspaceId.value;
     void apps.value;
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
     chosenSite.value = store.get<string | null>(session, siteKey(), null);
-    soon(0);
+    // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
+    if (!takeSeed(workspace)) soon(0);
   });
   void readDefault();
-  setInterval(() => { now.value = Date.now(); }, 30_000);
+  // Both clocks pause while the window is hidden. The first catches up as soon as it is shown, so an entry whose snooze
+  // ended meanwhile is back at once even when the second's one-minute look-back has passed it.
+  visibleInterval(() => { now.value = Date.now(); }, 30_000);
   // Snoozed entries come back on time even if the app does not republish.
-  setInterval(() => {
+  visibleInterval(() => {
     const t = Date.now();
     if (sidebarEntries.value.some((e) => e.snoozedUntil && e.snoozedUntil <= t && e.snoozedUntil > t - 60_000)) now.value = t;
   }, 15_000);

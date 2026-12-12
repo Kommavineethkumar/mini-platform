@@ -29,6 +29,9 @@ importers:
 
   apps/agent:
     dependencies:
+      '@mini/genui':
+        specifier: workspace:*
+        version: link:../../ui/genui
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -842,34 +845,6 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
 
-  apps/voice-island:
-    dependencies:
-      '@mini/kit':
-        specifier: workspace:*
-        version: link:../../ui/kit
-      '@mini/sdk':
-        specifier: workspace:*
-        version: link:../../sdk/js
-      '@mini/types':
-        specifier: workspace:*
-        version: link:../../sdk/types
-      preact:
-        specifier: 10.29.8
-        version: 10.29.8
-    devDependencies:
-      '@preact/preset-vite':
-        specifier: 2.10.6
-        version: 2.10.6(@babel/core@7.29.13)(preact@10.29.8)(rollup@4.68.0)(vite@7.3.7(@types/node@26.6.6))
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vite:
-        specifier: 7.3.7
-        version: 7.3.7(@types/node@26.6.6)
-      vitest:
-        specifier: 3.2.7
-        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
-
   sdk/js:
     dependencies:
       '@mini/types':
@@ -903,8 +878,30 @@ importers:
 
   sdk/types: {}
 
+  ui/genui:
+    dependencies:
+      '@mini/kit':
+        specifier: workspace:*
+        version: link:../kit
+      preact:
+        specifier: 10.29.8
+        version: 10.29.8
+    devDependencies:
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@26.6.6)(happy-dom@21.0.4)
+
   ui/kit:
     dependencies:
+      '@mini/types':
+        specifier: workspace:*
+        version: link:../../sdk/types
       '@preact/signals':
         specifier: ^2.5.0
         version: 2.11.4(preact@10.29.8)

@@ -12,7 +12,7 @@
 -->
 <plist version="1.0">
 <dict>
-  <!-- Voice, Voice Island, and pages in the Browser that ask for the microphone. -->
+  <!-- Voice, and pages in the Browser that ask for the microphone. -->
   <key>com.apple.security.device.audio-input</key><true/>
   <!-- Only so that pages in the Browser can ask for the camera (see NSCameraUsageDescription in Info.plist). -->
   <key>com.apple.security.device.camera</key><true/>

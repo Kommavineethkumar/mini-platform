@@ -49,6 +49,21 @@ describe("api.saveRoutine", () => {
     expect(h.log).toEqual(["schedule.set"]);
   });
 
+  it("does not touch the existing routine or schedule if the saved routine cannot be checked", async () => {
+    const old = routine({ schedule: { kind: "weekdays", at: "08:00" } });
+    const next = routine({ schedule: { kind: "daily", at: "18:00" } });
+    const h = host({ stored: old });
+    vi.mocked(mini.kv.get).mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(api.saveRoutine(next)).rejects.toThrow("Could not check the saved routine. No schedule was changed.");
+    expect(h.log).toEqual([]);
+    expect(h.kv.get(KEY.routine + old.id)).toEqual(old);
+
+    // Only a separate request after storage recovers changes anything.
+    await api.saveRoutine(next);
+    expect(h.log).toEqual(["schedule.set", `kv.set ${KEY.routine}rt_1`]);
+    expect(h.caps[0]!.args.daily).toBe("18:00");
+  });
+
   it("if keeping a new routine fails, its schedule is removed again", async () => {
     const h = host({ kvFails: true });
     await expect(api.saveRoutine(routine())).rejects.toThrow("storage is full");

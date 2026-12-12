@@ -1,0 +1,125 @@
+// Say it, land it (labs.sayland): the phone's queue of captures. It lives with the phone remote (Mobile.tsx), not with the
+// Capture tab, so a capture made offline is sent once the link is back whichever tab is showing. It is kept in this
+// browser only, per paired session, and sent only to the paired Mac over the existing Remote link (`wireCommand`).
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { LinkSource } from "../client";
+import type { RemoteCommandResult } from "../protocol";
+import {
+  enqueue, mergeResults, newCaptureId, parseQueue, patchItem, toCaptureWire, wireCommand,
+  type LandTo, type QueueItem, type SayDigest, type SayWire,
+} from "../sayland";
+
+/** A send that failed is tried again after this long while the link stays up. */
+export const RETRY_MS = 15_000;
+
+export interface SayStorage { getItem(k: string): string | null; setItem(k: string, v: string): void }
+
+export const queueKey = (sessionId: string) => `mini.remote.${sessionId}.sayland`;
+
+function storage(): SayStorage | null {
+  try { return (globalThis as { localStorage?: SayStorage }).localStorage ?? null; } catch { return null; }
+}
+export function readQueue(sessionId: string, s: SayStorage | null = storage()): QueueItem[] {
+  try { const v = s?.getItem(queueKey(sessionId)); return v ? parseQueue(JSON.parse(v)) : []; } catch { return []; }
+}
+function writeQueue(sessionId: string, q: readonly QueueItem[], s: SayStorage | null = storage()) {
+  try { s?.setItem(queueKey(sessionId), JSON.stringify(q)); } catch { /* kept in memory */ }
+}
+
+export interface SayLand {
+  queue: QueueItem[];
+  /** The Mac has the lab on (its digest is in the last snapshot). */
+  on: boolean;
+  /** The link to the Mac is up now. */
+  online: boolean;
+  digest: SayDigest | null;
+  add(c: { line: string; room: string | null; roomName: string; to: LandTo }): QueueItem;
+  /** Take a capture back: off the phone if it never left, otherwise ask the Mac. */
+  undo(id: string): Promise<void>;
+  /** Drop a settled row from the list. */
+  clear(id: string): void;
+}
+
+export interface SayLandDeps {
+  sessionId: string;
+  digest: SayDigest | null;
+  online: boolean;
+  send(params: SayWire): Promise<RemoteCommandResult>;
+  say?(text: string, kind?: "ok" | "err" | "info"): void;
+  now?: () => number;
+}
+
+export function useSayLand(d: SayLandDeps): SayLand {
+  const now = d.now ?? Date.now;
+  const [queue, setQueue] = useState<QueueItem[]>(() => readQueue(d.sessionId));
+  const qRef = useRef(queue);
+  qRef.current = queue;
+  const tried = useRef(new Map<string, number>());
+  const sending = useRef(new Set<string>());
+  /** Captures undone while their send was still in flight: the Mac is told to take them back when it answers. */
+  const recalled = useRef(new Set<string>());
+  const update = useCallback((f: (q: QueueItem[]) => QueueItem[]) => {
+    const next = f(qRef.current);
+    if (next === qRef.current) return;
+    qRef.current = next;
+    setQueue(next);
+    writeQueue(d.sessionId, next);
+  }, [d.sessionId]);
+
+  // What the Mac reports: landed, waiting for its Room, held, taken back.
+  useEffect(() => {
+    if (!d.digest) return;
+    const next = mergeResults(qRef.current, d.digest, now());
+    if (next.some((x, i) => x !== qRef.current[i])) update(() => next);
+  }, [d.digest, update]);
+
+  // Send what waits while the link is up and the Mac has the lab on.
+  useEffect(() => {
+    if (!d.online || !d.digest) return;
+    for (const x of queue) {
+      if (x.state !== "waiting" || sending.current.has(x.id)) continue;
+      const last = tried.current.get(x.id);
+      if (last !== undefined && now() - last < RETRY_MS) continue;
+      sending.current.add(x.id);
+      tried.current.set(x.id, now());
+      void d.send(toCaptureWire(x)).then((r) => {
+        sending.current.delete(x.id);
+        // Undone while it was on its way: the Mac has it now, so it is told to take it back, and it stays undone here.
+        if (recalled.current.delete(x.id)) {
+          if (r.ok) void d.send({ sayland: 1, kind: "undo", id: x.id }).then((u) => {
+            if (!u.ok) d.say?.(u.error?.message ?? "The Mac did not take it back.", "err");
+          }, () => { d.say?.("The Mac did not take it back.", "err"); });
+          return;
+        }
+        if (r.ok) update((q) => patchItem(q, x.id, { state: "sent", sentAt: now(), reason: undefined }));
+        else update((q) => patchItem(q, x.id, { reason: r.error?.message ?? "The Mac did not take it." }));
+      }, () => { sending.current.delete(x.id); recalled.current.delete(x.id); });
+    }
+  }, [d.online, d.digest, queue, update]);
+
+  const add = useCallback((c: { line: string; room: string | null; roomName: string; to: LandTo }) => {
+    const item: QueueItem = { id: newCaptureId(Math.random, now()), ...c, at: now(), state: "waiting" };
+    update((q) => enqueue(q, item));
+    return item;
+  }, [update]);
+
+  const undo = useCallback(async (id: string) => {
+    const x = qRef.current.find((y) => y.id === id);
+    if (!x) return;
+    if (x.state === "waiting") { if (sending.current.has(id)) recalled.current.add(id); tried.current.delete(id); update((q) => patchItem(q, id, { state: "undone", reason: undefined })); return; }
+    if (x.state === "undone" || x.state === "held") return;
+    if (!d.online) { d.say?.("Reconnect to the Mac to take it back.", "info"); return; }
+    const r = await d.send({ sayland: 1, kind: "undo", id });
+    if (!r.ok) d.say?.(r.error?.message ?? "The Mac did not take it back.", "err");
+  }, [d.online, d.send, update]);
+
+  const clear = useCallback((id: string) => update((q) => q.filter((x) => x.id !== id || x.state === "waiting" || x.state === "sent")), [update]);
+
+  return { queue, on: !!d.digest, online: d.online, digest: d.digest, add, undo, clear };
+}
+
+/** The paired session a phone's queue is kept under ("mini" inside Mini, where the Capture tab is not shown). */
+export const sessionOf = (source: { via: string }) => (source.via === "mini" ? "mini" : (source as LinkSource).sessionId);
+
+/** The command a capture or undo goes as. */
+export const commandFor = (params: SayWire) => wireCommand(params);

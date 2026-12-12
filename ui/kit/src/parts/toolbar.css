@@ -1,0 +1,79 @@
+/* Toolbar (toolbar.tsx). The buttons are the kit's own `.ib` (icon-only) and `.btn` (text) from tokens.css, which bring the
+   hover, the press scale (off under reduced motion), the focus ring and the forced-colours border; this file adds the bar,
+   the on states, aria-disabled, the badge, groups and separators. Heights come from the density tokens (--icon-hit, --hit,
+   --hit-sm), so compact density and a finger resize every item; colours are theme tokens, so light and dark need no rules
+   of their own. Liquid Glass gets two: the floating bar is a material (it hides what is behind it), and the on state
+   uses --sel-strong, as a list row does, since --sel barely shows on glass. Tokens only. */
+
+.mini-toolbar { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.mini-toolbar:is([aria-orientation="vertical"], [data-orientation="vertical"]) { flex-direction: column; align-items: stretch; min-width: auto; min-height: 0; }
+/* A floating bar sits over page content, which the native glass cannot cover: the regular material, as menus and the layout
+   editor's bar use, which turns solid on its own under Reduce Transparency, more contrast and forced colours. */
+.mini-toolbar[data-surface] {
+  background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter);
+  box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-lg); padding: var(--sp-05);
+}
+
+.mini-tb-group { display: flex; align-items: center; gap: var(--sp-05); }
+.mini-tb-group[data-orientation="vertical"] { flex-direction: column; align-items: stretch; }
+
+.mini-tb-sep { flex: none; align-self: stretch; box-sizing: border-box; width: var(--bw); height: auto; margin: var(--sp-1) var(--sp-05); padding: 0; border: 0; background: var(--hair); }
+.mini-tb-sep[aria-orientation="horizontal"] { width: auto; height: var(--bw); margin: var(--sp-05) var(--sp-1); }
+
+/* Buttons. Icon-only ones are muted until hovered or on, like IconButton. */
+.mini-tb-btn { position: relative; flex: none; }
+.mini-tb-btn.ib { color: var(--muted); }
+.mini-tb-btn.ib:hover { color: var(--ink); }
+.mini-tb-btn.ib[data-size="sm"] { width: var(--hit-sm); height: var(--hit-sm); }
+.mini-tb-btn.ib[data-kind="danger"], .mini-tb-btn.ib[data-kind="danger"]:hover { color: var(--danger-ink); }
+.mini-tb-btn.ib[data-kind="plain"] { background: var(--pill); box-shadow: var(--pill-shadow); }
+.mini-tb-btn.ib[data-kind="primary"], .mini-tb-btn.ib[data-kind="primary"]:hover { background: var(--accent-fill); color: var(--on-accent); }
+
+/* aria-disabled stays focusable (the toolbar pattern) but looks and acts disabled: no hover fill, no press. */
+.mini-tb-btn[aria-disabled="true"] { opacity: var(--op-disabled); }
+.mini-tb-btn.ib[aria-disabled="true"]:is([data-kind="ghost"], [data-kind="danger"]):hover { background: transparent; }
+.mini-tb-btn.ib[aria-disabled="true"][data-kind="ghost"]:hover { color: var(--muted); }
+.mini-tb-btn.ib[aria-disabled="true"][data-kind="plain"]:hover { background: var(--pill); }
+.mini-tb-btn.btn[aria-disabled="true"]:hover { box-shadow: var(--pill-shadow); filter: none; }
+.mini-tb-btn.btn.ghost[aria-disabled="true"]:hover { background: transparent; box-shadow: none; }
+.mini-tb-btn.btn.danger[aria-disabled="true"]:hover { background: var(--danger-wash); box-shadow: none; }
+.mini-tb-btn.ib[aria-disabled="true"]:active, .mini-tb-btn.btn[aria-disabled="true"]:active { transform: none; filter: none; }
+
+/* On: a pressed toggle, a checked radio, or the current one of a set. It stays on under the pointer: the hover selectors
+   outrank the kit's (.btn.ghost:hover:not(:disabled) is 0,4,0) and come after the aria-disabled hovers above. */
+.mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
+.mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: none; }
+.mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
+.mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); }
+[data-material="liquid"] .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):not([data-kind="primary"]) { background: var(--sel-strong); }
+
+/* Badge: a count pill in the icon's top corner, or inline after a text button's label; `data-dot` is a bare dot. The count
+   is text, so it takes the badge pair (white on --badge-red passes 4.5:1 in light, white on --accent does not) and a
+   min-height that grows with the text size instead of clipping it. The dot has no text and keeps the accent. */
+.mini-tb-badge {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: var(--sp-35); min-height: var(--sp-35); padding: 0 var(--sp-05);
+  border-radius: var(--r-pill); background: var(--badge-red); color: var(--on-badge);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.mini-tb-btn.ib .mini-tb-badge { position: absolute; top: 0; inset-inline-end: 0; }
+.mini-tb-badge[data-dot] { min-width: 0; min-height: 0; width: var(--sp-15); height: var(--sp-15); padding: 0; background: var(--accent); }
+.mini-tb-btn.ib .mini-tb-badge[data-dot] { top: var(--sp-05); inset-inline-end: var(--sp-05); }
+.mini-tb-btn[data-kind="primary"] .mini-tb-badge[data-dot] { background: var(--on-accent); }
+
+/* Forced colours. Each rule that sets forced-color-adjust: none repeats the selectors it must outrank (a media query adds
+   no specificity), so no author colour survives into high contrast. */
+@media (forced-colors: active) {
+  .mini-toolbar[data-surface] { border: 1px solid CanvasText; }
+  .mini-tb-sep { forced-color-adjust: none; background: CanvasText; }
+  .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
+  .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled),
+  .mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]),
+  .mini-tb-btn:is(.ib, .btn)[data-kind="primary"]:is([aria-pressed="true"], [aria-checked="true"], [data-selected]):hover:not(:disabled),
+  [data-material="liquid"] .mini-tb-btn:is(.ib, .btn):is([aria-pressed="true"], [aria-checked="true"], [data-selected]):not([data-kind="primary"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .mini-tb-btn[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  .mini-tb-badge,
+  .mini-tb-badge[data-dot],
+  .mini-tb-btn[data-kind="primary"] .mini-tb-badge[data-dot] { forced-color-adjust: none; background: CanvasText; color: Canvas; }
+}

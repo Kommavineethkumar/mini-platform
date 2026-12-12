@@ -2,14 +2,15 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { apps, eventTaps } from "../../state/store";
+import { apps, contexts, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
+import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { TopbarAlerts } from "./TopbarAlerts";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -40,7 +41,10 @@ export function Notifications(props: PageProps) {
   const off = !info?.supported;
 
   return (
-    <Section title="Notifications" sub="Hear about what needs you when Mini is not in front of you">
+    <>
+      <SectionHead title="Notifications" sub="Hear about what needs you when Mini is not in front of you" />
+      {/* STA-14: settings Mini could not read are not drawn as "Off". */}
+      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
       <SettingGroup id="notifications">
         <Setting id="show-notifications" title="Show notifications on this computer"
           sub={off && info ? NOT_DESKTOP : info?.enabled ? "On: requests and finished tasks reach you outside Mini." : "Off: nothing shows outside Mini's window."}
@@ -49,15 +53,16 @@ export function Notifications(props: PageProps) {
         <Setting id="notification-details" title="Show details"
           sub={info?.detailsLocked ? ORG_DETAILS_LOCKED : info?.details ? "On: notifications may include message text." : "Off: only the app and a short line."}
           help={info?.details ? "A notification may include the request or the message text. Anyone who can see your screen can read it." : "A notification shows the app and a short line, for example \"1 approval waiting\"."}
-          control={info?.detailsLocked ? <Locked text="Set by your organization" /> : <Toggle label="Show details" on={!!info?.details} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DETAILS_KEY, on))} />} />
+          lock={info?.detailsLocked ? { who: activeOrgName(contexts.value) } : undefined}
+          control={<Toggle label="Show details" on={!!info?.details} disabled={!info || off || info.detailsLocked || act.busy} onChange={(on) => void save(patchFor(DETAILS_KEY, on))} />} />
         <Setting id="follow-dnd" title="Follow Do Not Disturb"
           sub={info?.dndMirror ? `On: only urgent things come through${info.miniDnd ? " (Do Not Disturb is on now)" : ""}.` : "Off: Mini's Do Not Disturb leaves notifications alone."}
           help={info?.dndMirror ? "While Mini's Do Not Disturb is on, only urgent things come through. Your computer's own Do Not Disturb is always respected." : "Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />
-        {line && <div style={{ padding: "10px 0 6px", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
-        <div class="muted" style={{ padding: "6px 0 14px", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
+        {line && <div style={{ padding: "var(--sp-25) 0 var(--sp-15)", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
+        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-35)", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
         {info?.supported && info.enabled && (
-          <div style={{ padding: "0 0 14px" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
         )}
       </SettingGroup>
       {info?.supported && rows.length > 0 && (
@@ -66,7 +71,7 @@ export function Notifications(props: PageProps) {
             <Setting key={r.appId} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}
               control={
-                <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: "var(--sp-35)", alignItems: "center" }}>
                   <Toggle label={`Details for ${r.name}`} on={r.details} disabled={!r.enabled || !!info.detailsLocked || act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { details: on }) })} />
                   <Toggle label={`Notifications from ${r.name}`} on={r.enabled} disabled={act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { enabled: on }) })} />
                 </div>
@@ -74,8 +79,9 @@ export function Notifications(props: PageProps) {
           ))}
         </SettingGroup>
       )}
+      </>}
       <TopbarAlerts />
-      <ErrorNote error={act.error ?? load.error} />
-    </Section>
+      <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
+    </>
   );
 }

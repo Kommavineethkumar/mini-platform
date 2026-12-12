@@ -63,11 +63,20 @@ async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Ac
   return { pass, fail: fail + failed.length, results: [...failed, ...results] };
 }
 
-/** The Recent pages widget: reads `page:*` (bounded), never writes. */
+/**
+ * The Recent pages widget: reads `page:*` (bounded), never writes. `list` counts the pages; the first READ_CAP of them
+ * (key order, as `list`) come in one `getPrefix`, or one `get` each on a host without it.
+ */
 async function recentWidget(ctx: WorkerCtx): Promise<MoldableWidget> {
   const store = kvOver(ctx.cap);
   const keys = await store.list("page:");
-  const read = await Promise.all(keys.slice(0, READ_CAP).map((k) => store.get<unknown>(k).catch(() => null)));
+  let read: unknown[] | undefined;
+  if (keys.length) {
+    try {
+      read = (await ctx.cap<{ entries?: { value?: unknown }[] }>("storage.kv", "getPrefix", { prefix: "page:", limit: READ_CAP }))?.entries?.map((e) => e?.value);
+    } catch { /* one get per page */ }
+  }
+  read ??= await Promise.all(keys.slice(0, READ_CAP).map((k) => store.get<unknown>(k).catch(() => null)));
   return recentPagesWidget(read.map(asPage).filter((p): p is NonNullable<typeof p> => !!p), keys.length);
 }
 

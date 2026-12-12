@@ -1,5 +1,5 @@
 import { useMemo } from "preact/hooks";
-import { Icon, Pill } from "@mini/kit";
+import { EmptyPanel, Icon, Pill } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
@@ -16,6 +16,8 @@ const MAX_FIELD_COLUMNS = 4;
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
   filtered: boolean; total: number; addSlot?: ComponentChildren; milestones?: Milestone[]; personal?: boolean;
+  /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
+  alsoOn?: (taskId: string) => string;
   onSort: (key: string) => void; onOpen: (t: Task) => void; onStatus: (t: Task, column: string) => void;
 }) {
   const defs = p.defs.slice(0, MAX_FIELD_COLUMNS);
@@ -54,6 +56,7 @@ export function TableView(p: {
             const due = dueInfo(t.due, p.today);
             const who = assigneeName(t);
             const labels = blockedByServer(t) ? t.labels.filter((l) => l.trim().toLowerCase() !== "blocked") : t.labels;
+            const also = p.alsoOn?.(t.id) ?? "";
             return (
               <tr key={t.id} class={p.selected === t.id ? "sel" : ""}>
                 <td class="tv-c-title">
@@ -63,11 +66,16 @@ export function TableView(p: {
                     <RiskPills task={t} personal={p.personal} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                   </span>
+                  {also && <span class="t-also tv-also"><Icon name="link" size={11} /> {also}</span>}
                   <span class="tv-sub">{who}{due ? <> · <span class={`due ${due.tone}`}>{due.label}</span></> : null}{msName(t) ? <> · {msName(t)}</> : null}</span>
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
-                    ? <select class="inp sm tv-status" aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => p.onStatus(t, (e.target as HTMLSelectElement).value)}>
+                    ? <select class="inp sm tv-status" aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => {
+                        const next = e.currentTarget.value;
+                        e.currentTarget.value = t.column; // A selection is a request; keep showing the board's current status.
+                        p.onStatus(t, next);
+                      }}>
                         {p.columns.map((c) => <option value={c.id}>{c.name}</option>)}
                       </select>
                     : <span>{colName(t.column)}</span>}
@@ -81,7 +89,7 @@ export function TableView(p: {
           })}
         </tbody>
       </table>
-      {rows.length === 0 && <div class="tv-none">{p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+      {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."} />}
     </div>
   );
 }

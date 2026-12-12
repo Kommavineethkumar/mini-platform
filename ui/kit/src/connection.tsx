@@ -4,6 +4,9 @@
 // CSS in flow.css; colours are the --conn-* tokens.
 import "./flow.css";
 
+/** Where writes queue while the link is down, `note` says so beside the word (not shown when live). */
+export const OFFLINE_QUEUE_NOTE = "Saved on this device, will sync when you reconnect";
+
 export type ConnectionState = "live" | "reconnecting" | "offline";
 
 export const CONNECTION_WORD: Record<ConnectionState, string> = { live: "Live", reconnecting: "Reconnecting", offline: "Offline" };
@@ -33,7 +36,7 @@ function Glyph({ state }: { state: ConnectionState }) {
  * `state` picks the word, glyph and colour. `latencyMs` is shown beside "Live" only. `label` names what is connected
  * and is read out with the state ("Studio Mac, Offline"); it is not drawn.
  */
-export function ConnectionPill({ state, latencyMs, label }: { state: ConnectionState; latencyMs?: number; label?: string }) {
+export function ConnectionPill({ state, latencyMs, label, note }: { state: ConnectionState; latencyMs?: number; label?: string; note?: string }) {
   const lat = latencyText(state, latencyMs);
   return (
     <span class="conn-pill" data-state={state} role="status" aria-live="polite" aria-atomic="true">
@@ -41,6 +44,7 @@ export function ConnectionPill({ state, latencyMs, label }: { state: ConnectionS
       {label && <span class="sr-only">{label}, </span>}
       <span class="conn-word">{CONNECTION_WORD[state]}</span>
       {lat && <span class="conn-lat">{lat}</span>}
+      {note && state !== "live" && <span class="conn-note">{note}</span>}
     </span>
   );
 }

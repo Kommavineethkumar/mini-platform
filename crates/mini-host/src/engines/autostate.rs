@@ -2,6 +2,7 @@
 //! worlds, the frame sessions of out-of-process iframes, the logs) and the permission plumbing.
 
 use super::autolog::{ConsoleEntry, NetEntry, NetTracker, Ring};
+use super::sites::SiteCounts;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -123,7 +124,31 @@ struct St {
     nav_started: u64,
     once_grants: Vec<(String, String, String)>,
     last_error_event: Option<Instant>,
+    /// The pending wait's `watch`: which world's notices count, and until when.
+    watch: Option<WatchArm>,
+    last_dom_event: Option<Instant>,
+    /// Visible hands: the `(session, frame)` whose overlay asked for presses on the agent's cursor.
+    grab: Option<(String, String)>,
+    last_grab_event: Option<Instant>,
+    /// Gathered highlights: the `(session, frame)` whose marks asked for presses.
+    mark_press: Option<(String, String)>,
+    last_mark_event: Option<Instant>,
 }
+
+/// An armed `watch` (CONTRACT § 3.1.1): notices count only from the page agent's world of this frame.
+#[derive(Debug, Clone)]
+struct WatchArm {
+    session: String,
+    frame: String,
+    until: Instant,
+}
+
+/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
+pub const DOM_EVENT_GAP: Duration = Duration::from_millis(40);
+/// Least time between two `overlayGrab` events of one page (a press is one event).
+pub const GRAB_EVENT_GAP: Duration = Duration::from_millis(300);
+/// Longest `watch` lease (the page agent caps it the same way).
+pub const WATCH_MAX: Duration = Duration::from_secs(120);
 
 /// An in-flight page change ([`PageAuto::begin_mutation`]); dropping it settles the change and wakes the waiters.
 pub struct MutationMark(Arc<PageAuto>);
@@ -140,6 +165,10 @@ pub struct PageAuto {
     console: Mutex<Ring<ConsoleEntry>>,
     network: Mutex<Ring<NetEntry>>,
     tracker: Mutex<NetTracker>,
+    /// X-ray: the other origins this page's current document sent requests to (`origins`).
+    sites: Mutex<SiteCounts>,
+    /// Look again: what the current top document's response said about keeping a copy (`docCache`).
+    doc: Mutex<super::sites::DocCache>,
     /// Woken when a prompt opens (a dialog or a login prompt) and when an in-flight page change settles. Waiters
     /// recheck what they wait for: a wake-up says only that something may have changed.
     pub signal: tokio::sync::Notify,
@@ -149,6 +178,12 @@ pub struct PageAuto {
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
+    /// The `watch` notice channel: a binding exposed only to the page agent's isolated world (never to page script),
+    /// and the DOM event the agent's observer dispatches, which a forwarder in that world turns into a binding call.
+    /// The event name is its own secret, not derived from the nonce (page script can see [`PageAuto::bind`]); a
+    /// forged event only costs one extra check of a pending wait.
+    pub watch_bind: String,
+    pub watch_event: String,
 }
 
 impl PageAuto {
@@ -158,11 +193,93 @@ impl PageAuto {
             console: Mutex::new(Ring::default()),
             network: Mutex::new(Ring::default()),
             tracker: Mutex::new(NetTracker::default()),
+            sites: Mutex::new(SiteCounts::default()),
+            doc: Mutex::new(super::sites::DocCache::default()),
             signal: tokio::sync::Notify::new(),
             mutations: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
+            watch_bind: format!("__mw_{nonce}"),
+            watch_event: crate::state::random_token("__me"),
         }
+    }
+
+    // ---- watch (DOM-change notices of a pending wait)
+    /// Arm (`Some((session, frame, lease))`, the lease capped at [`WATCH_MAX`]) or disarm (`None`) the page's
+    /// DOM-change notices.
+    pub fn watch(&self, arm: Option<(&str, &str, Duration)>, now: Instant) {
+        self.st.lock().unwrap().watch = arm.map(|(session, frame, lease)| WatchArm { session: session.into(), frame: frame.into(), until: now + lease.min(WATCH_MAX) });
+    }
+
+    /// The `(session, frame)` whose page agent is armed, while the lease runs.
+    pub fn watched(&self, now: Instant) -> Option<(String, String)> {
+        let st = self.st.lock().unwrap();
+        st.watch.as_ref().filter(|w| now < w.until).map(|w| (w.session.clone(), w.frame.clone()))
+    }
+
+    /// Main-frame navigation: the armed document is gone, and so are its notices.
+    pub fn disarm_frame(&self, frame: &str) {
+        let mut st = self.st.lock().unwrap();
+        if st.watch.as_ref().is_some_and(|w| w.frame == frame) {
+            st.watch = None;
+        }
+    }
+
+    /// A notice came from world `ctx` of `session`: whether to send a `domChanged` event. Only while armed, only from
+    /// the armed frame's current page-agent world, and at most once per [`DOM_EVENT_GAP`]; anything else is dropped.
+    pub fn dom_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some(w) = st.watch.as_ref() else { return false };
+        if now >= w.until {
+            st.watch = None;
+            return false;
+        }
+        let from_armed = w.session == session && st.worlds.get(&(w.session.clone(), w.frame.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_dom_event.is_none_or(|t| now.duration_since(t) >= DOM_EVENT_GAP);
+        if emit {
+            st.last_dom_event = Some(now);
+        }
+        emit
+    }
+
+    // ---- Visible hands (presses on the agent's cursor)
+    /// The overlay of `(session, frame)` asked for presses on the cursor (`Some`), or stopped asking or went (`None`).
+    pub fn set_grab(&self, arm: Option<(&str, &str)>) {
+        self.st.lock().unwrap().grab = arm.map(|(s, f)| (s.to_string(), f.to_string()));
+    }
+
+    /// A press notice came from world `ctx` of `session`: whether to send an `overlayGrab` event. Only while the overlay
+    /// asks for presses, only from that frame's current page-agent world, at most one per [`GRAB_EVENT_GAP`]; one press
+    /// is answered once (the overlay must ask again).
+    pub fn grab_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some((s, f)) = st.grab.clone() else { return false };
+        let from_armed = s == session && st.worlds.get(&(s.clone(), f.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_grab_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            st.last_grab_event = Some(now);
+            st.grab = None;
+        }
+        emit
+    }
+
+    /// The marks of `(session, frame)` asked for presses (`Some`), or were set without them or cleared (`None`).
+    pub fn set_mark_press(&self, arm: Option<(&str, &str)>) {
+        self.st.lock().unwrap().mark_press = arm.map(|(s, f)| (s.to_string(), f.to_string()));
+    }
+
+    /// A mark-press notice came from world `ctx` of `session`: whether to send a `marksPressed` event. Only while the
+    /// marks ask for presses, only from that frame's current page-agent world, at most one per [`GRAB_EVENT_GAP`]. The
+    /// marks stay pressable (unlike the cursor, which must ask again).
+    pub fn mark_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some((s, f)) = st.mark_press.clone() else { return false };
+        let from_armed = s == session && st.worlds.get(&(s.clone(), f.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_mark_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            st.last_mark_event = Some(now);
+        }
+        emit
     }
 
     // ---- logs
@@ -181,20 +298,55 @@ impl PageAuto {
     }
     pub fn network_event(&self, session: &str, method: &str, p: &Value, now: i64) {
         let done = self.tracker.lock().unwrap().event(session, method, p, now);
-        let mut ring = self.network.lock().unwrap();
-        for e in done {
-            ring.push(e);
-        }
+        self.push_finished(done);
     }
     pub fn network_read(&self, since: Option<u64>, limit: usize, now: i64) -> (Vec<(u64, NetEntry)>, u64) {
         let done = self.tracker.lock().unwrap().flush_answered(now);
-        {
-            let mut ring = self.network.lock().unwrap();
-            for e in done {
-                ring.push(e);
-            }
-        }
+        self.push_finished(done);
         self.network.lock().unwrap().read(since, limit, |_| true)
+    }
+    fn push_finished(&self, done: Vec<NetEntry>) {
+        if done.is_empty() {
+            return;
+        }
+        let mut sites = self.sites.lock().unwrap();
+        let mut ring = self.network.lock().unwrap();
+        for e in done {
+            sites.note(&e.url, e.kind, e.failed);
+            ring.push(e);
+        }
+    }
+
+    // ---- X-ray
+    /// The main frame committed a new document at `url`: its other origins are counted afresh.
+    pub fn sites_start(&self, url: &str, now: i64) {
+        self.sites.lock().unwrap().start(url, now);
+    }
+    /// The `origins` result (CONTRACT § 3.1.1); requests answered but still reading are counted first.
+    pub fn sites_read(&self, now: i64) -> Value {
+        let done = self.tracker.lock().unwrap().flush_answered(now);
+        self.push_finished(done);
+        self.sites.lock().unwrap().result(true)
+    }
+
+    /// A document response arrived (any frame; only the one the main frame commits is kept as the page's).
+    pub fn doc_response(&self, loader: &str, cache_control: Option<&str>) {
+        self.doc.lock().unwrap().response(loader, cache_control);
+    }
+    /// The main frame committed the document of `loader`.
+    pub fn doc_commit(&self, loader: Option<&str>) {
+        self.doc.lock().unwrap().commit(loader);
+    }
+    /// The `docCache` result (CONTRACT § 3.1.1).
+    pub fn doc_cache_read(&self) -> Value {
+        let top = self.sites.lock().unwrap().result(true)["top"].as_str().map(str::to_string);
+        super::sites::doc_cache_result(top.as_deref(), self.doc.lock().unwrap().current())
+    }
+
+    /// The current document's origin and the hosts it and the other origins it reached have (X-ray, "Stored about you").
+    pub fn sites_hosts(&self) -> (Option<String>, Vec<String>) {
+        let s = self.sites.lock().unwrap();
+        (s.result(true)["top"].as_str().map(str::to_string), s.hosts())
     }
 
     // ---- prompts
@@ -610,5 +762,120 @@ mod tests {
     fn the_hook_carries_its_own_names() {
         let js = permission_hook_js("__mp_x", "__md_x");
         assert!(js.contains("'__mp_x'") && js.contains("'__md_x'") && !js.contains("__BIND__") && !js.contains("__DONE__"));
+    }
+
+    #[test]
+    fn dom_notices_need_an_armed_watch_from_the_current_world() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        assert!(!a.dom_notice("s1", 7, t0), "nothing armed: dropped");
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        assert_eq!(a.watched(t0), Some(("s1".into(), "main".into())));
+        assert!(!a.dom_notice("s2", 7, t0), "another session");
+        assert!(!a.dom_notice("s1", 8, t0), "another world (page script or a stale document)");
+        assert!(a.dom_notice("s1", 7, t0), "the first notice goes out at once");
+        a.set_world("s1", "main", 9);
+        assert!(!a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP), "the old world after the agent's world was made again");
+        assert!(a.dom_notice("s1", 9, t0 + DOM_EVENT_GAP));
+    }
+
+    #[test]
+    fn a_press_on_the_cursor_counts_only_from_the_asking_world_and_once() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        assert!(!a.grab_notice("s1", 7, t0), "the overlay did not ask for presses: dropped");
+        a.set_grab(Some(("s1", "main")));
+        assert!(!a.grab_notice("s2", 7, t0), "another session");
+        assert!(!a.grab_notice("s1", 8, t0), "another world");
+        assert!(a.grab_notice("s1", 7, t0));
+        assert!(!a.grab_notice("s1", 7, t0 + GRAB_EVENT_GAP), "answered once: the overlay asks again for the next");
+        a.set_grab(Some(("s1", "main")));
+        assert!(!a.grab_notice("s1", 7, t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(a.grab_notice("s1", 7, t0 + GRAB_EVENT_GAP));
+        a.set_grab(Some(("s1", "main")));
+        a.set_grab(None);
+        assert!(!a.grab_notice("s1", 7, t0 + Duration::from_secs(5)), "stopped asking");
+    }
+
+    #[test]
+    fn dom_notices_are_coalesced() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        assert!(a.dom_notice("s1", 7, t0));
+        assert!(!a.dom_notice("s1", 7, t0 + Duration::from_millis(1)));
+        assert!(!a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP - Duration::from_millis(1)));
+        assert!(a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP));
+        let sent = (0..100).filter(|i| a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP + Duration::from_millis(*i))).count();
+        assert_eq!(sent, 2, "100 ms of notices after one at the gap: at 40 and 80 ms only");
+    }
+
+    #[test]
+    fn x_ray_counts_the_page_s_finished_requests_to_other_origins_per_document() {
+        let a = PageAuto::new("n");
+        let req = |id: &str, url: &str, ty: &str| {
+            a.network_event("s1", "Network.requestWillBeSent", &json!({ "requestId": id, "request": { "url": url, "method": "GET" }, "type": ty, "timestamp": 1.0 }), 0);
+            a.network_event("s1", "Network.loadingFinished", &json!({ "requestId": id, "timestamp": 1.1 }), 0);
+        };
+        a.sites_start("https://news.test/a", 5);
+        req("1", "https://news.test/app.js", "Script");
+        req("2", "https://ads.test/px", "Image");
+        a.network_event("s1", "Network.requestWillBeSent", &json!({ "requestId": "3", "request": { "url": "https://ads.test/tag.js", "method": "GET" }, "type": "Script", "timestamp": 1.0 }), 0);
+        a.network_event("s1", "Network.loadingFailed", &json!({ "requestId": "3", "timestamp": 1.2, "errorText": "net::ERR_BLOCKED_BY_CLIENT" }), 0);
+        let v = a.sites_read(10);
+        assert_eq!(v["top"], "https://news.test");
+        assert_eq!(v["origins"], json!([{ "origin": "https://ads.test", "count": 2, "failed": 1, "kinds": ["image", "script"] }]));
+        let (rows, _) = a.network_read(None, 10, 10);
+        assert_eq!(rows.len(), 3, "the network log still gets every request");
+        a.sites_start("https://other.test/", 20);
+        assert_eq!(a.sites_read(21)["origins"], json!([]));
+    }
+
+    #[test]
+    fn a_watch_disarms_on_zero_lease_end_and_navigation() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        a.watch(None, t0);
+        assert_eq!(a.watched(t0), None);
+        assert!(!a.dom_notice("s1", 7, t0), "watch(0) disarms");
+
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t0);
+        assert!(a.watched(t0 + Duration::from_millis(999)).is_some());
+        assert_eq!(a.watched(t0 + Duration::from_secs(1)), None);
+        assert!(!a.dom_notice("s1", 7, t0 + Duration::from_secs(1)), "the lease ran out");
+        assert!(!a.dom_notice("s1", 7, t0), "and a lapsed arm is cleared, not revived");
+
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        a.disarm_frame("other");
+        assert!(a.watched(t0).is_some(), "another frame's navigation leaves it armed");
+        a.disarm_frame("main");
+        assert_eq!(a.watched(t0), None);
+        assert!(!a.dom_notice("s1", 7, t0), "navigation disarms");
+    }
+
+    #[test]
+    fn a_watch_lease_is_capped_and_extendable() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.watch(Some(("s1", "main", Duration::from_secs(3600))), t0);
+        assert!(a.watched(t0 + WATCH_MAX - Duration::from_millis(1)).is_some());
+        assert_eq!(a.watched(t0 + WATCH_MAX), None);
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t0);
+        let t1 = t0 + Duration::from_millis(900);
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t1);
+        assert!(a.watched(t0 + Duration::from_millis(1500)).is_some(), "arming again extends the lease");
+    }
+
+    #[test]
+    fn watch_names_are_per_page_secrets() {
+        let (a, b) = (PageAuto::new("n1"), PageAuto::new("n2"));
+        assert_ne!(a.watch_bind, b.watch_bind);
+        assert_ne!(a.watch_event, b.watch_event);
+        assert!(!a.watch_event.contains("n1"), "the event name is not derived from the nonce");
     }
 }

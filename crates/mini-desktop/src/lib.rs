@@ -16,14 +16,18 @@ pub mod binding;
 pub mod cap;
 pub mod clipboard;
 pub mod cookies;
+pub mod deeplink;
+pub mod desktop; // `host.desktop`: read and press in other programs, through a backend per platform
 pub mod drive;
 pub mod edge;
+mod engine_warmup;
 pub mod events;
 pub mod geometry;
 pub mod glance;
 pub mod island;
 pub mod glass;
 pub mod ipc;
+pub mod linux_display; // Linux: Wayland or X11 for this start, and the fall back to XWayland after failed Wayland starts
 pub mod login;
 pub mod magnet;
 pub mod memory_pressure;
@@ -47,11 +51,21 @@ mod auto_mac;
 #[cfg(target_os = "macos")]
 mod auto_mac_ui;
 #[cfg(target_os = "macos")]
+mod desktop_mac;
+#[cfg(target_os = "macos")]
+mod lift;
+#[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod touch_id;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
 #[cfg(target_os = "linux")]
+mod lift_gtk;
+#[cfg(target_os = "linux")]
 mod gtk_cookies;
+#[cfg(target_os = "linux")]
+mod gtk_appearance;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]
@@ -65,7 +79,12 @@ mod tray;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod second_launch;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
+
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+pub use app::run_rehearsal;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn run(_builder: mini_host::HostBuilder, _opts: DesktopOptions) -> anyhow::Result<()> {
@@ -89,8 +108,8 @@ impl Default for DesktopOptions {
 
 /// Is there a display to open a window on? Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; macOS and Windows
 /// always have one (a Windows session without a desktop cannot run a window at all, and says so itself).
-pub fn display_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
-    if cfg!(any(target_os = "macos", windows)) {
+pub fn display_available_with(os: mini_host::os::Os, get: impl Fn(&str) -> Option<String>) -> bool {
+    if !os.is_linux() {
         return true;
     }
     ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
@@ -110,14 +129,15 @@ mod tests {
         let x11 = |k: &str| (k == "DISPLAY").then(|| ":0".to_string());
         let wayland = |k: &str| (k == "WAYLAND_DISPLAY").then(|| "wayland-0".to_string());
         let empty = |_: &str| Some(String::new());
-        if cfg!(any(target_os = "macos", windows)) {
-            assert!(display_available_with(none));
-        } else {
-            assert!(!display_available_with(none));
-            assert!(!display_available_with(empty));
-            assert!(display_available_with(x11));
-            assert!(display_available_with(wayland));
+        use mini_host::os::Os;
+        for os in [Os::Mac, Os::Windows] {
+            assert!(display_available_with(os, none), "{os:?}");
+            assert!(display_available_with(os, empty), "{os:?}");
         }
+        assert!(!display_available_with(Os::Linux, none));
+        assert!(!display_available_with(Os::Linux, empty));
+        assert!(display_available_with(Os::Linux, x11));
+        assert!(display_available_with(Os::Linux, wayland));
     }
 
     #[test]

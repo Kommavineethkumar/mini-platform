@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  /* Home page. Hub tokens only; status colours come from --ground-ink (designed) and --wild (partly). */
+  .page-head h1{max-width:18ch}
+  .hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+  .how{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:26px;padding:0;list-style:none;counter-reset:how}
+  .how li{counter-increment:how;position:relative;padding:14px 16px 14px 48px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);color:var(--ink-2);font-size:14px}
+  .how li::before{content:counter(how);position:absolute;left:14px;top:13px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--accent-wash);color:var(--accent);font:700 12px/1 var(--mono)}
+  .how b{color:var(--ink)}
+  .first{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0;padding:0;list-style:none}
+  .first li{display:flex}
+  .demo3{grid-template-columns:repeat(4,1fr)}
+  .fc{display:flex;flex-direction:column;gap:10px;width:100%;padding:16px;border:1px solid var(--hair);border-radius:14px;background:var(--surface);text-decoration:none;color:var(--ink);transition:border-color .2s,transform .2s cubic-bezier(.2,.8,.2,1)}
+  .fc:hover{border-color:var(--accent);transform:translateY(-2px)}
+  .fc .n{font:700 12px/1 var(--mono);color:var(--accent)}
+  .fc h3{font-size:17px;line-height:1.2;letter-spacing:-.01em}
+  .fc .where{font:12px/1.3 var(--mono);color:var(--muted)}
+  .fc p{font-size:13.5px;color:var(--ink-2);flex:1}
+  .fc .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted)}
+  .fc .foot span:last-child{color:var(--accent);font-weight:600}
+  .wild-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+  .wc{display:block;height:100%;padding:13px 15px;border-radius:12px;border:1px solid var(--hair);background:linear-gradient(135deg,var(--wild-wash),transparent 70%),var(--surface);text-decoration:none;color:var(--ink)}
+  .wc:hover{border-color:var(--wild)}
+  .wc b{display:block;color:var(--wild);font-size:15px;letter-spacing:-.01em}
+  .wc span{display:block;margin-top:4px;font-size:13px;color:var(--ink-2)}
+  .wc small{display:block;margin-top:8px;font:11px/1 var(--mono);color:var(--muted)}
+  .areas{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .ac{display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+  .ac h3{font-size:19px;letter-spacing:-.015em;line-height:1.2}
+  .ac h3 a{color:inherit;text-decoration:none}.ac h3 a:hover{color:var(--accent)}
+  .ac .lead{font-size:13.5px;color:var(--ink-2)}
+  .ac .cn{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+  .ac .cn a{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--hair);background:var(--surface-2);font-size:12px;color:var(--ink-2);text-decoration:none}
+  .ac .cn a:hover{border-color:var(--accent);color:var(--accent)}
+  .ac .cn a i{width:6px;height:6px;border-radius:50%;background:var(--ground-ink);flex:none}
+  .ac .cn a.w i{background:var(--wild)}
+  .ac .pick{font-size:12.5px;color:var(--muted)}.ac .pick b{color:var(--ink)}
+  .ac .cnt{margin-top:auto;display:grid;gap:6px;font-size:12.5px;color:var(--ink-2)}
+  .bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:var(--hair)}
+  .bar i{display:block;background:var(--ground-ink)}.bar i.p{background:var(--wild)}
+  .ac .links{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}
+  .also{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+  .also a{display:block;padding:14px 16px;border-radius:12px;border:1px dashed var(--hair-2);text-decoration:none;color:var(--ink);background:var(--surface)}
+  .also a:hover{border-color:var(--accent);border-style:solid}
+  .also b{display:block}.also span{font-size:13px;color:var(--ink-2)}
+  /* checklist */
+  .totals{font:600 14px/1.5 var(--mono);color:var(--ink);margin:0 0 14px;overflow-wrap:anywhere}
+  .totals em{font-style:normal;color:var(--ground-ink)}.totals u{text-decoration:none;color:var(--wild)}
+  .ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+  .ctl input[type=search]{flex:1 1 240px;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit}
+  .ctl .status{font-size:13px;color:var(--muted);flex:1 1 100%}
+  .grp{border:1px solid var(--hair);border-radius:14px;background:var(--surface);margin-bottom:10px;overflow:hidden}
+  .gh{display:flex;align-items:center;gap:10px;width:100%;padding:13px 16px;border:0;background:transparent;cursor:pointer;text-align:left;font-weight:600;font-size:15px}
+  .gh:hover{background:var(--surface-2)}
+  .gh .chev{flex:none;width:18px;transition:transform .2s cubic-bezier(.2,.8,.2,1);color:var(--muted)}
+  .gh[aria-expanded=true] .chev{transform:rotate(90deg)}
+  .gh .ct{margin-left:auto;font:12px/1.3 var(--mono);color:var(--muted);font-weight:500;text-align:right}
+  .gb{border-top:1px solid var(--hair)}
+  .sub-gh{display:flex;align-items:center;gap:8px;width:100%;padding:9px 16px 9px 28px;border:0;border-top:1px solid var(--hair);background:var(--surface-2);cursor:pointer;text-align:left;font-size:12.5px;color:var(--ink-2);font-weight:600}
+  .sub-gh:first-child{border-top:0}
+  .sub-gh .ct{margin-left:auto;font:11.5px/1.3 var(--mono);color:var(--muted);font-weight:500}
+  .rows{list-style:none;margin:0;padding:0}
+  .fr a{display:grid;grid-template-columns:104px 1fr auto;gap:2px 12px;align-items:center;padding:8px 16px 8px 28px;border-top:1px solid var(--hair);color:var(--ink);text-decoration:none;font-size:13.5px}
+  .fr a:hover{background:var(--accent-wash)}
+  .fid{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .fname{overflow-wrap:anywhere}
+  .tags{display:flex;gap:6px;align-items:center;justify-content:flex-end}
+  .st{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;font:600 11px/1 var(--mono);white-space:nowrap;background:var(--ground-wash);color:var(--ground-ink)}
+  .st.p{background:var(--wild-wash);color:var(--wild)}
+  .nw{height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:999px;border:1px solid var(--accent);color:var(--accent);font:700 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+  .none{padding:20px;text-align:center;color:var(--muted)}
+  .note{padding:20px 22px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);max-width:78ch}
+  .note p+p{margin-top:8px}
+  /* vision to shipped */
+  .ship{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px 28px;align-items:center;padding:20px 22px;border:1px solid var(--hair);border-radius:16px;background:linear-gradient(135deg,var(--ground-wash),transparent 60%),var(--surface)}
+  .ship .big{font:700 clamp(26px,4.4vw,34px)/1.05 var(--font);letter-spacing:-.03em}
+  .ship .big small{display:block;margin-top:6px;font:500 14px/1.4 var(--font);letter-spacing:0;color:var(--ink-2)}
+  .ship .sb{display:flex;height:12px;margin-top:14px;border-radius:99px;overflow:hidden;background:var(--hair);gap:2px}
+  .ship .sb i{display:block}
+  .ship .sb .s{background:var(--ground-ink)}.ship .sb .u{background:repeating-linear-gradient(135deg,var(--ground-ink) 0 3px,color-mix(in srgb,var(--ground-ink) 30%,transparent) 3px 6px)}
+  .ship .sb .p{background:var(--wild)}.ship .sb .m{background:light-dark(#c2352b,#ff7a6e)}.ship .sb .x{background:var(--hair-2)}
+  .ship .kv{margin-top:10px;font:12.5px/1.5 var(--mono);color:var(--muted)}
+  .ship ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+  .ship li a{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px}
+  .ship li a:hover{border-color:var(--accent)}
+  .ship li a b{white-space:nowrap}.ship li a span{color:var(--muted);font-size:12.5px}
+  .ship .now{grid-column:1/-1;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--accent-wash);font-size:13.5px}
+  .ship .now i{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--accent)}
+  .ship .now code{overflow-wrap:anywhere}
+  @media (max-width:900px){.ship{grid-template-columns:1fr}}
+  @media (max-width:1100px){.first{grid-template-columns:repeat(2,1fr)}.first li:last-child{grid-column:1/-1}.demo3 li:last-child{grid-column:auto}}
+  @media (max-width:900px){.areas{grid-template-columns:repeat(2,1fr)}}
+  @media (max-width:720px){
+    .how,.areas,.first{grid-template-columns:1fr}.first li:last-child{grid-column:auto}
+    .fr a{grid-template-columns:1fr auto;padding-left:16px}.fr .fid{grid-column:1/-1}
+    .sub-gh{padding-left:16px}.gh .ct{font-size:11px}
+  }
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Mini design hub &middot; clickable, fictional</div>
+    <h1>Mini, as a desk that explains itself</h1>
+    <p class="lede">Mini could become the first desktop workspace where you can see what the agent is touching, every question is asked from the thing that raised it, and any change can be taken back with one gesture.</p>
+    <ol class="how" aria-label="How to use this hub">
+      <li><b>Start with the five.</b> &ldquo;Build these first&rdquo; is the short answer to what to make, with what it costs.</li>
+      <li><b>Play with the ideas.</b> Every concept on the nine area pages is interactive, with who it is for, the trade-offs and a build cost.</li>
+      <li><b>Check any flow.</b> All of the product's flows are in the checklist below, each one opening on its page.</li>
+    </ol>
+    <div class="hero-meta" id="hero-meta"></div>
+  </div>
+  <nav class="toc" aria-label="Sections"></nav>
+
+  <section class="concept" id="build">
+    <div class="concept-head"><h2>From vision to shipped</h2><span class="tag grounded">New</span></div>
+    <p class="sub">Where the real Mini stands against this hub, flow by flow, and what to build next, in order.</p>
+    <div class="ship">
+      <div>
+        <div class="big" id="ship-big">Every flow, checked against the code<small>Open the map to see what ships today.</small></div>
+        <div class="sb" id="ship-bar" role="img" aria-label="Ship status of every flow"></div>
+        <div class="kv" id="ship-kv">Statuses come from the reports in mini-vision-gap, read from the code, not a running app.</div>
+      </div>
+      <ul>
+        <li><a href="build.html"><b>Vision to shipped &rarr;</b><span>All 640 flows by ship status, the build-first five today, and the next build queue.</span></a></li>
+        <li><a href="DECISIONS.md"><b>Defaults until Vinny decides</b><span>The 24 open Rooms and Trust questions, and the default the builders take.</span></a></li>
+        <li><a href="BUILD.md"><b>BUILD.md</b><span>The same map as a document.</span></a></li>
+      </ul>
+      <p class="now"><i aria-hidden="true"></i><span>Rooms and the approval card + Trust ledger are being built now on branch <code>claude/project-thread-95n8c5</code> (TypeScript side).</span></p>
+    </div>
+  </section>
+
+  <section class="concept" id="first">
+    <div class="concept-head"><h2>Build these first</h2></div>
+    <p class="sub">Five picks, one per big problem. Each pairs the sensible build with the surprising idea on the same foundation, because the critique showed the sensible half alone is familiar. Cost is S (days), M (weeks) or L (a quarter).</p>
+    <ol class="first" id="first-list"></ol>
+  </section>
+
+  <section class="concept" id="demo">
+    <div class="concept-head"><h2>Show a skeptic in five minutes</h2></div>
+    <p class="sub">Three ideas, in this order, picked by the critique as the ones a doubter can judge on the spot. Then hand them the sidebar.</p>
+    <ol class="first demo3">
+      <li><a class="fc" href="browse.html#look-again"><span class="n">40 s</span><h3>Look again</h3><span class="where">browse.html#look-again</span><p>“2 changes since Tuesday” on pages they read every day. Enter opens the page at the change. Needs no agent.</p><span class="foot"><span>Address bar</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="moonshots.html#stain"><span class="n">2 min</span><h3>Stain</h3><span class="where">moonshots.html#stain</span><p>An address a web page slipped in stays hatched in Notes, the draft and the send. Drop the real contact on one copy and all three are clean.</p><span class="foot"><span>Moonshot</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="agent.html#hands"><span class="n">2 min</span><h3>Visible hands</h3><span class="where">agent.html#hands</span><p>Take the agent’s hand mid-run and drop it somewhere else to steer. Close on one undo, with its horizon written down.</p><span class="foot"><span>Agent</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="sidebar-prototype.html"><span class="n">Then</span><h3>Play the sidebar</h3><span class="where">sidebar-prototype.html</span><p>Rooms with Kin in a whole Mini window: switch rooms, drop a tab on half a cell, press K, try Narrow. A seven-step tour points at each surprise.</p><span class="foot"><span>Prototype</span><span>Open →</span></span></a></li>
+    </ol>
+  </section>
+
+  <section class="concept" id="wild">
+    <div class="concept-head"><h2>The wildest ideas</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The ones to show someone who thinks they have seen every browser. Each opens on its own concept.</p>
+    <ul class="wild-strip" id="wild-list"></ul>
+  </section>
+
+  <section class="concept" id="areas">
+    <div class="concept-head"><h2>Nine areas</h2></div>
+    <p class="sub">Each page covers one part of Mini. Dots mark concepts: green for grounded (could ship on today's code), orange for wild. Counts come from the flow data.</p>
+    <div class="areas" id="area-list"></div>
+    <div class="also" id="also-list"></div>
+  </section>
+
+  <section class="concept" id="checklist">
+    <div class="concept-head"><h2>Every flow, checked off</h2></div>
+    <p class="sub">Open a page group, then a row to land on that flow in its page. While you search or filter, every group with a match opens by itself.</p>
+    <p class="totals" id="totals" aria-live="polite"></p>
+    <div class="ctl">
+      <input type="search" id="q" placeholder="Search by ID, name or area, e.g. TAB, approval, voice" aria-label="Search flows" autocomplete="off">
+      <div class="seg" id="chips" role="group" aria-label="Filter flows"></div>
+      <button type="button" class="btn" id="exp">Expand all</button>
+      <div class="status" id="status" aria-live="polite"></div>
+    </div>
+    <div id="groups"></div>
+    <p class="none" id="nomatch" hidden>No flow matches. Try an ID prefix such as AGT or a single word.</p>
+  </section>
+
+  <section class="concept" id="honest">
+    <div class="concept-head"><h2>An honest note</h2></div>
+    <div class="note">
+      <p>These are mocks. They show intent, states and trade-offs with invented content. They are not a spec, and nothing has been checked in a real browser yet: the pages passed syntax and stub-DOM checks only, so expect layout bugs, and read the build costs as first guesses.</p>
+      <p>Every flow is now designed step by step. An <a href="CRITIQUE.md">honest critique</a> scored every concept for surprise; the eight weakest were replaced with bolder ideas, and the old ones stay on their pages as short &ldquo;Superseded&rdquo; notes. Every idea that was parked, cut or deferred is now finished: see <a href="language.html#cut">Parked, now finished</a>.</p>
+    </div>
+  </section>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="language.html">One Mini design language</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="coverage-data.js"></script>
+<script src="build-data.js"></script>
+<script src="hub.js"></script>
+<script>
+{
+  const FLOWS = window.MINI_FLOWS || [], COV = window.MINI_COVERAGE || {};
+  const h = (tag, attrs, ...kids) => {
+    const el = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      if (k === 'text') el.textContent = attrs[k];
+      else if (k === 'class') el.className = attrs[k];
+      else if (attrs[k] === true) el.setAttribute(k, '');
+      else if (attrs[k] !== false && attrs[k] != null) el.setAttribute(k, attrs[k]);
+    }
+    kids.flat().forEach(c => { if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); });
+    return el;
+  };
+  const status = f => COV[f.id] === 'full' ? 'full' : COV[f.id] === 'partial' ? 'partial' : 'generic';
+
+  // ---------- content ----------
+  const FIRST = [
+    ['Rooms, with Kin', 'rooms-spec.html', 'anatomy', 'M', 'The sidebar becomes a small copy of your screen: a click puts back a whole arrangement of panes. Kin is the surprise on top: pull any tab, note or run and the things it came from light up. Build-ready spec included.'],
+    ['One approval card + Trust ledger, with Earned leash', 'trust-spec.html', 'card', 'M', 'Every ask answers what, where, cost and undo in the same four cells, and every yes you gave sits in one list you can strike. Earned leash makes the list alive: the agent proposes a longer leash from its own record, you accept it, and it always has an end date. Build-ready spec included.'],
+    ['The bar knows the pane, with Pointer tail', 'command.html', 'bar', 'L', '⌘K opens on the focused pane with that app’s verbs and a preview before you commit. Pointer tail moves the agent’s status to your pointer, where a hold turns it into Stop and Steer.'],
+    ['Pre-mended', 'settings.html', 'premended', 'M', 'An error arrives with the fix already staged: you see the diff and the undo, and one press applies it. Kind failures stays as the copy rules underneath.'],
+    ['What it can touch, with Dry-run the past', 'portal.html', 'touch', 'M', 'Consent drawn as a lit map of your own Mini. An admin’s draft policy is replayed against the last 30 days before it ships: “would have blocked 14 installs”.']
+  ];
+  const WILD = [
+    ['The demo nobody has', 'shell.html', 'demo-nobody', 'Drag a cable from a table in one pane into a chart in another, watch the data flow, then cut it.'],
+    ['Stain', 'moonshots.html', 'stain', 'Every value on an approval card shows where it came from. A recipient a web page slipped in stays hatched until you wash it.'],
+    ['Visible hands', 'agent.html', 'hands', 'The agent gets a named cursor and a trail. Grab its hand to pause, drop it on another field to steer.'],
+    ['Look again', 'browse.html', 'look-again', 'The address bar remembers what each page said when you left. Enter opens it at what changed.'],
+    ['Shutter', 'apps.html', 'shutter', 'Focus as a contract: teammates see your shutter as they type and spend a daily knock to break it.'],
+    ['Cairn', 'mobile.html', 'cairn', 'Close the laptop and Mini drafts a two-line note of where your head was. Keep it, give it a trigger, pick it up on the phone.'],
+    ['Ink commands', 'mobile.html', 'ink-commands', 'On a tablet, circle a paragraph and draw an arrow into Notes. Mini shows what it read before acting.'],
+    ['Half-remembered', 'command.html', 'recall', 'Search for the thing you only half remember, by what was around it.'],
+    ['Copy as call', 'frontier.html', 'copy-as-call', 'Hold ⌥ and every control shows the exact line that does it headless.'],
+    ['Tide', 'command.html', 'tide', 'Notifications stop stacking and become one rising line at the window’s edge.'],
+    ['X-ray', 'browse.html', 'xray', 'Hold a key and the page turns see-through: trackers as threads, scripts as layers.']
+  ];
+  // [name, id, kind] kind g = grounded, w = wild. Superseded concepts stay on their pages as notes; parked ones are all finished.
+  const AREAS = [
+    ['shell.html', 'Shell', 'The shell is a desk', 'Panes, seams and lock as one desk you arrange, connect and can step back into.', 'Living seams', 'M',
+      [['The demo nobody has', 'demo-nobody', 'w'], ['Intent tiling', 'intent-tiling', 'g'], ['Living seams', 'living-seams', 'w'], ['Fork the moment, desk scope', 'rewind-desk', 'g'], ['Zoom out to the desk', 'zoom-desk', 'w'], ['Glance-safe lock', 'glance-lock', 'g'], ['Chrome on demand', 'chrome-on-demand', 'w']]],
+    ['sidebar.html', 'Sidebar', 'A small copy of your screen', 'Tabs, stacks, pins and history redrawn as a map you can walk back into.', 'Rooms, with Kin', 'M',
+      [['Rooms', 'rooms', 'g'], ['Kin: pull a thread', 'kin', 'w'], ['Gravity', 'gravity', 'w'], ['Pins as places', 'places', 'g'], ['Lanes', 'lanes', 'w'], ['Journal', 'journal', 'w'], ['Tape', 'tape', 'w']]],
+    ['start.html', 'Start', 'Where Mini begins', 'First run, new tab, seasons and joining an organisation.', 'Mise en place', 'M',
+      [['Mise en place', 'mise', 'w'], ['Seasons', 'seasons', 'w'], ['The desk at this hour', 'desk', 'w'], ['The door', 'door', 'g'], ['Fifteen seconds', 'fifteen', 'g'], ['Moving day', 'moving', 'g']]],
+    ['agent.html', 'Agent', 'See, hold and undo', 'An agent with visible hands, a leash you can see and a ledger of every yes that learns.', 'Trust ledger + Earned leash', 'M',
+      [['Visible hands', 'hands', 'w'], ['Leash', 'leash', 'w'], ['Trust ledger', 'ledger', 'g'], ['Earned leash', 'probation', 'w'], ['Replay', 'replay', 'g'], ['Recipes by doing', 'recipes', 'w'], ['Guests at the door', 'guests', 'g'], ['Memory as a notebook', 'notebook', 'g'], ['Chat channels', 'channels', 'w']]],
+    ['command.html', 'Command', 'Command and attention', 'Search, recall, notifications, voice and status as one calm system of asking and being asked.', 'The bar knows the pane', 'M',
+      [['The bar knows the pane', 'bar', 'g'], ['Pointer tail', 'pointer-tail', 'w'], ['Half-remembered', 'recall', 'w'], ['Tide', 'tide', 'w'], ['Say it, see it', 'chips', 'g'], ['Ambient rim', 'ambient', 'w'], ['One glance, four audiences', 'glance', 'g'], ['The island (fallback)', 'island', 'g']]],
+    ['browse.html', 'Browse', 'The browser that shows its work', 'The address bar, engines, permissions, downloads and the work apps around the browser.', 'Ask from where it asked', 'S',
+      [['Look again', 'look-again', 'w'], ['Engine as a lens', 'engine-lens', 'g'], ['Ask from where it asked', 'ask-where', 'g'], ['Downloads land', 'downloads-land', 'g'], ['Typeset Reader', 'typeset-reader', 'g'], ['Co-pilot terminal', 'copilot-terminal', 'w'], ['Vault without a vault', 'vault-field', 'g'], ['X-ray', 'xray', 'w'], ['Extensions', 'extensions', 'w']]],
+    ['apps.html', 'Apps', 'Apps that share one world', 'Notes, board, schedule, focus and the collaborative apps as one place with one material.', 'Shutter', 'S',
+      [['Shutter', 'shutter', 'w'], ['Cue sheet', 'cue-sheet', 'w'], ['One surface', 'one-surface', 'g'], ['Moldable by talking', 'moldable-talk', 'w'], ['The day as a river', 'river', 'w'], ['Dashboard that writes itself', 'dash-writes', 'g'], ['Capital in plain sentences', 'capital-sentences', 'g'], ['System Monitor as a pond', 'creatures', 'w']]],
+    ['portal.html', 'Portal', 'Bigger than one person', 'Installing, trusting, building and running an organisation of people, apps and policy.', 'What it can touch', 'M',
+      [['What it can touch', 'touch', 'g'], ['Dry-run the past', 'dryrun', 'w'], ['A street, not a store', 'street', 'w'], ['From sentence to app', 'sentence', 'g'], ['Apps that grow', 'grow', 'w'], ['The org at a glance', 'floor', 'w']]],
+    ['settings.html', 'Settings', 'Settings that come to you', 'Settings, looks, failures and privacy brought to the thing you point at.', 'Pre-mended', 'M',
+      [['Change it by pointing', 'point', 'w'], ['Pre-mended', 'premended', 'w'], ['Materials, not themes', 'materials', 'w'], ['Classic, Dusk and Glass', 'looks', 'g'], ['Accessibility that previews', 'access', 'g'], ['The data receipt', 'receipt', 'w'], ['Hand-off, Cairn’s home', 'handoff', 'w'], ['Hyper key', 'hyper', 'g']]]
+  ];
+  const ALSO = [
+    ['build.html', 'From vision to shipped', 'Every flow checked against the real Mini, the build-first five today, and a ranked queue of what to build next.'],
+    ['DECISIONS.md', 'Defaults until Vinny decides', 'The 24 open questions in the Rooms and Trust specs, each with the default the builders take until he decides.'],
+    ['screens.html', 'Every screen, full size', 'Whole Mini windows at real size in Mini’s current look, built from the repo’s own CSS, with the ideas working inside them.'],
+    ['sidebar-prototype.html', 'The sidebar, playable', 'Rooms with Kin in a whole Mini window: rooms that rebuild the screen, split panes from the sidebar, an app that comes forward, and a guided tour.'],
+    ['moonshots.html', 'Moonshots', 'Four ideas that try for a five out of five: Stain, Bait, Customs and Leave it out, each a control only Mini could offer.'],
+    ['rooms-spec.html', 'Rooms, ready to build', 'The spec for the first build: data model, every state, keyboard, motion, Kin, and thirteen PR-sized steps on the real shell code.'],
+    ['trust-spec.html', 'The approval card and Trust ledger, ready to build', 'One card for every ask, the ledger of every yes, Earned leash, and fifteen steps grounded in the host code.'],
+    ['CRITIQUE.md', 'An honest critique', 'Every concept scored for surprise, usefulness and feasibility, and what was changed because of it.'],
+    ['story.html', 'A day with Mini', 'One clickable story, 07:40 to 23:10, with the concepts working together as one product.'],
+    ['frontier.html', 'The frontier', 'Ten wild ideas for Mini in three years, each with the technical bet it needs.'],
+    ['mobile.html', 'Mini on phone and tablet', 'Companion first, then a phone shell where a room is the unit: Cairn stones, approvals, ink commands, the phone as a remote hand.'],
+    ['language.html#cut', 'Parked, now finished', 'Fourteen ideas that were parked, cut or deferred, each finished so it answers why it was parked.'],
+    ['sidebar-mocks.html', 'Sidebar, in depth', 'The full interactive mock: Rooms, Lanes, Journal, Tape and the built Thread + Lens.'],
+    ['flows.html', 'Every flow, generic player', 'All flows in one searchable list, walkable step by step.'],
+    ['language.html', 'One Mini design language', 'Principles, shared parts, motion, materials, and the parked ideas now finished.'],
+    ['PRODUCT.md', 'Product and design doc', 'Vision, build order, decisions that are Vinny’s, risks and the flow checklist.'],
+    ['FLOWS.md', 'The flow inventory', 'Where each flow comes from in the code, and the open questions.']
+  ];
+  const PAGE_NAME = {}; AREAS.forEach(a => { PAGE_NAME[a[0]] = a[1]; });
+  const countFor = page => {
+    const fl = FLOWS.filter(f => f.page === page);
+    const part = fl.filter(f => status(f) === 'partial').length, full = fl.filter(f => status(f) === 'full').length;
+    return { total: fl.length, full, part, gen: fl.length - full - part, nw: fl.filter(f => f.isNew).length };
+  };
+
+  // ---------- totals + hero ----------
+  const all = { total: FLOWS.length, full: 0, part: 0, gen: 0 };
+  FLOWS.forEach(f => { const s = status(f); if (s === 'full') all.full++; else if (s === 'partial') all.part++; else all.gen++; });
+  const nConcepts = AREAS.reduce((n, a) => n + a[6].length, 0);
+  const totalsText = `${all.total} flows · ${all.full} fully designed · ${all.part} partly · ${all.gen} left generic`;
+  document.getElementById('totals').textContent = totalsText;
+  const meta = document.getElementById('hero-meta');
+  [`${AREAS.length} areas`, `${nConcepts} concepts`, `${all.total} flows`, `${all.full} fully designed`].forEach((t, i) => meta.append(h('span', { class: 'pill' + (i === 3 ? ' accent' : ''), text: t })));
+
+  // ---------- vision to shipped ----------
+  const BLD = window.MINI_BUILD;
+  if (BLD) {
+    const t = BLD.total, n = BLD.order.reduce((a, k) => a + t[k], 0);
+    const big = document.getElementById('ship-big'); big.textContent = `${t.shipped} of ${n} flows ship today`;
+    big.append(h('small', { text: `${t.partial} partial, ${t.missing} missing, ${t.unverified} shipped but unverified, ${t.none} not assessed. Of the ${BLD.order.reduce((a, k) => a + BLD.newTotal[k], 0)} flows new in the vision, ${(BLD.newTotal.shipped + BLD.newTotal.unverified) || 'none'} ${(BLD.newTotal.shipped + BLD.newTotal.unverified) === 1 ? 'has' : 'have'} shipped.` }));
+    const cls = { shipped: 's', unverified: 'u', partial: 'p', missing: 'm', none: 'x' };
+    const sb = document.getElementById('ship-bar'); sb.setAttribute('aria-label', BLD.order.map(k => `${BLD.labels[k]} ${t[k]}`).join(', '));
+    BLD.order.filter(k => t[k]).forEach(k => sb.append(h('i', { class: cls[k], style: `flex-grow:${t[k]}`, title: `${BLD.labels[k]}: ${t[k]}` })));
+    const q = BLD.queue.slice(0, 3).map(c => c.n.split(':')[0]).join(', ');
+    document.getElementById('ship-kv').textContent = `Next in the queue: ${q}. From ${BLD.sources.length} code-reading reports; nothing was run.`;
+  }
+
+  // ---------- build first ----------
+  const fl = document.getElementById('first-list');
+  FIRST.forEach((c, i) => {
+    fl.append(h('li', null, h('a', { class: 'fc', href: `${c[1]}#${c[2]}` },
+      h('span', { class: 'n', text: String(i + 1).padStart(2, '0') }),
+      h('h3', { text: c[0] }),
+      h('span', { class: 'where', text: `${c[1]}#${c[2]}` }),
+      h('p', { text: c[4] }),
+      h('span', { class: 'foot' }, h('span', null, 'Build cost ', h('span', { class: 'cost', text: c[3] })), h('span', { text: 'Open →' })))));
+  });
+
+  // ---------- wild ----------
+  const wl = document.getElementById('wild-list');
+  WILD.forEach(w => wl.append(h('li', null, h('a', { class: 'wc', href: `${w[1]}#${w[2]}` }, h('b', { text: w[0] }), h('span', { text: w[3] }), h('small', { text: PAGE_NAME[w[1]] })))));
+
+  // ---------- areas ----------
+  const al = document.getElementById('area-list');
+  AREAS.forEach(a => {
+    const c = countFor(a[0]);
+    const bar = h('div', { class: 'bar', role: 'img', 'aria-label': `${c.full} of ${c.total} flows fully designed` },
+      h('i', { style: `width:${c.total ? (c.full / c.total * 100) : 0}%` }), h('i', { class: 'p', style: `width:${c.total ? (c.part / c.total * 100) : 0}%` }));
+    al.append(h('article', { class: 'ac' },
+      h('h3', null, h('a', { href: a[0], text: a[2] })),
+      h('p', { class: 'lead', text: a[3] }),
+      h('ul', { class: 'cn' }, a[6].map(k => h('li', null, h('a', { class: k[2] === 'w' ? 'w' : '', href: `${a[0]}#${k[1]}` }, h('i'), k[0])))),
+      h('p', { class: 'pick' }, 'Build first: ', h('b', { text: a[4] }), ` (${a[5]})`),
+      h('div', { class: 'cnt' }, bar, h('span', { text: `${c.total} flows · ${c.full} designed · ${c.part} partial` })),
+      h('div', { class: 'links' }, h('a', { href: a[0], text: a[1] + ' page' }), h('a', { href: a[0] + '#flows', text: 'Play its flows' }))));
+  });
+  const also = document.getElementById('also-list');
+  ALSO.forEach(x => also.append(h('a', { href: x[0] }, h('b', { text: x[1] }), h('span', { text: x[2] }))));
+
+  // ---------- checklist ----------
+  const groupsEl = document.getElementById('groups');
+  const chev = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 18 18'); s.setAttribute('class', 'chev'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', 'M6 3l6 6-6 6'); p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linecap', 'round'); s.append(p); return s; };
+  const pages = [], pageIdx = {};
+  FLOWS.forEach(f => {
+    if (!(f.page in pageIdx)) { pageIdx[f.page] = pages.length; pages.push({ page: f.page, areas: [], aIdx: {} }); }
+    const p = pages[pageIdx[f.page]];
+    if (!(f.area in p.aIdx)) { p.aIdx[f.area] = p.areas.length; p.areas.push({ name: f.area, flows: [] }); }
+    p.areas[p.aIdx[f.area]].flows.push(f);
+  });
+  const order = AREAS.map(a => a[0]); pages.sort((a, b) => order.indexOf(a.page) - order.indexOf(b.page));
+  const rowEls = []; // {li, f, text}
+  const grpEls = []; // {group, btn, body, ct, subs:[{btn, rows, ct, items:[...]}], open}
+  const mkRow = f => {
+    const s = status(f);
+    const li = h('li', { class: 'fr' }, h('a', { href: `${f.page}#flow=${f.id}` },
+      h('span', { class: 'fid', text: f.id }), h('span', { class: 'fname', text: f.name }),
+      h('span', { class: 'tags' }, f.isNew ? h('span', { class: 'nw', text: 'new' }) : null,
+        h('span', { class: 'st' + (s === 'full' ? '' : ' p'), text: s === 'full' ? '✓ Fully designed' : s === 'partial' ? '◐ Partly designed' : '○ Generic' }))));
+    const o = { li, f, text: (f.id + ' ' + f.name + ' ' + f.area).toLowerCase() };
+    rowEls.push(o); return o;
+  };
+  pages.forEach(p => {
+    const c = countFor(p.page);
+    const G = { page: p.page, open: false, subs: [] };
+    G.ct = h('span', { class: 'ct' });
+    G.btn = h('button', { type: 'button', class: 'gh', 'aria-expanded': 'false' }, chev(), h('span', { text: PAGE_NAME[p.page] || p.page }), G.ct);
+    G.body = h('div', { class: 'gb', hidden: true });
+    p.areas.forEach(a => {
+      const S = { open: false, items: a.flows.map(mkRow) };
+      S.ct = h('span', { class: 'ct' });
+      S.btn = h('button', { type: 'button', class: 'sub-gh', 'aria-expanded': 'false' }, chev(), h('span', { text: a.name }), S.ct);
+      S.rows = h('ul', { class: 'rows', hidden: true }, S.items.map(i => i.li));
+      G.subs.push(S);
+      G.body.append(S.btn, S.rows);
+      S.btn.addEventListener('click', () => { S.open = !S.open; paint(); });
+    });
+    G.group = h('div', { class: 'grp' }, G.btn, G.body);
+    G.btn.addEventListener('click', () => { G.open = !G.open; paint(); });
+    grpEls.push(G); groupsEl.append(G.group);
+  });
+
+  let filter = 'all', query = '';
+  const chips = document.getElementById('chips'), q = document.getElementById('q'), statusEl = document.getElementById('status'), exp = document.getElementById('exp'), none = document.getElementById('nomatch');
+  const nNew = FLOWS.filter(f => f.isNew).length;
+  [['all', `All (${all.total})`], ['partial', `Partly designed (${all.part})`], ['new', `New (${nNew})`]].forEach(([v, label]) => {
+    const b = h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(v === 'all'), text: label });
+    b.addEventListener('click', () => { filter = v; chips.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
+    chips.append(b);
+  });
+  q.addEventListener('input', () => { query = q.value.trim().toLowerCase(); paint(); });
+  exp.addEventListener('click', () => {
+    const openAll = exp.textContent === 'Expand all';
+    grpEls.forEach(G => { G.open = openAll; G.subs.forEach(S => { S.open = openAll; }); });
+    paint();
+  });
+  const match = o => {
+    if (filter === 'partial' && status(o.f) !== 'partial') return false;
+    if (filter === 'new' && !o.f.isNew) return false;
+    return !query || query.split(/\s+/).every(t => o.text.includes(t));
+  };
+  function paint() {
+    const active = filter !== 'all' || query !== '';
+    let shown = 0;
+    grpEls.forEach(G => {
+      let gm = 0, gp = 0, gn = 0, gt = 0;
+      G.subs.forEach(S => {
+        let sm = 0;
+        S.items.forEach(o => { const ok = match(o); o.li.hidden = !ok; if (ok) { sm++; if (status(o.f) === 'partial') gp++; if (o.f.isNew) gn++; } gt++; });
+        gm += sm;
+        S.btn.hidden = active && sm === 0;
+        const open = active ? sm > 0 : S.open;
+        S.rows.hidden = !open || sm === 0;
+        S.btn.setAttribute('aria-expanded', String(open));
+        S.ct.textContent = active ? `${sm} of ${S.items.length}` : `${S.items.length}`;
+      });
+      shown += gm;
+      G.group.hidden = active && gm === 0;
+      const open = active ? gm > 0 : G.open;
+      G.body.hidden = !open;
+      G.btn.setAttribute('aria-expanded', String(open));
+      const c = countFor(G.page);
+      G.ct.textContent = active ? `${gm} of ${c.total} match` : `${c.total} flows · ${c.part} partial · ${c.nw} new`;
+    });
+    none.hidden = shown !== 0;
+    statusEl.textContent = active ? `Showing ${shown} of ${all.total} flows` : `${all.total} flows in ${grpEls.length} page groups. Open one to see its rows.`;
+    exp.textContent = !active && grpEls.every(G => G.open) ? 'Collapse all' : 'Expand all';
+  }
+  paint();
+}
+</script>
+</body>
+</html>

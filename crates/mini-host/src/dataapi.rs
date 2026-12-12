@@ -28,6 +28,7 @@ pub fn router(state: S) -> Router {
         .route("/api/v1/data-protection/passphrase", put(set_passphrase).delete(remove_passphrase))
         .route("/api/v1/data-protection/lock", post(lock_now))
         .route("/api/v1/data-protection/auto-lock", put(auto_lock_put))
+        .route("/api/v1/data-protection/touch-id", put(touch_id_put))
         .route("/api/v1/data-protection/migrate", post(migrate_now))
         .route("/api/v1/data-protection/erase", post(erase))
         .route("/api/v1/data-protection/sealed", get(sealed_list))
@@ -80,7 +81,19 @@ async fn setup(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult
 async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let st = s.clone();
-    let out: Value = if b["retryOs"].as_bool() == Some(true) {
+    let out: Value = if b["touchId"].as_bool() == Some(true) {
+        // Touch ID stands in for the passphrase only where the key is already in the OS keychain and the person locked Mini
+        // on purpose; the prompt is shown here, so a page cannot skip it.
+        dp_blocking(move || {
+            if !st.protection.locked_by_user_with_os_slot() {
+                return Err(MiniError::new(ErrorCode::Conflict, "Touch ID can open Mini only after you locked it and while its key is in the keychain.").with_detail(json!({ "reason": "touch_id_unavailable" })));
+            }
+            let gate = crate::biometric::installed();
+            crate::biometric::require_with(gate.as_deref(), crate::biometric::enabled(&st.store), "unlock Mini")?;
+            st.protection.retry_os(&st.store).map(|_| json!({}))
+        })
+        .await?
+    } else if b["retryOs"].as_bool() == Some(true) {
         dp_blocking(move || st.protection.retry_os(&st.store).map(|_| json!({}))).await?
     } else if let Some(k) = b["recoveryKey"].as_str().map(String::from) {
         match dp_blocking({
@@ -182,6 +195,34 @@ async fn auto_lock_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> A
         s.store.setting_set("privacy.autoLock.onSleep", &json!(on))?;
     }
     s.emit(Event::new("dataProtection.changed", json!({ "autoLock": true })));
+    Ok(Json(s.protection.status(&s.store)))
+}
+
+/// `{enabled: bool}`: turn the Touch ID confirmation on or off. Either way the owner proves who they are first, so a page
+/// cannot switch a protection off (or claim it works) by itself. Needs a computer that can ask.
+async fn touch_id_put(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let on = b["enabled"].as_bool().ok_or_else(|| err(ErrorCode::InvalidInput, "enabled is true or false."))?;
+    let st = s.clone();
+    dp_blocking(move || {
+        let was = crate::biometric::enabled(&st.store);
+        if on != was {
+            let gate = crate::biometric::installed();
+            // `require_with(.., true, ..)`: the setting is not on yet when turning it on, and turning it off must ask too.
+            match crate::biometric::require_with(gate.as_deref(), true, if on { "turn on Touch ID for Mini" } else { "turn off Touch ID for Mini" }) {
+                Ok(()) => {}
+                // Turning it off when this computer cannot ask any more (restored settings, no fingerprints left):
+                // there is nothing left to protect, and the person must not be stuck with a setting they cannot clear.
+                Err(e) if !on && e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("touch_id_unavailable") => {}
+                Err(e) => return Err(e),
+            }
+            st.store.setting_set(crate::biometric::SETTING, &json!(on))?;
+        }
+        Ok(json!({}))
+    })
+    .await?;
+    s.log(&Actor::User, None, "dataProtection.touchId", None, if on { "Touch ID turned on" } else { "Touch ID turned off" }.to_string(), "ok", json!({ "enabled": on }), None, None);
+    s.emit(Event::new("dataProtection.changed", json!({ "touchId": on })));
     Ok(Json(s.protection.status(&s.store)))
 }
 
@@ -322,12 +363,20 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         // A person's visit in a project profile says so (`profile: "project-<key>"`); agent visits are the agent store's.
         _ => HistoryActor { kind: "person".into(), run: None, app: None, profile: history_profile(b.get("profile"))? },
     };
-    if let (Some(run), Some(name)) = (actor.run.as_deref(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
-        if actor.kind == "agent" {
-            retention::remember_run_name(&s, run, name);
+    let run_name = match (actor.kind == "agent", actor.run.clone(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
+        (true, Some(run), Some(name)) => Some((run, name.to_string())),
+        _ => None,
+    };
+    // The store writes run on the blocking pool; the refusals above and this one (cached setting) queue nothing to record.
+    if actor.kind == "agent" && s.setting_cached("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
+        if let Some((run, name)) = run_name {
+            let st = s.clone();
+            dp_blocking(move || {
+                retention::remember_run_name(&st, &run, &name);
+                Ok(())
+            })
+            .await?;
         }
-    }
-    if actor.kind == "agent" && s.store.setting_get("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
         return Ok(Json(json!({ "recorded": false, "reason": "agent_history_off" })));
     }
     let e = HistoryEntry {
@@ -337,7 +386,15 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         visited_at: b["visitedAt"].as_i64().unwrap_or_else(now_ms),
         actor,
     };
-    s.store.history_insert(&e)?;
+    let st = s.clone();
+    // Awaited: the row exists before the reply.
+    let e = dp_blocking(move || {
+        if let Some((run, name)) = run_name {
+            retention::remember_run_name(&st, &run, &name);
+        }
+        st.store.history_insert(&e).map(|()| e)
+    })
+    .await?;
     Ok(Json(json!({ "recorded": true, "entry": e })))
 }
 
@@ -360,21 +417,27 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         before: q.get("before").and_then(|v| v.parse().ok()),
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
     };
-    let entries = s.store.history_query(&hq)?;
-    // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
-    let mut names: HashMap<String, Option<String>> = HashMap::new();
-    let mut out = Vec::with_capacity(entries.len());
-    for e in entries {
-        let run = e.actor.run.clone();
-        let mut v = serde_json::to_value(&e).map_err(|e| err(ErrorCode::Internal, e.to_string()))?;
-        if let Some(run) = run {
-            let name = names.entry(run.clone()).or_insert_with(|| retention::run_name(&s, &run)).clone();
-            if let Some(n) = name {
-                v["actor"]["runName"] = json!(n);
+    // The keyset query decrypts every row and each new run name is a kv read: SQLite plus
+    // crypto, so it runs on the blocking pool rather than stalling the async worker (W10 #3).
+    let out = dp_blocking(move || {
+        let entries = s.store.history_query(&hq)?;
+        // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
+        let mut names: HashMap<String, Option<String>> = HashMap::new();
+        let mut out = Vec::with_capacity(entries.len());
+        for e in entries {
+            let run = e.actor.run.clone();
+            let mut v = serde_json::to_value(&e).map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?;
+            if let Some(run) = run {
+                let name = names.entry(run.clone()).or_insert_with(|| retention::run_name(&s, &run)).clone();
+                if let Some(n) = name {
+                    v["actor"]["runName"] = json!(n);
+                }
             }
+            out.push(v);
         }
-        out.push(v);
-    }
+        Ok(out)
+    })
+    .await?;
     Ok(Json(json!({ "entries": out })))
 }
 

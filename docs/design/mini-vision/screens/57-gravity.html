@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 57 Gravity and Pins as places</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Gravity and Pins as places (hub: sidebar.html#gravity, #places), in the real sidebar (Sidebar.tsx rows, .sb-item.dim,
+   sections). Weight shows only as the row's own dim state and a quiet meta word; nothing new is drawn on the row.
+   The Skip-ahead strip is a mock control (a kit segmented control in a floating bar), not part of Mini. */
+.sb-item.dim .t { opacity: .55; }
+.sb-item.light .t { opacity: .78; }
+@media (prefers-reduced-motion: no-preference) { .sb-item.moved { animation: gv-in 900ms var(--ease); } }
+@keyframes gv-in { from { background: color-mix(in srgb, var(--sys-accent) 16%, transparent); } to { background: transparent; } }
+.gv-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px;
+  background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); color: var(--muted); }
+.gv-bar .mini-seg button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
+.mk-web p.place { border-radius: 3px; cursor: pointer; }
+.mk-web p.place[data-sel="1"] { background: #e6efff; }
+.mk-web p.place[data-lit="1"] { background: #fff1b8; box-shadow: -8px 0 0 #fff1b8, 8px 0 0 #fff1b8; }
+@media (prefers-reduced-motion: no-preference) { .mk-web p.place { transition: background-color 400ms ease; } }
+.mk-web pre { font: 12.5px/1.5 ui-monospace, Menlo, monospace; background: #f4f2ee; padding: 10px 12px; border-radius: 4px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PARAS = [
+    ["Overview", "The bulk API takes newline-delimited JSON. Each pair of lines is one action and its document."],
+    ["Request size", "Keep each request between 5 and 15 MB. Larger requests do not go faster and can time out on busy clusters."],
+    ["Partial failures", "A bulk response can succeed overall while single items fail. Read the errors flag, then walk the items array: each failed item carries its own status and reason."],
+    ["Retrying", "Retry only the failed items, with back-off. Items that failed with a 400 will fail again; do not resend them."],
+    ["Refresh", "Documents become searchable after the next refresh. Waiting for refresh on every request slows indexing a great deal."],
+    ["Routing", "Custom routing keeps related documents on one shard. Pass the same routing value when you read them back."],
+    ["Versioning", "External versions let an outside system decide which write wins. A lower version is rejected with a conflict."],
+  ];
+  const pageHtml = `<div class="mk-app"><div class="mk-web" id="gv-page" role="document" aria-label="Web page: Bulk API"><div class="w-nav"><b>Searchlight Docs</b><span>Guides</span><span>Reference</span></div>
+  <article><div class="w-kicker">Reference · Indexing</div><h1>Bulk API</h1><div class="w-by">Version 8 · updated 3 weeks ago</div>
+  ${PARAS.map(([h, t], i) => `<h3 style="font:600 15px/1.3 system-ui,sans-serif;margin:22px 0 6px">${esc(h)}</h3><p class="place" id="gv-p${i}" tabindex="0">${esc(t)}</p>${i === 0 ? `<pre>{ "index": { "_id": "17" } }\n{ "site": "Mill Reach", "salinity": 8.1 }</pre>` : ""}`).join("")}
+  <p style="height:420px"></p></article></div></div>`;
+
+  // Tabs with a weight: days since touched. Pinned tabs and tabs on screen have no gravity.
+  const TABS = [
+    { id: "t1", title: "Bulk API", sub: "docs.searchlight.example", days: 0, onScreen: true, tags: ["upload"] },
+    { id: "t2", title: "Retry with back-off", sub: "patterns.example", days: 1, tags: ["upload"] },
+    { id: "t3", title: "Weekend markets near the river", sub: "citywalks.example", days: 2 },
+    { id: "t4", title: "Shard sizing guide", sub: "docs.searchlight.example", days: 3, tags: ["upload"] },
+    { id: "t5", title: "Sourdough starter, day 4", sub: "breadnotes.example", days: 4 },
+    { id: "t6", title: "Conference talk CFP", sub: "devconf.example", days: 1, pinned: true },
+    { id: "t7", title: "Monitor arm reviews", sub: "deskgear.example", days: 6 },
+    { id: "t8", title: "Idempotency keys explained", sub: "patterns.example", days: 5, tags: ["upload"] },
+  ];
+  const places = [];
+  let skip = 0, back = new Set();
+  const weight = (t) => (t.pinned || t.onScreen) ? 1 : Math.max(0, 1 - (t.days + skip) / 6);
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "editor"], sections: [] },
+    band: { url: "docs.searchlight.example/reference/bulk-api", secure: true, width: 330 },
+    bandRight: "",
+    panes: [{ app: "browser", title: "Bulk API", html: pageHtml, actions: `<button type="button" class="btn sm ghost" id="gv-pin" title="Pin this place (⌥⌘P)">${I("pin", 13)}Pin this place</button>` }],
+  });
+  const page = f.bodies[0].querySelector("#gv-page");
+  const scroll = f.sidebar.querySelector(".sb-scroll");
+
+  // Rows use the same markup as Sidebar.tsx rows (see frame.js).
+  const row = (r) => `<div class="sb-item${r.sel ? " sel" : ""}${r.cls ? " " + r.cls : ""}" data-id="${r.id}"><button type="button" class="sb-r"${r.sel ? ' aria-current="true"' : ""} aria-label="${esc(r.title + (r.aria ? ". " + r.aria : ""))}" title="${esc(r.sub ? r.title + "\n" + r.sub : r.title)}"><span class="sb-fw" style="width:16px;height:16px">${I(r.icon || "globe", 16, "var(--sb-label2)")}</span><span class="t">${esc(r.title)}</span><span class="sb-right">${r.meta ? `<span class="sb-meta">${esc(r.meta)}</span>` : ""}</span></button><span class="sb-hov"><button type="button" class="sb-x" aria-label="Close ${esc(r.title)}" title="Close">${I("x", 11, "currentColor", 1.7)}</button></span></div>`;
+  const sec = (title, count, rows, open = true, id = "") => `<div class="sb-secrow"><button type="button" class="sb-sechead" aria-expanded="${open}"${id ? ` id="${id}"` : ""}><span class="grow">${esc(title)}</span>${I("right", 9, "currentColor", 2).replace('style="flex:none"', `style="flex:none;${open ? "transform:rotate(90deg)" : ""}"`)}${count != null ? `<span class="sb-meta num">${count}</span>` : ""}</button></div>${open ? rows.join("") : ""}`;
+  let laterOpen = true, moved = new Set();
+
+  function render() {
+    const pinned = TABS.filter((t) => t.pinned), live = TABS.filter((t) => !t.pinned && weight(t) > 0.25), later = TABS.filter((t) => !t.pinned && weight(t) <= 0.25);
+    live.sort((a, b) => weight(b) - weight(a));
+    const tabRow = (t) => {
+      const w = weight(t);
+      const cls = [w < 0.5 ? "dim" : w < 0.75 ? "light" : "", moved.has(t.id) ? "moved" : ""].join(" ").trim();
+      const meta = t.pinned ? "Pinned" : t.onScreen ? "" : back.has(t.id) ? "Back" : w <= 0.25 ? "" : w < 0.5 ? "Sinking" : "";
+      return row({ id: t.id, title: t.title, sub: t.sub + (t.pinned ? " · pinned, no gravity" : t.onScreen ? " · on screen, stays full" : ""), sel: t.onScreen, cls, meta, icon: t.pinned ? "pin" : "globe", aria: meta });
+    };
+    scroll.innerHTML =
+      (places.length ? sec("Places", places.length, places.map((p) => row({ id: p.id, title: p.title, sub: p.sub, icon: "bookmark", meta: p.meta }))) : "") +
+      sec("Pinned", pinned.length, pinned.map(tabRow)) +
+      sec("Tabs", live.length, live.map(tabRow)) +
+      sec("Later", later.length, later.map(tabRow), laterOpen, "gv-later");
+    moved.clear();
+  }
+  function settle(fn) {
+    const before = new Map(TABS.map((t) => [t.id, weight(t) <= 0.25]));
+    fn();
+    TABS.forEach((t) => { if (before.get(t.id) !== (weight(t) <= 0.25)) moved.add(t.id); });
+    render();
+  }
+
+  scroll.addEventListener("click", (e) => {
+    const head = e.target.closest("#gv-later"); if (head) { laterOpen = !laterOpen; render(); scroll.querySelector("#gv-later").focus(); return; }
+    const x = e.target.closest(".sb-x");
+    const item = e.target.closest(".sb-item"); if (!item) return;
+    const id = item.dataset.id;
+    if (x) { const i = TABS.findIndex((t) => t.id === id); if (i >= 0) { const [t] = TABS.splice(i, 1); render(); Mini.toast({ text: `Closed “${t.title}”`, icon: "x", undo: () => { TABS.splice(i, 0, t); render(); } }); } return; }
+    const pl = places.find((p) => p.id === id); if (pl) { goPlace(pl); return; }
+    const t = TABS.find((q) => q.id === id); if (!t || t.pinned || t.onScreen) return;
+    settle(() => { t.days = -skip; back.delete(t.id); }); // touching it makes it full again
+    Mini.toast({ text: `“${t.title}” is full again`, sub: "Touched today", icon: "up", ms: 2500 });
+  });
+
+  // Skip ahead (mock control) and the relevance event.
+  const bar = document.createElement("div");
+  bar.className = "gv-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Mock: skip ahead in time");
+  bar.innerHTML = `<span>Skip ahead</span><div class="mini-seg" role="group" aria-label="Days">${[["0", "Today"], ["1", "+1 day"], ["3", "+3 days"], ["7", "+1 week"]].map(([v, l]) => `<button type="button" data-skip="${v}" aria-pressed="${v === "0"}">${l}</button>`).join("")}</div><button type="button" class="btn sm" id="gv-ev">${Mini.appIcon("notes", 14)}You open “Upload retry plan”</button>`;
+  f.main.appendChild(bar);
+  bar.querySelectorAll("[data-skip]").forEach((b) => b.addEventListener("click", () => {
+    bar.querySelectorAll("[data-skip]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    settle(() => { skip = +b.dataset.skip; });
+  }));
+  bar.querySelector("#gv-ev").addEventListener("click", () => {
+    const up = TABS.filter((t) => t.tags && t.tags.includes("upload") && !t.onScreen && weight(t) < 0.75);
+    if (!up.length) { Mini.toast({ text: "Nothing to float back", sub: "Skip ahead a few days first", icon: "info" }); return; }
+    settle(() => up.forEach((t) => { t.days = -skip + 1; back.add(t.id); }));
+    Mini.toast({ text: `${up.length} tab${up.length > 1 ? "s" : ""} floated back`, sub: "You opened Upload retry plan, which links to them", icon: "up", ms: 6000 });
+  });
+
+  // Pins as places: select a paragraph, pin it, scroll away, click the pin.
+  let selP = null;
+  page.querySelectorAll("p.place").forEach((p) => {
+    const sel = () => { page.querySelectorAll("p.place").forEach((q) => q.dataset.sel = q === p ? "1" : ""); selP = p; };
+    p.addEventListener("click", sel); p.addEventListener("focus", sel);
+  });
+  const pin = () => {
+    const p = selP || page.querySelector("#gv-p2"); const i = +p.id.slice(4);
+    if (places.some((x) => x.pid === p.id)) { Mini.toast({ text: "That place is already pinned", icon: "bookmark" }); return; }
+    const pl = { id: "pl" + i, pid: p.id, top: page.scrollTop, title: `Bulk API · ${PARAS[i][0]}`, sub: `docs.searchlight.example · paragraph ${i + 1} · scrolled to ${Math.round(page.scrollTop)} px`, meta: "¶ " + (i + 1) };
+    places.push(pl); render();
+    Mini.toast({ text: "Place pinned", sub: `${PARAS[i][0]}, where you were on the page`, icon: "bookmark", undo: () => { places.splice(places.indexOf(pl), 1); render(); } });
+  };
+  function goPlace(pl) {
+    const p = page.querySelector("#" + pl.pid);
+    page.scrollTop = Math.max(0, p.offsetTop - 80);
+    page.querySelectorAll("p.place").forEach((q) => q.dataset.lit = q === p ? "1" : "");
+    p.focus({ preventScroll: true });
+    setTimeout(() => { p.dataset.lit = ""; }, 2400);
+  }
+  f.panes[0].querySelector("#gv-pin").addEventListener("click", pin);
+  document.addEventListener("keydown", (e) => { if (e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyP") { e.preventDefault(); pin(); } });
+
+  // Start with one place already pinned, and the page scrolled to the top, so the second place is the one to try.
+  places.push({ id: "pl3", pid: "gv-p3", title: "Bulk API · Retrying", sub: "docs.searchlight.example · paragraph 4", meta: "¶ 4" });
+  render();
+})();
+</script>
+</body>
+</html>

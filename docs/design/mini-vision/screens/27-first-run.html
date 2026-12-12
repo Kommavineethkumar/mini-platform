@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 27 First run</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The first-run choice (.first-run, .first-run-btn) is in mini-ui.css (ui/shell/src/styles.css), drawn by
+   ui/shell/src/frame/FirstRunChoice.tsx inside <main> in place of the empty pane. Below: quiet stand-ins for the app a
+   choice opens, built from kit pieces (.card, .btn, .inp, .muted). */
+.fr-app { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px; text-align: center; }
+.fr-app h3 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); letter-spacing: var(--track-title); }
+.fr-app .muted { max-width: 440px; line-height: 1.5; }
+.fr-search { width: min(520px, 100%); position: relative; }
+.fr-search .inp { padding-left: 32px; height: 38px; }
+.fr-search span { position: absolute; left: 10px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.fr-tiles { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.fr-tiles .card { width: 132px; padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; text-align: left; font-size: var(--fs-body); }
+.fr-ed { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.fr-ed .bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--hair); font-size: 12.5px; color: var(--muted); }
+.fr-ed textarea { flex: 1; border: 0; resize: none; outline: none; background: transparent; color: var(--ink); font: 13px/1.6 var(--mono); padding: 16px 20px; }
+.fr-chat { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.fr-chat .grow { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
+.fr-chat .compose { margin: 0 auto 18px; width: min(640px, calc(100% - 40px)); display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // firstRunOffer (ui/shell/src/state/store.ts): Browser, Editor, Agent.
+  const CHOICES = [{ app: "browser", name: "Browser" }, { app: "editor", name: "Editor" }, { app: "agent", name: "Agent" }];
+
+  const SIDEBAR = {
+    workspace: "Personal", user: "Sam Rivera",
+    pins: ["browser", "notes", "files", "terminal", "schedule"],
+    sections: [],
+  };
+
+  const firstRunHtml = `<section class="first-run" aria-labelledby="first-run-title">
+  <h2 id="first-run-title">What would you like to start with?</h2>
+  <p class="first-run-hint">You can open anything else from the sidebar or with ⌘K.</p>
+  <div class="first-run-choices">${CHOICES.map((c) => `<button type="button" class="first-run-btn" data-app="${c.app}" aria-label="Start with ${esc(c.name)}">${esc(c.name)}</button>`).join("")}</div>
+</section>`;
+
+  const APP = {
+    browser: { title: "New tab", html: `<div class="mk-app"><div class="fr-app">
+      <div class="fr-search"><span>${I("search", 15)}</span><label for="fr-url" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search or enter address</label><input id="fr-url" class="inp" type="text" placeholder="Search or enter address"></div>
+      <div class="fr-tiles" role="list" aria-label="Start points">
+        <div class="card" role="listitem">${I("download", 15)}<b>Bring your tabs</b><span class="muted">From another browser, on this Mac only</span></div>
+        <div class="card" role="listitem">${I("lock", 15)}<b>Private by default</b><span class="muted">Trackers blocked, nothing synced</span></div>
+        <div class="card" role="listitem">${I("agent", 15, "var(--agent)")}<b>Ask about a page</b><span class="muted">The agent reads it only when you ask</span></div>
+      </div></div></div>` },
+    editor: { title: "untitled.md", html: `<div class="mk-app"><div class="fr-ed"><div class="bar">${I("file", 13)}<span>untitled.md</span><span style="flex:1"></span><span>Markdown</span></div><label for="fr-ed-t" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Editor text</label><textarea id="fr-ed-t" spellcheck="false"># A first file
+
+Open a folder from the sidebar, or start typing here.
+</textarea></div></div>` },
+    agent: { title: "New chat", html: `<div class="mk-app"><div class="fr-chat"><div class="grow"><span style="color:var(--agent)">${I("agent", 26)}</span><h3 style="margin:0;font-size:var(--fs-title)">What should we do first?</h3><p class="muted" style="margin:0;max-width:420px;line-height:1.5">The agent asks before it sends, pays or deletes anything, and every step shows in Activity.</p></div>
+      <div class="compose"><label for="fr-ask" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Message the agent</label><input id="fr-ask" class="inp" type="text" placeholder="Ask, or describe a task"><button type="button" class="btn primary">Send</button></div></div></div>` },
+  };
+
+  let f;
+  function showChoice() {
+    f = Mini.frame({ sidebar: SIDEBAR, panes: [], overlay: "" });
+    f.main.insertAdjacentHTML("beforeend", firstRunHtml);
+    const btns = [...f.main.querySelectorAll(".first-run-btn")];
+    btns.forEach((b) => b.addEventListener("click", () => pick(b.dataset.app)));
+    // Arrow keys move between the three, as a row of buttons; the first is focused (FirstRunChoice.tsx).
+    f.main.querySelector(".first-run-choices").addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const i = btns.indexOf(document.activeElement); if (i < 0) return;
+      e.preventDefault(); btns[(i + (e.key === "ArrowRight" ? 1 : -1) + btns.length) % btns.length].focus();
+    });
+    btns[0].focus();
+  }
+  function pick(app, quiet) {
+    const a = APP[app];
+    const sb = Object.assign({}, SIDEBAR, { sections: [{ title: "Today", rows: [{ app, title: a.title, sel: true }] }] });
+    f = Mini.frame({ sidebar: sb, panes: [{ app, title: a.title, html: a.html }], band: app === "browser" ? { url: "", secure: false, width: 330 } : undefined, title: app === "browser" ? undefined : Mini.appName(app) });
+    const first = f.bodies[0].querySelector("input, textarea"); first && first.focus();
+    started = app;
+    if (!quiet) Mini.toast({ text: `Started with ${Mini.appName(app)}`, sub: "Open anything else from the sidebar or with ⌘K", undo: showChoice, actions: [{ label: "New tab", run: newTab }], ms: 10000 });
+  }
+
+  // ---------------------------------------------------------------- a later new tab: Mise en place (hub: start.html#mise)
+  // The next new tab opens the result already arranged, with one line saying why, in the restored-session strip
+  // (frame/ResumeStrip.tsx, .resume-strip). Only open-and-arrange: nothing sent or edited, the web page waits for Load page.
+  let started = null, mise = false;
+  const notesHtml = `<div class="mk-app"><div style="position:absolute;inset:0;overflow:auto;padding:24px max(24px, calc((100% - 640px) / 2));font-size:14.5px;line-height:1.7"><h1 style="font-size:20px;margin:0 0 8px">Design review, last week</h1><p style="margin:0 0 10px">Noor walked through the empty states; Teo wants the sync banner quieter.</p><div style="margin:0 0 6px;font-weight:600">Agenda</div><ul style="margin:0 0 10px;padding-left:20px"><li style="background:var(--sel);border-radius:4px;padding:0 4px">Settle the sync banner copy</li><li>Empty states for Files and Notes</li><li>Onboarding: first-run choice</li></ul></div></div>`;
+  const callHtml = `<div class="mk-app"><div class="fr-app"><span style="color:var(--muted)">${I("globe", 26)}</span><h3>Design review call</h3><p class="muted" style="margin:0">call.example/design-review is ready. Loading a page is a request to that site, so it waits for you.</p><button type="button" class="btn primary" id="mise-load">Load page</button></div></div>`;
+  function newTab() {
+    if (!started || mise) return;
+    mise = true;
+    f = Mini.frame({ sidebar: Object.assign({}, SIDEBAR, { sections: [{ title: "Today", rows: [{ icon: "globe", title: "Design review call", sel: true }, { app: "notes", title: "Design review, last week" }] }] }),
+      band: { url: "call.example/design-review", secure: true, width: 330 },
+      panes: [{ app: "browser", title: "Design review call", html: callHtml }, { app: "notes", title: "Design review, last week", html: notesHtml }], focus: 0 });
+    f.main.classList.add("has-resume");
+    f.main.insertAdjacentHTML("afterbegin", `<div class="resume-strip" role="group" aria-label="Why this tab is arranged"><span style="display:flex;color:var(--muted)">${I("clock", 14)}</span><span class="resume-text">Call in 12 min: the call page beside last week's notes, agenda marked. Opened and arranged only.</span><button type="button" class="btn sm" id="mise-why">Edit why</button><button type="button" class="btn sm" id="mise-back">Put it back</button></div>`);
+    f.main.querySelector("#mise-back").addEventListener("click", putBack);
+    f.main.querySelector("#mise-why").addEventListener("click", (e) => Mini.menu(e.currentTarget, [{ head: "This tab opens when" }, { icon: "cal", label: "A call starts within 15 minutes", check: true }, { icon: "note", label: "Also open the call's notes", check: true }, "-", { icon: "x", label: "Stop arranging new tabs" }], { width: 280, label: "Edit why" }));
+    f.bodies[0].querySelector("#mise-load").addEventListener("click", (e) => { const b = e.currentTarget; b.textContent = "Loading…"; b.disabled = true; setTimeout(() => { f.bodies[0].innerHTML = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Design review call"><div class="w-nav"><b>Call</b><span>Join</span><span>Agenda</span></div><article><h1>Design review</h1><div class="w-by">Today at 9:00 · 4 people invited</div><p>The host will let you in. Your camera and microphone stay off until you turn them on.</p></article></div></div>`; }, Mini.reduced ? 0 : 400); });
+    f.main.querySelector("#mise-back").focus();
+  }
+  function putBack() {
+    mise = false;
+    pick(started, true);
+    Mini.toast({ text: "Put back the tab you had", sub: "Nothing was sent or edited" });
+  }
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "t" || e.key === "T")) { e.preventDefault(); newTab(); } else if (e.key === "Escape" && mise && !e.defaultPrevented) putBack(); });
+  showChoice();
+})();
+</script>
+</body>
+</html>

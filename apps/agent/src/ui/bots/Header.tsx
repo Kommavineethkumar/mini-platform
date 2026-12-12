@@ -5,10 +5,12 @@ import { Dialog, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
-import { BotStudioModal } from "../BotStudio";
 import { DeleteConfirm, deleteWords } from "../DeleteConfirm";
+import { lazyModule } from "../lazy";
+
+const LazyBotStudioModal = lazyModule(() => import("../BotStudio").then((m) => m.BotStudioModal));
 import { botStanding, botStateLine } from "../bot";
-import { toast } from "../common";
+import { toast, toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { PackExport } from "./Fleet";
@@ -35,7 +37,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
     try {
       await c.open(await duplicateBot(c, conv.id));
     } catch (e) {
-      toast(c, `Could not duplicate ${name}: ${errText(e)}`);
+      toastError(c, `Could not duplicate ${name}: ${errText(e)}`);
     } finally {
       setCopying(false);
     }
@@ -89,7 +91,7 @@ export function BotHeader({ c, s, conv, onEdit }: { c: Controller; s: UiState; c
           <DeleteConfirm bare c={c} cv={conv} running={!!s.sessions[conv.id]?.running} onClose={() => setAsk(null)} />
         </Dialog>
       )}
-      <BotStudioModal c={c} s={s} />
+      {s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
     </div>
   );
 }

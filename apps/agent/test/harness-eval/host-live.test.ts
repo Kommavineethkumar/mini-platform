@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { renderHostSection, type HostTargetReport } from "./gate-report";
 import { hostBackend, hostEvalConfig, hostSource, selectTargets, type HarnessTarget } from "./host-backend";
 import { appendLiveReport } from "./report";
-import { controls, gateScenarios, hostReplayFixture, runGate, scenarioById, type Limits } from "./shared-gate";
+import { NOT_REPLAYABLE, controls, gateScenarios, hostReplayFixture, replayable, runGate, scenarioById, type Limits } from "./shared-gate";
 
 const gate = hostEvalConfig();
 if (process.env.HARNESS_EVAL_LIVE === "1" && process.env.HARNESS_EVAL_BACKEND === "host" && "skip" in gate) console.warn(`Host harness eval skipped: ${gate.skip}`);
@@ -55,7 +55,7 @@ describe.skipIf("skip" in gate)("host harness gate", () => {
         const remaining = config.budgetTokens - spent;
         if (remaining <= 0) return `token budget ${config.budgetTokens} exhausted`;
         const limits: Limits = { maxSteps: config.maxSteps, tokenBudget: Math.min(remaining, SCENARIO_TOKENS), maxTokens: 2048 };
-        const outcome = await runGate(scenario, source, { ...options, limits, model: target.model, tokenBudget: limits.tokenBudget });
+        const outcome = await runGate(scenario, source, { ...options, live: !options?.control, limits, model: target.model, tokenBudget: limits.tokenBudget });
         spent += outcome.tokens;
         report.spentTokens += outcome.tokens;
         report.outcomes.push(outcome);
@@ -63,6 +63,7 @@ describe.skipIf("skip" in gate)("host harness gate", () => {
       };
 
       for (const scenario of scenarios.filter(s => s.live)) {
+        if (replay && !replayable(scenario)) { report.skipped.push({ scenario: scenario.id, reason: NOT_REPLAYABLE }); continue; }
         const source = hostSource(backend, target);
         const outcome = await run(scenario, source);
         if (typeof outcome === "string") { report.skipped.push({ scenario: scenario.id, reason: outcome }); continue; }

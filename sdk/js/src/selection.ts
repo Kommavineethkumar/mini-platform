@@ -1,0 +1,142 @@
+import type { Bridge } from "./bridge";
+
+/** What the person has selected in an app frame (CONTRACT § 5, "Selection report"). Empty `text` means cleared. */
+export interface SelectionReport {
+  text: string;
+  /** Bounding box in the frame's viewport, CSS pixels. */
+  rect?: { x: number; y: number; w: number; h: number };
+  /** The selection is inside an input, textarea or contenteditable. */
+  editable?: boolean;
+  /** For apps that report content the DOM listener cannot see (the Browser's native pages). */
+  url?: string;
+  title?: string;
+  /** The content is private (a private window): only the fact is reported, never the text. */
+  private?: boolean;
+}
+
+export interface SelectionUi {
+  /**
+   * Tell the shell what is selected in content the SDK cannot see (a native page, a canvas). `null` or empty `text` means
+   * cleared. With `private: true` the text is never sent. Selections in this document's own DOM are reported for you.
+   */
+  reportSelection(sel: SelectionReport | null): void;
+}
+
+/** The most text a report carries. */
+export const SELECTION_MAX = 4000;
+const DEBOUNCE_MS = 120;
+
+/** The bridge payload for a report: trimmed and cut text, a rect only when it is sane, nothing but `{ text: "" }` when cleared or private. */
+export function selectionPayload(sel: SelectionReport | null | undefined): Record<string, unknown> {
+  if (!sel) return { text: "" };
+  if (sel.private === true) return { text: "", private: true };
+  const text = typeof sel.text === "string" ? sel.text.trim().slice(0, SELECTION_MAX) : "";
+  if (!text) return { text: "" };
+  const r = sel.rect;
+  const rect = r && [r.x, r.y, r.w, r.h].every((n) => typeof n === "number" && Number.isFinite(n)) && r.w >= 0 && r.h >= 0 ? { x: r.x, y: r.y, w: r.w, h: r.h } : undefined;
+  return {
+    text,
+    ...(rect ? { rect } : {}),
+    ...(sel.editable === true ? { editable: true } : {}),
+    ...(typeof sel.url === "string" && sel.url ? { url: sel.url } : {}),
+    ...(typeof sel.title === "string" && sel.title ? { title: sel.title } : {}),
+  };
+}
+
+const reporters = new WeakMap<Bridge, (sel: SelectionReport | null) => void>();
+
+/** One reporter per bridge, so the DOM listener and `reportSelection` share the "same as last time" check. */
+function reporterFor(bridge: Bridge): (sel: SelectionReport | null) => void {
+  let r = reporters.get(bridge);
+  if (!r) {
+    let last = "";
+    r = (sel) => {
+      const payload = selectionPayload(sel);
+      const key = JSON.stringify(payload);
+      if (key === last) return;
+      last = key;
+      bridge.post("selection", payload);
+    };
+    reporters.set(bridge, r);
+  }
+  return r;
+}
+
+export function makeSelection(bridge: Bridge): SelectionUi {
+  return { reportSelection: (sel) => reporterFor(bridge)(sel) };
+}
+
+const isTextField = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+const rectOf = (r: { x: number; y: number; width: number; height: number }) => ({ x: r.x, y: r.y, w: r.width, h: r.height });
+
+/** The document's current selection as a report. Password fields and collapsed selections read as cleared. */
+export function readDomSelection(doc: Document): SelectionReport {
+  const active = doc.activeElement;
+  if (isTextField(active)) {
+    if (active.tagName === "INPUT" && (active as HTMLInputElement).type === "password") return { text: "" };
+    const a = active.selectionStart, b = active.selectionEnd;
+    if (typeof a === "number" && typeof b === "number") {
+      if (a === b) return { text: "" };
+      return { text: active.value.slice(a, b), rect: rectOf(active.getBoundingClientRect()), editable: true };
+    }
+  }
+  const sel = doc.getSelection?.();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return { text: "" };
+  const text = sel.toString();
+  if (!text.trim()) return { text: "" };
+  const node = sel.anchorNode;
+  const el = node && node.nodeType === 1 ? (node as Element) : node?.parentElement ?? null;
+  const editable = !!el && (el.closest?.("input, textarea, [contenteditable]:not([contenteditable=false])") != null || (el as HTMLElement).isContentEditable === true);
+  return { text, rect: rectOf(sel.getRangeAt(0).getBoundingClientRect()), ...(editable ? { editable: true } : {}) };
+}
+
+/** Report this document's own selection to the shell. Returns a function that removes the listeners. Does nothing without a DOM. */
+export function installSelection(bridge: Bridge, doc: Document | undefined | null): () => void {
+  if (!doc || typeof doc.addEventListener !== "function") return () => {};
+  const report = reporterFor(bridge);
+  const win = doc.defaultView;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The selection went away since the last report. Selecting the same text again within the wait (a double-click on the same
+  // word) would otherwise read as "nothing changed", and a panel the person closed would not come back.
+  let gone = false;
+  // Text the person pressed Escape on. Keyboard focus is in this document, so the shell never sees that key: it is told the
+  // selection is cleared, and the same selection is not offered again until it goes away or changes.
+  let dismissed: string | null = null;
+  const now = () => {
+    try {
+      const sel = readDomSelection(doc);
+      if (gone || sel.text !== dismissed) dismissed = null;
+      if (dismissed !== null) return;
+      if (gone && sel.text) report(null);
+      gone = false;
+      report(sel);
+    } catch { /* a selection that cannot be read is not reported */ }
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
+  const changed = () => { try { if (!readDomSelection(doc).text) gone = true; } catch { /* unreadable: nothing to note */ } later(); };
+  const onKeyDown = (e: Event) => {
+    if ((e as KeyboardEvent)?.key !== "Escape") return;
+    try { const sel = readDomSelection(doc); if (sel.text) { dismissed = sel.text; report(null); } } catch { /* nothing selected to dismiss */ }
+  };
+  // A double or triple click always makes a selection afresh, even when the browser reports the collapse and the new
+  // selection as one change.
+  const onMouseDown = (e: Event) => { if (((e as MouseEvent)?.detail ?? 0) >= 2) gone = true; };
+  doc.addEventListener("selectionchange", changed);
+  doc.addEventListener("mousedown", onMouseDown);
+  doc.addEventListener("keydown", onKeyDown);
+  doc.addEventListener("mouseup", now);
+  doc.addEventListener("keyup", now);
+  // Scrolling and resizing move the box, so the rect is read again.
+  doc.addEventListener("scroll", later, true);
+  win?.addEventListener("resize", later);
+  return () => {
+    clearTimeout(timer);
+    doc.removeEventListener("selectionchange", changed);
+    doc.removeEventListener("mousedown", onMouseDown);
+    doc.removeEventListener("keydown", onKeyDown);
+    doc.removeEventListener("mouseup", now);
+    doc.removeEventListener("keyup", now);
+    doc.removeEventListener("scroll", later, true);
+    win?.removeEventListener("resize", later);
+  };
+}

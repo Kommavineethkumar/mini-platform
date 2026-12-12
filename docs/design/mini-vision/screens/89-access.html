@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 89 Accessibility that previews</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (as in 17-settings-look.html) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+.mini-switch { cursor: default; }
+/* What changed: a kit table under the switches. Greyscale and the forced-colours imitation are the only mock-only CSS. */
+.ac-log { display: flex; flex-direction: column; gap: 0; padding: 4px 0 14px; }
+.ac-log .tbl td:first-child { font-weight: 500; }
+.ac-log .up { color: var(--ok-ink); font-weight: 600; }
+.ac-note { font-size: var(--fs-sm); color: var(--muted); padding: 0 0 12px; }
+.shell.mk-grey { filter: grayscale(1); }
+.shell.mk-forced, .shell.mk-forced * { background-image: none !important; }
+.shell.mk-forced { --side: #fff; --ground: #fff; --raised: #fff; --wash: #fff; --ink: #000; --ink2: #000; --muted: #000; --faint: #000; --hair: #000; --hair2: #000; --hair3: #000; --sel: #0a3fd6; --agent-ink: #000; --ok-ink: #000; --warn-ink: #000; --danger-ink: #000; --card-shadow: 0 0 0 1px #000; --canvas-shadow: 0 0 0 1px #000; }
+.shell.mk-forced .btn, .shell.mk-forced .pane, .shell.mk-forced .mini-seg { box-shadow: 0 0 0 1px #000 !important; }
+.ag2 { position: absolute; inset: 0; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; background: var(--ground); overflow: auto; }
+.ag2 .st { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-body); }
+.ag2 .st .w { margin-left: auto; font-size: var(--fs-meta); font-weight: 600; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["Accessibility", [["access", "Accessibility", "hand"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"]]], ["System", [["about", "About", "info"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "access" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+  const seg = (id, label, items, val) => `<div role="radiogroup" aria-label="${esc(label)}" class="mini-seg" id="${id}">${items.map(([v, l]) => `<button type="button" role="radio" data-v="${v}" aria-checked="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${esc(l)}</button>`).join("")}</div>`;
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch" id="${id}" data-tog="${id}" aria-checked="${on}" aria-label="${esc(label)}" style="position:relative;width:30px;height:18px;flex:none;border:0;border-radius:9px;background:${on ? "var(--ok)" : "var(--fill2)"};padding:0;box-shadow:inset 0 0 0 1px var(--hair);box-sizing:content-box"><span style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.25);transform:${on ? "translateX(12px)" : "none"};transition:transform var(--dur-base) var(--ease)"></span></button>`;
+  const row = (t, s, c) => `<div class="set-row"><div class="tx"><div class="ti">${esc(t)}</div><div class="su">${s}</div></div>${c}</div>`;
+  const SIZES = { s: [0.9, "S"], m: [1, "M"], l: [1.15, "L"], xl: [1.3, "XL"] };
+  const S = { size: "m", motion: false, transp: false, contrast: false, forced: false, grey: false };
+  // Contrast maths on the real token values (mini-ui.css): --muted on --ground, before and after Increase contrast.
+  const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:200px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;overflow:auto"><div style="max-width:720px;margin:0 auto;padding:22px 24px 32px;display:flex;flex-direction:column;gap:20px">
+      <div><h1 class="t-head" style="margin:0">Accessibility</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Every switch redraws this window now. Looks never change these: they are access needs.</div></div>
+      <div class="set-group"><div class="set-group-head"><div class="t">See and read</div></div>
+        ${row("Text size", "Every pane and app follows.", seg("ac-size", "Text size", Object.entries(SIZES).map(([k, v]) => [k, v[1]]), S.size))}
+        ${row("Increase contrast", "Stronger edges and darker secondary text.", tog("ac-contrast", false, "Increase contrast"))}
+        ${row("Reduce transparency", "Menus, toasts and the island card turn solid.", tog("ac-transp", false, "Reduce transparency"))}
+        ${row("Reduce motion", "Panes stop sliding; breathing dots hold still.", tog("ac-motion", false, "Reduce motion"))}
+      </div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Check</div><div class="s">Previews only. They don't change your Mac.</div></div>
+        ${row("Forced colours", "Set by your Mac or Windows. This imitates it so you can look.", tog("ac-forced", false, "Imitate forced colours"))}
+        ${row("Check in greyscale", "Status words stay readable without colour.", tog("ac-grey", false, "Check in greyscale"))}
+      </div>
+      <div class="set-group"><div class="set-group-head"><div class="t">What changed</div></div><div class="ac-log" id="ac-log" aria-live="polite"></div></div>
+    </div></div>
+  </div></div></div>`;
+  const agent = `<div class="mk-app"><div class="ag2"><b style="font-size:var(--fs-title)">Fix the invoice dates</b><p class="muted" style="margin:0;font-size:var(--fs-sm)">The second pane shows apps follow the same switches.</p>
+    <div class="st">${I("check", 14)}Found 14 invoices<span class="w" style="color:var(--ok-ink)">Done</span></div>
+    <div class="st"><span class="mini-breath" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span>Rename 14 files<span class="w" style="color:var(--agent-ink)">Needs you</span></div>
+    <div class="st">${I("warn", 14)}2 files are open in another app<span class="w" style="color:var(--warn-ink)">Blocked</span></div>
+    <div class="st">${I("x", 14)}Upload to Ledgerly<span class="w" style="color:var(--danger-ink)">Failed</span></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "agent", title: "Fix the invoice dates", meta: "Needs you" }] }] },
+    title: "Settings", sub: "Accessibility", island: { kind: "needs", text: "Agent needs you: rename 14 files" },
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Accessibility", html: page, width: 1.5 }, { app: "agent", title: "Fix the invoice dates", word: "Needs you", html: agent }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s), H = document.documentElement;
+  function log() {
+    const rows = [];
+    if (S.size !== "m") { const k = SIZES[S.size][0]; rows.push(["Text size", "Body 13 px", `${(13 * k).toFixed(1)} px`, `×${k}`]); }
+    if (S.contrast) { const a = ratio("#545663", "#fafafb"), b = ratio("#3d3f48", "#fafafb"); rows.push(["Secondary text on ground", a.toFixed(1) + ":1", b.toFixed(1) + ":1", "+" + (b - a).toFixed(1)]); rows.push(["Hairlines", "10% ink", "22% ink", "×2.2"]); }
+    if (S.transp) rows.push(["Menus and toasts", "80% see-through, 26 px blur", "Solid, no blur", "Opaque"]);
+    if (S.motion) rows.push(["Pane and menu motion", "150 ms ease", "90 ms fade", "No sliding"]);
+    if (S.forced) rows.push(["Colours", "Theme", "Black on white, system blue", "Imitation"]);
+    if (S.grey) rows.push(["Status", "Colour + word", "Word only", "Still readable"]);
+    $("#ac-log").innerHTML = rows.length ? `<table class="tbl" aria-label="What changed"><thead><tr><th>What</th><th>Before</th><th>Now</th><th>Change</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r[0])}</td><td class="num">${esc(r[1])}</td><td class="num">${esc(r[2])}</td><td class="up">${esc(r[3])}</td></tr>`).join("")}</tbody></table>` : `<div class="ac-note">Nothing yet. Flip a switch and the numbers that moved appear here.</div>`;
+  }
+  function apply() {
+    H.style.setProperty("--text-scale", SIZES[S.size][0]);
+    S.contrast ? H.setAttribute("data-contrast", "more") : H.removeAttribute("data-contrast");
+    S.transp ? H.setAttribute("data-transparency", "reduced") : H.removeAttribute("data-transparency");
+    H.setAttribute("data-motion", S.motion ? "reduced" : "full");
+    f.shell.classList.toggle("mk-forced", S.forced); f.shell.classList.toggle("mk-grey", S.grey);
+    root.querySelectorAll("#ac-size [data-v]").forEach((b) => { const on = b.dataset.v === S.size; b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    log();
+  }
+  const KEY = { "ac-contrast": "contrast", "ac-transp": "transp", "ac-motion": "motion", "ac-forced": "forced", "ac-grey": "grey" };
+  root.addEventListener("click", (e) => {
+    const s = e.target.closest("#ac-size [data-v]"); if (s) { S.size = s.dataset.v; apply(); return; }
+    const t = e.target.closest("[data-tog]"); if (!t) return;
+    const k = KEY[t.dataset.tog]; S[k] = !S[k]; t.setAttribute("aria-checked", S[k]); t.style.background = S[k] ? "var(--ok)" : "var(--fill2)"; t.firstElementChild.style.transform = S[k] ? "translateX(12px)" : "none"; apply();
+  });
+  root.addEventListener("keydown", (e) => {
+    const s = e.target.closest("#ac-size [data-v]"); if (!s || !/Arrow(Left|Right)/.test(e.key)) return;
+    e.preventDefault(); const v = Object.keys(SIZES); const i = Math.max(0, Math.min(v.length - 1, v.indexOf(S.size) + (e.key === "ArrowRight" ? 1 : -1))); S.size = v[i]; apply(); $(`#ac-size [data-v="${v[i]}"]`).focus();
+  });
+  if (Mini.reduced) { S.motion = true; const t = $("#ac-motion"); t.setAttribute("aria-checked", "true"); t.style.background = "var(--ok)"; t.firstElementChild.style.transform = "translateX(12px)"; }
+  apply();
+})();
+</script>
+</body>
+</html>

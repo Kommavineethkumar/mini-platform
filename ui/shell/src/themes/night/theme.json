@@ -10,31 +10,44 @@
       "working": "dot",
       "narrow": "strip"
     },
-    "style": "/* The lamp: one line of light beside whatever is current. */\n[data-part=\"item\"][data-state~=\"current\"], [data-part=\"app\"][data-state~=\"current\"] { box-shadow: inset 2px 0 0 var(--x-lamp); }\n[data-part=\"pane\"][data-state~=\"current\"] { box-shadow: inset 0 2px 0 var(--x-lamp); }\n/* An app at work wears the brighter lamp, in focus or not. */\n[data-part=\"app\"][data-state~=\"working\"] { box-shadow: inset 2px 0 0 var(--x-lamp-hot); }\n[data-part=\"pane\"][data-state~=\"working\"] { box-shadow: inset 0 2px 0 var(--x-lamp-hot); }",
+    "frame": "lamp",
+    "backdrop": {"particles": "dust", "light": "top-left", "glow": 0.7, "shade": 0.6, "grain": 0.3},
     "tokens": {
       "light": {
         "ground": "#eaeff5",
         "raised": "#f6f9fc",
+        "field": "#dce4ee",
+        "wash": "#dce4ee",
+        "hair": "#cdd6e2",
         "ink": "#212b3d",
         "muted": "#47546a",
-        "faint": "#5a6780",
+        "faint": "#58657e",
         "accent": "#1d4ed8",
         "on-accent": "#ffffff",
+        "find": "#1d4ed8",
+        "on-find": "#ffffff",
         "x-dim": "#566278",
         "x-lamp": "#1d4ed8",
-        "x-lamp-hot": "#5b86f5"
+        "x-lamp-hot": "#5b86f5",
+        "x-glow": "#1d4ed800"
       },
       "dark": {
         "ground": "#07080c",
         "raised": "#0e1017",
+        "field": "#12141b",
+        "wash": "#12141b",
+        "hair": "#181b25",
         "ink": "#e1e5ee",
         "muted": "#a7aebf",
         "faint": "#838b9e",
         "accent": "#7cc8ff",
         "on-accent": "#04101a",
+        "find": "#7cc8ff",
+        "on-find": "#04101a",
         "x-dim": "#7a8399",
         "x-lamp": "#7cc8ff",
-        "x-lamp-hot": "#e0f4ff"
+        "x-lamp-hot": "#e0f4ff",
+        "x-glow": "#7cc8ff"
       }
     }
   }

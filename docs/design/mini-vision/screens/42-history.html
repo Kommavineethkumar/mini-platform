@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 42 Browser: history and downloads</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Browser internal pages and downloads, verbatim from apps/browser/src/ui/styles.css, scoped under .mk-app .br (and the band's .tb-dl). */
+.mk-app .br { position: relative; height: 100%; background: var(--ground); color: var(--ink); }
+.mk-app .br .int { position: absolute; inset: 0; overflow: auto; background: var(--ground); }
+.mk-app .br .int-in { max-width: 820px; margin: 0 auto; padding: 28px 28px 48px; display: flex; flex-direction: column; gap: 16px; }
+.mk-app .br .hist-row { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 7px; }
+.mk-app .br .hist-row:hover, .mk-app .br .hist-row.kb { background: var(--hover); }
+.mk-app .br .hist-row .time { width: 44px; flex: none; color: var(--muted); font-size: 12px; }
+.mk-app .br .hist-row .lnk { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.mk-app .br .hist-row .lnk .ti { font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .br .hist-row .lnk .ho { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.mk-app .br .start-sec { font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
+.tb-dl { position: relative; display: inline-flex; }
+.tb-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--progress); box-shadow: 0 0 0 2px var(--ground); }
+.tb-dot.busy { animation: tb-pulse 1.2s ease-in-out infinite; }
+@keyframes tb-pulse { 50% { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .tb-dot.busy { animation: none; } }
+.dl-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; font-size: 13px; }
+.dl-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 12px; font-size: 12.5px; color: var(--muted); }
+.dl-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 8px; border-radius: 7px; }
+.dl-row:hover { background: var(--hover); }
+.dl-file { width: 30px; height: 30px; flex: none; border-radius: 7px; background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.dl-main { flex: 1; min-width: 0; }
+.dl-name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-sub { font-size: 12px; color: var(--muted); }
+.dl-bar { height: 3px; border-radius: 2px; background: var(--fill2); margin-top: 5px; overflow: hidden; }
+.dl-bar span { display: block; height: 100%; width: 0; background: var(--progress); border-radius: 2px; transition: width .3s linear; }
+@media (prefers-reduced-motion: reduce) { .dl-bar span { transition: none; } }
+.dl-foot { font-size: 11.5px; padding: 8px 8px 4px; border-top: 1px solid var(--hair); margin-top: 4px; }
+/* Kit Pill and Tile (ui/kit/src/components.tsx), drawn as inline styles there; classes here. */
+.mk-pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--fill2); color: var(--muted); white-space: nowrap; flex: none; font-weight: 500; }
+.mk-pill.agent { background: var(--agent-wash); color: var(--agent-ink); }
+.mk-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.mk-site { width: 16px; height: 16px; flex: none; border-radius: 4px; background: var(--fill2); color: var(--muted); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const HR = 3600e3, NOW = new Date(2026, 11, 4, 16, 42).getTime(), DAY = 86400e3;
+  // Fictional visits. by: you | agent; run = the agent run's name; profile = a project profile.
+  let H = [
+    [NOW - 0.1 * HR, "Release checklist · Lantern", "https://lantern.example/releases/4-2", "you"],
+    [NOW - 0.4 * HR, "Fare comparison: Lisbon, 12 to 16 March", "https://fares.example/search?to=LIS", "agent", "Find March flights"],
+    [NOW - 0.45 * HR, "TAP flight 1361 · seat map", "https://air.example/flights/1361", "agent", "Find March flights"],
+    [NOW - 0.5 * HR, "Hotels near Alfama", "https://stays.example/lisbon/alfama", "agent", "Find March flights"],
+    [NOW - 1.6 * HR, "Pairing guide · Mini Relay", "https://docs.example.dev/relay/pairing", "you", null, "Relay"],
+    [NOW - 2.1 * HR, "Issue 482: sidebar loses focus after ⌘W", "https://tracker.example.org/issues/482", "you", null, "Relay"],
+    [NOW - 3.4 * HR, "Sourdough starter, day 4", "https://bakehouse.example/starter", "you"],
+    [NOW - 5.2 * HR, "Invoice 2026-118 · Northwind Studio", "https://billing.northwind.example/inv/118", "agent", "File December invoices"],
+    [NOW - DAY - 1 * HR, "Quarterly planning notes", "https://wiki.example.org/q1-planning", "you"],
+    [NOW - DAY - 2.5 * HR, "Weather · Porto", "https://weather.example/porto", "you"],
+    [NOW - DAY - 4 * HR, "Changelog · Harbour 3.1", "https://harbour.dev/changelog", "agent", "Summarise release notes"],
+    [NOW - DAY - 6 * HR, "Trail map: Serra da Estrela", "https://maps.example.com/?q=serra", "you"],
+    [NOW - 2 * DAY - 3 * HR, "Typography in small spaces", "https://essays.example/type-small", "you"],
+    [NOW - 2 * DAY - 5 * HR, "Lantern design review", "https://lantern.example/review", "you", null, "Relay"],
+  ].map((r, i) => ({ id: "h" + i, at: r[0], title: r[1], url: r[2], by: r[3], run: r[4] || "", profile: r[5] || "" }));
+  const TOTAL0 = 1284;
+  let total = TOTAL0;
+
+  const hostOf = (u) => u.replace(/^https?:\/\//, "").split(/[/?#]/)[0];
+  const hm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  const dayLabel = (t) => { const s = (x) => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); }; const diff = Math.round((s(NOW) - s(t)) / DAY); return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : new Date(t).toLocaleDateString("en-GB", { weekday: "long", month: "short", day: "numeric" }); };
+  const agentMarker = (run) => run ? `Agent · ${run.length > 40 ? run.slice(0, 39) + "…" : run}` : "Agent";
+
+  const page = `<div class="mk-app"><div class="br"><div class="int" id="hi-int"><div class="int-in">
+    <div style="display:flex;align-items:center;gap:12px"><span class="mk-tile">${I("history", 18)}</span><div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px"><h1 class="t-head" style="margin:0">History</h1></div><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px" id="hi-sub"></div></div><span id="hi-right"></span></div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <div style="flex:1;max-width:320px"><div style="position:relative"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 15)}</span><input id="hi-q" class="inp" type="text" placeholder="Search history" aria-label="Search history" style="padding-left:30px"></div></div>
+      <div role="tablist" aria-label="Who opened it" class="mini-seg" id="hi-by">${[["all", "All"], ["you", "You"], ["agent", "Agent"]].map(([v, l], i) => `<button type="button" role="tab" data-v="${v}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"${i === 0 ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div>
+      <span style="flex:1"></span><span class="muted" style="font-size:var(--fs-sm)">Private tabs never appear here.</span>
+    </div>
+    <div id="hi-list"></div>
+  </div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"], sections: [
+      { title: "Tabs", rows: [{ icon: "history", title: "History", sel: true, sub: "mini://history" }, { icon: "globe", title: "Release checklist · Lantern", sub: "lantern.example" }, { icon: "globe", title: "Pairing guide · Mini Relay", sub: "docs.example.dev" }] },
+      { title: "Agent", rows: [{ icon: "agent", title: "Find March flights", agent: true, meta: "3 pages" }] },
+    ] },
+    band: { url: "mini://history", secure: false, width: 360 },
+    bandRight: `<span class="tb-dl"><button type="button" class="ib" id="hi-dl" aria-label="Downloads, one in progress" aria-haspopup="dialog" title="Downloads">${I("download", 15)}</button><span class="tb-dot busy" id="hi-dot" aria-hidden="true"></span></span>`,
+    island: null,
+    panes: [{ app: "browser", title: "History", html: page }],
+  });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+  const S = { q: "", by: "all", confirm: false };
+
+  function rows() {
+    const q = S.q.trim().toLowerCase();
+    return H.filter((h) => (S.by === "all" || h.by === S.by) && (!q || q.split(/\s+/).every((w) => (h.title + " " + h.url + " " + h.run).toLowerCase().includes(w)))).sort((a, b) => b.at - a.at);
+  }
+  function draw() {
+    $("#hi-sub").textContent = `mini://history · ${total.toLocaleString("en-GB")} pages`;
+    $("#hi-right").innerHTML = S.confirm
+      ? `<span style="display:flex;gap:6px;align-items:center"><span class="muted">Delete all history?</span><button type="button" class="btn sm danger" id="hi-del">Delete</button><button type="button" class="btn sm" id="hi-cancel">Cancel</button></span>`
+      : `<button type="button" class="btn sm" id="hi-clear"${total ? "" : " disabled"}>${I("trash", 13)}Clear history</button>`;
+    const list = rows(), groups = [];
+    for (const h of list) { const l = dayLabel(h.at), g = groups[groups.length - 1]; if (g && g.label === l) g.entries.push(h); else groups.push({ label: l, entries: [h] }); }
+    $("#hi-list").innerHTML = !list.length
+      ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:48px 0;color:var(--muted);text-align:center"><span class="mk-tile">${I("history", 18)}</span><div style="font-weight:600;color:var(--ink)">${S.q || S.by !== "all" ? "No matching pages" : "No history yet"}</div><div style="font-size:var(--fs-sm)">${S.q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."}</div></div>`
+      : groups.map((g) => `<section aria-label="${esc(g.label)}"><div class="start-sec" style="margin:6px 0">${esc(g.label)}</div>${g.entries.map((h) => `<div class="hist-row" data-id="${h.id}"><span class="time num">${hm(h.at)}</span><span class="mk-site" aria-hidden="true">${esc(hostOf(h.url)[0].toUpperCase())}</span><button type="button" class="lnk" data-open="${h.id}" title="${esc(h.url)}"><span class="ti">${esc(h.title)}</span><span class="ho">${esc(hostOf(h.url))}</span></button>${h.profile && h.by === "you" ? `<span class="mk-pill" title="Visited in this project profile; opens there again">${esc(h.profile)}</span>` : ""}${h.by === "agent" ? `<span class="mk-pill agent" title="${esc("Run: " + h.run)}">${I("agent", 11)}${esc(agentMarker(h.run))}</span>` : ""}<button type="button" class="ib" data-rm="${h.id}" aria-label="${esc("Remove " + h.title + " from history")}" title="Remove from history">${I("x", 13)}</button></div>`).join("")}</section>`).join("");
+  }
+  function pickBy(v) {
+    S.by = v;
+    root.querySelectorAll("#hi-by button").forEach((b) => { const on = b.dataset.v === v; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    draw();
+  }
+  $("#hi-q").addEventListener("input", (e) => { S.q = e.target.value; draw(); });
+  $("#hi-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; S.q = ""; draw(); } if (e.key === "ArrowDown") { e.preventDefault(); const b = root.querySelector("[data-open]"); b && b.focus(); } });
+  root.addEventListener("keydown", (e) => {
+    const tab = e.target.closest('#hi-by [role="tab"]');
+    if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { const all = [...tab.parentElement.children], n = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; e.preventDefault(); pickBy(n.dataset.v); n.focus(); return; }
+    const lnk = e.target.closest("[data-open]");
+    if (lnk && (e.key === "ArrowDown" || e.key === "ArrowUp")) { const all = [...root.querySelectorAll("[data-open]")], i = all.indexOf(lnk), n = all[i + (e.key === "ArrowDown" ? 1 : -1)]; e.preventDefault(); if (n) n.focus(); else if (e.key === "ArrowUp") $("#hi-q").focus(); }
+    if (lnk && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); remove(lnk.dataset.open, true); }
+  });
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "f") { e.preventDefault(); $("#hi-q").focus(); } });
+
+  function remove(id, refocus) {
+    const i = H.findIndex((h) => h.id === id); if (i < 0) return;
+    const all = [...root.querySelectorAll("[data-open]")], at = all.findIndex((b) => b.dataset.open === id);
+    const gone = H.splice(i, 1)[0]; total--; draw();
+    if (refocus) { const next = root.querySelectorAll("[data-open]")[Math.min(at, root.querySelectorAll("[data-open]").length - 1)]; next ? next.focus() : $("#hi-q").focus(); }
+    Mini.toast({ text: "Removed from history", sub: gone.title, icon: "history", ms: 10000, undo: () => { H.push(gone); total++; draw(); } });
+  }
+  root.addEventListener("click", (e) => {
+    const tab = e.target.closest("#hi-by [data-v]"); if (tab) { pickBy(tab.dataset.v); return; }
+    const rm = e.target.closest("[data-rm]"); if (rm) { remove(rm.dataset.rm); return; }
+    const op = e.target.closest("[data-open]"); if (op) {
+      const h = H.find((x) => x.id === op.dataset.open);
+      Mini.toast({ text: "Opened in a new tab", sub: h.by === "you" && h.profile ? `${hostOf(h.url)} · in the ${h.profile} profile, where you visited it` : hostOf(h.url), icon: "globe" });
+      return;
+    }
+    if (e.target.closest("#hi-clear")) { S.confirm = true; draw(); $("#hi-cancel").focus(); return; }
+    if (e.target.closest("#hi-cancel")) { S.confirm = false; draw(); $("#hi-clear").focus(); return; }
+    if (e.target.closest("#hi-del")) {
+      const kept = H, n = total; H = []; total = 0; S.confirm = false; draw();
+      Mini.toast({ text: `Deleted ${n.toLocaleString("en-GB")} pages from history`, sub: "Undo for 10 seconds. Downloads and bookmarks stay.", icon: "trash", ms: 10000, undo: () => { H = kept; total = n; draw(); } });
+    }
+  });
+
+  // ---- Downloads: the band's button and its popover (apps/browser/src/ui/Downloads.tsx). One file is still coming in.
+  const MB = 1048576, fmt = (b) => b < MB ? Math.round(b / 1024) + " KB" : (b / MB).toFixed(1) + " MB";
+  let DL = [
+    { id: "d1", name: "lantern-4.2-release-notes.pdf", state: "started", got: 3.1 * MB, total: 8.4 * MB, pdf: true, path: "~/Downloads/lantern-4.2-release-notes.pdf" },
+    { id: "d2", name: "fares-lisbon-march.csv", state: "completed", secs: 1, agent: "Find March flights", path: "~/Downloads/fares-lisbon-march.csv" },
+    { id: "d3", name: "invoice-2026-118.pdf", state: "completed", secs: 3, pdf: true, agent: "File December invoices", path: "~/Downloads/invoice-2026-118.pdf" },
+    { id: "d4", name: "relay-pairing-diagram.png", state: "failed", secs: 12 },
+  ];
+  let unseen = 1, pop = null, timer = null;
+  const status = (d) => d.state === "started" ? `${fmt(d.got)} / ${fmt(d.total)}` : d.state === "cancelled" ? "Cancelled" : d.state === "failed" ? "Failed. Try the link again" : `Done${d.secs < 2 ? "" : ` · ${d.secs} s`}`;
+  const busy = () => DL.filter((d) => d.state === "started").length;
+  function dot() {
+    const b = busy(), btn = f.band.querySelector("#hi-dl"), d = f.band.querySelector("#hi-dot");
+    btn.setAttribute("aria-label", b ? "Downloads, one in progress" : "Downloads");
+    d.hidden = !(b || unseen); d.classList.toggle("busy", !!b);
+  }
+  function dlHtml() {
+    return `<div class="dl-head"><span style="font-weight:650;flex:1">Downloads</span>${DL.some((d) => d.state !== "started") ? `<button type="button" class="btn sm ghost" data-dl="clear">Clear</button>` : ""}</div>`
+      + (DL.length ? "" : `<div class="dl-empty">${I("download", 18)}<span>No downloads yet</span><span class="muted">Files you download show up here.</span></div>`)
+      + DL.map((d) => `<div class="dl-row"><span class="dl-file" aria-hidden="true">${I(d.state === "failed" ? "warn" : "file", 16)}</span><div class="dl-main"><div class="dl-name" title="${esc(d.name)}">${esc(d.name)}</div><div class="dl-sub"${d.state === "failed" ? ' style="color:var(--danger-ink)"' : ""} id="dl-sub-${d.id}">${esc(status(d))}${d.agent ? ` · <span style="color:var(--agent-ink)">Agent</span>` : ""}</div>${d.pdf && d.state === "completed" ? `<button type="button" class="btn sm ghost" data-dl="reader" data-id="${d.id}" style="margin-top:2px">Open in Reader</button>` : ""}${d.state === "started" ? `<div class="dl-bar" aria-hidden="true"><span id="dl-bar-${d.id}" style="width:${Math.round(d.got / d.total * 100)}%"></span></div>` : ""}</div>${d.path && d.state === "completed" ? `<button type="button" class="ib" data-dl="copy" data-id="${d.id}" aria-label="${esc("Copy the location of " + d.name)}" title="Copy location">${I("copy", 14)}</button>` : ""}${d.state === "started" ? `<button type="button" class="btn sm ghost" data-dl="cancel" data-id="${d.id}">Cancel</button>` : ""}<button type="button" class="ib" data-dl="rm" data-id="${d.id}" aria-label="${esc("Remove " + d.name + " from the list")}" title="Remove from the list">${I("x", 13)}</button></div>`).join("")
+      + `<div class="dl-foot muted">${busy() ? `${busy()} in progress` : "Files are saved to your Downloads folder."}</div>`;
+  }
+  function redraw() { if (pop) pop.el.innerHTML = dlHtml(); dot(); }
+  function openDl() {
+    unseen = 0; dot();
+    pop = Mini.popover({ anchor: f.band.querySelector("#hi-dl"), html: dlHtml(), width: 340, label: "Downloads", role: "dialog", onClose: () => { pop = null; } });
+    pop.el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-dl]"); if (!b) return;
+      const d = DL.find((x) => x.id === b.dataset.id), k = b.dataset.dl;
+      if (k === "clear") { DL = DL.filter((x) => x.state === "started"); }
+      else if (k === "rm") { DL = DL.filter((x) => x !== d); }
+      else if (k === "cancel") { d.state = "cancelled"; }
+      else if (k === "copy") { Mini.toast({ text: "Location copied", sub: d.path, icon: "copy" }); return; }
+      else if (k === "reader") { pop.close(); Mini.toast({ text: `Opened ${d.name} in Reader`, sub: "Beside this pane.", icon: "reader" }); return; }
+      redraw();
+      const first = pop && pop.el.querySelector("button"); first && first.focus();
+    });
+    const first = pop.el.querySelector("button"); first && first.focus();
+  }
+  f.band.querySelector("#hi-dl").addEventListener("click", () => { if (pop) pop.close(); else openDl(); });
+  // The download in progress keeps coming in; when it lands, the dot stays until the list is opened.
+  timer = setInterval(() => {
+    const d = DL.find((x) => x.state === "started"); if (!d) { clearInterval(timer); return; }
+    d.got = Math.min(d.total, d.got + 0.45 * MB);
+    if (d.got >= d.total) { d.state = "completed"; d.secs = 14; if (!pop) { unseen = 1; Mini.toast({ text: "Downloaded", sub: d.name, icon: "download", actions: [{ label: "Show", run: openDl }] }); } }
+    if (pop) { const s = pop.el.querySelector("#dl-sub-" + d.id), bar = pop.el.querySelector("#dl-bar-" + d.id); if (d.state === "started" && s && bar) { s.textContent = status(d); bar.style.width = Math.round(d.got / d.total * 100) + "%"; } else redraw(); } else dot();
+  }, Mini.reduced ? 2000 : 900);
+  draw(); dot();
+})();
+</script>
+</body>
+</html>

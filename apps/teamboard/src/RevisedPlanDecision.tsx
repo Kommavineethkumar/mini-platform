@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { mini } from "@mini/sdk";
+import { Button } from "@mini/kit";
+import { planFeedback, type AssignedAgentReviewPlan, type PublishedAgentRevision, type PublishedAgentSuccessor, type RevisedPlanChoice } from "./portal";
+import type { PlanReviewScope } from "./AssignedAgentPlanReview";
+
+type Pending = { witness: string };
+const digest = async (value: unknown) => [...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value))))]
+  .map(b => b.toString(16).padStart(2,"0")).join("");
+const witnessFor = (key: string, decision: RevisedPlanChoice) => digest([key,decision.decision,decision.feedback ?? null]);
+
+export function RevisedPlanDecision({scope,original,plan,current,decide,children}: {
+  scope:PlanReviewScope; original:AssignedAgentReviewPlan; plan:PublishedAgentRevision | PublishedAgentSuccessor; current:() => boolean; children?:ComponentChildren;
+  decide:(input?:RevisedPlanChoice) => Promise<RevisedPlanChoice | null>;
+}) {
+  const active = useRef(true), lock = useRef(false);
+  const [phase,setPhase] = useState<"busy"|"ready"|"pending"|"unmatched"|"error"|"recorded">("busy");
+  const [review,showReview] = useState<{ decision: RevisedPlanChoice["decision"] }>();
+  const exactReview = useRef<typeof review>();
+  const setDraft = (decision?: RevisedPlanChoice["decision"]) => {
+    exactReview.current = decision ? { decision } : undefined;
+    showReview(exactReview.current);
+  };
+  const draft = review?.decision;
+  const [note,showNote] = useState("");
+  const currentNote = useRef("");
+  const setNote = (next: string) => { currentNote.current = next; showNote(next); };
+  const [receipt,setReceipt] = useState<RevisedPlanChoice>();
+  const here = () => active.current && current();
+  const keyFor = async () => `teamboard.revised-plan-decision:${await digest([
+    scope.account,scope.workspace,scope.project ?? "",scope.reviewer,scope.task,scope.workflow,scope.revision,
+    original.id,original.digest,plan.id,plan.digest,...(plan.version === 3 ? [3,plan.parentId] : []),
+  ])}`;
+  const load = async (key:string) => {
+    const saved = await mini.kv.get<Pending>(key,scope.workspace);
+    if (saved != null && (typeof saved.witness !== "string" || !/^[a-f0-9]{64}$/.test(saved.witness)))
+      throw new Error("Invalid revised plan check.");
+    return saved ?? undefined;
+  };
+  const check = async (initial: boolean, input?:RevisedPlanChoice) => {
+    if (!here() || lock.current || (input && phase !== "ready")) return;
+    lock.current = true; setPhase("busy");
+    let hasPending = false;
+    try {
+      const key = await keyFor();
+      if (!here()) return;
+      let saved = await load(key);
+      if (!here()) return;
+      hasPending = !!saved;
+      if (saved && (initial || input)) { setPhase("pending"); return; }
+      if (input) {
+        const candidate = {witness:await witnessFor(key,input)};
+        if (!here()) return;
+        if (await mini.kv.compareExchange?.(key,undefined,candidate,scope.workspace) !== true) {
+          const other = await load(key);
+          if (here()) setPhase(other ? "pending" : "error");
+          return;
+        }
+        if (!here()) return;
+        saved = candidate; hasPending = true;
+      }
+      const result = await decide(input);
+      if (!here()) return;
+      if (!result) { setPhase(saved ? (input ? "pending" : "unmatched") : "ready"); return; }
+      if (saved) {
+        if (await witnessFor(key,result) !== saved.witness) { if (here()) setPhase("pending"); return; }
+        if (!here()) return;
+        if (await mini.kv.compareExchange?.(key,saved,undefined,scope.workspace) !== true)
+          throw new Error("Mini could not clear the exact revised decision.");
+      }
+      if (here()) { setReceipt(result); setDraft(undefined); setNote(""); setPhase("recorded"); }
+    } catch {
+      if (here()) setPhase(hasPending ? "pending" : "error");
+    } finally { lock.current = false; }
+  };
+  useEffect(() => {
+    active.current = true;
+    void check(true);
+    return () => { active.current = false; };
+  },[]);
+  const clean = planFeedback(note);
+  return <section aria-label={plan.version === 3 ? "Decision on version 3 plan" : "Decision on revised plan"}>
+    {phase === "busy" && <p role="status" class="gate-p">Checking the revised plan decision…</p>}
+    {phase === "pending" && <p role="status" class="gate-p">The revised plan decision needs checking. Mini will not submit it again.</p>}
+    {phase === "unmatched" && <p role="status" class="gate-p">Portal did not return a matching decision for this version. Mini kept your saved check and will not submit the decision again.</p>}
+    {phase === "error" && <p role="alert" class="gate-p">Mini could not verify the revised plan decision.</p>}
+    {(phase === "pending" || phase === "unmatched" || phase === "error") && <Button onClick={() => void check(false)}>{plan.version === 3 ? "Check version 3 decision" : "Check revised decision"}</Button>}
+    {phase === "recorded" && receipt && <>
+      <p role="status" class="gate-p">{receipt.decision === "signed-off" ? `Signed off on the ${plan.version === 3 ? "version 3" : "revised"} text plan.`
+        : `Changes requested on the ${plan.version === 3 ? "version 3" : "revised"} text plan.`} The card did not move.</p>
+      {receipt.decision === "changes-requested" && <>
+        <p class="gate-p" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{receipt.feedback}</p>{children}
+      </>}
+    </>}
+    {phase === "ready" && !draft && <>
+      <Button onClick={() => setDraft("signed-off")}>{plan.version === 3 ? "Review version 3 sign-off" : "Review revised plan sign-off"}</Button>
+      <Button onClick={() => setDraft("changes-requested")}>{plan.version === 3 ? "Request changes to version 3" : "Request changes to revised plan"}</Button>
+    </>}
+    {phase === "ready" && draft && <>
+      <p class="gate-p">This decision applies only to version {plan.version}. It does not mark the card Done or start Agent.</p>
+      {draft === "changes-requested" && <>
+        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note} onInput={event => { if (!lock.current && exactReview.current === review) setNote(event.currentTarget.value); }} /></label>
+        <p class="gate-p">The author can read this feedback. It does not create another revision.</p>
+      </>}
+      <Button disabled={draft === "changes-requested" && !clean} onClick={() => {
+        if (!review || exactReview.current !== review) return;
+        const latest = planFeedback(currentNote.current);
+        if (draft === "signed-off") void check(false,{decision:draft});
+        else if (latest) void check(false,{decision:draft,feedback:latest});
+      }}>{plan.version === 3 ? (draft === "signed-off" ? "Confirm version 3 sign-off" : "Confirm version 3 changes") :
+        (draft === "signed-off" ? "Confirm revised plan sign-off" : "Confirm revised plan changes")}</Button>
+      <Button onClick={() => { if (!lock.current && exactReview.current === review) { setDraft(); setNote(""); } }}>Cancel revised decision</Button>
+    </>}
+  </section>;
+}

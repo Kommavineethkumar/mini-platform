@@ -3,16 +3,21 @@
 //
 // Two sources, one ledger. An app suggests a widget of its own (`mini.widgets.suggest`, or a `relevance` rule on a widget surface);
 // Mini suggests from local usage counters (counts of apps opened and actions pressed, never content). Only the shell shows, only the
-// person adds: nothing in this file places anything.
+// person adds: nothing in this file places anything. From the same counters Mini also suggests one small app to build, for a few
+// actions of different apps pressed often (`appToBuild`); it is a `build` suggestion with `steps`, held under the Builder's id.
 //
 //   Limits  per app 3 a day and 1 an hour (the 4th in a day is dropped); across apps and usage together 6 a day; one visible per app;
-//           the same suggestion dismissed twice is dropped for good; "Not now" hides it for 7 days; it expires at `until`.
+//           the same suggestion dismissed twice is dropped for good; "Not now" hides it for 7 days (and with it every other app
+//           to build); it expires at `until`.
 //   Blocked while locked, Presenting, in Do Not Disturb, when the organisation says `dashboard.proactive: off`, and for usage suggestions
 //           when the person switched them off. A blocked suggestion is dropped at intake and hidden if already waiting.
 import { SUGGESTION_LIMITS as L, cleanReason, relevanceHolds, relevanceOf, type SuggestionCard, type SuggestionKind, type SuggestionSource } from "@mini/types";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+
+/** One action an app to build would bring together. Ids only: the titles are looked up when a card or a sentence is made. */
+export interface Step { app: string; action: string }
 
 /** A suggestion waiting on a shelf. */
 export interface Suggestion {
@@ -22,6 +27,8 @@ export interface Suggestion {
   app: string;
   widget?: string;
   action?: string;
+  /** `build`, for an app instead of a widget: the actions it would bring together. `app` is then the Builder. */
+  steps?: Step[];
   reason: string;
   createdAt: number;
   /** Expires then (ms). */
@@ -40,6 +47,8 @@ export interface Ledger {
   added: string[];
   neverApps: string[];
   neverUsage: boolean;
+  /** Single suggestions the person refused for good ("Don't suggest" › "This one"), by id. Absent in a ledger kept before it. */
+  refused?: string[];
 }
 
 export interface SuggestionState { ledger: Ledger; visible: Suggestion[] }
@@ -60,7 +69,7 @@ export interface Gate {
 
 export type DropReason =
   | "policy" | "locked" | "presenting" | "focus" | "never" | "usage_off" | "added" | "dismissed" | "snoozed" | "expired"
-  | "one_visible" | "app_hour" | "app_day" | "day" | "invalid";
+  | "one_visible" | "app_hour" | "app_day" | "day" | "invalid" | "refused";
 export type Outcome = { accepted: true; refreshed?: boolean } | { accepted: false; reason: DropReason };
 
 /** The words for a dropped suggestion (returned to the app that sent it). */
@@ -70,6 +79,7 @@ export const DROP_TEXT: Record<DropReason, string> = {
   dismissed: "The person dismissed this suggestion twice.", snoozed: "The person said not now.", expired: "The suggestion had already expired.",
   one_visible: "This app already has a suggestion on screen.", app_hour: "At most one suggestion an hour from one app.",
   app_day: "At most three suggestions a day from one app.", day: "At most six suggestions a day.", invalid: "The suggestion is not valid.",
+  refused: "The person asked not to see this suggestion again.",
 };
 
 /** The reason a gate blocks everything, if it does. */
@@ -90,6 +100,7 @@ export interface Candidate {
   app: string;
   widget?: string;
   action?: string;
+  steps?: Step[];
   reason: string;
   /** Ms; absent: the default life. */
   until?: number;
@@ -111,8 +122,11 @@ export function offer(st: SuggestionState, c: Candidate, now: number, gate: Gate
   if (lg.neverApps.includes(c.app)) return drop("never");
   if (c.source === "usage" && (lg.neverUsage || !gate.usageOn)) return drop(lg.neverUsage ? "never" : "usage_off");
   if (lg.added.includes(c.id)) return drop("added");
+  if (lg.refused?.includes(c.id)) return drop("refused");
   if ((lg.dismissed[c.id] ?? 0) >= L.dismissalsToDrop) return drop("dismissed");
   if ((lg.snoozed[c.id] ?? 0) > now) return drop("snoozed");
+  // "Not now" on an app to build covers every app to build: the same actions less one are not asked about a minute later.
+  if (c.steps && Object.entries(lg.snoozed).some(([id, t]) => id.startsWith(APP_TO_BUILD) && t > now)) return drop("snoozed");
 
   const same = st.visible.find((v) => v.id === c.id);
   if (same) {
@@ -127,7 +141,7 @@ export function offer(st: SuggestionState, c: Candidate, now: number, gate: Gate
   }
   if (lg.shown.filter((s) => s.at > now - DAY).length >= L.perDay) return drop("day");
 
-  const s: Suggestion = { id: c.id, source: c.source, kind: c.kind, app: c.app, widget: c.widget, action: c.action, reason, createdAt: now, until };
+  const s: Suggestion = { id: c.id, source: c.source, kind: c.kind, app: c.app, widget: c.widget, action: c.action, steps: c.steps, reason, createdAt: now, until };
   return { state: { ledger: { ...lg, shown: [...lg.shown, { id: c.id, app: c.app, source: c.source, at: now }] }, visible: [...st.visible, s] }, outcome: { accepted: true } };
 }
 
@@ -158,6 +172,11 @@ export function notNow(st: SuggestionState, id: string, now: number): Suggestion
 /** "Don't suggest this" for an app: nothing more from it, and what waits goes. */
 export function neverForApp(st: SuggestionState, app: string): SuggestionState {
   return { ledger: { ...st.ledger, neverApps: st.ledger.neverApps.includes(app) ? st.ledger.neverApps : [...st.ledger.neverApps, app] }, visible: without(st, (v) => v.app === app) };
+}
+/** "Don't suggest" › "This one": this suggestion never again; the app's other suggestions and usage ones stay. */
+export function neverThis(st: SuggestionState, id: string): SuggestionState {
+  const refused = st.ledger.refused ?? [];
+  return { ledger: { ...st.ledger, refused: refused.includes(id) ? refused : [...refused, id].slice(-200) }, visible: without(st, (v) => v.id === id) };
 }
 /** "Don't suggest from my usage": no usage suggestion any more (the shell also switches the counters off). */
 export function neverUsage(st: SuggestionState): SuggestionState {
@@ -213,6 +232,82 @@ export function usageCandidates(summary: UsageApp[], apps: Map<string, AppInfo>,
   return out;
 }
 
+/** Ids of apps to build start with this. */
+const APP_TO_BUILD = "usage:app:";
+/** A title as it goes into a card or a sentence: one line, at most 32 characters. */
+const shortTitle = (v: string): string => Array.from(cleanReason(v)).slice(0, 32).join("").trim();
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** A short, stable id for a set of steps (FNV-1a, 32 bits). */
+function stepsId(steps: Step[]): string {
+  let h = 0x811c9dc5;
+  for (const ch of steps.map((s) => key(s.app, s.action)).join("+")) h = Math.imul(h ^ (ch.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return APP_TO_BUILD + h.toString(36);
+}
+
+/**
+ * Mini's suggestion of a small app to build, from the counters: at most one. The rule, on this device and with no model:
+ *
+ *   an action counts when the person pressed it at least `usageActions` times in the window, it belongs to an installed app that is
+ *   switched on (not the Builder), it has a title, and no widget of that app already shows it;
+ *   the `usageAppActions` most pressed of these are taken (ties by app id, then action id); when they all belong to one app, the
+ *   last gives way to the most pressed action of another app, and with no such action nothing is suggested: one app already
+ *   holds them all.
+ *
+ * Nothing is suggested without the Builder installed and switched on, since the card opens it. The candidate carries ids and a
+ * count of actions; no title, no number of presses and no content.
+ */
+export function appToBuild(summary: UsageApp[], apps: Map<string, AppInfo>, builder: string): Candidate | null {
+  if (!apps.get(builder)?.enabled) return null;
+  const hot: (Step & { count: number })[] = [];
+  for (const u of summary) {
+    const app = apps.get(u.app);
+    if (!app?.enabled || u.app === builder) continue;
+    const shown = new Set(app.widgets.map((w) => w.action).filter(Boolean));
+    for (const a of u.actions) {
+      if (a.count < L.usageActions || shown.has(a.action)) continue;
+      const def = app.actions.find((x) => x.id === a.action);
+      if (def && shortTitle(def.title) && shortTitle(app.name)) hot.push({ app: u.app, action: a.action, count: a.count });
+    }
+  }
+  hot.sort((a, b) => b.count - a.count || byText(a.app, b.app) || byText(a.action, b.action));
+  const picked = hot.slice(0, L.usageAppActions);
+  if (picked.length < L.usageAppActions) return null;
+  if (new Set(picked.map((p) => p.app)).size < L.usageAppApps) {
+    const only = picked[0]?.app;
+    const other = hot.find((h) => h.app !== only);
+    if (!other) return null;
+    picked[picked.length - 1] = other;
+  }
+  // Ordered by id, not by count: the same set gives the same id and the same sentence, whichever was pressed most.
+  const steps = picked.map(({ app, action }) => ({ app, action })).sort((a, b) => byText(a.app, b.app) || byText(a.action, b.action));
+  return { id: stepsId(steps), source: "usage", kind: "build", app: builder, steps, reason: `You use these ${steps.length} actions often` };
+}
+
+/** The titles of each step, or `null` when an app or an action is gone or switched off. */
+function stepTitles(steps: Step[], apps: Map<string, AppInfo>): { appName: string; actionTitle: string }[] | null {
+  const out: { appName: string; actionTitle: string }[] = [];
+  for (const s of steps) {
+    const app = apps.get(s.app);
+    const def = app?.enabled ? app.actions.find((x) => x.id === s.action) : undefined;
+    const appName = app ? shortTitle(app.name) : "", actionTitle = def ? shortTitle(def.title) : "";
+    if (!appName || !actionTitle) return null;
+    out.push({ appName, actionTitle });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * The sentence the Builder starts from for an app to build: "A small app with a button for each of these: Search notes (Notes),
+ * New event (Schedule) and Start timer (Timer)". Made of fixed words and the titles of the actions and their apps, nothing else:
+ * no counts, no times, no content. `null` when a step can no longer be named.
+ */
+export function buildSentence(steps: Step[], apps: Map<string, AppInfo>): string | null {
+  const parts = stepTitles(steps, apps)?.map((t) => `${t.actionTitle} (${t.appName})`);
+  if (!parts) return null;
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
+  return `A small app with a button for each of these: ${list}`;
+}
+
 /**
  * Suggestions apps asked for with a `relevance` rule on a widget surface. A rule with a condition needs the widget's data (`data` by
  * `app/widget`); without it the rule cannot be judged and is skipped. A rule with no condition always holds.
@@ -247,6 +342,10 @@ export function cardOf(s: Suggestion, apps: Map<string, AppInfo>): SuggestionCar
   const w = s.widget ? app.widgets.find((x) => x.id === s.widget) : undefined;
   if (s.kind === "add" && !w) return null;
   const act = s.action ? app.actions.find((x) => x.id === s.action) : undefined;
+  if (s.steps) {
+    const steps = stepTitles(s.steps, apps);
+    return steps && app.enabled ? { id: s.id, source: s.source, kind: s.kind, app: s.app, appName: app.name, steps, reason: s.reason, createdAt: s.createdAt } : null;
+  }
   return { id: s.id, source: s.source, kind: s.kind, app: s.app, appName: app.name, widget: s.widget, widgetTitle: w?.title, action: s.action, actionTitle: act?.title, reason: s.reason, createdAt: s.createdAt };
 }
 
@@ -257,6 +356,10 @@ export const USAGE_KEY = "dashboard.suggestions.usage";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strs = (v: unknown, max = 200): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length <= 300).slice(0, max) : []);
+const stepList = (v: unknown): Step[] | undefined => {
+  const out = Array.isArray(v) ? v.filter(isObj).flatMap((s) => (typeof s.app === "string" && typeof s.action === "string" ? [{ app: s.app, action: s.action }] : [])).slice(0, 8) : [];
+  return out.length ? out : undefined;
+};
 const nums = (v: unknown): Record<string, number> => {
   const out: Record<string, number> = {};
   if (isObj(v)) for (const [k, n] of Object.entries(v)) if (typeof n === "number" && Number.isFinite(n) && Object.keys(out).length < 500) out[k] = n;
@@ -270,8 +373,8 @@ export function parseState(v: unknown): SuggestionState {
   const shown = Array.isArray(l.shown) ? l.shown.filter(isObj).flatMap((s) => (typeof s.id === "string" && typeof s.app === "string" && typeof s.at === "number" ? [{ id: s.id, app: s.app, source: (s.source === "usage" ? "usage" : "app") as SuggestionSource, at: s.at }] : [])).slice(-100) : [];
   const visible = Array.isArray(v.visible)
     ? v.visible.filter(isObj).flatMap((s) => (typeof s.id === "string" && typeof s.app === "string" && typeof s.reason === "string" && typeof s.createdAt === "number" && typeof s.until === "number"
-      ? [{ id: s.id, source: (s.source === "usage" ? "usage" : "app") as SuggestionSource, kind: (s.kind === "build" ? "build" : "add") as SuggestionKind, app: s.app, widget: typeof s.widget === "string" ? s.widget : undefined, action: typeof s.action === "string" ? s.action : undefined, reason: cleanReason(s.reason), createdAt: s.createdAt, until: s.until }]
+      ? [{ id: s.id, source: (s.source === "usage" ? "usage" : "app") as SuggestionSource, kind: (s.kind === "build" ? "build" : "add") as SuggestionKind, app: s.app, widget: typeof s.widget === "string" ? s.widget : undefined, action: typeof s.action === "string" ? s.action : undefined, steps: stepList(s.steps), reason: cleanReason(s.reason), createdAt: s.createdAt, until: s.until }]
       : [])).slice(0, 12)
     : [];
-  return { ledger: { shown, dismissed: nums(l.dismissed), snoozed: nums(l.snoozed), added: strs(l.added), neverApps: strs(l.neverApps), neverUsage: l.neverUsage === true }, visible };
+  return { ledger: { shown, dismissed: nums(l.dismissed), snoozed: nums(l.snoozed), added: strs(l.added), neverApps: strs(l.neverApps), neverUsage: l.neverUsage === true, ...(Array.isArray(l.refused) ? { refused: strs(l.refused).slice(-200) } : {}) }, visible };
 }

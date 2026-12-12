@@ -1,0 +1,26 @@
+/* Passing paper (Labs): the pass dialog and "What crossed" (frame/PassingPaper.tsx). The dialog itself wears shareLayout.css. */
+.pp-preview { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--private-wash); color: var(--private); line-height: 1.4; }
+.pp-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); }
+.pp-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 320px; overflow: auto; }
+.pp-entry { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15); border-radius: var(--r-sm); }
+.pp-entry + .pp-entry { border-top: 1px solid var(--hair); }
+.pp-what { overflow-wrap: anywhere; }
+.pp-meta { color: var(--muted); font-size: var(--fs-meta); }
+.pp-entry.live .pp-what { color: var(--private); }
+.pp-row .grow, .pp-entry .grow { flex: 1; min-width: 0; }
+/* On this device: the line over the Rooms list, and the band on a pane lent into this room (frame/PassingPaper.tsx `LentBand`). */
+.pp-device { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--raised); color: var(--muted); line-height: 1.4; }
+.pp-band { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px dashed var(--hair2, var(--hair)); background: var(--private-wash); color: var(--private); font-size: var(--fs-sm); }
+.pp-band .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The owner's side (round three): the dashed "Lent to" strip on a pane that is lent now (frame/PassingPaper.tsx `LentToStrip`). */
+.pp-strip { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px dashed var(--private); border-radius: var(--r-sm); margin: var(--sp-1) var(--sp-15) 0; color: var(--private); font-size: var(--fs-sm); }
+.pp-strip .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Reading a view-only lend (frame/LentScroll.tsx): an empty layer over the locked body that only scrolls. The frame above it is
+   inert, so hit-testing passes through to this layer; its focus shows as a ring on the pane, since the frame covers the layer. */
+.pp-scroll { position: absolute; touch-action: none; outline: none; }
+.pane:has(> .pp-scroll:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Drag it over (round twenty-five, frame/paperDrop.ts): while a pane is lifted, each other Room's row in the Rooms sidebar is
+   marked as a place to pass it; the row under the pointer lights up (rooms.css `data-over`) and says what letting go does. */
+.rm-row[data-pp-drop] { outline: 1px dashed var(--private); outline-offset: -2px; }
+.rm-row[data-pp-drop="hot"] { outline-style: solid; }
+.rm-row[data-pp-drop="hot"] .meta { color: var(--private); }

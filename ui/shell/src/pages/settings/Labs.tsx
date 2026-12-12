@@ -1,0 +1,106 @@
+// Settings › Labs: one switch per idea from the Mini design hub. The ones that already work fully start on; the rest start
+// off. The list and the switches live in state/labs.ts; this page only shows them.
+import { Fragment } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { Section, Toggle } from "@mini/kit";
+import { api } from "../../api/client";
+import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { apps, boot, readSetting } from "../../state/store";
+import { humanError } from "../common/errors";
+import { useLoad } from "../common/hooks";
+import type { PageProps } from "../common/shell";
+import { saveSetting } from "./core";
+import { SeamsThisSession } from "./LabSeams";
+import { CablesNow } from "./LabCables";
+import { StainHealth } from "./LabStain";
+import { StainKeptOpener } from "./StainKept";
+import { Setting, SettingGroup } from "./SettingsUi";
+
+/** Row id (`data-setting`) for a lab, used by Settings search. */
+export const labRowId = (id: LabId): string => `lab-${id}`;
+
+type Switches = Partial<Record<LabId, boolean>>;
+
+/**
+ * Every lab's switch, from one read of core settings and one per app that owns a lab (not one per lab). A lab whose
+ * app is missing reads as off; a lab whose settings could not be read is left out, so its row can say so instead of
+ * showing a guess.
+ */
+async function readSwitches(installed: ReadonlySet<string> | null): Promise<Switches> {
+  const appIds = [...new Set(LABS.flatMap((l) => (l.switch.kind === "app" && !labNeeds(l, installed) ? [l.switch.app] : [])))];
+  const [core, ...perApp] = await Promise.all([
+    api.coreSettings().catch(() => null),
+    ...appIds.map((id) => api.settings(id).catch(() => null)),
+  ]);
+  const byApp = new Map(appIds.map((id, i) => [id, perApp[i] ?? null]));
+  const out: Switches = {};
+  for (const l of LABS) {
+    const dflt = l.defaultOn === true;
+    if (labNeeds(l, installed)) out[l.id] = false;
+    else if (l.switch.kind === "core") { if (core) out[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), dflt); }
+    else { const s = byApp.get(l.switch.app); if (s) out[l.id] = labOn(s[l.switch.key], dflt); }
+  }
+  return out;
+}
+
+export function Labs(props: PageProps) {
+  // An app lab whose app is not installed has no switch to read or turn: say which app it needs instead. The app list
+  // only answers that once the shell has loaded it (an empty list is then a real answer: nothing is installed).
+  const installed = boot.value.state === "ready" || apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
+  const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
+  const load = useLoad(() => readSwitches(installed), [needsKey]);
+  // One save at a time. The switches stay enabled while it runs: disabling the one just pressed would drop keyboard focus.
+  const saving = useRef(false);
+  const [failed, setFailed] = useState<{ id: LabId; text: string } | null>(null);
+
+  const flip = async (lab: Lab, on: boolean) => {
+    if (saving.current) return;
+    saving.current = true;
+    setFailed(null);
+    try {
+      await setLab(lab, on, saveSetting);
+      await load.reload();
+      props.toast(on ? `${lab.name} is on. Look in ${lab.where}.` : `${lab.name} is off.`);
+    } catch (e) {
+      // The switch shows what the host holds, so it never moved; say why, on the row the person is looking at.
+      setFailed({ id: lab.id, text: `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}` });
+      await load.reload();
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  return (
+    <Section title="Labs" sub="New ideas from the design hub. The ones that already work fully are on; the rest wait until you turn them on. You can turn any of them off at any time.">
+      <SettingGroup id="labs">
+        {LABS.map((lab) => {
+          const value = load.data?.[lab.id];
+          const on = value === true;
+          const needs = labNeeds(lab, installed);
+          // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
+          const base = labWaitsOn(lab, load.data);
+          const unread = !needs && !!load.data && value === undefined;
+          const state = needs ? `Needs ${needs}, which is not installed.`
+            : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
+            : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
+          const sub = (
+            <>
+              {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+              {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
+            </>
+          );
+          return (
+            <Fragment key={lab.id}>
+              <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
+                control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
+              {lab.id === "stain" && on && <StainHealth />}
+              {lab.id === "stain" && on && <StainKeptOpener />}
+              {lab.id === "seams" && on && <SeamsThisSession />}
+              {lab.id === "cables" && on && <CablesNow />}
+            </Fragment>
+          );
+        })}
+      </SettingGroup>
+    </Section>
+  );
+}

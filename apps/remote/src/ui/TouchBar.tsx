@@ -2,12 +2,13 @@
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
 import { useCallback, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Chip, EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout } from "../model";
 import { ActionSheet } from "./ActionSheet";
+import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
-import { RequestCard, decide } from "./Requests";
+import { QuickOffers, RequestCard } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
 
@@ -92,15 +93,12 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
           <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => pickSource("relay")}>
             <Icon name="globe" size={14} />Follow Relay
           </button>
-          <button
-            type="button"
-            aria-pressed={relay.followHostApps}
-            class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+          <Chip
+            pressed={relay.followHostApps}
             title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+            lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
             onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
-          >
-            <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
-          </button>
+          >Follow App Opens</Chip>
         </>
       ) : (
         <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
@@ -167,11 +165,11 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   return (
     <div class={`tb-wrap tb-${layout}`}>
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
-        <div class="tb-left">
+        <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
           <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
-            {ctl.target.following ? <span class="tag auto">{autoLabel}</span> : <span class="tag pinned"><Icon name="pin" size={10} />Pinned</span>}
+            {ctl.target.following ? <Chip tone="ok" size="sm">{autoLabel}</Chip> : <Chip tone="progress" size="sm" icon="pin">Pinned</Chip>}
             <Icon name="down" size={11} />
           </button>
           <FollowToggle ctl={ctl} />
@@ -181,10 +179,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
                 <span class="pulse" aria-hidden="true" />{reqs.length} Need You
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
-                <>
-                  <button type="button" class="tb-btn sm ok" aria-label={`Approve: ${first.summary}`} onClick={() => void decide(ctl, first, "allow_once")}><FeedbackIcon state={ctl.feedback[`req:${first.id}:allow_once`]} icon="check" size={12} />Approve</button>
-                  <button type="button" class="tb-btn sm danger" aria-label={`Deny: ${first.summary}`} onClick={() => void decide(ctl, first, "deny")}><FeedbackIcon state={ctl.feedback[`req:${first.id}:deny`]} icon="x" size={12} />Deny</button>
-                </>
+                <QuickOffers ctl={ctl} req={first} />
               ) : first ? (
                 <button type="button" class="tb-btn sm ok" onClick={() => toggle("needs")}><Icon name="info" size={12} />Answer</button>
               ) : null}
@@ -196,7 +191,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
         <div class="tb-right">
           {(alerts > 0 || ctl.snapshot.shell.dnd.enabled || ctl.snapshot.shell.presenting) || layout !== "deck" ? (
-            <button type="button" class={`tb-pill alerts${ctl.snapshot.shell.dnd.enabled ? " dnd" : ""}`} data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
+            <button type="button" class={`tb-pill alerts${ctl.snapshot.shell.dnd.enabled ? " dnd" : ""}`} data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
               <Icon name={ctl.snapshot.shell.dnd.enabled ? "eyeoff" : ctl.snapshot.shell.presenting ? "eye" : "bell"} size={14} />
               {alerts > 0 && <span class="num">{alerts}</span>}
             </button>
@@ -204,7 +199,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           {onExpand && <button type="button" class="tb-btn icon" aria-label={expandLabel ?? "Expand"} title={expandLabel ?? "Expand"} onClick={onExpand}><Icon name={strip ? "popout" : "minus"} size={14} /></button>}
           {onDetach && <button type="button" class="tb-btn icon" aria-label="Detach window" title="Detach window" onClick={onDetach}><Icon name="window" size={14} /></button>}
           {onPair && (
-            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
+            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
               <Icon name="qr" size={14} />{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}
@@ -224,12 +219,14 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 /** The middle of the strip: live status, then top-bar, pinned, one-tap and input actions. */
 export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null }) {
   const live = liveStatus(ctl.snapshot, app, ctl.target.source);
-  const now = useNow(!!live?.endsAt, 1000);
+  const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const { topbar, pinned, quick, inputs } = ctl.layout;
   const fb = (k: string) => ctl.feedback[k];
-  if (!app) return <div class="tb-scrub empty"><span class="muted">Open an app in Mini to control it here.</span></div>;
+  // Labs, Pocket Mini: with it on, a press here counts towards the fan's order for this app (on this device, counts only).
+  const counted = (key: string) => { if (ctl.settings.labsPocket && app) notePocketUse(app.id, key); };
+  if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const btn = (a: RemoteActionSchema, kind: "pin" | "quick" | "input") => (
-    <button type="button" class={`tb-btn act ${kind}`} title={a.description ?? a.title} onClick={() => launch(ctl, app, a.id, { action: a })}>
+    <button type="button" class={`tb-btn act ${kind}`} title={a.description ?? a.title} onClick={() => { counted(`act:${a.id}`); launch(ctl, app, a.id, { action: a }); }}>
       <FeedbackIcon state={fb(`act:${a.id}`)} icon={kind === "pin" ? "star" : kind === "input" ? "edit" : a.sideEffect === "destructive" ? "trash" : "zap"} size={13} />
       <span>{a.title}</span>{kind === "input" && <span class="more" aria-label="needs input">…</span>}
     </button>
@@ -258,7 +255,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
       )}
       {topbar.map(({ topbar: t, action }) => (
         <button type="button" class={`tb-btn act topbar${t.hidden ? " hidden-tb" : ""}`} title={t.shortcut ? `${t.title} (${t.shortcut})` : t.title}
-          onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>
+          onClick={() => { counted(`tb:${t.id}`); launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` }); }}>
           <FeedbackIcon state={fb(`tb:${t.id}`)} icon={t.icon} size={13} /><span>{t.title}</span>
         </button>
       ))}

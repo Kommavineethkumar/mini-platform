@@ -1,8 +1,8 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
-// export and Delete Browsing Data.
+// export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
 import { useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -13,7 +13,14 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
-import { levelNote, unlockText } from "./privacyModel";
+import { GlanceSection } from "./PrivacyGlance";
+import { RecallSection } from "./PrivacyRecall";
+import { TapeSection } from "./PrivacyTape";
+import { JournalSection } from "./PrivacyJournal";
+import { ClipboardSection } from "./PrivacyClipboard";
+import { ReceiptSection } from "./PrivacyReceipt";
+import { TouchSection } from "./PrivacyTouch";
+import { CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRange, type ClearWho, clearBody, clearQuestion, clearWarning, clearedLine, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
@@ -28,31 +35,50 @@ const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
 ];
 const SOURCE: Record<string, string> = { org_max: "Your organization limits this.", org_hold: "Your organization keeps this for at least this long." };
 
-export function Privacy(_props: PageProps) {
+export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
   const s = st.data;
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
-      {st.error && !s ? <ErrorState error={st.error} onRetry={st.reload} title="Mini cannot read its protection status" />
+      <DataLocationLink navigate={props.navigate} />
+      {st.error && !s ? <ErrorState error={st.error} cause={st.cause} onRetry={st.reload} title="Mini cannot read its protection status" safe="Nothing about how your data is protected was changed." />
         : !s ? <Loading rows={4} />
-        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "8px 0 14px" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
-        : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "8px 0 14px" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
-        : <Ready s={s} reload={() => void st.reload()} />}
+        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
+        : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
+        : <Ready s={s} reload={() => void st.reload()} navigate={props.navigate} />}
     </>
   );
 }
 
-function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
+/** UPD-07: a line pointing to Settings › About › Where your data lives (AboutData.tsx), shown in every protection state. */
+export function DataLocationLink({ navigate }: { navigate?: PageProps["navigate"] }) {
+  return (
+    <SettingGroup id="data-location-group">
+      <Setting id="data-location-link" title="Where your data lives"
+        sub="The folder Mini keeps your data in, what uninstalling keeps, and how to remove it."
+        control={navigate ? <Button onClick={() => navigate("settings", { section: "about", row: "data-location" })}>Show in About</Button> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Settings › About</span>} />
+    </SettingGroup>
+  );
+}
+
+function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () => void; navigate?: PageProps["navigate"] }) {
   return (
     <>
       <Status s={s} />
+      <ReceiptSection />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <WidgetsSection />
+      <GlanceSection />
+      <TouchSection navigate={navigate} />
       <ReleaseSection />
       <RetentionSection />
+      <RecallSection />
+      <TapeSection />
+      <JournalSection />
+      <ClipboardSection />
       <SealedSection />
       <BackupSection />
       <ExportSection />
@@ -67,13 +93,13 @@ function Status({ s }: { s: DataProtectionStatus }) {
     <SettingGroup id="privacy-status">
       <Setting id="protection" title="Protection" sub={unlockText(s)}
         control={<Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>} />
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
-        <div style={{ padding: "0 0 12px" }}>
-          <div style={{ fontSize: "var(--fs-sm)", marginBottom: 4 }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
+        <div style={{ padding: "0 0 var(--sp-3)" }}>
+          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
           <ProgressLine value={m.state?.fraction ?? 0} />
         </div>
-      ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
+      ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
     </SettingGroup>
   );
 }
@@ -97,7 +123,7 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560} onClose={() => { /* must confirm */ }}
           footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
           <RecoveryKeyBox doc={doc} />
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontWeight: 600, fontSize: textPx(13.5) }}><input type="checkbox" checked={saved} onChange={(e) => setSaved((e.target as HTMLInputElement).checked)} />I saved my recovery key</label>
+          <Checkbox checked={saved} onChange={setSaved} label={<b>I saved my recovery key</b>} />
           <ErrorNote error={act.error} />
         </Dialog>
       )}
@@ -115,17 +141,17 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
       <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
         help={s.hasPassphrase && !s.hasOsSlot ? "This computer has no keychain Mini can use, so the passphrase cannot be removed." : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
         control={!open ? (
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>
             {s.hasPassphrase && <Button kind="ghost" disabled={act.busy || !s.hasOsSlot} onClick={async () => { if (await act.run(() => api.dpRemovePassphrase())) reload(); }}>Remove passphrase</Button>}
           </div>
         ) : undefined} />
       {open && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 360, padding: "0 0 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", maxWidth: 360, padding: "0 0 var(--sp-35)" }}>
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
-          <div style={{ display: "flex", gap: 8 }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
         </div>
       )}
       {!open && <ErrorNote error={act.error} />}
@@ -167,9 +193,9 @@ function RetentionSection() {
   return (
     <SettingGroup id="retention" title="How long Mini keeps things" sub="Older items are deleted once a day. 0 keeps them until you delete them.">
       {d.preview.count > 0 && d.preview.answered === null && (
-        <div style={{ padding: "4px 0 12px" }}>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{d.preview.count} conversations and saved terminal texts are older than {d.classes.transcripts.days} days and will be deleted soon.</div>
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("keep")); if (v) r.set(v); }}>Keep them</Button>
             <Button size="sm" kind="danger" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("delete")); if (v) r.set(v); }}>Delete them</Button>
           </div>
@@ -183,22 +209,37 @@ function RetentionSection() {
         );
       })}
       <ErrorNote error={act.error} />
-      <div style={{ padding: "4px 0 12px" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
+      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
       <ClearHistory />
     </SettingGroup>
   );
 }
 
-function ClearHistory() {
+/**
+ * Delete browsing data (SET-23): whose visits, the time range, what it covers, then the button that deletes. Only what the host's
+ * clear op supports is offered (privacyModel.ts CLEAR_WHO); the result line is the op's own count. Exported for its test.
+ */
+export function ClearHistory() {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<number | undefined>();
+  const [range, setRange] = useState<ClearRange>("all");
+  const [who, setWho] = useState<ClearWho>("everyone");
   const act = useAction();
   return (
     <>
-      <Setting id="delete-history" title="Delete browsing data" sub={`Clears your browsing history everywhere Mini keeps it.${done !== undefined ? ` Cleared ${done} visits.` : ""}`}
+      <Setting id="delete-history-who" title="Whose visits" sub={who === "agent" ? "Every page the agent opened, from any time." : "Your visits and the agent's."}
+        control={<Segmented<ClearWho> label="Whose visits" items={CLEAR_WHO} value={who} onChange={setWho} />} />
+      {/* The range comes first: it is chosen before the button that acts on it. The agent-only clear has no range. */}
+      {who === "everyone" && (
+        <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
+          control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
+      )}
+      <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={CLEAR_NOT_COVERED} />
+      <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {open && <ConfirmDialog title="Delete all browsing history?" sub="Visits by you and by the agent are deleted. This cannot be undone." confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => api.clearBrowsingHistory({})); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}</div>}
+      {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
+        onConfirm={async () => { const r = await act.run(() => api.clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -208,9 +249,9 @@ function SealedSection() {
   return (
     <SettingGroup id="sealed" title="What is sealed" sub="Sealed means encrypted on disk and opened only inside Mini.">
       {d.data ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, padding: "8px 0 14px" }}>
-          <div><b style={{ fontSize: textPx(12.5) }}>Sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
-          <div><b style={{ fontSize: textPx(12.5) }}>Not sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+          <div><b style={{ fontSize: textPx(12.5) }}>Sealed</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
+          <div><b style={{ fontSize: textPx(12.5) }}>Not sealed</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>
       ) : d.error ? <ErrorNote error={d.error} /> : <Loading rows={2} />}
     </SettingGroup>

@@ -6,6 +6,7 @@ import { fitVoiceSession, VOICE_SESSION_FEATURES, VOICE_SESSION_LINK, VOICE_SESS
 import type { LinkProvider, ProvideOptions } from "@mini/sdk/link";
 import type { ActivitySpec } from "@mini/sdk/activities";
 import { copyFor } from "../core/copy";
+import { historyId } from "../core/liveBits";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
 
@@ -15,6 +16,8 @@ export interface SessionSource {
   face: Face;
   choice: Choice;
   speaking: boolean;
+  /** When the open session closes for silence, during its countdown (VOI-02). Optional: older fakes have none. */
+  closesAt?: number | null;
   levelSink: ((v: number) => void) | null;
   subscribe(fn: () => void): () => void;
   start(source: string): Promise<void>;
@@ -27,13 +30,15 @@ export interface SessionSource {
   retry(): void;
   stopSpeaking(): void;
   say(text: string, kind?: "confirm" | "reply"): Promise<{ spoken: boolean; reason?: string }>;
+  /** "Keep listening" on the closing countdown. */
+  keep?(): void;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
   update(id: string, patch: Record<string, unknown>): Promise<unknown>;
   end(id: string, o?: { final?: Record<string, unknown>; dismissAfterMs?: number }): Promise<unknown>;
 }
-export interface HistoryRow { id: string; text: string; at: number; agent: string | null }
+export interface HistoryRow { id: string; text: string; at: number; agent: string | null; /** What Mini said back to it (for Replay), empty until it answered. */ reply: string }
 export interface ProviderDeps {
   ctl: SessionSource;
   provide: (link: string, o: ProvideOptions) => LinkProvider;
@@ -48,15 +53,16 @@ export const VOICE_ACTIVITY_ID = "voice.session";
 const HISTORY_MAX = 5;
 
 /** The state to publish. Pure. */
-export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "speaking">, history: readonly HistoryRow[], settings: Pick<VoiceSettings, "wake">, shortcut: VoiceSessionState["shortcut"]): VoiceSessionState {
+export function snapshot(src: Pick<SessionSource, "s" | "face" | "choice" | "speaking" | "closesAt">, history: readonly HistoryRow[], settings: Pick<VoiceSettings, "wake">, shortcut: VoiceSessionState["shortcut"]): VoiceSessionState {
   const { s, face } = src;
   const c = copyFor(s, face, settings.wake);
   return fitVoiceSession({
     v: 1, n: s.n, phase: s.phase, face, muted: s.muted, mode: s.mode, engine: s.engine,
     interim: s.interim.slice(-400), heard: s.heard.slice(0, 400), reply: s.reply.slice(0, 800), replyKind: s.replyKind, agent: s.agent,
-    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400) } : null, speaking: src.speaking,
+    error: s.error ? { kind: s.error.kind, message: s.error.message.slice(0, 400), ...(s.error.steps?.length ? { steps: s.error.steps.slice(0, 6).map((x) => x.slice(0, 160)) } : {}) } : null, speaking: src.speaking,
     status: c.status, text: c.text.slice(0, 800), soft: c.soft, action: c.action, muteLabel: c.muteLabel, wake: settings.wake,
-    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200) })), shortcut,
+    engineLabel: src.choice.label.slice(0, 80), history: history.slice(0, HISTORY_MAX).map((h) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })), shortcut,
+    closesAt: src.closesAt ?? null,
   });
 }
 
@@ -110,10 +116,13 @@ export class SessionProvider {
   private track() {
     const { s } = this.d.ctl;
     if (!s.heard) return;
-    const id = `h${s.n}`;
+    const id = historyId(s.n);
     const row = this.history.find((h) => h.id === id);
-    if (row) { row.agent = s.agent; return; }
-    this.history = [{ id, text: s.heard, at: this.d.now(), agent: s.agent }, ...this.history].slice(0, HISTORY_MAX);
+    // Mini's latest answer to what was asked is kept for Replay (a "Sent to the Agent" is followed by the Agent's own words); a later
+    // turn in the same session, about something else, does not change it.
+    const reply = s.phase === "answering" ? s.reply : "";
+    if (row) { row.agent = s.agent; if (reply && row.text === s.heard) row.reply = reply; return; }
+    this.history = [{ id, text: s.heard, at: this.d.now(), agent: s.agent, reply }, ...this.history].slice(0, HISTORY_MAX);
   }
 
   private publish(force: boolean) {
@@ -164,6 +173,7 @@ export class SessionProvider {
       case "retry": c.retry(); break;
       case "end": c.end(); break;
       case "stopSpeaking": c.stopSpeaking(); break;
+      case "keep": c.keep?.(); break;
       case "say": {
         const t = (args as { text?: unknown } | null)?.text;
         return c.say(typeof t === "string" ? t.slice(0, 2000) : "", "reply");

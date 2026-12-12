@@ -44,7 +44,7 @@ export function isLoopbackIp(host: string): boolean {
 }
 
 /** Create registers without an invite and can use a setup code for the first operator. */
-export interface ConnectForm { mode: "signin" | "invite" | "create"; portal: string; email: string; password: string; name: string; invite: string; setupCode?: string }
+export interface ConnectForm { mode: "signin" | "invite" | "create" | "recover"; portal: string; email: string; password: string; name: string; invite: string; setupCode?: string; recoveryCode?: string }
 
 export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectForm, string>> {
   const e: Partial<Record<keyof ConnectForm, string>> = {};
@@ -52,14 +52,17 @@ export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectFor
   if (f.mode === "invite" && !inv) e.invite = "Paste the invite link or token you were sent.";
   const portal = normalisePortalUrl(f.portal);
   if (!portal && !inv?.portalUrl) e.portal = "Enter the portal address, like acme.mini.host.";
-  if (f.mode === "create" && f.setupCode?.trim() && portal?.startsWith("http://")) {
+  if (((f.mode === "create" && f.setupCode?.trim()) || f.mode === "recover") && portal?.startsWith("http://")) {
     const { hostname } = new URL(portal);
-    if (hostname !== "localhost" && !isLoopbackIp(hostname)) e.portal = "Use your portal’s HTTPS address to register its first operator.";
+    if (hostname !== "localhost" && !isLoopbackIp(hostname)) e.portal = f.mode === "recover"
+      ? "Use your portal’s HTTPS address for account recovery."
+      : "Use your portal’s HTTPS address to register its first operator.";
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) e.email = "Enter your email address.";
   const registering = f.mode !== "signin";
   if (f.password.length < (registering ? 8 : 1)) e.password = registering ? "Use at least 8 characters." : "Enter your password.";
-  if (registering && !f.name.trim()) e.name = "Enter your name.";
+  if ((f.mode === "create" || f.mode === "invite") && !f.name.trim()) e.name = "Enter your name.";
+  if (f.mode === "recover" && !f.recoveryCode?.trim()) e.recoveryCode = "Enter the recovery code.";
   return e;
 }
 
@@ -68,6 +71,7 @@ export function connectBody(f: ConnectForm) {
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;
   const portalUrl = normalisePortalUrl(f.portal) ?? inv?.portalUrl ?? "";
   const base = { portalUrl, email: f.email.trim(), password: f.password };
+  if (f.mode === "recover") return { ...base, recoveryCode: f.recoveryCode?.trim() };
   if (f.mode === "create") {
     const setupCode = f.setupCode?.trim();
     return { ...base, name: f.name.trim(), register: true, ...(setupCode ? { setupCode } : {}) };
@@ -77,7 +81,7 @@ export function connectBody(f: ConnectForm) {
 
 /** Label of the main button for a connect form. */
 export const connectLabel = (mode: ConnectForm["mode"], busy = false): string =>
-  busy ? "Connecting..." : mode === "invite" ? "Join and register" : mode === "create" ? "Create account" : "Sign in";
+  busy ? "Connecting..." : mode === "invite" ? "Join and register" : mode === "create" ? "Create account" : mode === "recover" ? "Reset password and sign in" : "Sign in";
 
 /** Toast shown after connecting. */
 export const connectDoneText = (mode: ConnectForm["mode"]): string => (mode === "invite" ? "You joined the organisation" : mode === "create" ? "Account created" : "Signed in");
@@ -96,3 +100,22 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
     default: return { label: status ? status[0]!.toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
   }
 }
+
+// ---------------------------------------------------------------- the demo organisation (FLOWS.md SET-42)
+// `mini portal --seed-demo` builds the Acme demo org (crates/mini-portal/src/seed.rs) and prints its one-time passwords in the
+// terminal. Mini never starts it or reads those passwords: Settings › Accounts shows the command and opens the usual sign-in
+// with the demo address and admin filled in. The demo listens on 7421 so it does not collide with a local portal on 7420.
+
+/** Where the demo portal listens: the port in `DEMO_COMMAND`. */
+export const DEMO_PORTAL_URL = "http://127.0.0.1:7421";
+/** The demo's operator account (`admin@` + `DEMO_DOMAIN` in seed.rs). */
+export const DEMO_ADMIN_EMAIL = "admin@acme.test";
+/** Its own data folder, so the demo never mixes with a real portal's data. */
+export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo";
+
+/** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
+export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
+
+/** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
+export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>
+  accounts.some((a) => normalisePortalUrl(a.portalUrl) === DEMO_PORTAL_URL);

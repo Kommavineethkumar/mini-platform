@@ -1,0 +1,316 @@
+// @vitest-environment happy-dom
+// Pins as places in the Reader: pinning a workspace PDF is the person's press (More › Pin to the sidebar); the PDF is then a
+// sidebar row with the place actions, and "Back to where you were" returns to the page, the point on it and the zoom, or,
+// when the document changed, says so and goes to the page that still holds the kept page's words. Only the view moves.
+import type { PdfDocument } from "../src/pdf";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { placesKey } from "../src/place";
+import { endPlaceLight, gravityLab, type PageRect } from "../src/placeLight";
+import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
+import { synthPdf } from "./synth-pdf";
+
+const fx = vi.hoisted(() => ({
+  listeners: new Map<string, (data: never) => void>(),
+  disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
+  toasts: [] as string[],
+  handled: [] as string[],
+  calls: [] as { id: string; input: unknown }[],
+}));
+const kvHost = vi.hoisted(() => {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: vi.fn(async (k: string, ws?: string) => data.get(`${ws}|${k}`)),
+    set: vi.fn(async (k: string, v: unknown, ws?: string) => { data.set(`${ws}|${k}`, structuredClone(v)); }),
+  };
+});
+const sidebar = vi.hoisted(() => ({
+  handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
+  set: vi.fn(async (_entries: unknown[]) => 0),
+}));
+const stub = vi.hoisted(() => ({
+  at: { page: 1, y: 0 } as { page: number; y: number; x?: number },
+  props: null as PageScrollerProps | null,
+  scrollToPage: vi.fn(),
+  picked: null as PageRect | null,
+  light: vi.fn(),
+}));
+vi.mock("@mini/sdk", () => {
+  const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
+  return {
+    mini: {
+      context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
+      on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
+      handle: (id: string) => { fx.handled.push(id); return () => {}; },
+      ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
+      intents: { initial: () => null },
+      typed: () => ({ call: async (id: string, input: unknown) => {
+        fx.calls.push({ id, input });
+        return id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: {} } : {};
+      } }),
+      fs: {
+        stat: async (p: string) => {
+          const f = fx.disk.get(strip(p));
+          if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
+          return { kind: "file", size: f.bytes.byteLength, mtime: f.mtime };
+        },
+        read: async (p: string) => {
+          const f = fx.disk.get(strip(p));
+          if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
+          return Buffer.from(f.bytes).toString("base64");
+        },
+      },
+      kv: kvHost,
+      sidebar: { set: sidebar.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
+    },
+  };
+});
+vi.mock("../src/view/PageScroller", async () => {
+  const { useLayoutEffect } = await import("preact/hooks");
+  return {
+    PageScroller: (props: PageScrollerProps) => {
+      stub.props = props;
+      useLayoutEffect(() => {
+        const h: PageScrollerHandle = {
+          scrollToPage: stub.scrollToPage, showMark: () => {}, where: () => ({ ...stub.at }), selected: () => stub.picked, light: stub.light,
+        };
+        props.handle(h);
+        return () => props.handle(null);
+      }, []);
+      return <div class="pages" />;
+    },
+  };
+});
+vi.mock("../src/pdf", async (load) => {
+  const actual = await load<typeof import("../src/pdf")>();
+  const [{ pathToFileURL }, { resolve }, vendor] = await Promise.all([import("node:url"), import("node:path"), import("../vendor/pdfjs/pdf.min.mjs")]);
+  const pdf = vendor as unknown as { getDocument(o: Record<string, unknown>): { promise: Promise<PdfDocument> }; GlobalWorkerOptions: { workerSrc: string } };
+  pdf.GlobalWorkerOptions.workerSrc = pathToFileURL(resolve(import.meta.dirname, "../vendor/pdfjs/pdf.worker.min.mjs")).href;
+  return { ...actual, openPdf: (bytes: Uint8Array) => pdf.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, verbosity: 0, useWorkerFetch: false, disableFontFace: true }).promise };
+});
+
+const QUEUES = "Durable queues keep every audit write until the batch is flushed to the store, even across a restart.";
+const page = (n: number) => ({ lines: [`Section ${n} of the paper, with words of its own for page ${n}.`] });
+const PAPER = [page(1), page(2), { lines: [QUEUES] }, page(4), page(5)];
+
+const host = document.createElement("div");
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
+const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; title: string; spot?: Record<string, unknown> }[] } | undefined;
+const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; title: string; subtitle?: string; actions: { id: string; label: string }[] }[];
+/** A sidebar command as the shell sends it: outside `act`, so the Reader renders while it works, as it does in Mini. */
+const command = async (cmd: string, args: { id: string; action?: string }) => {
+  let result: { out: unknown } | { err: unknown } | null = null;
+  Promise.resolve(must(sidebar.handlers.get(cmd))(args)).then((out) => { result = { out }; }, (err) => { result = { err }; });
+  for (let i = 0; i < 300 && !result; i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  await flush();
+  const r = must(result as { out: unknown } | { err: unknown } | null);
+  if ("err" in r) throw r.err;
+  return r.out;
+};
+async function open(path: string) {
+  await act(async () => { must(fx.listeners.get("command"))({ name: "view.params", args: { path } } as never); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await flush();
+}
+const more = async () => { await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); }); };
+const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(text));
+/** Wait for the open PDF's text to be read (Copy citation needs it), so a kept spot carries its page's words. */
+const textRead = async () => { await more(); await vi.waitFor(() => expect(item("Copy citation")?.disabled).toBe(false), { timeout: 10_000 }); };
+async function press(text: string) {
+  if (!item(text)) await more();
+  await act(async () => { must(item(text)).click(); });
+  await flush();
+}
+
+beforeAll(async () => {
+  const { openPdf } = await import("../src/pdf");
+  await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
+}, 30_000);
+beforeEach(async () => {
+  kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
+  stub.picked = null; stub.light.mockClear(); gravityLab.set(false);
+  fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
+  fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
+  document.body.append(host);
+  await act(async () => { render(<App />, host); });
+  await flush();
+});
+afterEach(async () => { endPlaceLight(true); gravityLab.set(false); await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
+
+it("pins the open PDF with its spot, and goes back to the page, the point and the zoom from the sidebar", async () => {
+  await open("papers/paper.pdf");
+  await textRead();
+  expect(item("Remember this spot")).toBeUndefined(); // only a pinned PDF has a spot to keep
+  stub.at = { page: 3, y: 0.5, x: 0.2 };
+  await press("Pin to the sidebar");
+  const pin = must(kept()?.pins[0]);
+  expect(pin).toMatchObject({ path: "papers/paper.pdf", spot: { page: 3, y: 0.5, x: 0.2, view: "page", fit: "width", zoom: 1, doc: { mtime: 1000, pages: 5 } } });
+  expect(String(pin.spot?.words)).toContain("Durable queues keep every audit write");
+  expect(fx.toasts.at(-1)).toMatch(/^Pinned .* to the sidebar$/);
+  const rows = lastRows();
+  expect(rows.map((r) => [r.id, r.subtitle])).toEqual([["papers/paper.pdf", "papers"]]);
+  expect(must(rows[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
+  expect(JSON.stringify(rows)).not.toMatch(/Durable|"y"/); // nothing of the spot is in the entry
+
+  // The person reads on and zooms in; going back puts the zoom and the point back.
+  await act(async () => { must(stub.props).onZoom(2); });
+  await flush();
+  expect(stub.props?.view.zoom).toBe(2);
+  stub.scrollToPage.mockClear();
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(stub.props?.view).toMatchObject({ fit: "width", zoom: 1 });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(3, { y: 0.5, x: 0.2 });
+  expect(stub.props?.view.page).toBe(3);
+
+  // Remember this spot keeps a new one; Unpin ends the place and its spot.
+  stub.at = { page: 5, y: 0.1 };
+  await press("Remember this spot");
+  expect(kept()?.pins[0]?.spot).toMatchObject({ page: 5, y: 0.1 });
+  expect(fx.toasts.at(-1)).toMatch(/^Mini will bring you back to page 5 of /);
+  await press("Unpin from the sidebar");
+  expect(kept()?.pins).toEqual([]);
+  expect(lastRows()).toEqual([]);
+}, 30_000);
+
+it("goes back to the exact point in a pinned PDF that was not open, after it opens at its remembered page", async () => {
+  await open("papers/paper.pdf");
+  stub.at = { page: 2, y: 0.75 };
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  stub.scrollToPage.mockClear();
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  // The page view's own opening jump comes first; the spot is the last word.
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(2, { y: 0.75 });
+  expect(stub.props?.view.page).toBe(2);
+  expect(fx.toasts.at(-1)).toMatch(/^Pinned /); // nothing to say when the spot is exact
+}, 30_000);
+
+it("says plainly when the PDF changed, and goes to the page that still holds the kept words", async () => {
+  await open("papers/paper.pdf");
+  await textRead();
+  stub.at = { page: 3, y: 0.6 };
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  // A page is added at the front: the kept page is page 4 now.
+  fx.disk.set("papers/paper.pdf", { bytes: synthPdf([page(0), ...PAPER]), mtime: 2000 });
+  stub.scrollToPage.mockClear();
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "page" });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0 });
+  expect(fx.toasts.at(-1)).toBe("This PDF changed since you kept your spot. Your page is now page 4, so it opens at its top.");
+  await vi.waitFor(() => expect(lastRows()[0]?.subtitle).toBe("Changed since your spot · papers"));
+  expect(must(lastRows()[0]).actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "forgetSpot"]);
+  // The document itself was only read: nothing was written to the disk or through any action but the reading position.
+  expect(fx.calls.map((c) => c.id).filter((id) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(id))).toEqual([]);
+  expect(await command("action", { id: "papers/paper.pdf", action: "forgetSpot" })).toEqual({ done: true });
+  expect(kept()?.pins[0]?.spot).toBeUndefined();
+  expect(must(lastRows()[0]).actions.map((a) => a.id)).toEqual(["unpin", "spot"]);
+}, 30_000);
+
+it("opens a pinned PDF from its row, marks one that left the folder, and gives the Agent no way to the places", async () => {
+  await open("papers/paper.pdf");
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  expect(await command("activate", { id: "papers/paper.pdf" })).toEqual({ opened: true });
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
+  fx.disk.delete("papers/paper.pdf");
+  await act(async () => { must(fx.listeners.get("context"))({} as never); });
+  await flush();
+  expect(lastRows()[0]?.subtitle).toBe("Not in the folder now · papers");
+  expect(fx.handled.every((id) => /^reader\./.test(id))).toBe(true);
+  expect(fx.handled.some((id) => /place|pin|spot/i.test(id))).toBe(false);
+}, 30_000);
+
+it("keeps more places in one PDF, each its own way back, and forgetting one or unpinning can be undone", async () => {
+  await open("papers/paper.pdf");
+  expect(item("Keep another place here")).toBeUndefined(); // only once the PDF is pinned with a spot
+  stub.at = { page: 2, y: 0.25 };
+  await press("Pin to the sidebar");
+  // A second place on the same page as the first is refused with why; further down it is another place.
+  await press("Keep another place here");
+  expect(must(kept()?.pins[0]).spot).toMatchObject({ page: 2 });
+  expect((must(kept()?.pins[0]) as { more?: unknown[] }).more).toBeUndefined();
+  stub.at = { page: 4, y: 0.6 };
+  await press("Keep another place here");
+  expect(fx.toasts.at(-1)).toMatch(/^Mini will bring you back here too, as .*, page 4$/);
+  let actions = must(lastRows()[0]).actions;
+  const back = must(actions.find((a) => a.id.startsWith("place:")));
+  expect(back.label).toMatch(/^Back to .*, page 4$/);
+  const id = back.id.slice("place:".length);
+  // From the row's menu too, at another page; the same place twice keeps nothing new.
+  stub.at = { page: 5, y: 0.1 };
+  expect(await command("action", { id: "papers/paper.pdf", action: "addPlace" })).toMatchObject({ done: true });
+  await expect(command("action", { id: "papers/paper.pdf", action: "addPlace" })).rejects.toMatchObject({ code: "conflict" });
+  actions = must(lastRows()[0]).actions;
+  expect(actions.filter((a) => a.id.startsWith("place:"))).toHaveLength(2);
+
+  // Going back to the page 4 place from another PDF opens this one there, at the point and the zoom.
+  await open("other.pdf");
+  stub.scrollToPage.mockClear();
+  expect(await command("action", { id: "papers/paper.pdf", action: `place:${id}` })).toEqual({ done: true, found: "exact" });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(4, { y: 0.6 });
+
+  // Forgetting it keeps it a minute: Mini's Undo brings it back.
+  expect(await command("action", { id: "papers/paper.pdf", action: `forgetPlace:${id}` })).toEqual({ done: true });
+  expect(must(lastRows()[0]).actions.some((a) => a.id === `place:${id}`)).toBe(false);
+  expect(await command("action", { id: "papers/paper.pdf", action: `restorePlace:${id}` })).toEqual({ done: true });
+  expect(must(lastRows()[0]).actions.some((a) => a.id === `place:${id}`)).toBe(true);
+
+  // Unpinning answers with Undo; Undo pins it again with its first spot and both more places.
+  const before = structuredClone(must(kept()?.pins[0]));
+  expect(await command("action", { id: "papers/paper.pdf", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
+  expect(lastRows()).toEqual([]);
+  expect(await command("action", { id: "papers/paper.pdf", action: "undoPlace" })).toEqual({ done: true });
+  expect(kept()?.pins[0]).toEqual(before);
+  expect(fx.toasts.at(-1)).toMatch(/^Pinned .* to the sidebar again$/);
+  // Only once: a second Undo has nothing to bring back.
+  await expect(command("action", { id: "papers/paper.pdf", action: "undoPlace" })).rejects.toMatchObject({ code: "conflict" });
+  // The document was only read, never written.
+  expect(fx.calls.map((c) => c.id).filter((c) => !/^reader\.(library\.list|progress\.save|prefs\.(get|save))\.v1$/.test(c))).toEqual([]);
+}, 30_000);
+
+it("a PDF from the computer is not a place", async () => {
+  await act(async () => {
+    const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));
+    Object.defineProperty(input, "files", { value: [new File([synthPdf(2).slice().buffer as ArrayBuffer], "local.pdf", { type: "application/pdf" })], configurable: true });
+    input.dispatchEvent(new Event("change"));
+  });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await more();
+  expect(item("Pin to the sidebar")).toBeUndefined();
+}, 30_000);
+
+it("lights the words selected as the spot was kept on going back, only with Gravity on, and the person's key ends it", async () => {
+  await open("papers/paper.pdf");
+  const words: PageRect = { page: 3, x: 0.1, y: 0.4, w: 0.6, h: 0.05, rot: 0 };
+  stub.at = { page: 3, y: 0.3 };
+  stub.picked = words;
+  await press("Pin to the sidebar");
+  expect(kept()?.pins[0]?.spot).toMatchObject({ page: 3, y: 0.3, lit: words });
+  expect(JSON.stringify(lastRows())).not.toMatch(/"lit"|0\.4/); // nothing of it is in the entry
+
+  // Off: going back moves the view and lights nothing.
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(stub.light).not.toHaveBeenCalled();
+
+  // On (the shell's word): going back lights the words, and the person's own key ends it at once.
+  gravityLab.set(true); // in Mini, main.tsx follows the shell's labs.gravity word (placeLight.test.ts)
+  expect(await command("action", { id: "papers/paper.pdf", action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(3, { y: 0.3 });
+  expect(stub.light).toHaveBeenLastCalledWith(words);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" }));
+  expect(stub.light).toHaveBeenLastCalledWith(null);
+
+  // A spot kept with nothing selected is only where the view was: nothing to light.
+  stub.picked = null;
+  stub.at = { page: 4, y: 0.1 };
+  await press("Remember this spot");
+  expect(kept()?.pins[0]?.spot?.lit).toBeUndefined();
+  stub.light.mockClear();
+  await command("action", { id: "papers/paper.pdf", action: "place" });
+  expect(stub.light).not.toHaveBeenCalled();
+}, 30_000);

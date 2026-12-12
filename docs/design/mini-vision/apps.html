@@ -1,0 +1,890 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini's own apps · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  :root{
+    --water:light-dark(#d4e8f6,#12304a); --water-2:light-dark(#b9d9ef,#1b4468); --clear:light-dark(#f2fbff,#2b6a93);
+    --isle:light-dark(#efe0bd,#5a4722); --isle-ink:light-dark(#4a3a14,#f6e7c3);
+    --buoy:light-dark(#0e7490,#67d4ee); --good:light-dark(#146c37,#6fd9a0); --bad:light-dark(#b3261e,#ff8a80);
+    --sticky:light-dark(#ffe58a,#7a6416); --sticky-ink:light-dark(#3d3000,#fff3c4);
+    --amber:light-dark(#9a5b00,#f2b84b); --amber-w:light-dark(rgba(200,130,0,.14),rgba(242,184,75,.16));
+  }
+  .tag.super{background:var(--surface-2);color:var(--ink-2)}
+  .note-card{margin:14px 0 0;padding:14px 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:14px;color:var(--ink-2);max-width:78ch}
+  .note-card b{color:var(--ink)}
+  .c4{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:9px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12.5px}
+  .c4>div{background:var(--surface);padding:6px 9px}.c4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .c4 .bad{background:color-mix(in srgb,var(--bad) 10%,var(--surface))}
+  .small{font-size:12.5px;color:var(--muted)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .lbl{font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .in{min-height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13.5px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* 1 One surface */
+  .os-grid{display:grid;grid-template-columns:1fr 1.3fr 1.1fr;min-height:330px}
+  .os-pane{padding:14px;border-right:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;transition:background .2s}
+  .os-pane:last-child{border-right:0}
+  .os-pane.over{background:var(--accent-wash);box-shadow:inset 0 0 0 2px var(--accent)}
+  .os-row{display:flex;flex-direction:column;gap:3px;padding:9px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);font-size:13px}
+  .os-row b{font-weight:600}.os-row span{color:var(--muted);font-size:12px}
+  .os-row.me{cursor:grab;border-color:var(--accent);background:var(--accent-wash)}
+  .os-badge{display:inline-flex;gap:4px;font:600 10.5px/1.5 var(--mono);padding:0 7px;border-radius:999px;background:var(--surface);color:var(--accent);margin:2px 4px 0 0}
+  .os-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1}
+  .os-col{background:var(--surface-2);border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:6px;font-size:12px;min-height:110px}
+  .os-col h5{margin:0;font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .os-card{padding:8px;border-radius:8px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px;text-align:left;cursor:pointer}
+  .os-card.me{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-wash)}
+  .os-cv{flex:1;border-radius:10px;background:radial-gradient(var(--hair-2) 1px,transparent 1.5px) 0 0/16px 16px;position:relative;min-height:200px;overflow:hidden}
+  .os-st{position:absolute;padding:10px 12px;width:112px;border-radius:3px;background:var(--sticky);color:var(--sticky-ink);font-size:12.5px;box-shadow:0 6px 12px -6px rgba(0,0,0,.4);transform:rotate(-2deg)}
+  .os-st.me{outline:2px solid var(--accent);transform:rotate(2deg)}
+  .os-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--hair);background:var(--win-bar);font-size:12px;color:var(--muted)}
+  @media (max-width:720px){.os-grid{grid-template-columns:1fr}.os-pane{border-right:0;border-bottom:1px solid var(--hair)}}
+
+  /* 2 Moldable by talking */
+  .mo{display:grid;grid-template-columns:1.1fr 1fr;min-height:360px}
+  .mo>div{padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .mo>div+div{border-left:1px solid var(--hair);background:var(--surface-2)}
+  .mo-t{width:100%;border-collapse:collapse;font-size:13px}
+  .mo-t th,.mo-t td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--hair)}
+  .mo-t th{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase}
+  .mo-g td{background:var(--surface-2);font-weight:600;font-size:12px}
+  .mo-bar{display:inline-block;height:8px;border-radius:4px;background:var(--accent);vertical-align:middle}
+  .mo-w{color:var(--bad);font-weight:600;font-size:12px}
+  .mo-h{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);cursor:pointer;font-size:13px}
+  .mo-h input{grid-row:span 3;margin-top:3px}
+  .mo-h code{display:block;white-space:pre-wrap;font-size:11.5px;color:var(--muted)}
+  .mo-h .add{color:var(--good)}.mo-h .del{color:var(--bad)}
+  .mo-h.off{opacity:.5}
+  .ribbon{align-self:flex-start;font:700 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 8px;border-radius:999px;background:var(--wild-wash);color:var(--wild)}
+  @media (max-width:720px){.mo{grid-template-columns:1fr}.mo>div+div{border-left:0;border-top:1px solid var(--hair)}}
+
+  /* 3 River */
+  .rv-wrap{padding:16px;display:grid;gap:12px}
+  .rv{position:relative;height:200px;border-radius:14px;overflow:hidden;cursor:crosshair;background:linear-gradient(180deg,var(--water),var(--water-2));box-shadow:inset 0 0 0 1px var(--hair)}
+  .rv::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 22px,rgba(255,255,255,.18) 22px 24px);opacity:.7;animation:flow 9s linear infinite}
+  @keyframes flow{to{background-position:96px 0}}
+  .rv-isle{position:absolute;top:44px;height:112px;border-radius:50% / 40%;background:var(--isle);color:var(--isle-ink);border:0;font:600 12px/1.25 var(--font);padding:6px 8px;display:grid;place-content:center;text-align:center;box-shadow:0 8px 14px -8px rgba(0,0,0,.45);cursor:pointer;overflow:hidden}
+  .rv-isle.solo{outline:2px dashed var(--isle-ink);outline-offset:-5px}
+  .rv-isle[aria-pressed=true]{outline:3px solid var(--accent)}
+  .rv-clear{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,var(--clear),transparent 120%);border-left:1.5px solid rgba(255,255,255,.7);border-right:1.5px solid rgba(255,255,255,.7);color:var(--ink);font:600 11px/1 var(--mono);padding:8px;cursor:pointer;border-top:0;border-bottom:0;text-align:left;opacity:.95}
+  .rv-buoy{position:absolute;bottom:14px;transform:translateX(-50%);font:600 11px/1 var(--mono);padding:4px 7px;border-radius:999px;background:var(--surface);color:var(--buoy);border:1px solid var(--buoy)}
+  .rv-boat{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);pointer-events:none}
+  .rv-boat::after{content:"now";position:absolute;top:4px;left:4px;font:700 10.5px/1 var(--mono);background:var(--accent);color:var(--on-accent);padding:3px 6px;border-radius:5px}
+  .rv-axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+  .rv-msg{min-height:44px;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:13.5px}
+  .rv-msg.err{border-color:var(--bad);color:var(--bad)}
+
+  /* 4 Focus dims the world */
+  .fd{position:relative;display:grid;grid-template-columns:52px 1fr;min-height:350px;--d:.62}
+  .fd-rail{background:var(--surface-2);border-right:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px 0}
+  .fd-rail i{width:24px;height:24px;border-radius:7px;background:var(--hair-2)}
+  .fd-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 12px 52px}
+  .fd-p{position:relative;border-radius:10px;border:1px solid var(--hair);background:var(--surface);padding:12px;font-size:12.5px;display:grid;gap:6px;align-content:start;transition:box-shadow .4s,transform .4s}
+  .fd-p b{font-size:12px}.fd-p i{display:block;height:7px;border-radius:4px;background:var(--hair-2)}
+  .fd-p::after{content:"";position:absolute;inset:0;border-radius:10px;background:rgba(6,10,24,.92);opacity:0;transition:opacity .5s;pointer-events:none}
+  .fd.on .fd-p:not(.fd-f)::after{opacity:var(--d)}
+  .fd.on .fd-f{box-shadow:0 0 0 2px var(--accent),0 0 46px -4px var(--accent);transform:scale(1.015)}
+  .fd-shore{position:absolute;left:0;right:0;bottom:0;height:46px;display:flex;align-items:center;gap:8px;padding:0 14px 0 66px;background:linear-gradient(0deg,var(--water-2),transparent);overflow:hidden}
+  .fd-shore .pill{background:var(--surface)}
+  .fd-toast{position:absolute;right:14px;top:12px;max-width:240px;padding:10px 12px;border-radius:10px;background:var(--surface);box-shadow:var(--win-shadow);font-size:12.5px;border-left:3px solid var(--buoy);z-index:3}
+  .fd-dig{margin:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13px}
+  @media (max-width:720px){.fd-grid{grid-template-columns:1fr}}
+
+  /* 4 Shutter (two sides) */
+  .sh2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:860px){.sh2{grid-template-columns:1fr}}
+  .fd.knock{box-shadow:inset 0 0 0 3px var(--accent),inset 0 0 40px -6px var(--accent)}
+  .fd-p.need{box-shadow:0 0 0 2px var(--amber),0 0 0 6px var(--amber-w)}
+  .fd.on .fd-p.need::after{opacity:0}
+  .sh-comp{padding:14px;display:grid;gap:10px}
+  .sh-ban{padding:9px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent-wash);font-size:13px}
+  .sh-sent{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:12.5px}
+  .sh-sent li{padding:6px 9px;border-radius:8px;background:var(--surface-2)}
+  .pill.need{background:var(--amber-w);color:var(--amber);border-color:transparent}
+  textarea.in{padding:8px 12px;min-height:60px;resize:vertical;width:100%}
+
+  .sh-ans{padding:9px 12px;border-radius:10px;border:1px dashed var(--hair-2);background:var(--surface-2);font-size:12.5px;display:grid;gap:4px}
+  .sh-ans b{font-size:12.5px}
+  .sh-kq{margin:0;padding:10px 14px 14px;list-style:none;display:grid;gap:8px;font-size:12.5px}
+  .sh-kq li{padding:8px 10px;border-radius:10px;border:1px solid var(--accent);background:var(--accent-wash);display:grid;gap:6px}
+  .sh-kq li.done{border-color:var(--hair);background:var(--surface-2)}
+  .sh-kq .row .btn{min-height:28px}
+
+  /* Cue sheet */
+  .cs-scrub{display:grid;gap:4px;padding:8px 10px;border-radius:10px;border:1px solid var(--hair);background:var(--surface-2)}
+  .cs-scrub .row{align-items:center}
+  .cs-scrub input[type=range]{width:100%}
+  .cs{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}
+  @media (max-width:980px){.cs{grid-template-columns:1fr}}
+  .cs-box{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:12px;display:grid;gap:8px;align-content:start}
+  .cs-box h5{margin:0;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .cs-cues{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .cs-cues button{width:100%;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);cursor:pointer;font-size:13px;display:grid;gap:2px}
+  .cs-cues button small{color:var(--muted);font-size:11.5px}
+  .cs-cues button[aria-current=step]{border-color:var(--accent);background:var(--accent-wash)}
+  .cs-cues button.done{opacity:.6}
+  .cs-desk{border:1px solid var(--hair);border-radius:10px;padding:8px 10px;background:var(--surface-2);display:grid;gap:6px;transition:box-shadow .3s}
+  .cs-desk .hd{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px}
+  .cs-desk .hd b{font-size:13px}
+  .cs-tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .cs-tile{border-radius:7px;background:var(--surface);border:1px solid var(--hair-2);padding:8px;font-size:12px;min-height:46px;transition:box-shadow .3s}
+  .cs-tile small{display:block;color:var(--muted);font-size:11px}
+  .cs-tile.src{box-shadow:0 0 0 3px var(--accent)}
+  .cs-tile.ag{border-color:var(--wild);background:var(--wild-wash)}
+  .cs-min{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-size:12.5px}
+  .cs-min button{width:100%;text-align:left;border:1px solid var(--hair);border-radius:8px;background:var(--surface);padding:6px 9px;cursor:pointer;font:inherit;font-size:12.5px;color:var(--ink)}
+  .cs-min button small{display:block;color:var(--muted);font-size:11px}
+  .cs-agent{border-left:3px solid var(--wild);padding:6px 10px;background:var(--wild-wash);border-radius:0 8px 8px 0;font-size:12.5px}
+
+  /* 5 Dashboard writes itself */
+  .dw{padding:16px;display:grid;gap:14px}
+  .dw-chips{display:flex;flex-wrap:wrap;gap:8px}
+  .dw-chips button{padding:6px 12px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:12.5px}
+  .dw-chips button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .dw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .dw-w{border-radius:12px;border:1px solid var(--hair);background:var(--surface);padding:12px 14px;display:grid;gap:6px;align-content:start;font-size:13px;animation:grow .45s cubic-bezier(.3,.8,.3,1) both}
+  @keyframes grow{from{opacity:0;transform:scale(.92) translateY(8px)}}
+  .dw-w h5{margin:0;font-size:13.5px}
+  .dw-w .why{font-size:12px;color:var(--wild);background:var(--wild-wash);padding:5px 8px;border-radius:8px}
+  .dw-w.pin{border-color:var(--accent)}
+  .dw-ev{margin:0;padding-left:16px;font-size:12px;color:var(--muted)}
+  .dw-empty{padding:26px;text-align:center;border:1px dashed var(--hair-2);border-radius:12px;color:var(--muted);font-size:13px}
+  .dw-b{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden}.dw-b i{display:block;height:100%;background:var(--accent)}
+
+  /* 6 Creatures */
+  .cr{padding:16px;display:grid;gap:12px}
+  .cr-pond{position:relative;display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;justify-content:center;min-height:230px;padding:18px 18px 64px;border-radius:14px;background:radial-gradient(120% 100% at 50% 0%,var(--water),var(--water-2));transition:min-height .3s}
+  .cr.alarm .cr-pond{min-height:0;padding:10px 12px 52px;gap:8px 14px;opacity:.7}
+  .cr-c{display:grid;justify-items:center;gap:6px;border:0;background:transparent;cursor:grab;color:var(--ink);padding:4px;border-radius:12px;font-size:12px;touch-action:none;position:relative}
+  .cr-c[aria-pressed=true]{background:rgba(255,255,255,.25);outline:2px solid var(--accent)}
+  .cr-c.drag{z-index:4;cursor:grabbing}
+  .cr-c.thr .cr-body{box-shadow:inset 0 -8px 14px rgba(0,0,0,.15),0 0 0 3px var(--surface),0 0 0 5px var(--buoy)}
+  .cr-c .thr-t{font:700 10px/1 var(--mono);color:var(--buoy)}
+  .cr-body{display:grid;place-items:center;border-radius:46% 54% 50% 50%/55% 50% 50% 45%;background:var(--cc);transition:width .8s,height .8s;animation:pulse var(--dur,3s) ease-in-out infinite;box-shadow:inset 0 -8px 14px rgba(0,0,0,.15)}
+  .cr-c.zz .cr-body{animation:none;opacity:.75}
+  @keyframes pulse{50%{transform:scale(1.07)}}
+  .cr-eyes{display:flex;gap:30%;width:50%;justify-content:center}.cr-eyes i{width:22%;aspect-ratio:1;border-radius:50%;background:#101820;display:block}
+  .cr-c.zz .cr-eyes i{height:2px;aspect-ratio:auto;width:26%;border-radius:2px;margin-top:5px}
+  .cr-gap{display:grid;place-items:center;min-width:64px;min-height:54px;border:1.5px dashed var(--hair-2);border-radius:12px;font-size:11px;color:var(--ink-2);padding:4px 8px;text-align:center}
+  .cr-drain{position:absolute;right:12px;bottom:10px;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;background:color-mix(in srgb,var(--surface) 70%,transparent);font-size:11.5px;color:var(--ink-2)}
+  .cr-drain i{width:30px;height:30px;border-radius:50%;background:repeating-radial-gradient(circle,var(--water-2) 0 3px,var(--ink-2) 3px 4px);opacity:.7}
+  .cr-drain.over{outline:3px solid var(--accent);outline-offset:2px}
+  .cr-shelf{position:absolute;left:12px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--ink-2);max-width:60%}
+  .cr-alarm{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 18px;align-items:center;padding:14px 16px;border-radius:14px;border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--surface))}
+  .cr-alarm .cr-big{font-size:clamp(19px,2.6vw,24px);font-weight:700;letter-spacing:-.015em;line-height:1.25;color:var(--ink)}
+  .cr-alarm p{margin:4px 0 0;color:var(--ink-2);font-size:13.5px}
+  .cr-lift{display:grid;justify-items:center;gap:4px;font-size:12px;text-align:center}
+  .cr-lift .cr-body{animation:none}
+  .cr-lift b{font-size:13px}.cr-lift .mono{color:var(--bad);font-weight:700}
+  .cr-quiz{display:grid;gap:10px;padding:16px;border-radius:14px;border:1px dashed var(--hair-2);background:var(--surface);text-align:center;justify-items:center}
+  .cr-quiz .cr-big{font-size:18px;font-weight:650}
+  .cr-t{width:100%;border-collapse:collapse;font-size:13px}.cr-t th,.cr-t td{padding:6px 8px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:middle}
+  .cr-t tr.bad td{background:color-mix(in srgb,var(--bad) 8%,transparent)}.cr-t .mono{white-space:nowrap}
+  .cr-tw{overflow-x:auto}
+  .cr .btn.sm{min-height:28px;padding:0 10px;font-size:12px}
+  @media (max-width:560px){.cr-alarm{grid-template-columns:1fr}.cr-shelf{position:static;max-width:none;flex-basis:100%;justify-content:center}}
+
+  /* 7 Capital sentences */
+  .cp{display:grid;grid-template-columns:230px 1fr;min-height:340px}
+  .cp>div{padding:18px;display:grid;gap:12px;align-content:start}
+  .cp>div:first-child{background:var(--surface-2);border-right:1px solid var(--hair)}
+  .cp-st{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;font-size:13px}
+  .cp-st .stp{display:inline-flex;align-items:center;gap:6px}.cp-st button{width:28px;height:28px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer}
+  .cp-p{font-size:clamp(17px,2.3vw,21px);line-height:1.5;letter-spacing:-.01em;max-width:44ch}
+  .cp-n{border:0;border-bottom:2px solid var(--accent);background:transparent;color:inherit;font:inherit;font-weight:650;cursor:pointer;padding:0}
+  .cp-tb{width:100%;border-collapse:collapse;font-size:13.5px}.cp-tb td,.cp-tb th{padding:7px 8px;border-bottom:1px solid var(--hair);text-align:left}
+  @media (max-width:720px){.cp{grid-template-columns:1fr}.cp>div:first-child{border-right:0;border-bottom:1px solid var(--hair)}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Mini's own apps</div>
+    <h1>Apps that share one world</h1>
+    <p class="lede">Notes, Team board, Schedule, Check-ins, Focus, Dashboard, Capital, Canvas, Creative, Moldable and System Monitor are separate plugins today. These concepts make them feel like one place with one rule: every app shows the same material in the shape that helps right now. Two of them are bets nobody else can make: Shutter turns focus into a contract your teammates can see, and the Cue sheet moves a whole meeting&rsquo;s desks and the agent&rsquo;s brief together.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 1 -->
+  <section class="concept" id="one-surface">
+    <div class="concept-head"><h2>One surface</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A note, a board card and a canvas sticky are the same object. Drag "Launch checklist" onto the board or the canvas (or use the buttons). Rename it in any pane, click the card to change its status, and watch the note follow.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Atlas &middot; Notes, Team board, Canvas</span></div>
+        <div class="os-grid">
+          <div class="os-pane"><span class="lbl">Notes</span><div id="os-notes" style="display:grid;gap:8px"></div>
+            <label class="small" for="os-title">Rename the note</label><input class="in" id="os-title" value="Launch checklist">
+            <div class="row" id="os-btns"><button class="btn" data-os="board">Send to board</button><button class="btn" data-os="canvas">Send to canvas</button></div></div>
+          <div class="os-pane" id="os-drop-board"><span class="lbl">Team board</span><div class="os-cols" id="os-cols"></div></div>
+          <div class="os-pane" id="os-drop-canvas"><span class="lbl">Canvas</span><div class="os-cv" id="os-cv"></div></div>
+        </div>
+        <div class="os-foot"><span id="os-id" aria-live="polite"></span><button class="btn ghost" id="os-reset" style="min-height:28px">Reset</button></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who write a note, then retype it as a task, then redraw it as a sticky.</p></div>
+      <div><h4>Why it surprises</h4><p>No export, no "convert to". Drop is a promise: one record, many shapes, status and title follow everywhere.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>With Notes open beside the board, the board's drop zone lights up. Alone, a "Show as" menu on the note does the same.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs a shared object ref across plugins</li><li>Deleting must say how many views disappear</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Portal object ids, per-app "shape" adapters, drag payload in the shell.</p></div>
+      <div><h4>Platforms</h4><p>macOS first with drag between panes. Windows and Linux are identical; touch uses the buttons.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="moldable-talk">
+    <div class="concept-head"><h2>Moldable by talking</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Describe the change. The app answers with a diff of its interface, in parts you can accept one at a time. Try a suggestion, untick a part, then apply.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Moldable &middot; Orders by status</span></div>
+        <div class="mo">
+          <div><div class="row"><span class="lbl">View</span><span class="ribbon" id="mo-rib" hidden>Previewing changes</span></div><div id="mo-view"></div><div class="small" id="mo-toast" aria-live="polite"></div></div>
+          <div>
+            <span class="lbl">Say what to change</span>
+            <div class="row" id="mo-sug"><button class="pill">Group by owner, hide shipped, warn when older than 7 days</button><button class="pill">Show amounts as bars</button></div>
+            <form class="row" id="mo-form" style="flex-wrap:nowrap"><input class="in" id="mo-in" aria-label="Describe the change" placeholder="e.g. group by owner" style="flex:1"><button class="btn primary">Ask</button></form>
+            <div id="mo-diff" style="display:grid;gap:8px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who can say what they want to see but would never write <code>defineView</code>.</p></div>
+      <div><h4>Why it surprises</h4><p>The reply is a reviewable UI diff, not a finished surprise. You keep the layout part and refuse the colour part.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The preview is the open view; the chat docks in the Inspector pane beside it. Accepted parts save as a Tool.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Vague asks fail; say so plainly</li><li>Diff of a UI is harder than diff of code</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Agent writes <code>defineView</code> hunks; renderer previews each hunk on its own.</p></div>
+      <div><h4>Platforms</h4><p>Identical on all three. The shortcut to ask is ⌘/Ctrl+Shift+K.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="river">
+    <div class="concept-head"><h2>The day as a river</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Schedule and Check-ins as one horizontal river. Meetings are islands, focus time is clear water, check-ins are buoys. Drag the "now" slider, click open water to clear an hour, click an island to open it.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Schedule &middot; Thursday</span></div>
+        <div class="rv-wrap">
+          <div class="row"><label class="small" for="rv-now">Time now</label><input type="range" id="rv-now" min="8" max="18" step="0.25" value="9.5" style="flex:1;min-width:140px"><span class="mono" id="rv-clock"></span><button class="btn" id="rv-add">Clear an hour from now</button>
+            <label class="small"><input type="checkbox" id="rv-b" checked> Check-ins</label><label class="small"><input type="checkbox" id="rv-f" checked> Due dates</label></div>
+          <div class="rv" id="rv" role="group" aria-label="Today as a river from 08:00 to 18:00"></div>
+          <div class="rv-axis" aria-hidden="true"><span>8</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span></div>
+          <div class="rv-msg" id="rv-msg" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People whose real question is "when can I think?", which a grid of equal boxes never answers.</p></div>
+      <div><h4>Why it surprises</h4><p>Busy time looks busy and free time looks clear. Length of clear water is visible at a glance, and a hold-to-drag makes more.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Full pane: whole day. Narrow pane or sidebar: the next two islands and the clear water between.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Week view needs a delta of rivers</li><li>Decorative flow must stop under reduced motion</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Same events and overlays Schedule has, new renderer and one focus-block write.</p></div>
+      <div><h4>Platforms</h4><p>All platforms. On touch, the slider and a long-press replace hover.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="shutter">
+    <div class="concept-head"><h2>Shutter</h2><span class="tag wild">Wild</span><span class="pill accent">One focus mode, one dial</span></div>
+    <p class="sub">Starting a focus block closes a shutter that other people can see. In a teammate&rsquo;s composer your name says &ldquo;Asha is heads-down until 11:40&rdquo;, and breaking it costs the sender one of a few daily knocks. Your own desk does the dimming and holds the shore, as before: that is the visual half. Close the shutter, then use Tomas&rsquo;s side: write a message, press <b>Ask her desk first</b> (free: Mini answers from Asha&rsquo;s shared status and calendar, never from her notes or messages), and only then let it wait or spend a knock. A knock lights her rim, never a banner, and she has three things to do with it: answer now, answer after this block, or hand it to her agent.</p>
+    <div class="stage">
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn primary" id="sh-go" type="button">Close the shutter &middot; 25 min</button>
+        <button class="btn" id="sh-skip" type="button">Skip to the end</button>
+        <label class="small" for="sh-dim">How dark</label><input type="range" id="sh-dim" min="20" max="90" value="62" style="width:110px">
+        <span class="small" id="sh-kl">Knocks a day</span>
+        <div class="seg" role="group" aria-labelledby="sh-kl" id="sh-kn"><button type="button" data-k="1" aria-pressed="false">1</button><button type="button" data-k="2" aria-pressed="true">2</button><button type="button" data-k="3" aria-pressed="false">3</button></div>
+        <button class="btn" id="sh-agent" type="button">Agent asks for an OK</button>
+        <span class="mono" id="sh-clock"></span>
+      </div>
+      <div class="sh2">
+        <div class="win">
+          <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Asha&rsquo;s Mini &middot; your desk</span></div>
+          <div class="fd" id="fd">
+            <div class="fd-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="fd-grid">
+              <div class="fd-p fd-f"><b>Notes &middot; Launch checklist</b><i style="width:80%"></i><i style="width:60%"></i><i style="width:72%"></i></div>
+              <div class="fd-p"><b>Browser &middot; Release dashboard</b><i style="width:90%"></i><i style="width:55%"></i></div>
+              <div class="fd-p"><b>Team board</b><i style="width:65%"></i><i style="width:85%"></i></div>
+              <div class="fd-p" id="sh-agp"><b>Agent &middot; Run 14</b><i style="width:75%"></i><i style="width:45%"></i></div>
+            </div>
+            <div class="fd-shore" id="fd-shore" aria-live="polite"></div>
+          </div>
+          <ul class="sh-kq" id="sh-kq" aria-label="Knocks at Asha&rsquo;s rim" aria-live="polite" hidden></ul>
+        </div>
+        <div class="win">
+          <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Tomas&rsquo;s Mini &middot; Messages</span></div>
+          <div class="sh-comp">
+            <b>To: Asha Verma</b>
+            <div class="sh-ban" id="sh-ban" hidden></div>
+            <label class="small" for="sh-msg">Message to Asha</label>
+            <textarea class="in" id="sh-msg" rows="2">Quick one: can you look at the pricing copy?</textarea>
+            <div class="row"><button class="btn primary" id="sh-send" type="button">Send</button><button class="btn" id="sh-ask" type="button" hidden>Ask her desk first</button><button class="btn" id="sh-wait" type="button" hidden>Send, let it wait</button><button class="btn" id="sh-knock" type="button" hidden>Knock and send</button></div>
+            <div class="sh-ans" id="sh-ans" aria-live="polite" hidden></div>
+            <ul class="sh-sent" id="sh-sent" aria-label="What Tomas has sent"></ul>
+          </div>
+        </div>
+      </div>
+      <div id="fd-digest"></div>
+      <p class="small" id="sh-say" aria-live="polite" style="margin-top:10px"></p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People whose focus block lasts until the first &ldquo;quick question&rdquo;, and teams who want protected time that is a shared promise instead of a private dimmer.</p></div>
+      <div><h4>Why nobody has this</h4><p>iOS Focus status and Slack both show &ldquo;do not disturb&rdquo; and offer &ldquo;Notify anyway&rdquo;, free to spend. Here the shutter is visible in the sender&rsquo;s composer before they type, a knock is one of a few per day, a knock lights a rim and never a banner, and the end-of-block digest says who spent one. Two things are new on top of that: the sender can ask the person&rsquo;s desk whether it can wait before spending anything, and the receiver can answer a knock now, after the block, or by handing it to the agent (never a bare glow plus a quota). It is the same dial as the dimming on your own desk.</p></div>
+      <div><h4>What it needs</h4><p>A focus-block field in Portal presence (until, knocks left), a composer hook in Chat, Check-ins and Mentions that reads it, a knock counter kept by the receiver&rsquo;s host so it cannot be gamed, and an &ldquo;ask her desk&rdquo; answer built only from the status and calendar fields she has already shared (it reads no message, note or file, and it is never a knock). The scrim per pane and the notification hold already exist. A request that needs your OK is never held: it shows with its wait.</p></div>
+      <div><h4>Flows it changes</h4><p>APP-FOCUS-01 and APP-FOCUS-03 (start and end of a block), NTF-08 (Do Not Disturb), NTF-11 (mentions), SHL-27 (Focus mode is the same switch).</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Presence is a privacy surface: the org can limit who sees the shutter, and the reason stays yours</li><li>Knocks must be rare enough to mean something; admins may set 1 to 3</li><li>Dimming must never block a request that needs you</li><li>The desk answer can be stale or wrong: it says what it read (status and calendar) and makes no promise for her</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The receiving half is small (scrim plus the hold). The contract half is a presence field, a composer hook and a counter.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="focus-dim">
+    <div class="concept-head"><h2>Focus dims the world</h2><span class="tag super">Superseded</span></div>
+    <p class="note-card"><b>Superseded by <a href="#shutter">Shutter</a>.</b> The dimming, the held shore and the end-of-block digest are now Shutter&rsquo;s visual half, drawn above on Asha&rsquo;s desk. What this concept lacked was a reason for anyone else to respect it, which Shutter adds. Shell&rsquo;s Quiet focus is superseded by the same concept, so there is one focus mode and one dial.</p>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="dash-writes">
+    <div class="concept-head"><h2>Dashboard that writes itself</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Widgets appear because of what you did this week, and each says why. Toggle what you did, then Keep, Not now, or ask "Why?". Nothing is added without your click.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Dashboard</span></div>
+        <div class="dw">
+          <div><span class="lbl">This week you</span><div class="dw-chips" id="dw-chips" style="margin-top:8px"></div></div>
+          <div class="dw-grid" id="dw-grid"></div>
+          <p class="small" id="dw-shelf" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who never open the Widget Gallery. The Dashboard learns their week and offers a shelf.</p></div>
+      <div><h4>Why it surprises</h4><p>A reason of 80 characters or fewer sits on every suggestion, and Why? lists the actual events behind it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a half-width pane, the Suggested shelf becomes a single card row above the grid.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Reasons must be true and checkable</li><li>Needs a local activity log with a clear-it button</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Extends the existing Suggested shelf with evidence and a local weekly tally.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Activity stays on this device; org policy can turn suggestions off.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="cue-sheet">
+    <div class="concept-head"><h2>Cue sheet</h2><span class="tag wild">Wild</span><span class="pill accent">Team board, Check-ins, Canvas, Creative</span></div>
+    <p class="sub">A meeting is a run of cues, and each cue is an arrangement: which panes, which app objects, what the agent has been told. The host presses Next cue and every desk that is following rearranges itself, while the agent writes minutes that link to the card, sticky or vote each line came from. Anyone can stay on the previous cue; nothing is forced. Press Next cue, untick Follow on a desk, open a minute to see its source, then drag the Scrub slider back: every desk and the agent&rsquo;s brief replay as they were at that cue.</p>
+    <div class="stage">
+      <div class="cs">
+        <div class="cs-box">
+          <h5>Cue sheet &middot; Atlas planning review</h5>
+          <ol class="cs-cues" id="cs-cues"></ol>
+          <div class="row"><button class="btn" id="cs-back" type="button">Previous cue</button><button class="btn primary" id="cs-next" type="button">Next cue</button></div>
+          <span class="small" id="cs-who">You are Maya, the host. Only the host moves the cue.</span>
+          <div class="cs-scrub">
+            <label for="cs-scrub" id="cs-sl">Scrub the minutes</label>
+            <input type="range" id="cs-scrub" min="0" max="0" value="0" step="1" aria-describedby="cs-sv">
+            <div class="row"><span class="small" id="cs-sv" aria-live="polite"></span><button class="btn" id="cs-live" type="button" hidden style="min-height:26px">Back to live</button></div>
+          </div>
+        </div>
+        <div class="cs-box" id="cs-desks" aria-label="Everyone&rsquo;s desks"></div>
+        <div class="cs-box">
+          <h5>The agent, for this cue</h5>
+          <div class="cs-agent" id="cs-brief"></div>
+          <div id="cs-card" hidden></div>
+          <h5>Minutes</h5>
+          <ol class="cs-min" id="cs-min" aria-label="Minutes written by the agent"></ol>
+        </div>
+      </div>
+      <p class="small" id="cs-say" aria-live="polite" style="margin-top:10px"></p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Hosts of recurring reviews, planning sessions and workshops, and remote teams who spend the first five minutes of every meeting saying &ldquo;can everyone open the board?&rdquo;.</p></div>
+      <div><h4>Why nobody has this</h4><p>Miro&rsquo;s Talktrack and Zoom&rsquo;s agenda run inside one app, and SharePlay syncs one shared screen. None moves each person&rsquo;s whole arrangement of panes across apps, nor briefs the agent per agenda item, nor lets you scrub the minutes and watch every desk go back to how it was at that line. The controls are Follow (you can stay put), Scrub (a replay that moves nobody&rsquo;s live desk) and the source behind every minute.</p></div>
+      <div><h4>What it needs</h4><p>Layouts as shareable objects (they exist: SHL-17), Portal presence and a host role, a per-cue brief with scoped grants for the agent, and object ids so each minute can point to its source, and a per-cue snapshot of each desk&rsquo;s arrangement so a replay can draw it. Writes still go through the one approval card.</p></div>
+      <div><h4>Flows it changes</h4><p>APP-CHECK-01 and APP-CHECK-02 (a check-in becomes the first cue), APP-CANVAS-04 (workshop phases become cues), APP-CREATE-03 (the host puts a card on screen), APP-TEAM-11 (run a card with the agent), SHL-17 (share a layout).</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Moving people&rsquo;s panes is intrusive, so Follow is per person and remembered</li><li>The agent&rsquo;s minutes can be wrong: every line opens its source</li><li>Needs a host; without one it is a plain agenda</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Presence and cue broadcast on the Portal, a cue editor, and per-cue agent briefs. The desk change reuses applying a shared layout.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="capital-sentences">
+    <div class="concept-head"><h2>Capital in plain sentences</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The week as a paragraph first and a table second. Change the hours on the left. The sentence rewrites itself, never scolds and never gives one score. Tap a number to see it, or open "Why this sentence?".</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Capital &middot; Patterns</span></div>
+        <div class="cp">
+          <div id="cp-in"></div>
+          <div><div class="seg" role="group" aria-label="Show"><button aria-pressed="true" data-cm="s">Sentences</button><button aria-pressed="false" data-cm="n">Numbers</button></div><div id="cp-out"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who quit tracking apps because the numbers felt like a report card.</p></div>
+      <div><h4>Why it surprises</h4><p>Money and time reported as speech: an honest sentence, with every figure one tap from its source.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The sentences fit a narrow pane and a widget; the table appears only when there is width.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Wording needs a tone guide and tests</li><li>Sentences must stay checkable against the table</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> Templates over the weekly analytics the app already returns.</p></div>
+      <div><h4>Platforms</h4><p>Same on all; screen readers get the sentence as the main text and the table as a real table.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="creatures">
+    <div class="concept-head"><h2>System Monitor as a pond</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Each Mini app is a creature: size is its memory, pulse speed its processor use. Calm, it is a pond you notice from the corner of your eye. The instant something is wrong the pond steps aside and the sentence comes first, with the culprit lifted out and labelled. Creatures are controls: drag one to the drain to suspend or quit it, press and hold one to throttle it. List shows the same creatures as a plain keyboard list. Try &ldquo;Make Notes leak&rdquo;, then the one-second test.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">System Monitor</span></div>
+        <div class="cr" id="cr" role="group" aria-label="System Monitor">
+          <div class="row"><div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true" data-cv="pond">Pond</button><button type="button" aria-pressed="false" data-cv="table">List</button></div><button type="button" class="btn" id="cr-leak" aria-pressed="false">Make Notes leak</button><button type="button" class="btn ghost" id="cr-test">One-second test</button></div>
+          <div class="cr-alarm" id="cr-alarm" role="alert" hidden></div>
+          <div id="cr-main" role="group" aria-label="Mini apps"></div>
+          <div class="cr-quiz" id="cr-quiz" role="group" aria-label="One-second test" hidden></div>
+          <div class="rv-msg" id="cr-msg" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who never read a chart but notice when something in the corner of their eye is breathing hard, and anyone who needs the answer in one second when the laptop fan starts.</p></div>
+      <div><h4>Why it surprises</h4><p>The picture is the control: the creature you see swelling is the one you drag down the drain or hold still. And when it matters, the pond gets out of the way of a sentence.</p></div>
+      <div><h4>Why nobody has this</h4><p>Activity Monitor and Task Manager are sortable tables with an End task button; iStat and widgets add sparklines. None turns the process itself into the thing you drag, and none switches from ambient to a plain sentence the moment a value leaves its usual range.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked as charming but slow to read when something is wrong; now wrong is never shown as a creature first: a sentence leads (&ldquo;Notes is using 1.2 GB, more than usual&rdquo;), the culprit is lifted out and labelled, and the one-second test checks it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The compact sidebar view shows three creatures sorted by size; when something is wrong it shows only the sentence. The full pane has the pond, the drain and the list.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;More than usual&rdquo; needs a week of each app&rsquo;s own history; until then it compares against Mini&rsquo;s shipped defaults and says so</li><li>Quitting the agent mid-run can&rsquo;t be undone, so the drain says that before you choose</li><li>It only ever watches Mini&rsquo;s own apps, never the rest of the computer</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Uses the groups snapshot already published, a per-app baseline, and suspend and throttle hooks the plugin host has for background tabs.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Reduced motion freezes pulses and the drift; size and the sentence still carry the meaning. Touch: drag works, and a long press throttles. Keyboard: List, or Delete on a creature opens the drain choice.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">91 flows across eleven apps, each clickable end to end. Screens borrow the concepts above: the river in Schedule, the shore in Focus, plain sentences in Capital. Pick a flow, then use Next, the step chips or the screen's own controls.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Shutter, receiving half first. It is a shell scrim plus the notification hold that already exists, it makes Focus visible to every other app at once, and it proves the pane contract (lit, dimmed, held) that One surface and the river need later. The sender half (the shutter in a teammate&rsquo;s composer and the knock) follows once Portal presence carries a focus-block field. The Cue sheet is the bet to show people: it is the only idea here that uses panes, the agent and the Portal together.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="apps-flows.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = h => { const m = Math.round(h * 60); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+
+  /* 1 One surface */
+  {
+    const o = { title: 'Launch checklist', board: false, col: 0, canvas: false };
+    const cols = ['To do', 'Doing', 'Done'];
+    const draw = () => {
+      const bd = (o.board ? '<span class="os-badge">Board · ' + cols[o.col] + '</span>' : '') + (o.canvas ? '<span class="os-badge">Canvas</span>' : '');
+      $('os-notes').innerHTML = '<div class="os-row me" id="os-chip" draggable="true" title="Drag onto the board or the canvas"><b>' + esc(o.title) + '</b><span>- [ ] Pricing page live · - [ ] Notes to press</span><div>' + (bd || '<span class="small">Only a note so far</span>') + '</div></div><div class="os-row"><b>Meeting notes, Tue</b><span>Decisions on rollout</span></div><div class="os-row"><b>Ideas</b><span>#atlas #later</span></div>';
+      $('os-cols').innerHTML = cols.map((c, i) => '<div class="os-col"><h5>' + c + '</h5>' + (i === 0 ? '<div class="os-card">Write release notes</div>' : '') + (o.board && o.col === i ? '<button class="os-card me" data-adv title="Click to change status">' + esc(o.title) + '</button>' : '') + '</div>').join('');
+      $('os-cv').innerHTML = '<div class="os-st" style="left:12px;top:14px">Pricing page copy?</div>' + (o.canvas ? '<div class="os-st me" style="left:96px;top:78px">' + esc(o.title) + '</div>' : '');
+      const n = 1 + (o.board ? 1 : 0) + (o.canvas ? 1 : 0);
+      $('os-id').textContent = 'Object obj_7f3a · shown in ' + n + ' view' + (n > 1 ? 's' : '') + (o.board ? ' · status: ' + cols[o.col] : '');
+      $('os-btns').children[0].hidden = o.board; $('os-btns').children[1].hidden = o.canvas;
+      const chip = $('os-chip');
+      chip.addEventListener('dragstart', e => { try { e.dataTransfer.setData('text/plain', 'obj_7f3a'); } catch (x) {} });
+    };
+    const drop = (id, key) => {
+      const p = $(id);
+      p.addEventListener('dragover', e => { e.preventDefault(); p.classList.add('over'); });
+      p.addEventListener('dragleave', () => p.classList.remove('over'));
+      p.addEventListener('drop', e => { e.preventDefault(); p.classList.remove('over'); o[key] = true; draw(); });
+    };
+    drop('os-drop-board', 'board'); drop('os-drop-canvas', 'canvas');
+    $('os-btns').addEventListener('click', e => { const b = e.target.closest('[data-os]'); if (!b) return; o[b.dataset.os === 'board' ? 'board' : 'canvas'] = true; draw(); });
+    $('os-cols').addEventListener('click', e => { if (e.target.closest('[data-adv]')) { o.col = (o.col + 1) % 3; draw(); } });
+    $('os-title').addEventListener('input', e => { o.title = e.target.value || 'Untitled'; draw(); });
+    $('os-reset').addEventListener('click', () => { o.board = o.canvas = false; o.col = 0; o.title = 'Launch checklist'; $('os-title').value = o.title; draw(); });
+    draw();
+  }
+
+  /* 2 Moldable by talking */
+  {
+    const rows = [['#1042', 'Maya', 'open', 240, 9], ['#1043', 'Dev', 'shipped', 90, 2], ['#1044', 'Maya', 'open', 410, 3], ['#1045', 'Iris', 'shipped', 150, 12], ['#1046', 'Dev', 'open', 60, 8], ['#1047', 'Iris', 'open', 320, 1]];
+    const HUNKS = {
+      group: { t: 'Layout', d: 'Group rows by owner', c: '- rows.sortBy("status")\n+ rows.groupBy("owner")' },
+      hide: { t: 'Data', d: 'Hide shipped orders', c: '+ rows.filter(r => r.status != "shipped")' },
+      warn: { t: 'Style', d: 'Warn on orders older than 7 days', c: '+ cell("age").warnIf(v => v > 7)' },
+      bars: { t: 'Style', d: 'Draw amounts as bars', c: '- cell("amount").text()\n+ cell("amount").bar(max: 500)' }
+    };
+    let applied = { group: 0, hide: 0, warn: 0, bars: 0 }, pend = null, prev = null;
+    const eff = () => { const c = Object.assign({}, applied); if (pend) Object.keys(pend).forEach(k => { if (pend[k]) c[k] = 1; }); return c; };
+    const draw = () => {
+      const c = eff();
+      let r = rows.filter(x => !(c.hide && x[2] === 'shipped'));
+      const line = x => '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td><td>' + x[2] + '</td><td>' + (c.bars ? '<span class="mo-bar" style="width:' + Math.round(x[3] / 5) + 'px"></span> ' : '') + '$' + x[3] + '</td><td>' + x[4] + 'd' + (c.warn && x[4] > 7 ? ' <span class="mo-w">older than 7 days</span>' : '') + '</td></tr>';
+      let body;
+      if (c.group) { const owners = [...new Set(r.map(x => x[1]))]; body = owners.map(o => '<tr class="mo-g"><td colspan="5">' + o + '</td></tr>' + r.filter(x => x[1] === o).map(line).join('')).join(''); }
+      else body = r.slice().sort((a, b) => a[2] < b[2] ? 1 : -1).map(line).join('');
+      $('mo-view').innerHTML = '<table class="mo-t"><thead><tr><th>Order</th><th>Owner</th><th>Status</th><th>Amount</th><th>Age</th></tr></thead><tbody>' + body + '</tbody></table>';
+      $('mo-rib').hidden = !pend;
+    };
+    const drawDiff = () => {
+      const d = $('mo-diff');
+      if (!pend) { d.innerHTML = ''; return; }
+      const keys = Object.keys(pend), on = keys.filter(k => pend[k]).length;
+      d.innerHTML = keys.map(k => '<label class="mo-h' + (pend[k] ? '' : ' off') + '"><input type="checkbox" data-h="' + k + '"' + (pend[k] ? ' checked' : '') + '><b>' + HUNKS[k].t + ' · ' + HUNKS[k].d + '</b><code>' + esc(HUNKS[k].c).replace(/^-.*$/gm, m => '<span class="del">' + m + '</span>').replace(/^\+.*$/gm, m => '<span class="add">' + m + '</span>') + '</code></label>').join('') +
+        '<div class="row"><button class="btn primary" id="mo-ok"' + (on ? '' : ' disabled') + '>Apply ' + on + ' of ' + keys.length + '</button><button class="btn" id="mo-no">Discard</button></div>';
+    };
+    const say = t => { $('mo-toast').textContent = t; };
+    const ask = text => {
+      const t = text.toLowerCase(), p = {};
+      if (/group|owner/.test(t)) p.group = 1; if (/hide|shipped|done/.test(t)) p.hide = 1; if (/warn|older|overdue|old/.test(t)) p.warn = 1; if (/bar|chart/.test(t)) p.bars = 1;
+      if (!Object.keys(p).length) { pend = null; say('I could not turn that into a change. Try mentioning grouping, hiding, warnings or bars.'); drawDiff(); draw(); return; }
+      pend = p; say('Here is what would change. Untick any part you do not want.'); drawDiff(); draw();
+    };
+    $('mo-form').addEventListener('submit', e => { e.preventDefault(); ask($('mo-in').value); });
+    $('mo-sug').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('mo-in').value = b.textContent; ask(b.textContent); } });
+    $('mo-diff').addEventListener('change', e => { const k = e.target.dataset.h; if (k) { pend[k] = e.target.checked ? 1 : 0; drawDiff(); draw(); } });
+    $('mo-diff').addEventListener('click', e => {
+      if (e.target.id === 'mo-ok') { prev = Object.assign({}, applied); Object.keys(pend).forEach(k => { if (pend[k]) applied[k] = 1; }); pend = null; drawDiff(); draw(); say('Applied. Saved as the tool "Orders by owner". Undo goes back for 30 days.'); $('mo-toast').insertAdjacentHTML('beforeend', ' <button class="btn" id="mo-undo" style="min-height:26px">Undo for 30 days</button>'); }
+      if (e.target.id === 'mo-no') { pend = null; drawDiff(); draw(); say('Nothing changed.'); }
+    });
+    $('mo-toast').addEventListener('click', e => { if (e.target.id === 'mo-undo') { applied = prev; draw(); say('Undone.'); } });
+    draw();
+  }
+
+  /* 3 River */
+  {
+    const T0 = 8, T1 = 18, span = T1 - T0, pct = h => ((h - T0) / span * 100);
+    const events = [{ n: 'Standup', s: 9.5, e: 9.75, w: 'Maya, Dev, Iris' }, { n: 'Design review', s: 11, e: 12, w: 'Maya, Tomás' }, { n: '1:1 with Priya', s: 14, e: 14.5, w: 'Priya', solo: 1 }, { n: 'Release sync', s: 16, e: 17, w: 'Whole team' }];
+    let focus = [{ s: 9.75, e: 11, n: 'API review' }], sel = -1;
+    const buoys = [{ h: 12.5, n: 'Post check-in' }], flags = [{ h: 15, n: 'Docs due' }];
+    const now = () => parseFloat($('rv-now').value);
+    const free = (s, e) => { const hit = events.find(v => s < v.e && e > v.s) || focus.find(v => s < v.e && e > v.s); return hit ? hit : null; };
+    const msg = (t, err) => { const m = $('rv-msg'); m.textContent = t; m.className = 'rv-msg' + (err ? ' err' : ''); };
+    const sum = () => {
+      const n = now(), nxt = events.concat(focus.map(f => ({ n: 'Focus: ' + f.n, s: f.s, e: f.e, f: 1 }))).filter(v => v.s > n).sort((a, b) => a.s - b.s)[0];
+      const inFocus = focus.find(f => n >= f.s && n < f.e);
+      const nextIsle = events.filter(v => v.s > n).sort((a, b) => a.s - b.s)[0];
+      msg(inFocus ? 'You are in clear water until ' + fmt(inFocus.e) + '. ' + (nextIsle ? 'Next island: ' + nextIsle.n + ' at ' + fmt(nextIsle.s) + '.' : '') : nextIsle ? 'Next island: ' + nextIsle.n + ' at ' + fmt(nextIsle.s) + ', in ' + Math.round((nextIsle.s - n) * 60) + ' min. ' + (nxt && nxt.f ? 'Clear water first.' : '') : 'No islands left today. The rest of the river is yours.');
+    };
+    const draw = () => {
+      $('rv-clock').textContent = fmt(now());
+      let h = '';
+      focus.forEach((f, i) => { h += '<button class="rv-clear" data-f="' + i + '" style="left:' + pct(f.s) + '%;width:' + (pct(f.e) - pct(f.s)) + '%" aria-label="Focus block ' + esc(f.n) + ' ' + fmt(f.s) + ' to ' + fmt(f.e) + '. Press to remove.">Focus · ' + esc(f.n) + '</button>'; });
+      events.forEach((v, i) => { h += '<button class="rv-isle' + (v.solo ? ' solo' : '') + '" data-e="' + i + '" aria-pressed="' + (sel === i) + '" style="left:' + pct(v.s) + '%;width:' + Math.max(pct(v.e) - pct(v.s), 7) + '%">' + v.n + '<br><span style="font-weight:400">' + fmt(v.s) + (v.solo ? ' · only me' : '') + '</span></button>'; });
+      if ($('rv-b').checked) buoys.forEach(b => { h += '<span class="rv-buoy" style="left:' + pct(b.h) + '%">◉ ' + b.n + '</span>'; });
+      if ($('rv-f').checked) flags.forEach(b => { h += '<span class="rv-buoy" style="left:' + pct(b.h) + '%;bottom:50px">⚑ ' + b.n + '</span>'; });
+      h += '<span class="rv-boat" style="left:' + pct(now()) + '%"></span>';
+      $('rv').innerHTML = h;
+    };
+    $('rv').addEventListener('click', e => {
+      const f = e.target.closest('[data-f]'), v = e.target.closest('[data-e]');
+      if (f) { focus.splice(+f.dataset.f, 1); draw(); sum(); return; }
+      if (v) { sel = +v.dataset.e; const x = events[sel]; draw(); msg(x.n + ', ' + fmt(x.s) + ' to ' + fmt(x.e) + ' with ' + x.w + '. Join in Mini opens Creative with the host and countdown.'); return; }
+      const r = $('rv').getBoundingClientRect();
+      if (!r.width) return;
+      clearAt(Math.round((T0 + (e.clientX - r.left) / r.width * span) * 4) / 4);
+    });
+    const clearAt = s => {
+      const hit = free(s, s + 1);
+      if (hit || s + 1 > T1) { msg(hit ? 'That water is not clear: ' + (hit.n) + ' is there. Pick a gap of an hour or more.' : 'The day ends at 18:00.', true); return; }
+      focus.push({ s, e: s + 1, n: 'Deep work' }); draw(); msg('Cleared ' + fmt(s) + ' to ' + fmt(s + 1) + ' as focus time. Click it to remove.');
+    };
+    $('rv-add').addEventListener('click', () => clearAt(now()));
+    $('rv-now').addEventListener('input', () => { draw(); sum(); });
+    $('rv-b').addEventListener('change', draw); $('rv-f').addEventListener('change', draw);
+    draw(); sum();
+  }
+
+  /* 4 Shutter */
+  {
+    const fd = $('fd'), held = [], knocked = []; let on = false, left = 0, timer = null, max = 2, used = 0, need = null, asked = false;
+    const mmss = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+    const say = t => { $('sh-say').textContent = t; };
+    const pending = () => knocked.filter(k => k.st === 'open').length;
+    const shore = () => {
+      const pend = need !== null ? '<span class="pill need">Run 14 needs your OK · waiting ' + mmss(Math.max(0, need - left)) + '</span><button class="btn" id="sh-dec" type="button" style="min-height:26px">Decide</button>' : '';
+      $('fd-shore').innerHTML = on ? (held.length || knocked.length ? '<span class="pill accent">' + held.length + ' held at the shore</span>' + (knocked.length ? '<span class="pill">' + knocked.length + ' knock' + (knocked.length > 1 ? 's' : '') + '</span>' : '') + pend : pend || '<span class="small">Quiet shore. Nothing waiting.</span>') : (pend || '<span class="small">Notifications arrive normally.</span>');
+      $('sh-agp').classList.toggle('need', need !== null);
+    };
+    const kq = () => {
+      const el = $('sh-kq'); el.hidden = !knocked.length;
+      el.innerHTML = knocked.map((k, i) => '<li class="' + (k.st === 'open' ? '' : 'done') + '"><span><b>Tomas knocked:</b> ' + esc(k.t) + '</span>' + (k.st === 'open'
+        ? '<div class="row"><button class="btn primary" type="button" data-k="now" data-i="' + i + '">Answer now</button><button class="btn" type="button" data-k="later" data-i="' + i + '">After this block</button><button class="btn" type="button" data-k="agent" data-i="' + i + '">Hand to my agent</button></div>'
+        : '<span class="small">' + esc(k.res) + '</span>') + '</li>').join('');
+    };
+    const clock = () => { $('sh-clock').textContent = on ? mmss(left) : ''; };
+    const left2 = () => max - used;
+    const composer = () => {
+      const ban = $('sh-ban'); ban.hidden = !on;
+      ban.innerHTML = on ? 'Asha is heads-down until 11:40. Her desk is dimmed and her notifications are held. You have <b>' + left2() + '</b> knock' + (left2() === 1 ? '' : 's') + ' left today.' : '';
+      $('sh-send').hidden = on; $('sh-ask').hidden = !on; $('sh-wait').hidden = !on; $('sh-knock').hidden = !on;
+      $('sh-knock').disabled = left2() <= 0 || !asked;
+      $('sh-knock').textContent = left2() <= 0 ? 'No knocks left today' : asked ? 'Knock and send (' + left2() + ' left today)' : 'Knock and send (ask her desk first)';
+      $('sh-ans').hidden = !on || !asked;
+    };
+    const listSent = () => { $('sh-sent').innerHTML = sentList.map(x => '<li>' + esc(x) + '</li>').join(''); };
+    const sentList = [];
+    const toast = t => { const x = document.createElement('div'); x.className = 'fd-toast'; x.setAttribute('role', 'status'); x.textContent = t; fd.append(x); setTimeout(() => x.remove(), 3500); };
+    const stop = () => {
+      const was = on; on = false; clearInterval(timer); fd.classList.remove('on'); $('sh-go').textContent = 'Close the shutter · 25 min'; asked = false; clock(); shore(); composer();
+      if (!was) return;
+      const items = held.map(h => '<li>' + esc(h) + ' <span class="small">(waited)</span></li>').concat(knocked.map(k => '<li>' + esc(k.t) + ' <span class="small">(Tomas spent a knock: ' + used + ' of ' + max + ' today' + (k.st === 'open' ? '; still unanswered' : '; ' + k.res.charAt(0).toLowerCase() + k.res.slice(1).replace(/\.$/, '')) + ')</span></li>'));
+      $('fd-digest').innerHTML = '<div class="fd-dig"><b>While you were heads-down</b>' + (items.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + items.join('') + '</ul>' : '<p style="margin:6px 0 0">Nothing waited and nobody knocked.</p>') + '</div>';
+      held.length = 0; knocked.length = 0; kq(); $('sh-ans').hidden = true; say('The shutter is open. Everything that waited is above, and who spent a knock and what became of it.');
+    };
+    const send = how => {
+      const t = $('sh-msg').value.trim() || 'Quick one';
+      if (!on) { sentList.unshift('Delivered: ' + t); listSent(); toast('Tomas: ' + t); say('The shutter is open, so the message simply arrived.'); return; }
+      if (how === 'wait') { held.push('Tomas: ' + t); sentList.unshift('Waiting in Asha’s digest: ' + t); listSent(); asked = false; composer(); shore(); say('It will land in Asha’s end-of-block digest. Nothing on her screen changed, and it cost no knock.'); return; }
+      if (!asked) { say('Ask her desk first. It costs nothing, and only then can you spend a knock.'); return; }
+      if (left2() <= 0) { say('No knocks left today. Let it wait.'); return; }
+      used++; knocked.push({ t: 'Tomas: ' + t, st: 'open', res: '' }); sentList.unshift('Knocked (' + used + ' of ' + max + ' today): ' + t); listSent(); asked = false; composer(); shore(); kq();
+      fd.classList.add('knock'); setTimeout(() => fd.classList.remove('knock'), 1600);
+      say('The knock lit Asha’s rim. No banner and no sound, the message is in her shore, and she now chooses: answer now, after this block, or hand it to her agent. It cost Tomas one of ' + max + ' knocks today.');
+    };
+    $('sh-go').addEventListener('click', () => {
+      if (on) { stop(); return; }
+      on = true; left = 25 * 60; held.length = 0; knocked.length = 0; asked = false; kq(); $('fd-digest').innerHTML = ''; fd.classList.add('on'); $('sh-go').textContent = 'Open the shutter'; clock(); shore(); composer();
+      say('The shutter is closed. Tomas’s composer now says so, and your desk dims to the pane you are in.');
+      timer = setInterval(() => { left--; if (left <= 0) stop(); else { clock(); if (need !== null) shore(); } }, 1000);
+    });
+    $('sh-skip').addEventListener('click', () => { if (on) stop(); else say('The shutter is not closed. Close it first.'); });
+    $('sh-ask').addEventListener('click', () => {
+      if (!on) return; asked = true; const mins = Math.max(1, Math.ceil(left / 60));
+      const a = $('sh-ans'); a.hidden = false;
+      a.innerHTML = '<b>Asha’s desk answers</b><span>Read only from what she shares: her status (heads-down until 11:40, about ' + mins + ' min) and her calendar (free again at 11:45, then busy from 13:00). It did not read her notes, messages or the pane she is in.</span><span><b>It can probably wait.</b> It would be the first thing in her digest at 11:40, and she has a free slot at 11:45. If it cannot wait, a knock is still yours to spend.</span>';
+      composer(); say('Asking her desk cost nothing. You can now let it wait, or spend a knock.');
+    });
+    $('sh-agent').addEventListener('click', () => { if (need !== null) { say('Run 14 is already waiting for your OK. It stays on the shore with its wait shown.'); return; } need = on ? left : 0; if (!on) toast('Run 14 needs your OK'); shore(); say(on ? 'A request that needs your OK is never held: it shows on the shore with its wait, and the Agent pane keeps a halo.' : 'Outside the shutter it arrives as the usual request.'); });
+    $('fd-shore').addEventListener('click', e => { if (e.target.closest('#sh-dec')) { need = null; shore(); say('Decided. It opened the four-cell approval card: What, Where, Cost and Undo.'); } });
+    $('sh-kq').addEventListener('click', e => {
+      const b = e.target.closest('[data-k]'); if (!b) return; const k = knocked[+b.dataset.i]; if (!k || k.st !== 'open') return;
+      const m = b.dataset.k;
+      if (m === 'now') { k.st = 'now'; k.res = 'Answered now: opened beside Notes. The shutter stays closed for everyone else.'; sentList.unshift('Asha is reading it now.'); say('Opened Tomas’s message beside Notes. Your shutter stays closed to everyone else, and the knock is answered.'); }
+      else if (m === 'later') { k.st = 'later'; k.res = 'Will be answered after this block (11:40).'; sentList.unshift('Asha will answer after her block, at 11:40.'); say('Tomas now sees “Asha will answer at 11:40”. It waits in your digest, and nothing on your screen changed.'); }
+      else { k.st = 'agent'; k.res = 'Handed to the agent. It drafts an answer, and nothing goes out until you OK it.'; held.push('Agent’s draft reply to Tomas, waiting for your OK'); sentList.unshift('Asha’s agent is drafting an answer. Asha approves it before it is sent.'); say('The agent drafts an answer from what you already share with Tomas. The draft waits on the shore; sending it is a message in your name, so it asks first.'); }
+      listSent(); kq(); shore();
+    });
+    $('sh-dim').addEventListener('input', e => { fd.style.setProperty('--d', e.target.value / 100); });
+    $('sh-send').addEventListener('click', () => send('now')); $('sh-wait').addEventListener('click', () => send('wait')); $('sh-knock').addEventListener('click', () => send('knock'));
+    $('sh-kn').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('sh-kn').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); max = +b.dataset.k; used = Math.min(used, max); composer(); say('Admins can set 1 to 3 knocks a day. Today: ' + max + '.'); });
+    shore(); composer(); kq(); say('Close the shutter to see both halves: the dimmed desk and the contract in Tomas’s composer.');
+  }
+
+  /* 6 Cue sheet */
+  {
+    const CUES = [
+      { t: 'Round: where is everyone?', m: '4 min', tiles: [['Check-ins', 'Atlas weekly'], ['Notes', 'Minutes']], brief: 'Read the three check-ins into the minutes. Read-only everywhere else.', line: ['Dev is blocked on pricing copy; Maya and Asha are on track.', 'Check-ins', 'Dev’s check-in', 0] },
+      { t: 'Vote on plan names', m: '10 min', tiles: [['Canvas', 'Plan names'], ['Team board', 'Atlas']], brief: 'Tally votes as they arrive. Do not move or edit any sticky.', line: ['Gold leads the vote 4 to 2, with 6 of 6 votes in.', 'Canvas', '6 votes', 1] },
+      { t: 'Decide and assign', m: '8 min', tiles: [['Team board', 'Atlas'], ['Agent', 'Drafting cards']], brief: 'Draft the decision and three cards. Creating cards asks for approval first.', line: ['Decision drafted: ship Gold. Three cards wait for approval.', 'Team board', 'draft cards', 2] }
+    ];
+    const P = [['Maya', 'you, host'], ['Dev', ''], ['Asha', '']];
+    let idx = 0, maxR = 0, sc = null, follow = { Dev: true, Asha: true }, at = { Maya: 0, Dev: 0, Asha: 0 }, mins = [CUES[0].line], card = 'none', closed = false;
+    const say = t => { $('cs-say').textContent = t; };
+    const draw = () => {
+      const rep = sc !== null, view = rep ? sc : idx;
+      $('cs-cues').innerHTML = CUES.map((c, i) => '<li><button type="button" data-i="' + i + '" class="' + (i < view ? 'done' : '') + '" ' + (i === view ? 'aria-current="step"' : '') + '><b>' + (i + 1) + '. ' + esc(c.t) + '</b><small>' + c.m + ' · ' + c.tiles.map(x => x[0]).join(' + ') + '</small></button></li>').join('');
+      $('cs-desks').innerHTML = '<h5>Everyone&rsquo;s desks' + (rep ? ' · replay of cue ' + (sc + 1) : '') + '</h5>' + P.map(p => {
+        const n = p[0], where = rep ? sc : at[n], c = CUES[where], behind = !rep && at[n] !== idx;
+        return '<div class="cs-desk"><div class="hd"><b>' + n + (p[1] ? ' (' + p[1] + ')' : '') + '</b>' + (p[1] ? '' : '<label><input type="checkbox" data-f="' + n + '"' + (follow[n] ? ' checked' : '') + (rep ? ' disabled' : '') + '> Follow the cues</label>') + (rep ? '<span class="pill accent">Replay · cue ' + (where + 1) + '</span>' : behind ? '<span class="pill need">On cue ' + (where + 1) + '</span><button class="btn" type="button" data-c="' + n + '" style="min-height:26px" aria-label="Catch ' + n + ' up to cue ' + (idx + 1) + '">Catch up</button>' : '<span class="pill">On cue ' + (where + 1) + '</span>') + '</div><div class="cs-tiles">' + c.tiles.map(x => '<div class="cs-tile' + (x[0] === 'Agent' ? ' ag' : '') + '" data-app="' + x[0] + '"><b>' + x[0] + '</b><small>' + esc(x[1]) + '</small></div>').join('') + '</div></div>';
+      }).join('');
+      $('cs-brief').textContent = (rep ? 'As briefed at cue ' + (sc + 1) + ': ' : '') + CUES[view].brief;
+      $('cs-min').innerHTML = mins.map((m, i) => m[3] <= view ? '<li><button type="button" data-m="' + i + '">' + esc(m[0]) + '<small>from ' + esc(m[1]) + ' · ' + esc(m[2]) + ' · open the source</small></button></li>' : '').join('');
+      $('cs-back').disabled = idx === 0 || closed || rep; $('cs-next').disabled = closed || rep; $('cs-next').textContent = idx === CUES.length - 1 ? 'Close the sheet' : 'Next cue';
+      const sl = $('cs-scrub'); sl.max = String(maxR); sl.value = String(view); sl.disabled = maxR === 0;
+      $('cs-sv').textContent = maxR === 0 ? 'Nothing to scrub yet: only cue 1 has happened.' : rep ? 'Replaying cue ' + (sc + 1) + ' of ' + (maxR + 1) + ' reached. Nobody’s live desk moved.' : 'Live on cue ' + (idx + 1) + '.';
+      $('cs-live').hidden = !rep;
+      const cd = $('cs-card'); cd.hidden = !(idx === 2 && card === 'ask' && !closed && !rep);
+      cd.innerHTML = cd.hidden ? '' : '<div class="cs-box" style="gap:6px"><b style="font-size:13px">Agent wants to create 3 cards</b><div class="c4"><div><small>What</small>Create 3 cards</div><div><small>Where</small>Team board, Atlas</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 7 days</div></div><div class="row"><button class="btn primary" type="button" data-a="once" style="min-height:28px">Allow once</button><button class="btn" type="button" data-a="task" style="min-height:28px">Allow for this task</button><button class="btn" type="button" data-a="no" style="min-height:28px">Don’t allow</button></div></div>';
+    };
+    const go = d => {
+      if (closed || sc !== null) return;
+      if (d > 0 && idx === CUES.length - 1) { closed = true; draw(); say('Sheet closed. The minutes are saved to Notes, each line still pointing at its source.'); return; }
+      const n = Math.max(0, Math.min(CUES.length - 1, idx + d)); if (n === idx) return; idx = n; at.Maya = idx; maxR = Math.max(maxR, idx);
+      P.forEach(p => { if (p[1] === '' && follow[p[0]]) at[p[0]] = idx; });
+      if (d > 0 && !mins.includes(CUES[idx].line)) mins.push(CUES[idx].line);
+      if (idx === 2 && card === 'none') card = 'ask';
+      draw(); const stay = P.filter(p => p[1] === '' && !follow[p[0]]).map(p => p[0]);
+      say('Cue ' + (idx + 1) + ': ' + CUES[idx].t + '. ' + (stay.length ? stay.join(' and ') + ' stayed where they were, with a Catch up button.' : 'Everyone who follows rearranged; the agent was briefed.'));
+    };
+    $('cs-next').addEventListener('click', () => go(1)); $('cs-back').addEventListener('click', () => go(-1));
+    $('cs-scrub').addEventListener('input', e => {
+      const v = +e.target.value; sc = v === idx ? null : v; draw();
+      say(sc === null ? 'Back on the live cue, ' + (idx + 1) + '.' : 'Replaying cue ' + (v + 1) + ': ' + CUES[v].t + '. Every desk shows its arrangement then, and the agent’s brief and the minutes are as they were. Nothing live moved.');
+    });
+    $('cs-live').addEventListener('click', () => { sc = null; draw(); say('Back on the live cue, ' + (idx + 1) + '.'); });
+    $('cs-cues').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) say('Only the host moves the cue, and you can press Next cue or Previous cue. Use Scrub to replay a cue you have already passed. ' + CUES[+b.dataset.i].t + ': ' + CUES[+b.dataset.i].brief); });
+    $('cs-desks').addEventListener('change', e => { const f = e.target.closest('[data-f]'); if (!f) return; follow[f.dataset.f] = f.checked; if (f.checked) at[f.dataset.f] = idx; draw(); say(f.checked ? f.dataset.f + ' follows the cues again and joined cue ' + (idx + 1) + '.' : f.dataset.f + ' will stay on this cue; nothing else on their desk changes.'); });
+    $('cs-desks').addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (!c) return; at[c.dataset.c] = idx; draw(); say(c.dataset.c + ' caught up to cue ' + (idx + 1) + '.'); });
+    $('cs-min').addEventListener('click', e => {
+      const b = e.target.closest('[data-m]'); if (!b) return; const m = mins[+b.dataset.m];
+      document.querySelectorAll('.cs-tile').forEach(t => t.classList.toggle('src', t.dataset.app === m[1])); const shown = document.querySelectorAll('.cs-tile.src').length;
+      say(shown ? 'Opened the source: ' + m[1] + ', ' + m[2] + '. It is lit on every desk that has it open.' : 'That source is not open on any desk right now; Mini reopens ' + m[1] + ' (' + m[2] + ') in the pane beside Notes.');
+    });
+    $('cs-card').addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (!a) return; card = a.dataset.a === 'no' ? 'no' : 'ok'; if (card === 'ok') mins.push(['3 cards created on the Team board. Undo for 7 days.', 'Team board', 'Atlas', 2]); else mins.push(['Cards were not created. The draft stays in the minutes.', 'Team board', 'draft cards', 2]); draw(); say(card === 'ok' ? 'Allowed ' + (a.dataset.a === 'task' ? 'for this task' : 'once') + '. The cards exist and the minutes link to them.' : 'Not allowed. Nothing was created.'); });
+    draw(); say('Cue 1 is on every desk. Press Next cue to move the whole meeting.');
+  }
+
+  /* 5 Dashboard writes itself */
+  {
+    const acts = [
+      ['checks', 'ran 3 release checks', 'Release readiness', 'You opened Check-ins 3 times since Monday.', ['Mon 10:12 ran Atlas check', 'Tue 15:40 ran Atlas check', 'Thu 09:05 ran Atlas check'], '<div class="dw-b"><i style="width:72%"></i></div>13 of 18 sign-offs in'],
+      ['notes', 'wrote 6 notes tagged #atlas', 'Atlas notes', '6 notes tagged #atlas this week, none pinned.', ['Launch checklist', 'Meeting notes, Tue', '+4 more'], 'Launch checklist<br>Meeting notes, Tue'],
+      ['blocked', 'marked 2 tasks blocked', 'Waiting on', '2 tasks you blocked are still waiting.', ['Pricing copy waits on Maya', 'Docs freeze waits on Dev'], 'Pricing copy: Maya<br>Docs freeze: Dev'],
+      ['focus', 'finished 4 morning focus blocks', 'Your clear mornings', 'Your focus blocks finish between 9:00 and 11:00.', ['Mon 9:00–9:50', 'Tue 9:10–10:00', 'Wed 9:30–10:20', 'Fri 9:00–9:45'], 'Best window<br><b>9:00 to 11:00</b>'],
+      ['live', 'joined 2 live sessions', 'Next live session', 'You joined 2 live sessions; one more is booked.', ['Brainstorm Tue', 'Review Wed'], 'Planning review<br>Fri 11:00 · host Priya']
+    ];
+    const st = { on: new Set(['checks', 'notes']), no: new Set(), pin: new Set(), why: new Set() };
+    const draw = () => {
+      $('dw-chips').innerHTML = acts.map(a => '<button aria-pressed="' + st.on.has(a[0]) + '" data-a="' + a[0] + '">' + a[1] + '</button>').join('');
+      const vis = acts.filter(a => st.on.has(a[0]) && !st.no.has(a[0]));
+      const base = '<div class="dw-w" style="animation:none"><h5>Needs you</h5>2 requests, 1 question<div class="small">always shown</div></div><div class="dw-w" style="animation:none"><h5>Today</h5>3 waiting, 1 running, next at 11:00<div class="small">always shown</div></div>';
+      $('dw-grid').innerHTML = base + (vis.length ? vis.map(a => '<div class="dw-w' + (st.pin.has(a[0]) ? ' pin' : '') + '"><h5>' + a[2] + (st.pin.has(a[0]) ? ' · kept' : '') + '</h5><div>' + a[5] + '</div><div class="why">Because: ' + a[3] + '</div>' + (st.why.has(a[0]) ? '<ul class="dw-ev">' + a[4].map(x => '<li>' + x + '</li>').join('') + '</ul>' : '') + '<div class="row"><button class="btn" data-k="' + a[0] + '" data-m="pin" style="min-height:28px">' + (st.pin.has(a[0]) ? 'Unkeep' : 'Keep') + '</button><button class="btn ghost" data-k="' + a[0] + '" data-m="why" style="min-height:28px">Why?</button><button class="btn ghost" data-k="' + a[0] + '" data-m="no" style="min-height:28px">Not now</button></div></div>').join('') : '<div class="dw-empty" style="grid-column:1/-1">Nothing to suggest yet. Use Mini for a few days and ideas appear here.</div>');
+      $('dw-shelf').textContent = st.no.size ? st.no.size + ' suggestion' + (st.no.size > 1 ? 's' : '') + ' set aside. They come back only if you ask.' : '';
+    };
+    $('dw-chips').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const k = b.dataset.a; st.on.has(k) ? st.on.delete(k) : (st.on.add(k), st.no.delete(k)); draw(); });
+    $('dw-grid').addEventListener('click', e => {
+      const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k, m = b.dataset.m;
+      if (m === 'no') st.no.add(k); else { const s = st[m]; s.has(k) ? s.delete(k) : s.add(k); } draw();
+    });
+    draw();
+  }
+
+  /* 6 Creatures: calm is a pond, wrong is a sentence; drag to the drain, hold to throttle */
+  {
+    const apps = [
+      ['Browser', 612, 9, '#7aa7ff', 600, 'Undo for 10 minutes: it reopens its tabs, but text you typed and did not send is lost.'],
+      ['Agent', 240, 22, '#ffb067', 220, 'Can’t be undone: the run stops now. Its last checkpoint is kept.'],
+      ['Moldable', 120, 12, '#c79bff', 120, 'Undo for 10 minutes: it reopens with your last saved view.'],
+      ['Dashboard', 96, 4, '#6fd9a0', 90, 'Undo for 10 minutes: its widgets reload.'],
+      ['Team board', 64, 1, '#ff9ec2', 60, 'Undo for 10 minutes: the board reopens, nothing unsynced is lost.'],
+      ['Terminal', 55, 2, '#ffd86b', 50, 'Undo for 10 minutes: the shells reopen, but commands that were running stop.'],
+      ['Notes', 38, 0.4, '#8fe3e0', 40, 'Undo for 10 minutes: notes save as you type, so it reopens with nothing lost.']
+    ].map(a => ({ n: a[0], m: a[1], c: a[2], col: a[3], u: a[4], q: a[5], st: 'run', thr: false, why: '' }));
+    const NOTES = apps[6], cr = $('cr'), main = $('cr-main'), alarm = $('cr-alarm'), msg = $('cr-msg'), quizBox = $('cr-quiz'), leakB = $('cr-leak');
+    let sel = 6, view = 'pond', drain = null, undo = null, pd = null, swallow = false, quiz = null, leak = false, round = 0;
+    const mb = m => m >= 1000 ? (m / 1000).toFixed(1) + ' GB' : Math.round(m) + ' MB';
+    const cpu = a => a.thr ? Math.min(a.c, 5) : a.c;
+    const memBad = a => a.m > Math.max(300, a.u * 3), wrong = a => a.st === 'run' && (memBad(a) || cpu(a) > 60);
+    const usual = a => 'usually about ' + mb(a.u);
+    const size = a => Math.round(Math.min(150, 30 + Math.sqrt(a.m) * 3.1));
+    const body = (a, sz) => `<span class="cr-body" style="--cc:${a.col};width:${sz}px;height:${Math.round(sz * .86)}px;--dur:${a.thr ? 6 : Math.max(.7, 3.4 - cpu(a) / 8).toFixed(2)}s"><span class="cr-eyes"><i></i><i></i></span></span>`;
+    const sentence = a => a.st === 'susp' ? `${a.n} is suspended: it uses no processor and its memory is moved to disk. Wake it and it carries on where it was.` : a.st === 'quit' ? `${a.n} is not running.` :
+      `${a.n} uses ${mb(a.m)} (${usual(a)}) and ${cpu(a) < 1 ? 'is resting.' : 'is using ' + cpu(a).toFixed(1) + '% of one processor core.'}${a.thr ? ' Held to 5% until you let it run.' : ''}`;
+    const headline = a => memBad(a) ? `${a.n} is using ${mb(a.m)}, more than usual.` : `${a.n} is using ${Math.round(cpu(a))}% of a processor core, more than usual.`;
+    const acts = (a, i) => a.st === 'run' ? `<button type="button" class="btn sm" data-thr="${i}" aria-pressed="${a.thr}">${a.thr ? 'Let it run' : 'Throttle'}</button> <button type="button" class="btn sm" data-drain="${i}">Drain…</button>` : a.st === 'susp' ? `<button type="button" class="btn sm" data-wake="${i}">Wake</button>` : `<button type="button" class="btn sm" data-open="${i}">Open</button>`;
+    const pond = bad => `<div class="cr-pond">${apps.map((a, i) => a.st !== 'run' ? '' : bad.includes(a) ? `<span class="cr-gap">${a.n}<br>lifted out</span>` :
+      `<button type="button" class="cr-c${cpu(a) < 1 ? ' zz' : ''}${a.thr ? ' thr' : ''}" aria-pressed="${i === sel}" data-i="${i}" aria-keyshortcuts="Delete" aria-label="${esc(a.n + ', ' + mb(a.m) + ', ' + cpu(a).toFixed(1) + '% processor' + (a.thr ? ', throttled' : '') + '. Delete opens the drain.')}">${body(a, Math.round(size(a) * (bad.length ? .6 : 1)))}<span>${a.n}</span><span class="mono">${mb(a.m)}</span>${a.thr ? '<span class="thr-t">held to 5%</span>' : ''}</button>`).join('')}
+      <div class="cr-shelf">${apps.some(a => a.st === 'susp') ? 'Resting:' : ''}${apps.map((a, i) => a.st === 'susp' ? `<button type="button" class="btn sm" data-wake="${i}">Wake ${a.n}</button>` : '').join('')}</div><div class="cr-drain" id="cr-drain" aria-hidden="true"><i></i>Drain</div></div>`;
+    const list = bad => `<div class="cr-tw"><table class="cr-t" aria-label="Mini apps, the same creatures as the pond"><thead><tr><th scope="col">App</th><th scope="col">Memory</th><th scope="col">Processor</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody>${apps.map((a, i) => ({ a, i })).sort((x, y) => (bad.includes(y.a) - bad.includes(x.a)) || y.a.m - x.a.m).map(({ a, i }) =>
+      `<tr class="${bad.includes(a) ? 'bad' : ''}"><th scope="row"><button type="button" class="btn ghost sm" data-i="${i}" aria-pressed="${i === sel}">${a.n}</button></th><td class="mono">${a.st === 'quit' ? '&mdash;' : mb(a.m)} <span class="small">(${usual(a)})</span></td><td class="mono">${a.st === 'run' ? cpu(a).toFixed(1) + '%' : '&mdash;'}</td><td>${bad.includes(a) ? '<b style="color:var(--bad)">More than usual</b>' : a.st === 'susp' ? 'Suspended' : a.st === 'quit' ? 'Not running' : a.thr ? 'Throttled' : 'Fine'}</td><td>${acts(a, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    const alarmHtml = bad => { const a = bad[0], i = apps.indexOf(a);
+      return `<div class="cr-lift">${body(a, Math.min(118, size(a)))}<b>${a.n}</b><span class="mono">${mb(a.m)}${memBad(a) ? '' : ' · ' + Math.round(cpu(a)) + '%'}</span><span class="small">${usual(a)}</span></div><div><div class="cr-big">${headline(a)}</div><p>${a.why || 'It started climbing a few minutes ago.'} ${bad.length > 1 ? `${bad.length - 1} more app${bad.length > 2 ? 's are' : ' is'} also above usual, in the list.` : 'Everything else is calm.'}</p><div class="row" style="margin-top:10px"><button type="button" class="btn primary sm" data-susp="${i}">Suspend ${a.n}</button><button type="button" class="btn sm" data-thr="${i}" aria-pressed="${a.thr}">${a.thr ? 'Let it run' : 'Throttle to 5%'}</button><button type="button" class="btn sm" data-quit="${i}">Quit ${a.n}</button><button type="button" class="btn ghost sm" data-ok="${i}">It&rsquo;s expected</button></div></div>`; };
+    const draw = () => {
+      const bad = apps.filter(wrong), asking = quiz && quiz.stage !== 'look';
+      cr.classList.toggle('alarm', bad.length > 0);
+      alarm.hidden = !bad.length || asking; alarm.innerHTML = bad.length ? alarmHtml(bad) : '';
+      main.hidden = asking; main.innerHTML = view === 'pond' ? pond(bad) : list(bad);
+      quizBox.hidden = !asking;
+      if (drain != null) { const d = apps[drain]; msg.innerHTML = `<b>Drain ${d.n}?</b> <span class="row" style="margin-top:6px"><button type="button" class="btn sm" data-susp="${drain}">Suspend</button><button type="button" class="btn sm" data-quit="${drain}">Quit</button><button type="button" class="btn ghost sm" data-back="1">Put it back</button></span><span class="small" style="display:block;margin-top:6px">Suspend: wake it any time; after 1 day Mini quits it to free the disk. Quit: ${esc(d.q)}</span>`; }
+      else if (undo) msg.innerHTML = esc(undo.t) + (undo.f ? ` <button type="button" class="btn sm" data-undo="1">${esc(undo.l)}</button>` : '');
+      else msg.textContent = sentence(apps[sel]);
+      leakB.setAttribute('aria-pressed', String(leak)); leakB.textContent = leak ? 'Stop the leak' : 'Make Notes leak';
+    };
+    const focus = s => { const f = cr.querySelector(s); if (f && f.focus) f.focus(); };
+    const setLeak = on => { leak = on; if (on) { Object.assign(NOTES, { st: 'run', m: 1210, c: 34, thr: false, why: 'It started climbing 6 minutes ago, after the Field notes import.' }); sel = 6; } else Object.assign(NOTES, { m: NOTES.u, c: 0.4, why: '' }); };
+    const act = (k, i) => { const a = apps[i]; drain = null; sel = i;
+      if (k === 'thr') { a.thr = !a.thr; undo = null; }
+      else if (k === 'susp') { a.st = 'susp'; a.thr = false; undo = { t: `${a.n} is suspended. Wake it any time; after 1 day Mini quits it to free the disk.`, l: 'Wake ' + a.n, f: () => { a.st = 'run'; } }; }
+      else if (k === 'quit') { const can = !/^Can.t/.test(a.q); a.st = 'quit'; a.thr = false; if (a === NOTES) leak = false; undo = { t: `${a.n} quit. ${a.q}`, l: 'Reopen ' + a.n, f: can ? () => { a.st = 'run'; a.m = a.u; a.c = Math.min(a.c, 3); a.why = ''; } : null }; }
+      else if (k === 'wake') { a.st = 'run'; undo = null; }
+      else if (k === 'open') { a.st = 'run'; a.m = a.u; a.why = ''; undo = null; }
+      else if (k === 'ok') { const prev = a.u; a.u = Math.ceil(Math.max(a.m, a.u) * 1.1); if (!memBad(a) && cpu(a) > 60) a.c = 60; undo = { t: `Got it. Mini treats up to ${mb(a.u)} as usual for ${a.n} today, then goes back to its own history.`, l: 'Undo', f: () => { a.u = prev; } }; }
+      draw();
+    };
+    cr.addEventListener('click', e => {
+      if (swallow) { swallow = false; return; }
+      const b = e.target.closest('button'); if (!b || !cr.contains(b)) return; const d = b.dataset;
+      if (d.cv || b.id) return;
+      if (d.i != null && !d.thr) { sel = +d.i; drain = null; undo = null; draw(); focus(`[data-i="${sel}"]`); return; }
+      if (d.drain != null) { drain = +d.drain; sel = drain; undo = null; draw(); focus('#cr-msg [data-susp]'); return; }
+      if (d.back) { const i = drain; drain = null; draw(); focus(`[data-i="${i}"]`); return; }
+      if (d.undo) { if (undo && undo.f) undo.f(); undo = null; draw(); focus(`[data-i="${sel}"]`); return; }
+      if (d.q != null) { const right = d.q === quiz.ans; quiz.stage = 'done'; quizBox.innerHTML = `<div class="cr-big">${right ? 'Right, in one second.' : 'Not quite.'}</div><p class="small">${quiz.line}</p><button type="button" class="btn" data-qback="1">Back to the monitor</button>`; focus('[data-qback]'); return; }
+      if (d.qback) { quiz = null; draw(); focus('#cr-test'); return; }
+      for (const k of ['thr', 'susp', 'quit', 'wake', 'open', 'ok']) if (d[k] != null) { act(k, +d[k]); for (const f of [`[data-${k}="${d[k]}"]`, `[data-i="${d[k]}"]`, '[data-undo]', '#cr-test']) { const el = cr.querySelector(f); if (el && el.focus) { el.focus(); break; } } return; }
+    });
+    main.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('.cr-c'); if (!b || (e.key !== 'Delete' && e.key !== 'Backspace')) return; e.preventDefault(); drain = +b.dataset.i; sel = drain; undo = null; draw(); focus('#cr-msg [data-susp]'); });
+    const overDrain = (x, y) => { const r = $('cr-drain') && $('cr-drain').getBoundingClientRect(); return !!r && r.width > 0 && x >= r.left - 10 && x <= r.right + 10 && y >= r.top - 10 && y <= r.bottom + 10; };
+    main.addEventListener('pointerdown', e => { const b = e.target.closest('.cr-c'); if (!b || e.button) return; const p = { b, i: +b.dataset.i, x: e.clientX, y: e.clientY, on: false, held: false }; pd = p;
+      p.t = setTimeout(() => { if (pd !== p || p.on) return; p.held = true; const a = apps[p.i]; a.thr = !a.thr; sel = p.i; undo = null; drain = null; draw(); msg.textContent = a.thr ? `Held: ${a.n} is throttled to 5% of a core. Hold it again to let it run.` : `${a.n} runs freely again.`; }, 650); });
+    addEventListener('pointermove', e => { if (!pd || pd.held) return; const dx = e.clientX - pd.x, dy = e.clientY - pd.y; if (!pd.on && Math.hypot(dx, dy) < 6) return; if (!pd.on) { pd.on = true; clearTimeout(pd.t); pd.b.classList.add('drag'); } pd.b.style.transform = `translate(${dx}px,${dy}px)`; const dr = $('cr-drain'); if (dr) dr.classList.toggle('over', overDrain(e.clientX, e.clientY)); });
+    const up = (e, cancel) => { if (!pd) return; const p = pd; pd = null; clearTimeout(p.t); if (p.held) { swallow = true; setTimeout(() => { swallow = false; }, 0); return; } if (!p.on) return;
+      swallow = true; setTimeout(() => { swallow = false; }, 0); p.b.classList.remove('drag'); p.b.style.transform = '';
+      if (!cancel && overDrain(e.clientX, e.clientY)) { drain = p.i; sel = p.i; undo = null; draw(); focus('#cr-msg [data-susp]'); } else { const dr = $('cr-drain'); if (dr) dr.classList.remove('over'); } };
+    addEventListener('pointerup', e => up(e, false)); addEventListener('pointercancel', e => up(e, true));
+    document.querySelectorAll('[data-cv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.cv; document.querySelectorAll('[data-cv]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); }));
+    leakB.addEventListener('click', () => { setLeak(!leak); undo = null; drain = null; draw(); });
+    const TESTS = [['Moldable', a => { a.c = 78; a.why = 'A formula in the Q4 view is recalculating in a loop.'; }], ['Notes', a => { a.m = 1230; a.c = 34; a.why = 'It started climbing 6 minutes ago, after the Field notes import.'; }], ['Team board', a => { a.m = 880; a.c = 12; a.why = 'It is holding 3,000 card images from the archive board.'; }]];
+    $('cr-test').addEventListener('click', () => {
+      apps.forEach(a => { a.st = 'run'; a.thr = false; a.m = Math.min(a.m, a.u * 1.2); a.c = Math.min(a.c, 25); a.why = ''; }); leak = false; drain = null; undo = null;
+      const [n, f] = TESTS[round++ % TESTS.length], a = apps.find(x => x.n === n); f(a); sel = apps.indexOf(a);
+      quiz = { ans: n, stage: 'look', line: headline(a) + ' ' + a.why }; draw();
+      setTimeout(() => { if (!quiz || quiz.stage !== 'look') return; quiz.stage = 'ask'; quizBox.innerHTML = `<div class="cr-big">You had one second. Which app was wrong?</div><div class="row" style="justify-content:center">${['Notes', 'Moldable', 'Team board', 'Browser'].map(x => `<button type="button" class="btn" data-q="${x}">${x}</button>`).join('')}<button type="button" class="btn ghost" data-q="none">Nothing was wrong</button></div>`; draw(); focus('[data-q]'); }, 1000);
+    });
+    setInterval(() => {
+      if (document.hidden || (window.hub && hub.reduced) || pd || quiz) return;
+      apps.forEach(a => { if (a.st !== 'run') return; if (a === NOTES && leak) { a.m = Math.min(1900, a.m + 18); return; } if (wrong(a)) return; a.c = Math.max(0.3, Math.min(30, a.c + (Math.random() - .5) * 2)); a.m = Math.max(a.u * .7, Math.min(a.u * 1.4, a.m + (Math.random() - .5) * 8)); });
+      if (drain == null && !cr.contains(document.activeElement)) draw();
+    }, 2000);
+    draw();
+  }
+
+  /* 7 Capital sentences */
+  {
+    const v = { build: 9, learn: 3, admin: 2, interrupt: 3 }, labels = { build: 'Build (compounds)', learn: 'Learn', admin: 'Admin', interrupt: 'Interruptions' };
+    let mode = 's', why = false, shown = null;
+    const draw = () => {
+      $('cp-in').innerHTML = '<span class="lbl">Closed hours this week</span>' + Object.keys(v).map(k => '<div class="cp-st"><span>' + labels[k] + '</span><span class="stp"><button data-k="' + k + '" data-d="-1" aria-label="Fewer ' + labels[k] + ' hours">−</button><b class="mono">' + v[k] + '</b><button data-k="' + k + '" data-d="1" aria-label="More ' + labels[k] + ' hours">+</button></span></div>').join('');
+      const tot = v.build + v.learn + v.admin, p = tot ? Math.round(v.build / tot * 100) : 0, N = (k, t) => '<button class="cp-n" data-n="' + k + '">' + t + '</button>';
+      let s = tot ? 'This week you closed ' + N('tot', tot + ' hours') + '. ' + N('bld', v.build + ' of them') + ' went to work that compounds, about ' + p + '% of the week. ' : 'Nothing is closed yet this week. Plan one hour and it will start here. ';
+      if (tot && v.learn > v.build) s += 'Most of it was learning, which is a fine week to have. ';
+      if (v.interrupt > 2) s += 'Interruptions took ' + N('int', v.interrupt + ' hours') + ', mostly Wednesday afternoon. Want that afternoon protected next week? <button class="btn" style="min-height:28px" data-protect>Protect it</button>';
+      else if (tot) s += 'Interruptions stayed small.';
+      const tbl = '<table class="cp-tb"><tr><th>Category</th><th>Hours</th></tr>' + Object.keys(v).map(k => '<tr><td>' + labels[k] + '</td><td>' + v[k] + '</td></tr>').join('') + '</table>';
+      $('cp-out').innerHTML = (mode === 's' ? '<p class="cp-p">' + s + '</p>' + (shown ? '<p class="small">' + shown + '</p>' : '') : tbl) + '<button class="btn ghost" data-why style="min-height:28px;justify-self:start">' + (why ? 'Hide source' : 'Why this sentence?') + '</button>' + (why ? '<p class="small">Built from ' + tot + ' closed hours and the interruption log, on this device only. No score is calculated. Source: capital.analytics.weekly.v1</p>' : '');
+    };
+    $('cp-in').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; v[k] = Math.max(0, Math.min(30, v[k] + +b.dataset.d)); shown = null; draw(); });
+    $('cp-out').addEventListener('click', e => {
+      if (e.target.closest('[data-why]')) { why = !why; draw(); return; }
+      if (e.target.closest('[data-protect]')) { shown = 'Done. Wednesday 13:00 to 17:00 is now clear water next week.'; draw(); return; }
+      const n = e.target.closest('[data-n]'); if (n) { const k = n.dataset.n; shown = k === 'tot' ? 'Total closed: ' + (v.build + v.learn + v.admin) + ' h. Build ' + v.build + ', Learn ' + v.learn + ', Admin ' + v.admin + '.' : k === 'bld' ? 'Build hours: ' + v.build + '. Open the table for categories.' : 'Interruptions: ' + v.interrupt + ' h logged, Wed 13:00 to 17:00 the heaviest.'; draw(); }
+    });
+    document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.cm; document.querySelectorAll('[data-cm]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); }));
+    draw();
+  }
+
+  if (window.APPS_RENDERERS && window.hub && hub.flows) hub.flows.mount($('flows-mount'), { page: 'apps.html', renderers: window.APPS_RENDERERS });
+}
+</script>
+</body>
+</html>

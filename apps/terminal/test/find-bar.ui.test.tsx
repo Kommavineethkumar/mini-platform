@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { FIND_CLOSED, FindBar, type FindState } from "../src/FindBar";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); });
+
+it("does not search unfinished composition or let its keypresses move or close Find", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={close}
+      onChange={(patch) => { change(patch); setState(prev => ({ ...prev, ...patch })); }} />;
+  }
+  await act(() => { render(<Fixture />, root); });
+  const input = root.querySelector("input")!;
+  const press = (key: string, extra: KeyboardEventInit = {}, fallback = false) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+    if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+    input.dispatchEvent(event);
+    return event;
+  };
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "設計";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(change).not.toHaveBeenCalled();
+  expect(input.value).toBe("設計");
+  await act(() => {
+    expect(press("Enter", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(press("Escape", { isComposing: true }).defaultPrevented).toBe(false);
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(press("Enter", {}, true).defaultPrevented).toBe(false);
+    expect(press("Escape", {}, true).defaultPrevented).toBe(false);
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
+  });
+  expect(change).toHaveBeenCalledExactlyOnceWith({ query: "設計" });
+  expect(step).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  await act(() => { press("Enter", { shiftKey: true }); press("Escape"); });
+  expect(step).toHaveBeenCalledExactlyOnceWith(-1);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("ignores input, match stepping and option clicks after closing the current Find bar", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  const state = { ...FIND_CLOSED, open: true, query: "fixture" };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === label || b.title === label);
+    if (!found) throw new Error(`Missing Find control: ${label}`);
+    return found;
+  };
+  const mount = (key: string) => act(() => render(<FindBar key={key} state={state} focusTick={0} onStep={step} onClose={close} onChange={change} />, root));
+  await mount("first");
+  const input = root.querySelector("input");
+  if (!input) throw new Error("Missing Find input");
+  await act(() => {
+    const closeButton = button("Close find");
+    closeButton.click();
+    input.value = "stale text";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    button("Match case").click();
+    button("Next match").click();
+    closeButton.click();
+  });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(change).not.toHaveBeenCalled();
+  expect(step).not.toHaveBeenCalled();
+  await mount("fresh");
+  await act(() => button("Next match").click());
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+
+it("steps according to the Terminal Find options just chosen", async () => {
+  const step = vi.fn();
+  const change = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true, query: "[" });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={() => {}}
+      onChange={patch => { change(patch); setState(value => ({ ...value, ...patch })); }} />;
+  }
+  await act(() => render(<Fixture />, root));
+  const input = root.querySelector("input");
+  const regex = root.querySelector<HTMLButtonElement>('button[title="Regular expression"]');
+  if (!input || !regex) throw new Error("Missing Find input or regular expression toggle");
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(() => { regex.click(); enter(); });
+  expect(step).not.toHaveBeenCalled();
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await act(() => { regex.click(); enter(); });
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+  expect(change.mock.calls).toEqual([[{ regex: true }], [{ regex: false }]]);
+});
+
+it("distinguishes an invalid Terminal regex from a valid search with no matches", async () => {
+  const step = vi.fn();
+  const display = (query: string) => act(() => render(<FindBar state={{ ...FIND_CLOSED, open: true, regex: true, query }}
+    focusTick={0} onStep={step} onClose={() => {}} onChange={() => {}} />, root));
+  await display("[");
+  const input = root.querySelector("input");
+  const next = root.querySelector<HTMLButtonElement>('button[aria-label="Next match"]');
+  if (!input || !next) throw new Error("Missing Terminal Find controls");
+  expect(root.textContent).toContain("Invalid regular expression");
+  expect(root.textContent).not.toContain("No results");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(next.disabled).toBe(true);
+  await act(() => {
+    next.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(step).not.toHaveBeenCalled();
+  await display("[a]");
+  expect(root.textContent).toContain("No results");
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+  expect(next.disabled).toBe(false);
+  await act(() => next.click());
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+});

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
@@ -9,16 +9,19 @@ import type { Page } from "../src/core/notebook";
 
 const page = (id: string, title: string, updated: number, kinds: string[] = ["text"]): Page => ({ id, title, updated, snippets: kinds.map((kind, i) => ({ id: `s${i}`, kind: kind as never, source: "x" })) });
 
-function fakeCtx(initial: Record<string, unknown> = {}) {
+/** storage.kv as the host serves it (keys in order; `getPrefix` caps at `limit`). `noGetPrefix`: an older host without it. */
+function fakeCtx(initial: Record<string, unknown> = {}, o: { noGetPrefix?: boolean } = {}) {
   const kv = new Map(Object.entries(initial));
   const calls: string[] = [];
+  const keys = (prefix = "") => [...kv.keys()].filter((k) => k.startsWith(prefix)).sort();
   const ctx = {
     log: () => {}, settings: {}, actor: { kind: "user" }, context: { workspace: "local:test" },
     async cap(c: string, op: string, a: any) {
       calls.push(`${c}.${op}`);
       if (c !== "storage.kv") throw new Error(`unexpected ${c}.${op}`);
       if (op === "get") return { value: kv.get(a.key) ?? null };
-      if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(a.prefix ?? "")) };
+      if (op === "list") return { keys: keys(a.prefix) };
+      if (op === "getPrefix" && !o.noGetPrefix) return { entries: keys(a.prefix).slice(0, a.limit ?? 500).map((key) => ({ key, value: kv.get(key) ?? null })) };
       throw new Error(`the widget may not ${op}`);
     },
   } as unknown as WorkerCtx;
@@ -92,16 +95,34 @@ describe("moldable.widget.recent.v1", () => {
     expect(w.items!.map((i) => i.title)).toEqual(["New", "Old"]);
     expect(w.items![0]!.subtitle).toBe("1 script · 1 example");
     expect(w.glance.text).toBe("4 pages");
-    expect(calls.every((c) => c === "storage.kv.get" || c === "storage.kv.list")).toBe(true);
+    expect(calls).toEqual(["storage.kv.list", "storage.kv.getPrefix"]);
   });
   it("is empty on a fresh install and bounds its reads", async () => {
     expect((await worker["moldable.widget.recent.v1"](undefined, fakeCtx().ctx)).kind).toBe("empty");
     const many: Record<string, unknown> = {};
     for (let i = 0; i < READ_CAP + 30; i++) many[`page:p${i}`] = page(`p${i}`, `P${i}`, i + 1);
     const { ctx, calls } = fakeCtx(many);
-    const w = await worker["moldable.widget.recent.v1"](undefined, ctx);
-    expect(calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    const now = Date.now();
+    const spyNow = vi.spyOn(Date, "now").mockReturnValue(now);
+    let w: Awaited<ReturnType<(typeof worker)["moldable.widget.recent.v1"]>>;
+    try { w = await worker["moldable.widget.recent.v1"](undefined, ctx); } finally { spyNow.mockRestore(); }
+    expect(calls).toEqual(["storage.kv.list", "storage.kv.getPrefix"]);
     expect(w.glance.text).toBe(`${READ_CAP + 30} pages`);
     expect(JSON.stringify(w).length).toBeLessThan(50 * 1024);
+    // A host without getPrefix: list + one get per page up to READ_CAP, and the same widget.
+    // Relative times read the clock, so both renders see the same instant.
+    const old = fakeCtx(many, { noGetPrefix: true });
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now);
+    try { expect(await worker["moldable.widget.recent.v1"](undefined, old.ctx)).toEqual(w); } finally { spy.mockRestore(); }
+    expect(old.calls.filter((c) => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    console.info(`recent widget, ${READ_CAP + 30} pages: ${calls.length} kv calls; a host without getPrefix ${old.calls.length} (its refusal, list, ${READ_CAP} gets)`);
+  });
+  it("tolerates a page that fails to read on a host without getPrefix", async () => {
+    const { ctx } = fakeCtx({ "page:a": page("a", "A", 5), "page:b": page("b", "B", 6) }, { noGetPrefix: true });
+    const cap = ctx.cap.bind(ctx);
+    (ctx as { cap: unknown }).cap = async (c: string, op: string, a: { key?: string }) => { if (op === "get" && a.key === "page:b") throw new Error("gone"); return cap(c, op, a); };
+    const w = await worker["moldable.widget.recent.v1"](undefined, ctx);
+    expect(w.items?.map((i) => i.title)).toEqual(["A"]);
+    expect(w.glance.text).toBe("2 pages");
   });
 });

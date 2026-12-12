@@ -12,10 +12,17 @@ export function guardedInvoke(
   now: () => number = Date.now,
 ): Client["invoke"] {
   let known: { ids: Set<string>; at: number } | null = null;
+  let inflight: Promise<{ ids: Set<string>; at: number } | null> | null = null;
   return async <T,>(action: string, input: unknown): Promise<T> => {
     if (!known || now() - known.at > 5000) {
-      const r = await Promise.resolve().then(listActions).catch(() => null);
-      known = r && Array.isArray(r.actions) ? { ids: new Set(r.actions.map((a) => String(a.id))), at: now() } : null;
+      if (!inflight) {
+        inflight = Promise.resolve().then(listActions).catch(() => null).then((r) => {
+          known = r && Array.isArray(r.actions) ? { ids: new Set(r.actions.map((a) => String(a.id))), at: now() } : null;
+          inflight = null;
+          return known;
+        });
+      }
+      await inflight;
     }
     // An unreadable list says nothing: try the call, as before.
     if (known && !known.ids.has(action)) throw new Error(`No installed app provides ${action} here.`);
@@ -49,9 +56,13 @@ export async function milestones(client: Client, c: Context): Promise<Milestone[
   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
 }
 export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
-export async function snapshot(client: Client, c: Context, kind: "note" | "board", title: string, body: unknown) {
-  if (personal(c) || !c.org) throw new Error("Snapshots need an organisation workspace.");
-  return client.request("POST", `orgs/${enc(bare(c.org))}/snapshots`, { kind, title: title.slice(0, 120), body, share: { workspaceId: bare(c.workspace), ...(c.project ? { projectId: bare(c.project) } : {}) } });
+export async function snapshot(client: Client, c: Context, kind: "note" | "report", title: string, content: string) {
+  const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
+  if (personal(c) || !org || !workspaceId || (c.project && !projectId)) throw new Error("Choose a workspace or project before sharing a snapshot.");
+  return client.request("POST", "orgs/" + enc(org) + "/snapshots", {
+    kind, title: title.slice(0, 120), content, visibility: "org", workspaceId,
+    ...(projectId ? { projectId } : {}),
+  });
 }
 
 export type SourceState = "ok" | "unavailable";

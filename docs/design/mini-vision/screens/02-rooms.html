@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 02 Rooms and Kin</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes' rules are in screens.css (from apps/notes/src/styles.css). Reading body as in 01-home. */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+/* Agent chat (apps/agent/src/ui/agent.css, verbatim rules, scoped under .ag) */
+.ag .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
+.ag .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
+.ag .ag-list .row { margin: 0 6px; border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
+.ag .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.ag .ag-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.ag .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.ag .ag-head .title { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 14px; }
+.ag .ag-panel .ag-thread { padding: 14px 12px 18px; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .ag .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .steps-head button.lnk, .ag .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.waiting .t { color: var(--agent-ink); }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .step-detail { margin: 2px 0 6px 30px; display: flex; flex-direction: column; gap: 6px; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; max-height: 220px; overflow: auto; }
+.ag .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .result .k { color: var(--muted); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ag .chip button { border: 0; background: transparent; padding: 0; color: var(--muted); display: inline-flex; }
+.ag .md p, .ag .md-p { margin: 0 0 8px; white-space: pre-wrap; }
+.ag .md > :last-child { margin-bottom: 0; }
+.ag .md-h { font-weight: 650; margin: 10px 0 6px; }
+.ag .composer-wrap { flex: none; padding: 0 24px 16px; }
+.ag .ag-panel .composer-wrap { padding: 0 10px 10px; }
+.ag .composer-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ag .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 14px; color: var(--ink); line-height: 1.4; padding: 4px 2px; min-height: 22px; max-height: 200px; }
+.ag .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
+.ag .composer .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .composer { position: relative; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+
+/* Kin (mock: composed from the sidebar's own rows; the relation is written in the row's meta slot) */
+.sidebar .sb-item.mk-kin { background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-accent, var(--sys-accent)); }
+.sidebar .sb-item.mk-kin .sb-meta { color: var(--sb-label); font-weight: 500; }
+.sidebar .sb-item.mk-kin-root { background: var(--sb-sel); }
+.sidebar.mk-kinning .sb-item:not(.mk-kin):not(.mk-kin-root) { opacity: .42; }
+.sidebar.mk-kinning .sb-lays { opacity: .42; }
+.sidebar .sb-item { transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.mk-kinbar { margin: 8px 8px 4px; padding: 10px 10px 8px; border-radius: 10px; background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); color: var(--ink); display: flex; flex-direction: column; gap: 8px; }
+.mk-kinbar .h { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.mk-kinbar .s { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; }
+.mk-kinbar .acts { display: flex; gap: 6px; }
+.pane.mk-kin-ring { outline: 2px solid color-mix(in srgb, var(--sys-accent) 70%, transparent); outline-offset: -2px; }
+.pane .mk-kin-tag { margin-left: 4px; }
+.panes.mk-rebuild .pane { animation: mk-rb var(--dur-layout, .22s) var(--ease) both; }
+@keyframes mk-rb { from { opacity: 0; transform: translateY(6px) scale(.992); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .panes.mk-rebuild .pane { animation: none; } .sidebar .sb-item { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // ---------------------------------------------------------------- content
+  const NOTES = {
+    lisbon: { title: "Lisbon trip", when: "2m", sub: "Flights on the 14th, ask about the tram pass", pin: true, body: `<h1>Lisbon trip</h1><p>Flights on the 14th, back on the 20th. Stay near Príncipe Real.</p><ul><li>Book the tram pass before we land (see <u>Tram passes and fares</u>)</li><li>Ask Noor about the tile workshop</li><li>Pastelaria list from the pastry walk</li></ul><p>Budget: about 1,400 for the week, food included.</p>` },
+    essay: { title: "Essay: slow travel", when: "1h", sub: "Draft two, the part about trams", body: `<h1>Essay: slow travel</h1><p>The tram is the slowest way across the city and the only one that lets you see it. Draft two starts on the 28, climbing out of the river fog, and stays there for a page.</p><p>What I want to say is simple: a trip planned to the minute is a list of arrivals. A slow one is a list of streets.</p><p>Keep the section on the bakery queue. Cut the part about luggage.</p>` },
+    reading: { title: "Reading list", when: "Tue", sub: "The slow web, three essays on attention", body: `<h1>Reading list</h1><p>The slow web, three essays on attention.</p>` },
+  };
+  const noteRow = (id, sel) => { const n = NOTES[id]; return `<button type="button" class="item" aria-current="${sel}" data-note="${id}"><div class="top"><span class="title">${esc(n.title)}</span>${n.pin ? `<span class="pin" aria-label="Pinned">${I("pin", 11)}</span>` : ""}<span class="when">${esc(n.when)}</span></div><div class="sub">${esc(n.sub)}</div></button>`; };
+  const notesPane = (cur) => `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main">
+    <section class="list" aria-label="Notes list">
+      <div class="list-head"><div class="grow"><div style="position:relative"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 15)}</span><input class="inp" type="text" placeholder="Search notes" aria-label="Search notes" style="padding-left:30px"></div></div><button type="button" class="ib" aria-label="New note" title="New note">${I("plus", 16)}</button></div>
+      <div class="scroll"><div><div class="sec">Pinned</div>${noteRow("lisbon", cur === "lisbon")}</div><div><div class="sec">Earlier</div>${noteRow("essay", cur === "essay")}${noteRow("reading", cur === "reading")}</div></div>
+      <div class="list-foot"><button type="button" class="btn sm ghost trash-open">${I("trash", 13)}Trash</button></div>
+    </section>
+    <section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow"></span><div role="tablist" aria-label="Editor mode" class="mini-seg"><button type="button" role="tab" aria-selected="false" tabindex="-1">Write</button><button type="button" role="tab" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">Preview</button></div>
+        <div class="editor-actions"><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button></div></div>
+      <div class="md-body" role="document" tabindex="0" aria-label="Note">${NOTES[cur].body}</div>
+      <div class="foot" role="status">Saved</div>
+    </section></div></div></div>`;
+  const WEB = {
+    pastry: `<div class="w-nav"><b>Slow Travel</b><span>Places</span><span>Food</span><span>Notes</span></div><article><div class="w-kicker">Food · Portugal</div><h1>The Lisbon pastry walk</h1><div class="w-by">By Inês Duarte · 8 min read</div><div class="w-fig" role="img" aria-label="Illustration"></div><p>Start early, before the queues, at the corner bakery with the blue tiles. The custard tarts come out every twenty minutes.</p><p>From there the walk climbs toward the viewpoint. Take the side streets: the tram is quicker, but you will miss the two small shops that still bake in wood ovens.</p></article>`,
+    tram: `<div class="w-nav"><b>City Transit</b><span>Fares</span><span>Maps</span><span>Help</span></div><article><div class="w-kicker">Fares</div><h1>Tram passes and fares</h1><div class="w-by">Updated this month</div><p>A 24-hour pass covers trams, buses and the funiculars. Load it on a rechargeable card at any metro station.</p><p>Single fares bought on board cost about twice as much. The 28 is the busiest line; ride it early or late in the day.</p><p>Children under four travel free.</p></article>`,
+  };
+  const webPane = (k, label) => `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: ${esc(label)}">${WEB[k]}</div></div>`;
+  const agentPane = () => `<div class="mk-app"><div class="ag"><div class="ag-scroll"><div class="ag-thread">
+    <div class="msg-user">Find the cheapest way to ride trams for a week in Lisbon.</div>
+    <div class="steps"><div class="steps-head"><b>3 steps</b><span>· done</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Searched the web for tram passes</span><span class="a">3 results</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Opened Tram passes and fares</span><span class="a">transit.example</span></div>
+      <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Compared day passes and single fares</span></div></div>
+    <div class="msg-agent md"><p>A rechargeable card with a 24-hour pass each day is cheapest if you ride more than three times a day. Otherwise, top it up and pay per ride; it is still about half the on-board fare.</p></div>
+  </div></div><div class="composer-wrap"><div class="composer-inner"><div class="composer"><label class="visually-hidden sr-only" for="ag-in">Message the agent</label><textarea id="ag-in" rows="1" placeholder="Ask a follow-up"></textarea><div class="bar"><span style="flex:1"></span><button type="button" class="btn sm primary" aria-label="Send">${I("send", 14)}</button></div></div></div></div></div></div>`;
+
+  const P = {
+    notes: (n) => ({ app: "notes", title: NOTES[n].title, html: notesPane(n), kin: n === "lisbon" ? "Cites it" : null }),
+    pastry: () => ({ app: "browser", title: "The Lisbon pastry walk", html: webPane("pastry", "The Lisbon pastry walk"), width: 1.15, kin: "Opened it" }),
+    tram: () => ({ app: "browser", title: "Tram passes and fares", html: webPane("tram", "Tram passes and fares"), width: 1.1, kin: "root" }),
+    agent: () => ({ app: "agent", title: "Tram pass for a week", html: agentPane(), width: .9, kin: "Found it" }),
+  };
+  const ROOMS = [
+    { id: "trip", name: "Trip planning", panes: () => [P.notes("lisbon"), P.pastry()], focus: 1, url: "slowtravel.example/lisbon/pastry-walk" },
+    { id: "writing", name: "Writing", panes: () => [P.notes("essay")], focus: 0 },
+    { id: "research", name: "Research", panes: () => [P.tram(), P.notes("lisbon"), P.agent()], focus: 0, url: "transit.example/fares/passes" },
+  ];
+
+  // Tabs and their provenance (what Kin pulls).
+  const TABS = [
+    { id: "t-pastry", icon: "globe", title: "The Lisbon pastry walk", sub: "slowtravel.example" },
+    { id: "t-tram", icon: "globe", title: "Tram passes and fares", sub: "transit.example" },
+    { id: "t-weather", icon: "globe", title: "Weather: Lisbon, 7 days", sub: "weather.example" },
+    { id: "t-tiles", icon: "globe", title: "Tile workshops in Alfama", sub: "crafts.example" },
+  ];
+  const KIN = {
+    "t-tram": [["t-pastry", "Opened it"], ["n-lisbon", "Cites it"], ["r-tram", "Found it"]],
+    "t-pastry": [["t-tram", "Opened from here"], ["n-lisbon", "Cites it"], ["r-sum", "Summarised it"]],
+    "t-tiles": [["n-lisbon", "Cites it"]],
+    "t-weather": [],
+  };
+
+  let state = { room: "trip", kin: null };
+
+  function build(roomId, opts) {
+    opts = opts || {};
+    state.room = roomId; state.kin = null;
+    const room = ROOMS.find((r) => r.id === roomId);
+    const panes = room.panes();
+    const f = Mini.frame({
+      sidebar: {
+        workspace: "Personal", user: "Sam Rivera",
+        pins: ["browser", "notes", "files", "schedule", "terminal"],
+        layouts: ROOMS.map((r) => ({ name: r.name, hint: r.panes().length + (r.panes().length > 1 ? " panes" : " pane"), cols: r.panes().length, sel: r.id === roomId })),
+        sections: [
+          { title: "Tabs", rows: TABS.map((t) => ({ icon: t.icon, title: t.title, sub: t.sub, sel: room.url && t.sub === room.url.split("/")[0] })) },
+          { title: "Notes", count: 3, rows: [{ app: "notes", title: "Lisbon trip" }, { app: "notes", title: "Essay: slow travel" }, { app: "notes", title: "Reading list", unread: true }] },
+          { title: "Chats and runs", count: 2, rows: [{ icon: "agent", title: "Tram pass for a week", meta: "Done" }, { icon: "agent", title: "Summarise the pastry walk", meta: "Done" }] },
+        ],
+      },
+      band: room.url ? { url: room.url, secure: true, width: 330 } : undefined,
+      title: room.url ? undefined : room.name, sub: room.url ? undefined : "Room",
+      island: null,
+      panes, focus: room.focus,
+    });
+    const sb = f.sidebar;
+    // Rooms: the real "Pinned layouts" list, named Rooms (a room is only a saved pane arrangement).
+    sb.querySelector(".sb-lays-h").textContent = "Rooms";
+    sb.querySelector(".sb-lays").setAttribute("aria-label", "Rooms");
+    sb.querySelectorAll(".sb-lay-go").forEach((b, i) => { b.setAttribute("aria-label", "Open room " + ROOMS[i].name); b.dataset.room = ROOMS[i].id; });
+    sb.querySelectorAll(".sb-lay-more").forEach((b, i) => { b.dataset.room = ROOMS[i].id; b.setAttribute("aria-label", "More for room " + ROOMS[i].name); });
+    // Tag sidebar rows with ids for Kin.
+    const items = [...sb.querySelectorAll(".sb-item")];
+    const ids = [...TABS.map((t) => t.id), "n-lisbon", "n-essay", "n-reading", "r-tram", "r-sum"];
+    items.forEach((it, i) => { it.dataset.kid = ids[i]; });
+    if (opts.anim && !Mini.reduced) { const g = f.main.querySelector(".panes"); g && g.classList.add("mk-rebuild"); }
+    wire(f, panes);
+    if (opts.focusRoom) { const b = sb.querySelector(`.sb-lay-go[data-room="${opts.focusRoom}"]`); b && b.focus(); }
+    return f;
+  }
+
+  function switchRoom(to) {
+    if (to === state.room) return;
+    const from = state.room;
+    const fromName = ROOMS.find((r) => r.id === from).name, toName = ROOMS.find((r) => r.id === to).name;
+    build(to, { anim: true, focusRoom: to });
+    Mini.toast({ text: `Switched to ${toName}`, sub: `${fromName} keeps its panes. Undo for 10 seconds`, icon: "lay2", ms: 10000, undo: () => build(from, { anim: true, focusRoom: from }) });
+  }
+
+  function wire(f, panes) {
+    const sb = f.sidebar;
+    sb.addEventListener("click", (e) => {
+      const go = e.target.closest(".sb-lay-go");
+      if (go) return switchRoom(go.dataset.room);
+      const more = e.target.closest(".sb-lay-more");
+      if (more) {
+        const r = ROOMS.find((x) => x.id === more.dataset.room);
+        return Mini.menu(more, [
+          { icon: "lay2", label: "Open room", onClick: () => switchRoom(r.id) },
+          { icon: "refresh", label: "Save current panes here", onClick: () => Mini.toast({ text: `${r.name} now saves these panes`, sub: "Undo for 10 seconds", ms: 10000, undo: () => {} }) },
+          { icon: "edit", label: "Rename…" },
+          "-",
+          { icon: "x", label: "Unpin room", onClick: () => Mini.toast({ text: `Unpinned ${r.name}`, sub: "Undo for 10 seconds", ms: 10000, undo: () => {} }) },
+        ], { label: "Room " + r.name, width: 236 });
+      }
+      const row = e.target.closest(".sb-r");
+      if (row && !held) {
+        if (state.kin) { endKin(f); }
+        sb.querySelectorAll(".sb-item").forEach((x) => { x.classList.toggle("sel", x.contains(row)); x.querySelector(".sb-r").removeAttribute("aria-current"); });
+        row.setAttribute("aria-current", "true");
+      }
+      held = false;
+    });
+    // Kin: press and hold a row (or Space on a focused row, or its context menu).
+    let timer = null, held = false;
+    sb.addEventListener("pointerdown", (e) => {
+      const it = e.target.closest(".sb-item"); if (!it || e.target.closest(".sb-x")) return;
+      held = false; clearTimeout(timer);
+      timer = setTimeout(() => { held = true; showKin(f, it.dataset.kid); }, 450);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((t) => sb.addEventListener(t, () => clearTimeout(timer)));
+    sb.addEventListener("keydown", (e) => {
+      const r = e.target.closest && e.target.closest(".sb-item .sb-r");
+      if (r && e.key === " ") { e.preventDefault(); const it = r.closest(".sb-item"); state.kin === it.dataset.kid ? endKin(f) : showKin(f, it.dataset.kid); }
+      else if (e.key === "Escape" && state.kin) { e.stopPropagation(); endKin(f); }
+    });
+    sb.addEventListener("contextmenu", (e) => {
+      const it = e.target.closest(".sb-item"); if (!it) return;
+      e.preventDefault();
+      Mini.menu(it.querySelector(".sb-r"), [{ icon: "link", label: "Show kin", shortcut: "Space", onClick: () => showKin(f, it.dataset.kid) }, { icon: "split", label: "Open beside" }, "-", { icon: "x", label: "Close tab" }], { label: "Tab", width: 220, alignLeft: true });
+    });
+    f.panes.forEach((p) => p.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.kin) endKin(f); }));
+  }
+
+  function nameOf(kid) {
+    const t = TABS.find((x) => x.id === kid); if (t) return t.title;
+    return { "n-lisbon": "Lisbon trip", "n-essay": "Essay: slow travel", "n-reading": "Reading list", "r-tram": "Tram pass for a week", "r-sum": "Summarise the pastry walk" }[kid] || "";
+  }
+
+  function showKin(f, kid) {
+    endKin(f, true);
+    const rel = KIN[kid];
+    const sb = f.sidebar;
+    if (!rel) { Mini.toast({ text: "Kin shows for tabs", sub: "Hold a tab, or press Space on it", icon: "info", ms: 4000 }); return; }
+    state.kin = kid;
+    sb.classList.add("mk-kinning");
+    const root = sb.querySelector(`.sb-item[data-kid="${kid}"]`);
+    root.classList.add("mk-kin-root");
+    rel.forEach(([id, label]) => {
+      const it = sb.querySelector(`.sb-item[data-kid="${id}"]`); if (!it) return;
+      it.classList.add("mk-kin");
+      const right = it.querySelector(".sb-right");
+      it.dataset.was = right.innerHTML;
+      right.innerHTML = `<span class="sb-meta">${esc(label)}</span>`;
+      it.querySelector(".sb-r").setAttribute("aria-description", label);
+    });
+    // Panes on screen that show kin get a ring.
+    const room = ROOMS.find((r) => r.id === state.room);
+    const kinTitles = rel.map(([id]) => nameOf(id));
+    f.panes.forEach((p) => {
+      const t = p.querySelector(".phead .ttl"); if (!t) return;
+      if (kinTitles.includes(t.textContent)) { p.classList.add("mk-kin-ring"); t.insertAdjacentHTML("afterend", `<span class="chip mk-kin-tag">Kin</span>`); }
+    });
+    const n = rel.length;
+    const bar = document.createElement("div");
+    bar.className = "mk-kinbar"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Kin");
+    bar.innerHTML = n ? `<div class="h">${I("link", 13)}<span>Kin of ${esc(nameOf(kid))}</span></div><div class="s">${n} related ${n > 1 ? "items" : "item"}: why this tab exists. Everything else is dimmed.</div><div class="acts"><button type="button" class="btn sm" data-keep>${I("lay3", 13)}Keep as a room</button><button type="button" class="btn sm ghost" data-done>Done</button></div>`
+      : `<div class="h">${I("link", 13)}<span>No kin yet</span></div><div class="s">This tab was opened before Mini kept where tabs come from.</div><div class="acts"><button type="button" class="btn sm ghost" data-done>Done</button></div>`;
+    sb.querySelector(".sb-scroll").prepend(bar);
+    bar.querySelector("[data-done]").addEventListener("click", () => { endKin(f); root.querySelector(".sb-r").focus(); });
+    const keep = bar.querySelector("[data-keep]");
+    keep && keep.addEventListener("click", () => {
+      const name = nameOf(kid).split(/[:,]/)[0].replace(/^The /, "");
+      const id = "kin-" + kid;
+      if (!ROOMS.some((r) => r.id === id)) ROOMS.push({ id, name, panes: () => [P.tram(), P.notes("lisbon"), P.agent()], focus: 0, url: "transit.example/fares/passes" });
+      const from = state.room;
+      build(id, { anim: true, focusRoom: id });
+      Mini.toast({ text: `Saved room ${name}`, sub: "Its kin opened side by side. Undo for 10 seconds", icon: "lay3", ms: 10000, undo: () => { const i = ROOMS.findIndex((r) => r.id === id); if (i >= 0) ROOMS.splice(i, 1); build(from, { anim: true, focusRoom: from }); } });
+    });
+    (keep || bar.querySelector("[data-done]")).focus();
+  }
+
+  function endKin(f, quiet) {
+    const sb = f.sidebar;
+    sb.classList.remove("mk-kinning");
+    sb.querySelectorAll(".mk-kinbar").forEach((b) => b.remove());
+    sb.querySelectorAll(".sb-item.mk-kin, .sb-item.mk-kin-root").forEach((it) => {
+      if (it.dataset.was !== undefined) { it.querySelector(".sb-right").innerHTML = it.dataset.was; delete it.dataset.was; }
+      it.classList.remove("mk-kin", "mk-kin-root"); it.querySelector(".sb-r").removeAttribute("aria-description");
+    });
+    f.panes.forEach((p) => { p.classList.remove("mk-kin-ring"); p.querySelectorAll(".mk-kin-tag").forEach((c) => c.remove()); });
+    if (!quiet) state.kin = null;
+  }
+
+  build("trip");
+  setTimeout(() => Mini.toast({ text: "Rooms put back whole arrangements", sub: "Click a room in the sidebar. Hold a tab, or press Space on it, to see its kin.", icon: "info", ms: 9000 }), Mini.reduced ? 0 : 600);
+})();
+</script>
+</body>
+</html>

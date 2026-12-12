@@ -1,68 +1,101 @@
 /* The Browser's bar in the top band (frame/BrowserBand.tsx). The band is 48 px and the island sits in its middle, so the left group
    (navigation + address pill) and the right group (page items, tabs, more) each get what is free beside the island (useBandRooms). */
-.bb-left, .bb-right { display: flex; align-items: center; gap: 2px; min-width: 0; -webkit-app-region: no-drag; }
-.bb-left { flex: 0 1 auto; margin-left: 2px; }
+.bb-left, .bb-right { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; -webkit-app-region: no-drag; }
+.bb-left { flex: 0 1 auto; margin-left: var(--sp-05); }
 .bb-right { flex: none; }
 
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
-.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: 4px; border-radius: 8px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
+.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
 .bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
 .bb-pill.agent { box-shadow: inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
+   Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
+   outlines stay inside the ring, so the ring never hides who holds the tab. */
+.bb-pill.lens-builtin { --bb-lens: var(--peer-2); }
+.bb-pill.lens-webkit { --bb-lens: var(--peer-1); }
+.bb-pill.lens-chromium { --bb-lens: var(--peer-0); }
+.bb-pill.lens, .bb-pill.lens:hover, .bb-pill.lens.open { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens); }
+.bb-pill.lens.private { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--private, var(--hair)); }
+.bb-pill.lens.agent { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* The ring is drawn outside the pill, so it never covers the address or the mark: the pill's left margin already leaves it room,
+   and on the right it takes its own (the change chip sits only a 2 px gap away). Forced colours drop shadows, so there the ring
+   is an outline in the system's text colour; the engine's name on the mark still says which. */
+.bb-pill.lens { margin-right: var(--sp-05); }
+@media (forced-colors: active) { .bb-pill.lens { outline: var(--bw-strong, 2px) solid CanvasText; } }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
-.bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: 2px; padding: 0 4px; border-radius: 6px; cursor: default !important; color: var(--muted); }
+.bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
 .bb-lock:hover { background: var(--hover); color: var(--ink); }
 .bb-lock.sec-insecure { color: var(--warn-ink); }
-.bb-text { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
+.bb-text { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
 .bb-pill .bb-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-pill .bb-t.ph { color: var(--faint, var(--muted)); }
 .bb-ic { display: inline-flex; flex: none; color: var(--muted); }
-.bb-tag { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 6px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: calc(10.5px * var(--text-scale)); font-weight: 500; }
-.bb-tag.agent { color: var(--agent-ink, var(--agent)); background: color-mix(in srgb, var(--agent) 14%, transparent); }
-.bb-pill:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.bb-pill button:focus-visible { outline: none; }
+.bb-tag { flex: none; }
+/* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
+   inside it rings on its own, so the two can be told apart. */
+.bb-pill:has(.bb-text:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.bb-pill .bb-text:focus-visible { outline: none; }
+.bb-pill .bb-lock:focus-visible { outline-offset: 0; }
+/* variant "bare" (BandLeft, set by a theme frame's FrameField): the pill loses its box in every state, and the host draws the
+   line under it and lights it on focus (a frame's field ::after). The band's own pill never carries .bare. */
+.bb-pill.bare, .bb-pill.bare:hover, .bb-pill.bare.open, .bb-pill.bare.private, .bb-pill.bare.agent { border-radius: 0; background: none; box-shadow: none; }
+.bb-pill.bare:has(.bb-text:focus-visible) { outline: none; }
 
 /* The address field: floats over the middle of the band (over the island), with suggestions hanging below it. */
 .bb-addr { position: absolute; top: 6px; z-index: 30; }
 .bb-addr.centered { left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); }
-.bb-field { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
+.bb-field { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: var(--c-field-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
 .bb-field.private { background: var(--private-wash, var(--raised)); box-shadow: var(--pill-shadow), 0 0 0 1px var(--private, var(--hair)); }
 .bb-field.agent { box-shadow: var(--pill-shadow), 0 0 0 1px var(--agent-line, var(--hair)); }
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
 .bb-field input::placeholder { color: var(--faint, var(--muted)); }
-.bb-sug { margin-top: 6px; padding: 4px; border-radius: 12px; background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
-.bb-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px; font-size: var(--fs-body); cursor: default; }
-.bb-row[aria-selected="true"] { background: var(--sel); }
-.bb-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bb-row .sub { margin-left: 6px; color: var(--muted); }
-.bb-row .l { flex: none; color: var(--faint, var(--muted)); font-size: var(--fs-sm); }
-.bb-foot { display: flex; gap: 14px; padding: 6px 10px 4px; color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: 4px; }
+.bb-sug { margin-top: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
+.bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
+.bb-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
-.bb-btn { border-radius: var(--r-sm); color: var(--ink2); }
+.bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }
-.bb-btn:disabled { opacity: .35; }
-.bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 8px; font-size: var(--fs-sm); }
-.bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
+.bb-btn:disabled { opacity: var(--op-disabled); }
+.bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
+.bb-btn.chip { position: relative; }
+/* An empty place (the Browser's extension-shaped hole): a dashed outline, drawn inside the button so the band keeps its height. A border
+   keeps its style in forced colours, where it takes the button's text colour. */
+.bb-btn.hollow { border: var(--bw-md, 1.5px) dashed var(--hair3, currentColor); }
+.bb-btn.hollow.on { border-color: var(--accent); }
+@media (forced-colors: active) { .bb-btn.hollow { border-color: ButtonText; } }
+.bb-btn.chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
+.bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
+.bb-reload-as { position: relative; }
+.bb-dot.reload { background: var(--accent); }
 .bb-dot.busy { animation: bb-pulse 1.2s ease-in-out infinite; }
 @keyframes bb-pulse { 50% { opacity: .35; } }
 :root[data-motion="reduced"] .bb-dot.busy { animation: none; }
 .bb-tabs { max-height: min(calc(50 * var(--dvh)), 360px); overflow-y: auto; }
 
-.bb-zoom { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 8px; font-size: var(--fs-body); }
+.bb-zoom { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-2); font-size: var(--fs-body); }
 .bb-zoom .t { flex: 1; }
 .bb-zoom-v { border: 0; background: transparent; color: var(--ink); min-width: 42px; font-size: var(--fs-sm); }
 
-.bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.bb-cust-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 4px; border-radius: 8px; }
+.bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }
 .bb-cust-row .t { flex: 1; min-width: 0; }
 .bb-cust-row .sub { color: var(--muted); font-size: var(--fs-sm); }
 .bb-seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
-.bb-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); padding: 0 10px; min-height: var(--hit-sm, 24px); }
-.bb-seg button[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: 600; }
-.bb-cust-opt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.bb-seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); padding: 0 var(--sp-25); min-height: var(--hit-sm, 24px); }
+.bb-seg button[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.bb-cust-opt { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 
 @media (prefers-reduced-motion: reduce) { .bb-pill { transition: none; } }
+/* The lens mark in the pill: a dot in the engine's colour and its name. After the pill's own button rule, so it reads as a button. */
+.bb-pill .bb-lens { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); height: 20px; min-width: 20px; margin-right: var(--sp-1); padding: 0 var(--sp-15, 6px);
+  border-radius: var(--r-pill); background: color-mix(in srgb, var(--bb-lens) 14%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; cursor: default; }
+.bb-pill .bb-lens:hover { background: color-mix(in srgb, var(--bb-lens) 24%, transparent); }
+.bb-pill .bb-lens:focus-visible { outline: var(--bw-strong, 2px) solid var(--bb-lens); outline-offset: 1px; }
+.bb-lens-dot { display: block; flex: none; width: 8px; height: 8px; border-radius: var(--r-round, 50%); background: var(--bb-lens); }
+.bb-lens-site { color: var(--muted); font-weight: var(--fw-regular); }

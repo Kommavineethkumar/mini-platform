@@ -208,7 +208,7 @@ async function main() {
     await row(f, "Folders", "Organisation").waitFor({ timeout: 15000 });
     must(await row(f, "Folders", "Workspaces").count() === 1, "no Workspaces folder");
     must(count(/\/knowledge\/repo$/, "PUT", t0) === 1, `Save sent ${count(/\/knowledge\/repo$/, "PUT", t0)} writes`);
-    await shows(f, /Up to date as of/);
+    await shows(f, /Last recorded sync/);
     await shot(page, "connected");
   });
 

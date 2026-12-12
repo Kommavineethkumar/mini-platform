@@ -1,0 +1,52 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "tint",
+    "name": "Tint",
+    "material": "solid",
+    "radius": 1,
+    "frame": "tint",
+    "layout": {
+      "sidebar": "full"
+    },
+    "backdrop": {"particles": "dust", "density": 0.4, "light": "center", "glow": 0.45, "shade": 0.3, "grain": 0.15},
+    "tokens": {
+      "light": {
+        "ground": "#ffffff",
+        "raised": "#ffffff",
+        "desk": "#ece8f8",
+        "side": "#ece8f8",
+        "field": "#f4f3f8",
+        "wash": "#f4f3f8",
+        "ink": "#1a1922",
+        "muted": "#5d5c6a",
+        "faint": "#5e5b6b",
+        "accent": "#5b4bdb",
+        "on-accent": "#ffffff",
+        "x-ink-bg": "#17161d",
+        "x-ink-fg": "#f3f2f7",
+        "x-ink-dim": "#f3f2f794",
+        "x-ink-faint": "#f3f2f785",
+        "x-agent": "#a94817"
+      },
+      "dark": {
+        "ground": "#1b1a21",
+        "raised": "#292831",
+        "desk": "#121117",
+        "side": "#121117",
+        "field": "#24232b",
+        "wash": "#24232b",
+        "ink": "#ededf2",
+        "muted": "#aeadb9",
+        "faint": "#aeadb7",
+        "accent": "#a99dff",
+        "on-accent": "#15122e",
+        "x-ink-bg": "#2b2a34",
+        "x-ink-fg": "#f3f2f7",
+        "x-ink-dim": "#f3f2f794",
+        "x-ink-faint": "#f3f2f785",
+        "x-agent": "#f0894e"
+      }
+    }
+  }
+}

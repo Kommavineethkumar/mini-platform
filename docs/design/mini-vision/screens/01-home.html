@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 01 Home</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes' rules are in screens.css (from apps/notes/src/styles.css). */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // ---------------------------------------------------------------- Notes (apps/notes/src/App.tsx structure)
+  const NOTES = [
+    { id: "n1", title: "Lisbon trip", when: "2m", sub: "Flights on the 14th, ask about the tram pass", pin: true, body: `<h1>Lisbon trip</h1><p>Flights on the 14th, back on the 20th. Stay near Príncipe Real.</p><ul><li>Book the tram pass before we land</li><li>Ask Noor about the tile workshop</li><li>Pastelaria list from the article in the Browser</li></ul><p>Budget: about 1,400 for the week, food included.</p>` },
+    { id: "n2", title: "Reading list", when: "1h", sub: "The slow web, three essays on attention", body: `<h1>Reading list</h1><p>The slow web, three essays on attention.</p>` },
+    { id: "n3", title: "Garden: spring beds", when: "Tue", sub: "Tomatoes after the last frost, basil by the door", body: `<h1>Garden: spring beds</h1><p>Tomatoes after the last frost, basil by the door.</p>` },
+    { id: "n4", title: "Standup notes", when: "Mon", sub: "Ship the sync fix, then the empty states", body: `<h1>Standup notes</h1><p>Ship the sync fix, then the empty states.</p>` },
+  ];
+  const row = (n, sel) => `<button type="button" class="item" aria-current="${sel}" data-note="${n.id}"><div class="top"><span class="title">${esc(n.title)}</span>${n.pin ? `<span class="pin" aria-label="Pinned">${I("pin", 11)}</span>` : ""}<span class="when">${esc(n.when)}</span></div><div class="sub">${esc(n.sub)}</div></button>`;
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell">
+  <div class="notes-main">
+    <section class="list" aria-label="Notes list">
+      <div class="list-head"><div class="grow"><div style="position:relative"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 15)}</span><input id="notes-q" class="inp" type="text" placeholder="Search notes" aria-label="Search notes" style="padding-left:30px"></div></div><button type="button" class="ib" aria-label="New note" title="New note">${I("plus", 16)}</button></div>
+      <div class="tags" role="group" aria-label="Filter by tag"><button type="button" class="chip tag-pill" aria-pressed="false">#travel<span class="num tag-n">2</span></button><button type="button" class="chip tag-pill" aria-pressed="false">#work<span class="num tag-n">1</span></button></div>
+      <div class="scroll"><div><div class="sec">Pinned</div>${row(NOTES[0], true)}</div><div><div class="sec">Earlier</div>${NOTES.slice(1).map((n) => row(n, false)).join("")}</div></div>
+      <div class="list-foot"><button type="button" class="btn sm ghost trash-open">${I("trash", 13)}Trash</button></div>
+    </section>
+    <section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow"></span>
+        <div role="tablist" aria-label="Editor mode" class="mini-seg"><button type="button" role="tab" aria-selected="false" tabindex="-1">Write</button><button type="button" role="tab" aria-selected="false" tabindex="-1">Split</button><button type="button" role="tab" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">Preview</button></div>
+        <div class="editor-actions"><button type="button" class="ib" aria-label="Unpin note" title="Unpin note" data-active="1" style="color:var(--ink)">${I("pin", 16)}</button><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button><button type="button" class="ib" aria-label="Delete note" title="Delete note" id="del-note">${I("trash", 16)}</button></div>
+      </div>
+      <div class="md-body" id="note-body" role="document" tabindex="0" aria-label="Note">${NOTES[0].body}</div>
+      <div class="foot" role="status">Saved · <span class="num">84</span> words</div>
+    </section>
+  </div>
+</div></div>`;
+
+  // ---------------------------------------------------------------- a fictional web page in the Browser
+  const webHtml = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: The Lisbon pastry walk">
+  <div class="w-nav"><b>Slow Travel</b><span>Places</span><span>Food</span><span>Notes</span></div>
+  <article><div class="w-kicker">Food · Portugal</div><h1>The Lisbon pastry walk</h1><div class="w-by">By Inês Duarte · 8 min read</div><div class="w-fig" role="img" aria-label="Illustration"></div>
+  <p>Start early, before the queues, at the corner bakery with the blue tiles. The custard tarts come out every twenty minutes and the counter staff will tell you which tray is freshest if you ask.</p>
+  <p>From there the walk climbs toward the viewpoint. Take the side streets: the tram is quicker, but you will miss the two small shops that still bake in wood ovens.</p>
+  <p>End at the market hall. It is loud and bright and the best place to sit with a coffee and plan the afternoon.</p></article>
+</div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      user: "Sam Rivera",
+      pins: ["browser", "notes", "files", "schedule", "terminal"],
+      layouts: [{ name: "Trip planning", hint: "2 panes", cols: 2, sel: true }, { name: "Writing", hint: "1 pane", cols: 1 }],
+      sections: [
+        { title: "Tabs", rows: [
+          { icon: "globe", title: "The Lisbon pastry walk", sel: true, sub: "slowtravel.example" },
+          { icon: "globe", title: "Tram passes and fares", sub: "transit.example" },
+          { icon: "globe", title: "Weather: Lisbon, 7 days", sub: "weather.example" },
+        ] },
+        { title: "Notes", count: 4, rows: [
+          { app: "notes", title: "Lisbon trip" },
+          { app: "notes", title: "Reading list", unread: true },
+        ] },
+        { title: "Chats and runs", count: 1, rows: [
+          { icon: "agent", title: "Summarise the pastry walk", agent: true, meta: "Working" },
+        ] },
+      ],
+    },
+    band: { url: "slowtravel.example/lisbon/pastry-walk", secure: true, width: 330 },
+    island: { kind: "agent", text: "Summarising the pastry walk" },
+    panes: [
+      { app: "notes", title: "Lisbon trip", html: notesHtml, width: 1 },
+      { app: "browser", title: "The Lisbon pastry walk", html: webHtml, width: 1.15 },
+    ],
+    focus: 1,
+  });
+
+  // Notes: pick a note.
+  const notes = f.bodies[0];
+  notes.addEventListener("click", (e) => {
+    const b = e.target.closest(".item"); if (!b) return;
+    notes.querySelectorAll(".item").forEach((x) => x.setAttribute("aria-current", String(x === b)));
+    const n = NOTES.find((x) => x.id === b.dataset.note);
+    notes.querySelector("#note-body").innerHTML = n.body;
+    f.panes[0].querySelector(".phead .ttl").textContent = n.title;
+  });
+  // Notes: search filters the list.
+  notes.querySelector("#notes-q").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    notes.querySelectorAll(".item").forEach((b) => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q); });
+  });
+  // Notes: delete with the real undo toast (Trash keeps it; the toast offers Undo for 10 seconds).
+  notes.querySelector("#del-note").addEventListener("click", () => {
+    const cur = notes.querySelector('.item[aria-current="true"]'); if (!cur) return;
+    const title = cur.querySelector(".title").textContent;
+    cur.hidden = true;
+    Mini.toast({ text: `Moved “${title}” to Trash`, sub: "Undo for 10 seconds", icon: "trash", ms: 10000, undo: () => { cur.hidden = false; } });
+  });
+
+  // Island: the activity card (Island.tsx IslandCard), then the run finishes.
+  const islandBtn = () => f.island.querySelector(".island");
+  f.island.addEventListener("click", (e) => {
+    if (!e.target.closest(".island")) return;
+    const c = Mini.island.card(`<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1;min-width:0"><div style="font-size:var(--fs-sm);font-weight:600;color:var(--agent-ink)">Agent</div><div style="font-size:calc(13.5px * var(--text-scale));margin-top:2px;letter-spacing:var(--track-title)">Summarising the pastry walk</div></div><button type="button" class="ib" aria-label="Close" title="Close" data-x>${I("x", 16)}</button></div>
+      <div class="isl-act" data-kind="agent"><button type="button" class="isl-run" style="border:0;background:transparent;padding:0;text-align:left;flex:1;min-width:0"><span class="mini-breath" aria-hidden="true" style="width:7px;height:7px;--c:var(--agent)"></span><span style="font-weight:600">Reading the page</span><span class="muted" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right">slowtravel.example · 2 of 3 steps</span></button></div>`);
+    if (c) c.el.querySelector("[data-x]").addEventListener("click", () => { c.close(); islandBtn() && islandBtn().focus(); });
+  });
+  setTimeout(() => {
+    Mini.island.set({ kind: "done", text: "Summary added to Lisbon trip" });
+    const r = f.sidebar.querySelector('.sb-item:last-child .sb-meta'); if (r) r.textContent = "Done";
+  }, Mini.reduced ? 4000 : 6000);
+
+  // Sidebar rows select like the real list (one selected row).
+  f.sidebar.addEventListener("click", (e) => {
+    const r = e.target.closest(".sb-r"); if (!r) return;
+    f.sidebar.querySelectorAll(".sb-item").forEach((x) => { x.classList.toggle("sel", x.contains(r)); x.querySelector(".sb-r").removeAttribute("aria-current"); });
+    r.setAttribute("aria-current", "true");
+  });
+})();
+</script>
+</body>
+</html>

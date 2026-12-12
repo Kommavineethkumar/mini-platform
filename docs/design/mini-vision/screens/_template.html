@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · NN Screen name</title>
+<!-- Copy this file to NN-slug.html and add the file name to Mini.SCREENS in frame.js (in order). -->
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Per-screen app CSS, copied from the real app (keep it verbatim where you can and name the source file):
+   e.g. apps/terminal/src/styles.css. Scope it under the app's root class inside .mk-app. */
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+/* frame.js API (see the comment at the top of frame.js):
+   Mini.frame({ title, sub, theme, sidebar: {workspace, user, pins, layouts, sections} | "rail" | false,
+                panes: [{ app, title, sub, word, html, width, actions }], focus, band: { url, secure, agent },
+                island: { text, icon, num, kind } | null, overlay })
+     → { shell, sidebar, band, main, panes, bodies, island }
+   Mini.icon(name, size), Mini.appIcon(app, size), Mini.appName(app), Mini.avatar(name, size), Mini.esc(text)
+   Mini.toast({ text, sub, kind, icon, undo, actions, ms }), Mini.menu(anchor, items, opt), Mini.popover({ anchor, html, width })
+   Mini.sheet({ title, sub, html, footer, width, scrim, into }), Mini.dialog({ title, sub, html, footer, width })
+   Mini.island.set(cfg), Mini.island.card(html), Mini.rect(el), Mini.reduced
+   Pane html goes in <div class="mk-app"> … </div> (the stand-in for the app's iframe). */
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal",
+      sections: [{ title: "Today", rows: [{ app: "notes", title: "Trip plan", sel: true }, { icon: "globe", title: "Example page" }] }],
+    },
+    panes: [
+      { app: "notes", title: "Trip plan", html: `<div class="mk-app"><div style="padding:24px">App content</div></div>` },
+    ],
+    focus: 0,
+  });
+  // Wire the screen's feature here: f.bodies[0].querySelector(...).addEventListener("click", ...)
+})();
+</script>
+</body>
+</html>

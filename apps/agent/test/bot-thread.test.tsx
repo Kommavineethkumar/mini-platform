@@ -102,10 +102,11 @@ describe("A bot's empty chat introduces it", () => {
   it("sends the starter that is chosen, and the introduction gives way to the conversation", async () => {
     const { c } = await scout({ greeting: "Hello.", starters: ["Summarize my inbox"] });
     await act(() => { all<HTMLButtonElement>(".bot-starters button")[0]?.click(); });
-    await settle(80);
-    expect(c.state.conv?.items[0]).toMatchObject({ kind: "user", text: "Summarize my inbox" });
-    expect(one(".bot-welcome")).toBeNull();
-    expect(text(".msg-agent")).toBe("On it.");
+    await vi.waitFor(() => {
+      expect(c.state.conv?.items[0]).toMatchObject({ kind: "user", text: "Summarize my inbox" });
+      expect(one(".bot-welcome")).toBeNull();
+      expect(text(".msg-agent")).toBe("On it.");
+    });
   });
 
   it("with no greeting and no starters still shows the avatar, the name and what the bot is for", async () => {

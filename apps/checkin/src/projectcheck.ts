@@ -73,6 +73,8 @@ export interface ProjectCheck {
   updatedAt: number;
   /** When it was last resumed: weeks before that were paused, not missed. */
   activeSince?: number;
+  /** Fingerprint of the last host schedule entry written, to avoid redundant schedule/set calls. */
+  hostSyncKey?: string;
 }
 
 export type RunStatus =

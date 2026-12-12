@@ -311,3 +311,67 @@ fn sync_access_and_disconnect_changes_are_published_live_to_the_project() {
     let out = f.p.ok(f.p.get(&format!("/orgs/{}/events?since=0", f.c.w.org), &f.c.outsider));
     assert!(!out.to_string().contains("task.review_link"));
 }
+
+#[test]
+fn exact_completion_binds_the_visible_linked_review_without_fetching_the_provider() {
+    let f = fx();
+    let linked = f.link();
+    let id = linked["task"]["id"].as_str().unwrap();
+    let path = format!("/tasks/{id}");
+    let config = format!("/projects/{}/apps/dev.mini.teamboard/config", f.c.w.project);
+    let columns = f.board()["board"]["columns"].clone();
+    f.p.ok(f.p.put(&config, &f.c.w.op, json!({"values":{"columns":columns,"reviewWorkflow":{
+        "reviewColumn":"review", "doneColumn":"done", "reviewerId":f.c.rahul_id, "requireExactReview":true
+    }}})));
+    let workflow = f.board()["board"]["reviewWorkflow"]["revision"].clone();
+    let initial = f.p.ok(f.p.get(&path, &f.c.rahul));
+    let reference = &initial["completionReference"];
+    assert_eq!(reference["item"]["title"], "Add widget export");
+    assert_eq!(reference["availability"], "current");
+    assert!(reference["revision"].as_str().is_some_and(|s| s.len() == 64));
+    for field in ["url", "author", "body", "scope"] {
+        assert!(reference["item"].get(field).is_none(), "{field}");
+    }
+    let writes = |task_revision: &Value| f.p.patch(&path, &f.c.rahul,
+        json!({"column":"done","workflowRevision":workflow,"reviewedRevision":task_revision}));
+    // Keep both the old-client proof and the rank-independent proof exercised.
+    let dedicated = |view: &Value| {
+        let proof = &view["completionReviewedRevision"];
+        assert!(proof.as_str().is_some_and(|s| s.len() == 64));
+        assert_ne!(proof, &view["reviewedRevision"]);
+        proof.clone()
+    };
+    let reads = f.sim.reads();
+    assert_eq!(f.deliver("completion-ref-v2", &updated(2000, "New provider title", "closed")).0, 200);
+    let next = f.p.ok(f.p.get(&path, &f.c.rahul));
+    assert_ne!(next["reviewedRevision"], initial["reviewedRevision"]);
+    assert_eq!(next["completionReference"]["item"]["title"], "New provider title");
+    assert_ne!(next["completionReference"]["revision"], reference["revision"]);
+    assert_eq!(writes(&initial["reviewedRevision"]).0, 409);
+    assert_ne!(dedicated(&initial), dedicated(&next));
+    let stale_reference = writes(&dedicated(&initial));
+    assert_eq!(stale_reference.0, 409);
+    assert_eq!(stale_reference.1["error"]["detail"]["reason"], "reviewed_task_changed");
+    assert_eq!(f.p.ok(f.p.get(&path, &f.c.rahul))["task"]["column"], "review");
+
+    f.p.ok(f.p.delete(&format!("/review-sources/{}", f.source), &f.c.w.op));
+    let unavailable = f.p.ok(f.p.get(&path, &f.c.rahul));
+    assert_eq!(unavailable["completionReference"]["availability"], "disconnected");
+    assert!(unavailable["completionReference"].get("item").is_none());
+    assert_eq!(writes(&next["reviewedRevision"]).0, 409);
+    let disconnected = writes(&dedicated(&next));
+    assert_eq!(disconnected.0, 409);
+    assert_eq!(disconnected.1["error"]["detail"]["reason"], "reviewed_task_changed");
+    let fresh = writes(&dedicated(&unavailable));
+    assert_eq!(f.p.ok(fresh)["task"]["column"], "done");
+    let receipt = |revision: &Value| f.p.ok(f.p.get(&format!(
+        "{path}/completion-receipt?taskRevision={}&workflowRevision={}",
+        revision.as_str().unwrap(), workflow.as_str().unwrap()), &f.c.rahul));
+    assert!(receipt(&initial["reviewedRevision"])["receipt"].is_null());
+    assert!(receipt(&dedicated(&initial))["receipt"].is_null());
+    assert!(receipt(&dedicated(&next))["receipt"].is_null());
+    assert!(receipt(&unavailable["reviewedRevision"])["receipt"].is_null());
+    assert!(receipt(&dedicated(&unavailable))["receipt"]["recordedAt"].is_number());
+    assert_eq!(f.sim.reads(), reads);
+    assert!(matches!(f.p.get(&path, &f.c.outsider).0, 403 | 404));
+}

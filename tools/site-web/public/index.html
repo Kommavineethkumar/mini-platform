@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini: a small desktop core, everything else is an app</title>
+  <meta name="description" content="Mini is a small native desktop core plus installable mini apps. Agents use your apps' actions and ask before anything external or destructive. Beta for macOS, Windows and Linux.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121314">
+  <link rel="icon" href="/vendor/brand/mini-icon-flat.svg" type="image/svg+xml">
+  <link rel="preload" href="/vendor/fonts/GoogleSans-Variable-Latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css">
+  <script src="/site.js" defer></script>
+  <script type="module" src="/surprise.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <section class="strip" aria-label="Release status">
+    <p><span class="strip-tag">Beta</span> Mini 0.1.1 beta 2 is published as a prerelease, 25 Nov 2026. <a href="https://github.com/Kommavineethkumar/mini-releases/releases">See the release <span aria-hidden="true">→</span></a></p>
+  </section>
+
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="#top" aria-label="Mini, home">
+        <img src="/vendor/brand/mini-icon-flat.svg" alt="" width="28" height="28">
+        <span>Mini</span>
+      </a>
+      <button class="menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">
+        <svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#more"/></svg><span>Menu</span>
+      </button>
+      <nav id="site-nav" class="nav" aria-label="Main">
+        <details class="mega">
+          <summary>Product</summary>
+          <div class="mega-panel">
+            <a href="#why"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#box"/></svg><b>Overview</b><span>A small core, everything else is an app</span></a>
+            <a href="#apps"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#grid"/></svg><b>Apps</b><span>All 26 apps in the catalog</span></a>
+            <a href="#agents"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#agent"/></svg><b>Agents</b><span>Built-in, ACP, Claude Code, Codex, Pi and MCP</span></a>
+            <a href="#trust"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#shield"/></svg><b>Approvals and vault</b><span>Every call checked, every decision logged</span></a>
+            <a href="#screens"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#doc"/></svg><b>Screens</b><span>Real captures from the app listings</span></a>
+          </div>
+        </details>
+        <details class="mega">
+          <summary>Teams</summary>
+          <div class="mega-panel">
+            <a href="#teams"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#org"/></svg><b>Portal and teams</b><span>Orgs, policies, templates and audit</span></a>
+            <a href="#remote"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#qr"/></svg><b>Remote and Relay</b><span>Pair a phone with your desktop</span></a>
+          </div>
+        </details>
+        <details class="mega">
+          <summary>Build</summary>
+          <div class="mega-panel">
+            <a href="#build-app"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#puzzle"/></svg><b>Build an app</b><span>A folder, a manifest and the SDK</span></a>
+            <a href="#build"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#code"/></svg><b>Build from source</b><span>Rust and Node, one script</span></a>
+            <a href="#numbers"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#cpu"/></svg><b>Measured numbers</b><span>Sizes and timings, with sources</span></a>
+          </div>
+        </details>
+        <details class="mega">
+          <summary>Resources</summary>
+          <div class="mega-panel">
+            <a href="https://mini-platform-downloads.web.app/"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#download"/></svg><b>Download page</b><span>Packages for each platform</span></a>
+            <a href="https://github.com/Kommavineethkumar/mini-releases/releases"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#history"/></svg><b>Releases</b><span>Every published build</span></a>
+            <a href="#platforms"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#key"/></svg><b>Verify a download</b><span>Minisign and SHA256SUMS</span></a>
+            <a href="https://mini-relay.web.app/"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#link"/></svg><b>Mini Relay</b><span>The phone launcher</span></a>
+          </div>
+        </details>
+        <div class="nav-end">
+          <button id="surprise" class="btn surprise" type="button" hidden>Surprise me</button>
+          <button id="surprise-reset" class="btn surprise" type="button" hidden>Reset colors</button>
+          <span id="surprise-status" class="sr" role="status"></span>
+          <a class="nav-cta btn primary" href="https://mini-platform-downloads.web.app/">Download</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============================== HERO ============================== -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-copy">
+        <p class="eyebrow">Desktop workspace · macOS · Windows · Linux</p>
+        <h1 id="hero-title">A small desktop core.<br><span class="hl">Everything else is an&nbsp;app<span class="dot">.</span></span></h1>
+        <p class="lede">Mini's core is the shell: workspaces, layout, the sidebar, approvals, activity and settings. Browser, Agent, Terminal, Notes and the rest are mini apps you install from a catalog. Agents use those apps' actions, and anything risky waits for you.</p>
+        <div class="cta-row">
+          <a class="btn primary lg" href="https://mini-platform-downloads.web.app/"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#download"/></svg>Download the beta</a>
+          <a class="btn lg" href="https://github.com/Kommavineethkumar/mini-releases"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#code"/></svg>View on GitHub</a>
+          <a class="text-link" href="#build">Build from source <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="fine">Beta prereleases. Installers are not notarized or code-signed yet, so macOS and Windows may warn on first open. <a href="#platforms">Details</a></p>
+      </div>
+
+      <figure class="hero-shot wrap">
+        <div class="win" aria-hidden="true">
+          <aside class="w-side">
+            <div class="w-lights"><i></i><i></i><i></i></div>
+            <div class="w-ws"><img src="/vendor/brand/mini-icon-flat.svg" alt="" width="20" height="20"><b>Personal</b><span class="w-badge">Local</span><svg class="i xs" aria-hidden="true"><use href="/vendor/icons.svg#more"/></svg></div>
+            <div class="w-search"><svg class="i xs" aria-hidden="true"><use href="/vendor/icons.svg#search"/></svg><span>Search, open or ask</span><kbd>⌘K</kbd></div>
+            <div class="w-pins">
+              <span><img src="/vendor/apps/dev.mini.browser.svg" alt="" width="22" height="22"></span>
+              <span class="on"><img src="/vendor/apps/dev.mini.agent.svg" alt="" width="22" height="22"></span>
+              <span><img src="/vendor/apps/dev.mini.terminal.svg" alt="" width="22" height="22"></span>
+              <span><img src="/vendor/apps/dev.mini.notes.svg" alt="" width="22" height="22"></span>
+              <span><img src="/vendor/apps/dev.mini.editor.svg" alt="" width="22" height="22"></span>
+            </div>
+            <div class="w-row muted"><svg class="i xs" aria-hidden="true"><use href="/vendor/icons.svg#grid"/></svg>All apps</div>
+            <p class="w-label">Tabs and items</p>
+            <div class="w-row sel"><img src="/vendor/apps/dev.mini.notes.svg" alt="" width="16" height="16">Launch checklist</div>
+            <div class="w-row"><img src="/vendor/apps/dev.mini.agent.svg" alt="" width="16" height="16">Run the tests<span class="w-dot"></span></div>
+            <div class="w-row"><img src="/vendor/apps/dev.mini.terminal.svg" alt="" width="16" height="16">bash · root</div>
+            <div class="w-row"><img src="/vendor/apps/dev.mini.browser.svg" alt="" width="16" height="16">Releases</div>
+            <div class="w-row"><img src="/vendor/apps/dev.mini.editor.svg" alt="" width="16" height="16">README.md</div>
+          </aside>
+          <div class="w-main">
+            <div class="w-band">
+              <svg class="i sm w-dim" aria-hidden="true"><use href="/vendor/icons.svg#sidebar"/></svg>
+              <div class="w-title"><b>Notes</b><span>Personal</span></div>
+              <div class="w-island"><span class="pulse"></span>Agent · running</div>
+              <div class="w-actions"><svg class="i sm" aria-hidden="true"><use href="/vendor/icons.svg#plus"/></svg><svg class="i sm" aria-hidden="true"><use href="/vendor/icons.svg#more"/></svg></div>
+            </div>
+            <div class="w-stage">
+              <section class="w-pane notes">
+                <p class="w-crumb">Notes <span>/</span> <b>Launch checklist</b></p>
+                <h3>Launch checklist</h3>
+                <ul class="w-check">
+                  <li class="done"><span></span>Pack the apps</li>
+                  <li class="done"><span></span>Check SHA256SUMS with minisign</li>
+                  <li><span></span>Run the tests</li>
+                  <li><span></span>Write the release notes</li>
+                </ul>
+                <p class="w-tags"><span>#release</span> <span>[[Beta plan]]</span></p>
+              </section>
+              <section class="w-pane agent">
+                <p class="w-crumb">Agent <span>/</span> <b>Run the tests</b></p>
+                <div class="w-msg me">Run the tests and tick the item in my launch checklist.</div>
+                <div class="w-msg bot"><span class="w-bot"><svg class="i xs" aria-hidden="true"><use href="/vendor/icons.svg#agent"/></svg></span><div>I'll run them in Terminal first. That needs your OK.</div></div>
+                <div class="w-step"><svg class="i xs" aria-hidden="true"><use href="/vendor/icons.svg#term"/></svg>Terminal · run command<span class="w-wait">Waiting for you</span></div>
+                <div class="w-composer"><span>Ask the agent…</span><span class="w-mode">Ask before acting</span></div>
+              </section>
+            </div>
+            <div class="w-toast">
+              <div class="w-toast-ico"><svg class="i sm" aria-hidden="true"><use href="/vendor/icons.svg#zap"/></svg></div>
+              <div class="w-toast-copy"><b>Run <code>pnpm test</code> in Terminal</b><span>Agent · Action · medium risk</span></div>
+              <div class="w-toast-btns"><span class="wb">Deny</span><span class="wb primary">Approve</span></div>
+            </div>
+          </div>
+        </div>
+        <figcaption>Mini's shell, rebuilt in HTML from its own design tokens (dark theme), with sample content. The request toast and its buttons use Mini's real wording.</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================== WHY ============================== -->
+    <section class="sec" id="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <p class="eyebrow">Why Mini</p>
+        <h2 id="why-title">One binary. Your rules.<br>Apps for everything else.</h2>
+        <p class="sec-lede">The shell stays small, and everything else is a package that is installed, configured, run, disabled or uninstalled the same way.</p>
+        <ul class="feat-grid" >
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#box"/></svg>
+            <h3>Small core, everything is an app</h3>
+            <p>One Rust binary, <code>mini</code>. No Node runtime in production and no Electron. The window uses the system webview: WKWebView, WebView2 or WebKitGTK.</p>
+          </li>
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#shield"/></svg>
+            <h3>Approvals on every call</h3>
+            <p>Each call is checked for token, actor and declared action, then against grants and rules (yours, then your org's policy). It is allowed, denied, or waits in <b>Requests</b>.</p>
+          </li>
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#key"/></svg>
+            <h3>Secrets stay in the vault</h3>
+            <p>Secrets never reach apps or models. The vault fills credentials into native webviews or injects provider keys inside model calls.</p>
+          </li>
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#history"/></svg>
+            <h3>An activity log you can filter</h3>
+            <p>Every allow, deny or request decision and every agent action is logged, and you can filter by agent. Org events also go to the portal audit.</p>
+          </li>
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#folder"/></svg>
+            <h3>Local-first</h3>
+            <p>Your data lives in SQLite on your machine: <code>~/Library/Application Support/Mini</code> on macOS, <code>~/.local/share/mini</code> on Linux. <code>MINI_HOME</code> moves it.</p>
+          </li>
+          <li class="feat">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#link"/></svg>
+            <h3>Mini is an MCP server</h3>
+            <p>Connect Claude Code, Codex, Cursor or any MCP client with <code>mini mcp</code> (stdio) or <code>/mcp</code> (HTTP). Your rules and org policy still apply.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============================== APPS ============================== -->
+    <section class="sec apps" id="apps" aria-labelledby="apps-title">
+      <div class="wrap">
+        <p class="eyebrow">The catalog</p>
+        <h2 id="apps-title">26 apps, installed the same way.</h2>
+        <p class="sec-lede">Every entry in Mini's catalog, with its current version. Each one is a <code>.minipkg</code> you can install, disable or remove. Select an app to read its own description.</p>
+        <nav class="seg" aria-label="App groups">
+          <a href="#apps-work">Work</a><a href="#apps-web">Browsing</a><a href="#apps-agents">Agents</a><a href="#apps-teams">Teams</a><a href="#apps-make">Build</a><a href="#apps-look">Look</a>
+        </nav>
+        <div class="app-groups">
+        <!-- apps:start -->
+        <div class="app-group tone-blue" id="apps-work">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Everyday work <span class="count">9</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-notes"><img class="app-ico" src="/vendor/apps/dev.mini.notes.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Notes</span><span class="app-ver">v1.4.0</span></span><span class="app-one">Markdown notes with checklists, #tags and [[links]].</span></a></li>
+            <li><a class="app-card" href="#app-files"><img class="app-ico" src="/vendor/apps/dev.mini.files.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Files</span><span class="app-ver">v1.0.0</span></span><span class="app-one">Browse and preview files. Checkpoints before edits, and rewind.</span></a></li>
+            <li><a class="app-card" href="#app-editor"><img class="app-ico" src="/vendor/apps/dev.mini.editor.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Editor</span><span class="app-ver">v1.1.0</span></span><span class="app-one">A small code editor for your workspace folder.</span></a></li>
+            <li><a class="app-card" href="#app-terminal"><img class="app-ico" src="/vendor/apps/dev.mini.terminal.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Terminal</span><span class="app-ver">v1.4.0</span></span><span class="app-one">Real shells with tabs, split panes, profiles and snippets.</span></a></li>
+            <li><a class="app-card" href="#app-reader"><img class="app-ico" src="/vendor/apps/dev.mini.reader.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Reader</span><span class="app-ver">v1.1.0</span></span><span class="app-one">A PDF reader with Light, Dark, Sepia and HDR modes.</span></a></li>
+            <li><a class="app-card" href="#app-vault"><img class="app-ico" src="/vendor/apps/dev.mini.vault.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Vault</span><span class="app-ver">v1.1.0</span></span><span class="app-one">Vault items, live 2FA codes and saved metadata.</span></a></li>
+            <li><a class="app-card" href="#app-dashboard"><img class="app-ico" src="/vendor/apps/dev.mini.dashboard.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Dashboard</span><span class="app-ver">v1.3.0</span></span><span class="app-one">Your start page: ask the agent, see what needs you, add widgets.</span></a></li>
+            <li><a class="app-card" href="#app-focus"><img class="app-ico" src="/vendor/apps/dev.mini.focus.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Focus</span><span class="app-ver">v0.1.0</span></span><span class="app-one">A calm, private focus timer.</span></a></li>
+            <li><a class="app-card" href="#app-capital"><img class="app-ico" src="/vendor/apps/dev.mini.capital.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Capital</span><span class="app-ver">v0.1.0</span></span><span class="app-one">Plan and review your hours privately.</span></a></li>
+          </ul>
+        </div>
+        <div class="app-group tone-cyan" id="apps-web">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Browsing <span class="count">2</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-browser"><img class="app-ico" src="/vendor/apps/dev.mini.browser.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Browser</span><span class="app-ver">v1.6.0</span></span><span class="app-one">Tabs in the sidebar, snooze, groups, private browsing, reader mode and find.</span></a></li>
+            <li><a class="app-card" href="#app-engine-chromium"><img class="app-ico" src="/vendor/apps/dev.mini.engine.chromium.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Chromium <span class="tag warn">Developer preview</span></span><span class="app-ver">v0.2.0</span></span><span class="app-one">A Chromium engine, downloaded as Chrome for Testing.</span></a></li>
+          </ul>
+        </div>
+        <div class="app-group tone-orange" id="apps-agents">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Agents and automation <span class="count">5</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-agent"><img class="app-ico" src="/vendor/apps/dev.mini.agent.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Agent</span><span class="app-ver">v1.16.0</span></span><span class="app-one">The built-in agent. Uses your apps' actions and asks before anything external or destructive.</span></a></li>
+            <li><a class="app-card" href="#app-recipes"><img class="app-ico" src="/vendor/apps/dev.mini.recipes.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Recipes</span><span class="app-ver">v1.3.2</span></span><span class="app-one">Reusable tasks for Notes, Browser, Terminal, Editor and the Team board.</span></a></li>
+            <li><a class="app-card" href="#app-voice"><img class="app-ico" src="/vendor/apps/dev.mini.voice.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Voice</span><span class="app-ver">v2.1.0</span></span><span class="app-one">Hold a shortcut to speak to the Agent. Mini can answer out loud.</span></a></li>
+            <li><a class="app-card" href="#app-island"><img class="app-ico" src="/vendor/apps/dev.mini.island.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Island</span><span class="app-ver">v1.0.0</span></span><span class="app-one">The live-activity island in the middle of the top bar.</span></a></li>
+            <li><a class="app-card" href="#app-remote"><img class="app-ico" src="/vendor/apps/dev.mini.remote.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Remote</span><span class="app-ver">v1.0.0</span></span><span class="app-one">A Touch Bar and control deck for the current app. Pair a phone.</span></a></li>
+          </ul>
+        </div>
+        <div class="app-group tone-purple" id="apps-teams">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Teams <span class="count">6</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-portal"><img class="app-ico" src="/vendor/apps/dev.mini.portal.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Portal</span><span class="app-ver">v0.3.0</span></span><span class="app-one">Your organisations: messages, people, requests and admin tools.</span></a></li>
+            <li><a class="app-card" href="#app-teamboard"><img class="app-ico" src="/vendor/apps/dev.mini.teamboard.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Board</span><span class="app-ver">v1.1.1</span></span><span class="app-one">Your organisation's shared task board, for people and agents.</span></a></li>
+            <li><a class="app-card" href="#app-schedule"><img class="app-ico" src="/vendor/apps/dev.mini.schedule.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Schedule</span><span class="app-ver">v0.1.0</span></span><span class="app-one">The shared week of your workspace or project.</span></a></li>
+            <li><a class="app-card" href="#app-checkin"><img class="app-ico" src="/vendor/apps/dev.mini.checkin.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Check-ins</span><span class="app-ver">v0.1.0</span></span><span class="app-one">Project check-ins and release readiness.</span></a></li>
+            <li><a class="app-card" href="#app-canvas"><img class="app-ico" src="/vendor/apps/dev.mini.canvas.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Canvas</span><span class="app-ver">v0.3.0</span></span><span class="app-one">A shared sketching board with everyone's cursors live.</span></a></li>
+            <li><a class="app-card" href="#app-creative"><img class="app-ico" src="/vendor/apps/dev.mini.creative.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Creative</span><span class="app-ver">v0.1.0</span></span><span class="app-one">Live sessions with a shared board of cards to sort and vote on.</span></a></li>
+          </ul>
+        </div>
+        <div class="app-group tone-pink" id="apps-make">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Build and inspect <span class="count">3</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-builder"><img class="app-ico" src="/vendor/apps/dev.mini.builder.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Builder</span><span class="app-ver">v1.1.0</span></span><span class="app-one">A studio for making a Mini app from a working blueprint.</span></a></li>
+            <li><a class="app-card" href="#app-moldable"><img class="app-ico line" src="/vendor/apps/dev.mini.moldable.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Moldable</span><span class="app-ver">v0.2.0</span></span><span class="app-one">Inspect live objects through views you write as small scripts.</span></a></li>
+            <li><a class="app-card" href="#app-sysmon"><img class="app-ico" src="/vendor/apps/dev.mini.sysmon.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">System Monitor</span><span class="app-ver">v1.1.1</span></span><span class="app-one">Memory, processor and disk use of Mini itself.</span></a></li>
+          </ul>
+        </div>
+        <div class="app-group tone-green" id="apps-look">
+          <h3 class="group-head"><span class="group-dot" aria-hidden="true"></span>Look and feel <span class="count">1</span></h3>
+          <ul class="app-grid" >
+            <li><a class="app-card" href="#app-theme-dusk"><img class="app-ico line" src="/vendor/apps/dev.mini.theme-dusk.svg" alt="" width="40" height="40"><span class="app-meta"><span class="app-name">Dusk</span><span class="app-ver">v0.2.0</span></span><span class="app-one">A warm theme pack: plum in the light, amber in the dark.</span></a></li>
+          </ul>
+        </div>
+        <!-- apps:end -->
+        </div>
+
+        <details class="catalog-ref" id="catalog">
+          <summary><span>Every app, in its own words</span><span class="sum-note">Descriptions as written in each app's manifest</span></summary>
+          <div class="detail-list">
+          <!-- app-details:start -->
+          <article class="app-detail tone-blue" id="app-notes"><img class="app-ico sm" src="/vendor/apps/dev.mini.notes.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Notes</h4><p class="detail-meta"><code>dev.mini.notes</code> · v1.4.0 · Everyday work</p><p>Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.</p></div></article>
+          <article class="app-detail tone-blue" id="app-files"><img class="app-ico sm" src="/vendor/apps/dev.mini.files.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Files</h4><p class="detail-meta"><code>dev.mini.files</code> · v1.0.0 · Everyday work</p><p>Browse, search and preview workspace files. Create checkpoints before edits and rewind when you need to.</p></div></article>
+          <article class="app-detail tone-blue" id="app-editor"><img class="app-ico sm" src="/vendor/apps/dev.mini.editor.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Editor</h4><p class="detail-meta"><code>dev.mini.editor</code> · v1.1.0 · Everyday work</p><p>A small code editor for your workspace folder: file tree, tabs, quick open, find in files, Markdown preview, diff, and Explain, Review or Fix a selection with the agent.</p></div></article>
+          <article class="app-detail tone-blue" id="app-terminal"><img class="app-ico sm" src="/vendor/apps/dev.mini.terminal.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Terminal</h4><p class="detail-meta"><code>dev.mini.terminal</code> · v1.4.0 · Everyday work</p><p>Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, and you can hand a selection to the agent.</p></div></article>
+          <article class="app-detail tone-blue" id="app-reader"><img class="app-ico sm" src="/vendor/apps/dev.mini.reader.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Reader</h4><p class="detail-meta"><code>dev.mini.reader</code> · v1.1.0 · Everyday work</p><p>Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.</p></div></article>
+          <article class="app-detail tone-blue" id="app-vault"><img class="app-ico sm" src="/vendor/apps/dev.mini.vault.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Vault</h4><p class="detail-meta"><code>dev.mini.vault</code> · v1.1.0 · Everyday work</p><p>Manage vault items, generate live 2FA codes, and browse saved metadata.</p></div></article>
+          <article class="app-detail tone-blue" id="app-dashboard"><img class="app-ico sm" src="/vendor/apps/dev.mini.dashboard.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Dashboard</h4><p class="detail-meta"><code>dev.mini.dashboard</code> · v1.3.0 · Everyday work</p><p>Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.</p></div></article>
+          <article class="app-detail tone-blue" id="app-focus"><img class="app-ico sm" src="/vendor/apps/dev.mini.focus.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Focus</h4><p class="detail-meta"><code>dev.mini.focus</code> · v0.1.0 · Everyday work</p><p>A calm private focus timer.</p></div></article>
+          <article class="app-detail tone-blue" id="app-capital"><img class="app-ico sm" src="/vendor/apps/dev.mini.capital.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Capital</h4><p class="detail-meta"><code>dev.mini.capital</code> · v0.1.0 · Everyday work</p><p>Plan and review your hours privately.</p></div></article>
+          <article class="app-detail tone-cyan" id="app-browser"><img class="app-ico sm" src="/vendor/apps/dev.mini.browser.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Browser</h4><p class="detail-meta"><code>dev.mini.browser</code> · v1.6.0 · Browsing</p><p>Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. The agent can browse in its own tabs: read a page as a snapshot, click, fill, press keys, wait and watch the console, answering or handing over the questions pages ask (dialogs, permissions, sign-in, file requests), with you able to pause, take over or stop it.</p></div></article>
+          <article class="app-detail tone-cyan" id="app-engine-chromium"><img class="app-ico sm" src="/vendor/apps/dev.mini.engine.chromium.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Chromium · developer preview (Chrome for Testing)</h4><p class="detail-meta"><code>dev.mini.engine.chromium</code> · v0.2.0 · Browsing</p><p>A Chromium browser engine for developers. Mini downloads Chrome for Testing straight from Google the first time you use it (about 200 MB) and verifies it. Chrome for Testing is meant for testing and does not update itself; a Mini-built engine replaces it later. Pages are streamed into Mini, so the Browser app can open them in this engine.</p></div></article>
+          <article class="app-detail tone-orange" id="app-agent"><img class="app-ico sm" src="/vendor/apps/dev.mini.agent.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Agent</h4><p class="detail-meta"><code>dev.mini.agent</code> · v1.16.0 · Agents and automation</p><p>Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive.</p></div></article>
+          <article class="app-detail tone-orange" id="app-recipes"><img class="app-ico sm" src="/vendor/apps/dev.mini.recipes.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Recipes</h4><p class="detail-meta"><code>dev.mini.recipes</code> · v1.3.2 · Agents and automation</p><p>Reusable tasks for Notes, Browser, Terminal, Editor and the Team board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.</p></div></article>
+          <article class="app-detail tone-orange" id="app-voice"><img class="app-ico sm" src="/vendor/apps/dev.mini.voice.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Voice</h4><p class="detail-meta"><code>dev.mini.voice</code> · v2.1.0 · Agents and automation</p><p>Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself.</p></div></article>
+          <article class="app-detail tone-orange" id="app-island"><img class="app-ico sm" src="/vendor/apps/dev.mini.island.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Island</h4><p class="detail-meta"><code>dev.mini.island</code> · v1.0.0 · Agents and automation</p><p>The island in the middle of the top bar. It shows what is happening in your apps: runs, timers, downloads, calls, a voice session. Click it to see every entry, press its buttons or dismiss it. With Voice installed, a voice session turns the whole bar into an orb that moves with your voice, and opens into a full-window stage.</p></div></article>
+          <article class="app-detail tone-orange" id="app-remote"><img class="app-ico sm" src="/vendor/apps/dev.mini.remote.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Remote</h4><p class="detail-meta"><code>dev.mini.remote</code> · v1.0.0 · Agents and automation</p><p>A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.</p></div></article>
+          <article class="app-detail tone-purple" id="app-portal"><img class="app-ico sm" src="/vendor/apps/dev.mini.portal.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Portal</h4><p class="detail-meta"><code>dev.mini.portal</code> · v0.3.0 · Teams</p><p>Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.</p></div></article>
+          <article class="app-detail tone-purple" id="app-teamboard"><img class="app-ico sm" src="/vendor/apps/dev.mini.teamboard.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Board</h4><p class="detail-meta"><code>dev.mini.teamboard</code> · v1.1.1 · Teams</p><p>Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a local workspace it is your personal board, kept on this device.</p></div></article>
+          <article class="app-detail tone-purple" id="app-schedule"><img class="app-ico sm" src="/vendor/apps/dev.mini.schedule.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Schedule</h4><p class="detail-meta"><code>dev.mini.schedule</code> · v0.1.0 · Teams</p><p>The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does.</p></div></article>
+          <article class="app-detail tone-purple" id="app-checkin"><img class="app-ico sm" src="/vendor/apps/dev.mini.checkin.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Check-ins</h4><p class="detail-meta"><code>dev.mini.checkin</code> · v0.1.0 · Teams</p><p>Share project check-ins and review release readiness.</p></div></article>
+          <article class="app-detail tone-purple" id="app-canvas"><img class="app-ico sm" src="/vendor/apps/dev.mini.canvas.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Canvas</h4><p class="detail-meta"><code>dev.mini.canvas</code> · v0.3.0 · Teams</p><p>A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.</p></div></article>
+          <article class="app-detail tone-purple" id="app-creative"><img class="app-ico sm" src="/vendor/apps/dev.mini.creative.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Creative</h4><p class="detail-meta"><code>dev.mini.creative</code> · v0.1.0 · Teams</p><p>Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.</p></div></article>
+          <article class="app-detail tone-pink" id="app-builder"><img class="app-ico sm" src="/vendor/apps/dev.mini.builder.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Builder</h4><p class="detail-meta"><code>dev.mini.builder</code> · v1.1.0 · Build and inspect</p><p>A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.</p></div></article>
+          <article class="app-detail tone-pink" id="app-moldable"><img class="app-ico sm line" src="/vendor/apps/dev.mini.moldable.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Moldable</h4><p class="detail-meta"><code>dev.mini.moldable</code> · v0.2.0 · Build and inspect</p><p>Make a system explainable: inspect live objects through custom views you write as small scripts, keep findings in linked notebook pages, and check them with examples.</p></div></article>
+          <article class="app-detail tone-pink" id="app-sysmon"><img class="app-ico sm" src="/vendor/apps/dev.mini.sysmon.svg" alt="" width="28" height="28" loading="lazy"><div><h4>System Monitor</h4><p class="detail-meta"><code>dev.mini.sysmon</code> · v1.1.1 · Build and inspect</p><p>How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.</p></div></article>
+          <article class="app-detail tone-green" id="app-theme-dusk"><img class="app-ico sm line" src="/vendor/apps/dev.mini.theme-dusk.svg" alt="" width="28" height="28" loading="lazy"><div><h4>Dusk</h4><p class="detail-meta"><code>dev.mini.theme-dusk</code> · v0.2.0 · Look and feel</p><p>Dusk: a warm theme pack for Mini, plum in the light and amber in the dark, with the sidebar as a rail. Choose it in Settings, Appearance, Theme pack.</p></div></article>
+          <!-- app-details:end -->
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ============================== SCREENS ============================== -->
+    <section class="sec screens" id="screens" aria-labelledby="screens-title">
+      <div class="wrap">
+        <p class="eyebrow">Real screens</p>
+        <h2 id="screens-title">Quiet windows, thin hairlines.</h2>
+        <p class="sec-lede">Captures from the apps' own catalog listings, shown here in the light theme.</p>
+        <div class="shot-grid">
+          <figure class="shot wide">
+            <div class="shot-frame"><img src="/vendor/shots/notes.png" alt="The Notes app in the light theme: a list of three notes, Groceries, Ideas and Launch checklist, beside an empty state that says Select a note." width="1180" height="842" loading="lazy"></div>
+            <figcaption><b>Notes</b> Markdown notes for each workspace.</figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame"><img src="/vendor/shots/terminal.png" alt="The Terminal app with a bash session and a Sessions list showing bash · root as Running." width="1180" height="842" loading="lazy"></div>
+            <figcaption><b>Terminal</b> Sessions keep running when you close the view.</figcaption>
+          </figure>
+          <figure class="shot">
+            <div class="shot-frame"><img src="/vendor/shots/sysmon.png" alt="The Diagnostics page of System Monitor: processor, memory, disk and health cards with sparklines, and a processor chart." width="1180" height="525" loading="lazy"></div>
+            <figcaption><b>System Monitor</b> Looks only at Mini, never your other programs.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== AGENTS ============================== -->
+    <section class="sec" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <p class="eyebrow">Agents</p>
+        <h2 id="agents-title">Bring your agent.<br>It still asks first.</h2>
+        <p class="sec-lede">Run the built-in agent or register another harness under Settings → Models. Mini reads an environment API key each time it is used and never copies it into the vault.</p>
+
+        <div class="split">
+          <div class="panel">
+            <h3 class="panel-head">Harnesses</h3>
+            <div class="table-wrap">
+              <table class="tbl">
+                <caption class="sr">Agent harnesses and whether each asks before acting</caption>
+                <thead><tr><th scope="col">Harness</th><th scope="col">Asks before acting</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Built-in loop</th><td><span class="pill ok">Yes</span></td></tr>
+                  <tr><th scope="row">Any ACP agent</th><td><span class="pill ok">Yes</span></td></tr>
+                  <tr><th scope="row">Claude Code</th><td><span class="pill ok">Yes</span> before each tool call</td></tr>
+                  <tr><th scope="row">Codex</th><td><span class="pill ok">Yes</span> to go beyond its read-only sandbox</td></tr>
+                  <tr><th scope="row">Pi</th><td><span class="pill">No tools</span> runs with <code>--no-tools</code>, so nothing to ask</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="panel-note">Any agent that speaks ACP over standard input and output can be registered. Nothing in Mini has to change.</p>
+          </div>
+
+          <div class="panel">
+            <h3 class="panel-head">Modes</h3>
+            <ul class="modes" >
+              <li><span class="mode-name">Read only</span><span>Looks and reports; never changes anything.</span></li>
+              <li class="on"><span class="mode-name">Ask before acting</span><span>Asks you in Requests before it changes anything.</span></li>
+              <li><span class="mode-name">Full access</span><span>Acts without asking first. Mini still asks before anything external or destructive.</span></li>
+            </ul>
+            <h3 class="panel-head">External agents over MCP</h3>
+            <pre class="code"><code><span class="c-dim">$</span> claude mcp add mini -- /path/to/mini mcp --name "Claude Code"</code></pre>
+            <ul class="ticks" >
+              <li>The first connection raises a one-time “wants to connect to Mini” request.</li>
+              <li>Each app action becomes an MCP tool tagged <code>none</code>, <code>local</code>, <code>external</code> or <code>destructive</code>.</li>
+              <li>A request waits up to 2 minutes. If it is denied, the agent gets the reason.</li>
+              <li>Settings › Connected agents lists every agent. Revoking one takes effect at once.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== TRUST ============================== -->
+    <section class="sec trust" id="trust" aria-labelledby="trust-title">
+      <div class="wrap">
+        <p class="eyebrow">Approvals, vault and activity</p>
+        <h2 id="trust-title">Every call is checked<br>in the same order.</h2>
+        <ol class="chain" aria-label="The order Mini checks a call in">
+          <li><span>1</span>Token</li>
+          <li><span>2</span>Actor</li>
+          <li><span>3</span>Declared action</li>
+          <li><span>4</span>Your grants and rules</li>
+          <li><span>5</span>Org policy</li>
+          <li class="end"><b>Allow</b><b>Deny</b><b>Request</b></li>
+        </ol>
+
+        <div class="split trust-split">
+          <div class="dialog-demo" aria-hidden="true">
+            <div class="dlg">
+              <div class="dlg-pills"><span class="pill warn">medium risk</span><span class="pill info">Routed to your organisation</span></div>
+              <p class="dlg-title">Open a pull request on GitHub</p>
+              <p class="dlg-sub">Action request</p>
+              <dl class="dlg-kv"><dt>Asked by</dt><dd>Claude Code</dd></dl>
+              <div class="dlg-foot">
+                <span class="wb ghost">All requests</span>
+                <span class="dlg-spacer"></span>
+                <span class="wb danger">Deny</span>
+                <span class="wb">Allow once</span>
+                <span class="wb">Allow for this task</span>
+                <span class="wb primary">Always allow</span>
+              </div>
+            </div>
+            <p class="demo-note">Request dialog, rebuilt with Mini's real button labels. Sample request.</p>
+          </div>
+          <ul class="trust-list" >
+            <li><h3>Requests</h3><p>Anything that needs you waits in one place. Deny, allow once, allow for this task or always allow. “Always allow” is never offered for installs or new agent connections.</p></li>
+            <li><h3>Vault</h3><p>Credentials are filled into native webviews or injected inside model calls. The Vault app manages items, live 2FA codes and saved metadata.</p></li>
+            <li><h3>Activity</h3><p>Every decision and every agent action is logged and filterable by agent. <code>mini logs</code> prints the log with secrets removed.</p></li>
+            <li><h3>Checkpoints</h3><p>Files makes checkpoints before edits so you can rewind. The agent's changes can be reviewed with “Approve and write”, or reverted.</p></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== TEAMS ============================== -->
+    <section class="sec" id="teams" aria-labelledby="teams-title">
+      <div class="wrap">
+        <p class="eyebrow">Portal and teams</p>
+        <h2 id="teams-title">Run an organisation<br>from one portal.</h2>
+        <p class="sec-lede"><code>mini portal</code> is a multi-org server backed by SQLite. It hosts your catalog, members, policies, templates and audit. The Portal app is where an org is run.</p>
+        <div class="bento">
+          <article class="tile span2">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#org"/></svg>
+            <h3>Orgs, workspaces and projects</h3>
+            <p>Several orgs, each with workspaces and projects. Roles and invites. Switch between <b>Personal</b> (local, only yours) and an org workspace from the sidebar.</p>
+          </article>
+          <article class="tile">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#shield"/></svg>
+            <h3>Policies with a draft</h3>
+            <p>Agent, browser, data, models, devices, publishing and dashboard policies, with a draft and a publish step.</p>
+          </article>
+          <article class="tile">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#check"/></svg>
+            <h3>Approval routing</h3>
+            <p>App submissions are approved by scope: user, project, workspace, org or public.</p>
+          </article>
+          <article class="tile">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#laptop"/></svg>
+            <h3>Devices and audit</h3>
+            <p>See an org's devices, and the audit trail of its events.</p>
+          </article>
+          <article class="tile span2">
+            <svg class="i md" aria-hidden="true"><use href="/vendor/icons.svg#users"/></svg>
+            <h3>Templates, Team board and updates</h3>
+            <p>Joining an org installs its required apps from the org template and suggests the others. Tasks on the Team board go to people or agents, and projects post updates.</p>
+          </article>
+        </div>
+        <div class="try">
+          <div>
+            <h3>Try it with the demo org</h3>
+            <p>A local portal seeded with the “Acme” org. It prints one-time passwords for its demo users. Then connect from Mini under Settings › Accounts › Connect a portal.</p>
+          </div>
+          <pre class="code"><code><span class="c-dim">$</span> mini portal --data ~/mini-demo-portal --seed-demo
+<span class="c-dim">$</span> mini</code></pre>
+        </div>
+        <p class="honest"><b>Not built yet:</b> task attachments, task history beyond the audit, notifications other than mentions and assignments, and moving a task between boards.</p>
+      </div>
+    </section>
+
+    <!-- ============================== REMOTE ============================== -->
+    <section class="sec remote" id="remote" aria-labelledby="remote-title">
+      <div class="wrap split remote-split">
+        <div>
+          <p class="eyebrow">Remote and Relay</p>
+          <h2 id="remote-title">Your desktop,<br>from your phone.</h2>
+          <p class="sec-lede">The computer hosts the workspace. Relay pairs a phone to it through a browser launcher, and the Remote app gives the current app a control deck.</p>
+          <ol class="steps">
+            <li><span>Keep Mini running on the desktop. In <b>Relay</b>, choose <b>Pair another device</b>.</span></li>
+            <li><span>Open the pairing link on the phone, or add the computer's link in the Relay launcher and enter a fresh pairing code.</span></li>
+            <li><span>On iPhone or iPad, use Safari's <b>Share → Add to Home Screen</b>. On Android, use Chrome's <b>Add to Home screen</b>.</span></li>
+          </ol>
+          <a class="btn lg" href="https://mini-relay.web.app/"><svg class="i" aria-hidden="true"><use href="/vendor/icons.svg#link"/></svg>Open Mini Relay</a>
+        </div>
+        <div class="phone" aria-hidden="true">
+          <div class="ph-notch"></div>
+          <div class="ph-band"><img src="/vendor/brand/mini-icon-flat.svg" alt="" width="18" height="18"><b>Mini</b><span class="pill ok">Paired</span></div>
+          <p class="ph-label">Needs you</p>
+          <div class="ph-card">
+            <b>Run <code>pnpm test</code> in Terminal</b>
+            <span>Agent · Action · medium risk</span>
+            <div class="ph-btns"><span class="wb">Deny</span><span class="wb primary">Approve</span></div>
+          </div>
+          <p class="ph-label">Live</p>
+          <div class="ph-row"><img src="/vendor/apps/dev.mini.agent.svg" alt="" width="20" height="20">Agent<span>running</span></div>
+          <div class="ph-row"><img src="/vendor/apps/dev.mini.focus.svg" alt="" width="20" height="20">Focus<span>18:42</span></div>
+          <div class="ph-row"><img src="/vendor/apps/dev.mini.terminal.svg" alt="" width="20" height="20">Terminal<span>bash · root</span></div>
+          <p class="ph-note">Illustration with sample content</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== NUMBERS ============================== -->
+    <section class="sec numbers" id="numbers" aria-labelledby="numbers-title">
+      <div class="wrap">
+        <p class="eyebrow">Measured, not promised</p>
+        <h2 id="numbers-title">The numbers we wrote down.</h2>
+        <p class="sec-lede">From Mini's performance record of 17 Nov 2026 (<code>docs/PERFORMANCE-2026-11-17.md</code>). Limits are the budgets the build is checked against.</p>
+        <div class="stats">
+          <div class="stat"><p class="stat-v">19,324,864<small> bytes</small></p><p class="stat-k">Binary size</p><p class="stat-s">Limit 26,214,400 bytes</p></div>
+          <div class="stat"><p class="stat-v">5,102,300<small> bytes</small></p><p class="stat-k">Catalogue size</p><p class="stat-s">Limit 8,388,608 bytes</p></div>
+          <div class="stat"><p class="stat-v">188,546<small> bytes</small></p><p class="stat-k">Reader startup JavaScript</p><p class="stat-s">Down from 1,820,765 bytes</p></div>
+          <div class="stat"><p class="stat-v">21<small> of 21</small></p><p class="stat-k">Main views in the startup smoke test</p><p class="stat-s">Loaded with zero uncaught page errors</p></div>
+        </div>
+        <div class="timings">
+          <h3>Interaction timings <span>median of five trials, input to captured change</span></h3>
+          <ul >
+            <li><span>Open Controls</span><b>78.6 ms</b><i class="bar b786"></i></li>
+            <li><span>Return to Terminal</span><b>70.8 ms</b><i class="bar b708"></i></li>
+            <li><span>First drag move to visible sidebar movement</span><b>44.2 ms</b><i class="bar b442"></i></li>
+            <li><span>Dismiss Controls</span><b>24.6 ms</b><i class="bar b246"></i></li>
+          </ul>
+        </div>
+        <ul class="caveats" >
+          <li>Timings come from a native macOS run (WKWebView). They measure callbacks and visible embedding, not a fully painted terminal.</li>
+          <li>The binary size and the 21-package count predate the current 26-app catalog.</li>
+          <li>Design targets, not measurements: a binary of 25 MB or less and an idle host of 40 MB RSS or less.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============================== PLATFORMS ============================== -->
+    <section class="sec" id="platforms" aria-labelledby="platforms-title">
+      <div class="wrap">
+        <p class="eyebrow">Platforms and distribution</p>
+        <h2 id="platforms-title">Beta builds for<br>three desktops.</h2>
+        <div class="plat-grid">
+          <article class="plat">
+            <h3>macOS</h3>
+            <p class="plat-req">macOS 13 or later, Apple silicon or Intel</p>
+            <p>A universal DMG or ZIP. The build is not notarized, so macOS may report an unidentified developer on first open.</p>
+          </article>
+          <article class="plat">
+            <h3>Windows</h3>
+            <p class="plat-req">Windows 10 or 11, x64</p>
+            <p>A setup EXE or a portable ZIP. The window needs WebView2. The installer is unsigned and may trigger SmartScreen.</p>
+          </article>
+          <article class="plat">
+            <h3>Linux</h3>
+            <p class="plat-req">x64, Ubuntu 24.04-era systems</p>
+            <p>A Debian package, with WebKitGTK 4.1. The tarball and AppImage also need glibc 2.39 or later.</p>
+          </article>
+        </div>
+        <div class="split verify">
+          <div>
+            <h3>Verify before you open</h3>
+            <p>Each release carries a <code>SHA256SUMS</code> file signed with Minisign. Download it with your package, save <a href="https://mini-platform-downloads.web.app/mini.pub">Mini's public key</a> as <code>mini.pub</code>, and confirm the key's digest through a separate channel. Updates are manual.</p>
+            <pre class="code"><code><span class="c-dim">$</span> minisign -Vm SHA256SUMS -p mini.pub</code></pre>
+          </div>
+          <div class="licence">
+            <h3>Licence</h3>
+            <p>Mini is licensed under Apache-2.0. The source repository is private for now. The dependency audit lists no GPL, LGPL, AGPL, SSPL or BUSL components, and one MPL-2.0 crate shipped unmodified.</p>
+            <p class="fine">Recorded 8 Nov 2026: 383 shipped components (344 Rust, 37 JavaScript, 2 native).</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== BUILD ============================== -->
+    <section class="sec build" id="build-app" aria-labelledby="build-title">
+      <div class="wrap">
+        <p class="eyebrow">Build</p>
+        <h2 id="build-title">Make your own app.</h2>
+        <p class="sec-lede">An app is a folder: <code>manifest.json</code>, <code>icon.svg</code>, a UI (a Vite entry, Preact recommended) and an optional worker that runs headless in QuickJS. Keep it local, or publish it to a project, workspace or org.</p>
+        <div class="split">
+          <ol class="build-steps">
+            <li><b>Scaffold</b><pre class="code"><code>node tools/create-app.mjs &lt;name&gt;</code></pre></li>
+            <li><b>Pack</b> to <code>packages/&lt;appId&gt;.minipkg</code><pre class="code"><code>node tools/pack-apps.mjs</code></pre></li>
+            <li><b>Install</b><pre class="code"><code>mini app install &lt;file.minipkg&gt; [--scope user|workspace|project]</code></pre></li>
+            <li><b>Hot reload</b> on a <code>mini serve --dev</code> host with <code>POST /api/v1/dev/link</code></li>
+            <li><b>Publish</b> from Library › Publish, then an approver for that scope reviews it</li>
+          </ol>
+          <div class="panel sdk">
+            <h3 class="panel-head"><code>@mini/sdk</code></h3>
+            <ul class="api" >
+              <li><code>mini.ready</code><span>handshake with the host</span></li>
+              <li><code>mini.kv</code><span>key-value storage</span></li>
+              <li><code>mini.invoke</code><span>call an action; waits for approvals</span></li>
+              <li><code>mini.model.complete</code><span>model calls; provider keys stay in the vault</span></li>
+              <li><code>mini.pty</code><span>terminal sessions</span></li>
+            </ul>
+            <p class="panel-note">Try any action from the command line: <code>mini call &lt;action&gt; [json]</code>. Or start in <b>Builder</b>, the studio app for making a Mini app from a working blueprint.</p>
+          </div>
+        </div>
+
+        <div class="source" id="build">
+          <div>
+            <p class="eyebrow">Build from source</p>
+            <h3>One script, one binary.</h3>
+            <p>You need Rust (stable, via <a href="https://rustup.rs">rustup</a>) and Node.js 20 or newer, with pnpm through corepack. On Linux the window also needs <code>libwebkit2gtk-4.1-dev</code> and <code>libgtk-3-dev</code>. The repository is private for now, so this is for people with access.</p>
+          </div>
+          <pre class="code"><code><span class="c-dim">$</span> scripts/build.sh              <span class="c-dim"># release build with the window</span>
+<span class="c-dim">$</span> scripts/build.sh --headless   <span class="c-dim"># without the window, for servers</span>
+<span class="c-dim">$</span> target/release/mini</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== CLOSE ============================== -->
+    <section class="close" aria-labelledby="close-title">
+      <div class="wrap close-in">
+        <img src="/vendor/brand/mini-icon.svg" alt="" width="96" height="96">
+        <h2 id="close-title">Start with the beta.</h2>
+        <p>Packages, checksums and installation notes for each platform.</p>
+        <div class="cta-row center">
+          <a class="btn primary lg" href="https://mini-platform-downloads.web.app/">Download page</a>
+          <a class="btn lg" href="https://github.com/Kommavineethkumar/mini-releases/releases">All releases</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top" aria-label="Mini, back to top"><img src="/vendor/brand/mini-icon-flat.svg" alt="" width="28" height="28"><span>Mini</span></a>
+        <p>A small desktop core plus mini apps.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <a href="#why">Overview</a><a href="#apps">Apps</a><a href="#agents">Agents</a><a href="#trust">Approvals and vault</a><a href="#numbers">Numbers</a>
+      </nav>
+      <nav aria-label="Teams and build">
+        <h2>Teams and build</h2>
+        <a href="#teams">Portal and teams</a><a href="#remote">Remote and Relay</a><a href="#build-app">Build an app</a><a href="#build">Build from source</a>
+      </nav>
+      <nav aria-label="Get Mini">
+        <h2>Get Mini</h2>
+        <a href="https://mini-platform-downloads.web.app/">Download page</a>
+        <a href="https://github.com/Kommavineethkumar/mini-releases/releases">Releases on GitHub</a>
+        <a href="https://mini-platform-downloads.web.app/mini.pub">Public key (mini.pub)</a>
+        <a href="https://github.com/Kommavineethkumar/mini-releases/issues">Report a release issue</a>
+        <a href="https://mini-relay.web.app/">Mini Relay</a>
+      </nav>
+    </div>
+    <div class="wrap foot-base">
+      <p>Mini is licensed under Apache-2.0. Set in Google Sans and Google Sans Code (<a href="/vendor/fonts/OFL-GoogleSans.txt">SIL OFL 1.1</a>).</p>
+      <a href="#top">Back to top <span aria-hidden="true">↑</span></a>
+    </div>
+  </footer>
+</body>
+</html>

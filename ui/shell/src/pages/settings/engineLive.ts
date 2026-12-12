@@ -3,7 +3,7 @@
 import type { MiniEvent } from "@mini/types";
 import { api, hostUrl, shellToken, type EngineInfo, type EngineProgress, type SwitchResult } from "../../api/client";
 import { createEventClient, eventsUrl } from "../../state/events";
-import { loadPending, savePending, shortName, switchToast, type PendingSwitch } from "./engineLogic";
+import { loadPending, savePending, shortName, switchResultLine, type PendingSwitch } from "./engineLogic";
 
 export type EngineEvent =
   | ({ type: "engine.progress" } & EngineProgress)
@@ -42,7 +42,7 @@ export const engineBus = createEngineBus(() => eventsUrl(hostUrl(), shellToken()
 export interface WatcherDeps {
   bus: Pick<ReturnType<typeof createEngineBus>, "subscribe">;
   api: { engines(): Promise<EngineInfo[]>; switchEngine(to: string, migrate?: boolean): Promise<SwitchResult> };
-  toast: (text: string) => void;
+  toast: (text: string, tone?: "error") => void;
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   now?: () => number;
 }
@@ -65,7 +65,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       const to = list.find((e) => e.id === id);
       const r = await d.api.switchEngine(id, true);
       savePending(d.storage, undefined);
-      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchToast(r, to)}`);
+      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchResultLine(r, to)}`);
     } catch (e) {
       savePending(d.storage, undefined);
       // The host's own words say why (it already starts with "Mini did not switch:" when the engine would not start).
@@ -81,7 +81,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       if (!p || p.id !== ev.id) return;
       if (ev.phase === "ready") void run(p.id);
       else if (ev.phase === "cancelled") { savePending(d.storage, undefined); off?.(); off = undefined; }
-      else if (ev.phase === "error") { savePending(d.storage, undefined); off?.(); off = undefined; d.toast(`The download did not finish${ev.error ? `: ${ev.error}` : ""}. Mini stays on Built-in; try again in Settings.`); }
+      else if (ev.phase === "error") { savePending(d.storage, undefined); off?.(); off = undefined; d.toast(`The download did not finish${ev.error ? `: ${ev.error}` : ""}. Mini stays on Built-in; try again in Settings.`, "error"); }
     });
   };
 
@@ -105,6 +105,6 @@ export function createSwitchWatcher(d: WatcherDeps) {
 export const switchWatcher = createSwitchWatcher({
   bus: engineBus,
   api,
-  toast: (text) => { void import("../common/shell").then((m) => m.shellToast(text)); },
+  toast: (text, tone) => { void import("../common/shell").then((m) => m.shellToast(text, undefined, tone)); },
   storage: typeof localStorage !== "undefined" ? localStorage : undefined,
 });

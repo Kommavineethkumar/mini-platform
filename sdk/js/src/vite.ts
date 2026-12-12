@@ -1,4 +1,5 @@
 /// <reference types="node" />
+/// <reference types="vitest/config" />
 // `@mini/sdk/vite` — one-line Vite config for a mini app:
 //
 //   // vite.config.ts
@@ -6,31 +7,43 @@
 //   export default defineMiniApp({ root: import.meta.dirname });
 //
 // Builds the UI into dist/ui (base "./"), copies manifest.json + icon.svg into dist/, and bundles
-// src/worker.ts (if present) into one dependency-free ES module dist/worker.js. `dist/` is the package root.
+// src/worker.ts (if present) into one dependency-free, fully minified ES module dist/worker.js. `dist/` is the package root.
+// The kit's base stylesheets and fonts are not copied into the app: its pages link the host's `/shared/v1/` copies.
 //
 // Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
-import { build, mergeConfig, type Plugin, type UserConfig } from "vite";
-// Explicit .ts, and no import of the SDK's other files: Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
+import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig } from "vite";
+// Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
+import { needsComputerProblem } from "@mini/types/needsComputer.ts";
+import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
   /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
   root: string;
   /** Worker source relative to root. Default: `src/worker.ts` (or `.js`) when it exists. */
   worker?: string;
+  /** Build a complete package somewhere other than dist/. Use a new or empty directory, resolved from root. */
+  packageDir?: string;
   /** Extra Vite config merged over the preset. */
   vite?: UserConfig;
   /** No UI: build only the worker and copy the manifest, icon and `static/`. For services, plugins, packs and extensions. */
   headless?: boolean;
   /** Rewrite @mini/kit woff2 fonts to host-shared `/shared/v1/fonts/*` at build time (default true). */
   sharedFonts?: boolean;
+  /**
+   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow) out of the app's CSS and link the host's shared
+   * `/shared/v1/kit.css` from each page that uses them (default true). Pass false for a build that must carry its own copy
+   * (a page served by something other than a Mini host).
+   */
+  sharedKitCss?: boolean;
 }
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
@@ -47,6 +60,88 @@ function miniSharedFonts(): Plugin {
       const rewritten = code.replace(SHARED_FONT_RE, "/shared/v1/fonts/$1");
       return rewritten === code ? null : { code: rewritten, map: null };
     },
+  };
+}
+
+/** Where a Mini host serves the kit's base stylesheets, as one file shared by every app. */
+export const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
+/** The four stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
+
+/** True for a module id that is one of the kit's base stylesheets imported as CSS. An id with a query (`?raw`, `?inline`, `?url`) asks for the text or a URL, and keeps it. */
+export function isKitBaseCss(id: string): boolean {
+  return !id.includes("?") && KIT_BASE_CSS_RE.test(id.replaceAll("\\", "/"));
+}
+
+/**
+ * Keeps the kit's base stylesheets (about 77 KB) out of every app's bundle: each one becomes an empty module, and a page whose
+ * modules reach one links the host's shared copy instead. The link goes right before the page's first stylesheet link (Vite's
+ * own, at the end of `<head>`), which is where the kit's rules stood when they led the app's bundle, so the cascade is the
+ * same. A page that reaches none of them (a second entry without the kit) gets no link.
+ */
+function miniSharedKitCss(): Plugin {
+  /** Ids of the kit stylesheets emptied so far. Kept across a watch rebuild, which does not transform an unchanged file again. */
+  const emptied = new Set<string>();
+  /** Every module that reaches an emptied stylesheet, through imports now or later: the pages among them need the link. */
+  let reaching = new Set<string>();
+  return {
+    name: "mini-shared-kit-css",
+    apply: "build",
+    enforce: "pre",
+    transform(_code, id) {
+      if (!isKitBaseCss(id)) return null;
+      emptied.add(id);
+      return { code: "", map: null };
+    },
+    // Walked on the module graph, not the chunks: an emptied stylesheet is dropped from the chunk that imported it.
+    buildEnd() {
+      reaching = new Set();
+      const queue = [...emptied];
+      for (const id of queue) {
+        const info = reaching.has(id) ? null : this.getModuleInfo(id);
+        if (!info) continue;
+        reaching.add(id);
+        queue.push(...info.importers, ...info.dynamicImporters);
+      }
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(html, ctx) {
+        if (!reaching.has(ctx.filename.replaceAll("\\", "/"))) return html;
+        const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}">`;
+        const headEnd = html.search(/<\/head\s*>/i);
+        const first = STYLESHEET_LINK_RE.exec(headEnd < 0 ? "" : html.slice(0, headEnd));
+        if (first) return `${html.slice(0, first.index)}${first[1]}${link}\n${html.slice(first.index)}`;
+        return [{ tag: "link", attrs: { rel: "stylesheet", href: SHARED_KIT_CSS_HREF }, injectTo: "head" }];
+      },
+    },
+  };
+}
+
+/**
+ * The page's first frame in the shell's scheme and pack. The shell opens a frame on an address with `mb={"d":1|0,"t":{token:colour}}`
+ * (ui/shell AppFrame `withBoot`); this classic script, loaded first in `<head>` and blocking, sets the `dark` class, `color-scheme`
+ * and the pack's custom properties on the root before anything paints. It is a file of the app's own package, not inline, because
+ * the host's CSP for an app allows no inline script. The SDK writes the same values when `init`/`pack` arrive, so nothing changes.
+ * A page opened without `mb` (a tab, a dev server) is left as it is.
+ */
+export const BOOT_SCRIPT_FILE = "mini-boot.js";
+export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
+if(b.d===1)r.classList.add("dark");r.style.colorScheme=b.d===1?"dark":"light";var t=b.t;
+if(t&&typeof t==="object")for(var k in t){var v=t[k];if(/^[a-z][a-z0-9-]{0,40}$/.test(k)&&typeof v==="string"&&v.length<80&&/^[#a-zA-Z0-9(),.%\\s/+-]+$/.test(v))r.style.setProperty("--"+k,v)}
+if(b.c||b.m){var mm=typeof matchMedia==="function"?matchMedia("(prefers-contrast: more)"):null;
+if(mm&&!mm.matches&&(r.dataset||{}).contrast!=="more"){var N=${JSON.stringify(LOOK_PROPS.map((p) => p.slice("--c-".length)))},c=b.c,ok=0,ms=[],i,x;
+if(c&&typeof c==="object")for(var n in c){var w=c[n];if(N.indexOf(n)>=0&&typeof w==="string"&&w.length<80&&/^[#a-zA-Z0-9%\\s,-]+$/.test(w)){r.style.setProperty("--c-"+n,w);ok=1}}
+if(Array.isArray(b.m))for(i=0;i<b.m.length&&ms.length<12;i++){x=b.m[i];if(typeof x==="string"&&/^[a-z][a-z0-9-]{0,20}$/.test(x)&&ms.indexOf(x)<0)ms.push(x)}
+if((ok||ms.length)&&r.setAttribute)r.setAttribute("data-look",ms.join(" "))}}}catch(e){}})();
+`;
+function miniBootScript(): Plugin {
+  return {
+    name: "mini-boot-script",
+    apply: "build",
+    generateBundle() { this.emitFile({ type: "asset", fileName: BOOT_SCRIPT_FILE, source: BOOT_SCRIPT }); },
+    transformIndexHtml: { order: "post", handler: () => [{ tag: "script", attrs: { src: `./${BOOT_SCRIPT_FILE}` }, injectTo: "head-prepend" }] },
   };
 }
 
@@ -103,6 +198,9 @@ export function checkManifest(m: any): string[] {
   }
   // Kinds (AK1) and packs (AK13): the same install errors the host reports, from the same fixture-tested rules.
   p.push(...kindProblems(m));
+  // Needs a computer (CONTRACT § 2): optional, a boolean when present.
+  const nc = needsComputerProblem(m);
+  if (nc) p.push(nc);
   return p;
 }
 
@@ -110,13 +208,12 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
-function miniPackage(root: string, workerOpt?: string): Plugin {
-  let outDir = resolve(root, "dist");
+function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: boolean, workerOpt?: string): Plugin {
   return {
     name: "mini-app-package",
     apply: "build",
     buildStart() {
-      rmSync(outDir, { recursive: true, force: true });
+      if (!isolated) rmSync(outDir, { recursive: true, force: true });
     },
     async closeBundle() {
       const dist = outDir;
@@ -145,7 +242,7 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
         return;
       }
       if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      await build({
+      const built = await build({
         configFile: false, root, logLevel: "warn", publicDir: false,
         define: { "process.env.NODE_ENV": '"production"' },
         build: {
@@ -154,38 +251,62 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
           rollupOptions: { output: { inlineDynamicImports: true } },
         },
       });
-      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
+      // Sanity check: the worker must export every action the manifest routes to it, and import nothing. The import check
+      // asks the bundler what the chunk still imports, so text inside a string (a template of app source) is not mistaken
+      // for a statement.
+      const outputs = Array.isArray(built) ? built : "output" in built ? [built] : [];
+      const imported = outputs.flatMap((o) => o.output).flatMap((c) => (c.type === "chunk" ? [...c.imports, ...c.dynamicImports] : []));
+      if (imported.length) throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
       const src = readFileSync(workerOut, "utf8");
-      if (/^\s*import\s[^(]/m.test(src)) throw new Error("[mini] dist/worker.js has an import statement: workers must be dependency-free single modules");
+      // Vite keeps the whitespace of an ES library build whatever `minify` says (it assumes another bundler will read
+      // it). The worker is the final file the host loads, so it is minified in full here: about a quarter smaller.
+      const min = await transformWithEsbuild(src, workerOut, { loader: "js", minify: true, target: "es2020", charset: "utf8", sourcemap: false });
+      writeFileSync(workerOut, min.code);
       const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
       const table = mod.default ?? {};
       const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
       if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
     },
-    configResolved(c) { outDir = resolve(c.root, "dist"); },
+    configResolved(c) {
+      if (resolve(c.root, c.build.outDir) !== uiOutDir) {
+        throw new Error("[mini] Set defineMiniApp({ packageDir }) to relocate a complete package, not Vite's build.outDir.");
+      }
+      if (isolated && existsSync(outDir) && readdirSync(outDir).length > 0) {
+        throw new Error("[mini] The isolated packageDir must be empty.");
+      }
+    },
   };
 }
 
 /** Vite config for a mini app. */
+/** Vitest setup files every mini app's tests run with: a working `localStorage` on every Node version
+ *  (`@mini/types/testStorage.ts`). Resolved from here, so an app need not depend on `@mini/types` itself. */
+export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolve("@mini/types/testStorage.ts")];
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
+  const packageDir = resolve(root, opts.packageDir ?? "dist");
+  const outDir = join(packageDir, opts.headless ? ".headless" : "ui");
+  const pack = miniPackage(root, packageDir, outDir, opts.packageDir !== undefined, opts.worker);
   if (opts.headless) {
     // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
-      root, base: "./", plugins: [empty, miniPackage(root, opts.worker)],
-      build: { outDir: resolve(root, "dist/.headless"), emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+      root, base: "./", plugins: [empty, pack],
+      build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+      test: { setupFiles: TEST_SETUP_FILES },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), miniPackage(root, opts.worker)],
+    plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
-    build: { outDir: resolve(root, "dist/ui"), emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
+    build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
+    test: { setupFiles: TEST_SETUP_FILES },
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

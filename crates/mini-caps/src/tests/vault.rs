@@ -987,3 +987,52 @@ mod keyring_mode {
         assert_eq!(w.secret(&id, "password").unwrap(), "reseal-secret-8");
     }
 }
+
+#[test]
+fn unlock_derives_the_key_without_holding_the_vault() {
+    use std::time::{Duration, Instant};
+    let tmp = tempfile::tempdir().unwrap();
+    let v = Vault::open(tmp.path()).unwrap();
+    v.unlock(Some("pw")).unwrap();
+    let id = v.create(login("s.example", "u", "p")).unwrap().id;
+    v.lock();
+    let t = Instant::now();
+    v.unlock(Some("pw")).unwrap();
+    let unlock = t.elapsed();
+    v.lock();
+    // Unlock again on another thread, calling status() all along: the longest single call shows any wait.
+    let u = v.clone();
+    let h = std::thread::spawn(move || u.unlock(Some("pw")));
+    let mut longest = Duration::ZERO;
+    while !h.is_finished() {
+        let s = Instant::now();
+        let _ = v.status();
+        longest = longest.max(s.elapsed());
+    }
+    h.join().unwrap().unwrap();
+    println!("MEASURE vault: unlock {unlock:?}, longest status() during an unlock {longest:?}");
+    assert!(longest < unlock / 2, "status waited {longest:?} behind a {unlock:?} unlock");
+    assert_eq!(v.secret(&id, "password").unwrap(), "p");
+}
+
+#[test]
+fn passphrase_change_during_unlock_keeps_the_vault_consistent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = Vault::open(tmp.path()).unwrap();
+    a.unlock(Some("old")).unwrap();
+    let id = a.create(login("s.example", "u", "p")).unwrap().id;
+    let b = Vault::open(tmp.path()).unwrap();
+    let h = std::thread::spawn(move || b.unlock(Some("old")));
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    a.set_passphrase(Some("new")).unwrap();
+    // Either the unlock finished first, or it saw the new wrapped key and the old passphrase no longer opens it.
+    if let Err(e) = h.join().unwrap() {
+        assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+    // Never a stale key in memory: items still open, and only the new passphrase unlocks.
+    assert_eq!(a.secret(&id, "password").unwrap(), "p");
+    a.lock();
+    assert_eq!(a.unlock(Some("old")).unwrap_err().code, ErrorCode::Forbidden);
+    a.unlock(Some("new")).unwrap();
+    assert_eq!(a.secret(&id, "password").unwrap(), "p");
+}

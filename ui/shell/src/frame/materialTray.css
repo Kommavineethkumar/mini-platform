@@ -1,0 +1,74 @@
+/* Quick Style's Material section (frame/MaterialTray.tsx). Each swatch is a small slab of its material: the plane, the texture
+   and "Aa" in the material's ink, from the --material-* tokens (ui/kit/src/tokens.css); a photo's swatch gets its derived
+   colours as --mt-* custom properties. The textures repeat the chrome's own (frame/materials.css) at the swatch's scale. */
+.mt-host { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.mt-tray { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: var(--sp-15); }
+.mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
+.mt-sw:active { cursor: grabbing; }
+.mt-sw:hover { background: var(--ns-row-active, var(--hover)); }
+.mt-sw[aria-checked="true"] { color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 10%, transparent); }
+.mt-cap { font-size: var(--fs-meta); white-space: nowrap; }
+
+.mt-face { --mt-plane: var(--side); --mt-ink: var(--ink); --mt-hair: var(--hair2); --mt-grain: transparent; --mt-tex: none;
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--r-md);
+  background: var(--mt-tex), var(--mt-plane); box-shadow: inset 0 0 0 1px var(--mt-hair); }
+.mt-face[data-m="paper"] { --mt-plane: var(--material-paper-plane); --mt-ink: var(--material-paper-ink); --mt-hair: var(--material-paper-hair); --mt-grain: var(--material-paper-grain); }
+.mt-face[data-m="slate"] { --mt-plane: var(--material-slate-plane); --mt-ink: var(--material-slate-ink); --mt-hair: var(--material-slate-hair); --mt-grain: var(--material-slate-grain); }
+.mt-face[data-m="linen"] { --mt-plane: var(--material-linen-plane); --mt-ink: var(--material-linen-ink); --mt-hair: var(--material-linen-hair); --mt-grain: var(--material-linen-grain); }
+.mt-face[data-m="paper"], .mt-face[data-m="photo"] { --mt-tex: radial-gradient(var(--mt-grain) .5px, transparent .9px) 0 0 / 3px 3px, radial-gradient(var(--mt-grain) .5px, transparent .9px) 1.5px 2px / 4px 4px; }
+.mt-face[data-m="slate"] { --mt-tex: linear-gradient(168deg, var(--mt-grain), transparent 32%, transparent 58%, var(--mt-grain) 74%, transparent 92%); }
+.mt-face[data-m="linen"] { --mt-tex: repeating-linear-gradient(0deg, var(--mt-grain) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, var(--mt-grain) 0 1px, transparent 1px 3px); }
+.mt-aa { color: var(--mt-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.mt-face[data-m="photo"]::after { content: ""; position: absolute; right: var(--sp-1); bottom: var(--sp-1); width: 6px; height: 6px; border-radius: var(--r-round); background: var(--mt-accent); }
+/* After the faces (higher specificity last): the chosen swatch is ringed in the accent. */
+.mt-sw[aria-checked="true"] .mt-face { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+
+.mt-undo { display: flex; align-items: center; gap: var(--sp-2); }
+.mt-undo-t { flex: 1; min-width: 0; color: var(--muted); }
+.mt-photo-b { align-self: flex-start; }
+
+/* Settings › Appearance › Material (pages/settings/Appearance.tsx): the same tray under its row, the full width of the page. The
+   Look panel's own button and note styles (quickStyle.css) load only with that panel, so the tray carries them here too. */
+.mt-set { flex: 1 1 100%; min-width: 0; }
+.mt-set .mt-tray { grid-template-columns: repeat(auto-fill, minmax(72px, 96px)); }
+.mt-set .mt-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+.mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mt-set .mt-btn:hover { background: var(--ns-row-active, var(--hover)); }
+.mt-set .mt-btn.primary { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
+.mt-set .mt-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mt-set .mt-undo-t { font-size: var(--fs-sm); }
+
+/* Theme from a photo */
+.mt-photo { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill, var(--hover)); }
+.mt-drop { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-25); border-radius: var(--r-md); border: 1px dashed var(--hair3); }
+.mt-drop.hot { border-color: var(--focus-ring); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); }
+.mt-drop-t { margin: 0; color: var(--ink2); line-height: 1.35; }
+.mt-pick:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.mt-preview { display: grid; grid-template-columns: 34% 1fr; height: 56px; border-radius: var(--r-md); overflow: hidden; box-shadow: inset 0 0 0 1px var(--mt-hair); background: var(--mt-plane); }
+.mt-pv-side { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15); }
+.mt-pv-head { align-self: start; margin: var(--sp-15) var(--sp-15) 0 0; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); background: var(--mt-head); }
+.mt-pv-t { color: var(--mt-ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.mt-pv-m { color: var(--mt-muted); font-size: var(--fs-meta); }
+.mt-pv-dot { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--mt-accent); }
+
+.mt-mode .mini-seg { width: 100%; }
+.mt-mode .mini-seg > button { flex: 1; }
+.mt-checks { width: 100%; border-collapse: collapse; font-size: var(--fs-meta); }
+.mt-checks th, .mt-checks td { padding: var(--sp-05) var(--sp-1); text-align: left; border-bottom: 1px solid var(--hair); font-weight: inherit; }
+.mt-checks thead th { color: var(--muted); font-weight: var(--fw-semibold); }
+.mt-checks tbody th { color: var(--ink2); }
+.mt-checks td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mt-checks tr[data-result="nudged"] td:last-child { color: var(--warn-ink); }
+.mt-checks tr[data-result="fail"] td:last-child { color: var(--danger-ink); font-weight: var(--fw-semibold); }
+.mt-apply { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mt-apply .qs-btn:disabled { opacity: var(--op-disabled); }
+.mt-why { flex: 1; min-width: 0; color: var(--muted); line-height: 1.35; }
+
+@media (forced-colors: active) {
+  .mt-face { forced-color-adjust: none; }
+  .mt-sw[aria-checked="true"] { outline: 2px solid Highlight; }
+  .mt-drop.hot { border-color: Highlight; }
+}
+@media (prefers-contrast: more) { .mt-face { --mt-tex: none; } }
+:root[data-contrast="more"] .mt-face { --mt-tex: none; }

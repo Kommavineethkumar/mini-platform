@@ -42,6 +42,11 @@ export class Bridge {
   private handlers = new Map<string, Set<Handler>>();
   private off: (() => void) | null = null;
   private initDone = false;
+  /**
+   * The `init` message the handshake accepted, whole: beside what `InitInfo` holds, a shell may bundle the state it would
+   * otherwise post right behind it (protocol `InitBundle`). Null before the handshake.
+   */
+  initMessage: Envelope | null = null;
 
   constructor(private env: BridgeEnv) {}
 
@@ -73,6 +78,7 @@ export class Bridge {
           const r = parseInit(data);
           if (!r.ok) { clearTimeout(timer); stop(); this.off?.(); this.off = null; reject(new MiniApiError("invalid_input", `Mini sent an invalid init message: ${r.problem}`)); return; }
           this.initDone = true;
+          this.initMessage = data;
           clearTimeout(timer);
           stop();
           resolve(r.init);

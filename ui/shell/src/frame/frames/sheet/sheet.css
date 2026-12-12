@@ -1,0 +1,401 @@
+/* Sheet, the frame of the Matte pack (frames/sheet/SheetFrame.tsx). Every size, colour and timing is the mock's
+   (ui/mock/matte/matte.css); the mock's names map to the pack's tokens:
+     --under → --desk, --sheet → --ground, --raised → --raised, --well → --field, --ink → --ink, --ink-2 → --muted, --ink-3 → --faint,
+     --lit → --x-lit, --on-lit → --on-accent, --tray → --x-tray, --dash → --x-dash, --hover → --x-hover, --grip → --x-grip.
+   The bar's gradient and the shadows are the mock's, per mode. Controls the mock draws under the shell's floor for a target are
+   hit boxes (frames.css .frame-hit). The mock's page padding is not drawn: the stage stops short of the bar (see --frame-bottom). */
+
+:root[data-frame="sheet"] {
+  --mt-spring: cubic-bezier(.3, 1.35, .5, 1);
+  /* The tray's grip dots at rest: the mock's grip is 2.1:1 on its pill in light, under the 3:1 a control's mark needs, so light keeps 70% of it and takes the rest from the ink. */
+  --mt-grip-keep: 70%;
+  --mt-ease: cubic-bezier(.2, .8, .2, 1);
+  --mt-strip: 60px; --mt-listw: 268px; --mt-pull: 0px; --mt-top: 8px;
+  --mt-bar-bg: linear-gradient(180deg, #ffffff, #f7f7f5);
+  --mt-bar-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .07), 0 12px 24px -10px rgba(0, 0, 0, .18), 0 30px 56px -24px rgba(0, 0, 0, .22);
+  --mt-tray-shadow: inset 0 1px 2px rgba(0, 0, 0, .07), 0 0 0 1px rgba(0, 0, 0, .05), 0 12px 24px -12px rgba(0, 0, 0, .2);
+  --mt-well-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, .05), inset 0 3px 7px rgba(0, 0, 0, .09);
+  --mt-rim: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .06);
+  --mt-lift: 0 10px 20px -12px rgba(0, 0, 0, .2);
+  --mt-sheet-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .07), -16px 0 32px -16px rgba(0, 0, 0, .22);
+  --mt-scrim: rgba(60, 60, 56, .32);
+  /* The mock's --lit, by what it draws: the lit key's fill, a small mark (a badge, the current tag's dot) and the ring round a
+     focused control. */
+  --mt-lit: var(--x-lit); --mt-mark: var(--x-lit); --mt-ring: var(--x-lit);
+  /* How much of the lit fill stays when the current app's key is hovered and pressed; the rest is black (see .mt-lit below). */
+  --mt-lit-hover: 86%; --mt-lit-press: 72%;
+  /* frames.css: no sidebar and no top bar; the stage is the sheet's page, inset in it, flat on the chrome, ending above the bar. */
+  --frame-left: calc(var(--mt-strip) + var(--mt-pull)); --frame-top: var(--mt-top); --frame-inset: 8px; --frame-key-radius: 14px; --frame-tile-radius: 8px; --frame-radius: 26px;
+  --frame-clip: hidden; --frame-ground: var(--ground); --frame-bottom: 100px; --frame-pane-radius: 0; --frame-field-grow: 1;
+  --frame-seam: repeating-linear-gradient(180deg, var(--x-dash) 0 5px, transparent 5px 11px);
+  --frame-seam-held: var(--ink); --frame-seam-inset: 26px; --frame-seam-width: 1.5px;
+}
+/* The kit's status inks (ok, agent, warn, danger, progress) are drawn for Classic's light ground: on Matte's grey desk and side, in light,
+   all five fall under 4.5:1 as pill text (ok-ink was 4.2:1). The pack carries its own, measured on every surface a pill sits on
+   (themes/matte/contrast.test.ts). Liquid Glass keeps the kit's own inks, which are made for its glass. */
+:root[data-frame="sheet"]:not([data-material="liquid"]) {
+  --ok-ink: var(--x-ok-ink); --agent-ink: var(--x-agent-ink); --warn-ink: var(--x-warn-ink); --danger-ink: var(--x-danger-ink);
+  --progress-ink: var(--x-progress-ink); --info-ink: var(--x-progress-ink);
+}
+/* A pack's accent is only the default (state/themePack.ts): with an accent picked in Appearance the lit key is that accent as a
+   fill (its own ink reads on it), the marks are the accent as a mark, and the ring is the shell's focus ring. */
+:root[data-frame="sheet"][data-accent] { --mt-lit: var(--accent-fill); --mt-mark: var(--sys-accent); --mt-ring: var(--focus-ring); }
+:root.dark[data-frame="sheet"] {
+  --mt-lit-hover: 92%; --mt-lit-press: 84%; --mt-grip-keep: 100%;
+  --mt-bar-bg: linear-gradient(180deg, #323436, #2a2c2e);
+  --mt-bar-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px rgba(255, 255, 255, .035), 0 0 0 1px rgba(0, 0, 0, .45),
+    0 14px 28px -10px rgba(0, 0, 0, .6), 0 34px 60px -24px rgba(0, 0, 0, .6);
+  --mt-tray-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 0 0 1px rgba(0, 0, 0, .4), 0 14px 28px -12px rgba(0, 0, 0, .55);
+  --mt-well-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .075), inset 0 4px 10px rgba(0, 0, 0, .45);
+  --mt-rim: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 1px rgba(255, 255, 255, .035);
+  --mt-lift: 0 10px 20px -12px rgba(0, 0, 0, .55);
+  --mt-sheet-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 0 0 1px rgba(0, 0, 0, .5), -18px 0 36px -14px rgba(0, 0, 0, .7);
+  --mt-scrim: rgba(0, 0, 0, .46);
+}
+/* The bar docked to the top: the stage starts below it instead (the sheet's top, then the bar's 92px). The dock a person dragged is
+   the one the sheet carries. */
+:root[data-frame="sheet"]:has(.mt-sheet[data-dock="top"]) { --frame-top: calc(var(--mt-top) + 92px); --frame-bottom: 0px; }
+:root[data-frame="sheet"]:has(.mt-sheet[data-pull]) { --mt-pull: 268px; }
+/* The traffic lights reach x = 76, past the sheet's left edge (60): the sheet and the stage start below them. Set on the root, where
+   `--frame-top` is computed: a custom property resolves its `var()` where it is declared, so a later `--mt-top` on `.shell` would not
+   reach it. */
+:root[data-frame="sheet"]:has(.shell.traffic) { --mt-top: 36px; }
+
+:root[data-frame="sheet"] .shell { background: var(--desk); }
+
+/* Grain: a fine texture so the flat greys read as a matte material. It lies on the chrome only (the under-layer, the sheet's margin
+   and the bar), never over app pages, which may be native views. */
+:root[data-frame="sheet"]:not([data-fo-grain="false"]) .mt-under::before,
+:root[data-frame="sheet"]:not([data-fo-grain="false"]) .mt-sheet::before {
+  content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: .055; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Keys: 44×44, radius 14. */
+:root[data-frame="sheet"] .mt-key {
+  position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--frame-key-radius);
+  background: none; color: var(--muted); cursor: default; transition: background var(--t-swap), color var(--t-swap), transform .12s;
+}
+:root[data-frame="sheet"] .mt-key svg { width: 22px; height: 22px; }
+:root[data-frame="sheet"] .mt-key:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-key:active { transform: scale(.93); }
+:root[data-frame="sheet"] .mt-key:disabled { opacity: .32; pointer-events: none; }
+:root[data-frame="sheet"] .mt-key[aria-pressed="true"] { background: var(--x-hover); color: var(--ink); box-shadow: inset 0 0 0 var(--bw-md) var(--x-dash); }
+:root[data-frame="sheet"] .mt-key[aria-pressed="true"]:hover { background-image: linear-gradient(var(--x-hover), var(--x-hover)); }
+:root[data-frame="sheet"] .mt-key:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
+
+/* ───────────── the under-layer: the strip and the list, everything under the sheet ───────────── */
+:root[data-frame="sheet"] .mt-under {
+  position: absolute; z-index: 0; inset: 0 auto 0 0; display: flex; width: calc(var(--mt-strip) + var(--mt-listw));
+  /* clip, not hidden: a hidden box can be scrolled by focus(), and the strip's keys slid 5-13px left when a control in the list took focus */
+  overflow: clip;
+  background: var(--desk); isolation: isolate;
+}
+:root[data-frame="sheet"] .mt-strip {
+  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; align-items: center; gap: var(--sp-2); width: var(--mt-strip); padding: var(--sp-35) 0;
+}
+/* Under the traffic lights the strip starts level with the sheet, as it would below a 36px title row (50px; `--frame-traffic-top`
+   would add the bar's height when it docks top). */
+:root[data-frame="sheet"] .shell.traffic .mt-strip { padding-top: calc(var(--mt-top) + 14px); }
+/* The row above the sheet, kept for macOS's window buttons, reads as a title bar and drags the window (a double press zooms).
+   It runs from the strip's edge to the window's, and has no height where the sheet starts at the window's top (off macOS, in
+   full screen). */
+:root[data-frame="sheet"] .mt-winrow { position: absolute; top: 0; right: 0; left: var(--mt-strip); height: 0; }
+:root[data-frame="sheet"] .shell.traffic .mt-winrow { height: var(--mt-top); }
+/* The list starts below that row as the sheet does: the zoom button reaches x = 76, y = 32, and the list's first heading began
+   at x = 74, y = 18 under it, with the rows scrolling up behind the buttons. Its first row is then level with the strip's. */
+:root[data-frame="sheet"] .shell.traffic .mt-list { margin-top: var(--mt-top); }
+/* The apps are the strip's only part that gives way: when the window is too short for all of them they scroll inside the strip
+   (no bar, a fade at the cut edge) so the pin, frame menu, search and profile keys always stay on screen. The side padding
+   keeps the keys' focus rings from being clipped by the scroll box. */
+:root[data-frame="sheet"] .mt-apps {
+  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2); --mt-apps-room: 6px; scroll-padding-block: 8px;
+  position: relative; display: flex; flex-direction: column; flex: 0 1 auto; gap: var(--sp-2); box-sizing: border-box; width: var(--mt-strip); min-height: 0;
+  margin: calc(var(--sp-2) - var(--mt-apps-room)) 0 calc(-1 * var(--mt-apps-room)); padding: var(--mt-apps-room) var(--mt-apps-pad); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+:root[data-frame="sheet"] .mt-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="sheet"] .mt-apps > * { flex: none; }
+:root[data-frame="sheet"] .mt-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="sheet"] .mt-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="sheet"] .mt-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="sheet"] .mt-grow { flex: 1; }
+:root[data-frame="sheet"] .mt-aw { position: relative; display: block; }
+/* The lit squircle: one element that slides to the current app's key; that key's glyph turns white. */
+:root[data-frame="sheet"] .mt-lit {
+  position: absolute; left: var(--mt-apps-pad); top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--mt-lit);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
+  transition: transform .55s var(--mt-spring), background-color var(--t-swap);
+}
+/* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward black, in both schemes, so the white
+   on it keeps 4.5:1 (it is 4.5:1 at rest in dark, so a step toward the light ink broke it: 3.7:1 hovered, 3.0:1 pressed) and it stays 3:1 off the
+   desk. It follows the accent (--mt-lit). The mock leaves this key unchanged on hover. */
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-hover), oklch(from var(--mt-lit) 0 0 0)); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-press), oklch(from var(--mt-lit) 0 0 0)); }
+:root[data-frame="sheet"] .mt-app[aria-current="true"], :root[data-frame="sheet"] .mt-app[aria-current="true"]:hover { background: none; color: var(--on-accent); }
+:root[data-frame="sheet"] .mt-app[data-open]::after {
+  content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--r-round); background: var(--faint);
+}
+:root[data-frame="sheet"] .mt-bz, :root[data-frame="sheet"] .mt-at {
+  position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--mt-mark); box-shadow: 0 0 0 2px var(--desk);
+}
+:root[data-frame="sheet"] .mt-bz { background: none; border: 1.5px dashed var(--muted); box-shadow: none; animation: mt-turn 3.2s linear infinite; }
+:root[data-frame="sheet"] .mt-upd { position: absolute; right: 2px; bottom: 2px; z-index: 2; }
+/* The avatar: a 34px circle, the well's fill and shadow. */
+:root[data-frame="sheet"] .mt-me {
+  position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
+  background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1; cursor: default;
+}
+/* The kit's switch paints "on" with the success green; in Matte "on" is lit like the current app's key (white thumb on lit stays 4.5:1).
+   Plain class rules, no !important: each is more specific than the kit's on, hover and press rules, and press follows hover so it wins. Colours only, so the kit's ease still runs. */
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"] { background-color: var(--x-lit); }
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--x-lit), #000 10%); } /* style-ok: the same black mix the kit's on switch uses for hover and press (tokens.css) */
+:root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--x-lit), #000 20%); } /* style-ok: the same black mix the kit's on switch uses for hover and press (tokens.css) */
+:root[data-frame="sheet"] .mt-me b { font-weight: var(--fw-medium); }
+/* The mock's key states on the account well: ink on hover, the key's scale(.93) on press. */
+:root[data-frame="sheet"] .mt-me { transition: color var(--t-swap), transform .12s; }
+:root[data-frame="sheet"] .mt-me:hover { color: var(--ink); }
+:root[data-frame="sheet"] .mt-me:active { transform: scale(.93); }
+:root[data-frame="sheet"] .mt-me:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
+
+/* The list: tabs, chats, then the app's own; closed it is clear and a little to the left. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="sheet"] .mt-list {
+  position: relative; z-index: 1; display: flex; flex-direction: column; flex: none; box-sizing: border-box; width: var(--mt-listw); min-height: 0; overflow-y: auto;
+  padding: var(--sp-35) var(--sp-3) var(--sp-35) var(--sp-05); opacity: 0; transform: translateX(-10px); scrollbar-width: none; pointer-events: none;
+  transition: opacity .25s, transform .45s var(--mt-ease);
+}
+:root[data-frame="sheet"] .mt-under[data-open] .mt-list { opacity: 1; transform: none; pointer-events: auto; }
+:root[data-frame="sheet"] .mt-list nav { display: block; }
+:root[data-frame="sheet"] .mt-grp + .mt-grp {
+  margin-top: var(--sp-25); padding-top: var(--sp-25);
+  background: repeating-linear-gradient(90deg, var(--x-dash) 0 4px, transparent 4px 9px) 10px 0 / calc(100% - 20px) 1.5px no-repeat;
+}
+:root[data-frame="sheet"] .mt-grp h2 {
+  display: flex; align-items: center; height: 44px; margin: 0; padding: 0 var(--sp-05) 0 var(--sp-3); color: var(--faint); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1;
+}
+:root[data-frame="sheet"] .mt-grp h2 span { flex: 1; }
+:root[data-frame="sheet"] .mt-add { --hit: 24px; --draw: 36px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--r-xl); background: none; color: var(--muted); cursor: default; }
+:root[data-frame="sheet"] .mt-add:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-add svg { width: 19px; height: 19px; }
+:root[data-frame="sheet"] .mt-grp ul { margin: 0; padding: 0; list-style: none; }
+:root[data-frame="sheet"] .mt-rw { position: relative; display: flex; align-items: center; }
+:root[data-frame="sheet"] .mt-row {
+  position: relative; display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; height: 48px; padding: 0 var(--sp-2) 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius);
+  background: none; color: var(--muted); text-align: left; cursor: default; transition: background var(--t-swap), color var(--t-swap);
+}
+:root[data-frame="sheet"] .mt-row:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-row[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--mt-rim), var(--mt-lift); }
+/* The selected section of a page's own list (Settings, kit SubNav) is picked out the same way, not with blue text on a blue
+   wash (about 3.2:1 light, 2.7:1 dark): the blue is for the current app and the step in progress (ui/mock/matte/DESIGN.md).
+   !important: SubNav colours its rows inline. */
+:root[data-frame="sheet"] nav > div > .row[aria-current="page"] { background: var(--raised) !important; color: var(--ink) !important; box-shadow: var(--mt-rim), var(--mt-lift); }
+:root[data-frame="sheet"] nav > div > .row[aria-current="page"] > span:first-child { color: var(--ink) !important; }
+:root[data-frame="sheet"] .mt-row:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
+:root[data-frame="sheet"] .mt-add:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: -2px; }
+:root[data-frame="sheet"] .mt-tx { flex: 1; min-width: 0; }
+:root[data-frame="sheet"] .mt-tx b, :root[data-frame="sheet"] .mt-tx small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root[data-frame="sheet"] .mt-tx b { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.3; }
+:root[data-frame="sheet"] .mt-tx small { color: var(--faint); font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1.3; }
+/* Closing a tab: a 28px key at the row's right, shown on hover or focus. */
+:root[data-frame="sheet"] .mt-x {
+  --hit: 24px; --draw: 28px; position: absolute; right: 8px; top: 10px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px;
+  background: none; color: var(--faint); opacity: 0; cursor: default; transition: opacity .15s, background var(--t-swap);
+}
+:root[data-frame="sheet"] .mt-rw:hover .mt-x, :root[data-frame="sheet"] .mt-x:focus-visible { opacity: 1; }
+:root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
+:root[data-frame="sheet"] .mt-x:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; } /* inside, like the row it closes: the list's scroll box clips an outer ring */
+:root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
+:root[data-frame="sheet"] .mt-tile {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
+  color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(9.5px * var(--text-scale, 1)); font-style: normal; font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em;
+}
+:root[data-frame="sheet"] .mt-row[aria-current="true"] .mt-tile { background: var(--ground); }
+/* The state of a chat: an empty ring, a solid dot for a new reply, a turning dashed ring for work in progress. */
+:root[data-frame="sheet"] .mt-st { display: grid; place-items: center; flex: none; width: 26px; height: 26px; }
+:root[data-frame="sheet"] .mt-st i { width: 11px; height: 11px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--faint); opacity: .55; }
+:root[data-frame="sheet"] .mt-st[data-s="new"] i { background: var(--ink); box-shadow: none; opacity: 1; }
+:root[data-frame="sheet"] .mt-st[data-s="working"] i {
+  width: 15px; height: 15px; border: 1.7px dashed var(--muted); box-shadow: none; opacity: 1; animation: mt-turn 3.2s linear infinite;
+}
+@keyframes mt-turn { to { transform: rotate(360deg); } }
+
+/* ───────────── the sheet: one page of paper laid over the under-layer ───────────── */
+:root[data-frame="sheet"] .mt-sheet {
+  position: absolute; z-index: 0; top: var(--mt-top); right: 8px; bottom: 8px; left: calc(var(--mt-strip) + var(--mt-pull)); border-radius: 26px;
+  background: var(--ground); box-shadow: var(--mt-sheet-shadow); overflow: hidden; isolation: isolate; pointer-events: none;
+  transition: left .5s var(--mt-spring);
+}
+/* The stage lies over the sheet's page (frames.css); the sheet itself takes no pointer, only its bar does. */
+:root[data-frame="sheet"] .mt-sheet > * { pointer-events: auto; }
+/* The stage must paint over the sheet's page: the pages the shell renders itself (Library, Settings) are in it, and an opaque sheet
+   above it left only hosted views, which lie in the frame layer, showing. The sheet is z-index 0 and the stage (.main, z-index auto)
+   comes after it, so the stage is drawn over the sheet without becoming a stacking context of its own: as one (it once took
+   z-index 1) everything in it, the pane resize handle included, lay under the frame layer, so an app's frame covered the handle
+   and its focus ring for all but the pane heads' height. The scrim and the list over it stay above the handle (styles.css .grip, 6). */
+/* The restored-session strip hangs above the stage (top: -36px). A clipping stage cut it off, leaving an empty band at the top of
+   the page with live buttons in it. With the strip the stage starts 44px below the sheet's edge, clear of the 26px corner radius,
+   so it need not clip; the strip takes the sheet's own ground rather than the under-layer's. */
+:root[data-frame="sheet"] .shell .main.has-resume { --frame-clip: visible; }
+:root[data-frame="sheet"] .shell .main.has-resume .resume-strip { background: var(--ground); border-radius: var(--frame-radius, 26px) var(--frame-radius, 26px) 0 0; /* its top corners follow the sheet's own */ }
+:root[data-frame="sheet"] .mt-scrim { position: absolute; z-index: 7; inset: 0; background: var(--mt-scrim); animation: mt-fade .2s both; }
+@keyframes mt-fade { from { opacity: 0; } }
+/* At the narrow width the list is an overlay over the sheet; the sheet does not move. */
+:root[data-frame="sheet"] .mt-under[data-overlay] { z-index: 8; width: calc(var(--mt-strip) + var(--mt-listw)); }
+:root[data-frame="sheet"] .mt-under[data-overlay] .mt-list {
+  background: var(--raised); box-shadow: var(--mt-sheet-shadow); border-radius: 0 22px 22px 0; padding-left: var(--sp-3);
+}
+
+/* ───────────── the bar ───────────── */
+:root[data-frame="sheet"] .mt-bar {
+  position: absolute; z-index: 10; left: 50%; bottom: 18px; width: min(780px, calc(100% - 132px)); height: 64px; transform: translateX(-50%);
+  transition: width .5s var(--mt-spring);
+}
+:root[data-frame="sheet"] .mt-bar[data-dock="top"] { bottom: auto; top: 18px; }
+:root[data-frame="sheet"] .mt-tray {
+  /* The button is the part that shows (38px left of the bar) plus 6px of the bar's own padding, still short of the first key at 8px; the pill goes on under the bar, drawn by ::before, so the
+     button's box never overlaps the bar's first key. */
+  position: absolute; left: -38px; top: 0; display: flex; align-items: center; width: 44px; height: 64px; padding: 0 0 0 11px; border: 0; border-radius: 32px 0 0 32px; /* style-ok: the mock's pill, half the bar's 64px height */
+  background: none; cursor: grab; touch-action: none; isolation: isolate;
+}
+:root[data-frame="sheet"] .mt-tray::before {
+  content: ""; position: absolute; z-index: -1; /* style-ok: behind the button's own content, inside its isolated stack */ left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
+}
+:root[data-frame="sheet"] .mt-tray:active { cursor: grabbing; }
+/* The mock's tray has no hover, but a grip that looks the same under the pointer does not say it can be dragged: the pill takes a step toward
+   the ink and the dots take the muted ink; pressed is one step more. */
+:root[data-frame="sheet"] .mt-tray:hover::before { background: color-mix(in srgb, var(--x-tray) 90%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:active::before { background: color-mix(in srgb, var(--x-tray) 80%, var(--ink)); }
+:root[data-frame="sheet"] .mt-tray:hover .mt-dots { --mt-dot: var(--muted); }
+:root[data-frame="sheet"] .mt-tray:focus-visible { outline: none; }
+:root[data-frame="sheet"] .mt-tray:focus-visible::before { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
+/* The dot grip: two columns of three. */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="sheet"] .mt-dots {
+  display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--mt-dot, color-mix(in srgb, var(--x-grip) var(--mt-grip-keep), var(--ink))) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
+}
+:root[data-frame="sheet"] .mt-body {
+  position: relative; display: flex; align-items: center; height: 64px; padding: 0 var(--sp-2); border-radius: 32px; background: var(--mt-bar-bg); box-shadow: var(--mt-bar-shadow);
+}
+:root[data-frame="sheet"] .mt-tools { display: flex; flex: none; gap: var(--sp-05); }
+:root[data-frame="sheet"] .mt-body .mt-key { width: 48px; height: 48px; border-radius: var(--r-3xl); color: var(--ink); }
+:root[data-frame="sheet"] .mt-body .mt-key svg { width: 23px; height: 23px; }
+/* The dashed divider. */
+:root[data-frame="sheet"] .mt-dash {
+  flex: none; width: 1.5px; height: 38px; margin: 0 var(--sp-3) 0 var(--sp-25);
+  background: repeating-linear-gradient(180deg, var(--x-dash) 0 5px, transparent 5px 10px);
+}
+/* The well: the one place you type, or name the view. */
+:root[data-frame="sheet"] .mt-well {
+  position: relative; display: flex; align-items: center; flex: 1; gap: var(--sp-25); min-width: 0; height: 48px; padding: 0 var(--sp-15) 0 18px; border-radius: 24px;
+  background: var(--field); box-shadow: var(--mt-well-shadow);
+}
+:root[data-frame="sheet"] .mt-well[data-hosted] { display: contents; }
+:root[data-frame="sheet"] .mt-ttl {
+  min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap;
+}
+/* The hosted well: back, forward and reload take the keys' place at 48px; the address wears the well's look and takes the free width. */
+:root[data-frame="sheet"] .mt-nav { display: flex; flex: none; align-items: center; }
+:root[data-frame="sheet"] .mt-nav .bb-left { gap: var(--sp-05); }
+:root[data-frame="sheet"] .mt-nav .bb-left > button { width: 48px; height: 48px; border-radius: var(--r-3xl); color: var(--ink); }
+:root[data-frame="sheet"] .mt-field {
+  display: flex; align-items: center; flex: 1; gap: var(--sp-1); min-width: 0; height: 48px; padding: 0 var(--sp-15) 0 18px; border-radius: 24px;
+  background: var(--field); box-shadow: var(--mt-well-shadow); --frame-field-grow: 1;
+}
+:root[data-frame="sheet"] .mt-field:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: var(--mt-well-shadow), 0 0 0 var(--bw-strong) var(--focus-ring); }
+:root[data-frame="sheet"] .mt-field .bb-left { min-width: 0; }
+:root[data-frame="sheet"] .mt-field .bb-pill { max-width: none; height: 48px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-medium); }
+:root[data-frame="sheet"] .mt-field .bb-right > button, :root[data-frame="sheet"] .mt-field .bb-right .bb-btn { border-radius: var(--r-round); }
+:root[data-frame="sheet"] .mt-bar[data-busy] .mt-well::after, :root[data-frame="sheet"] .mt-bar[data-busy] .mt-field::after {
+  content: ""; position: absolute; left: 24px; right: 24px; bottom: 6px; height: 1.5px; pointer-events: none;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 10px); animation: mt-run .65s var(--mt-ease) both;
+}
+@keyframes mt-run { from { clip-path: inset(0 100% 0 0); } 80% { clip-path: inset(0); opacity: 1; } to { clip-path: inset(0); opacity: 0; } }
+
+/* ───────────── a pane head: only when two views share the sheet ───────────── */
+:root[data-frame="sheet"] .mt-head { display: flex; align-items: center; height: 36px; padding: 0 var(--sp-3); }
+:root[data-frame="sheet"] .mt-tag {
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius); background: none; color: var(--ink);
+  cursor: grab; touch-action: none; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium);
+}
+:root[data-frame="sheet"] .mt-tag { transition: background var(--t-swap); }
+:root[data-frame="sheet"] .mt-tag:hover { background: var(--x-hover); }
+:root[data-frame="sheet"] .mt-tag:active { cursor: grabbing; }
+:root[data-frame="sheet"] .mt-tag:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
+:root[data-frame="sheet"] .mt-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); }
+:root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: var(--mt-mark); }
+:root[data-frame="sheet"] .mt-an, :root[data-frame="sheet"] .mt-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="sheet"] .mt-tt { color: var(--muted); font-weight: var(--fw-regular); }
+
+/* ───────────── one view of several (narrow stage): the switcher stands in for the pane heads ─────────────
+   The shared strip (styles.css .pane-switch) sits flush at the stage's top-left, inside the sheet's 26px corner. Here it is inset
+   10px from the sheet's top and sides, concentric with the sheet (26 - 10 = 16px), on a faint well of the paper, and the shown tab is lifted like a selected row. */
+:root[data-frame="sheet"] { --pane-switch-h: 36px; --pane-switch-r: 16px; --pane-switch-bg: color-mix(in srgb, var(--ink) 5%, transparent); --pane-switch-on: var(--raised); }
+:root[data-frame="sheet"] .pane-switch { top: calc(var(--stage-strip, 0px) + 2px); left: 10px; right: 10px; }  /* the stage already starts 8px inside the sheet's top */
+:root[data-frame="sheet"] .pane-switch button[aria-selected="true"] { box-shadow: var(--mt-rim), var(--mt-lift); }
+:root[data-frame="sheet"] .panes[data-switch] { top: calc(var(--stage-strip, 0px) + 2px + var(--pane-switch-h) + var(--sp-2)); }
+
+/* ───────────── the narrow width: the bar leaves room for the strip's edge ───────────── */
+@media (max-width: 760px) {
+  :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: var(--sp-35); }  /* A hosted pane's address field and browser keys do not fit the narrow bar; they stay hidden as before. */
+  :root[data-frame="sheet"] .mt-field, :root[data-frame="sheet"] .mt-well[data-hosted] { display: none; }
+}
+
+/* ───────────── a coarse pointer: every control is a finger's width ───────────── */
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-add { --hit: 44px; --draw: 36px; width: 44px; height: 44px; }
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-rw .mt-x { --hit: 44px; --draw: 28px; width: 44px; height: 44px; top: 2px; right: 0; }
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-me { --hit: 44px; --draw: 34px; width: 44px; height: 44px; }
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-head { height: 44px; }
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-tag { height: 44px; }
+:root[data-frame="sheet"][data-pointer="coarse"] .mt-nav .bb-left > button { width: 48px; height: 48px; }
+
+/* ───────────── reduced motion: nothing turns or slides; the squircle, the sheet and the bar still move, without easing ───────────── */
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+:root[data-frame="sheet"][data-motion="reduced"] .mt-lit,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-sheet,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-bar,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-under .mt-list,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-key,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-row,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-rw .mt-x { transition: none; }
+:root[data-frame="sheet"][data-motion="reduced"] .mt-bz,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-st i,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-scrim,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-bar[data-busy] .mt-well::after,
+:root[data-frame="sheet"][data-motion="reduced"] .mt-bar[data-busy] .mt-field::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-lit,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-sheet,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bar,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-list,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-key,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-row,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-x { transition: none; }
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bz,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-st i,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-scrim,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bar[data-busy] .mt-well::after,
+  :root[data-frame="sheet"]:not([data-motion="full"]) .mt-bar[data-busy] .mt-field::after { animation: none; }
+}
+/* The grain is a blend layer: off under reduced transparency, as in forced colours, unless Mini's "Off" (data-transparency="full")
+   keeps the glass; the :where() guard adds no specificity. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-frame="sheet"]:where(:not([data-transparency="full"])) :is(.mt-under, .mt-sheet)::before { display: none; }
+}
+
+/* ───────────── forced colours: borders and system colours, no texture ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="sheet"] .mt-under::before, :root[data-frame="sheet"] .mt-sheet::before { display: none; }
+  :root[data-frame="sheet"] .mt-under, :root[data-frame="sheet"] .mt-sheet { background: Canvas; }
+  :root[data-frame="sheet"] .mt-sheet { border: 1px solid CanvasText; box-shadow: none; }
+  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray::before, :root[data-frame="sheet"] .mt-list, :root[data-frame="sheet"] .mt-key { border: 1px solid CanvasText; box-shadow: none; }
+  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray::before { background: Canvas; }
+  :root[data-frame="sheet"] .mt-lit { background: Highlight; forced-color-adjust: none; }
+  :root[data-frame="sheet"] .mt-app[aria-current="true"] { color: HighlightText; }
+  :root[data-frame="sheet"] .mt-row[aria-current="true"] { border: 1px solid Highlight; box-shadow: none; }
+  :root[data-frame="sheet"] nav > div > .row[aria-current="page"] { border: 1px solid Highlight !important; box-shadow: none; }
+  :root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: Highlight; }
+  :root[data-frame="sheet"] .mt-well, :root[data-frame="sheet"] .mt-field { border: 1px solid CanvasText; box-shadow: none; }
+}
+
+/* An empty slot sits flat on the sheet: no inset outline or rounded corners, so only the dashed seam divides the panes (as Dial does). */
+:root[data-frame="sheet"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: transparent; }

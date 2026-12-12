@@ -157,8 +157,15 @@ fn same_email(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-/// Order: throttle, readiness, email, the accounts server's check of the password, then the result is recorded.
-pub async fn sign_in(state: &S, cfg: &Config, throttle: &Throttle, email: &str, password: &str) -> Result<(), LoginError> {
+/// Check again under the session lock. The owner may have switched accounts or locked Mini
+/// while the accounts server was verifying the password.
+pub(super) fn still_current(state: &S, cfg: &Config, verified_id: &str) -> bool {
+    state.relay.config(state).is_ok_and(|current| !cfg.connection_changed(&current))
+        && resolve(state, cfg).is_ok_and(|account| account.id == verified_id)
+}
+
+/// Return the account whose password was verified.
+pub async fn sign_in(state: &S, cfg: &Config, throttle: &Throttle, email: &str, password: &str) -> Result<String, LoginError> {
     throttle.check(Instant::now()).map_err(LoginError::Throttled)?;
     let mut attempt = Attempt { throttle, ended: false };
     let acct = match resolve(state, cfg) {
@@ -186,7 +193,7 @@ pub async fn sign_in(state: &S, cfg: &Config, throttle: &Throttle, email: &str, 
     match portal::verify_password(state, &acct, password).await {
         Ok(true) => {
             attempt.succeeded();
-            Ok(())
+            Ok(acct.id)
         }
         Ok(false) => {
             attempt.failed();
@@ -354,12 +361,26 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn changing_the_sign_in_account_invalidates_pending_verification() {
+        let (_dir, host) = host();
+        let state = &host.state;
+        let config = cfg("");
+        connect(state, "acct_a", "http://127.0.0.1:1", Some("owner@example.test"));
+        assert!(still_current(state, &config, "acct_a"));
+        state.store.account_delete("acct_a").unwrap();
+        connect(state, "acct_b", "http://127.0.0.1:2", Some("owner@example.test"));
+        assert!(!still_current(state, &config, "acct_a"));
+        state.store.setting_set("relay.config", &json!(cfg("acct_b"))).unwrap();
+        assert!(!still_current(state, &config, "acct_b"));
+    }
+
+    #[tokio::test]
     async fn email_match_ignores_case_and_spaces() {
         let (_dir, host) = host();
         let p = portal().await;
         connect(&host.state, "acct_a", &p.url, Some(" Owner@Example.test "));
         let throttle = Throttle::default();
-        assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "  owner@EXAMPLE.test", "right").await, Ok(()));
+        assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "  owner@EXAMPLE.test", "right").await, Ok("acct_a".into()));
         assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "owner@example.test", "wrong").await, Err(LoginError::Denied));
         assert_eq!(p.calls.load(Ordering::SeqCst), 2);
     }

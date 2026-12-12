@@ -6,7 +6,7 @@ import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { assignedTo, assigneeUserId, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
-import { installedGuard } from "./installed";
+import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
@@ -30,7 +30,7 @@ export type Actions = {
     output: { task: SlimTask };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
-  "teamboard.project.people.v1": { input: { project: string }; output: { people: { id: string; name: string; email?: string }[] } };
+  "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
     input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
     output: { task: SlimTask };
@@ -167,12 +167,15 @@ function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
   return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
 }
 
-/** The caller's own portal user id, fetched only when the assignee says "me". */
-async function meFor(ctx: WorkerCtx, assignee: unknown): Promise<string> {
-  if (typeof assignee !== "string" || !/^(me|myself)$/i.test(assignee.trim())) return "";
-  if (isPersonal(ctx)) return PERSONAL_ME.id;
-  const r = await capClient(ctx).request<{ user: { id: string } }>("GET", "/me");
-  return r.user.id;
+/** Per-action memoized lookup for the caller's own portal user id, fetched at most once when "me" is referenced. */
+function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
+  let cached: Promise<string> | null = null;
+  return (assignee: unknown) => {
+    if (typeof assignee !== "string" || !/^(me|myself)$/i.test(assignee.trim())) return Promise.resolve("");
+    if (isPersonal(ctx)) return Promise.resolve(PERSONAL_ME.id);
+    cached ??= capClient(ctx).request<{ user: { id: string } }>("GET", "/me").then((r) => r.user.id);
+    return cached;
+  };
 }
 
 function requireText(v: unknown, what: string, max: number): string {
@@ -264,9 +267,10 @@ export default defineWorker<Actions>({
     const title = requireText(input?.title, "title", 200);
     const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
+    const me = makeMe(ctx);
     const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
-    const assignee = data ? resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee)) : undefined;
-    const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await meFor(ctx, "me") : "") : undefined;
+    const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
+    const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
     const task = await api.createTask({
       title,
       notes: typeof input.notes === "string" ? input.notes : undefined,
@@ -293,9 +297,10 @@ export default defineWorker<Actions>({
     const api = need(ctx);
     const id = requireId(input?.id);
     const data = await api.board();
+    const me = makeMe(ctx);
     const column = resolveColumn(data.board.columns, input.column);
-    const assignee = resolveAssignee(input.assignee, data.people, await meFor(ctx, input.assignee));
-    const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await meFor(ctx, "me") : "");
+    const assignee = resolveAssignee(input.assignee, data.people, await me(input.assignee));
+    const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await me("me") : "");
     const patch = {
       title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
       notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
@@ -308,7 +313,7 @@ export default defineWorker<Actions>({
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
-    const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
+    const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
       void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
@@ -350,7 +355,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.delete.v1"(input, ctx) {
     const id = requireId(input?.id);
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
-    if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Team board view."), { code: "forbidden" });
+    if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
     await need(ctx).deleteTask(id);
     ctx.log("deleted personal task", id);
     return { deleted: true };

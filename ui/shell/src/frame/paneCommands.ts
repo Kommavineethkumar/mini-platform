@@ -4,8 +4,10 @@
 import { columnSlots, columns } from "../state/layout";
 import type { ArrangeAction } from "../state/arrange";
 import { announce } from "../state/announce";
-import { canUndoLayoutChange, focusView, focused, layout, restoreDefaultArrangement, toast, undoLayout } from "../state/store";
+import { canUndoLayoutChange, focusView, focused, layout, layoutIsDefault, restoreDefaultArrangement, toast, undoLayout } from "../state/store";
 import { arrange, arrangeOps } from "./Panes";
+import { labPair } from "../state/labSignals";
+import { canRestorePair, restorePair } from "../state/pair";
 import { focusFrontView } from "./focusReturn";
 
 type Dir = "left" | "right" | "up" | "down";
@@ -68,6 +70,21 @@ export function restoreDefaultCommand(): void {
   focusFrontView();
 }
 
+/**
+ * Commands the palette asks one line about before they run (flow SHL-22), in their own words with their own button and
+ * Back. `needed` false skips the line (nothing would change, so there is nothing to ask). The window's menu and other
+ * callers of the command by name run it at once, as before; the toast's Undo is the way back either way.
+ */
+export const COMMAND_QUESTIONS: Record<string, { line: string; button: string; needed: () => boolean }> = {
+  "layout.restoreDefault": { line: "Put the panes back to the default? Undo stays in the toast.", button: "Restore", needed: () => !layoutIsDefault() },
+};
+/** The palette's question for the command `name`, when it should ask now. `always`: a palette in its own window, which
+ *  cannot see the main window's panes, asks whatever they are. */
+export function commandQuestion(name: string | undefined, opts: { always?: boolean } = {}): { line: string; button: string } | null {
+  const q = name ? COMMAND_QUESTIONS[name] : undefined;
+  return q && (opts.always || q.needed()) ? { line: q.line, button: q.button } : null;
+}
+
 /** "Undo layout change": one step back through restore, preset, saved layout, move, swap and dock. */
 export function undoLayoutCommand(): void {
   if (!undoLayout()) { announce("No layout change to undo."); return; }
@@ -76,3 +93,10 @@ export function undoLayoutCommand(): void {
 }
 
 export const canUndoLayout = () => canUndoLayoutChange.value;
+
+/** "Restore Pair split" (Pair lab): the two views a Pair drag put side by side, after a tap gave one the whole window. */
+export function restorePairCommand(): void {
+  if (!labPair.value || !restorePair()) { announce("There is no Pair split to restore."); return; }
+  focusFrontView();
+}
+export const canRestorePairSplit = () => labPair.value && canRestorePair();

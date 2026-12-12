@@ -1,0 +1,701 @@
+// @vitest-environment happy-dom
+import { request as httpRequest } from "node:http";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
+import { PortalError } from "./host";
+import type { Kv } from "@mini/sdk";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setAccount } from "./portal";
+import { InviteDialog } from "./sections/Members";
+import { InviteChecks } from "./InviteChecks";
+import manifest from "../manifest.json";
+import type { InviteInput } from "./portal";
+
+const fx = vi.hoisted(() => ({ request: vi.fn(), account: "issuer-account", user: "issuer", org: "org", workspace: "ws",
+  workspaces: [] as { id: string; name: string; projects: { id: string; name: string }[] }[],
+  saved: new Map<string, unknown>(), device: {} as { kv?: Pick<Kv, "get" | "compareExchange">; key?: string; } }));
+vi.mock("./session", () => ({ useSession: () => ({
+  account: fx.account, me: { user: { id: fx.user } }, org: { id: fx.org, name: "Team", workspaces: fx.workspaces }, portalHost: "portal.example.test:8443", portalOrigin: "https://portal.example.test:8443",
+}) }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: {
+  portal: { request: fx.request }, ui: {}, on: () => () => {},
+  get context() { return { account: fx.account, org: fx.org, workspace: `${fx.account}/${fx.workspace}` }; },
+  kv: {
+    get: async (k: string, ws?: string) => fx.device.kv ? fx.device.kv.get(k, ws) : structuredClone(fx.saved.get(k)),
+    compareExchange: async (k: string, old: unknown, next: unknown, ws?: string) => {
+      fx.device.key = k;
+      if (fx.device.kv) return fx.device.kv.compareExchange?.(k, old, next, ws);
+      if (JSON.stringify(fx.saved.get(k)) !== JSON.stringify(old)) return false;
+      if (next === undefined) fx.saved.delete(k); else fx.saved.set(k, structuredClone(next));
+      return true;
+    },
+  },
+} }));
+
+const root = document.createElement("div");
+const el = () => h(InviteDialog, { onClose: () => {}, onSent: () => {} });
+const path = () => `/orgs/${fx.org}/invites`;
+const me = () => ({ user: { id: fx.user }, orgs: [{ id: fx.org, role: "owner" }] });
+const posts = () => fx.request.mock.calls.filter((c) => c[1] === "POST");
+beforeEach(() => {
+  fx.account = "issuer-account"; fx.user = "issuer"; fx.org = "org"; fx.workspace = "ws";
+  setAccount(fx.account);
+  fx.request.mockReset();
+  fx.saved.clear();
+  fx.workspaces = [];
+  fx.device = {};
+  document.body.append(root);
+});
+afterEach(() => { render(null, root); setAccount(""); root.remove(); });
+type FixtureReply = { token: string; membership: { role: string }; workspaces: { id: string }[]; invites: { email: string; status: string }[] };
+function need<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+const text = (value: string) => vi.waitFor(() => expect(root.textContent).toContain(value));
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+const click = async (label: string) => {
+  const b = button(label);
+  expect(b, label).toBeDefined();
+  await act(async () => need(b, label).click());
+};
+const codes = () => [...root.querySelectorAll<HTMLInputElement>('input[aria-label="Invite code"]')].map((x) => x.value);
+const fill = async (value: string) => {
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "invite emails input");
+  await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const invite = (id: string, email: string, status = "pending") => ({
+  id, status, email, role: "member", orgId: fx.org, workspaceIds: [], projectIds: [], createdBy: { id: fx.user },
+});
+const fallback = (route: string) => route === "/me" ? me() : { workspaces: [] };
+
+it("retires the old invitation-check retry after account recovery", async () => {
+  fx.request
+    .mockRejectedValueOnce(new Error("Fixture read refused."))
+    .mockImplementation(async (_account: string, _method: string, route: string) => route === "/me"
+      ? { user: { id: fx.user }, orgs: [{ id: fx.org, role: "owner", workspaces: [] }] }
+      : fallback(route));
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Fixture read refused.");
+  const retry = need(button("Try again"), "invitation check retry");
+  await click("Try again");
+  await text("Open saved batch");
+  expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
+  await act(async () => retry.click());
+  expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
+
+it.each([true, false])("explains the available invite handoff without guessing the Portal address (link: %s)", async (withLink) => {
+  const token = "disposable-invitation-token";
+  const link = `https://public.example.test/invite/${token}`;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("first", "one@acme.test"), token, url: withLink ? link : null } : fallback(route));
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  if (withLink) {
+    await text("The link fills in the Portal address.");
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="Invite link"]')?.value).toBe(link);
+    expect(root.textContent).toContain("Share the invite link");
+  } else {
+    await text("Share the invite code and Portal address");
+    expect(root.textContent).toContain("https://portal.example.test:8443");
+    expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
+  }
+  expect(root.textContent).toContain("Join your organisation");
+  expect(root.textContent).not.toContain("http://portal.example.test:8443");
+  expect(codes()).toEqual([token]);
+  expect(posts()).toHaveLength(1);
+});
+
+it("checks an uncertain create without guessing after a 404 from an older Portal", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Reply lost");
+    if (route.includes("/operations/")) throw { code: "not_found", status: 404, message: "Not found" };
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await click("Check invitation");
+  await text("Not confirmed.");
+  const id = (need(posts()[0], "first post")[3] as InviteInput).operationId;
+  expect(fx.request).toHaveBeenCalledWith(fx.account, "GET", `${path()}/operations/${id}`, undefined);
+  expect(posts()).toHaveLength(1);
+  expect(button("Replace pending invitation")).toBeUndefined();
+  expect(codes()).toEqual([]);
+});
+
+it("does not create an invitation from a dismissed Portal composer", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("fixture", "one@acme.test") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await act(async () => {
+    need(button("Cancel"), "cancel invitations").click();
+    need(button("Create invite"), "stale Create invite").click();
+    await Promise.resolve();
+  });
+  expect(fx.request.mock.calls.filter(([, , route]) => route === "/me")).toEqual([]);
+  expect(posts()).toEqual([]);
+  expect(fx.saved.size).toBe(0);
+});
+
+it("uses the current Portal invitation role if Create is clicked before repaint", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: { ...invite("fixture", "one@acme.test"), role: body?.role } } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  const selectRole = (name: string) => need(
+    [...root.querySelectorAll<HTMLButtonElement>(".portal-rolecards button")].find(b => b.querySelector("b")?.textContent === name), name);
+  await act(() => selectRole("Admin").click());
+  expect(selectRole("Admin").getAttribute("aria-pressed")).toBe("true");
+  await act(() => { selectRole("Guest").click(); need(button("Create invite"), "Create invite").click(); });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", role: "guest" });
+});
+
+it("excludes an unticked workspace and its project if Create is clicked before repaint", async () => {
+  fx.workspaces = [
+    { id: "private", name: "Private workspace", projects: [{ id: "private-project", name: "Private project" }] },
+    { id: "team", name: "Team workspace", projects: [] },
+  ];
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST") return { invite: { ...invite("fixture", "one@acme.test"), workspaceIds: body?.workspaceIds, projectIds: body?.projectIds } };
+    if (route.endsWith("/workspaces")) return { workspaces: fx.workspaces };
+    return fallback(route);
+  });
+  const check = (name: string) => {
+    const label = [...root.querySelectorAll("label")].find(el => el.textContent?.trim().startsWith(name) && el.querySelector('input[type="checkbox"]'));
+    return need(label?.querySelector<HTMLInputElement>("input"), name);
+  };
+  await act(() => render(el(), root));
+  await fill("one@acme.test");
+  await vi.waitFor(() => expect(check("Private workspace")).toBeDefined());
+  await act(() => { check("Private workspace").click(); });
+  await act(() => { check("Team workspace").click(); });
+  await vi.waitFor(() => expect(check("Private project")).toBeDefined());
+  await act(() => { check("Private project").click(); });
+  expect(check("Private project").checked).toBe(true);
+  await act(() => { check("Private workspace").click(); need(button("Create invite"), "Create invite").click(); });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "one@acme.test", workspaceIds: ["team"] });
+  expect(posts()[0]?.[3]).not.toHaveProperty("projectIds");
+});
+
+it("uses the latest Portal invitation recipients if they change before Create repaints", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite("fixture", body?.email ?? "") } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("old@acme.test ");
+  const removed = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove old@acme.test"]'), "old recipient");
+  const input = need(root.querySelector<HTMLInputElement>("#invite-emails"), "invite emails");
+  const send = need(button("Create invite"), "Create invite");
+  await act(() => {
+    removed.click();
+    input.value = "new@acme.test";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    send.click();
+  });
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[3]).toMatchObject({ email: "new@acme.test" });
+});
+
+it("locks the reviewed invitation fields while creation is pending", async () => {
+  let reply!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return new Promise(resolve => { reply = resolve; });
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test ");
+  await click("Create invite");
+  await vi.waitFor(() => expect(reply).toBeDefined());
+  try {
+    const fields = [
+      need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient field"),
+      need(root.querySelector<HTMLButtonElement>('[aria-label="Remove one@acme.test"]'), "remove recipient"),
+      ...root.querySelectorAll<HTMLButtonElement>(".portal-rolecards button"),
+      need(root.querySelector<HTMLSelectElement>("select"), "expiration"),
+      need(root.querySelector<HTMLTextAreaElement>("textarea"), "message"),
+    ];
+    expect(fields.every(field => field.disabled)).toBe(true);
+    expect(posts()).toEqual([["issuer-account", "POST", path(), expect.objectContaining({ email: "one@acme.test", role: "member" })]]);
+  } finally {
+    await act(() => reply({ invite: invite("first", "one@acme.test"), token: "fixture-one-time-code" }));
+  }
+  await text("Invitation status");
+  expect(posts()).toHaveLength(1);
+});
+
+it("shows partial batch progress without calling an unconfirmed invite created", async () => {
+  let finish!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method !== "POST") return fallback(route);
+    if (body?.email === "one@acme.test") throw new Error("Fixture withheld the first confirmation");
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test two@acme.test");
+  await click("Create 2 invites");
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  try {
+    expect(root.textContent).toContain("Processed 1 of 2 recipients");
+    expect(root.textContent).toContain("Creation not confirmed.");
+    expect(root.textContent).not.toContain("2 invitations created");
+    expect(button("Done")?.disabled).toBe(true);
+    expect(codes()).toEqual([]);
+  } finally {
+    await act(() => finish({ invite: invite("second", "two@acme.test"), token: "fixture-second-code" }));
+  }
+  await text("Processed 2 of 2 recipients");
+  expect(root.textContent).toContain("Creation not confirmed.");
+  expect(codes()).toEqual(["fixture-second-code"]);
+  expect(posts()).toHaveLength(2);
+});
+
+it("stops the remaining batch and hides an old invite code on an account switch", async () => {
+  let reply!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return new Promise((resolve) => { reply = resolve; });
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test two@acme.test");
+  await click("Create 2 invites");
+  await vi.waitFor(() => expect(reply).toBeDefined());
+  const old = invite("first", "one@acme.test");
+  fx.account = "other-account";
+  setAccount(fx.account);
+  await act(async () => { render(el(), root); reply({ invite: old, token: "old-account-secret" }); });
+  expect(root.textContent).not.toContain("one@acme.test");
+  expect(codes()).toEqual([]);
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not issue invitations when the same account is now another human", async () => {
+  fx.request.mockImplementation(async (_account: string, _method: string, route: string) => {
+    if (route === "/me") return { ...me(), user: { id: "another-person" } };
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  await text("The Portal account or permission changed.");
+  expect(posts()).toHaveLength(0);
+  expect(codes()).toEqual([]);
+});
+
+it("recovers a lost replacement reply without retrying it or revealing a code", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Reply lost");
+    if (route.includes("/operations/")) return { recovered: true, invite: invite("first", "one@acme.test") };
+    if (route.endsWith("/first/replacement")) return { recovered: true, invite: invite("second", "one@acme.test") };
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("one@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await click("Check invitation");
+  await text("original code cannot be shown again");
+  await click("Replace pending invitation");
+  await text("Replacement not confirmed.");
+  await click("Check invitation");
+  await text("original code cannot be shown again");
+  expect(codes()).toEqual([]);
+  expect(posts().map((c) => c[2])).toEqual([path(), `${path()}/first/replacement`]);
+});
+
+it("resumes an interrupted batch without replay, hides it from another admin, and forgets locally", async () => {
+  const responseFor = new Map<string, ReturnType<typeof invite>>();
+  let oldPortal = false;
+  let finish!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST" && body?.operationId) {
+      const row = invite(`row-${responseFor.size}`, body.email);
+      responseFor.set(body.operationId, row);
+      if (body.email === "second@acme.test") return new Promise(resolve => { finish = resolve; });
+      return { invite: row, token: "first-code-only" };
+    }
+    if (route.includes("/operations/")) {
+      if (oldPortal) throw { code: "not_found", status: 404, message: "Not found" };
+      return { recovered: true, invite: responseFor.get(need(route.split("/").at(-1), "route id")) };
+    }
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("first@acme.test second@acme.test third@acme.test");
+  await click("Create 3 invites");
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  const storage = JSON.stringify([...fx.saved.values()]);
+  for (const secret of ["acme.test", "first-code-only", "message", "token"]) expect(storage).not.toContain(secret);
+  await act(async () => render(null, root));
+  await act(async () => finish({ invite: [...responseFor.values()].at(-1), token: "second-code-not-shown" }));
+  const owner = fx.user;
+  fx.user = "other-admin";
+  await act(async () => render(el(), root));
+  await click("Resume saved batch");
+  await text("There is no saved invitation batch");
+  expect(button("Check recipient 1")).toBeUndefined();
+  await act(async () => render(null, root));
+  fx.user = owner;
+  await act(async () => render(el(), root));
+  await click("Resume saved batch");
+  await text("Recipient 1: Creation confirmed");
+  await text("Recipient 2: Creation uncertain");
+  await text("Recipient 3: Not attempted");
+  expect(button("Check recipient 3")).toBeUndefined();
+  expect(fx.request.mock.calls.filter(c => String(c[2]).includes("/operations/"))).toHaveLength(0);
+  expect(codes()).toEqual([]);
+  oldPortal = true;
+  await click("Check recipient 2");
+  await text("Current status not confirmed.");
+  await text("Recipient 2: Creation uncertain");
+  expect(posts()).toHaveLength(2);
+  oldPortal = false;
+  await click("Check recipient 2");
+  await text("second@acme.test: pending.");
+  await text("Recipient 2: Creation confirmed");
+  expect(posts()).toHaveLength(2);
+  await click("Forget saved batch");
+  await vi.waitFor(() => expect(fx.saved.size).toBe(0));
+  expect(posts()).toHaveLength(2);
+});
+
+it("opens invitation checks without opening a composer, fetching receipts, or changing the batch", async () => {
+  expect(manifest.views).toEqual(expect.arrayContaining([expect.objectContaining({ id: "invite-batch-checks" })]));
+  const { InviteChecks } = await import("./InviteChecks");
+  const addresses = new Map<string, ReturnType<typeof invite>>();
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method === "POST" && body?.operationId) {
+      addresses.set(body.operationId, invite("only", body.email));
+      throw new Error("Fixture lost the committed reply");
+    }
+    if (route.includes("/operations/")) return { recovered: true, invite: addresses.get(need(route.split("/").at(-1), "route id")) };
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("pending@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await act(async () => render(null, root));
+  const saved = structuredClone(fx.saved);
+  fx.request.mockClear();
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Open saved batch");
+  expect(root.querySelector("#invite-emails")).toBeNull();
+  expect(fx.request.mock.calls.every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
+  await click("Open saved batch");
+  await text("Creation uncertain");
+  expect(fx.saved).toEqual(saved);
+  expect(fx.request.mock.calls.every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
+  await click("Check recipient 1");
+  await text("pending@acme.test: pending.");
+  expect(codes()).toEqual([]);
+  expect(posts()).toEqual([]);
+  await click("Close");
+  await text("Open saved batch");
+  expect(root.querySelector("#invite-emails")).toBeNull();
+});
+
+it("retires saved invitation controls synchronously when the batch closes", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Fixture lost the committed reply");
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("pending@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Open saved batch");
+  await click("Open saved batch");
+  await text("Creation uncertain");
+  const kept = structuredClone(fx.saved);
+  const close = need(button("Close"), "close saved batch");
+  const forget = need(button("Forget saved batch"), "forget saved batch");
+  const read = need(button("Check recipient 1"), "check saved recipient");
+  fx.request.mockClear();
+  await act(async () => { close.click(); forget.click(); read.click(); });
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.saved).toEqual(kept);
+  await click("Open saved batch");
+  await text("Creation uncertain");
+  await click("Forget saved batch");
+  await vi.waitFor(() => expect(fx.saved.size).toBe(0));
+  expect(posts()).toEqual([]);
+});
+
+it("does not fall back to a different organisation when opening invitation checks", async () => {
+  const { InviteChecks } = await import("./InviteChecks");
+  fx.request.mockResolvedValue({ user: { id: fx.user }, orgs: [
+    { id: "different-org", role: "owner" }, { id: fx.org, role: "member" },
+  ] });
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("You need permission to manage members in this organisation.");
+  expect(button("Open saved batch")).toBeUndefined();
+  expect(root.querySelector("#invite-emails")).toBeNull();
+  expect(fx.request.mock.calls.map(c => c.slice(1, 3))).toEqual([["GET", "/me"]]);
+});
+
+it("finds the exact live replacement when a saved batch is reopened, never resending or showing a code", async () => {
+  let children = new Map<string, ReturnType<typeof invite>>();
+  const recipient = "one@acme.test";
+  const original = invite("original", recipient);
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return { invite: original, token: "only-shown-once" };
+    if (route.includes("/operations/")) return { recovered: true, invite: { ...original, status: "revoked" } };
+    if (route.endsWith("/replacement")) {
+      const child = children.get(need(route.split("/").at(-2), "route id"));
+      if (!child) throw { code: "not_found", status: 404, message: "Not found" };
+      return { recovered: true, invite: child, token: "never-display-this" };
+    }
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill(recipient);
+  await click("Create invite");
+  await text(recipient);
+  await vi.waitFor(() => expect(codes()).toEqual(["only-shown-once"]));
+  await act(async () => render(null, root));
+  await act(async () => render(el(), root));
+  await click("Resume saved batch");
+  await text("Recipient 1: Creation confirmed");
+  expect(codes()).toEqual([]);
+  expect(fx.request.mock.calls.filter(c => String(c[2]).endsWith("/replacement"))).toHaveLength(0);
+  await click("Check recipient 1");
+  await text("one@acme.test: revoked.");
+
+  children = new Map([
+    ["original", invite("child", recipient, "revoked")],
+    ["child", invite("grandchild", recipient)],
+  ]);
+  await click("Check recipient 1");
+  await text("one@acme.test: replacement pending.");
+  expect(codes()).toEqual([]);
+  expect(root.textContent).not.toContain("never-display-this");
+  expect(posts()).toHaveLength(1);
+
+  children.set("child", invite("wrong", "someone-else@acme.test"));
+  await click("Check recipient 1");
+  await text("Current status not confirmed.");
+  expect(root.textContent).not.toContain("someone-else@acme.test");
+  expect(posts()).toHaveLength(1);
+});
+
+if (process.env.MINI_P112_ORIGIN) it("recovers only the missing recipient and enrolls from the replacement on a real disposable Portal", async () => {
+  const base = new URL(need(process.env.MINI_P112_ORIGIN, "MINI_P112_ORIGIN"));
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) throw new Error("Not a disposable loopback Portal");
+  const { MINI_P112_ADMIN: admin, MINI_P112_RECIPIENT: recipient, MINI_P112_ORG: org, MINI_P112_WORKSPACE: ws, MINI_P112_ISSUER: user } = process.env;
+  if (!admin || !recipient || !org || !ws || !user) throw new Error("Missing disposable identities");
+  fx.org = org; fx.workspace = ws; fx.user = user;
+  const lostEmail = "lost@acme.test";
+  const call = (token: string, method: string, route: string, body?: unknown) => new Promise<FixtureReply>((resolve, reject) => {
+    const input = body === undefined ? "" : JSON.stringify(body);
+    const url = base.href.replace(/\/$/, "") + route;
+    const req = httpRequest(url, { method, headers: { authorization: `Bearer ${token}`,
+      ...(input ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(input) } : {}) } }, (res) => {
+      let raw = ""; res.setEncoding("utf8"); res.on("data", (b) => { raw += b; });
+      res.on("end", () => {
+        try {
+          const result = JSON.parse(raw);
+          res.statusCode === 200 ? resolve(result) : reject({ status: res.statusCode, message: result.error?.message ?? "Portal refused the request" });
+        } catch (err) { reject(err); }
+      });
+    });
+    req.on("error", reject); req.setTimeout(2500, () => req.destroy(new Error("Fixture request timed out"))); req.end(input);
+  });
+  let originalCode = "";
+  fx.request.mockImplementation(async (account: string, method: string, route: string, body?: InviteInput) => {
+    expect(account).toBe(fx.account);
+    const result = await call(admin, method, route, body);
+    if (method === "POST" && body?.email === lostEmail) { originalCode = result.token; throw new Error("Fixture discarded the committed reply"); }
+    return result;
+  });
+  await act(async () => render(el(), root));
+  await text("Engineering");
+  const workspace = [...root.querySelectorAll("label")].find((label) => label.textContent?.includes("Engineering"));
+  expect(workspace).toBeDefined();
+  await act(async () => need(workspace, "workspace label").click());
+  await fill(`first@acme.test ${lostEmail}`);
+  await click("Create 2 invites");
+  await text("Creation not confirmed.");
+  expect(codes()).toHaveLength(1);
+  const firstCode = codes()[0];
+  expect(button("Replace pending invitation")).toBeUndefined();
+  await click("Check invitation");
+  await text("original code cannot be shown again");
+  expect(codes()).toEqual([firstCode]);
+  await click("Replace pending invitation");
+  await vi.waitFor(() => expect(codes()).toHaveLength(2));
+  expect(codes()[0]).toBe(firstCode);
+  expect(codes()[1]).not.toBe(originalCode);
+  const attempts = posts();
+  expect(attempts).toHaveLength(3);
+  expect((need(attempts[0], "attempt 0")[3] as InviteInput).operationId).not.toBe((need(attempts[1], "attempt 1")[3] as InviteInput).operationId);
+  expect(need(attempts[2], "attempt 2")[2]).toMatch(/\/invites\/inv_op_[0-9a-f]{64}\/replacement$/);
+  await expect(call(recipient, "POST", "/invites/accept", { token: originalCode })).rejects.toMatchObject({ status: 400 });
+  const enrolled = await call(recipient, "POST", "/invites/accept", { token: codes()[1] });
+  expect(enrolled.membership.role).toBe("member");
+  expect(enrolled.workspaces.map((item: { id: string }) => item.id)).toEqual([ws]);
+  const listing = await call(admin, "GET", path());
+  expect(listing.invites.filter((i: { email: string; status: string }) => i.email === lostEmail).map((i: { status: string }) => i.status).sort())
+    .toEqual(["accepted", "revoked"]);
+  expect(listing.invites.filter((i: { email: string }) => i.email === "first@acme.test")).toHaveLength(1);
+  await act(async () => { render(null, root); });
+  await act(async () => render(el(), root));
+  await click("Resume saved batch");
+  await text("Recipient 1: Creation confirmed");
+  await text("Recipient 2: Creation confirmed");
+  expect(codes()).toEqual([]);
+  await click("Check recipient 1");
+  await text("first@acme.test: pending.");
+  expect(posts()).toHaveLength(3);
+}, 10000);
+
+if (process.env.MINI_P113_PORTAL) it("resumes an interrupted invitation batch after a private Mini host restart", async () => {
+  const { InviteChecks } = await import("./InviteChecks");
+  const portal = new URL(need(process.env.MINI_P113_PORTAL, "MINI_P113_PORTAL"));
+  const { MINI_P113_HOST: binary, MINI_P113_HOST_SHA256: hash, MINI_P113_APP_SHA256: appHash,
+    MINI_P113_ORG: org, MINI_P113_WORKSPACE: ws, MINI_P113_OWNER: owner, MINI_P113_OTHER_ADMIN: otherPerson } = process.env;
+  if (portal.protocol !== "http:" || portal.hostname !== "127.0.0.1" || !portal.port || !org || !ws || !owner || !otherPerson
+    || !binary || !hash || !appHash || !/^[a-f0-9]{64}$/.test(hash) || !/^[a-f0-9]{64}$/.test(appHash)
+    || createHash("sha256").update(readFileSync(binary)).digest("hex") !== hash) {
+    throw new Error("Expected pinned private fixture inputs.");
+  }
+  const appId = "dev.mini.portal";
+  const make = () => guardedHostFixture(binary, appId, (c, m, s) => new PortalError(c, m, s));
+  const issuerFixture = await make();
+  const otherFixture = await make();
+  type Running = Awaited<ReturnType<typeof issuerFixture.open>>;
+  const verify = async (h: Running) => expect(await h.shell("GET", `/apps/${appId}`))
+    .toMatchObject({ id: appId, firstParty: true, enabled: true, sha256: appHash });
+  const dashboardHash = process.env.MINI_P114_INVITE_DASHBOARD_SHA256;
+  const dashboard = "dev.mini.dashboard";
+  const installDashboard = async (runtime: Running) => {
+    const response = await runtime.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: dashboard }, trustFirstParty: true });
+    if (response.status === "review") await runtime.shell("POST", "/apps/install/confirm", {
+      reviewId: response.review.id,
+      grants: response.review.capabilities.filter((c: { id: string; autoGranted: boolean }) => !c.autoGranted && c.id === "shell.views").map((c: { id: string }) => c.id),
+    });
+    expect(await runtime.shell("GET", `/apps/${dashboard}`)).toMatchObject({ id: dashboard, sha256: dashboardHash, enabled: true, firstParty: true });
+  };
+  const connect = async (h: Running, email: string) => {
+    const { id: account } = await h.shell("POST", "/accounts", { portalUrl: portal.origin, email, password: "correct horse" });
+    const context = { account, org, workspace: `${account}/${ws}` };
+    await h.shell("PUT", "/contexts/active", context);
+    if (dashboardHash && email === "other-issuer@acme.test") {
+      await installDashboard(h);
+      const expectedContext = (await h.shell("GET", "/contexts")).active;
+      await expect(h.appRequest("POST", "/cap/shell.views/openHere", { appId, viewId: "invite-batch-checks", expectedContext }, dashboard))
+        .rejects.toMatchObject({ status: 404 });
+    }
+    const installed = await h.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: appId }, trustFirstParty: true });
+    if (installed.status === "review") await h.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+      grants: installed.review.capabilities.filter((x: { id: string; autoGranted: boolean }) => !x.autoGranted && ["storage.kv", "portal.api"].includes(x.id)).map((x: { id: string }) => x.id) });
+    await verify(h);
+    return context;
+  };
+  try {
+    let author = await issuerFixture.open();
+    const authorCtx = await connect(author, "admin@acme.test");
+    const other = await otherFixture.open();
+    const otherCtx = await connect(other, "other-issuer@acme.test");
+    const use = async (runtime: Running, account: string, person: string) => {
+      fx.account = account; fx.user = person; fx.org = org; fx.workspace = ws;
+      fx.device.kv = await runtime.appKv();
+      setAccount(account);
+    };
+    await use(author, authorCtx.account, owner);
+    let drop!: (value: unknown) => void;
+    fx.request.mockImplementation(async (account: string, method: string, route: string, body?: InviteInput) => {
+      const h = account === authorCtx.account ? author : account === otherCtx.account ? other : undefined;
+      if (!h) throw new Error("Unexpected account.");
+      const answer = await h.appRequest(method, `/portal/${account}${route}`, body);
+      if (method === "POST" && body?.email === "lost-after-commit@acme.test") return new Promise(resolve => { drop = resolve; });
+      return answer;
+    });
+    await act(async () => render(el(), root));
+    await fill("confirmed@acme.test lost-after-commit@acme.test untouched@acme.test");
+    await click("Create 3 invites");
+    await vi.waitFor(() => expect(drop).toBeDefined());
+    expect(posts()).toHaveLength(2);
+    const key = need(fx.device.key, "device key");
+    const onDisk = await need(fx.device.kv, "device kv").get<{ entries: { operation: string; phase: string }[] }>(key, authorCtx.workspace);
+    expect(onDisk?.entries.map(x => x.phase)).toEqual(["confirmed", "uncertain", "planned"]);
+    expect(JSON.stringify(onDisk)).not.toMatch(/acme\.test|"token"|"url"|"message"/);
+    await act(async () => render(null, root));
+    await act(async () => drop(undefined));
+
+    const originalOperation = onDisk?.entries[0]?.operation;
+    if (!originalOperation) throw new Error("The fixture did not preserve the original operation.");
+    const old = await author.appRequest<{ invite: { id: string } }>("GET",
+      `/portal/${authorCtx.account}${path()}/operations/${originalOperation}`);
+    // Commit an exact replacement, then drop its response rather than applying it in Portal's view.
+    await author.appRequest("POST", `/portal/${authorCtx.account}${path()}/${old.invite.id}/replacement`, {});
+    const resolved = await author.appRequest<{ invite: { id: string } }>("GET",
+      `/portal/${authorCtx.account}${path()}/${old.invite.id}/replacement`);
+    expect(resolved.invite.id).not.toBe(old.invite.id);
+
+    const oldPid = author.pid;
+    author = await issuerFixture.restart();
+    expect(author.pid).not.toBe(oldPid);
+    expect((await author.shell("GET", "/contexts")).active).toMatchObject(authorCtx);
+    await verify(author);
+    if (dashboardHash) {
+      await installDashboard(author);
+      const expectedContext = (await author.shell("GET", "/contexts")).active;
+      const destination = { appId, viewId: "invite-batch-checks", expectedContext };
+      const open = (body: unknown) => author.appRequest("POST", "/cap/shell.views/openHere", body, dashboard);
+      const exact = await open(destination);
+      expect(exact).toMatchObject({ appId, viewId: "invite-batch-checks", slot: "pane", context: expectedContext, sha256: appHash });
+      await expect(open({ ...destination, expectedContext: { ...expectedContext, workspace: otherCtx.workspace } })).rejects.toMatchObject({ status: 403 });
+      await expect(open({ ...destination, viewId: "not-present" })).rejects.toMatchObject({ status: 404 });
+      expect(await (await author.appKv()).get(key, authorCtx.workspace)).toEqual(onDisk);
+    }
+    await use(other, otherCtx.account, otherPerson);
+    await act(async () => render(h(InviteChecks, {}), root));
+    await text("Open saved batch");
+    await click("Open saved batch");
+    await text("There is no saved invitation batch");
+    expect(button("Check recipient 2")).toBeUndefined();
+    await expect(other.appRequest("GET", `/portal/${otherCtx.account}${path()}/${old.invite.id}/replacement`))
+      .rejects.toMatchObject({ status: 404 });
+    await act(async () => render(null, root));
+
+    await use(author, authorCtx.account, owner);
+    expect(await need(fx.device.kv, "device kv").get(key, authorCtx.workspace)).toEqual(onDisk);
+    const beforeOpen = fx.request.mock.calls.length;
+    await act(async () => render(h(InviteChecks, {}), root));
+    await text("Open saved batch");
+    await click("Open saved batch");
+    expect(fx.request.mock.calls.slice(beforeOpen).every(c => c[1] === "GET" && c[2] === "/me")).toBe(true);
+    expect(root.querySelector("#invite-emails")).toBeNull();
+    await text("Recipient 1: Creation confirmed");
+    await text("Recipient 2: Creation uncertain");
+    await text("Recipient 3: Not attempted");
+    expect(codes()).toEqual([]);
+    expect(button("Check recipient 3")).toBeUndefined();
+    await click("Check recipient 2");
+    await text("lost-after-commit@acme.test: pending.");
+    await text("Recipient 2: Creation confirmed");
+    await click("Check recipient 1");
+    await text("confirmed@acme.test: replacement pending.");
+    expect(codes()).toEqual([]);
+    expect(fx.request).toHaveBeenCalledWith(authorCtx.account, "GET", `${path()}/${old.invite.id}/replacement`, undefined);
+    expect(posts()).toHaveLength(2);
+    await click("Forget saved batch");
+    await vi.waitFor(async () => expect(await need(fx.device.kv, "device kv").get(key, authorCtx.workspace)).toBeUndefined());
+    const list = await author.appRequest<{ invites: { email: string; status: string }[] }>("GET", `/portal/${authorCtx.account}${path()}`);
+    expect(list.invites.filter(i => i.email === "confirmed@acme.test").map(i => i.status).sort()).toEqual(["pending", "revoked"]);
+    expect(list.invites.filter(i => i.email === "lost-after-commit@acme.test").map(i => i.status)).toEqual(["pending"]);
+    expect(list.invites.some(i => i.email === "untouched@acme.test")).toBe(false);
+    expect(posts()).toHaveLength(2);
+  } finally {
+    await act(async () => render(null, root));
+    await Promise.all([issuerFixture.close(), otherFixture.close()]);
+  }
+}, 25000);

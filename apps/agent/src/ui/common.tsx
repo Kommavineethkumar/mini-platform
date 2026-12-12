@@ -21,7 +21,7 @@ export function useCtl(c: Controller): UiState {
 /** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
 export { inShell } from "@mini/kit";
 
-export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page" }) {
+export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string }) {
   try {
     c.mini.ui.openView(spec as never);
   } catch {
@@ -29,7 +29,36 @@ export function openView(c: Controller, spec: { app?: string; view: string; para
   }
 }
 
+/** A toast through the shell for something that did not work: the failure icon and colour, not the neutral check mark. */
+export function toastError(c: Pick<Controller, "mini">, text: string) {
+  try {
+    const ui = c.mini.ui;
+    if (typeof ui.toastError === "function") ui.toastError(text); else ui.toast(text);
+  } catch {
+    // outside the shell
+  }
+}
+
+/** A toast whose Open button shows a run in a pane (the shell's `notify/toast` with a `view`); a plain toast where the shell cannot do that. */
+export function toastOpenRun(c: Pick<Controller, "mini">, text: string, runId: string, error: boolean) {
+  try {
+    const notify = c.mini.notify;
+    if (typeof notify?.toast === "function") {
+      void Promise.resolve(notify.toast({ text, action: "Open", view: { viewId: "run", slot: "pane", params: { runId } } })).catch(() => {});
+      return;
+    }
+  } catch {
+    // outside the shell
+  }
+  if (error) toastError(c, text); else toast(c, text);
+}
+
 export const openRun = (c: Controller, runId: string) => openView(c, { view: "run", params: { runId }, slot: "pane" });
+/**
+ * Open a task's run in a pane from the Tasks page (AGT-11). `undoName` asks the shell to say "Opened “name” in a pane",
+ * with Undo while the panes are as that open left them (CONTRACT § 5 `openView`); an older shell ignores it.
+ */
+export const openRunInPane = (c: Controller, runId: string, name: string) => openView(c, { view: "run", params: { runId }, slot: "pane", undoName: name });
 export const openRequests = (c: Controller, id?: string) => openView(c, { app: "core", view: "requests", params: id ? { id } : undefined });
 export const openModelSettings = (c: Controller) => openView(c, { app: "core", view: "settings", params: { section: "models" } });
 
@@ -38,13 +67,14 @@ const posInt = (n: number | undefined) => (typeof n === "number" && Number.isFin
 
 /**
  * Open a file in the Editor, at a line (and column) when one is given. The shell opens the Editor's view; where there
- * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it.
+ * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it. `kinFrom` is
+ * this app's own sidebar row it was opened from (a chat, `chatKinFrom`): the shell adds that the Agent sent it (Kin).
  */
-export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number): boolean {
+export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string): boolean {
   if (!path) return false;
   const at = { ...(posInt(line) ? { line: posInt(line) } : {}), ...(posInt(column) ? { column: posInt(column) } : {}) };
   try {
-    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at } } as never);
+    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom ? { kinFrom } : {}) } } as never);
     return true;
   } catch {
     // no shell: ask the Editor itself
@@ -59,11 +89,11 @@ export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: n
 
 /**
  * A proposed change handed to the Editor for review (the `review` input of `editor.open.v1`). Editor shows it read-only
- * and applies nothing; approving or denying stays in the Agent's request card. `id` is the step id, so a second send
- * of the same proposal is a no-op in the Editor.
+ * and applies nothing; approving or denying stays in the Agent's request card. `id` identifies the review for deduplication.
  */
 export interface EditorReview {
   id: string;
+  stepId?: string;
   runId: string;
   path: string;
   diff: string;
@@ -71,6 +101,10 @@ export interface EditorReview {
   excerpt?: string;
   project?: string;
   workspace?: string;
+  /** Replay (labs): "rewind" shows what a rewind would do to the file, not a change waiting for approval (core/replay-ghost.ts). */
+  kind?: "rewind";
+  /** For a rewind, the point it goes back to ("after turn 2"). */
+  where?: string;
 }
 
 /** The review for a step's proposed change, with the provenance of the hand-off that started the chat (if any). */
@@ -91,7 +125,7 @@ export function reviewFor(
   const project = conv?.projectId ?? ctx?.project;
   const workspace = conv?.projectWorkspace ?? ctx?.workspace;
   return {
-    id: step.id, runId, path: step.diff.path, diff: step.diff.unified,
+    id: step.id, stepId: step.id, runId, path: step.diff.path, diff: step.diff.unified,
     ...(sourceUrl ? { sourceUrl } : {}), ...(excerpt ? { excerpt } : {}),
     ...(project ? { project } : {}), ...(workspace ? { workspace } : {}),
   };
@@ -111,7 +145,11 @@ export async function sendReviewToEditor(c: Pick<Controller, "mini">, review: Ed
     const res = (await c.mini.invoke("editor.open.v1", { path: review.path, review })) as
       | { status?: string; output?: { review?: unknown }; error?: { code?: string; message?: string } }
       | undefined;
-    if (res?.status === "ok") return { ok: true, status: res.output?.review === "duplicate" ? "duplicate" : "shown" };
+    if (res?.status === "ok") {
+      const status = res.output?.review;
+      if (status === "shown" || status === "duplicate") return { ok: true, status };
+      return { ok: false, error: "The Editor did not confirm that the change is visible." };
+    }
     if (res?.status === "pending") return { ok: false, error: "Waiting for permission to open the Editor. Approve it in Requests, then send again." };
     if (res?.error?.code === "not_found") return { ok: false, error: NO_EDITOR };
     return { ok: false, error: res?.error?.message || "The Editor did not take the change." };

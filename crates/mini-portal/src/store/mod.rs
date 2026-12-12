@@ -5,14 +5,87 @@ pub mod doc_review;
 pub mod knowledge;
 pub mod check_digest;
 pub mod escalation;
+pub mod workspace_access;
+pub mod project_access_request;
 pub mod external_review;
+pub mod review_coverage;
 pub mod sqlite;
+pub mod webhook_inbox;
 
 use crate::events::EventHub;
 use crate::model::*;
 use crate::tasks::{Board, TaskComment, TaskRow};
 use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use std::sync::Arc;
+
+/// `(request id, state, decided-at, stored reason)` of a recent request with the same idempotency key.
+pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
+
+/// Creation identity without a copy of the template's name or contents.
+pub struct TemplateCreation {
+    pub closed: bool,
+    pub template_id: Option<String>,
+    pub created_at: i64,
+}
+
+/// Immutable result of one explicitly reviewed rollout promotion attempt.
+pub struct RolloutPromotionOutcome {
+    pub review: String,
+    pub version: String,
+    pub recorded: bool,
+    pub decided_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaybookRef {
+    pub publisher_id: String,
+    pub playbook_id: String,
+    pub revision: i64,
+    pub method_hash: String,
+}
+
+pub struct PlaybookSuccessor {
+    pub reference: PlaybookRef,
+    pub comparison: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlaybookRow {
+    pub project_id: String,
+    pub publisher_id: String,
+    pub playbook_id: String,
+    pub revision: i64,
+    pub method_hash: String,
+    pub title: String,
+    pub method: serde_json::Value,
+    pub published_at: i64,
+    pub retired_at: Option<i64>,
+}
+
+pub struct PreparedPacket {
+    pub id: String,
+    pub project_id: String,
+    pub packet_id: String,
+    pub base_revision: i64,
+    pub expires_at: i64,
+    pub closed_at: Option<i64>,
+}
+
+pub struct PacketReservation {
+    pub author_id: String,
+    pub base_revision: i64,
+    pub expires_at: i64,
+    pub closed_at: Option<i64>,
+}
+
+pub struct PacketRevision {
+    pub revision: i64,
+    pub author_id: String,
+    pub snapshot_id: String,
+    pub published_at: i64,
+    pub content_hash: String,
+}
 
 /// A portfolio: the projects a program lead coordinates, and who may look in as a limited viewer.
 #[derive(Debug, Clone)]
@@ -63,9 +136,41 @@ pub struct PortfolioReview {
     pub snapshot: String,
 }
 
+/// SQL narrowing of an org's tasks ([`Tx::tasks_for_org_query`]). Every condition keeps at least the tasks the
+/// caller's exact filter keeps (the caller still applies it): it only spares reading the rest.
+#[derive(Debug, Default)]
+pub struct OrgTaskQuery {
+    /// `assignee = ?`.
+    pub assignee: Option<String>,
+    /// `assignee LIKE ?` (a prefix such as `bot:<owner>/%`).
+    pub assignee_like: Option<String>,
+    /// No address and no free-text agent.
+    pub unassigned: bool,
+    /// A bot, or a free-text agent.
+    pub bots: bool,
+    /// No address and this free-text agent.
+    pub assignee_label: Option<String>,
+    pub column: Option<String>,
+    /// `Some(None)`: no milestone.
+    pub milestone: Option<Option<String>>,
+    /// Keyset: only the tasks after this `(created_at, id)` in `created_at DESC, id` order.
+    pub after: Option<(i64, String)>,
+    pub limit: Option<usize>,
+}
+
+
+/// Private metadata proving a single saved-presenter page share. No page content is kept here.
+pub struct WalkthroughShareReceipt {
+    pub started: i64,
+    pub epoch: i64,
+    pub revision: i64,
+    pub step: i64,
+    pub expires_at: i64,
+}
+
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx + workspace_access::WorkspaceAccessTx + project_access_request::ProjectAccessTx + webhook_inbox::WebhookInboxTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
@@ -73,6 +178,12 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// Returns the user and the password hash (PHC string).
     fn user_by_email(&mut self, email: &str) -> MiniResult<Option<(User, String)>>;
     fn set_operator(&mut self, user_id: &str, value: bool) -> MiniResult<()>;
+
+    // Account recovery codes are scoped to one user and store only a verifier.
+    fn recovery_put(&mut self, user_id: &str, hash: &str, expires_at: i64) -> MiniResult<()>;
+    fn recovery_get(&mut self, user_id: &str) -> MiniResult<Option<(String, i64)>>;
+    fn recovery_delete(&mut self, user_id: &str) -> MiniResult<()>;
+    fn set_password_hash(&mut self, user_id: &str, hash: &str) -> MiniResult<()>;
 
     // operator setup code (hash only; at most one row)
     fn setup_code_put(
@@ -93,7 +204,10 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn delete_token(&mut self, id: &str) -> MiniResult<()>;
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64>;
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64>;
-    fn delete_expired_tokens(&mut self, now: i64) -> MiniResult<u64>;
+    /// Deletes up to `limit` tokens that expired at or before `now`; returns how many went.
+    fn delete_expired_tokens(&mut self, now: i64, limit: usize) -> MiniResult<u64>;
+    /// Has any token expired at or before `now`?
+    fn any_token_expired(&mut self, now: i64) -> MiniResult<bool>;
 
     // devices
     fn insert_device(&mut self, d: &Device) -> MiniResult<()>;
@@ -118,11 +232,19 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>>;
     /// Inserts or replaces the whole rollout record.
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()>;
+    /// actor, reviewed binding, offered version, promotion time. Not part of public rollout history.
+    fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>>;
+    fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()>;
+    fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>>;
+    fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()>;
+    fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;
     fn org_member(&mut self, org_id: &str, user_id: &str) -> MiniResult<Option<OrgMember>>;
     fn org_members(&mut self, org_id: &str) -> MiniResult<Vec<(OrgMember, User)>>;
+    /// A bounded, stable scan by user id. Callers must apply their own visibility filters.
+    fn org_members_after(&mut self, org_id: &str, after: &str, limit: usize) -> MiniResult<Vec<(OrgMember, User)>>;
     /// Offboarding members whose time is at or before `now`, earliest first.
     fn offboarding_due(&mut self, now: i64) -> MiniResult<Vec<OrgMember>>;
 
@@ -167,6 +289,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn delete_task_dependency(&mut self, task_id: &str, depends_on_task_id: &str)
         -> MiniResult<()>;
     fn task_dependencies(&mut self, task_id: &str) -> MiniResult<Vec<(String, String)>>;
+    /// The edges of every task in `task_ids`, by task, each task's in [`Tx::task_dependencies`] order.
+    fn task_dependencies_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, String)>>;
     fn task_dependency_edges(&mut self, org_id: &str) -> MiniResult<Vec<(String, String)>>;
     fn task_dependency_count(&mut self, task_id: &str) -> MiniResult<i64>;
     // portfolios: a lead's coordination view over several projects (`service::portfolio`)
@@ -196,6 +320,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
+    /// Absent operation, recorded then removed, or recorded with the exact current update ID.
+    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>>;
+    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()>;
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
     // Decision records (append-only versions on a "Decision" task, and the work reviewed under each; `service::decisions`).
     fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()>;
@@ -275,6 +402,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn listings_for_scope(&mut self, kind: ScopeKind, scope_id: &str) -> MiniResult<Vec<Listing>>;
 
     // templates
+    fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<TemplateCreation>>;
+    fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()>;
+    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()>;
     fn insert_template(&mut self, t: &Template) -> MiniResult<()>;
     fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>>;
     fn update_template(&mut self, t: &Template) -> MiniResult<()>;
@@ -305,6 +435,7 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // audit
     fn insert_audit(&mut self, a: &AuditRow) -> MiniResult<()>;
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>>;
+    fn reviewed_completion_at(&mut self, org: &str, actor: &str, task: &str, task_rev: &str, workflow_rev: &str) -> MiniResult<Option<i64>>;
 
     // Team board
     fn board_by_key(&mut self, key: &str) -> MiniResult<Option<Board>>;
@@ -313,7 +444,15 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn tasks_for_board(&mut self, board_id: &str) -> MiniResult<Vec<TaskRow>>;
     /// Every task of the org, or only those assigned to `assignee`.
     fn tasks_for_org(&mut self, org_id: &str, assignee: Option<&Address>) -> MiniResult<Vec<TaskRow>>;
+    /// An org's tasks narrowed in SQL by `q`, newest first (`created_at DESC, id`); `q.after` and `q.limit` page it.
+    fn tasks_for_org_query(&mut self, org_id: &str, q: &OrgTaskQuery) -> MiniResult<Vec<TaskRow>>;
+    /// `(task id, comment count)` for the given tasks (those with comments).
+    fn task_comment_counts_for(&mut self, task_ids: &[&str]) -> MiniResult<Vec<(String, i64)>>;
+    fn workshop_publication(&mut self, board: &str, author: &str, key: &str) -> MiniResult<Option<(String, String)>>;
+    fn insert_workshop_publication(&mut self, board: &str, author: &str, key: &str, digest: &str, receipt: &str) -> MiniResult<()>;
     fn task_by_id(&mut self, id: &str) -> MiniResult<Option<TaskRow>>;
+    /// The tasks among `ids` that exist, in no particular order.
+    fn tasks_by_ids(&mut self, ids: &[&str]) -> MiniResult<Vec<TaskRow>>;
     fn tasks_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn tasks_for_project(&mut self, project_id: &str) -> MiniResult<Vec<TaskRow>>;
     fn insert_task(&mut self, t: &TaskRow) -> MiniResult<()>;
@@ -353,6 +492,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool>;
     /// Moves a task to `(column, position)` without touching its other fields.
     fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()>;
+    /// Private fingerprint inputs for records a task removal detaches. Do not return them to clients.
+    fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>>;
     fn delete_task(&mut self, id: &str) -> MiniResult<()>;
     fn discussion_meta(&mut self, comment: &str) -> MiniResult<serde_json::Value>;
     fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()>;
@@ -361,9 +502,10 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()>;
     fn notifications(&mut self, org: &str, recipient: &str) -> MiniResult<Vec<serde_json::Value>>;
     fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()>;
+    fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>>;
     fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>>;
     fn insert_task_comment(&mut self, c: &TaskComment) -> MiniResult<()>;
-    /// `(task id, comment count)` for the tasks of a board and/or an org.
+    /// `(task id, comment count)` for the tasks of a board or else an org (else every task).
     fn task_comment_counts(
         &mut self,
         board_id: Option<&str>,
@@ -475,8 +617,6 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
     fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;
-    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()>;
-    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>>;
     fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>>;
     fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()>;
 
@@ -488,12 +628,67 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
 
     // batched read fast paths
     fn scope_roles_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>>;
+    fn task_edit_proposals(&mut self, org: &str, project: &str, task: &str, base: &str, now: i64) -> MiniResult<Vec<SnapshotRow>>;
     fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>>;
     fn audit_day_counts(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(i64, i64)>>;
 
     // shared snapshots
+    fn insert_playbook_revision(&mut self, row: &PlaybookRow) -> MiniResult<()>;
+    fn playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64) -> MiniResult<Option<PlaybookRow>>;
+    fn live_playbook_revisions(&mut self, project: &str, title: &str, limit: usize, after: Option<(i64, &str, &str, i64)>) -> MiniResult<Vec<PlaybookRow>>;
+    fn retired_playbook_revisions(&mut self, project: &str, publisher: &str, title: &str, limit: usize,
+        after: Option<(i64, &str, i64)>) -> MiniResult<Vec<PlaybookRow>>;
+    fn playbook_successor(&mut self, row: &PlaybookRow) -> MiniResult<Option<PlaybookSuccessor>>;
+    fn delete_playbook_successor(&mut self, row: &PlaybookRow) -> MiniResult<()>;
+    fn insert_playbook_successor(&mut self, row: &PlaybookRow, next: &PlaybookRef, comparison: &serde_json::Value) -> MiniResult<()>;
+    fn retire_playbook_revision(&mut self, project: &str, publisher: &str, id: &str, revision: i64, at: i64) -> MiniResult<()>;
+
+    fn insert_packet_revision(&mut self, project: &str, packet: &str, submission: &str, row: &PacketRevision) -> MiniResult<()>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn insert_agent_progress(&mut self, row: &crate::service::agent_progress::Checkpoint) -> MiniResult<()>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_by_id(&mut self, project: &str, id: &str) -> MiniResult<Option<crate::service::agent_progress::Checkpoint>>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_receipt(&mut self, project: &str, author: &str, key: &str) -> MiniResult<Option<crate::service::agent_progress::Checkpoint>>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn agent_progress_limit_at(&mut self, project: &str, author: &str, cutoff: i64, cap: usize) -> MiniResult<Option<i64>>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn any_agent_progress_expired(&mut self, cutoff: i64) -> MiniResult<bool>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn delete_expired_agent_progress(&mut self, cutoff: i64, limit: usize) -> MiniResult<u64>;
+    #[cfg(feature = "agent-progress-checkpoints")]
+    fn revoke_agent_progress(&mut self, project: &str, id: &str, at: i64) -> MiniResult<()>;
+
+    fn insert_packet_correction(&mut self, row: &crate::service::research_packets::corrections::PacketCorrection) -> MiniResult<()>;
+    fn packet_correction_by_request(&mut self, project: &str, packet: &str, requester: &str, request: &str)
+        -> MiniResult<Option<crate::service::research_packets::corrections::PacketCorrection>>;
+    fn packet_correction_by_id(&mut self, project: &str, packet: &str, id: &str)
+        -> MiniResult<Option<crate::service::research_packets::corrections::PacketCorrection>>;
+    fn packet_correction_response(&mut self, id: &str) -> MiniResult<Option<(String, i64)>>;
+    fn insert_packet_correction_response(&mut self, id: &str, action: &str, at: i64) -> MiniResult<()>;
+    fn packet_correction_follow_up(&mut self, id: &str) -> MiniResult<Option<(i64, String, i64)>>;
+    fn packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str) -> MiniResult<Option<(i64, String, i64)>>;
+    fn packet_correction_follow_up_closure_count(&mut self, id: &str) -> MiniResult<i64>;
+    fn insert_packet_correction_follow_up_closure(&mut self, id: &str, attempt: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()>;
+    fn insert_packet_correction_follow_up(&mut self, id: &str, revision: i64, snapshot: &str, at: i64) -> MiniResult<()>;
+    fn packet_corrections(&mut self, project: &str, packet: &str, revision: i64, actor: &str)
+        -> MiniResult<Vec<crate::service::research_packets::corrections::PacketCorrection>>;
+    fn packet_revisions(&mut self, project: &str, packet: &str, before: i64, limit: usize) -> MiniResult<Vec<PacketRevision>>;
+    fn packet_lineage(&mut self, project: &str, snapshot: &str) -> MiniResult<Option<(String, i64)>>;
+    fn live_packet_lineages(&mut self, project: &str, now: i64) -> MiniResult<Vec<(String, String)>>;
+    fn packet_snapshot_live(&mut self, project: &str, snapshot: &str, now: i64) -> MiniResult<bool>;
+    fn packet_reservation(&mut self, project: &str, packet: &str, id: &str) -> MiniResult<Option<PacketReservation>>;
+    fn packet_prepare_receipt(&mut self, actor: &str, key: &str) -> MiniResult<Option<PreparedPacket>>;
+    fn reserve_packet_submission(&mut self, project: &str, packet: &str, id: &str, key: Option<&str>, row: &PacketReservation, now: i64) -> MiniResult<bool>;
+    fn close_packet_reservation(&mut self, id: &str, now: i64) -> MiniResult<()>;
+    fn delete_packet_reservation(&mut self, id: &str) -> MiniResult<()>;
+    fn packet_submission(&mut self, project: &str, packet: &str, submission: &str) -> MiniResult<Option<PacketRevision>>;
+
+    fn snapshot_payload_bytes(&mut self, org_id: &str) -> MiniResult<u64>;
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()>;
     fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>>;
+    /// Expiry and revocation metadata without loading the content.
+    fn snapshot_lifecycle_dates(&mut self, id: &str) -> MiniResult<Option<(i64, Option<i64>)>>;
     fn snapshot_by_token_hash(&mut self, token_hash: &str) -> MiniResult<Option<SnapshotRow>>;
     /// Every snapshot of the org (any state), newest first.
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>>;
@@ -503,8 +698,154 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn set_snapshot_pin(&mut self, id: &str, pin: Option<(i64, &str)>) -> MiniResult<bool>;
     /// Hard-deletes snapshots that expired before `before`; returns how many.
     fn delete_expired_snapshots(&mut self, before: i64) -> MiniResult<u64>;
+    /// Is there a snapshot [`Tx::delete_expired_snapshots`] would delete for the same `before`? Reads only.
+    fn snapshots_expired_before(&mut self, before: i64) -> MiniResult<bool>;
 
     // cross-team work orders
+    fn partner_order_draft(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::Draft>>;
+    fn insert_partner_order_draft(&mut self, row: &crate::federation::partner_orders::Draft) -> MiniResult<()>;
+    fn partner_order_proposal(&mut self, org: &str, author: &str, request: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>>;
+    fn insert_partner_order_proposal(&mut self, receipt: &crate::federation::partner_orders::ProposalReceipt) -> MiniResult<()>;
+    fn partner_order_proposal_by_message(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::ProposalReceipt>>;
+    fn record_partner_proposal_delivery(&mut self, message: &str, result: &str) -> MiniResult<()>;
+    fn partner_proposal_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>>;
+    fn insert_partner_proposal_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()>;
+    fn partner_proposal_counter(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterRecord>>;
+    fn insert_partner_proposal_counter(&mut self, message: &str, row: &crate::federation::partner_orders::CounterRecord) -> MiniResult<()>;
+    fn partner_result_replacement(&mut self, message: &str, previous: &str)
+        -> MiniResult<Option<crate::federation::partner_orders::result::Replacement>>;
+    fn insert_partner_result_replacement(&mut self, message: &str, previous: &str, row: &crate::federation::partner_orders::result::Replacement)
+        -> MiniResult<()>;
+    fn partner_result_revision_approval(&mut self, message: &str, previous: &str) -> MiniResult<Option<(String, String, i64)>>;
+    fn insert_partner_result_revision_approval(&mut self, message: &str, previous: &str, digest: &str, recipient: &str, at: i64) -> MiniResult<()>;
+    fn publish_partner_result_replacement(&mut self, message: &str, previous: &str, at: i64) -> MiniResult<()>;
+    fn partner_result_change_request(&mut self, message: &str) -> MiniResult<Option<(String, String, i64)>>;
+    fn insert_partner_result_change_request(&mut self, message: &str, digest: &str, note: &str, at: i64) -> MiniResult<()>;
+    fn partner_result_acceptance(&mut self, message: &str) -> MiniResult<Option<(String, i64)>>;
+    fn insert_partner_result_acceptance(&mut self, message: &str, digest: &str, at: i64) -> MiniResult<()>;
+    fn partner_proposal_result(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::result::Attachment>>;
+    fn insert_partner_proposal_result(&mut self, message: &str, row: &crate::federation::partner_orders::result::Attachment) -> MiniResult<()>;
+    fn partner_proposal_withdrawal(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::Withdrawal>>;
+    fn insert_partner_proposal_withdrawal(&mut self, message: &str, row: &crate::federation::partner_orders::Withdrawal) -> MiniResult<()>;
+    fn partner_counter_decision(&mut self, message: &str) -> MiniResult<Option<crate::federation::partner_orders::CounterDecision>>;
+    fn insert_partner_counter_decision(&mut self, message: &str, row: &crate::federation::partner_orders::CounterDecision) -> MiniResult<()>;
+    fn partner_order_proposal_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+        -> MiniResult<Vec<crate::federation::partner_orders::ProposalListRow>>;
+    fn discard_partner_order_draft(&mut self, org: &str, author: &str, request: &str, now: i64) -> MiniResult<()>;
+    fn partner_order_draft_page(&mut self, org: &str, author: &str, before_at: i64, before_request: &str, limit: usize)
+        -> MiniResult<Vec<crate::federation::partner_orders::DraftSummary>>;
+    fn latest_service_transfer(&mut self, service: &str) -> MiniResult<Option<crate::service::agent_services::stewardship::Transfer>>;
+    fn service_transfer(&mut self, id: &str) -> MiniResult<Option<crate::service::agent_services::stewardship::Transfer>>;
+    fn insert_service_transfer(&mut self, row: &crate::service::agent_services::stewardship::Transfer) -> MiniResult<()>;
+    fn settle_service_transfer(&mut self, row: &crate::service::agent_services::stewardship::Transfer) -> MiniResult<bool>;
+    fn insert_service_revision(&mut self, r: &crate::service::agent_services::ServiceRevision) -> MiniResult<()>;
+    fn link_work_order_service(&mut self, order: &str, id: &str, revision: i64) -> MiniResult<()>;
+    fn work_order_service(&mut self, order: &str) -> MiniResult<Option<crate::service::agent_services::ServiceRevision>>;
+    fn latest_service(&mut self, id: &str) -> MiniResult<Option<crate::service::agent_services::ServiceRevision>>;
+    fn fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str)
+        -> MiniResult<Option<crate::service::playbooks::fixture_rehearsal::Receipt>>;
+    fn insert_fixture_rehearsal_receipt(&mut self, project: &str, actor: &str, request: &str,
+        receipt: &crate::service::playbooks::fixture_rehearsal::Receipt) -> MiniResult<()>;
+    fn goal_proposal_order_options(&mut self, org: &str, workspace: &str, destinations: &[String], after: &str, limit: usize)
+        -> MiniResult<Vec<crate::service::portfolio::goal_change::OrderOption>>;
+    fn task_merge_receipt(&mut self, task: &str, actor: &str, request: &str) -> MiniResult<Option<crate::tasks::TaskMergeReceipt>>;
+    fn insert_task_merge_receipt(&mut self, receipt: &crate::tasks::TaskMergeReceipt) -> MiniResult<()>;
+    fn assigned_agent_admission(&mut self, task: &str, assignee: &str, operation: &str) -> MiniResult<Option<crate::tasks::AssignedAgentAdmission>>;
+    fn assigned_agent_review_admitted(&mut self, task: &str, revision: &str) -> MiniResult<bool>;
+    fn insert_assigned_agent_admission(&mut self, admission: &crate::tasks::AssignedAgentAdmission) -> MiniResult<()>;
+    fn assigned_agent_result(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentResult>>;
+    fn insert_assigned_agent_result(&mut self, result: &crate::tasks::AssignedAgentResult) -> MiniResult<()>;
+    fn assigned_agent_review_receipt(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentReviewReceipt>>;
+    fn insert_assigned_agent_review_receipt(&mut self, receipt: &crate::tasks::AssignedAgentReviewReceipt) -> MiniResult<()>;
+    fn assigned_agent_plan_for_review(&mut self, task: &str, reviewer: &str, workflow: &str, revision: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentResult>>;
+    fn assigned_agent_plan_signoff(&mut self, task: &str, result: &str, reviewer: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentPlanSignoff>>;
+    fn insert_assigned_agent_plan_signoff(&mut self, result: &str, recorded_at: i64) -> MiniResult<bool>;
+    fn assigned_agent_plan_changes(&mut self, task: &str, result: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentPlanChanges>>;
+    fn assigned_agent_revision_decision(&mut self, task: &str, original: &str, draft: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>>;
+    fn insert_assigned_agent_revision_decision(&mut self, receipt: &crate::tasks::AssignedAgentRevisionDecision)
+        -> MiniResult<bool>;
+    fn assigned_agent_revision_publication(&mut self, draft: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionPublication>>;
+    fn insert_assigned_agent_revision_publication(&mut self, receipt: &crate::tasks::AssignedAgentRevisionPublication)
+        -> MiniResult<bool>;
+    fn assigned_agent_revision_draft(&mut self, admission: &str) -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDraft>>;
+    fn insert_assigned_agent_revision_draft(&mut self, draft: &crate::tasks::AssignedAgentRevisionDraft) -> MiniResult<bool>;
+    fn assigned_plan_successor_draft(&mut self, admission: &str, parent: &str) -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorDraft>>;
+    fn insert_assigned_plan_successor_draft(&mut self, draft: &crate::tasks::AssignedPlanSuccessorDraft) -> MiniResult<bool>;
+    fn assigned_plan_successor_publication(&mut self, draft: &str) -> MiniResult<Option<crate::tasks::AssignedPlanSuccessorPublication>>;
+    fn has_assigned_plan_published_child(&mut self, parent: &str) -> MiniResult<bool>;
+    fn insert_assigned_plan_successor_publication(&mut self, receipt: &crate::tasks::AssignedPlanSuccessorPublication) -> MiniResult<bool>;
+    fn assigned_plan_successor_decision(&mut self, task: &str, original: &str, parent: &str, child: &str, actor: &str)
+        -> MiniResult<Option<crate::tasks::AssignedAgentRevisionDecision>>;
+    fn insert_assigned_plan_successor_decision(&mut self, receipt: &crate::tasks::AssignedAgentRevisionDecision) -> MiniResult<bool>;
+    fn insert_assigned_agent_plan_changes(&mut self, result: &str, feedback: &str, at: i64) -> MiniResult<bool>;
+
+    fn fixture_result_publication(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::result::Publication>>;
+    fn insert_fixture_result_publication(&mut self, publication: &crate::service::p107_fixture_dispatch::result::Publication) -> MiniResult<()>;
+    fn latest_fixture_review(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>>;
+    fn latest_fixture_replacement_goal(&mut self, job: &str) -> MiniResult<Option<String>>;
+    fn fixture_review_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::ReviewRevision>>;
+    fn insert_fixture_review(&mut self, review: &crate::service::p107_fixture_dispatch::ReviewRevision) -> MiniResult<()>;
+    fn fixture_control_version(&mut self, job: &str) -> MiniResult<i64>;
+    fn fixture_control_request(&mut self, job: &str, actor: &str, request: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Control>>;
+    fn insert_fixture_control(&mut self, control: &crate::service::p107_fixture_dispatch::Control) -> MiniResult<()>;
+    fn fixture_pool_policy_version(&mut self, pool: &str, team: &str) -> MiniResult<(i64, i64)>;
+    fn fixture_dispatch_for_order(&mut self, order: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>>;
+    fn fixture_dispatch_for_job(&mut self, job: &str) -> MiniResult<Option<crate::service::p107_fixture_dispatch::Dispatch>>;
+    fn insert_fixture_dispatch(&mut self, dispatch: &crate::service::p107_fixture_dispatch::Dispatch) -> MiniResult<()>;
+    fn goal_hold_by_binding(&mut self, binding: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>>;
+    fn last_released_goal_hold(&mut self, order: &str) -> MiniResult<Option<String>>;
+    fn active_goal_hold(&mut self, order: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>>;
+    fn goal_hold(&mut self, id: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::holds::Hold>>;
+    fn insert_goal_hold(&mut self, hold: &crate::service::portfolio::goal_change::team_review::holds::Hold) -> MiniResult<()>;
+    fn release_goal_hold(&mut self, id: &str, now: i64) -> MiniResult<()>;
+    fn goal_team_decision(&mut self, share: &str) -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Decision>>;
+    fn insert_goal_team_decision(&mut self, share: &str, decision: &crate::service::portfolio::goal_change::team_review::Decision) -> MiniResult<()>;
+    fn goal_reviews_for_team(&mut self, recipient: &str, org: &str, after: &str, limit: usize)
+        -> MiniResult<Vec<crate::service::portfolio::goal_change::team_review::Share>>;
+    fn goal_review_share(&mut self, id: &str)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>>;
+    fn goal_review_share_for_team(&mut self, portfolio: &str, requestor: &str, revision: i64, recipient: &str)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::team_review::Share>>;
+    fn insert_goal_review_share(&mut self, share: &crate::service::portfolio::goal_change::team_review::Share) -> MiniResult<()>;
+    fn latest_goal_proposal_revision(&mut self, portfolio: &str, workspace: &str) -> MiniResult<i64>;
+    fn goal_proposal(&mut self, portfolio: &str, workspace: &str, revision: i64)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>>;
+    fn goal_proposal_by_request(&mut self, portfolio: &str, workspace: &str, author: &str, request: &str)
+        -> MiniResult<Option<crate::service::portfolio::goal_change::Proposal>>;
+    fn insert_goal_proposal(&mut self, portfolio: &str, workspace: &str, proposal: &crate::service::portfolio::goal_change::Proposal)
+        -> MiniResult<()>;
+    fn offered_shared_action_fixtures(&mut self, org: &str, viewer: &str, after_owner: &str, after_revision: i64, limit: usize)
+        -> MiniResult<Vec<(String, String, i64)>>;
+    fn shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<Option<crate::service::shared_action_fixture::Publication>>;
+    fn insert_shared_action_fixture(&mut self, owner: &str, revision: i64, audience: &str, contract: &serde_json::Value) -> MiniResult<()>;
+    fn retire_shared_action_fixture(&mut self, owner: &str, revision: i64) -> MiniResult<()>;
+    fn service_directory(&mut self, org: &str, ws: &str, lead: bool) -> MiniResult<Vec<crate::service::agent_services::ServiceRevision>>;
+    fn insert_service_rehearsal(&mut self, row: &crate::service::agent_services::rehearsals::Publication) -> MiniResult<()>;
+    fn service_rehearsal(&mut self, id: &str) -> MiniResult<Option<crate::service::agent_services::rehearsals::Publication>>;
+    fn service_rehearsal_by_request(&mut self, service: &str, author: &str, request: &str)
+        -> MiniResult<Option<crate::service::agent_services::rehearsals::Publication>>;
+    fn service_pilot_plan(&mut self, publication: &str) -> MiniResult<Option<(String, String, i64)>>;
+    fn insert_service_pilot_plan(&mut self, publication: &str, digest: &str, snapshot: &str, at: i64) -> MiniResult<()>;
+    fn service_pilot_plan_decisions(&mut self, publication: &str) -> MiniResult<Vec<(String, String, i64)>>;
+    fn insert_service_pilot_plan_decision(&mut self, publication: &str, role: &str, choice: &str, at: i64) -> MiniResult<()>;
+    fn service_rehearsal_decision(&mut self, id: &str) -> MiniResult<Option<(String, i64, Option<String>)>>;
+    fn insert_service_rehearsal_decision(&mut self, id: &str, action: &str, at: i64, feedback: Option<&str>) -> MiniResult<()>;
+    fn service_rehearsal_summaries(
+        &mut self, direction: crate::service::agent_services::rehearsals::ReviewDirection,
+        ws: &str, actor: &str, before_at: i64, before_id: &str, limit: i64,
+    ) -> MiniResult<Vec<crate::service::agent_services::rehearsals::ReviewSummary>>;
+    fn insert_assignment_offer(&mut self, row: &crate::service::work_orders::assignment::Offer) -> MiniResult<()>;
+    fn assignment_offer(&mut self, order: &str, offer: &str) -> MiniResult<Option<crate::service::work_orders::assignment::Offer>>;
+    fn assignment_offer_receipt(&mut self, order: &str, lead: &str, request: &str) -> MiniResult<Option<crate::service::work_orders::assignment::Offer>>;
+    fn recent_assignment_offer(&mut self, order: &str, actor: &str, incoming: bool) -> MiniResult<Option<crate::service::work_orders::assignment::Offer>>;
+    fn has_open_assignment_offer(&mut self, order: &str, now: i64) -> MiniResult<bool>;
+    fn accept_assignment_offer(&mut self, order: &str, offer: &str, nominee: &str, now: i64) -> MiniResult<bool>;
+    fn dismiss_assignment_offer(&mut self, order: &str, offer: &str, state: &str, now: i64) -> MiniResult<bool>;
     fn insert_work_order(&mut self, w: &WorkOrderRow) -> MiniResult<()>;
     fn work_order_by_id(&mut self, id: &str) -> MiniResult<Option<WorkOrderRow>>;
     /// The order a requesting team already sent under this key, if any.
@@ -543,6 +884,15 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// Marks every offer still `offered` whose `expires_at` is at or before `now` expired; returns them as now stored.
     fn expire_handoffs(&mut self, now: i64) -> MiniResult<Vec<HandoffRow>>;
 
+    fn insert_handoff_preparation(&mut self, prep: &HandoffPreparation) -> MiniResult<()>;
+    fn handoff_preparation(&mut self, handoff: &str) -> MiniResult<Option<HandoffPreparation>>;
+    fn handoff_preparation_by_request(&mut self, handoff: &str, request: &str) -> MiniResult<Option<HandoffPreparation>>;
+    fn closed_handoff_attempt(&mut self, handoff: &str, id: Option<&str>) -> MiniResult<Option<HandoffPreparation>>;
+    fn close_handoff_attempt(&mut self, handoff: &str, id: &str, at: i64) -> MiniResult<bool>;
+    fn cancel_handoff_preparation(&mut self, handoff: &str, id: &str, now: i64) -> MiniResult<bool>;
+    fn start_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, at: i64) -> MiniResult<bool>;
+    fn finish_handoff_preparation(&mut self, handoff: &str, id: &str, dispatch: &str, output: &str, at: i64) -> MiniResult<bool>;
+
     // org model gateway (docs/design/portal-realtime-and-gateway.md § 5)
     fn gateway_config(&mut self, org_id: &str) -> MiniResult<Option<GatewayConfigRow>>;
     fn put_gateway_config(&mut self, row: &GatewayConfigRow) -> MiniResult<()>;
@@ -557,11 +907,27 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
     /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.
     fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, usage: &UsageTotals, at: i64) -> MiniResult<bool>;
-    /// `(id, state, at)` of the member's `waiting` and `allowed` attempts for this key, newest first.
-    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<(String, String, i64)>>;
-    /// Sum of the admission estimates (`cost_micros`) of calls still `waiting` since `since` (ms), narrowed to a workspace
-    /// and/or member when given. Counts calls in flight against the budgets before they are booked.
+    /// Records provider acceptance without final usage, leaving the original held amount in place.
+    fn gateway_note_usage_reference(&mut self, id: &str, provider_reference: &str) -> MiniResult<()>;
+    fn gateway_estimate_correction(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateCorrection>>;
+    fn gateway_correct_estimate(&mut self, org: &str, correction: &GatewayEstimateCorrection) -> MiniResult<bool>;
+    fn gateway_estimate_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayEstimateReview>>;
+    fn gateway_note_usage_unconfirmed(&mut self, id: &str, at: i64, provider_reference: Option<&str>) -> MiniResult<()>;
+    fn gateway_usage_hold_review(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldReview>>;
+    fn gateway_usage_review_closure(&mut self, org: &str, id: &str, revision: i64) -> MiniResult<Option<GatewayUsageReviewClosure>>;
+    fn gateway_close_usage_review(&mut self, org: &str, closure: &GatewayUsageReviewClosure) -> MiniResult<bool>;
+    fn gateway_usage_hold_release_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldRelease>>;
+    fn gateway_release_usage_hold(&mut self, org: &str, release: &GatewayUsageHoldRelease) -> MiniResult<bool>;
+    fn gateway_usage_hold_charge_receipt(&mut self, org: &str, id: &str) -> MiniResult<Option<GatewayUsageHoldCharge>>;
+    fn gateway_book_usage_hold(&mut self, org: &str, charge: &GatewayUsageHoldCharge) -> MiniResult<bool>;
+    /// Recent candidates for the member’s request key, including terminal no-charge release decisions.
+    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<GatewayIdempotencyCandidate>>;
+    /// Sum of recent in-flight estimates and unresolved provider-accepted holds, narrowed to a workspace and/or member.
     fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64>;
+    /// Gateway holds by workspace: total held and the subset with unconfirmed provider usage.
+    fn gateway_inflight_by_workspace(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(String, i64, i64)>>;
+    /// Already-booked usage estimates by workspace, in the same UTC settlement window as the ledger.
+    fn gateway_booked_estimates_by_workspace(&mut self, org_id: &str, from: i64, through: i64) -> MiniResult<Vec<(String, i64)>>;
     /// Decided requests of one org, newest first.
     fn gateway_requests(&mut self, org_id: &str, filter: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>>;
     fn gateway_run_totals(&mut self, org_id: &str, run_id: &str, user_id: Option<&str>) -> MiniResult<Vec<GatewayRunMemberTotals>>;
@@ -599,6 +965,14 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// Drops every room of a deleted workspace or project (all apps).
     fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()>;
 
+    fn walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>>;
+    fn insert_walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str, receipt: &WalkthroughShareReceipt, now: i64) -> MiniResult<()>;
+
+    // Portal-owned workshop close proofs are never generic collab entries.
+    fn canvas_workshop_live_entries(&mut self, room: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>>;
+    fn canvas_close_receipt(&mut self, room: &CollabRoomKey, workshop: &str) -> MiniResult<Option<(String, String)>>;
+    fn insert_canvas_close_receipt(&mut self, room: &CollabRoomKey, workshop: &str, seal: &str, counted: &str) -> MiniResult<()>;
+
     // conversations and messages (docs/design/collaboration-framework.md)
     fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()>;
     fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>>;
@@ -606,6 +980,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn conversation_by_client_id(&mut self, org: &str, created_by: &str, client_id: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_by_dm_key(&mut self, org: &str, dm_key: &str) -> MiniResult<Option<ConversationRow>>;
     fn conversation_members(&mut self, id: &str) -> MiniResult<Vec<ConversationMember>>;
+    /// [`Tx::conversation_members`] of several conversations in one read: `(conversation id, member)`, each
+    /// conversation's members in the same order.
+    fn conversation_members_of(&mut self, ids: &[&str]) -> MiniResult<Vec<(String, ConversationMember)>>;
     /// Adds `address`, reading the messages after `from_seq` (0: all of them) and with those unread; false when it was a
     /// member already.
     fn conversation_add_member(&mut self, id: &str, address: &Address, at: i64, from_seq: i64) -> MiniResult<bool>;
@@ -679,6 +1056,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn fed_nonce_seen(&mut self, host: &str, nonce: &str, at: i64) -> MiniResult<bool>;
     /// Forgets nonces older than `nonces_before` and finished outbox rows older than `done_before`.
     fn fed_sweep(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<()>;
+    /// Whether [`Tx::fed_sweep`] with the same bounds would delete anything. Reads only.
+    fn fed_sweep_due(&mut self, nonces_before: i64, done_before: i64) -> MiniResult<bool>;
 
     /// Audit rows written through this transaction so far, drained. The [`Store`] turns them into
     /// real-time events once the transaction has committed.
@@ -744,6 +1123,8 @@ struct Queue {
     jobs: std::sync::Mutex<(std::collections::VecDeque<DbJob>, bool)>,
     cv: std::sync::Condvar,
     capacity: usize,
+    /// Jobs accepted so far (how many reads a code path costs, for tests and metrics).
+    accepted: std::sync::atomic::AtomicU64,
 }
 
 impl Queue {
@@ -752,6 +1133,7 @@ impl Queue {
             jobs: std::sync::Mutex::new((std::collections::VecDeque::new(), false)),
             cv: std::sync::Condvar::new(),
             capacity,
+            accepted: std::sync::atomic::AtomicU64::new(0),
         })
     }
     fn push(&self, job: DbJob) -> MiniResult<()> {
@@ -761,6 +1143,7 @@ impl Queue {
                 .with_detail(serde_json::json!({"code": "database_busy", "retryAfterMs": 1000})));
         }
         g.0.push_back(job);
+        self.accepted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cv.notify_one();
         Ok(())
     }
@@ -791,8 +1174,12 @@ impl DbPool {
         Self { write_q, read_q }
     }
 
+    /// A job that panics takes only itself down: its caller's channel closes (so that one call fails as
+    /// "cancelled") and the thread goes on to the next job. Without that, one panic in any closure on
+    /// the single writer thread would leave every later write queued behind a thread that no longer exists.
     fn spawn_worker(name: &str, q: Arc<Queue>) {
-        let _ = std::thread::Builder::new().name(name.into()).spawn(move || loop {
+        let thread = name.to_string();
+        let spawned = std::thread::Builder::new().name(name.into()).spawn(move || loop {
             let job = {
                 let mut g = q.jobs.lock().unwrap_or_else(|e| e.into_inner());
                 loop {
@@ -806,10 +1193,17 @@ impl DbPool {
                 }
             };
             match job {
-                Some(j) => j(),
+                Some(j) => {
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(j)).is_err() {
+                        tracing::error!(thread = %thread, "a database job panicked; its transaction was rolled back");
+                    }
+                }
                 None => break,
             }
         });
+        if let Err(e) = spawned {
+            tracing::error!(thread = %name, error = %e, "could not start a database worker thread");
+        }
     }
 }
 
@@ -821,7 +1215,65 @@ impl Drop for DbPool {
 }
 
 /// One shard of the visibility cache: who asked, about what, for which audience, to the revision and the answer.
-type VisShard = std::collections::HashMap<(String, String, crate::events::Audience), (u64, bool)>;
+type VisShard = std::collections::HashMap<VisKey, (u64, bool)>;
+
+/// A visibility cache key, `(org id, user id, audience)`. Looked up through [`VisKeyParts`] so that a hit — every
+/// event times every open stream — borrows the caller's strings instead of allocating a key.
+struct VisKey {
+    org: String,
+    user: String,
+    audience: crate::events::Audience,
+}
+
+trait VisKeyParts {
+    fn parts(&self) -> (&str, &str, &crate::events::Audience);
+}
+
+impl VisKeyParts for VisKey {
+    fn parts(&self) -> (&str, &str, &crate::events::Audience) {
+        (&self.org, &self.user, &self.audience)
+    }
+}
+
+impl VisKeyParts for (&str, &str, &crate::events::Audience) {
+    fn parts(&self) -> (&str, &str, &crate::events::Audience) {
+        (self.0, self.1, self.2)
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn VisKeyParts + 'a> for VisKey {
+    fn borrow(&self) -> &(dyn VisKeyParts + 'a) {
+        self
+    }
+}
+
+impl std::hash::Hash for dyn VisKeyParts + '_ {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.parts().hash(h);
+    }
+}
+
+impl PartialEq for dyn VisKeyParts + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn VisKeyParts + '_ {}
+
+impl std::hash::Hash for VisKey {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.parts().hash(h);
+    }
+}
+
+impl PartialEq for VisKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for VisKey {}
 
 struct StoreCaches {
     auth: Vec<std::sync::RwLock<std::collections::HashMap<String, CachedAuth>>>,
@@ -885,6 +1337,11 @@ impl Store {
 
     pub fn perm_version(&self) -> u64 {
         self.perm_version.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Read transactions queued since the store opened.
+    pub fn read_count(&self) -> u64 {
+        self.db_pool.read_q.accepted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Authenticate a pre-hashed bearer token using the sharded, `auth_version`-gated cache.
@@ -970,10 +1427,10 @@ impl Store {
         audience: &crate::events::Audience,
     ) -> Option<bool> {
         let ver = self.perm_version();
-        let key = (org_id.to_string(), user_id.to_string(), audience.clone());
+        let key = (org_id, user_id, audience);
         let idx = shard_idx(&key);
         let g = self.caches.vis[idx].read().ok()?;
-        let &(cached_ver, vis) = g.get(&key)?;
+        let &(cached_ver, vis) = g.get(&key as &dyn VisKeyParts)?;
         (cached_ver == ver).then_some(vis)
     }
 
@@ -988,8 +1445,8 @@ impl Store {
         if ver != self.perm_version() {
             return;
         }
-        let key = (org_id.to_string(), user_id.to_string(), audience);
-        let idx = shard_idx(&key);
+        let idx = shard_idx(&(org_id, user_id, &audience));
+        let key = VisKey { org: org_id.to_string(), user: user_id.to_string(), audience };
         if let Ok(mut wg) = self.caches.vis[idx].write() {
             if wg.len() >= VIS_SHARD_MAX {
                 wg.retain(|_, (v, _)| *v == ver);

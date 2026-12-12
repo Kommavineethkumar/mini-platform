@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { capabilitiesFor, type CollabEntry, type CollabPeer, type CollabScope, type CollabScopeKind } from "@mini/types";
 import { followPhase, followTarget, walkthroughProblem, type WalkthroughEntry } from "./core/walkthrough";
 import {
@@ -54,7 +54,13 @@ function fakeSpace() {
       },
     };
   }
-  return { join, entries, peers };
+  /** A reconnect/catch-up updates several rows before it publishes its one change event. */
+  function catchUp(by: string, rows: Array<[string, WalkthroughEntry]>) {
+    const ready = rows.map(([id, value]) => ({ id, value, by, seq: ++seq, at: seq }));
+    for (const e of ready) entries.set(e.id, e);
+    emit("change", { entries: ready, removed: [], origin: "remote" });
+  }
+  return { join, entries, peers, catchUp };
 }
 
 const page = (n: number, extra: { private?: boolean; url?: string } = {}) => ({ url: extra.url ?? `https://site.test/page${n}`, title: `Page ${n}`, private: extra.private ?? false });
@@ -111,6 +117,20 @@ describe("a walkthrough room", () => {
     expect(followTarget(ben.state())?.seq).toBe(3);
   });
 
+  it("can start paused and sends a paused presence signal from the beginning", async () => {
+    const space = fakeSpace();
+    const asha = await present(space.join("asha"), "Onboarding");
+    await asha.invite([{ id: "ben", name: "Ben" }]);
+    await asha.share(page(1));
+    const ben = follow(space.join("ben"), "asha", { paused: true });
+    expect(followTarget(ben.state())).toBeNull();
+    expect(asha.followers()[0]?.signal).toEqual({ mode: "exploring" });
+    await asha.share(page(2));
+    expect(followTarget(ben.state())).toBeNull();
+    ben.rejoin();
+    expect(followTarget(ben.state())?.seq).toBe(2);
+  });
+
   it("shows a page the teammate cannot open instead of retrying it, and the presenter sees which step", async () => {
     const { asha, ben } = await walkthrough();
     await asha.share(page(1, { url: "https://intranet.test/hr" }));
@@ -132,6 +152,58 @@ describe("a walkthrough room", () => {
     expect(again.guests()).toEqual([{ id: "ben", name: "Ben" }]);
   });
 
+  it("waits for a known-away presenter before opening the newest delayed step", async () => {
+    const { space, asha, ben } = await walkthrough();
+    await asha.share(page(1));
+    ben.opened(1);
+    asha.close();
+    // Presence arrived first; these are delayed updates from the same presenter's room.
+    space.catchUp("asha", [["step", { url: page(2).url, title: page(2).title, seq: 2, at: 2 }]]);
+    space.catchUp("asha", [["step", { url: page(3).url, title: page(3).title, seq: 3, at: 3 }]]);
+    expect(followPhase(ben.state())).toBe("presenterAway");
+    expect(followTarget(ben.state())).toBeNull();
+    const again = await present(space.join("asha"), "ignored");
+    expect(followTarget(ben.state())?.seq).toBe(3);
+    ben.opened(3);
+    expect(followTarget(ben.state())).toBeNull();
+    again.close();
+    ben.close();
+  });
+
+  it("does not republish the same guest list when Invite is repeated", async () => {
+    const space = fakeSpace();
+    const room = space.join("asha");
+    const asha = await present(room, "Onboarding");
+    const updates = vi.spyOn(room, "update");
+    const ben = { id: "ben", name: "Ben" };
+    await Promise.all([asha.invite([ben]), asha.invite([ben])]);
+    expect(updates).toHaveBeenCalledTimes(1);
+    expect(asha.guests()).toEqual([ben]);
+    await asha.invite([{ id: "cara", name: "Cara" }]);
+    expect(updates).toHaveBeenCalledTimes(2);
+    expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara"]);
+  });
+
+  it("keeps the guest when removing them is refused, even while another guest is invited", async () => {
+    const space = fakeSpace();
+    const room = space.join("asha");
+    const asha = await present(room, "Onboarding");
+    const ben = follow(space.join("ben"), "asha");
+    await asha.invite([{ id: "ben", name: "Ben" }]);
+    await asha.share(page(1));
+    vi.spyOn(room, "update").mockRejectedValueOnce(new Error("Portal refused guest change"));
+    const removal = expect(asha.revoke("ben")).rejects.toThrow("Portal refused guest change");
+    const invitation = asha.invite([{ id: "cara", name: "Cara" }]);
+    await removal;
+    await invitation;
+    expect(asha.guests().map(guest => guest.id)).toEqual(["ben", "cara"]);
+    expect(space.entries.get("access")?.value).toEqual({ guests: [{ id: "ben", name: "Ben" }, { id: "cara", name: "Cara" }] });
+    expect(followTarget(ben.state())?.seq).toBe(1);
+    await asha.revoke("ben");
+    expect(followPhase(ben.state())).toBe("revoked");
+    expect(asha.guests().map(guest => guest.id)).toEqual(["cara"]);
+  });
+
   it("stops following at once when revoked, takes no later step and withdraws the teammate's signal", async () => {
     const { space, asha, ben } = await walkthrough();
     await asha.share(page(1));
@@ -150,6 +222,76 @@ describe("a walkthrough room", () => {
     await asha.end();
     expect(followPhase(ben.state())).toBe("ended");
     await expect(present(space.join("asha"), "again")).rejects.toThrow(/has ended/);
+  });
+
+  it("does not offer a late step when one catch-up delivers that step and the end together", async () => {
+    const { space, asha, ben } = await walkthrough();
+    await asha.share(page(1));
+    ben.opened(1);
+    const offered: number[] = [];
+    ben.subscribe((state) => { const target = followTarget(state); if (target) offered.push(target.seq); });
+    space.catchUp("asha", [
+      ["step", { url: page(2).url, title: page(2).title, seq: 2, at: 2 }],
+      ["meta", { title: "Onboarding", started: 1, ended: 3 }],
+    ]);
+    expect(offered).toEqual([]);
+    expect(followPhase(ben.state())).toBe("ended");
+    expect(followTarget(ben.state())).toBeNull();
+  });
+
+  it("keeps End retryable when its first write fails, and refuses new share after End", async () => {
+    const space = fakeSpace();
+    const host = space.join("asha");
+    const put = host.update;
+    let fail = true;
+    host.update = async (id, value, opts) => {
+      if (id === "meta" && "ended" in value && fail) {
+        fail = false;
+        throw new Error("Temporary connection failure");
+      }
+      return put(id, value, opts);
+    };
+    const asha = await present(host, "Onboarding");
+    await asha.invite([{ id: "ben", name: "Ben" }]);
+    const ben = follow(space.join("ben"), "asha");
+    await asha.share(page(1));
+    await expect(asha.end()).rejects.toThrow("Temporary connection failure");
+    expect(followPhase(ben.state())).toBe("live");
+    await asha.end();
+    expect(followPhase(ben.state())).toBe("ended");
+    expect(await asha.share(page(2))).toMatch(/ended/i);
+    expect(space.entries.get("step")?.value).toMatchObject({ seq: 1 });
+  });
+
+  it("does not end for the teammate on an optimistic acknowledgment, then recognizes the confirmed receipt", async () => {
+    const space = fakeSpace();
+    const host = space.join("asha"), read = host.get, put = host.update;
+    let optimistic: CollabEntry<WalkthroughEntry> | undefined;
+    let submissions = 0;
+    host.get = (id) => id === "meta" && optimistic ? optimistic : read(id);
+    host.update = async (id, value, opts) => {
+      if (id === "meta" && "ended" in value) {
+        submissions++;
+        optimistic = { id, value, by: "asha", seq: 2.5, at: 1, pending: true };
+        return optimistic;
+      }
+      return put(id, value, opts);
+    };
+    const asha = await present(host, "Onboarding", () => 100);
+    await asha.invite([{ id: "ben", name: "Ben" }]);
+    const ben = follow(space.join("ben"), "asha");
+    await asha.share(page(1));
+    expect(await asha.end()).toBe("pending");
+    expect(await asha.end()).toBe("pending");
+    expect(submissions).toBe(1);
+    expect(await asha.share(page(2))).toMatch(/ending or has ended/i);
+    expect(followPhase(ben.state())).toBe("live");
+    const value = optimistic?.value;
+    if (!value) throw new Error("No queued End");
+    optimistic = undefined;
+    await put("meta", value);
+    expect(asha.endStatus()).toBe("confirmed");
+    expect(followPhase(ben.state())).toBe("ended");
   });
 
   it("ignores entries written by anyone but the presenter", async () => {

@@ -1,0 +1,1404 @@
+import { request as httpRequest } from "node:http";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import type { ResearchPacket } from "../core/share";
+import type { PacketRevisionLink } from "../packetRevisionLink";
+
+let versioned = false;
+let closureSupported = false;
+let prepareSupported = false;
+let nextAction: (() => unknown) | undefined;
+let discoveryError: Error | undefined;
+const failAction = (e: Error) => { nextAction = () => { throw e; }; };
+const revisionLink: PacketRevisionLink = { account: "fixture", projectId: "p-1", packetId: "existing-packet-uuid", snapshotId: "saved-revision-2", revision: 2 };
+let revisionFixture = false;
+let fixtureLatest = 2;
+let fixtureAuthor = "me";
+let fixtureUser = "me";
+const originalPage = { url: "https://old.example/pricing", title: "Original pricing", note: "Original note", excerpt: "Original exact quote",
+  kind: "quote", addedAt: 1, capturedAt: 2, pageHash: "f1:0123456789abcdef" };
+type PostBody = { content: string; submissionId?: string; baseRevision?: number; [key: string]: unknown };
+type PortalReply = { content: string; receipt: { snapshotId: string } };
+const request = vi.fn(async (_account: string, method: string, path: string, _body?: PostBody) => {
+  if (path === "/me" && discoveryError) { const error = discoveryError; discoveryError = undefined; throw error; }
+  if (path === "/me") return { user: { id: fixtureUser }, researchPacketRevisions: versioned, researchPacketClosure: closureSupported ? 1 : undefined, researchPacketPrepareReceipt: prepareSupported ? 1 : undefined, orgs: [{ id: "org-1", name: "Pilot", workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] }] }] };
+  if (nextAction) { const next = nextAction; nextAction = undefined; return next(); }
+  if (revisionFixture && method === "GET" && path === "/snapshots/saved-revision-2") return {
+    snapshot: { id: revisionLink.snapshotId, projectId: "p-1", createdBy: { id: fixtureAuthor }, packetLineage: { packetId: revisionLink.packetId, revision: 2 } },
+    content: JSON.stringify({ type: "research-packet", version: 1, title: "Original packet", revision: 2, entries: [originalPage] }),
+  };
+  if (revisionFixture && method === "GET" && path.endsWith(revisionLink.packetId)) return { packetId: revisionLink.packetId,
+    revisions: [{ snapshotId: fixtureLatest === 2 ? revisionLink.snapshotId : "different-revision", revision: fixtureLatest, readable: true }] };
+  if (versioned) return { packetId: path.split("/")[4], receipt: { snapshotId: "saved-1", revision: (_body?.baseRevision ?? 0) + 1, publishedAt: 1, readable: true } };
+  if (method !== "POST") throw new Error("Unexpected read");
+  return { snapshot: { id: "packet-1" }, path: "/fixture/packet-1" };
+});
+const tabs = signal({ tabs: [{ id: "one", title: "Fixture A", url: "https://fixture.invalid/a", private: false }] });
+const bookmarks = signal({ items: [] });
+const initialContext = { account: "fixture", workspace: "workspace1" };
+type TestContext = typeof initialContext & { org?: string; project?: string };
+const subscribers = new Set<(value: TestContext) => void>();
+const stored = new Map<string, unknown>();
+const compareExchange = vi.fn(async (key: string, expected: unknown, replacement: unknown, workspace: string) => {
+  if (workspace !== client.context.workspace) throw new Error("workspace changed");
+  const scoped = `${workspace}:${key}`;
+  if (JSON.stringify(stored.get(scoped)) !== JSON.stringify(expected)) return false;
+  if (replacement === undefined) stored.delete(scoped);
+  else stored.set(scoped, structuredClone(replacement));
+  return true;
+});
+type Batch = { expectedWorkspace: string; checks: Record<string, { present: boolean; value?: unknown }>;
+  entries: Record<string, unknown>; deleteKeys: string[] };
+const compareMany = vi.fn(async (capability: string, op: string, batch: Batch) => {
+  if (capability !== "storage.kv" || op !== "compareExchangeMany" || batch.expectedWorkspace !== client.context.workspace) {
+    throw new Error("atomic storage unavailable");
+  }
+  const key = (k: string) => `${batch.expectedWorkspace}:${k}`;
+  const swapped = Object.entries(batch.checks).every(([k, expected]) => expected.present
+    ? stored.has(key(k)) && JSON.stringify(stored.get(key(k))) === JSON.stringify(expected.value) : !stored.has(key(k)));
+  if (swapped) {
+    for (const [k, value] of Object.entries(batch.entries)) stored.set(key(k), structuredClone(value));
+    for (const k of batch.deleteKeys) stored.delete(key(k));
+  }
+  return { swapped };
+});
+const client = {
+  context: initialContext as TestContext, portal: { request }, cap: compareMany,
+  on: (_name: string, handler: (value: TestContext) => void) => {
+    subscribers.add(handler);
+    return () => subscribers.delete(handler);
+  },
+  kv: {
+    async get<T = unknown>(key: string, workspace: string = initialContext.workspace): Promise<T | undefined> {
+      if (workspace !== client.context.workspace) throw new Error("workspace changed");
+      return structuredClone(stored.get(`${workspace}:${key}`)) as T | undefined;
+    },
+    compareExchange,
+  },
+};
+vi.mock("../mini", () => ({ mini: client }));
+vi.mock("../state", () => ({ tabs, bookmarks }));
+const copyText = vi.fn(async (_text: string) => true);
+vi.mock("../tabActions", () => ({ copyText, useOcclusion: vi.fn() }));
+const { PacketDialog } = await import("./PacketDialog");
+const { PacketSendChecks } = await import("./PacketSendChecks");
+const { makePacketDraft, replacePacketDraft, readPacketDraft, reservePacketDraftSend, readDraftPreparation } = await import("../packetDraftJournal");
+
+let root: HTMLElement;
+let excerpt: string | undefined;
+const preview = () => document.querySelector('[aria-label="What will be sent"]');
+const send = async (wait = true, expectedDisabled = false) => {
+  const button = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find((b) => /^Send(?: (?:new|revised) packet)?$/.test(b.textContent?.trim() ?? ""));
+    expect(found, "Send button").toBeDefined();
+    expect(found?.disabled, "Send button readiness").toBe(expectedDisabled);
+    return need(found, "found");
+  });
+  const before = posts().length;
+  await act(async () => { button?.click(); });
+  if (wait) await vi.waitFor(() => expect(posts().length > before ||
+    ![...document.querySelectorAll("button")].some(b => b.textContent === "Sending…")).toBe(true));
+};
+const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+const click = async (label: string) => {
+  const button = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find((b) => b.textContent === label);
+    expect(found, label).toBeDefined();
+    expect(found?.disabled, label).toBe(false);
+    return need(found, "found");
+  });
+  await act(async () => { button.click(); });
+};
+
+async function openDialog(pick = true) {
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), root); });
+  if (!pick) return;
+  const choice = document.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]');
+  expect(choice).not.toBeNull();
+  await act(async () => { choice?.click(); });
+}
+
+beforeEach(async () => {
+  request.mockClear();
+  copyText.mockClear();
+  compareExchange.mockClear();
+  compareMany.mockClear();
+  stored.clear();
+  client.context = initialContext;
+  versioned = false; nextAction = undefined; discoveryError = undefined;
+  closureSupported = false; prepareSupported = false; revisionFixture = false; fixtureLatest = 2; fixtureAuthor = "me"; fixtureUser = "me";
+  excerpt = "Current article text";
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  await openDialog();
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+it.each([false, true])("does not prepare or send after Cancel (versioned: %s)", async (withHistory) => {
+  versioned = withHistory;
+  const onClose = vi.fn();
+  await act(() => { render(null, root); });
+  await act(() => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose }), root); });
+  const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
+  await act(() => page.click());
+  const label = withHistory ? "Send new packet" : "Send";
+  const send = await vi.waitFor(() => {
+    const found = [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+    expect(found?.disabled).toBe(false);
+    return need(found, label);
+  });
+  const cancel = need([...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Cancel"), "Cancel");
+  const before = request.mock.calls.length;
+  await act(() => { cancel.click(); send.click(); cancel.click(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
+
+it("asks for a new review when a long-open standalone draft can now be sent with history", async () => {
+  expect(preview()?.textContent).toContain("standalone copy");
+  versioned = true;
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(preview()?.textContent).toContain("This starts a new packet");
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(document.body.textContent).toContain("Review the updated preview");
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[2]).toContain("/research-packets/");
+});
+
+it("keeps the reviewed draft when the Portal capability check is unavailable", async () => {
+  discoveryError = new Error("Fixture connection timed out");
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t check the destination"));
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+});
+
+it("shows the exact excerpt and URL before POST, and posts the previewed content", async () => {
+  expect(preview()?.textContent).toContain("https://fixture.invalid/a");
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(0);
+  await send();
+  expect(posts()).toHaveLength(1);
+  const first = posts()[0];
+  if (!first) throw new Error("no post");
+  const [account, , path, body] = first;
+  expect(account).toBe("fixture");
+  expect(path).toBe("/orgs/org-1/snapshots");
+  expect(body).toMatchObject({ visibility: "org", projectId: "p-1" });
+  const packet: ResearchPacket = JSON.parse(body?.content ?? "");
+  expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", title: "Fixture A", excerpt: "Current article text" }]);
+});
+
+it("does not share the old packet preview after the author turns off excerpts before repaint", async () => {
+  const option = need([...root.querySelectorAll("label")].find(label => label.textContent?.includes("Save a short excerpt"))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "excerpt toggle");
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const action = await vi.waitFor(() => {
+    const send = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Send");
+    expect(send?.disabled).toBe(false);
+    return need(send, "Send");
+  });
+  const before = request.mock.calls.length;
+  await act(() => {
+    option.click();
+    note.value = "Links and latest notes only";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    action.click();
+  });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(preview()?.textContent).toContain("Link only");
+  expect(preview()?.textContent).not.toContain("Current article text");
+  expect(preview()?.textContent).toContain("Links and latest notes only");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries[0]).not.toHaveProperty("excerpt");
+  expect(packet.entries[0]?.note).toBe("Links and latest notes only");
+});
+
+it("does not save an old private packet draft when the note changes before repaint", async () => {
+  const label = "Save draft on this device";
+  const save = await vi.waitFor(() => {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button?.disabled).toBe(false);
+    return need(button, label);
+  });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const before = request.mock.calls.length;
+  await act(async () => {
+    note.value = "The current private note";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(compareExchange).not.toHaveBeenCalled();
+  expect(stored.size).toBe(0);
+  expect(document.body.textContent).toContain("The draft just changed");
+  await click(label);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent."));
+  expect(compareExchange).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify([...stored.values()])).toContain("The current private note");
+  expect(posts()).toHaveLength(0);
+});
+
+it("does not post a stale preview; the user must review and send the refreshed link-only packet", async () => {
+  excerpt = undefined; // Reader's source changed before the click but its new value has not rendered yet.
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Review the updated preview");
+  expect(preview()?.textContent).toContain("Link only");
+  expect(preview()?.textContent).not.toContain("Current article text");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries[0]).toMatchObject({ url: "https://fixture.invalid/a" });
+  expect(packet.entries[0]).not.toHaveProperty("excerpt");
+});
+
+it("keeps a note on the page the author picked when the same tab navigates", async () => {
+  const original = tabs.value;
+  const group = () => document.querySelector('[aria-label="Pages to include"]');
+  const note = group()?.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]');
+  expect(note).toBeTruthy();
+  try {
+    await act(async () => {
+      need(note, "note").value = "Applies only to the first page";
+      need(note, "note").dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(preview()?.textContent).toContain("Applies only to the first page");
+    await act(async () => { tabs.value = { tabs: [{ ...need(original.tabs[0], "original.tabs[0]"), title: "Fixture B", url: "https://fixture.invalid/b" }] }; });
+    await vi.waitFor(() => expect(group()?.textContent).toContain("Fixture B"));
+    expect(preview()?.textContent ?? "").not.toContain("Applies only to the first page");
+    expect(group()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+    expect(document.querySelector('[aria-label="Selected pages that changed"]')?.textContent).toContain("Applies only to the first page");
+    expect(preview()).toBeNull();
+    await send(true, true);
+    expect(posts()).toHaveLength(0);
+
+    await click("Remove Fixture A from packet");
+    await act(async () => { group()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
+    expect(preview()?.textContent).toContain("https://fixture.invalid/b");
+    expect(preview()?.textContent).not.toContain("Applies only to the first page");
+    await send();
+    expect(posts()).toHaveLength(1);
+    const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+    expect(packet.entries).toHaveLength(1);
+    expect(packet.entries[0]).toMatchObject({ url: "https://fixture.invalid/b" });
+    expect(packet.entries[0]).not.toHaveProperty("note");
+  } finally { await act(async () => { tabs.value = original; }); }
+});
+
+
+it("requires a new selection before replacing a selected page's excerpt at the same address", async () => {
+  const group = () => document.querySelector('[aria-label="Pages to include"]');
+  const note = () => group()?.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]');
+  expect(note()).toBeTruthy();
+  await act(async () => {
+    need(note(), "note()").value = "ALPHA note";
+    need(note(), "note()").dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(preview()?.textContent).toContain("Current article text");
+  await act(async () => {
+    excerpt = "BRAVO replacement excerpt";
+    render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), root);
+  });
+  expect(preview()).toBeNull();
+  expect(document.querySelector('[aria-label="Selected pages that changed"]')?.textContent).toContain("ALPHA note");
+  await send(true, true);
+  expect(posts()).toHaveLength(0);
+  await click("Remove Fixture A from packet");
+  await act(async () => { group()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
+  expect(note()?.value).toBe("");
+  expect(preview()?.textContent).toContain("BRAVO replacement excerpt");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", excerpt: "BRAVO replacement excerpt" }]);
+  expect(packet.entries[0]).not.toHaveProperty("note");
+});
+
+it("confirms the legacy destination as a standalone packet, and disables edits until Portal answers", async () => {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')
+    ?? document.querySelector<HTMLInputElement>('label[for] + input[type="text"]')
+    ?? [...document.querySelectorAll("input")].find((i) => i.value === "Research packet");
+  if (!input) throw new Error("No title field");
+  await act(async () => { input.value = "Receipt verification"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const project = document.querySelector("select");
+  if (!project) throw new Error("No project picker");
+  let finish = () => {};
+  const pending = new Promise<Awaited<ReturnType<typeof request>>>((resolve) => {
+    finish = () => resolve({ snapshot: { id: "saved-packet" }, path: "/fixture/saved-packet" });
+  });
+  nextAction = () => pending;
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  try {
+    expect(project.disabled).toBe(true);
+    expect(input.disabled).toBe(true);
+    expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.disabled).toBe(true);
+  } finally {
+    await act(async () => { finish(); await pending; });
+  }
+  expect(posts()[0]?.[3]).toMatchObject({ projectId: "p-1" });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
+  expect(document.body.textContent).toContain("can view “Research”");
+  expect(packet.revision).toBe(1);
+  expect(document.body.textContent).toContain("standalone packet");
+  expect(document.body.textContent).not.toContain("This is revision");
+});
+
+it("sends two explicitly new packets with the same title as independent Portal histories", async () => {
+  versioned = true;
+  await openDialog();
+  expect(preview()?.textContent).toContain("This starts a new packet");
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 1."));
+  await click("Done");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  await openDialog();
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(2));
+  const [first, second] = posts();
+  expect(first?.[2]).toMatch(/^\/projects\/p-1\/research-packets\/[0-9a-f-]+$/);
+  expect(second?.[2]).not.toBe(first?.[2]);
+  expect(first?.[3]?.submissionId).not.toBe(second?.[3]?.submissionId);
+  expect(first?.[3]).toMatchObject({ baseRevision: 0, title: "Research packet", entries: [{ excerpt: "Current article text" }] });
+  expect(second?.[3]?.title).toBe(first?.[3]?.title);
+});
+
+it("checks an uncertain send with GET, never falling back or issuing a second write", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const first = posts()[0];
+  if (!first) throw new Error("no post");
+  const [account, , path, body] = first;
+  expect(stored.size).toBe(1);
+  expect([...stored.values()]).toEqual([{
+    projectId: "p-1", packetId: path.split("/").at(-1), submissionId: body?.submissionId, baseRevision: 0,
+  }]);
+  await openDialog(false);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(request.mock.calls.filter(([, method, path]) => method === "GET" && path.includes("/submissions/"))).toHaveLength(0);
+  const check = [...document.querySelectorAll("button")].find((b) => b.textContent === "Check Portal");
+  expect(check).toBeDefined();
+  failAction(Object.assign(new Error("Not visible"), { status: 404 }));
+  await act(async () => { check?.click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent again"));
+  expect(posts()).toHaveLength(1);
+  await act(async () => { check?.click(); });
+  expect(request.mock.calls.slice(-2)).toEqual([
+    [account, "GET", `${path}/submissions/${body?.submissionId}`],
+    [account, "GET", `${path}/submissions/${body?.submissionId}`],
+  ]);
+  expect(posts()).toHaveLength(1);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
+  expect(document.body.textContent).toContain("This is revision 1.");
+  await click("Done");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+});
+
+it("keeps the preview on a refused versioned send without trying the legacy route", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(Object.assign(new Error("Project is no longer available"), { status: 404 }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Project is no longer available"));
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[2]).toContain("/research-packets/");
+  expect(document.body.textContent).not.toContain("Packet sent");
+});
+
+it("only one open draft can reserve the pending slot and the other pane observes it", async () => {
+  versioned = true;
+  await openDialog();
+  const second = document.createElement("div");
+  document.body.appendChild(second);
+  try {
+    await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), second); });
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]')];
+    expect(boxes).toHaveLength(2);
+    await act(async () => { boxes[1]?.click(); });
+    const buttons = await vi.waitFor(() => {
+      const enabled = [...document.querySelectorAll("button")].filter((b) => b.textContent === "Send new packet" && !b.disabled);
+      expect(enabled).toHaveLength(2);
+      return enabled;
+    });
+    await act(async () => { buttons.forEach((b) => { b.click(); }); });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Another Browser view already has a send to check."));
+    expect(posts()).toHaveLength(1);
+  } finally { await act(async () => { render(null, second); }); second.remove(); }
+});
+
+it("does not show or check the previous account's send while another account or workspace is active", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const switchTo = (ctx: TestContext) => act(async () => {
+    client.context = ctx;
+    for (const subscriber of subscribers) subscriber(ctx);
+  });
+  await switchTo({ ...initialContext, account: "another" });
+  expect(document.body.textContent).not.toContain("Check packet send");
+  await switchTo({ ...initialContext, workspace: "workspace2" });
+  expect(document.body.textContent).not.toContain("Check packet send");
+  await switchTo(initialContext);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(posts()).toHaveLength(1);
+});
+
+it("never posts if the local check could not be durably reserved", async () => {
+  versioned = true;
+  await openDialog();
+  compareExchange.mockRejectedValueOnce(new Error("storage offline"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("storage offline"));
+  expect(posts()).toHaveLength(0);
+});
+
+it("requires an explicit second confirmation to forget a missing receipt, without resending", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  failAction(Object.assign(new Error("Not visible"), { status: 404 }));
+  await click("Check Portal");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Forget this check"));
+  await click("Forget this check…");
+  expect(document.body.textContent).toContain("does not cancel the earlier send");
+  expect(stored.size).toBe(1);
+  const findConfirm = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Forget local check");
+  const oldConfirm = need(findConfirm(), "forget confirmation");
+  const keep = need([...document.querySelectorAll("button")].find(button => button.textContent === "Keep check"), "keep check");
+  await act(async () => { keep.click(); oldConfirm.click(); });
+  expect(stored.size).toBe(1);
+  await click("Forget this check…");
+  await click("Forget local check");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not post if the app closes before the reservation returns", async () => {
+  versioned = true;
+  await openDialog();
+  const exchange = compareExchange.getMockImplementation();
+  if (!exchange) throw new Error("missing exchange fixture");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  compareExchange.mockImplementationOnce(async (...args) => {
+    const won = await exchange(...args);
+    await held;
+    return won;
+  });
+  await send(false);
+  await vi.waitFor(() => expect(stored.size).toBe(1));
+  await act(async () => { render(null, root); });
+  release();
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  expect(posts()).toHaveLength(0);
+});
+
+async function openRevision() {
+  versioned = true;
+  revisionFixture = true;
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { revisionLink, excerptOf: () => excerpt, onClose: () => {} }), root); });
+}
+
+it("does not downgrade a reviewed revision to a standalone packet", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  versioned = false;
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(document.body.textContent).toContain("This destination cannot accept packet revisions");
+  expect([...document.querySelectorAll("button")].find(b => b.textContent === "Send revised packet")?.disabled).toBe(true);
+  versioned = true;
+  await click("Check Portal again");
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[2]).toBe(`/projects/p-1/research-packets/${revisionLink.packetId}`);
+});
+
+it("opens the author’s exact saved base, carries its captured evidence, and sends one intentional revision", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  expect(document.body.textContent).toContain("Based on revision 2");
+  expect(posts()).toHaveLength(0);
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Note for Original pricing"]');
+  expect(input?.value).toBe("Original note");
+  if (input) await act(async () => { input.value = "Reviewed update"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const tab = [...document.querySelectorAll<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]')][1];
+  await act(async () => { tab?.click(); });
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 3."));
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[2]).toBe(`/projects/p-1/research-packets/${revisionLink.packetId}`);
+  expect(posts()[0]?.[3]).toMatchObject({ baseRevision: 2, title: "Original packet",
+    entries: [{ ...originalPage, note: "Reviewed update" }, { title: "Fixture A", excerpt: "Current article text" }] });
+});
+
+it("keeps a competing revision’s draft visible after the Portal refuses a stale base", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  failAction(Object.assign(new Error("Newer version"), { status: 409, detail: { code: "stale_packet_revision" } }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your draft is still here"));
+  expect(preview()?.textContent).toContain("Original exact quote");
+  expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);
+  expect(stored.size).toBe(0);
+  expect(posts()).toHaveLength(1);
+});
+
+it("copies only the reviewed notes and their page references after a newer revision wins", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  const note = document.querySelector<HTMLInputElement>('input[aria-label="Note for Original pricing"]');
+  if (!note) throw new Error("no note input");
+  await act(async () => { note.value = "  Keep this review detail  "; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  failAction(Object.assign(new Error("Newer version"), { status: 409, detail: { code: "stale_packet_revision" } }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your draft is still here"));
+  expect(copyText).not.toHaveBeenCalled();
+  copyText.mockResolvedValueOnce(false);
+  await click("Copy draft notes");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your notes are still visible"));
+  expect(preview()?.textContent).toContain("Keep this review detail");
+  await click("Copy draft notes");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft notes copied"));
+  const reviewed = "Original pricing\nhttps://old.example/pricing\nKeep this review detail";
+  expect(copyText.mock.calls).toEqual([[reviewed], [reviewed]]);
+  expect(posts()).toHaveLength(1);
+  expect(stored.size).toBe(0);
+  expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);
+});
+
+it("does not offer to revise an old or someone else’s packet", async () => {
+  fixtureLatest = 3;
+  await openRevision();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Review the latest copy"));
+  expect(preview()).toBeNull();
+  fixtureLatest = 2;
+  fixtureAuthor = "another-user";
+  await openRevision();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("could not confirm that this is your saved packet revision"));
+  expect(preview()).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+const loopback = (base: string | undefined) => {
+  const u = new URL(base ?? "");
+  if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !u.port) throw new Error("Expected disposable loopback Portal.");
+  return u;
+};
+const callFixturePortal = (upstream: URL, token: string, method: string, path: string, body?: unknown) => new Promise<PortalReply>((resolve, reject) => {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const req = httpRequest(upstream.origin + upstream.pathname.replace(/\/$/, "") + path, { method, headers: {
+    authorization: `Bearer ${token}`, ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}),
+  } }, res => {
+    let bytes = "";
+    res.setEncoding("utf8"); res.on("data", chunk => { bytes += chunk; });
+    res.on("end", () => {
+      try {
+        const response = JSON.parse(bytes);
+        (res.statusCode ?? 500) < 400 ? resolve(response) : reject(Object.assign(new Error(response?.error?.message ?? "Portal refused"), { status: res.statusCode }));
+      } catch (e) { reject(e); }
+    });
+  });
+  req.on("error", reject); req.setTimeout(2000, () => req.destroy(new Error("Loopback Portal timed out"))); req.end(payload);
+});
+
+if (process.env.MINI_P89_BROWSER_PROJECT) it("re-reviews an open Browser packet when a real Portal gains revision support", async () => {
+  const older = loopback(process.env.MINI_P89_OLDER_PORTAL);
+  const current = loopback(process.env.MINI_P44_PORTAL);
+  const { MINI_P44_FACILITATOR: author, MINI_P44_REVIEWER: teammate, MINI_P89_BROWSER_PROJECT: project } = process.env;
+  if (!author || !teammate || !project) throw new Error("Missing fixture identity.");
+  let upstream = older;
+  let snapshot = "";
+  const ordinaryFixture = request.getMockImplementation();
+  request.mockImplementation(async (account, method, path, body) => {
+    expect(account).toBe(initialContext.account);
+    const response = await callFixturePortal(upstream, author, method, path, body);
+    if (method === "POST") snapshot = response.receipt.snapshotId;
+    return response;
+  });
+  request.mockClear();
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("standalone copy"));
+    upstream = current;
+    await send();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("This starts a new packet"));
+    expect(posts()).toHaveLength(0);
+    expect(stored.size).toBe(0);
+    expect(preview()?.textContent).toContain("Current article text");
+    await send();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 1."));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[2]).toContain(`/projects/${project}/research-packets/`);
+    const received = await callFixturePortal(current, teammate, "GET", `/snapshots/${snapshot}`);
+    expect(JSON.parse(received.content)).toMatchObject({ revision: 1, entries: [{ excerpt: "Current article text" }] });
+  } finally { if (ordinaryFixture) request.mockImplementation(ordinaryFixture); }
+});
+
+if (process.env.MINI_P89_BROWSER_PROJECT) it("keeps a delayed real Portal capability check inside the account that started it", async () => {
+  const older = loopback(process.env.MINI_P89_OLDER_PORTAL);
+  const current = loopback(process.env.MINI_P44_PORTAL);
+  const { MINI_P44_FACILITATOR: author, MINI_P44_REVIEWER: reviewer, MINI_P89_BROWSER_PROJECT: project } = process.env;
+  if (!author || !reviewer || author === reviewer || !project) throw new Error("Expected two distinct fixture identities.");
+
+  const ordinaryFixture = request.getMockImplementation();
+  const legacyContext: TestContext = { account: "legacy-profile", workspace: "legacy-workspace" };
+  const changeAccount = (context: TestContext) => act(async () => {
+    client.context = context;
+    for (const subscriber of subscribers) subscriber(context);
+  });
+  const note = async (value: string) => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]');
+    expect(input).toBeDefined();
+    await act(async () => { need(input, "input").value = value; need(input, "input").dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  let delayCurrent = false;
+  let entered!: () => void;
+  const checkingCurrent = new Promise<void>(resolve => { entered = resolve; });
+  let release!: () => void;
+  const waitForSwitch = new Promise<void>(resolve => { release = resolve; });
+  let lateCheckFinished = false;
+  let legacySnapshot = "";
+  request.mockImplementation(async (account, method, path, body) => {
+    const isLegacy = account === legacyContext.account;
+    expect(account).toBe(isLegacy ? legacyContext.account : initialContext.account);
+    const reply = await callFixturePortal(isLegacy ? older : current, isLegacy ? reviewer : author, method, path, body);
+    if (!isLegacy && method === "GET" && path === "/me" && delayCurrent) {
+      delayCurrent = false;
+      entered();
+      await waitForSwitch;
+      lateCheckFinished = true;
+    }
+    if (isLegacy && method === "POST") legacySnapshot = (reply as unknown as { snapshot: { id: string } }).snapshot.id;
+    return reply;
+  });
+  request.mockClear();
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("This starts a new packet"));
+    const authorNote = "Current account's saved private note";
+    const legacyNote = "Older account's reviewed note";
+    await note(authorNote);
+    await click("Save draft on this device");
+    await vi.waitFor(() => expect(document.body.textContent).toMatch(/saved on this device/i));
+
+    delayCurrent = true;
+    await send(false);
+    await checkingCurrent;
+    await changeAccount(legacyContext);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Research · Fixture / Workshop"));
+    expect(preview()).toBeNull();
+    expect(document.body.textContent).not.toContain(authorNote);
+    const page = document.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]');
+    await act(async () => { page?.click(); });
+    await note(legacyNote);
+    expect(preview()?.textContent).toContain("standalone copy");
+
+    await act(async () => { release(); });
+    await vi.waitFor(() => expect(lateCheckFinished).toBe(true));
+    expect(posts()).toHaveLength(0);
+    expect(preview()?.textContent).toContain("standalone copy");
+    expect(preview()?.textContent).toContain(legacyNote);
+    expect(preview()?.textContent).not.toContain(authorNote);
+    await send();
+    await vi.waitFor(() => expect(legacySnapshot).not.toBe(""));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]).toEqual([legacyContext.account, "POST", expect.stringMatching(/\/orgs\/[^/]+\/snapshots$/),
+      expect.objectContaining({ projectId: project })]);
+    const saved = await callFixturePortal(older, author, "GET", `/snapshots/${legacySnapshot}`);
+    expect(JSON.parse(saved.content)).toMatchObject({ entries: [{ note: legacyNote }] });
+    expect(saved.content).not.toContain(authorNote);
+
+    await changeAccount(initialContext);
+    await click("Find saved draft");
+    await click("Restore saved draft");
+    await vi.waitFor(() => expect(preview()?.textContent ?? "").toContain(authorNote));
+    expect(preview()?.textContent).not.toContain(legacyNote);
+    expect(posts()).toHaveLength(1);
+  } finally {
+    release();
+    if (ordinaryFixture) request.mockImplementation(ordinaryFixture);
+  }
+});
+
+if (process.env.MINI_P97_BROWSER_PROJECT) it.each([
+  { transition: "navigation to a different address", url: "https://fixture.invalid/b" },
+  { transition: "a different excerpt at the same address", url: "https://fixture.invalid/a" },
+])("P97 recipient sees only the packet picked after $transition during the Portal check", async ({ url }) => {
+  const portal = loopback(process.env.MINI_P97_PORTAL);
+  const { MINI_P97_AUTHOR: author, MINI_P97_RECIPIENT: recipient, MINI_P97_BROWSER_PROJECT: project } = process.env;
+  if (!author || !recipient || author === recipient || !project) throw new Error("Expected separate fixture profiles.");
+
+  const ordinaryFixture = request.getMockImplementation();
+  const initialTabs = tabs.value;
+  const group = () => document.querySelector('[aria-label="Pages to include"]');
+  const setNote = async (label: string, value: string) => {
+    const input = group()?.querySelector<HTMLInputElement>(`input[aria-label="Note for ${label}"]`);
+    expect(input).toBeDefined();
+    await act(async () => { need(input, "input").value = value; need(input, "input").dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let shouldHold = false;
+  let waiting = false;
+  let snapshot = "";
+  request.mockImplementation(async (account, method, path, body) => {
+    expect(account).toBe(initialContext.account);
+    const response = await callFixturePortal(portal, author, method, path, body);
+    if (method === "GET" && path === "/me" && shouldHold) {
+      shouldHold = false;
+      waiting = true;
+      await gate;
+    }
+    if (method === "POST") snapshot = response.receipt.snapshotId;
+    return response;
+  });
+  request.mockClear();
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("This starts a new packet"));
+    await setNote("Fixture A", "Reviewed only for page A");
+    expect(preview()?.textContent).toContain("Reviewed only for page A");
+
+    shouldHold = true;
+    await send();
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    await act(async () => {
+      excerpt = "Replacement article text";
+      tabs.value = { tabs: [{ ...need(initialTabs.tabs[0], "initialTabs.tabs[0]"), title: "Fixture B", url }] };
+    });
+    await act(async () => release());
+    await vi.waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("A source or workspace changed"));
+    expect(posts()).toHaveLength(0);
+    expect(stored.size).toBe(0);
+    expect(document.querySelector('[aria-label="Selected pages that changed"]')?.textContent).toContain("Reviewed only for page A");
+
+    await click("Remove Fixture A from packet");
+    await act(async () => { group()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); });
+    await setNote("Fixture B", "Reviewed only for page B");
+    expect(preview()?.textContent).toContain("Reviewed only for page B");
+    await send();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 1."));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[2]).toContain(`/projects/${project}/research-packets/`);
+    expect(snapshot).not.toBe("");
+    const received = await callFixturePortal(portal, recipient, "GET", `/snapshots/${snapshot}`);
+    expect(JSON.parse(received.content)).toMatchObject({ revision: 1, entries: [
+      { url, note: "Reviewed only for page B", excerpt: "Replacement article text" },
+    ] });
+    expect(received.content).not.toContain("Reviewed only for page A");
+    expect(received.content).not.toContain("Current article text");
+  } finally {
+    release();
+    if (ordinaryFixture) request.mockImplementation(ordinaryFixture);
+    await act(async () => { tabs.value = initialTabs; });
+  }
+});
+
+it("P111 sends the exact saved draft once and keeps it private until the lost receipt is confirmed", async () => {
+  versioned = true;
+  await openDialog();
+  const field = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  const setNote = async (value: string) => { await act(async () => {
+    const input = need(field("Note for Fixture A"), "field('Note for Fixture A')");
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  }); };
+  await setNote("Private rollback checklist");
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device. Nothing was sent."));
+  expect(posts()).toHaveLength(0);
+  const saved = JSON.stringify([...stored.values()]);
+  expect(saved).toContain("Private rollback checklist");
+  expect(saved).not.toContain("https://fixture.invalid/a");
+  expect(saved).not.toContain("Current article text");
+  await openDialog(false);
+  expect(preview()).toBeNull();
+  await click("Find saved draft");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Found a private draft"));
+  await click("Restore saved draft");
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Private rollback checklist"));
+  expect(preview()?.textContent).not.toContain("Current article text");
+  expect(posts()).toHaveLength(0);
+  failAction(new Error("Fixture lost the publication response"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(posts()).toHaveLength(1);
+  expect(need(need(posts()[0], "posts()[0]")[3], "need(posts()[0], 'posts()[0]')[3]").entries).toMatchObject([{ note: "Private rollback checklist" }]);
+  expect(JSON.stringify(compareMany.mock.calls[0]?.[2].entries)).not.toContain("Private rollback checklist");
+  expect([...stored.keys()].some(k => k.includes("packet.draft"))).toBe(true);
+  await openDialog(false);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(document.body.textContent).not.toContain("Private rollback checklist");
+  fixtureUser = "other";
+  await click("Check Portal");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t check with Portal"));
+  expect(request.mock.calls.filter(([, method, path]) => method === "GET" && path.includes("/submissions/"))).toHaveLength(0);
+  fixtureUser = "me";
+  failAction(Object.assign(new Error("Missing receipt"), { status: 404 }));
+  await click("Check Portal");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent again."));
+  expect(document.body.textContent).not.toContain("Forget this check");
+  expect([...stored.keys()].some(k => k.includes("packet.draft"))).toBe(true);
+  await click("Check Portal");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
+  await click("Done");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  expect(posts()).toHaveLength(1);
+});
+
+it("P114 finds only the author's held packet without the composer and preserves newer private notes", async () => {
+  versioned = true;
+  await openDialog();
+  const note = need(document.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "document.querySelector<HTMLInputElement>('input[ar");
+  await act(async () => { note.value = "Original private notes"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device."));
+  failAction(new Error("Lost the committed reply"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const firstDraft = await readPacketDraft(client.kv, scope);
+  const newer = await makePacketDraft(scope, "New private title", [{ url: "https://fixture.invalid/a", note: "Preserve my newer private notes" }]);
+  expect(await replacePacketDraft(client.kv, scope, firstDraft, newer)).toBe(true);
+  const open = async () => { await act(async () => render(null, root)); await act(async () => render(h(PacketSendChecks, { onClose: () => {} }), root)); };
+  fixtureUser = "other";
+  await open();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No saved packet send to check here."));
+  expect(document.body.textContent).not.toContain("Check packet send");
+  fixtureUser = "me";
+  await open();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(document.body.textContent).not.toMatch(/Original private notes|Preserve my newer|New private title/);
+  expect(request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/submissions/"))).toHaveLength(0);
+  failAction(Object.assign(new Error("Not recorded"), { status: 404 }));
+  await click("Check packet send");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("The saved check is still here."));
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  [...document.querySelectorAll("button")].find(b => b.textContent === "Check packet send")?.focus();
+  await click("Check packet send");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Portal confirmed packet revision 1."));
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Close"));
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  expect(posts()).toHaveLength(1);
+  expect([...stored.keys()].some(k => k.includes("packet.pending"))).toBe(false);
+});
+
+it("P114 project check does not surface another project's send or apply a late receipt after switching", async () => {
+  versioned = true;
+  await openDialog();
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device."));
+  failAction(new Error("Lost the committed reply"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const setProject = (project: string) => act(async () => {
+    client.context = { ...initialContext, org: "org-1", project };
+    for (const subscriber of subscribers) subscriber(client.context);
+  });
+  const open = async (menu = false) => {
+    await act(async () => render(null, root));
+    await act(async () => render(h(PacketSendChecks, { onClose: menu ? () => {} : undefined }), root));
+  };
+  const receipts = () => request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/submissions/"));
+  await act(async () => render(null, root));
+  await setProject("p-2");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send to check here."));
+  expect(receipts()).toHaveLength(0);
+  await open(true);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(receipts()).toHaveLength(0);
+  await setProject("p-1");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  let late!: (value: unknown) => void;
+  nextAction = () => new Promise(resolve => { late = resolve; });
+  await click("Check packet send");
+  await vi.waitFor(() => expect(receipts()).toHaveLength(1));
+  const sentPath = need(receipts()[0], "receipts()[0]")[2];
+  await setProject("p-2");
+  await act(async () => late({ packetId: sentPath.split("/")[4], receipt: { snapshotId: "saved-1", revision: 1, publishedAt: 1, readable: true } }));
+  expect(root.textContent).not.toContain("Portal confirmed");
+  await setProject("p-1");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  await click("Check packet send");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed packet revision 1."));
+  expect(posts()).toHaveLength(1);
+});
+
+it("P111 does not attach a saved note to a page that changed", async () => {
+  const original = tabs.value;
+  try {
+    const input = need(document.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "document.querySelector<HTMLInputElement>('input[ar");
+    await act(async () => { input.value = "Only for the earlier page"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Save draft on this device");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+    tabs.value = { tabs: [{ ...need(original.tabs[0], "original.tabs[0]"), url: "https://fixture.invalid/changed", title: "Changed page" }] };
+    await openDialog(false);
+    await click("Find saved draft");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Found a private draft"));
+    await click("Restore saved draft");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("The draft was not restored"));
+    expect(preview()).toBeNull();
+    await click("Copy saved notes");
+    await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("Only for the earlier page"));
+    expect(posts()).toHaveLength(0);
+  } finally { tabs.value = original; }
+});
+
+it("P111 does not display a saved draft after the account alias is rebound to another user", async () => {
+  const note = need(document.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "document.querySelector<HTMLInputElement>('input[ar");
+  await act(async () => { note.value = "Only Alice may restore this"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  await openDialog(false);
+  fixtureUser = "other";
+  await click("Find saved draft");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("The Portal account changed."));
+  expect(document.body.textContent).not.toContain("Only Alice may restore this");
+  await openDialog(false);
+  await click("Find saved draft");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No private draft"));
+  expect(stored.size).toBe(1);
+  expect(posts()).toHaveLength(0);
+});
+
+it("P111 requires a new private save when the reviewed notes differ, and never falls back if the atomic host refuses", async () => {
+  versioned = true;
+  await openDialog();
+  const note = async (value: string) => act(async () => {
+    const field = need(document.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "document.querySelector<HTMLInputElement>('input[ar");
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await note("The saved note");
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  await note("The changed note");
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your saved draft differs from this review."));
+  expect(posts()).toHaveLength(0);
+  expect(compareMany).not.toHaveBeenCalled();
+  expect(JSON.stringify([...stored.values()])).toContain("The saved note");
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(JSON.stringify([...stored.values()])).toContain("The changed note"));
+  compareMany.mockRejectedValueOnce(new Error("This host cannot hold a draft atomically"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This host cannot hold a draft atomically"));
+  expect(posts()).toHaveLength(0);
+  expect([...stored.keys()]).toHaveLength(1);
+  expect(JSON.stringify([...stored.values()])).toContain("The changed note");
+});
+
+it("P111 never sends held private notes if the Portal account changes during reservation", async () => {
+  versioned = true;
+  await openDialog();
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  const original = need(compareMany.getMockImplementation(), "compareMany.getMockImplementation()");
+  compareMany.mockImplementationOnce(async (...args) => {
+    const result = await original(...args);
+    fixtureUser = "other";
+    return result;
+  });
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("nothing was sent."));
+  expect(posts()).toHaveLength(0);
+  expect([...stored.keys()].filter(key => key.includes("packet.pending"))).toHaveLength(0);
+  expect([...stored.keys()].some(key => key.includes("packet.draft"))).toBe(true);
+});
+
+it("P111 retains private notes and releases the send hold after a definite stale-revision refusal", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  failAction(Object.assign(new Error("Newer version"), { status: 409, detail: { code: "stale_packet_revision" } }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your draft is still here."));
+  expect(posts()).toHaveLength(1);
+  expect([...stored.keys()].every(key => key.includes("packet.draft"))).toBe(true);
+  expect(JSON.stringify([...stored.values()])).toContain("Original note");
+  expect(document.body.textContent).not.toContain("Check packet send");
+});
+
+it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer private draft", async () => {
+  versioned = closureSupported = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const address = { projectId: scope.projectId, packetId: "reserved-browser-packet", submissionId: "r1.portal-issued-identifier", baseRevision: 0 };
+  const first = await makePacketDraft(scope, "Private original notes", [{ url: "https://example.com/a", note: "Original draft" }]);
+  const newer = await makePacketDraft(scope, "Private newer notes", [{ url: "https://example.com/a", note: "Newer draft" }]);
+  expect(await replacePacketDraft(client.kv, scope, undefined, first)).toBe(true);
+  expect(await reservePacketDraftSend(client as unknown as Parameters<typeof reservePacketDraftSend>[0], scope, first, address)).toBe(true);
+  expect(await replacePacketDraft(client.kv, scope, first, newer)).toBe(true);
+  const openCheck = async () => {
+    await act(async () => render(null, root));
+    await act(async () => render(h(PacketSendChecks, { onClose: () => {} }), root));
+  };
+
+  closureSupported = false;
+  await openCheck();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  expect(root.textContent).not.toContain("Review closing send");
+  closureSupported = true;
+  await openCheck();
+  await click("Review closing send");
+  expect(root.textContent).toContain("An already published packet stays shared.");
+  expect(posts()).toHaveLength(0);
+  const keep = need([...root.querySelectorAll("button")].find(button => button.textContent === "Keep send check"), "keep packet check");
+  const previous = need([...root.querySelectorAll("button")].find(button => button.textContent === "Confirm closing send"), "close confirmation");
+  await act(async () => { keep.click(); previous.click(); });
+  expect(posts()).toHaveLength(0);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await click("Review closing send");
+  const control = (name: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name), name);
+  await act(async () => {
+    control("Close").click();
+    control("Confirm closing send").click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(posts()).toHaveLength(0);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await openCheck();
+  await click("Review closing send");
+  failAction(new Error("Portal closed the send but its reply was lost."));
+  await click("Confirm closing send");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));
+  expect(root.textContent).not.toContain("Review closing send");
+  expect(posts()).toEqual([["fixture", "POST", `/projects/p-1/research-packets/${address.packetId}/submissions/${address.submissionId}/close`, { baseRevision: 0 }]]);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await openCheck();
+  nextAction = () => ({ ...address, projectId: "elsewhere", state: "closed_without_publication", closedAt: 40 });
+  await click("Check packet send");
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check this packet."));
+  expect([...stored.keys()].some(k => k.includes("packet.pending"))).toBe(true);
+  nextAction = () => ({ ...address, state: "closed_without_publication", closedAt: 40 });
+  await click("Check packet send");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal closed this send without publishing it."));
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  expect(posts()).toHaveLength(1);
+  expect([...stored.keys()].some(k => k.includes("packet.pending"))).toBe(false);
+  expect(root.textContent).not.toContain("Newer draft");
+});
+
+it("P121 reopens a lost preparation, checks with GET, and sends only after an explicit fresh review", async () => {
+  versioned = closureSupported = prepareSupported = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  // The saved draft accepts eligible public page addresses only.
+  tabs.value = { tabs: [{ id: "one", title: "Fixture A", url: "https://example.com/a", private: false }] };
+  await openDialog();
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(root.textContent).toContain("Draft saved on this device."));
+  failAction(new Error("Portal saved the reservation but its reply was lost."));
+  await click("Prepare saved packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check the preparation before sending."));
+  const marker = need((await readDraftPreparation(client.kv, scope)), "(await readDraftPreparation(client.kv, scope))");
+  expect(marker.request.projectId).toBe("p-1");
+  const path = `/projects/p-1/research-packets/${marker.request.packetId}`;
+  expect(posts()).toEqual([["fixture", "POST", `${path}/reservations`, { baseRevision: 0, prepareKey: marker.request.prepareKey }]]);
+  expect([...stored.keys()].some(k => k.endsWith("packet.pending.fixture"))).toBe(false);
+  // SQLite/serde can return object keys in a different order. The binding is by value, not insertion order.
+  const rawKey = need([...stored.keys()].find(key => key.endsWith(".preparation")), "[...stored.keys()].find(key => key.endsWith('.prep");
+  stored.set(rawKey, JSON.parse(JSON.stringify(stored.get(rawKey), (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)));
+  await openDialog(false);
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved preparation needs a check."));
+  expect(posts()).toHaveLength(1);
+  nextAction = () => ({ ...marker.request, submissionId: "r1.exact-managed-receipt", expiresAt: 900 });
+  await click("Check preparation");
+  await vi.waitFor(() => expect(root.textContent).toContain("Preparation confirmed."));
+  expect(request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/reservations/")))
+    .toEqual([["fixture", "GET", `${path}/reservations/${marker.request.prepareKey}`]]);
+  expect(posts()).toHaveLength(1);
+  await click("Find saved draft");
+  await click("Restore saved draft");
+  await click("Send reviewed packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("Packet sent"));
+  expect(posts()).toHaveLength(2);
+  expect(posts()[1]?.[2]).toBe(path);
+  expect(posts()[1]?.[3]).toMatchObject({ submissionId: "r1.exact-managed-receipt" });
+  expect(await readDraftPreparation(client.kv, scope)).toBeUndefined();
+});
+
+it("P121 never publishes newer notes with an older preparation and can discard only that preparation", async () => {
+  versioned = closureSupported = prepareSupported = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  tabs.value = { tabs: [{ id: "one", title: "Fixture A", url: "https://example.com/a", private: false }] };
+  await openDialog();
+  await click("Save draft on this device");
+  failAction(new Error("Portal reservation reply was lost"));
+  await click("Prepare saved packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check the preparation before sending."));
+  const marker = need((await readDraftPreparation(client.kv, scope)), "(await readDraftPreparation(client.kv, scope))");
+  const previous = await readPacketDraft(client.kv, scope);
+  const updated = await makePacketDraft(scope, "New private title", [{ url: "https://example.com/a", note: "Newer private note" }]);
+  expect(await replacePacketDraft(client.kv, scope, previous, updated)).toBe(true);
+  await openDialog(false);
+  nextAction = () => ({ ...marker.request, submissionId: "r1.exact-managed-receipt", expiresAt: 900 });
+  await click("Check preparation");
+  await click("Find saved draft");
+  await click("Restore saved draft");
+  await click("Send reviewed packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("The preparation or saved draft changed."));
+  expect(posts()).toHaveLength(1);
+  expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+  await click("Review discarding preparation");
+  await click("Discard preparation only");
+  expect(await readDraftPreparation(client.kv, scope)).toBeUndefined();
+  expect(await readPacketDraft(client.kv, scope)).toEqual(updated);
+  expect(posts()).toHaveLength(1);
+});
+
+if (process.env.MINI_P121_COMPOSER_PHASE) it("uses the installed Browser composer for the real preparation boundary", async () => {
+  const phase = process.env.MINI_P121_COMPOSER_PHASE;
+  const host = loopback(process.env.MINI_P121_HOST);
+  const { MINI_P121_TOKEN: token, MINI_P121_ACCOUNT: account, MINI_P121_WORKSPACE: workspace,
+    MINI_P121_ORG: org, MINI_P121_PROJECT: project } = process.env;
+  if (!token || !account || !workspace || !org || !project || !["prepare", "check_preparation", "recover", "restore_missing", "drop_publication", "restore_publication"].includes(phase ?? "")) {
+    throw new Error("Missing disposable installed Browser context.");
+  }
+  client.context = { account, workspace, org, project };
+  const initialGet = client.kv.get;
+  const initialSend = need(request.getMockImplementation(), "request.getMockImplementation()");
+  const initialExchange = need(compareExchange.getMockImplementation(), "compareExchange.getMockImplementation()");
+  const initialMany = need(compareMany.getMockImplementation(), "compareMany.getMockImplementation()");
+  const call = (method: string, path: string, body?: unknown) => callFixturePortal(host, token, method, path, body);
+  const cap = (operation: string, body: unknown) => call("POST", `/api/v1/cap/storage.kv/${operation}`, body);
+  const writes: string[] = [], exactReads: string[] = [], sendReads: string[] = [];
+  let dropped = false;
+  let missingAfterRestore = false;
+  request.mockImplementation(async (boundAccount, method, path, body) => {
+    expect(boundAccount).toBe(account);
+    if (method === "POST") writes.push(path);
+    if (method === "GET" && path.includes("/reservations/")) exactReads.push(path);
+    if (method === "GET" && path.includes("/submissions/")) sendReads.push(path);
+    const result = await call(method, `/api/v1/portal/${encodeURIComponent(account)}${path}`, body).catch(error => {
+      if (method === "GET" && ((phase === "restore_missing" && path.includes("/reservations/"))
+        || (phase === "restore_publication" && path.includes("/submissions/")))) {
+        missingAfterRestore = error.status === 404;
+      }
+      throw error;
+    });
+    if (phase === "prepare" && method === "POST" && path.endsWith("/reservations") && !dropped) {
+      dropped = true;
+      throw new Error("The fixture withheld a committed preparation response.");
+    }
+    if (phase === "drop_publication" && method === "POST" && /\/research-packets\/[^/]+$/.test(path)) {
+      dropped = true;
+      throw new Error("The fixture withheld a committed publication response.");
+    }
+    return result;
+  });
+  client.kv.get = async <T,>(key: string, expectedWorkspace: string = workspace) => {
+    const value = await cap("getGuarded", { key, expectedWorkspace }) as unknown as { value?: T | null };
+    return value.value ?? undefined;
+  };
+  const guarded = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
+  compareExchange.mockImplementation(async (key, expected, replacement, expectedWorkspace) => {
+    const response = await cap("compareExchange", { key, expected: guarded(expected), replacement: guarded(replacement), expectedWorkspace });
+    return (response as unknown as { swapped: boolean }).swapped;
+  });
+  compareMany.mockImplementation(async (capability, operation, batch) => {
+    expect([capability, operation]).toEqual(["storage.kv", "compareExchangeMany"]);
+    return await cap(operation, batch) as unknown as { swapped: boolean };
+  });
+  const priorTabs = tabs.value;
+  tabs.value = { tabs: [{ id: "one", title: "Fixture A", url: "https://example.com/a", private: false }] };
+  try {
+    if (phase === "prepare") {
+      await openDialog();
+      await click("Save draft on this device");
+      await click("Prepare saved packet");
+      await vi.waitFor(() => expect(root.textContent).toContain("Check the preparation before sending."));
+      expect(dropped).toBe(true);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatch(/\/reservations$/);
+      expect(exactReads).toHaveLength(0);
+    } else if (phase === "check_preparation") {
+      const me = await call("GET", `/api/v1/portal/${encodeURIComponent(account)}/me`) as unknown as { user: { id: string } };
+      const saved = need(await readDraftPreparation(client.kv, { account, workspace, author: me.user.id }), "original preparation");
+      const { scope, request: original } = saved;
+      const draft = await readPacketDraft(client.kv, scope);
+      await act(async () => render(null, root));
+      await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+      await vi.waitFor(() => expect(root.textContent).toContain("A saved packet preparation needs a check"));
+      expect(root.textContent).not.toMatch(/Newer rendered composer draft|This exact newer note/);
+      expect(exactReads).toEqual([]);
+      await click("Check preparation");
+      await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the preparation. Nothing was sent."));
+      expect(exactReads).toEqual([`/projects/${encodeURIComponent(project)}/research-packets/${encodeURIComponent(original.packetId)}/reservations/${encodeURIComponent(original.prepareKey)}`]);
+      expect(writes).toEqual([]);
+      expect(sendReads).toEqual([]);
+      expect(await readDraftPreparation(client.kv, scope)).toEqual(saved);
+      expect(await readPacketDraft(client.kv, scope)).toEqual(draft);
+    } else if (phase === "restore_publication") {
+      const { readPacketSend } = await import("../packetSendJournal");
+      const held = await readPacketSend(client.kv, { account, workspace });
+      if (!held) throw new Error("The original publication check disappeared before reopen.");
+      await openDialog(false);
+      await vi.waitFor(() => expect([...root.querySelectorAll("button")].find(b => b.textContent === "Check packet send")?.disabled).toBe(false));
+      expect(sendReads).toEqual([]);
+      expect(writes).toEqual([]);
+      expect(root.textContent).not.toContain("This exact newer note");
+      await click("Check packet send");
+      await vi.waitFor(() => expect(root.textContent).toContain("The saved check is still here. Nothing was sent again."));
+      expect(missingAfterRestore).toBe(true);
+      expect(writes).toEqual([]);
+      expect(exactReads).toEqual([]);
+      expect(sendReads).toEqual([`/projects/${encodeURIComponent(project)}/research-packets/${encodeURIComponent(held.packetId)}/submissions/${encodeURIComponent(held.submissionId)}`]);
+      expect(await readPacketSend(client.kv, { account, workspace })).toEqual(held);
+      expect(root.textContent).not.toContain("Portal confirmed packet revision");
+    } else {
+      await openDialog(false);
+      await vi.waitFor(() => expect(root.textContent).toContain("A saved preparation needs a check."));
+      expect(writes).toHaveLength(0);
+      await click("Check preparation");
+      if (phase === "restore_missing") {
+        await vi.waitFor(() => expect(root.textContent).toContain("Portal couldn't confirm this preparation."));
+        expect(missingAfterRestore).toBe(true);
+        const { readDraftPreparation } = await import("../packetDraftJournal");
+        const me = await call("GET", `/api/v1/portal/${encodeURIComponent(account)}/me`) as unknown as { user: { id: string } };
+        const saved = await readDraftPreparation(client.kv, { account, workspace, author: me.user.id });
+        if (!saved) throw new Error("The original saved preparation disappeared after the check.");
+        const exactPath = `/projects/${encodeURIComponent(project)}/research-packets/${encodeURIComponent(saved.request.packetId)}`;
+        expect(exactReads).toEqual([`${exactPath}/reservations/${encodeURIComponent(saved.request.prepareKey)}`]);
+        expect(writes).toEqual([]);
+        expect(root.textContent).toContain("A saved preparation needs a check.");
+        expect(root.textContent).not.toContain("Send reviewed packet");
+        await click("Find saved draft");
+        await click("Restore saved draft");
+        await vi.waitFor(() => expect(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]')?.value)
+          .toBe("This exact newer note needed a fresh review"));
+        expect(writes).toEqual([]);
+        return;
+      }
+      await vi.waitFor(() => expect(root.textContent).toContain("Preparation confirmed."));
+      expect(exactReads).toHaveLength(1);
+      expect(writes).toHaveLength(0);
+      await click("Find saved draft");
+      await click("Restore saved draft");
+      await click("Send reviewed packet");
+      if (phase === "drop_publication") {
+        await vi.waitFor(() => expect([...root.querySelectorAll("button")].find(b => b.textContent === "Check packet send")?.disabled).toBe(false));
+        expect(dropped).toBe(true);
+        expect(sendReads).toEqual([]);
+        expect(writes).toEqual([need(exactReads[0], "exactReads[0]").split("/reservations/")[0]]);
+        return;
+      }
+      await vi.waitFor(() => expect(root.textContent).toContain("The preparation or saved draft changed."));
+      expect(writes).toHaveLength(0);
+      await click("Review discarding preparation");
+      await click("Discard preparation only");
+      await click("Prepare saved packet");
+      await vi.waitFor(() => expect(root.textContent).toContain("Preparation confirmed."));
+      expect(writes).toHaveLength(1);
+      expect(writes[0]).toMatch(/\/reservations$/);
+      await click("Send reviewed packet");
+      await vi.waitFor(() => expect(root.textContent).toContain("Packet sent"));
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toBe(need(writes[0], "writes[0]").replace(/\/reservations$/, ""));
+      await click("Done");
+      await vi.waitFor(async () => {
+        const { readPacketSend } = await import("../packetSendJournal");
+        expect(await readPacketSend(client.kv, { account, workspace })).toBeUndefined();
+      });
+    }
+  } finally {
+    await act(async () => render(null, root));
+    tabs.value = priorTabs; client.kv.get = initialGet;
+    request.mockImplementation(initialSend);
+    compareExchange.mockImplementation(initialExchange);
+    compareMany.mockImplementation(initialMany);
+  }
+}, 15000);
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
+it("P168 checks a lost preparation outside the composer without changing a newer draft or sending", async () => {
+  versioned = closureSupported = prepareSupported = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  tabs.value = { tabs: [{ id: "one", title: "Fixture A", url: "https://example.com/a", private: false }] };
+  await openDialog();
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(root.textContent).toContain("Draft saved on this device."));
+  failAction(new Error("Lost the preparation reply"));
+  await click("Prepare saved packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check the preparation before sending."));
+  const marker = need(await readDraftPreparation(client.kv, scope), "saved preparation");
+  const draft = await readPacketDraft(client.kv, scope);
+  const newer = await makePacketDraft(scope, "New private title", [{ url: "https://example.com/a", note: "New private note" }]);
+  expect(await replacePacketDraft(client.kv, scope, draft, newer)).toBe(true);
+  const setProject = (project: string) => act(async () => {
+    client.context = { ...initialContext, org: "org-1", project };
+    for (const subscriber of subscribers) subscriber(client.context);
+  });
+  const open = async () => {
+    await act(async () => render(null, root));
+    await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+  };
+  const lookups = () => request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/reservations/"));
+  await setProject("p-2");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  expect(root.textContent).not.toContain("Check preparation");
+  await setProject("p-1");
+  fixtureUser = "other";
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  expect(root.textContent).not.toContain("Check preparation");
+  fixtureUser = "me";
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check preparation"));
+  expect(lookups()).toHaveLength(0);
+  expect(root.textContent).not.toMatch(/New private (title|note)/);
+  const receipt = { ...marker.request, submissionId: "r1.exact-managed-receipt", expiresAt: 900 };
+  let late!: (value: unknown) => void;
+  nextAction = () => new Promise(resolve => { late = resolve; });
+  await click("Check preparation");
+  await vi.waitFor(() => expect(lookups()).toHaveLength(1));
+  await setProject("p-2");
+  await act(async () => late(receipt));
+  expect(root.textContent).not.toContain("Portal confirmed");
+  await setProject("p-1");
+  await open();
+  nextAction = () => ({ ...receipt, prepareKey: "some_other_prepare_key" });
+  await click("Check preparation");
+  await vi.waitFor(() => expect(root.textContent).toContain("couldn’t confirm this preparation"));
+  nextAction = () => receipt;
+  await click("Check preparation");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the preparation. Nothing was sent."));
+  expect(lookups()).toEqual(Array(3).fill(["fixture", "GET", `/projects/p-1/research-packets/${marker.request.packetId}/reservations/${marker.request.prepareKey}`]));
+  expect(posts()).toHaveLength(1);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+});

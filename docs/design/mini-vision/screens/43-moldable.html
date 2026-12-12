@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 43 Moldable by talking</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Moldable, verbatim from apps/moldable/src/styles.css (shell, Play, dock and panes, views), scoped under .mk-app; .mo fills the pane. */
+.mk-app .mo { display: flex; flex-direction: column; height: 100%; min-width: 0; color: var(--ink); background: var(--ground); font-size: var(--fs-sm); }
+.mk-app .mo * { box-sizing: border-box; }
+.mk-app .mo [hidden] { display: none !important; }
+.mk-app .mo p { margin: 0; }
+.mk-app .mo-spacer { flex: 1; }
+.mk-app .mo-note { color: var(--muted); font-size: var(--fs-sm); padding: 6px 2px; }
+.mk-app .mo-row-gap { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mk-app .mo-sub { margin: 8px 0 4px; font-size: var(--fs-meta); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.mk-app .mo-nav { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--hair); flex: none; }
+.mk-app .mo-nav .mini-tabs { border-bottom: 0; }
+.mk-app .mo-nav .mini-tabs > button { min-height: 36px; padding: 0 2px; }
+.mk-app .mo-tab { display: inline-flex; align-items: center; gap: 6px; }
+.mk-app .mo-body { position: relative; flex: 1; min-height: 0; display: flex; }
+.mk-app .mo-surface { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.mk-app .mo-fill { min-height: 100%; }
+.mk-app .mo-split { flex: none; background: var(--hair); }
+.mk-app .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
+.mk-app .mo-split:hover, .mk-app .mo-split:focus-visible { background: var(--accent); }
+.mk-app .mo-play { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 100%; }
+.mk-app .mo-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mk-app .mo-coach { padding: 10px 12px; border-radius: var(--r-lg); background: var(--agent-wash); display: flex; flex-direction: column; gap: 8px; }
+.mk-app .mo-result { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.mk-app .mo-done { display: flex; align-items: center; gap: 6px; color: var(--ok-ink); }
+.mk-app .mo-error { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
+.mk-app .mo-dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--ground); animation: mo-in var(--dur-fast) ease-out; }
+.mk-app .mo-body[data-layout="right"] .mo-dock { width: var(--dock); flex: none; }
+.mk-app .mo-dock-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-bottom: 1px solid var(--hair); flex: none; }
+.mk-app .mo-crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.mk-app .mo-crumb { min-height: 28px; max-width: 160px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .mo-crumb:hover { background: var(--hover); }
+.mk-app .mo-crumb[aria-current] { color: var(--ink); font-weight: 600; }
+.mk-app .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
+.mk-app .mo-pane { flex: 1 0 320px; min-width: 320px; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); animation: mo-in var(--dur-fast) ease-out; }
+.mk-app .mo-pane:focus-within { background: var(--raised); border-top-color: var(--accent); }
+.mk-app .mo-pane-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0 12px; }
+.mk-app .mo-pane-title { margin: 0; font-size: var(--fs-title); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .mo-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 2px; padding: 4px 8px; overflow-x: auto; background: inherit; border-bottom: 1px solid var(--hair); }
+.mk-app .mo-tabs [role="tab"] { min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
+.mk-app .mo-tabs [role="tab"]:hover { background: var(--hover); }
+.mk-app .mo-tabs [role="tab"][aria-selected="true"] { background: var(--sel); color: var(--ink); font-weight: 600; }
+.mk-app .mo-panel { padding: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mk-app .mo-notice { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--r-md); background: var(--warn-wash); color: var(--ink); }
+.mk-app .mo-code { margin: 0; padding: 6px 0; font: 12px/1.6 var(--mono); border-radius: var(--r-md); background: var(--raised); overflow: auto; }
+.mk-app .mo-line { display: block; padding: 0 10px; white-space: pre; }
+.mk-app .mo-row { display: flex; align-items: center; gap: 8px; min-height: var(--row); padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.mk-app .mo-row:hover { background: var(--hover); }
+.mk-app .mo-detail { margin-left: auto; color: var(--muted); font-size: var(--fs-meta); font-family: var(--mono); }
+@keyframes mo-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mk-app .mo *, .mk-app .mo *::before, .mk-app .mo *::after { animation: none !important; transition: none !important; } }
+
+/* Screen only: the diff hunks are the kit's .mini-check rows over a .mo-code block; added/removed lines take the ok/danger washes.
+   The view's amount bar and age warning reuse .mo-bar's accent and the kit's warn pill. */
+.mk-app .md-hunk { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .md-hunk.off { opacity: .55; }
+.mk-app .md-hunk .mo-code { background: var(--wash); }
+.mk-app .md-add { background: var(--ok-wash); color: var(--ok-ink); }
+.mk-app .md-del { background: var(--danger-wash); color: var(--danger-ink); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.mk-app .md-bar { display: inline-block; height: 8px; border-radius: 2px; background: var(--accent); vertical-align: middle; margin-right: 6px; }
+.mk-app .tbl tr.md-g td { height: 30px; font-weight: 600; background: var(--wash); }
+.mk-app .tbl tr.md-new td { background: color-mix(in srgb, var(--ok-wash) 60%, transparent); }
+.mk-app .md-warn { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: calc(11px * var(--text-scale)); padding: 2px 6px; border-radius: 999px; background: var(--warn-wash); color: var(--warn-ink); font-weight: 500; }
+.mk-app .md-you { align-self: flex-end; max-width: 85%; padding: 7px 10px; border-radius: var(--r-lg); background: var(--fill2); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const ROWS = [["#1042", "Maya Lind", "open", 240, 9], ["#1043", "Dev Patel", "shipped", 90, 2], ["#1044", "Maya Lind", "open", 410, 3], ["#1045", "Iris Moreau", "shipped", 150, 12], ["#1046", "Dev Patel", "open", 60, 8], ["#1047", "Iris Moreau", "open", 320, 1], ["#1048", "Dev Patel", "open", 185, 11]];
+  const HUNKS = {
+    group: { t: "Layout", d: "Group rows by owner", c: ['- rows.sortBy("status")', '+ rows.groupBy("owner")'] },
+    hide: { t: "Data", d: "Hide shipped orders", c: ['+ rows.filter(r => r.status != "shipped")'] },
+    warn: { t: "Style", d: "Warn on orders older than 7 days", c: ['+ cell("age").warnIf(v => v > 7)'] },
+    bars: { t: "Style", d: "Draw amounts as bars", c: ['- cell("amount").text()', '+ cell("amount").bar(max: 500)'] },
+  };
+  const SURF = [["play", "Play", "zap"], ["notebook", "Notebook", "book"], ["examples", "Examples", "check"], ["code", "Code", "folder"], ["tools", "Tools", "puzzle"]];
+  const S = { surface: "play", applied: { group: 0, hide: 0, warn: 0, bars: 0 }, pend: null, dock: 42, chat: [], tools: [["Orders by status", "View · rows from orders.csv"], ["Late orders digest", "Snippet · runs Mondays"]], tab: "ask" };
+
+  const page = `<div class="mk-app"><div class="mini-root mo" data-layout="right">
+    <header class="mo-nav"><div role="tablist" aria-label="Surfaces" class="mini-tabs" id="md-surf">${SURF.map(([v, l, ic], i) => `<button type="button" role="tab" data-s="${v}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"${i === 0 ? ' style="color:var(--ink);box-shadow:inset 0 -2px 0 var(--ink)"' : ""}><span class="mo-tab" title="${l}">${I(ic, 14)}<span class="mo-tab-label">${l}</span></span></button>`).join("")}</div>
+      <span class="mo-spacer"></span><button type="button" class="ib" id="md-dockbtn" aria-label="Hide inspector" aria-pressed="true" title="Hide inspector">${I("sidepanel", 15)}</button><button type="button" class="ib" aria-label="Search everything" title="Search everything (⌘K)">${I("search", 15)}</button></header>
+    <div class="mo-body" data-layout="right" id="md-body" style="--dock:42%">
+      <main class="mo-surface" role="tabpanel" aria-label="Play" tabindex="-1" id="md-surface"></main>
+      <div class="mo-split" role="separator" tabindex="0" aria-label="Resize inspector" aria-orientation="vertical" aria-valuenow="42" aria-valuemin="25" aria-valuemax="80" id="md-split"></div>
+      <aside class="mo-dock" aria-label="Inspector" id="md-dock">
+        <div class="mo-dock-head"><nav class="mo-crumbs" aria-label="Inspector path"><button type="button" class="mo-crumb">Orders by status</button><span class="muted" aria-hidden="true">›</span><button type="button" class="mo-crumb" aria-current="page">Change it</button></nav><span class="mo-spacer"></span><button type="button" class="ib" id="md-close" aria-label="Close inspector" title="Close inspector">${I("x", 13)}</button></div>
+        <div class="mo-panes"><section class="mo-pane" aria-label="Change by talking">
+          <div class="mo-pane-head"><h2 class="mo-pane-title">Change by talking</h2><span class="mo-spacer"></span><span class="kbd" title="Ask from anywhere in Moldable">⌘⇧K</span></div>
+          <div class="mo-tabs" role="tablist" aria-label="Inspector views"><button type="button" role="tab" aria-selected="true" data-t="ask" id="md-t-ask">Ask</button><button type="button" role="tab" aria-selected="false" data-t="code" id="md-t-code" tabindex="-1">View code</button></div>
+          <div class="mo-panel" id="md-panel"></div>
+        </section></div>
+      </aside>
+    </div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", user: "Sam Rivera", pins: ["browser", "notes", "moldable", "files", "terminal"], sections: [
+      { title: "Moldable", rows: [{ app: "moldable", title: "Orders by status", sel: true }, { app: "moldable", title: "Late orders digest" }] },
+      { title: "Files", rows: [{ app: "files", title: "orders.csv", meta: "7 rows" }] },
+    ] },
+    title: "Moldable", sub: "Orders by status", island: null,
+    panes: [{ app: "moldable", appName: "Moldable", title: "Orders by status", html: page }],
+  });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+
+  const eff = () => { const c = Object.assign({}, S.applied); if (S.pend) for (const k in S.pend) if (S.pend[k]) c[k] = 1; return c; };
+  function viewHtml() {
+    const c = eff();
+    const rows = ROWS.filter((x) => !(c.hide && x[2] === "shipped"));
+    const line = (x) => `<tr><td class="mono">${x[0]}</td><td>${esc(x[1])}</td><td>${x[2] === "shipped" ? `<span class="muted">shipped</span>` : "open"}</td><td class="num">${c.bars ? `<span class="md-bar" style="width:${Math.round(x[3] / 5)}px" aria-hidden="true"></span>` : ""}$${x[3]}</td><td class="num">${x[4]} d${c.warn && x[4] > 7 ? `<span class="md-warn">${I("warn", 10)}older than 7 days</span>` : ""}</td></tr>`;
+    let body;
+    if (c.group) { const owners = [...new Set(rows.map((x) => x[1]))].sort(); body = owners.map((o) => `<tr class="md-g"><td colspan="5">${esc(o)} <span class="muted" style="font-weight:400">· ${rows.filter((x) => x[1] === o).length}</span></td></tr>` + rows.filter((x) => x[1] === o).map(line).join("")).join(""); }
+    else body = rows.slice().sort((a, b) => (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0)).map(line).join("");
+    const preview = !!S.pend;
+    return `<div class="mo-play">
+      <div class="mo-toolbar"><strong style="font-size:var(--fs-title)">Orders by status</strong><span class="muted">${rows.length} of ${ROWS.length} orders · orders.csv</span><span class="mo-spacer"></span><button type="button" class="btn sm" id="md-askbtn">${I("agent", 13)}Change by talking</button></div>
+      ${preview ? `<div class="mo-notice" role="status">${I("eye", 14)}<span>Previewing changes. Nothing is saved until you apply.</span></div>` : ""}
+      <div class="mo-result" style="padding:4px 0"><table class="tbl" aria-label="Orders"><thead><tr><th>Order</th><th>Owner</th><th>Status</th><th>Amount</th><th>Age</th></tr></thead><tbody>${body}</tbody></table></div>
+      <p class="mo-note">The view is a defineView in <span class="mono">orders.view</span>. Asking changes that file, one part at a time.</p>
+    </div>`;
+  }
+  function toolsHtml() {
+    return `<div class="mo-play"><div class="mo-sub">Tools</div><div class="mo-result" style="padding:6px">${S.tools.map(([t, d]) => `<div class="mo-row">${I("puzzle", 14)}<span>${esc(t)}</span><span class="mo-detail">${esc(d)}</span></div>`).join("")}</div><p class="mo-note">Parts you apply from a conversation save here as a Tool you can open, share or undo.</p></div>`;
+  }
+  function drawSurface() {
+    $("#md-surface").setAttribute("aria-label", SURF.find((s) => s[0] === S.surface)[1]);
+    $("#md-surface").innerHTML = `<div class="mo-fill">${S.surface === "play" ? viewHtml() : S.surface === "tools" ? toolsHtml() : `<div class="mo-play"><p class="mo-note">This screen shows Play and Tools. ${esc(SURF.find((s) => s[0] === S.surface)[1])} is where it always is.</p></div>`}</div>`;
+  }
+  const codeLine = (l) => `<span class="mo-line ${l[0] === "+" ? "md-add" : l[0] === "-" ? "md-del" : ""}">${esc(l)}</span>`;
+  function drawPanel() {
+    if (S.tab === "code") {
+      const c = S.applied;
+      const src = ["defineView(\"Orders by status\", rows => {", c.group ? '  rows.groupBy("owner")' : '  rows.sortBy("status")', ...(c.hide ? ['  rows.filter(r => r.status != "shipped")'] : []), '  cell("order").mono()', c.bars ? '  cell("amount").bar(max: 500)' : '  cell("amount").text()', ...(c.warn ? ['  cell("age").warnIf(v => v > 7)'] : []), "})"];
+      $("#md-panel").innerHTML = `<pre class="mo-code" aria-label="orders.view">${src.map((l) => `<span class="mo-line">${esc(l)}</span>`).join("")}</pre><p class="mo-note">Read-only here. Edit it in Code (⌥4).</p>`;
+      return;
+    }
+    const keys = S.pend ? Object.keys(S.pend) : [], on = keys.filter((k) => S.pend[k]).length;
+    $("#md-panel").innerHTML = `
+      ${S.chat.map((m) => m.you ? `<div class="md-you">${esc(m.text)}</div>` : `<div class="mo-coach" role="status"><div style="display:flex;gap:6px;align-items:center;color:var(--agent-ink);font-weight:600">${I("agent", 13)}Agent</div><div>${esc(m.text)}</div>${m.done ? `<div class="mo-done">${I("check", 13)}${esc(m.done)}</div>` : ""}</div>`).join("")}
+      ${S.pend ? `<div role="group" aria-label="Proposed changes, ${on} of ${keys.length} selected" style="display:flex;flex-direction:column;gap:6px">${keys.map((k) => `<div class="md-hunk${S.pend[k] ? "" : " off"}"><label class="mini-check" style="display:flex;gap:8px;align-items:flex-start;font-size:var(--fs-body);position:relative"><input type="checkbox" data-h="${k}" id="md-h-${k}"${S.pend[k] ? " checked" : ""} style="position:absolute;opacity:0;width:1px;height:1px"><span class="box" aria-hidden="true" style="width:16px;height:16px;flex:none;border-radius:4px;margin-top:1px;display:inline-flex;align-items:center;justify-content:center;${S.pend[k] ? "background:var(--accent);color:var(--on-accent)" : "box-shadow:inset 0 0 0 1.5px var(--hair3)"}">${S.pend[k] ? I("check", 11) : ""}</span><span><b style="font-weight:600">${HUNKS[k].t}</b> · ${esc(HUNKS[k].d)}</span></label><pre class="mo-code" aria-label="${esc(HUNKS[k].d)}, change">${HUNKS[k].c.map(codeLine).join("")}</pre></div>`).join("")}
+        <div class="mo-row-gap"><button type="button" class="btn primary" id="md-apply"${on ? "" : " disabled"}>Apply ${on} of ${keys.length}</button><button type="button" class="btn" id="md-discard">Discard</button><span class="muted" style="font-size:var(--fs-meta)">Saves as a Tool. Undo for 30 days.</span></div></div>` : ""}
+      <div class="mo-sub">Say what to change</div>
+      <div class="mo-row-gap" id="md-sug"><button type="button" class="chip">Group by owner, hide shipped, warn when older than 7 days</button><button type="button" class="chip">Show amounts as bars</button></div>
+      <form class="mo-row-gap" id="md-form" style="flex-wrap:nowrap"><input class="inp" id="md-in" aria-label="Describe the change" placeholder="e.g. group by owner" autocomplete="off" style="flex:1"><button type="submit" class="btn primary">Ask</button></form>`;
+  }
+  function draw() { drawSurface(); drawPanel(); }
+
+  function say(text, done) { S.chat.push({ text, done }); }
+  function ask(text) {
+    text = text.trim(); if (!text) return;
+    S.chat = S.chat.slice(-4); S.chat.push({ you: true, text });
+    const t = text.toLowerCase(), p = {};
+    if (/group|owner/.test(t)) p.group = 1; if (/hide|shipped|done/.test(t)) p.hide = 1; if (/warn|older|overdue|old/.test(t)) p.warn = 1; if (/bar|chart/.test(t)) p.bars = 1;
+    for (const k in p) if (S.applied[k]) delete p[k];
+    if (!Object.keys(p).length) { S.pend = null; say(/group|owner|hide|shipped|warn|older|bar/.test(t) ? "That is already how the view works. Nothing to change." : "I couldn't turn that into a change to this view. Try grouping, hiding rows, a warning, or bars."); draw(); focusIn(); return; }
+    S.pend = p; say(`Here is what would change, in ${Object.keys(p).length} part${Object.keys(p).length === 1 ? "" : "s"}. The view on the left is a preview. Untick any part you don't want.`); draw();
+    const first = root.querySelector("[data-h]"); first && first.focus();
+  }
+  const focusIn = () => { const i = $("#md-in"); i && i.focus(); };
+
+  root.addEventListener("submit", (e) => { if (e.target.id === "md-form") { e.preventDefault(); ask($("#md-in").value); } });
+  root.addEventListener("change", (e) => { const k = e.target.dataset && e.target.dataset.h; if (k) { S.pend[k] = e.target.checked ? 1 : 0; draw(); const n = $("#md-h-" + k); n && n.focus(); } });
+  root.addEventListener("click", (e) => {
+    const s = e.target.closest("#md-surf [data-s]"); if (s) { setSurface(s.dataset.s); return; }
+    const sug = e.target.closest("#md-sug .chip"); if (sug) { ask(sug.textContent); return; }
+    const tb = e.target.closest(".mo-tabs [data-t]"); if (tb) { setTab(tb.dataset.t); return; }
+    if (e.target.closest("#md-askbtn")) { showDock(true); setTab("ask"); focusIn(); return; }
+    if (e.target.closest("#md-dockbtn")) { showDock($("#md-dock").hidden); return; }
+    if (e.target.closest("#md-close")) { showDock(false); return; }
+    if (e.target.closest("#md-discard")) { S.pend = null; say("Discarded. Nothing changed."); draw(); focusIn(); return; }
+    if (e.target.closest("#md-apply")) {
+      const prev = Object.assign({}, S.applied), took = Object.keys(S.pend).filter((k) => S.pend[k]), left = Object.keys(S.pend).length - took.length;
+      took.forEach((k) => (S.applied[k] = 1)); S.pend = null;
+      const name = S.applied.group ? "Orders by owner" : "Orders by status (edited)";
+      if (!S.tools.some((x) => x[0] === name)) S.tools.unshift([name, "View · from a conversation · just now"]);
+      say(`Applied ${took.length} part${took.length === 1 ? "" : "s"}${left ? `, left ${left} out` : ""}.`, `Saved as the tool "${name}".`); draw();
+      Mini.toast({ text: `Saved as "${name}"`, sub: "Undo for 30 days from Tools or Activity.", icon: "puzzle", ms: 10000, undo: () => { S.applied = prev; S.tools = S.tools.filter((x) => x[0] !== name); say("Undone. The view is back as it was."); draw(); } });
+      focusIn();
+    }
+  });
+  function setSurface(v) {
+    S.surface = v;
+    root.querySelectorAll("#md-surf [data-s]").forEach((b) => { const on = b.dataset.s === v; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.color = on ? "var(--ink)" : ""; b.style.boxShadow = on ? "inset 0 -2px 0 var(--ink)" : ""; });
+    drawSurface();
+  }
+  function setTab(v) {
+    S.tab = v;
+    root.querySelectorAll(".mo-tabs [data-t]").forEach((b) => { const on = b.dataset.t === v; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+    drawPanel();
+  }
+  function showDock(on) {
+    $("#md-dock").hidden = !on; $("#md-split").hidden = !on;
+    const b = $("#md-dockbtn"); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Hide inspector" : "Show inspector"); b.title = b.getAttribute("aria-label");
+  }
+  // Splitter: arrows resize (App.tsx Splitter); the pointer drags it.
+  const setDock = (p) => { S.dock = Math.max(25, Math.min(80, p)); $("#md-body").style.setProperty("--dock", S.dock + "%"); $("#md-split").setAttribute("aria-valuenow", String(Math.round(S.dock))); };
+  $("#md-split").addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setDock(S.dock + (e.key === "ArrowLeft" ? 5 : -5)); } });
+  $("#md-split").addEventListener("pointerdown", (e) => { const sp = e.currentTarget; sp.setPointerCapture && sp.setPointerCapture(e.pointerId);
+    // getBoundingClientRect and clientX are both in viewport pixels, so the stage's scale cancels out.
+    const mv = (ev) => { const r = $("#md-body").getBoundingClientRect(); setDock(((r.right - ev.clientX) / r.width) * 100); };
+    const up = () => { sp.removeEventListener("pointermove", mv); sp.removeEventListener("pointerup", up); };
+    sp.addEventListener("pointermove", mv); sp.addEventListener("pointerup", up); });
+  root.addEventListener("keydown", (e) => {
+    const tab = e.target.closest('[role="tab"]');
+    if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { const all = [...tab.parentElement.querySelectorAll('[role="tab"]')], n = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]; e.preventDefault(); if (n.dataset.s) setSurface(n.dataset.s); else setTab(n.dataset.t); n.focus(); return; }
+    const d = /^Digit([1-5])$/.exec(e.code || ""); if (e.altKey && d) { e.preventDefault(); setSurface(SURF[+d[1] - 1][0]); }
+  });
+  // ⌘⇧K (Ctrl+Shift+K): ask from anywhere.
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); showDock(true); setTab("ask"); focusIn(); } });
+  say("Tell me what to change about this view. I answer with the changes in parts, and you choose which to keep.");
+  draw();
+})();
+</script>
+</body>
+</html>

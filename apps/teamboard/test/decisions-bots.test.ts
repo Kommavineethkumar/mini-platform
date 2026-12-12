@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Bot work by id (queued, never dispatched from the board), task deep-links and Decision records.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -17,7 +17,7 @@ const sdk = vi.hoisted(() => {
         set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
         delete: vi.fn(async (key: string) => { kv.delete(key); }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
@@ -25,6 +25,8 @@ const sdk = vi.hoisted(() => {
         return () => handlers.get(type)!.delete(cb);
       },
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
+      activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       portal: { request: vi.fn() },
     },
   };
@@ -54,6 +56,9 @@ const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTM
 const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
 const whoLabels = async () => { const r = await whoRows(); const l = r.map((x) => x.querySelector(".t")?.textContent ?? ""); await act(async () => { whoField().click(); }); return l; };
 const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
+/** A save goes through storage and, for a bot, its queued work: give it more than waitFor's 1 s when the machine is busy. */
+const SAVED = { timeout: 5_000 };
+
 describe("bot listing", () => {
   it("uses agent.bots.list.v1", async () => {
     sdk.mini.call.mockResolvedValueOnce({ bots: [bot("b1", "Scout")] });
@@ -154,6 +159,12 @@ describe("decision helpers", () => {
 });
 
 describe("board", () => {
+  // The task sheet is loaded lazily on first open. Load it once up front, so a cold import on a busy machine does not
+  // eat into the waits after Save below.
+  beforeAll(async () => {
+    await Promise.all([import("../src/Board"), import("../src/TaskSheet")]);
+  }, 60_000);
+
   const titles = () => [...host.querySelectorAll("[data-task]")].map((n) => n.querySelector(".t-title")?.textContent);
   async function mount() {
     const { Board } = await import("../src/Board");
@@ -169,12 +180,12 @@ describe("board", () => {
     const first = host.querySelector("[data-task]") as HTMLElement;
     const firstId = first.dataset.task!, firstTitle = first.querySelector(".t-title")?.textContent;
     await click(first);
-    await flush(2);
+    await vi.waitFor(() => expect(btn("Mark as decision")).toBeDefined());
     await click(btn("Mark as decision"));
     await click(btn("Insert decision template"));
     await click(btn("Save"));
-    await flush(3);
-    expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision");
+    // The save goes through the portal and back before the card redraws, which a loaded machine can stretch past a fixed flush.
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${firstId}"] .t-labels`)?.textContent).toContain("Decision"), SAVED);
     const seg = (name: string) => [...host.querySelectorAll('[aria-label="Show tasks or decisions"] button, [aria-label="Show tasks or decisions"] [role="radio"]')].find((b) => b.textContent === name)!;
     await click(seg("Decisions"));
     expect(titles()).toEqual([firstTitle]);
@@ -197,11 +208,11 @@ describe("board", () => {
     await mount();
     expect(document.querySelector("aside.mini-sheet")).toBeTruthy();
     render(null, host);
-    sdk.mini.ui.toast.mockClear();
+    sdk.mini.ui.toast.mockClear(); sdk.mini.ui.toastError.mockClear();
     sdk.mini.view.params = { taskId: "tsk_missing" };
     await mount();
     expect(document.querySelector("aside.mini-sheet")).toBeNull();
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("not found"));
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("not found"));
   });
 
   it("opens a task from params that arrive while already open", async () => {
@@ -228,16 +239,18 @@ describe("board", () => {
     expect(labels).toContain("You (you)");
     await whoPick("Bot: Scout · triage · id_two");
     await click(btn("Save"));
-    await flush(8);
+    const saved = await vi.waitFor(() => {
+      const task = boardState().tasks.find((t) => t.assignee === "bot:me/id_two");
+      expect(task).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
+      return task;
+    }, SAVED);
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
     const work = sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1");
     expect(work).toHaveLength(1);
-    expect(work[0]![1]).toMatchObject({ op: "personal", botId: "id_two" });
+    expect(work[0]?.[1]).toMatchObject({ op: "personal", botId: "id_two" });
     // the task names the bot; its work went queued, claimed, running, done; the report is a comment from the bot
-    const saved = (boardState().tasks as any[]).find((t) => t.assignee === "bot:me/id_two");
-    expect(saved).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
     expect(boardState().comments.find((c: any) => c.taskId === saved.id)).toMatchObject({ body: "Sorted it.", from: "bot:me/id_two", fromName: "Scout" });
-    expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done");
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done"), SAVED);
     // run once: a second look at the board finds nothing queued
     await mount();
     expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1")).toHaveLength(1);

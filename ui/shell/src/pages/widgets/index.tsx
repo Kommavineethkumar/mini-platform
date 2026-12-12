@@ -1,7 +1,7 @@
 // Widget Gallery (AK8): every widget of the installed apps, plus the widgets of Library apps that are not installed yet, each with a
 // preview. A person adds one to the sidebar, to the Dashboard or (an administrator) to the organisation's team layout.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Field, PageHead, Segmented } from "@mini/kit";
+import { Button, EmptyPanel, Field, PageHead, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode } from "@mini/types";
 import type { WidgetPlacement } from "@mini/types";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
@@ -23,7 +23,7 @@ export function WidgetsPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={[
             { value: "all", label: "All" }, { value: "topbar", label: "Top bar" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" },
           ]} />
@@ -32,7 +32,7 @@ export function WidgetsPage(props: PageProps) {
         </div>
         <SidebarShelf widgets={g.widgets} />
         <SuggestedShelf />
-        {g.error ? <ErrorState error={g.error} onRetry={g.reload} title="Mini cannot load the gallery" />
+        {g.error ? <ErrorState error={g.error} cause={g.cause} onRetry={g.reload} title="Mini cannot load the gallery" safe="Your widgets were not changed." />
           : g.loading ? <Loading rows={4} />
           : <GalleryGrid widgets={shown} tree={g.tree} toast={props.toast} onPlaced={() => void g.reload()}
               empty={{ title: q || where !== "all" ? "No widgets match" : "No widgets yet", sub: q || where !== "all" ? "Try another search." : "Apps that offer widgets show up here, installed or not." }} />}
@@ -47,7 +47,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
   return (
     <section class="wg-side" aria-label="In your sidebar">
       <div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">{list.length} of {SIDEBAR_WIDGETS_MAX}</span></div>
-      {!list.length ? <p class="muted wg-side-none">Nothing yet. Add a widget below, or drag a card onto the sidebar.</p> : (
+      {!list.length ? <EmptyPanel size="compact" icon={null} title="Nothing yet." body="Add a widget below, or drag a card onto the sidebar." /> : (
         <div class="wg-side-list">
           {list.map((w) => {
             const g = widgets.find((x) => x.appId === w.app && x.widget === w.widget);

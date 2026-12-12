@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseAddress, type Address, type BotAddress } from "@mini/types";
 import worker from "../src/worker";
 import { AgentStore } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
+import { workPortal } from "../src/platform/work";
 import { mailStartsBot } from "../src/core/mail";
 import { isOwnAddress, taskPrompt, untrustedBlock, workGate, type WorkTask } from "../src/core/work";
 import { declineWaiting, detailKey, heldKey, heldReport, postHeld, reportHash, reviewColumn, runTask, startWaiting, type HeldReport, type WorkHost, type WorkPortal, type WorkRunResult } from "../src/core/work-run";
@@ -129,6 +130,11 @@ function fakePortal(t: WorkTask, keepsText = true) {
       log.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
       return JSON.parse(JSON.stringify(t));
     },
+    declineReport: async (id, host, reviewed) => {
+      const held = t.work?.held;
+      if (held?.run !== reviewed.run || held.hash !== reviewed.hash) throw Object.assign(new Error("not that report"), { code: "conflict" });
+      return portal.move(id, { from: "waiting_owner", to: "failed", host, code: "declined", run: reviewed.run, reportHash: reviewed.hash });
+    },
     renew: async (_id, host) => {
       renewals.push(host);
       if (!t.work || !["claimed", "running"].includes(t.work.state) || t.work.host !== host) throw Object.assign(new Error("moved"), { code: "conflict" });
@@ -187,8 +193,41 @@ describe("running a task", () => {
     const x = host(wt({ assignedBy: a("user:usr_c"), trust: "trusted" }));
     expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
     expect(x.comments).toHaveLength(0);
-    expect(await declineWaiting(x.h, "t1", "h1")).toMatchObject({ outcome: "failed" });
+    expect(await declineWaiting(x.h, "t1", "h1", { run: "run_1", hash: reportHash("Sorted: 3 items.") })).toMatchObject({ outcome: "failed" });
     expect(x.held.has(heldKey("t1"))).toBe(false);
+  });
+
+  it.each(["not_found", "upstream_error"])("never falls back when exact report decline returns %s", async (code) => {
+    const x = host(wt({ trust: "trusted" }));
+    await runTask(x.h, "t1", "h1");
+    const key = heldKey("t1");
+    const cached = x.held.get(key);
+    const reviewed = { run: "run_1", hash: reportHash("Sorted: 3 items.") };
+    const call = vi.fn(async () => { throw Object.assign(new Error("Fixture unavailable"), { code }); });
+    const result = await declineWaiting({ ...x.h, portal: workPortal(call, "fixture") }, "t1", "h2", reviewed);
+    expect(result).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("Check now") });
+    expect(call).toHaveBeenCalledExactlyOnceWith("POST", "tasks/t1/work/decline-report", { host: "h2", run: reviewed.run, reportHash: reviewed.hash });
+    expect(x.held.get(key)).toEqual(cached);
+  });
+
+  it("keeps a newer held report when the old decline confirmation arrives late", async () => {
+    const x = host(wt({ trust: "trusted" }));
+    await runTask(x.h, "t1", "h1");
+    const reviewed = { run: "run_1", hash: reportHash("Sorted: 3 items.") };
+    const key = heldKey("t1");
+    const committed = await x.portal.declineReport!("t1", "h2", reviewed);
+    let reply!: () => void;
+    x.portal.declineReport = async () => new Promise(resolve => { reply = () => resolve(committed); });
+    const oldRequest = declineWaiting(x.h, "t1", "h2", reviewed);
+    x.task.work = { state: "claimed", wait: null, host: "h1", claimedAt: 1, error: null };
+    x.h.run = async () => ({ runId: "run_2", status: "done", text: "Sorted: 3 items." });
+    await runTask(x.h, "t1", "h1");
+    const replacement = x.held.get(key);
+    expect(replacement).toMatchObject({ runId: "run_2", hash: reviewed.hash });
+    reply();
+    expect(await oldRequest).toMatchObject({ outcome: "failed" });
+    expect(x.held.get(key)).toEqual(replacement);
+    expect(x.task.work?.held?.run).toBe("run_2");
   });
 
   it("stops at waiting_owner when the run needed an approval nobody could give", async () => {
@@ -307,7 +346,7 @@ describe("running a task", () => {
     const first = a1.held.get(heldKey("t1"));
     // the owner turns it down on another device: this device's copy can never be posted
     const other = { ...a1.h, kv: memKv().kv };
-    expect(await declineWaiting(other, "t1", "h2")).toMatchObject({ outcome: "failed" });
+    expect(await declineWaiting(other, "t1", "h2", { run: "run_1", hash: reportHash("First.") })).toMatchObject({ outcome: "failed" });
     expect(a1.task.work).toMatchObject({ state: "failed", errorCode: "declined", held: null });
     expect(await postHeld(a1.h, "t1", "h1", "First.")).toMatchObject({ outcome: "skipped" });
     expect(a1.comments).toEqual([]);
@@ -514,10 +553,12 @@ describe("agent.bot.work.v1", () => {
     const id = await botIn(ctx);
     p.t = portalWith(id, { assignedBy: a("user:usr_c"), trust: "trusted" }).t;
     expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
-    expect(await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ held: { text: "Checked the notes." } });
-    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1" }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    const held = await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never);
+    const reviewed = { run: p.t.work!.held!.run, hash: reportHash("Checked the notes.") };
+    expect(held).toMatchObject({ held: { text: "Checked the notes.", reviewed } });
+    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
     expect(p.comments).toEqual([]);
-    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).toMatchObject({ outcome: "done" });
+    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked.", reviewed }, ctx as never)).toMatchObject({ outcome: "done" });
     expect(p.comments).toEqual([{ body: "Checked.", from: `bot:${ME}/${id}`, via: "Triage" }]);
   });
 
@@ -727,3 +768,16 @@ describe("agent.bot.work.v1 mail, headless", () => {
 
 const _types: Address[] = [];
 void _types;
+
+it("keeps the current held report waiting when the supplied review names another run", async () => {
+  const x = host(wt({ trust: "trusted" }), { runId: "current_run" });
+  expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
+  const current = x.task.work!.held!;
+  const history = [...x.log];
+  const outcome = await postHeld(x.h, "t1", "h1", "Reviewed draft", { run: "earlier_run", hash: current.hash });
+  expect(outcome).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("held report changed") });
+  expect(x.log).toEqual(history);
+  expect(x.comments).toEqual([]);
+  expect(x.task.work?.held).toEqual(current);
+  expect(x.held.has(heldKey("t1"))).toBe(true);
+});

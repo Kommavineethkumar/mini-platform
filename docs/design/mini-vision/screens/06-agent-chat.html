@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 06 Agent beside a document</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; letter-spacing: -0.003em; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body h2 { font-size: 16px; margin: 18px 0 6px; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+.notes .md-body table { border-collapse: collapse; font-size: 13.5px; margin: 0 0 12px; }
+.notes .md-body td, .notes .md-body th { padding: 4px 14px 4px 0; border-bottom: 1px solid var(--hair); text-align: left; }
+/* Agent chat (apps/agent/src/ui/agent.css, verbatim rules, scoped under .ag) */
+.ag .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
+.ag .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
+.ag .ag-list .row { margin: 0 6px; border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
+.ag .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.ag .ag-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.ag .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.ag .ag-head .title { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 14px; }
+.ag .ag-panel .ag-thread { padding: 14px 12px 18px; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .ag .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .steps-head button.lnk, .ag .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.waiting .t { color: var(--agent-ink); }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .step-detail { margin: 2px 0 6px 30px; display: flex; flex-direction: column; gap: 6px; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; max-height: 220px; overflow: auto; }
+.ag .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .result .k { color: var(--muted); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ag .chip button { border: 0; background: transparent; padding: 0; color: var(--muted); display: inline-flex; }
+.ag .md p, .ag .md-p { margin: 0 0 8px; white-space: pre-wrap; }
+.ag .md > :last-child { margin-bottom: 0; }
+.ag .md-h { font-weight: 650; margin: 10px 0 6px; }
+.ag .composer-wrap { flex: none; padding: 0 24px 16px; }
+.ag .ag-panel .composer-wrap { padding: 0 10px 10px; }
+.ag .composer-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ag .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 14px; color: var(--ink); line-height: 1.4; padding: 4px 2px; min-height: 22px; max-height: 200px; }
+.ag .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
+.ag .composer .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .composer { position: relative; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+/* apps/agent/src/ui/agent.css */
+.ag .ag-list .status { font-size: 11.5px; color: var(--muted); flex: none; }
+.ag .ag-list .status.needs, .ag .ag-list .status.working { color: var(--agent-ink); }
+.ag .caret { display: inline-block; width: 8px; height: 15px; background: var(--agent); vertical-align: -2px; margin-left: 1px; border-radius: 1px; animation: ag-blink 1s steps(2, start) infinite; }
+@keyframes ag-blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .ag .caret { animation: none; } }
+.ag .cap { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-list { width: 200px; }
+.ag .ag-thread { padding: 18px 18px 22px; }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); margin: -2px 0 2px 30px; }
+.ag .mk-mark a { color: var(--link); }
+.ag .chg { display: flex; align-items: center; gap: 8px; font-size: 12.5px; width: 100%; border: 0; background: transparent; text-align: left; padding: 3px 4px; border-radius: 6px; color: var(--ink); }
+.ag .chg:hover, .ag .chg[aria-pressed="true"] { background: var(--hover); }
+.ag .chg .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .mk-scrub { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.ag .mk-scrub input[type=range] { flex: 1; accent-color: var(--agent); }
+/* Change marks in the document (Replay ghosts the run's changes onto the real app) */
+.notes ins.mk-add { text-decoration: none; background: var(--ok-wash); box-shadow: 0 0 0 2px var(--ok-wash); border-radius: 3px; }
+.notes del.mk-del { color: var(--danger-ink); background: var(--danger-wash); border-radius: 3px; }
+.notes .mk-focus { outline: 2px solid var(--agent); outline-offset: 3px; border-radius: 4px; }
+.notes .mk-plain ins.mk-add { background: none; box-shadow: none; }
+.notes .mk-plain del.mk-del { display: none; }
+/* Guest at the door (agent.html#guests): violet = the kit's private tokens */
+.mk-knock { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; background: color-mix(in srgb, var(--private) 7%, var(--wash)); border-bottom: 1px solid color-mix(in srgb, var(--private) 28%, var(--hair)); font-size: 12.5px; }
+.mk-knock .mk-gm { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: var(--private); background: var(--private-wash); flex: none; }
+.pane.mk-guest-in { outline: 2px solid color-mix(in srgb, var(--private) 70%, transparent); outline-offset: -2px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  // ---------------------------------------------------------------- the document, at each step of the run (Replay)
+  const DOC = (step, plain) => `<div class="${plain ? "mk-plain" : ""}"><h1>Q3 plan</h1>
+    <p data-c="1">${step >= 1 ? `<del class="mk-del">This quarter we are going to try to focus mostly on getting the catalogue out and also on the poster run if there is time and budget.</del> <ins class="mk-add">This quarter has one goal: ship the autumn catalogue by 14 October. The poster run waits for November.</ins>` : "This quarter we are going to try to focus mostly on getting the catalogue out and also on the poster run if there is time and budget."}</p>
+    <h2>Vendors</h2>
+    <div data-c="2">${step >= 2 ? `<ins class="mk-add" style="display:block"><table><thead><tr><th>Vendor</th><th>Budget</th><th>Spent</th></tr></thead><tbody><tr><td>Northwind Print</td><td class="num">£12,000</td><td class="num">£13,440</td></tr><tr><td>Lumen Hosting</td><td class="num">£1,800</td><td class="num">£1,620</td></tr><tr><td>Papermill Co.</td><td class="num">£2,400</td><td class="num">£2,050</td></tr></tbody></table></ins>` : `<p class="muted">Table to come.</p>`}</div>
+    <h2>Next</h2>
+    <ul><li>Confirm the cheaper stock with Northwind</li><li data-c="3">${step >= 3 ? `<del class="mk-del">Ask about a second reprint</del>` : "Ask about a second reprint"}</li><li>Book the October run</li></ul></div>`;
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow">Q3 plan</span><div class="editor-actions"><button type="button" class="btn sm ghost" id="marks" aria-pressed="true">${I("eye", 13)}Changes</button><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button></div></div>
+      <div class="md-body" role="document" tabindex="0" aria-label="Note" id="doc">${DOC(3)}</div>
+      <div class="foot" role="status" id="doc-foot">Edited by the agent · 3 changes · Rewind for 7 days</div>
+    </section></div></div></div>`;
+
+  const CONVS = [["Tidy the Q3 plan", "Done", true], ["Northwind over budget", "Done"], ["Weekly supplier digest", "Scheduled"], ["Fix the budget tests", "Done"]];
+  const agentHtml = `<div class="mk-app"><div class="ag"><div class="ag-shell">
+    <nav class="ag-list" aria-label="Chats"><div style="padding:8px 8px 4px;display:flex;gap:6px"><button type="button" class="btn sm" style="flex:1">${I("plus", 13)}New chat</button></div><div class="sec" style="padding:10px 12px 4px">Today</div>
+      ${CONVS.map((c) => `<button type="button" class="row"${c[2] ? ' aria-current="page"' : ""}><span class="t">${esc(c[0])}</span><span class="status">${esc(c[1])}</span></button>`).join("")}</nav>
+    <div class="ag-main">
+      <div class="ag-head"><span class="crumb">${I("agent", 13)}Agent</span><span class="title">Tidy the Q3 plan</span><span style="flex:1"></span><button type="button" class="ib" aria-label="Memory this run used" title="Memory this run used" id="mem">${I("book", 15)}</button></div>
+      <div class="ag-scroll" id="scroll"><div class="ag-thread" id="thread">
+        <div class="msg-user">Tighten the intro of my Q3 plan, add the vendor budgets from Files, and drop anything about a second reprint.</div>
+        <div class="steps"><div class="steps-head"><b>4 steps</b><span>· done in 38 s</span></div>
+          <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Read the note Q3 plan</span><span class="a">Notes</span></div>
+          <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Read q3-vendors.csv</span><span class="a">~/Finance</span></div>
+          <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Edited Q3 plan: 3 changes</span><span class="a">+9 −2</span></div>
+          <div class="mk-mark">${I("shield", 11)}<span>Allowed by your yes of 4 Dec,</span><a href="04-trust-ledger.html">edit files in ~/Notes</a></div>
+          <div class="step ok"><span class="sicon">${I("check", 14)}</span><span class="t">Checked the totals</span><span class="a">3 rows</span></div>
+        </div>
+        <div class="msg-agent md"><p>Done. The intro now says what the quarter is for in two sentences, the vendor table is under Vendors, and the second reprint is gone from Next. Northwind is over budget by £1,440; I left that as a number, not a judgement.</p></div>
+        <section class="card" aria-label="Changes in Q3 plan" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px"><div class="cap" style="flex:1">Changes in Q3 plan</div><span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:var(--ok-wash);color:var(--ok-ink);font-weight:500">${I("history", 11)}Rewind for 7 days</span></div>
+          <div role="group" aria-label="Changes. Press one to see it in the note.">
+            <button type="button" class="chg" data-c="1" aria-pressed="false"><span style="color:var(--ok-ink);display:flex">${I("edit", 13)}</span><span class="t">Rewrote the intro</span><span class="muted">+2 −1</span></button>
+            <button type="button" class="chg" data-c="2" aria-pressed="false"><span style="color:var(--ok-ink);display:flex">${I("plus", 13)}</span><span class="t">Added the vendor table</span><span class="muted">+6</span></button>
+            <button type="button" class="chg" data-c="3" aria-pressed="false"><span style="color:var(--danger-ink);display:flex">${I("minus", 13)}</span><span class="t">Removed “Ask about a second reprint”</span><span class="muted">−1</span></button>
+          </div>
+          <div class="mk-scrub"><label for="scrub" class="muted">Replay</label><input type="range" id="scrub" min="0" max="3" step="1" value="3" aria-valuetext="After step 3 of 3"><span class="num muted" id="scrub-n" style="width:44px;text-align:right">3 of 3</span></div>
+          <div style="display:flex;gap:6px"><button type="button" class="btn sm" id="rewind" disabled>${I("history", 13)}Rewind to here</button><span style="flex:1"></span><button type="button" class="btn sm primary" id="keep">${I("check", 13)}Keep all</button></div>
+        </section>
+      </div></div>
+      <div class="composer-wrap"><div class="composer-inner"><div class="composer"><label class="sr-only" for="ag-in">Message the agent</label><textarea id="ag-in" rows="2" placeholder="Ask about the plan, or tell the agent what to change"></textarea><div class="bar"><span class="chip">${I("doc", 11)}Q3 plan</span><span class="muted" style="font-size:var(--fs-meta)">in context</span><span style="flex:1"></span><button type="button" class="btn sm primary" id="send" aria-label="Send">${I("send", 14)}</button></div></div></div></div>
+    </div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: "rail",
+    title: "Tidy the Q3 plan", sub: "Agent beside Notes",
+    island: { kind: "done", text: "Q3 plan edited: 3 changes" },
+    panes: [
+      { app: "agent", title: "Tidy the Q3 plan", html: agentHtml, width: 1.3 },
+      { app: "notes", title: "Q3 plan", sub: "Finance", html: notesHtml, width: 1 },
+    ],
+    focus: 0,
+  });
+  const A = f.bodies[0], N = f.bodies[1];
+  const doc = N.querySelector("#doc");
+  let step = 3, plain = false;
+  const draw = () => { doc.innerHTML = DOC(step, plain); N.querySelector("#doc-foot").textContent = step === 3 ? "Edited by the agent · 3 changes · Rewind for 7 days" : `Replay: as it was after step ${step} of 3 · nothing changed yet`; };
+
+  // Changes: press one to light it in the note.
+  A.addEventListener("click", (e) => {
+    const c = e.target.closest(".chg"); if (!c) return;
+    const on = c.getAttribute("aria-pressed") !== "true";
+    A.querySelectorAll(".chg").forEach((x) => x.setAttribute("aria-pressed", String(x === c && on)));
+    doc.querySelectorAll(".mk-focus").forEach((x) => x.classList.remove("mk-focus"));
+    if (on) { const t = doc.querySelector(`[data-c="${c.dataset.c}"]`); if (t) { t.classList.add("mk-focus"); t.scrollIntoView && t.scrollIntoView({ block: "center", behavior: Mini.reduced ? "auto" : "smooth" }); } }
+  });
+  N.querySelector("#marks").addEventListener("click", (e) => { plain = !plain; e.currentTarget.setAttribute("aria-pressed", String(!plain)); draw(); });
+
+  // Replay: scrub the run, rewind to a step.
+  const scrub = A.querySelector("#scrub"), rw = A.querySelector("#rewind");
+  scrub.addEventListener("input", () => { step = +scrub.value; scrub.setAttribute("aria-valuetext", `After step ${step} of 3`); A.querySelector("#scrub-n").textContent = `${step} of 3`; rw.disabled = step === 3; draw(); });
+  rw.addEventListener("click", () => {
+    const was = 3, to = step;
+    scrub.max = String(to); A.querySelector("#scrub-n").textContent = `${to} of ${to}`; rw.disabled = true;
+    A.querySelectorAll(".chg").forEach((c) => { if (+c.dataset.c > to) c.hidden = true; });
+    Mini.island.set({ kind: "plain", icon: "history", text: `Q3 plan rewound to step ${to}` });
+    Mini.toast({ text: `Rewound Q3 plan to step ${to}`, sub: `${was - to} ${was - to === 1 ? "change" : "changes"} taken back. Undo for 10 seconds`, icon: "history", ms: 10000, undo: () => { scrub.max = "3"; scrub.value = "3"; step = 3; A.querySelectorAll(".chg").forEach((c) => (c.hidden = false)); A.querySelector("#scrub-n").textContent = "3 of 3"; draw(); Mini.island.set({ kind: "done", text: "Q3 plan edited: 3 changes" }); } });
+  });
+  A.querySelector("#keep").addEventListener("click", (e) => { plain = true; N.querySelector("#marks").setAttribute("aria-pressed", "false"); draw(); e.currentTarget.disabled = true; e.currentTarget.textContent = "Kept"; Mini.toast({ text: "Kept all 3 changes", sub: "Still rewindable for 7 days from Replay", icon: "check" }); });
+
+  // Memory the run used (agent.html#notebook): a quiet popover with a source on each line.
+  A.querySelector("#mem").addEventListener("click", (e) => {
+    Mini.popover({ anchor: e.currentTarget, width: 300, role: "dialog", label: "Memory this run used", html: `<div style="padding:8px 10px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-sm)"><div style="font-weight:600">This run used 2 lines</div><div>Sam writes plans short, with one goal up top.<div class="muted">From you, 12 Nov · follows you</div></div><div>Vendor budgets live in ~/Finance.<div class="muted">From Tidy the supplier list · this workspace</div></div></div>` });
+  });
+
+  // Composer: send a follow-up; the reply streams in (instantly with reduced motion).
+  const ta = A.querySelector("#ag-in"), th = A.querySelector("#thread"), sc = A.querySelector("#scroll");
+  function send() {
+    const t = ta.value.trim(); if (!t) return;
+    ta.value = "";
+    th.insertAdjacentHTML("beforeend", `<div class="msg-user">${esc(t)}</div><div class="msg-agent md"><p><span class="out"></span><span class="caret" aria-hidden="true"></span></p></div>`);
+    const out = th.lastElementChild.querySelector(".out"), caret = th.lastElementChild.querySelector(".caret");
+    const reply = /total|sum|over/i.test(t) ? "Across the three vendors you budgeted £16,200 and spent £17,110, so £910 over in all. Northwind accounts for all of it; the other two are under." : "I can do that. I'll change only the Q3 plan, and you'll see each change marked here before you keep it.";
+    sc.scrollTop = sc.scrollHeight;
+    Mini.island.set({ kind: "agent", text: "Answering about the Q3 plan" });
+    const end = () => { caret.remove(); Mini.island.set({ kind: "done", text: "Answered" }); };
+    if (Mini.reduced) { out.textContent = reply; return end(); }
+    let n = 0; const iv = setInterval(() => { n += 3; out.textContent = reply.slice(0, n); sc.scrollTop = sc.scrollHeight; if (n >= reply.length) { clearInterval(iv); end(); } }, 24);
+  }
+  A.querySelector("#send").addEventListener("click", send);
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+
+  // A guest knocks at the Notes pane after a moment (violet; it gets in only where you let it).
+  setTimeout(() => {
+    const ed = N.querySelector(".editor");
+    const k = document.createElement("div"); k.className = "mk-knock"; k.setAttribute("role", "alertdialog"); k.setAttribute("aria-label", "A guest asks to enter Notes");
+    k.innerHTML = `<span class="mk-gm" aria-hidden="true">${I("users", 13)}</span><span style="flex:1;min-width:0"><b>Claude Code</b> <span class="mk-pill" style="display:inline-flex;font-size:calc(11px * var(--text-scale));padding:2px 6px;border-radius:999px;background:var(--private-wash);color:var(--private);font-weight:500">Guest</span> asks to enter <b>Notes · Q3 plan</b><span class="muted"> · read and suggest edits</span></span><button type="button" class="btn sm" data-g="no">Don't allow</button><button type="button" class="btn sm primary" data-g="task">Let in for this task</button>`;
+    ed.insertBefore(k, ed.firstChild);
+    k.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-g]"); if (!b) return;
+      if (b.dataset.g === "no") { k.remove(); Mini.toast({ text: "Claude Code wasn't let in", sub: "It was told no and stays outside Notes", icon: "x" }); return; }
+      f.panes[1].classList.add("mk-guest-in");
+      let s = 15 * 60;
+      k.innerHTML = `<span class="mk-gm" aria-hidden="true">${I("users", 13)}</span><span style="flex:1"><b>Claude Code</b> is in this pane · read and suggest edits · <span class="num" id="g-t">15:00</span> left</span><button type="button" class="btn sm" data-g="out">Close the door</button>`;
+      const iv = setInterval(() => { s--; const t = k.querySelector("#g-t"); if (!t) return clearInterval(iv); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 1000);
+      k.querySelector("[data-g=out]").addEventListener("click", () => { clearInterval(iv); k.remove(); f.panes[1].classList.remove("mk-guest-in"); Mini.toast({ text: "Closed the door on Claude Code", sub: "It can't touch Notes now", icon: "lock" }); });
+      Mini.toast({ text: "Claude Code is in Notes for this task", sub: "Only this pane. It's in the Trust ledger until the task ends.", icon: "users" });
+    });
+  }, Mini.reduced ? 3000 : 7000);
+})();
+</script>
+</body>
+</html>

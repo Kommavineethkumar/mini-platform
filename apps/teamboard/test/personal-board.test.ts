@@ -197,6 +197,14 @@ describe("worker actions in a local workspace", () => {
   const create = worker["teamboard.task.create.v1"];
   const update = worker["teamboard.task.update.v1"];
 
+  it("lists the board's people without a project, and refuses one, since a personal board has none", async () => {
+    const { ctx, calls } = localCtx();
+    const { people } = await worker["teamboard.project.people.v1"]({}, ctx);
+    expect(people.length).toBeGreaterThan(0);
+    await expect(worker["teamboard.project.people.v1"]({ project: "prj_2" }, ctx)).rejects.toThrow(/leave project out/);
+    expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);
@@ -286,12 +294,23 @@ describe("Board view in a local workspace", () => {
   const host = document.createElement("div");
   document.body.append(host);
   afterEach(() => { render(null, host); sdk.kv.clear(); vi.clearAllMocks(); });
-  const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+  const firstCard = () => vi.waitFor(() => {
+    const card = host.querySelector<HTMLButtonElement>("[data-task]");
+    expect(card).not.toBeNull();
+    return card!;
+  });
+  const sheetButton = (label: string) => vi.waitFor(() => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")]
+      .find(b => b.textContent?.trim() === label);
+    expect(button).toBeDefined();
+    expect(button!.disabled).toBe(false);
+    return button!;
+  });
 
   it("shows the seeded personal board with its pill, and hands a card to the Agent", async () => {
     const { Board } = await import("../src/Board");
     await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
-    await flush();
+    await vi.waitFor(() => expect(host.querySelectorAll("[data-task]")).toHaveLength(3));
     expect(host.textContent).toContain("Personal board · On this device");
     const cols = [...host.querySelectorAll(".col")];
     expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To Do", "Doing", "Done"]);
@@ -314,14 +333,14 @@ describe("Board view in a local workspace", () => {
   it("adds a task through the personal board and filters by words", async () => {
     const { Board } = await import("../src/Board");
     await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
-    await flush();
+    await firstCard();
     const add = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("New task")) as HTMLButtonElement;
     await act(async () => { add.click(); });
     const input = host.querySelector('input[aria-label="New task in To Do"]') as HTMLInputElement;
     input.value = "Book the venue";
     await act(async () => { input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    await flush();
+    await vi.waitFor(() => expect(host.querySelectorAll("[data-task]")).toHaveLength(4));
     const saved = sdk.kv.get(personalKey("local:ws_ui")) as PersonalState;
     expect(saved.tasks.map((t) => t.title)).toContain("Book the venue");
     expect(host.querySelectorAll("[data-task]")).toHaveLength(4);
@@ -335,12 +354,9 @@ describe("Board view in a local workspace", () => {
   it("the task sheet offers Run with Agent too", async () => {
     const { Board } = await import("../src/Board");
     await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
-    await flush();
-    const card = host.querySelector("[data-task]") as HTMLButtonElement;
+    const card = await firstCard();
     await act(async () => { card.click(); });
-    await flush(2);
-    const run = [...document.querySelectorAll("button")].find((b) => b.textContent === "Run with Agent") as HTMLButtonElement;
-    expect(run).toBeTruthy();
+    const run = await sheetButton("Run with Agent");
     await act(async () => { run.click(); });
     expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" }));
   });
@@ -354,17 +370,20 @@ describe("Board view in a local workspace", () => {
     const { BotRun, notifyBotRun } = await import("../src/parts");
     notifyBotRun("reset");
     await act(async () => { render(h(Board, { ctx: { workspace: "local:ws_ui" } }), host); });
-    await flush();
-    await act(async () => { (host.querySelector("[data-task]") as HTMLButtonElement).click(); });
-    await flush(2);
+    const card = await firstCard();
+    await act(async () => { card.click(); });
+    await vi.waitFor(() => expect(document.querySelector('.mini-sheet button.mini-listbox[aria-label^="Assignee"]')).not.toBeNull());
     await whoPick("Another agent…");
     const name = document.querySelector('input[aria-label="Agent name"]') as HTMLInputElement;
     name.value = "Claude Code";
     await act(async () => { name.dispatchEvent(new Event("input", { bubbles: true })); });
-    const save = [...document.querySelectorAll("button")].find((b) => b.textContent === "Save") as HTMLButtonElement;
+    const save = await sheetButton("Save");
     await act(async () => { save.click(); });
-    await flush(3);
-    expect(document.querySelector(".mini-sheet")).toBeNull();
+    await vi.waitFor(() => {
+      expect(document.querySelector(".mini-sheet")).toBeNull();
+      const saved = sdk.kv.get(personalKey("local:ws_ui")) as PersonalState;
+      expect(saved.tasks.find(t => t.id === card.dataset.task)).toMatchObject({ assignee: null, assigneeLabel: "Claude Code" });
+    });
 
     sdk.kv.set("bot-run:t1", { runId: "run_a" });
     sdk.kv.set("bot-run:t2", { runId: "run_b" });
@@ -372,8 +391,7 @@ describe("Board view in a local workspace", () => {
     const badges = document.createElement("div");
     document.body.append(badges);
     await act(async () => { render(h("div", null, h(BotRun, { taskId: "t1" }), h(BotRun, { taskId: "t2" })), badges); });
-    await flush(3);
-    expect(badges.querySelectorAll(".bot-run")).toHaveLength(2);
+    await vi.waitFor(() => expect(badges.querySelectorAll(".bot-run")).toHaveLength(2));
     expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.runs.list.v1")).toHaveLength(1);
     render(null, badges);
     badges.remove();

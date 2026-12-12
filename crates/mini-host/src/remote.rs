@@ -7,6 +7,10 @@
 
 #[path = "relay/remote_access.rs"]
 mod remote_access;
+mod snapshot;
+
+pub use snapshot::{build_snapshot, build_snapshot_for};
+use snapshot::{build_snapshot_in, latest_relay_entry};
 
 use crate::api::JsonBody;
 use crate::auth::Caller;
@@ -22,10 +26,10 @@ use axum::{Json, Router};
 use base64::Engine;
 use futures_util::StreamExt;
 use mini_contract::{
-    now_ms, Actor, Context, Decision, ErrorCode, Event, InstalledApp, InvokeRequest, InvokeResponse,
-    MiniError, RequestKind, RequestStatus,
+    now_ms, Actor, Context, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError,
 };
-use mini_store::ActivityQuery;
+#[cfg(test)]
+use mini_contract::{RequestKind, RequestStatus};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -33,7 +37,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io::{Cursor, Read};
 use std::path::Path as FsPath;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch, Notify};
@@ -149,6 +153,29 @@ struct ActivePairing {
     stop_tx: watch::Sender<bool>,
 }
 
+/// Test-only counters on this thread (a current-thread test runtime runs every Remote task here): snapshot builds and
+/// timer wakeups of the phone and relay tasks.
+#[cfg(test)]
+pub(crate) mod probe {
+    use std::cell::Cell;
+    thread_local! {
+        static C: [Cell<u64>; 2] = const { [Cell::new(0), Cell::new(0)] };
+    }
+    fn bump(i: usize) {
+        C.with(|c| c[i].set(c[i].get() + 1));
+    }
+    pub fn build() {
+        bump(0)
+    }
+    pub fn wake() {
+        bump(1)
+    }
+    /// `(snapshot builds, timer wakeups)` since the last call.
+    pub fn take() -> (u64, u64) {
+        C.with(|c| (c[0].replace(0), c[1].replace(0)))
+    }
+}
+
 pub struct Hub {
     shell: Mutex<Option<ShellMirror>>,
     relay_shells: Mutex<HashMap<String, RelayShellEntry>>,
@@ -156,6 +183,17 @@ pub struct Hub {
     pairing_generation: AtomicU64,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
+    state_readers: AtomicUsize,
+}
+
+/// Counts an event stream while it is interested in Remote updates.
+#[must_use = "the stream counts only while this is held"]
+pub(crate) struct StateReader<'a>(&'a AtomicUsize);
+
+impl Drop for StateReader<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Default for Hub {
@@ -168,18 +206,35 @@ impl Default for Hub {
             pairing_generation: AtomicU64::new(0),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
+            state_readers: AtomicUsize::new(0),
         }
     }
 }
 
 impl Hub {
+    /// Take this after subscribing to the bus so new updates can reach the stream immediately.
+    pub(crate) fn state_reader(&self) -> StateReader<'_> {
+        self.state_readers.fetch_add(1, Ordering::AcqRel);
+        StateReader(&self.state_readers)
+    }
+
+    pub(crate) fn state_readers(&self) -> usize {
+        self.state_readers.load(Ordering::Acquire)
+    }
+
     pub fn notify_changed(&self) {
         // The single relay snapshot sender may already be uploading. Keep one pending update.
         self.change_notify.notify_one();
     }
 
     pub fn remove_relay_session(&self, id: &str) {
-        if self.relay_shells.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
+        if self
+            .relay_shells
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
+            .is_some()
+        {
             self.notify_changed();
         }
     }
@@ -207,9 +262,12 @@ pub fn require_remote_caller(state: &S, caller: &Caller) -> Result<(), ApiError>
             if !app.enabled {
                 return Err(forbidden("Remote is turned off."));
             }
-            let trusted = apps::is_first_party(&app) || (state.dev && app.source == apps::DEV_SOURCE);
+            let trusted =
+                apps::is_first_party(&app) || (state.dev && app.source == apps::DEV_SOURCE);
             if !trusted {
-                return Err(forbidden("Only Mini's bundled Remote app may use the remote control plane."));
+                return Err(forbidden(
+                    "Only Mini's bundled Remote app may use the remote control plane.",
+                ));
             }
             dispatch::grant_constraints(state, &app, "actions.invoke")?;
             dispatch::grant_constraints(state, &app, "activity.read")?;
@@ -219,577 +277,6 @@ pub fn require_remote_caller(state: &S, caller: &Caller) -> Result<(), ApiError>
     Err(forbidden(
         "Only the Mini shell, CLI or the Remote app may use the remote control plane.",
     ))
-}
-
-// ------------------------------------------------------------------ Snapshot Construction
-
-fn workspace_name_of(state: &HostState, ctx: &Context) -> Option<String> {
-    if let Ok(Some(ws)) = state.store.workspace_get(&ctx.workspace) {
-        return Some(ws.name);
-    }
-    None
-}
-
-fn fallback_open_views(state: &HostState, workspace: &str) -> (Option<String>, Vec<Value>) {
-    let Some(layout) = state.store.layout_get(workspace).ok().flatten() else {
-        return (None, Vec::new());
-    };
-    let mut views = Vec::new();
-    let mut active_app = None;
-    if let Some(panes) = layout.get("panes").and_then(Value::as_array) {
-        for (idx, p) in panes.iter().enumerate() {
-            let Some(app_id) = p.get("appId").and_then(Value::as_str) else { continue };
-            if app_id == "core" {
-                continue;
-            }
-            let view_id = p.get("viewId").and_then(Value::as_str).unwrap_or("main");
-            let id = p
-                .get("id")
-                .and_then(Value::as_str)
-                .map(String::from)
-                .unwrap_or_else(|| format!("pane_{idx}"));
-            let slot = p.get("slot").and_then(Value::as_str).unwrap_or("pane");
-            if active_app.is_none() && app_id != REMOTE_APP_ID {
-                active_app = Some(app_id.to_string());
-            }
-            views.push(json!({
-                "id": id,
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "focused": idx == 0,
-            }));
-        }
-    }
-    for (key, slot_name) in [("dock", "dock"), ("sidebarPanel", "sidebar-panel")] {
-        if let Some(d) = layout.get(key).filter(|v| v.is_object()) {
-            if let Some(app_id) = d.get("appId").and_then(Value::as_str).filter(|a| *a != "core") {
-                let view_id = d.get("viewId").and_then(Value::as_str).unwrap_or("main");
-                let id = d.get("id").and_then(Value::as_str).unwrap_or(slot_name);
-                views.push(json!({
-                    "id": id,
-                    "appId": app_id,
-                    "viewId": view_id,
-                    "slot": slot_name,
-                    "focused": false,
-                }));
-            }
-        }
-    }
-    (active_app, views)
-}
-
-fn read_app_icon_svg(app: &InstalledApp) -> Option<String> {
-    if apps::is_first_party(app) {
-        if let Some(svg) = apps::local_icon(&app.id).filter(|s| s.len() <= 16_384) {
-            return Some(svg);
-        }
-    }
-    let icon_rel = app.manifest.icon.as_deref().unwrap_or("icon.svg");
-    if !icon_rel.contains("..") && !icon_rel.starts_with('/') {
-        if let Ok(svg) = std::fs::read_to_string(app.dir.join(icon_rel)) {
-            if svg.len() <= 16_384 {
-                return Some(svg);
-            }
-        }
-    }
-    apps::local_icon(&app.id).filter(|s| s.len() <= 16_384)
-}
-
-fn build_topbar_actions(state: &HostState, app: &InstalledApp) -> Vec<Value> {
-    let Some(tb) = &app.manifest.topbar else {
-        return Vec::new();
-    };
-    if tb.actions.is_empty() {
-        return Vec::new();
-    }
-    let key = if app.id.len() <= 80 {
-        format!("topbar.actions.{}", app.id)
-    } else {
-        format!("topbar.actions.{}", &sha256_hex(app.id.as_bytes())[..16])
-    };
-    let stored = state.store.setting_get(&key).ok().flatten();
-    let show_map = stored
-        .as_ref()
-        .and_then(|v| v.get("show"))
-        .and_then(Value::as_object);
-    let order = stored
-        .as_ref()
-        .and_then(|v| v.get("order"))
-        .and_then(Value::as_array);
-
-    let mut by_id: HashMap<&str, &mini_contract::topbar::TopbarAction> =
-        tb.actions.iter().map(|a| (a.id.as_str(), a)).collect();
-    let mut ordered = Vec::with_capacity(tb.actions.len());
-    if let Some(ord) = order {
-        for item in ord {
-            if let Some(id) = item.as_str() {
-                if let Some(act) = by_id.remove(id) {
-                    ordered.push(act);
-                }
-            }
-        }
-    }
-    for act in &tb.actions {
-        if by_id.contains_key(act.id.as_str()) {
-            ordered.push(act);
-        }
-    }
-
-    ordered
-        .into_iter()
-        .map(|a| {
-            let shown = show_map
-                .and_then(|m| m.get(&a.id))
-                .and_then(Value::as_bool)
-                .unwrap_or(a.default);
-            json!({
-                "id": a.id,
-                "title": a.title,
-                "icon": a.icon,
-                "action": a.action,
-                "input": a.input,
-                "confirm": a.confirm,
-                "shortcut": a.shortcut,
-                "hidden": !shown,
-            })
-        })
-        .collect()
-}
-
-fn build_proactive_alerts(app: &InstalledApp) -> Vec<Value> {
-    let Some(raw) = app
-        .manifest
-        .topbar
-        .as_ref()
-        .and_then(|t| t.activities.as_ref())
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    raw.iter()
-        .filter_map(|v| {
-            let id = v.get("id")?.as_str()?;
-            let title = v.get("title").and_then(Value::as_str).unwrap_or(id);
-            let kind = v.get("kind").and_then(Value::as_str).unwrap_or("generic");
-            let priority = v.get("priority").and_then(Value::as_str);
-            Some(json!({
-                "id": id,
-                "title": title,
-                "kind": kind,
-                "priority": priority,
-            }))
-        })
-        .collect()
-}
-
-fn build_app_descriptor(state: &HostState, app: &InstalledApp) -> Option<Value> {
-    if !app.enabled {
-        return None;
-    }
-    let derived_kind = serde_json::to_value(app.manifest.derive_kind())
-        .ok()
-        .and_then(|v| v.as_str().map(String::from))
-        .unwrap_or_else(|| "app".into());
-    if matches!(derived_kind.as_str(), "pack" | "extension") {
-        return None;
-    }
-
-    let views: Vec<Value> = app
-        .manifest
-        .views
-        .iter()
-        .map(|v| {
-            json!({
-                "id": v.id,
-                "title": v.title,
-                "slots": v.slots,
-                "defaultSlot": v.default,
-            })
-        })
-        .collect();
-
-    let actions: Vec<Value> = app
-        .manifest
-        .actions
-        .iter()
-        .map(|a| {
-            json!({
-                "id": a.id,
-                "title": a.title,
-                "description": a.description,
-                "sideEffect": a.side_effect,
-                "handler": a.handler,
-                "input": a.input,
-            })
-        })
-        .collect();
-
-    let widgets: Vec<Value> = app
-        .manifest
-        .widgets
-        .iter()
-        .map(|w| {
-            json!({
-                "id": w.id,
-                "title": w.title,
-                "description": w.description,
-                "action": w.action,
-                "refreshSec": w.refresh_sec,
-            })
-        })
-        .collect();
-
-    let secret_keys: std::collections::HashSet<&str> = app
-        .manifest
-        .settings
-        .iter()
-        .filter(|s| s.kind == "secret")
-        .map(|s| s.key.as_str())
-        .collect();
-
-    let settings_schema: Vec<Value> = app
-        .manifest
-        .settings
-        .iter()
-        .filter(|s| s.kind != "secret")
-        .map(|s| {
-            json!({
-                "key": s.key,
-                "type": s.kind,
-                "title": s.title,
-                "description": s.description,
-                "options": if s.options.is_empty() { Value::Null } else { json!(s.options) },
-                "default": s.default,
-            })
-        })
-        .collect();
-
-    let mut settings_values = apps::app_settings(state, app)
-        .ok()
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    settings_values.retain(|k, _| !secret_keys.contains(k.as_str()));
-
-    Some(json!({
-        "id": app.id,
-        "name": app.manifest.name,
-        "version": app.version,
-        "kind": derived_kind,
-        "category": app.manifest.category,
-        "iconUrl": format!("/api/v1/apps/{}/icon", app.id),
-        "iconSvg": read_app_icon_svg(app),
-        "views": views,
-        "topbarActions": build_topbar_actions(state, app),
-        "proactiveAlerts": build_proactive_alerts(app),
-        "actions": actions,
-        "widgets": widgets,
-        "settingsSchema": settings_schema,
-        "settingsValues": settings_values,
-    }))
-}
-
-fn build_agent_runs(state: &HostState, ctx: &Context) -> Vec<Value> {
-    let ns = format!("app:dev.mini.agent:{}", ctx.workspace);
-    let Some(runs_val) = state.store.kv_get(&ns, "runs").ok().flatten() else {
-        return Vec::new();
-    };
-    let Some(arr) = runs_val.as_array() else {
-        return Vec::new();
-    };
-    arr.iter()
-        .take(20)
-        .filter_map(|r| {
-            let id = r.get("id")?.as_str()?;
-            let title = r.get("title").and_then(Value::as_str).unwrap_or("Agent run");
-            let status = r.get("status").and_then(Value::as_str).unwrap_or("running");
-            Some(json!({
-                "id": id,
-                "conversationId": r.get("conversationId"),
-                "title": title,
-                "status": status,
-                "paused": r.get("paused"),
-                "steps": r.get("steps"),
-                "startedAt": r.get("startedAt"),
-                "updatedAt": r.get("updatedAt"),
-                "preview": r.get("output").or_else(||r.get("summary")).and_then(Value::as_str).map(|text|text.chars().take(4096).collect::<String>()),
-            }))
-        })
-        .collect()
-}
-
-fn build_routines(state: &HostState, ctx: &Context, visible: &[InstalledApp]) -> Vec<Value> {
-    let mut out = Vec::new();
-    for app in visible.iter().filter(|a| a.enabled) {
-        if let Ok(sched_json) = schedule::handle(state, &app.id, ctx, "list", &json!({})) {
-            if let Some(list) = sched_json.get("schedules").and_then(Value::as_array) {
-                for s in list {
-                    if let Some(id) = s.get("id").and_then(Value::as_str) {
-                        out.push(json!({
-                            "id": id,
-                            "appId": app.id,
-                            "kind": "schedule",
-                            "label": s.get("label").and_then(Value::as_str).unwrap_or(id),
-                            "describe": s.get("describe"),
-                            "enabled": s.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-                            "status": if s.get("pausedReason").is_some_and(|v| !v.is_null()) { "paused" } else { "enabled" },
-                            "lastAt": s.get("lastAt"),
-                            "lastStatus": s.get("lastStatus"),
-                            "nextAt": s.get("nextAt"),
-                        }));
-                    }
-                }
-            }
-        }
-    }
-    let bg = bgwork::list_json(state);
-    if let Some(items) = bg.get("items").and_then(Value::as_array) {
-        for item in items {
-            let Some(app_id) = item.get("appId").and_then(Value::as_str) else { continue };
-            if !visible.iter().any(|a| a.enabled && a.id == app_id) {
-                continue;
-            }
-            let triggers = item.get("triggers").and_then(Value::as_array);
-            if let Some(trigs) = triggers.filter(|t| !t.is_empty()) {
-                for t in trigs {
-                    let Some(tid) = t.get("id").and_then(Value::as_str) else { continue };
-                    out.push(json!({
-                        "id": tid,
-                        "appId": app_id,
-                        "kind": "service",
-                        "label": format!("{} · {}", item.get("name").and_then(Value::as_str).unwrap_or(app_id), tid),
-                        "describe": t.get("on"),
-                        "enabled": item.get("state").and_then(Value::as_str) != Some("off"),
-                        "status": item.get("state"),
-                        "lastAt": t.get("lastAt").or_else(|| item.get("lastAt")),
-                        "lastStatus": t.get("lastStatus").or_else(|| item.get("lastStatus")),
-                        "nextAt": t.get("nextAt").or_else(|| item.get("nextAt")),
-                    }));
-                }
-            }
-        }
-    }
-    out
-}
-
-fn latest_relay_entry(state: &S) -> Option<(String, RelayShellEntry)> {
-    let guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
-    guard
-        .iter()
-        .max_by(|(id_a, a), (id_b, b)| {
-            a.mirror
-                .updated_at
-                .unwrap_or(0)
-                .cmp(&b.mirror.updated_at.unwrap_or(0))
-                .then_with(|| id_a.cmp(id_b))
-        })
-        .map(|(k, v)| (k.clone(), v.clone()))
-}
-
-pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
-    build_snapshot_for(state, None)
-}
-
-pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Result<Value, ApiError> {
-    build_snapshot_in(state, caller_relay_session, &state.current_context()?)
-}
-
-fn build_snapshot_in(state: &S, caller_relay_session: Option<&str>, ctx: &Context) -> Result<Value, ApiError> {
-    let now = now_ms();
-    let visible = apps::visible_apps(state, ctx)?;
-
-    let mirror = state.remote.shell.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let relay_entry: Option<(String, RelayShellEntry)> = match caller_relay_session {
-        Some(sid) => {
-            let entry = state
-                .remote
-                .relay_shells
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(sid)
-                .cloned()
-                .unwrap_or_default();
-            Some((sid.to_string(), entry))
-        }
-        None => latest_relay_entry(state),
-    };
-
-    let (active_app_id, focused_item_id, open_views, activities, status_items, presenting) =
-        if let Some(m) = mirror {
-            (
-                m.active_app_id,
-                m.focused_item_id,
-                m.open_views,
-                m.activities,
-                m.status_items,
-                m.presenting,
-            )
-        } else {
-            let (fallback_active, fallback_views) = fallback_open_views(state, &ctx.workspace);
-            let (fb_act, fb_stat, fb_pres) = relay_entry
-                .as_ref()
-                .map(|(_, r)| {
-                    (
-                        r.mirror.activities.clone(),
-                        r.mirror.status_items.clone(),
-                        r.mirror.presenting,
-                    )
-                })
-                .unwrap_or_else(|| (Vec::new(), Vec::new(), false));
-            (fallback_active, None, fallback_views, fb_act, fb_stat, fb_pres)
-        };
-
-    let relay_shell = relay_entry.map(|(sid, r)| {
-        json!({
-            "relaySession": sid,
-            "activeAppId": r.mirror.active_app_id,
-            "focusedItemId": r.mirror.focused_item_id,
-            "openViews": r.mirror.open_views,
-            "followHostApps": r.follow_host_apps,
-        })
-    });
-
-    let dnd_enabled = proactive::dnd_active(state, now);
-    let dnd_until = state
-        .store
-        .setting_get(proactive::SETTING_DND_UNTIL)
-        .ok()
-        .flatten()
-        .and_then(|v| v.as_i64())
-        .filter(|t| *t > now);
-    let agent_mode = state
-        .store
-        .setting_get("agent.mode")
-        .ok()
-        .flatten()
-        .and_then(|v| v.as_str().map(String::from))
-        .unwrap_or_else(|| "ask".into());
-
-    let app_rows: Vec<Value> = visible
-        .iter()
-        .filter_map(|a| build_app_descriptor(state, a))
-        .collect();
-
-    let _ = state.store.requests_expire(now);
-    let pending_reqs = state.store.request_list(Some(RequestStatus::Pending), 50)?;
-    let requests: Vec<Value> = pending_reqs
-        .into_iter()
-        .map(|r| {
-            let mut obj = json!({
-                "id": r.id,
-                "kind": r.kind,
-                "appId": r.app_id,
-                "action": r.action,
-                "summary": r.summary,
-                "risk": r.risk,
-                "actor": r.actor,
-                "createdAt": r.created_at,
-                "expiresAt": r.expires_at,
-            });
-            if r.kind == RequestKind::Question {
-                if let Some(o) = obj.as_object_mut() {
-                    if let Some(p) = r.detail.get("prompt") {
-                        o.insert("prompt".into(), p.clone());
-                    }
-                    if let Some(c) = r.detail.get("choices") {
-                        o.insert("choices".into(), c.clone());
-                    }
-                    if let Some(a) = r.detail.get("allowText") {
-                        o.insert("allowText".into(), a.clone());
-                    }
-                }
-            }
-            obj
-        })
-        .collect();
-
-    let sessions: Vec<Value> = apps::list_sessions(state, ctx)?
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| {
-            json!({
-                "id": s["id"],
-                "appId": s["appId"],
-                "title": s["title"],
-                "kind": s["kind"],
-                "status": s["status"],
-                "startedAt": s["startedAt"],
-                "preview": if s["kind"] == "terminal" {
-                    s["id"].as_str().and_then(|id| state.pty.as_ref()?.attach(id)).map(|(_,_,bytes)| String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(4096)..]).into_owned())
-                } else { s.get("preview").and_then(Value::as_str).map(|text| text.chars().take(4096).collect::<String>()) },
-            })
-        })
-        .collect();
-
-    let agent_runs = build_agent_runs(state, ctx);
-    let routines = build_routines(state, ctx, &visible);
-
-    let activity_rows: Vec<Value> = state
-        .store
-        .activity_query(&ActivityQuery {
-            limit: 15,
-            ..Default::default()
-        })?
-        .into_iter()
-        .map(|a| {
-            let actor_val = serde_json::to_value(&a.actor).unwrap_or_default();
-            let actor_kind = actor_val
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("user");
-            json!({
-                "id": a.id,
-                "at": a.at,
-                "appId": a.app_id,
-                "action": a.action,
-                "kind": a.kind,
-                "summary": a.summary,
-                "result": a.result,
-                "actorKind": actor_kind,
-            })
-        })
-        .collect();
-
-    Ok(json!({
-        "version": 1,
-        "contextBoundActions": true,
-        "at": now,
-        "viewer": {
-            "scope": if caller_relay_session.is_some() { "relay" } else { "host" },
-            "relaySession": caller_relay_session,
-        },
-        "host": {
-            "version": env!("CARGO_PKG_VERSION"),
-            "role": state.role,
-            "port": state.port(),
-        },
-        "context": {
-            "account": ctx.account,
-            "org": ctx.org,
-            "workspace": ctx.workspace,
-            "workspaceName": workspace_name_of(state, ctx),
-            "project": ctx.project,
-        },
-        "shell": {
-            "activeAppId": active_app_id,
-            "focusedItemId": focused_item_id,
-            "openViews": open_views,
-            "activities": activities,
-            "statusItems": status_items,
-            "dnd": { "enabled": dnd_enabled, "until": dnd_until },
-            "presenting": presenting,
-            "agentMode": agent_mode,
-        },
-        "relayShell": relay_shell,
-        "apps": app_rows,
-        "requests": requests,
-        "sessions": sessions,
-        "agentRuns": agent_runs,
-        "routines": routines,
-        "recentActivity": activity_rows,
-    }))
 }
 
 // ------------------------------------------------------------------ Command Execution
@@ -812,8 +299,34 @@ fn resolve_command_target_relay(
                 .ok_or_else(|| err(ErrorCode::NotFound, "No active Relay session."))?;
             Ok(Some(sid))
         }
-        Some(_) => Err(err(ErrorCode::InvalidInput, "target must be 'host' or 'relay'.")),
+        Some(_) => Err(err(
+            ErrorCode::InvalidInput,
+            "target must be 'host' or 'relay'.",
+        )),
     }
+}
+
+/// The `remote.command` event for `focus_app` and `open_view`. What the command did not name is left out, never sent
+/// as null: the shell reads each field strictly and drops the whole command on a null, so a phone's command with no
+/// slot (a remote hand move, a Say it capture, Focus on Desktop) would never arrive.
+fn view_command_payload(
+    op: &str,
+    app_id: &str,
+    view_id: Option<&str>,
+    slot: Option<&str>,
+    params: Option<Value>,
+) -> Value {
+    let mut out = json!({ "op": op, "appId": app_id });
+    if let Some(v) = view_id {
+        out["viewId"] = json!(v);
+    }
+    if let Some(v) = slot {
+        out["slot"] = json!(v);
+    }
+    if let Some(v) = params.filter(|v| !v.is_null()) {
+        out["params"] = v;
+    }
+    out
 }
 
 pub async fn execute_remote_command(
@@ -821,17 +334,24 @@ pub async fn execute_remote_command(
     cmd: Value,
     via_paired: bool,
 ) -> Result<Value, ApiError> {
-    execute_remote_command_for(state, cmd, via_paired, None).await
+    execute_remote_command_for(state, cmd, via_paired, None, false).await
 }
 
 fn require_action_context(state: &S, active: &Context, cmd: &Value) -> Result<(), ApiError> {
     let context = cmd.get("context").filter(|v| !v.is_null()).ok_or_else(|| {
         err(ErrorCode::Conflict, "Reopen or update Remote before running an action so it can name the workspace and project.")
     })?;
-    let target: Context = serde_json::from_value(context.clone())
-        .map_err(|_| err(ErrorCode::InvalidInput, "The Remote action context is invalid."))?;
+    let target: Context = serde_json::from_value(context.clone()).map_err(|_| {
+        err(
+            ErrorCode::InvalidInput,
+            "The Remote action context is invalid.",
+        )
+    })?;
     if &target != active || dispatch::known_context(state, &target)?.is_none() {
-        return Err(err(ErrorCode::Conflict, "The desktop workspace or project changed. Refresh Remote and try again."));
+        return Err(err(
+            ErrorCode::Conflict,
+            "The desktop workspace or project changed. Refresh Remote and try again.",
+        ));
     }
     Ok(())
 }
@@ -841,12 +361,17 @@ pub async fn execute_remote_command_for(
     cmd: Value,
     via_paired: bool,
     caller_relay_session: Option<&str>,
+    from_cli: bool,
 ) -> Result<Value, ApiError> {
     let op = cmd
         .get("op")
         .and_then(Value::as_str)
         .ok_or_else(|| err(ErrorCode::InvalidInput, "Command op is required."))?;
-    if cmd.get("deadline").and_then(Value::as_i64).is_some_and(|d| d <= now_ms()) {
+    if cmd
+        .get("deadline")
+        .and_then(Value::as_i64)
+        .is_some_and(|d| d <= now_ms())
+    {
         return Err(err(ErrorCode::RequestExpired, "Command deadline elapsed."));
     }
     let ctx = state.current_context()?;
@@ -854,10 +379,18 @@ pub async fn execute_remote_command_for(
         require_action_context(state, &ctx, &cmd)?;
     }
     if via_paired {
-        let policy = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| (p.scope.clone(), p.selected_apps.clone()));
+        let policy = state
+            .remote
+            .pairing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|p| (p.scope.clone(), p.selected_apps.clone()));
         let (scope, apps) = policy.ok_or_else(|| forbidden("This pairing session has ended."))?;
         if !remote_access::allows(&scope, &apps, &build_snapshot_in(state, None, &ctx)?, &cmd) {
-            return Err(forbidden("This command is outside your paired access scope."));
+            return Err(forbidden(
+                "This command is outside your paired access scope.",
+            ));
         }
     }
 
@@ -877,6 +410,9 @@ pub async fn execute_remote_command_for(
                 context: Some(ctx),
                 task: None,
                 wait_ms: 15_000,
+                stain: None,
+                claim: None,
+                idempotency_key: None,
             };
             let via = if via_paired { Some("remote") } else { None };
             let agent_prompt = is_agent_prompt_action(&req.action);
@@ -884,16 +420,38 @@ pub async fn execute_remote_command_for(
             if agent_prompt {
                 // Tell an already open Agent view at once, before the headless turn has even started: it begins to
                 // follow the chat (and, when it follows Remote, switches to it) instead of waiting for focus or a poll.
-                notify_agent_remote_prompt(state, "start", &req.action, req.input.get("conversationId"), None, follow);
+                notify_agent_remote_prompt(
+                    state,
+                    "start",
+                    &req.action,
+                    req.input.get("conversationId"),
+                    None,
+                    follow,
+                );
             }
             let action_name = req.action.clone();
             let resp = dispatch::invoke_via(state, Actor::User, req, mode, via).await;
             if agent_prompt {
                 let (conv, run) = match &resp {
-                    Ok(InvokeResponse::Ok { output, .. }) => (output.get("conversationId").cloned(), output.get("runId").cloned()),
-                    _ => (cmd.get("input").and_then(|i| i.get("conversationId")).cloned(), None),
+                    Ok(InvokeResponse::Ok { output, .. }) => (
+                        output.get("conversationId").cloned(),
+                        output.get("runId").cloned(),
+                    ),
+                    _ => (
+                        cmd.get("input")
+                            .and_then(|i| i.get("conversationId"))
+                            .cloned(),
+                        None,
+                    ),
                 };
-                notify_agent_remote_prompt(state, "done", &action_name, conv.as_ref(), run.as_ref(), follow);
+                notify_agent_remote_prompt(
+                    state,
+                    "done",
+                    &action_name,
+                    conv.as_ref(),
+                    run.as_ref(),
+                    follow,
+                );
                 broadcast_remote_update(state, "agent");
             }
             let resp = resp?;
@@ -927,8 +485,15 @@ pub async fn execute_remote_command_for(
                 .map_err(|_| err(ErrorCode::InvalidInput, "Invalid request decision."))?;
             let note = cmd.get("note").and_then(Value::as_str).map(String::from);
             let answer = cmd.get("answer").cloned();
+            // A paired phone decides as the phone (or its lock screen): Allow once or Don't allow only (spec 5.11, S7).
+            // The command line decides as the command line, as on `/api/v1/requests/{id}/decide`: this route is no way round it.
+            let via = if via_paired {
+                Some(if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" })
+            } else {
+                from_cli.then_some(dispatch::CLI_SURFACE)
+            };
             let decided =
-                dispatch::decide_full(state, request_id, decision, None, note, answer, "user")?;
+                dispatch::decide_from(state, request_id, decision, None, note, answer, "user", via)?;
             state.remote.notify_changed();
             Ok(json!({ "ok": true, "status": "decided", "output": decided }))
         }
@@ -989,7 +554,11 @@ pub async fn execute_remote_command_for(
                 );
             }
             if let Some(ref sid) = target_relay {
-                let mut guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+                let mut guard = state
+                    .remote
+                    .relay_shells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if let Some(r) = guard.get_mut(sid) {
                     if app_id != "core" && app_id != REMOTE_APP_ID {
                         r.mirror.active_app_id = Some(app_id.to_string());
@@ -1003,16 +572,15 @@ pub async fn execute_remote_command_for(
                     }
                 }
             }
-            let mut ev_payload = json!({
-                "op": "focus_app",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-                "openIfClosed": open_if_closed,
-            });
+            let mut ev_payload = view_command_payload("focus_app", app_id, view_id, slot, params);
+            ev_payload["openIfClosed"] = json!(open_if_closed);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
+            }
+            // Who sent it, said by the host and never taken from the command: the shell lets only a paired phone drive the
+            // second cursor (Labs, Phone as a remote hand), not the Remote pane on this Mac.
+            if via_paired {
+                ev_payload["via"] = json!("paired");
             }
             state.emit(Event::new("remote.command", ev_payload));
             broadcast_remote_update(state, "shell");
@@ -1041,13 +609,7 @@ pub async fn execute_remote_command_for(
                 &Actor::User,
                 target_relay.as_deref(),
             )?;
-            let mut ev_payload = json!({
-                "op": "open_view",
-                "appId": app_id,
-                "viewId": view_id,
-                "slot": slot,
-                "params": params,
-            });
+            let mut ev_payload = view_command_payload("open_view", app_id, view_id, slot, params);
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
             }
@@ -1068,7 +630,11 @@ pub async fn execute_remote_command_for(
                 .or_else(|| latest_relay_entry(state).map(|(id, _)| id))
                 .ok_or_else(|| err(ErrorCode::NotFound, "No active Relay session."))?;
             {
-                let mut guard = state.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+                let mut guard = state
+                    .remote
+                    .relay_shells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 let entry = guard.entry(sid.clone()).or_default();
                 entry.follow_host_apps = enabled;
                 if entry.mirror.updated_at.is_none() {
@@ -1082,17 +648,23 @@ pub async fn execute_remote_command_for(
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .and_then(|m| m.active_app_id.clone());
+            let mut follow = json!({
+                "op": "set_relay_follow",
+                "relaySession": sid,
+                "enabled": enabled,
+            });
+            // Left out when no app is active: the shell drops a command that carries a null.
+            if let Some(active) = host_active {
+                follow["activeAppId"] = json!(active);
+            }
             state.emit(Event::new(
                 "remote.command",
-                json!({
-                    "op": "set_relay_follow",
-                    "relaySession": sid,
-                    "enabled": enabled,
-                    "activeAppId": host_active,
-                }),
+                follow,
             ));
             broadcast_remote_update(state, "shell");
-            Ok(json!({ "ok": true, "status": "ok", "followHostApps": enabled, "relaySession": sid }))
+            Ok(
+                json!({ "ok": true, "status": "ok", "followHostApps": enabled, "relaySession": sid }),
+            )
         }
         "activity_action" => {
             let key = cmd
@@ -1156,7 +728,10 @@ pub async fn execute_remote_command_for(
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| err(ErrorCode::InvalidInput, "enabled must be a boolean."))?;
-            let duration_ms = cmd.get("durationMs").and_then(Value::as_i64).filter(|d| *d > 0);
+            let duration_ms = cmd
+                .get("durationMs")
+                .and_then(Value::as_i64)
+                .filter(|d| *d > 0);
             state
                 .store
                 .setting_set(proactive::SETTING_DND, &json!(enabled))?;
@@ -1266,7 +841,10 @@ pub async fn execute_remote_command_for(
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| err(ErrorCode::InvalidInput, "appId is required."))?;
-            let kind = cmd.get("kind").and_then(Value::as_str).unwrap_or("schedule");
+            let kind = cmd
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("schedule");
             let id = cmd
                 .get("id")
                 .and_then(Value::as_str)
@@ -1290,14 +868,18 @@ pub async fn execute_remote_command_for(
 // ------------------------------------------------------------------ UI Asset Extraction & Bootstrap
 
 fn load_dir_assets(dir: &FsPath, prefix: &str, out: &mut HashMap<String, AssetEntry>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(ft) = entry.file_type() else { continue };
         if ft.is_symlink() {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         let rel = if prefix.is_empty() {
             name.to_string()
         } else {
@@ -1311,7 +893,13 @@ fn load_dir_assets(dir: &FsPath, prefix: &str, out: &mut HashMap<String, AssetEn
                     .first_or_octet_stream()
                     .essence_str()
                     .to_string();
-                out.insert(rel, AssetEntry { content_type: ct, bytes });
+                out.insert(
+                    rel,
+                    AssetEntry {
+                        content_type: ct,
+                        bytes,
+                    },
+                );
             }
         }
     }
@@ -1361,7 +949,13 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
                                 .first_or_octet_stream()
                                 .essence_str()
                                 .to_string();
-                            out.insert(rel, AssetEntry { content_type: ct, bytes });
+                            out.insert(
+                                rel,
+                                AssetEntry {
+                                    content_type: ct,
+                                    bytes,
+                                },
+                            );
                         }
                     }
                 }
@@ -1380,7 +974,12 @@ fn load_remote_ui_assets(state: &HostState) -> HashMap<String, AssetEntry> {
     out
 }
 
-pub fn inject_bootstrap_html(raw_html: &str, session_id: &str, api_base: &str, via: &str) -> String {
+pub fn inject_bootstrap_html(
+    raw_html: &str,
+    session_id: &str,
+    api_base: &str,
+    via: &str,
+) -> String {
     let meta_json = json!({
         "sessionId": session_id,
         "apiBase": api_base,
@@ -1397,7 +996,12 @@ pub fn inject_bootstrap_html(raw_html: &str, session_id: &str, api_base: &str, v
     );
     if let Some(idx) = raw_html.to_ascii_lowercase().find("<head>") {
         let split_at = idx + "<head>".len();
-        format!("{}{}{}", &raw_html[..split_at], injected, &raw_html[split_at..])
+        format!(
+            "{}{}{}",
+            &raw_html[..split_at],
+            injected,
+            &raw_html[split_at..]
+        )
     } else {
         format!("{injected}{raw_html}")
     }
@@ -1424,15 +1028,22 @@ fn phone_base_url(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let (scheme, authority) = raw.split_once("://")?;
     if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-        || authority.starts_with('/') || raw.contains('\\') || raw.chars().any(char::is_whitespace)
+        || authority.starts_with('/')
+        || raw.contains('\\')
+        || raw.chars().any(char::is_whitespace)
     {
         return None;
     }
     let url = reqwest::Url::parse(raw).ok()?;
     let host = url.host_str()?.trim_end_matches('.');
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some()
-        || url.fragment().is_some() || url.path() != "/" || url.port() == Some(0)
-        || host == "localhost" || host.ends_with(".localhost")
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+        || url.port() == Some(0)
+        || host == "localhost"
+        || host.ends_with(".localhost")
     {
         return None;
     }
@@ -1453,14 +1064,18 @@ fn pairing_portal(state: &S, req: &StartPairingBody) -> ApiResult<String> {
     if req.start_local_relay == Some(true) {
         return Err(err(ErrorCode::InvalidInput, guidance));
     }
-    state.store.account_list()?.into_iter()
+    state
+        .store
+        .account_list()?
+        .into_iter()
         .filter(|account| matches!(account.status.as_str(), "online" | "connected"))
         .find_map(|account| phone_base_url(&account.portal_url))
         .ok_or_else(|| err(ErrorCode::InvalidInput, guidance))
 }
 
 async fn build_pairing_status(state: &S) -> Value {
-    let local_portal_st = serde_json::to_value(state.local_portal.status().await).unwrap_or_default();
+    let local_portal_st =
+        serde_json::to_value(state.local_portal.status().await).unwrap_or_default();
     let local_running = local_portal_st
         .get("running")
         .and_then(Value::as_bool)
@@ -1484,7 +1099,11 @@ async fn build_pairing_status(state: &S) -> Value {
             addresses.sort_by_key(|ip| std::net::IpAddr::V4(*ip) != addr.ip());
         }
     }
-    let guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = state
+        .remote
+        .pairing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let Some(p) = guard.as_ref() else {
         return json!({
             "active": false,
@@ -1504,17 +1123,26 @@ async fn build_pairing_status(state: &S) -> Value {
         });
     };
 
-    let direct_url = p.public_host_url.clone()
-        .or_else(|| addresses.first().map(|ip| format!("http://{ip}:{}", p.direct_port)))
+    let direct_url = p
+        .public_host_url
+        .clone()
+        .or_else(|| {
+            addresses
+                .first()
+                .map(|ip| format!("http://{ip}:{}", p.direct_port))
+        })
         .map(|base| format!("{base}/remote/{}#pair={}", p.session_id, p.pair_code));
     let pairing_url = if p.mode == "relay" {
-        p.relay_url.as_ref().zip(p.relay_session_id.as_ref())
+        p.relay_url
+            .as_ref()
+            .zip(p.relay_session_id.as_ref())
             .map(|(url, sid)| format!("{url}/remote/{sid}#pair={}", p.pair_code))
     } else {
         direct_url.clone()
     };
 
-    let mut devices: Vec<PairedDeviceInfo> = p.direct_devices.iter().map(|d| d.info.clone()).collect();
+    let mut devices: Vec<PairedDeviceInfo> =
+        p.direct_devices.iter().map(|d| d.info.clone()).collect();
     devices.extend(p.relay_devices.iter().cloned());
     devices.sort_by_key(|d| d.paired_at);
 
@@ -1562,18 +1190,29 @@ fn spawn_relay_pump(
     let mut stop_push = stop_rx.clone();
     tokio::spawn(async move {
         let notify = s_push.remote.change_notify.clone();
+        // What the relay last accepted: a change notice whose snapshot matches it is not sent again. The relay still hears
+        // from this host every `RELAY_HEARTBEAT`, which keeps the phones' copy fresh (they call it stale after 30 s).
+        let mut pushed: Option<u64> = None;
         loop {
             let notified = notify.notified();
-            tokio::select! {
+            let heartbeat = tokio::select! {
                 _ = stop_push.changed() => break,
-                _ = tokio::time::timeout(Duration::from_secs(10), notified) => {}
-            }
+                r = tokio::time::timeout(RELAY_HEARTBEAT, notified) => r.is_err(),
+            };
             if *stop_push.borrow() {
                 break;
             }
+            #[cfg(test)]
+            probe::wake();
             // Coalesce rapid bursts of events into one snapshot push (~60ms).
             tokio::time::sleep(Duration::from_millis(60)).await;
-            let Ok(snapshot) = build_snapshot(&s_push) else { continue };
+            let Ok(snapshot) = build_snapshot(&s_push) else {
+                continue;
+            };
+            let digest = snapshot_digest(&snapshot);
+            if !heartbeat && pushed == Some(digest) {
+                continue;
+            }
             let target = format!(
                 "{}/portal/v1/relay/sessions/{}/state",
                 url_push.trim_end_matches('/'),
@@ -1586,29 +1225,33 @@ fn spawn_relay_pump(
                     .header("x-relay-host-secret", &secret)
                     .send_json(json!({ "snapshot": snapshot }))
                     .ok()
-                    .and_then(|mut r| {
+                    .map(|mut r| {
                         let code = r.status().as_u16();
                         let body = r.body_mut().read_json::<Value>().ok();
-                        Some((code, body))
+                        (code, body)
                     })
             })
             .await
             .ok()
             .flatten();
 
-            let mut guard = s_push.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = s_push
+                .remote
+                .pairing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let Some(p) = guard.as_mut() else { break };
             if p.relay_session_id.as_deref() != Some(sid_push.as_str()) {
                 break;
             }
+            pushed = matches!(res, Some((200..=299, _))).then_some(digest);
             match res {
                 Some((200..=299, Some(body))) => {
                     p.relay_connected = true;
                     p.relay_error = None;
-                    if let Some(devs) = body
-                        .get("devices")
-                        .and_then(|d| serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok())
-                    {
+                    if let Some(devs) = body.get("devices").and_then(|d| {
+                        serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
+                    }) {
                         p.relay_devices = devs;
                     }
                 }
@@ -1645,10 +1288,10 @@ fn spawn_relay_pump(
                     .header("x-relay-host-secret", &secret)
                     .call()
                     .ok()
-                    .and_then(|mut r| {
+                    .map(|mut r| {
                         let status = r.status().as_u16();
                         let body = r.body_mut().read_json::<Value>().ok();
-                        Some((status, body))
+                        (status, body)
                     })
             });
 
@@ -1662,7 +1305,11 @@ fn spawn_relay_pump(
                 continue;
             };
             if status == 404 {
-                let mut guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+                let mut guard = state
+                    .remote
+                    .pairing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if p.relay_session_id.as_deref() == Some(relay_session_id.as_str()) {
                         p.relay_connected = false;
@@ -1677,15 +1324,18 @@ fn spawn_relay_pump(
             }
 
             {
-                let mut guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+                let mut guard = state
+                    .remote
+                    .pairing
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 if let Some(p) = guard.as_mut() {
                     if p.relay_session_id.as_deref() == Some(relay_session_id.as_str()) {
                         p.relay_connected = true;
                         p.relay_error = None;
-                        if let Some(devs) = body
-                            .get("devices")
-                            .and_then(|d| serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok())
-                        {
+                        if let Some(devs) = body.get("devices").and_then(|d| {
+                            serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
+                        }) {
                             p.relay_devices = devs;
                         }
                     }
@@ -1694,7 +1344,11 @@ fn spawn_relay_pump(
 
             if let Some(cmds) = body.get("commands").and_then(Value::as_array) {
                 for item in cmds {
-                    let Some(cmd_id) = item.get("commandId").and_then(Value::as_str).map(String::from) else {
+                    let Some(cmd_id) = item
+                        .get("commandId")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                    else {
                         continue;
                     };
                     let mut cmd = item.get("command").cloned().unwrap_or_else(|| json!({}));
@@ -1768,7 +1422,11 @@ async fn http_put_shell_state(
     let now = now_ms();
     payload.updated_at = Some(now);
     if let Some(sid) = c.relay_session {
-        let mut guard = s.remote.relay_shells.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = s
+            .remote
+            .relay_shells
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if guard.len() >= 32 && !guard.contains_key(&sid) {
             if let Some(oldest) = guard
                 .iter()
@@ -1845,7 +1503,8 @@ async fn http_post_act(
     JsonBody(cmd): JsonBody<Value>,
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
-    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref()).await?;
+    let from_cli = c.kind == mini_store::TokenKind::Cli;
+    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref(), from_cli).await?;
     Ok(Json(out))
 }
 
@@ -1856,26 +1515,60 @@ async fn http_get_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Value
 
 async fn stop_existing_pairing(state: &S) {
     let old = {
-        let mut active = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
-        state.remote.pairing_generation.fetch_add(1, Ordering::SeqCst);
+        let mut active = state
+            .remote
+            .pairing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state
+            .remote
+            .pairing_generation
+            .fetch_add(1, Ordering::SeqCst);
         active.take()
     };
-    if let Some(old) = old { close_pairing(old).await; }
+    if let Some(old) = old {
+        end_phone_streams(state, &old);
+        close_pairing(old).await;
+    }
 }
 
 // Commit a prepared session only while its start is still current. Network I/O stays outside the lock.
 async fn activate_pairing(state: &S, generation: u64, next: ActivePairing) -> ApiResult<()> {
     let (retired, cancelled) = {
-        let mut active = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut active = state
+            .remote
+            .pairing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if state.remote.pairing_generation.load(Ordering::SeqCst) == generation {
             (active.replace(next), false)
         } else {
             (Some(next), true)
         }
     };
-    if let Some(retired) = retired { close_pairing(retired).await; }
-    if cancelled { return Err(err(ErrorCode::Conflict, "This pairing request was cancelled.")); }
+    if let Some(retired) = retired {
+        if !cancelled {
+            end_phone_streams(state, &retired);
+        }
+        close_pairing(retired).await;
+    }
+    if cancelled {
+        return Err(err(
+            ErrorCode::Conflict,
+            "This pairing request was cancelled.",
+        ));
+    }
     Ok(())
+}
+
+/// The pairing `p` ended: its phones' event streams say "stopped" now rather than at their next keepalive.
+fn end_phone_streams(state: &S, p: &ActivePairing) {
+    if !p.direct_devices.is_empty() {
+        let _ = state
+            .remote
+            .sse_tx
+            .send(format!("__close__:{}", p.session_id));
+    }
 }
 
 async fn close_pairing(p: ActivePairing) {
@@ -1903,21 +1596,13 @@ async fn close_pairing(p: ActivePairing) {
     }
 }
 
-// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
-async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
-        .await
-        .map_err(|e| {
-            err(
-                ErrorCode::Internal,
-                format!("Could not open the direct pairing listener: {e}"),
-            )
-        })?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
-        .port();
-    let app = Router::new()
+/// What a phone on a direct link may ask for: its own session's routes (each checks the session and its token) and
+/// the kit's shared stylesheet and fonts, which Remote's page links by absolute path (`/shared/v1/kit.css`) like every
+/// app page. Those are the same public, static files for everyone; without them the phone's page has no styles.
+fn direct_router(state: S) -> Router {
+    Router::new()
+        .route("/shared/v1/fonts/{name}", get(crate::assets::shared_font))
+        .route(crate::assets::SHARED_KIT_CSS, get(crate::assets::shared_kit_stylesheet))
         .route(
             "/api/v1/remote/client/{session}/pair",
             post(http_direct_pair),
@@ -1937,7 +1622,24 @@ async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Res
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
-        .with_state(state);
+        .with_state(state)
+}
+
+// Only token-protected phone routes are exposed on the LAN; shell and management APIs remain loopback-only.
+async fn start_direct_listener(state: S, mut stop: watch::Receiver<bool>) -> Result<u16, ApiError> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0))
+        .await
+        .map_err(|e| {
+            err(
+                ErrorCode::Internal,
+                format!("Could not open the direct pairing listener: {e}"),
+            )
+        })?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| err(ErrorCode::Internal, e.to_string()))?
+        .port();
+    let app = direct_router(state);
     tokio::spawn(async move {
         let result = axum::serve(listener, app)
             .with_graceful_shutdown(async move {
@@ -1957,7 +1659,10 @@ async fn http_start_pairing(
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
     let scope = req.scope.clone().unwrap_or_else(|| "full".into());
-    if !matches!(scope.as_str(), "full" | "read_only" | "approvals_only" | "selected_apps") {
+    if !matches!(
+        scope.as_str(),
+        "full" | "read_only" | "approvals_only" | "selected_apps"
+    ) {
         return Err(err(ErrorCode::InvalidInput, "Choose a valid access scope."));
     }
     if scope == "selected_apps" && req.selected_apps.is_empty() {
@@ -1968,10 +1673,25 @@ async fn http_start_pairing(
     let mode = match req.mode.as_deref().unwrap_or("relay") {
         "direct" => "direct",
         "relay" => "relay",
-        _ => return Err(err(ErrorCode::InvalidInput, "mode must be relay or direct.")),
+        _ => {
+            return Err(err(
+                ErrorCode::InvalidInput,
+                "mode must be relay or direct.",
+            ))
+        }
     };
-    let public_host_url = req.public_host_url.as_deref().filter(|u| !u.trim().is_empty())
-        .map(|url| phone_base_url(url).ok_or_else(|| err(ErrorCode::InvalidInput, "Enter a direct address the phone can reach.")))
+    let public_host_url = req
+        .public_host_url
+        .as_deref()
+        .filter(|u| !u.trim().is_empty())
+        .map(|url| {
+            phone_base_url(url).ok_or_else(|| {
+                err(
+                    ErrorCode::InvalidInput,
+                    "Enter a direct address the phone can reach.",
+                )
+            })
+        })
         .transpose()?;
     let relay_url = if mode == "relay" {
         Some(pairing_portal(&s, &req)?)
@@ -1981,8 +1701,15 @@ async fn http_start_pairing(
         }
         None
     };
-    let generation = s.remote.pairing_generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
-    let ttl_mins = req.ttl_minutes.unwrap_or(DEFAULT_PAIR_TTL_MINUTES).clamp(2, 1440);
+    let generation = s
+        .remote
+        .pairing_generation
+        .fetch_add(1, Ordering::SeqCst)
+        .wrapping_add(1);
+    let ttl_mins = req
+        .ttl_minutes
+        .unwrap_or(DEFAULT_PAIR_TTL_MINUTES)
+        .clamp(2, 1440);
     let now = now_ms();
     let pair_expires_at = now + ttl_mins * 60_000;
     let pair_code = generate_pair_code();
@@ -1994,28 +1721,33 @@ async fn http_start_pairing(
 
     let Some(resolved_relay_url) = relay_url else {
         let session_id = random_hex("rs", 16);
-        activate_pairing(&s, generation, ActivePairing {
-            mode: "direct".into(),
-            session_id,
-            pair_code,
-            pair_code_hash,
-            pair_expires_at,
-            failed_direct_pairs: 0,
-            scope,
-            selected_apps: req.selected_apps,
-            device_ttl_ms,
-            direct_port,
-            public_host_url,
-            relay_url: None,
-            relay_session_id: None,
-            relay_host_secret: None,
-            relay_connected: false,
-            relay_error: None,
-            relay_devices: Vec::new(),
-            direct_devices: Vec::new(),
-            assets,
-            stop_tx,
-        }).await?;
+        activate_pairing(
+            &s,
+            generation,
+            ActivePairing {
+                mode: "direct".into(),
+                session_id,
+                pair_code,
+                pair_code_hash,
+                pair_expires_at,
+                failed_direct_pairs: 0,
+                scope,
+                selected_apps: req.selected_apps,
+                device_ttl_ms,
+                direct_port,
+                public_host_url,
+                relay_url: None,
+                relay_session_id: None,
+                relay_host_secret: None,
+                relay_connected: false,
+                relay_error: None,
+                relay_devices: Vec::new(),
+                direct_devices: Vec::new(),
+                assets,
+                stop_tx,
+            },
+        )
+        .await?;
         broadcast_remote_update(&s, "pairing");
         return Ok(Json(build_pairing_status(&s).await));
     };
@@ -2054,14 +1786,14 @@ async fn http_start_pairing(
         if let Some(tok) = bearer {
             req_b = req_b.header("authorization", &format!("Bearer {tok}"));
         }
-        let mut resp = req_b
-            .send_json(payload)
-            .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Could not reach relay server: {e}")))?;
+        let mut resp = req_b.send_json(payload).map_err(|e| {
+            MiniError::new(
+                ErrorCode::UpstreamError,
+                format!("Could not reach relay server: {e}"),
+            )
+        })?;
         let status = resp.status().as_u16();
-        let body: Value = resp
-            .body_mut()
-            .read_json()
-            .unwrap_or_else(|_| json!({}));
+        let body: Value = resp.body_mut().read_json().unwrap_or_else(|_| json!({}));
         if !(200..=299).contains(&status) {
             let msg = body["error"]["message"]
                 .as_str()
@@ -2077,37 +1809,58 @@ async fn http_start_pairing(
 
     let relay_sid = created["sessionId"]
         .as_str()
-        .ok_or_else(|| err(ErrorCode::UpstreamError, "Relay server returned no sessionId."))?
+        .ok_or_else(|| {
+            err(
+                ErrorCode::UpstreamError,
+                "Relay server returned no sessionId.",
+            )
+        })?
         .to_string();
     let relay_secret = created["hostSecret"]
         .as_str()
-        .ok_or_else(|| err(ErrorCode::UpstreamError, "Relay server returned no hostSecret."))?
+        .ok_or_else(|| {
+            err(
+                ErrorCode::UpstreamError,
+                "Relay server returned no hostSecret.",
+            )
+        })?
         .to_string();
 
-    activate_pairing(&s, generation, ActivePairing {
-        mode: "relay".into(),
-        session_id: relay_sid.clone(),
-        pair_code,
-        pair_code_hash,
-        pair_expires_at,
-        failed_direct_pairs: 0,
-        scope,
-        selected_apps: req.selected_apps,
-        device_ttl_ms,
-        direct_port,
-        public_host_url,
-        relay_url: Some(resolved_relay_url.clone()),
-        relay_session_id: Some(relay_sid.clone()),
-        relay_host_secret: Some(relay_secret.clone()),
-        relay_connected: true,
-        relay_error: None,
-        relay_devices: Vec::new(),
-        direct_devices: Vec::new(),
-        assets,
-        stop_tx,
-    }).await?;
+    activate_pairing(
+        &s,
+        generation,
+        ActivePairing {
+            mode: "relay".into(),
+            session_id: relay_sid.clone(),
+            pair_code,
+            pair_code_hash,
+            pair_expires_at,
+            failed_direct_pairs: 0,
+            scope,
+            selected_apps: req.selected_apps,
+            device_ttl_ms,
+            direct_port,
+            public_host_url,
+            relay_url: Some(resolved_relay_url.clone()),
+            relay_session_id: Some(relay_sid.clone()),
+            relay_host_secret: Some(relay_secret.clone()),
+            relay_connected: true,
+            relay_error: None,
+            relay_devices: Vec::new(),
+            direct_devices: Vec::new(),
+            assets,
+            stop_tx,
+        },
+    )
+    .await?;
 
-    spawn_relay_pump(s.clone(), resolved_relay_url, relay_sid, relay_secret, stop_rx);
+    spawn_relay_pump(
+        s.clone(),
+        resolved_relay_url,
+        relay_sid,
+        relay_secret,
+        stop_rx,
+    );
     broadcast_remote_update(&s, "pairing");
     Ok(Json(build_pairing_status(&s).await))
 }
@@ -2179,6 +1932,7 @@ async fn http_revoke_device(
             .zip(p.relay_host_secret.clone())
     };
     let _ = s.remote.sse_tx.send(format!("__revoke__:{device_id}"));
+    s.emit(hand_ended_event());
 
     if let Some(((rurl, rsid), rsec)) = relay_info {
         let dev = device_id.clone();
@@ -2202,10 +1956,9 @@ async fn http_revoke_device(
                 .call()
             {
                 if let Ok(body) = resp.body_mut().read_json::<Value>() {
-                    if let Some(devs) = body
-                        .get("devices")
-                        .and_then(|d| serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok())
-                    {
+                    if let Some(devs) = body.get("devices").and_then(|d| {
+                        serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
+                    }) {
                         let mut guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(p) = guard.as_mut() {
                             if p.relay_session_id.as_deref() == Some(rsid2.as_str()) {
@@ -2227,6 +1980,7 @@ async fn http_stop_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     require_remote_caller(&s, &c)?;
     let _ = s.remote.sse_tx.send("__close__".into());
     stop_existing_pairing(&s).await;
+    s.emit(hand_ended_event());
     broadcast_remote_update(&s, "pairing");
     Ok(Json(build_pairing_status(&s).await))
 }
@@ -2242,7 +1996,10 @@ fn verify_direct_client(
     let raw = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        })
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from)
@@ -2256,7 +2013,11 @@ fn verify_direct_client(
 
     let token_hash = sha256_hex(raw.as_bytes());
     let now = now_ms();
-    let mut guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+    let mut guard = state
+        .remote
+        .pairing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let p = guard
         .as_mut()
         .filter(|p| p.session_id == session_id)
@@ -2324,9 +2085,12 @@ async fn http_direct_pair(
             p.failed_direct_pairs += 1;
             return Err(forbidden("That pairing code is not right."));
         }
-        p.direct_devices.retain(|d|d.expires_at>now);
+        p.direct_devices.retain(|d| d.expires_at > now);
         if p.direct_devices.len() >= 16 {
-            return Err(err(ErrorCode::Conflict, "Device limit reached. Disconnect a device first."));
+            return Err(err(
+                ErrorCode::Conflict,
+                "Device limit reached. Disconnect a device first.",
+            ));
         }
         let client_token = random_hex("rct", 24);
         let device_id = random_hex("rd", 12);
@@ -2355,6 +2119,12 @@ async fn http_direct_pair(
         "snapshot": snapshot,
     })))
 }
+
+/// The longest the relay goes without a snapshot from this host while paired (phones show "reconnecting" after 30 s).
+const RELAY_HEARTBEAT: Duration = Duration::from_secs(20);
+
+/// How long a phone's event stream may stay quiet before a keepalive comment goes out.
+const DIRECT_KEEPALIVE: Duration = Duration::from_secs(25);
 
 fn direct_snapshot(state: &S) -> Result<Value, ApiError> {
     let snapshot = build_snapshot(state)?;
@@ -2405,7 +2175,10 @@ async fn http_direct_events(
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let (device_id, token_hash) = verify_direct_client(&s, &session_id, &headers, Some(&query))?;
-    let initial = serde_json::to_string(&direct_snapshot(&s)?).unwrap_or_else(|_| "{}".into());
+    let initial = direct_snapshot(&s)?;
+    // What this phone was last sent: a snapshot that matches it is skipped.
+    let mut sent_digest = snapshot_digest(&initial);
+    let initial = serde_json::to_string(&initial).unwrap_or_else(|_| "{}".into());
     let mut rx = s.remote.sse_tx.subscribe();
     let s2 = s.clone();
     let sid2 = session_id.clone();
@@ -2413,53 +2186,68 @@ async fn http_direct_events(
     let (tx, out_rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(32);
     tokio::spawn(async move {
         if tx
-            .send(axum::body::Bytes::from(format!("event: snapshot\ndata: {initial}\n\n")))
+            .send(axum::body::Bytes::from(format!(
+                "event: snapshot\ndata: {initial}\n\n"
+            )))
             .await
             .is_err()
         {
             return;
         }
-        let mut keepalive = tokio::time::interval(Duration::from_secs(15));
-        keepalive.tick().await;
+        // A comment line goes out only after `DIRECT_KEEPALIVE` without any other frame, for intermediaries that close
+        // quiet connections. The phone's own expiry is met at its time, and stop and revoke arrive on `rx`.
+        let mut last_sent = tokio::time::Instant::now();
         loop {
+            // Why the phone lost access, in the phone's terms: sharing ended on the computer ("stopped"), this phone
+            // was removed ("revoked"), or its own access timed out ("expired"). `None` means it is still paired, until
+            // `expires_at`.
+            let (ended, expires_at): (Option<&'static [u8]>, i64) = {
+                let guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.as_ref().filter(|p| p.session_id == sid2) {
+                    None => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n"), 0),
+                    Some(p) => match p.direct_devices.iter().find(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes())) {
+                        None => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n"), 0),
+                        Some(d) if d.expires_at <= now_ms() => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n"), 0),
+                        Some(d) => (None, d.expires_at),
+                    },
+                }
+            };
+            if let Some(event) = ended {
+                let _ = tx.send(axum::body::Bytes::from_static(event)).await;
+                break;
+            }
+            let keepalive_at = last_sent + DIRECT_KEEPALIVE;
+            let expiry_at = tokio::time::Instant::now()
+                .checked_add(Duration::from_millis((expires_at - now_ms()).max(0) as u64))
+                .unwrap_or(keepalive_at);
             tokio::select! {
                 _ = tx.closed() => break,
-                _ = keepalive.tick() => {
-                    // Why the phone lost access, in the phone's terms: sharing ended on the
-                    // computer ("stopped"), this phone was removed ("revoked"), or its own
-                    // access timed out ("expired"). `None` means it is still paired.
-                    let ended: Option<&'static [u8]> = {
-                        let guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
-                        match guard.as_ref().filter(|p| p.session_id == sid2) {
-                            None => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n"),
-                            Some(p) => match p.direct_devices.iter().find(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes())) {
-                                None => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n"),
-                                Some(d) if d.expires_at <= now_ms() => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n"),
-                                Some(_) => None,
-                            },
+                _ = tokio::time::sleep_until(keepalive_at.min(expiry_at)) => {
+                    #[cfg(test)]
+                    probe::wake();
+                    // Expiry is checked at the top of the loop; only a quiet stream needs the comment.
+                    if tokio::time::Instant::now() >= keepalive_at {
+                        if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
+                            break;
                         }
-                    };
-                    if let Some(event) = ended {
-                        let _ = tx.send(axum::body::Bytes::from_static(event)).await;
-                        break;
-                    }
-                    if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
-                        break;
+                        last_sent = tokio::time::Instant::now();
                     }
                 }
                 msg = rx.recv() => {
-                    match msg {
-                        Ok(m) if m == "__close__" => {
+                    let text = match msg {
+                        Ok(m) if m == "__close__" || m.strip_prefix("__close__:") == Some(sid2.as_str()) => {
                             let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n")).await;
                             break;
                         }
-                        Ok(m) if m.starts_with("__revoke__:") => {
+                        Ok(m) if m.starts_with("__revoke__:") || m.starts_with("__close__:") => {
                             if m.strip_prefix("__revoke__:").is_some_and(|r| r == device_id) {
                                 let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
                                 break;
                             }
+                            continue;
                         }
-                        Ok(_m) => {
+                        // The scoped snapshot built once for every phone (see `broadcast_remote_update`).
+                        Ok(m) if m.starts_with(SNAPSHOT_PREFIX) => {
                             let valid = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| {
                                 p.session_id == sid2 && p.direct_devices.iter().any(|d| d.expires_at > now_ms() && ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
                             });
@@ -2467,21 +2255,28 @@ async fn http_direct_events(
                                 let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n")).await;
                                 break;
                             }
-                            let m=match direct_snapshot(&s2){Ok(snapshot)=>snapshot.to_string(),Err(_)=>break};
-                            if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {m}\n\n"))).await.is_err() {
-                                break;
+                            let rest = &m[SNAPSHOT_PREFIX.len()..];
+                            match rest.get(..16).and_then(|d| u64::from_str_radix(d, 16).ok()).zip(rest.get(17..)) {
+                                Some((digest, text)) => (digest, text.to_string()),
+                                None => continue,
                             }
                         }
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            if let Ok(snap) = direct_snapshot(&s2) {
-                                let text = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-                                if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {text}\n\n"))).await.is_err() {
-                                    break;
-                                }
-                            }
-                        }
+                        // Missed messages, possibly snapshots: send a fresh one.
+                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => match direct_snapshot(&s2) {
+                            Ok(snap) => (snapshot_digest(&snap), snap.to_string()),
+                            Err(_) => continue,
+                        },
                         Err(broadcast::error::RecvError::Closed) => break,
+                    };
+                    let (digest, text) = text;
+                    if digest == sent_digest {
+                        continue;
                     }
+                    sent_digest = digest;
+                    if tx.send(axum::body::Bytes::from(format!("event: snapshot\ndata: {text}\n\n"))).await.is_err() {
+                        break;
+                    }
+                    last_sent = tokio::time::Instant::now();
                 }
             }
         }
@@ -2508,7 +2303,11 @@ fn serve_direct_asset(state: &S, session_id: &str, rel_path: &str) -> Response {
         rel_path.trim_start_matches('/')
     };
     let asset = {
-        let guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = state
+            .remote
+            .pairing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(p) = guard.as_ref().filter(|p| p.session_id == session_id) else {
             return err(ErrorCode::NotFound, "This remote session is not active.").into_response();
         };
@@ -2589,24 +2388,68 @@ fn notify_agent_remote_prompt(
         data.insert("runId".into(), r.clone());
     }
     state.emit(
-        Event::new("app.event", json!({ "name": AGENT_REMOTE_PROMPT_EVENT, "data": Value::Object(data) }))
-            .for_app(AGENT_APP_ID),
+        Event::new(
+            "app.event",
+            json!({ "name": AGENT_REMOTE_PROMPT_EVENT, "data": Value::Object(data) }),
+        )
+        .for_app(AGENT_APP_ID),
     );
 }
 
-fn broadcast_remote_update(state: &S, reason: &str) {
-    state.emit(
-        Event::new("remote.state", json!({ "reason": reason, "at": now_ms() }))
-            .for_app(REMOTE_APP_ID),
-    );
+/// The paired phone is gone (a device revoked, or sharing stopped): the desktop shell takes its second cursor away at once
+/// (Labs, Phone as a remote hand). It carries no params and opens nothing; the shell ignores it with the lab off.
+pub(crate) fn hand_ended_event() -> Event {
+    Event::new(
+        "remote.command",
+        json!({
+            "op": "focus_app",
+            "appId": "core",
+            "viewId": "remotehand",
+            "openIfClosed": false,
+            "via": "host",
+        }),
+    )
+}
+
+/// `remote.state`: the hint the Remote app refetches on, scoped to it (the shell and Remote's own tokens see it).
+pub(crate) fn remote_state_event(reason: &str) -> Event {
+    Event::new("remote.state", json!({ "reason": reason, "at": now_ms() })).for_app(REMOTE_APP_ID)
+}
+
+pub(crate) fn broadcast_remote_update(state: &S, reason: &str) {
+    if state.remote.state_readers() != 0 {
+        state.emit(remote_state_event(reason));
+    }
     state.remote.notify_changed();
     if state.remote.sse_tx.receiver_count() > 0 {
-        if let Ok(snap) = build_snapshot(state) {
-            if let Ok(text) = serde_json::to_string(&snap) {
-                let _ = state.remote.sse_tx.send(text);
-            }
+        // Built once, scoped to the pairing, for every phone. Each phone skips it if it says what that phone already has.
+        if let Ok(snap) = direct_snapshot(state) {
+            let _ = state.remote.sse_tx.send(format!(
+                "{SNAPSHOT_PREFIX}{:016x}:{snap}",
+                snapshot_digest(&snap)
+            ));
         }
     }
+}
+
+/// Prefix of an `sse_tx` message that carries a phone-scoped snapshot, as `__snapshot__:<16 hex digest>:<json>` (other
+/// messages are `__close__`, `__close__:<session>` and `__revoke__:<device>`).
+const SNAPSHOT_PREFIX: &str = "__snapshot__:";
+
+/// A digest of a snapshot without its build time, to tell an unchanged snapshot from a new one.
+fn snapshot_digest(snapshot: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    match snapshot {
+        Value::Object(map) => {
+            for (k, v) in map.iter().filter(|(k, _)| k.as_str() != "at") {
+                k.hash(&mut h);
+                v.to_string().hash(&mut h);
+            }
+        }
+        other => other.to_string().hash(&mut h),
+    }
+    h.finish()
 }
 
 pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
@@ -2626,6 +2469,9 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
                         | "apps.changed"
                         | "context.changed"
                         | "settings.changed"
+                        // An app's own settings ride in the snapshot (the phone reads Remote's Labs switches from
+                        // there), so a change reaches a paired phone now, not at its next resync.
+                        | "app.settings"
                         | "running.changed"
                         | "schedule.fired"
                         | "schedule.paused"
@@ -2642,7 +2488,7 @@ pub fn spawn(state: S, mut stop_rx: watch::Receiver<bool>) {
             }
             // Coalesce rapid bursts within 60ms.
             tokio::time::sleep(Duration::from_millis(60)).await;
-            while let Ok(_) = rx.try_recv() {}
+            while rx.try_recv().is_ok() {}
             broadcast_remote_update(&state, "host_event");
         }
         stop_existing_pairing(&state).await;
@@ -2662,9 +2508,18 @@ pub fn router(state: S) -> Router {
             delete(http_revoke_device),
         )
         .route("/api/v1/remote/pairing/stop", post(http_stop_pairing))
-        .route("/api/v1/remote/client/{session}/pair", post(http_direct_pair))
-        .route("/api/v1/remote/client/{session}/state", get(http_direct_state))
-        .route("/api/v1/remote/client/{session}/events", get(http_direct_events))
+        .route(
+            "/api/v1/remote/client/{session}/pair",
+            post(http_direct_pair),
+        )
+        .route(
+            "/api/v1/remote/client/{session}/state",
+            get(http_direct_state),
+        )
+        .route(
+            "/api/v1/remote/client/{session}/events",
+            get(http_direct_events),
+        )
         .route(
             "/api/v1/remote/client/{session}/command",
             post(http_direct_command),
@@ -2681,10 +2536,22 @@ mod tests {
 
     #[test]
     fn phone_addresses_use_a_nonlocal_origin() {
-        assert_eq!(phone_base_url("HTTPS://Team.Example:443/").as_deref(), Some("https://team.example"));
-        for local in ["http://127.1", "http://0.0.0.0", "http://[::]", "http://[::1]",
-            "http://[::ffff:127.0.0.2]", "http://server.localhost.", "https://user@team.example",
-            "https://team.example/?test", "https:///team.example", "https://team.example/Mini/"] {
+        assert_eq!(
+            phone_base_url("HTTPS://Team.Example:443/").as_deref(),
+            Some("https://team.example")
+        );
+        for local in [
+            "http://127.1",
+            "http://0.0.0.0",
+            "http://[::]",
+            "http://[::1]",
+            "http://[::ffff:127.0.0.2]",
+            "http://server.localhost.",
+            "https://user@team.example",
+            "https://team.example/?test",
+            "https:///team.example",
+            "https://team.example/Mini/",
+        ] {
             assert!(phone_base_url(local).is_none(), "{local}");
         }
     }
@@ -2709,6 +2576,49 @@ mod tests {
         .unwrap();
         std::fs::write(app.join("index.html"), "fixture").unwrap();
         crate::apps::dev_link(state, &app).unwrap();
+    }
+
+    /// The phone's page links the kit's stylesheet by absolute path, so the direct listener has to answer it (and
+    /// its fonts), and still nothing of the shell or the management API.
+    #[tokio::test]
+    async fn the_direct_listener_serves_the_shared_kit_and_nothing_of_the_shell() {
+        use tower::ServiceExt;
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let state = host.state.clone();
+        let get = |path: String| {
+            let app = direct_router(state.clone());
+            async move {
+                app.oneshot(axum::http::Request::get(path).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+            }
+        };
+        let css = get("/shared/v1/kit.css".into()).await;
+        assert_eq!(css.status(), StatusCode::OK);
+        assert!(css.headers()[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/css"));
+        let bytes = axum::body::to_bytes(css.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let font = text
+            .split("url(\"/shared/v1/fonts/")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the kit names a shared font");
+        assert_eq!(get(format!("/shared/v1/fonts/{font}")).await.status(), StatusCode::OK);
+        for closed in ["/", "/index.html", "/api/v1/apps", "/api/v1/settings/core", "/shared/v1/other.css"] {
+            assert_eq!(get(closed.into()).await.status(), StatusCode::NOT_FOUND, "{closed}");
+        }
+        host.stop().await.unwrap();
     }
 
     #[tokio::test]
@@ -2794,10 +2704,11 @@ mod tests {
                 .as_u16(),
             200
         );
-        let error = execute_remote_command(&host.state, json!({"op":"set_dnd","enabled":true}), true)
-            .await
-            .err()
-            .unwrap();
+        let error =
+            execute_remote_command(&host.state, json!({"op":"set_dnd","enabled":true}), true)
+                .await
+                .err()
+                .unwrap();
         assert_eq!(error.0.code, ErrorCode::Forbidden);
         {
             let mut guard = host.state.remote.pairing.lock().unwrap();
@@ -2818,6 +2729,116 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(expired.0.code, ErrorCode::RequestExpired);
+        host.stop().await.unwrap();
+    }
+
+    /// Labs, Phone as a remote hand: the shell moves the second cursor only on the host's own word that a paired phone
+    /// sent the command, so that word must never be taken from the sender, and ending the pairing must say so at once.
+    #[tokio::test]
+    async fn only_the_host_says_a_command_came_from_a_paired_phone_and_when_pairing_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let caller = || {
+            crate::auth::resolve(&host.state, &host.shell_token)
+                .unwrap_or_else(|e| panic!("{}", e.0.message))
+        };
+        let _ = http_start_pairing(
+            State(host.state.clone()),
+            caller(),
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                scope: Some("full".into()),
+                public_host_url: Some("http://phone-test.example".into()),
+                device_ttl_minutes: Some(5),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut events_rx = host.state.events.subscribe();
+        let hand = |via: Option<&str>| {
+            let mut cmd = json!({
+                "op": "focus_app", "appId": "core", "viewId": "remotehand", "openIfClosed": false,
+                "params": { "hand": 1, "kind": "move", "pad": "p1", "seq": 1, "x": 0.5, "y": 0.5 },
+            });
+            if let Some(v) = via {
+                cmd["via"] = json!(v);
+            }
+            cmd
+        };
+        let vias = |rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>| {
+            let mut out = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                if ev.kind == "remote.command"
+                    && ev.payload.get("viewId") == Some(&json!("remotehand"))
+                {
+                    out.push(ev.payload.get("via").cloned());
+                }
+            }
+            out
+        };
+
+        // The Remote pane on this Mac (not a paired phone), even claiming to be one: no word from the host.
+        execute_remote_command(&host.state, hand(Some("paired")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(vias(&mut events_rx), vec![None, None]);
+
+        // A paired phone: the host says so, whatever the phone wrote there.
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(
+            vias(&mut events_rx),
+            vec![Some(json!("paired")), Some(json!("paired"))]
+        );
+
+        // What the command did not name is absent from the event, not null (the shell drops a command with a null).
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut seen = 0;
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" {
+                seen += 1;
+                let fields = &ev.payload;
+                assert!(fields.values().all(|v| !v.is_null()), "{fields:?}");
+                assert!(!fields.contains_key("slot"));
+            }
+        }
+        assert_eq!(seen, 1);
+
+        // Sharing stopped: the shell is told at once, with nothing to open and no move to read.
+        let _ = http_stop_pairing(State(host.state.clone()), caller())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut ended = Vec::new();
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("viewId") == Some(&json!("remotehand"))
+            {
+                ended.push(ev.payload.clone());
+            }
+        }
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].get("via"), Some(&json!("host")));
+        assert_eq!(ended[0].get("openIfClosed"), Some(&json!(false)));
+        assert!(ended[0].get("params").is_none());
         host.stop().await.unwrap();
     }
 
@@ -2853,7 +2874,11 @@ mod tests {
         let mut phases = Vec::new();
         while let Ok(ev) = events_rx.try_recv() {
             if ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT) {
-                assert_eq!(ev.app_id.as_deref(), Some(AGENT_APP_ID), "only the Agent app's views hear it");
+                assert_eq!(
+                    ev.app_id.as_deref(),
+                    Some(AGENT_APP_ID),
+                    "only the Agent app's views hear it"
+                );
                 assert_eq!(ev.payload["data"]["conversationId"], json!("conv_1"));
                 assert_eq!(ev.payload["data"]["follow"], json!(false));
                 assert_eq!(ev.payload["data"]["source"], json!("remote"));
@@ -2864,7 +2889,9 @@ mod tests {
         // Other actions say nothing to the Agent app.
         let _ = execute_remote_command(&host.state, json!({ "op": "invoke_action", "action": "notes.create.v1", "context": context, "input": {} }), false).await;
         while let Ok(ev) = events_rx.try_recv() {
-            assert!(!(ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT)));
+            assert!(
+                !(ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT))
+            );
         }
     }
 
@@ -2884,7 +2911,13 @@ mod tests {
             .unwrap();
 
         link_fixture_app(dir.path(), &host.state, "dev.mini.notes", "Notes", vec![]);
-        link_fixture_app(dir.path(), &host.state, "dev.mini.terminal", "Terminal", vec![]);
+        link_fixture_app(
+            dir.path(),
+            &host.state,
+            "dev.mini.terminal",
+            "Terminal",
+            vec![],
+        );
         link_fixture_app(
             dir.path(),
             &host.state,
@@ -3026,7 +3059,10 @@ mod tests {
             200
         );
         while let Ok(ev) = events_rx.try_recv() {
-            assert_ne!(ev.kind, "remote.command", "unexpected remote.command while follow is off");
+            assert_ne!(
+                ev.kind, "remote.command",
+                "unexpected remote.command while follow is off"
+            );
         }
 
         // 4. Enabling set_relay_follow causes Host app switches to emit targeted remote.command for mrs_full.
@@ -3045,14 +3081,22 @@ mod tests {
 
         let mut saw_follow_toggle = false;
         while let Ok(ev) = events_rx.try_recv() {
-            if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("set_relay_follow")) {
+            if ev.kind == "remote.command"
+                && ev.payload.get("op") == Some(&json!("set_relay_follow"))
+            {
                 assert_eq!(ev.payload.get("enabled"), Some(&json!(true)));
                 assert_eq!(ev.payload.get("relaySession"), Some(&json!("mrs_full")));
-                assert_eq!(ev.payload.get("activeAppId"), Some(&json!("dev.mini.terminal")));
+                assert_eq!(
+                    ev.payload.get("activeAppId"),
+                    Some(&json!("dev.mini.terminal"))
+                );
                 saw_follow_toggle = true;
             }
         }
-        assert!(saw_follow_toggle, "expected set_relay_follow remote.command");
+        assert!(
+            saw_follow_toggle,
+            "expected set_relay_follow remote.command"
+        );
 
         assert_eq!(
             client
@@ -3075,11 +3119,17 @@ mod tests {
             if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("focus_app")) {
                 assert_eq!(ev.payload.get("appId"), Some(&json!("dev.mini.notes")));
                 assert_eq!(ev.payload.get("openIfClosed"), Some(&json!(true)));
-                assert_eq!(ev.payload.get("targetRelaySession"), Some(&json!("mrs_full")));
+                assert_eq!(
+                    ev.payload.get("targetRelaySession"),
+                    Some(&json!("mrs_full"))
+                );
                 saw_follow_focus = true;
             }
         }
-        assert!(saw_follow_focus, "expected targeted focus_app remote.command when followHostApps is true");
+        assert!(
+            saw_follow_focus,
+            "expected targeted focus_app remote.command when followHostApps is true"
+        );
 
         // 5. Explicit target routing in /api/v1/remote/act (target: "relay" vs "host").
         client
@@ -3092,7 +3142,10 @@ mod tests {
         let mut saw_relay_target = false;
         while let Ok(ev) = events_rx.try_recv() {
             if ev.kind == "remote.command" && ev.payload.get("op") == Some(&json!("focus_app")) {
-                assert_eq!(ev.payload.get("targetRelaySession"), Some(&json!("mrs_full")));
+                assert_eq!(
+                    ev.payload.get("targetRelaySession"),
+                    Some(&json!("mrs_full"))
+                );
                 saw_relay_target = true;
             }
         }
@@ -3192,5 +3245,455 @@ mod tests {
 
         host.stop().await.unwrap();
     }
-}
 
+    /// A built (not served) host running the Remote event task, with a direct pairing and one paired phone. Returns the
+    /// host, the pairing session id and the phone's auth headers.
+    async fn paired_host(
+        dir: &std::path::Path,
+    ) -> (crate::Host, watch::Sender<bool>, String, HeaderMap) {
+        let host = crate::HostBuilder::new(dir.join("host"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn(host.state.clone(), stop_rx);
+        let caller = crate::auth::resolve(&host.state, host.shell_token())
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let status = http_start_pairing(
+            State(host.state.clone()),
+            caller,
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                public_host_url: Some("http://phone-test.example".into()),
+                device_ttl_minutes: Some(60),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message))
+        .0;
+        let sid = status["sessionId"].as_str().unwrap().to_string();
+        let pair = http_direct_pair(
+            State(host.state.clone()),
+            Path(sid.clone()),
+            JsonBody(DirectPairBody {
+                code: status["pairCode"].as_str().unwrap().into(),
+                device_name: Some("Phone".into()),
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message))
+        .0;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", pair["clientToken"].as_str().unwrap())
+                .parse()
+                .unwrap(),
+        );
+        (host, stop_tx, sid, headers)
+    }
+
+    /// Open the phone's event stream and collect its frames as they arrive.
+    async fn open_phone_stream(
+        state: &S,
+        sid: &str,
+        headers: &HeaderMap,
+    ) -> Arc<Mutex<Vec<String>>> {
+        use futures_util::StreamExt;
+        let resp = http_direct_events(
+            State(state.clone()),
+            Path(sid.to_string()),
+            headers.clone(),
+            Query(HashMap::new()),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let frames = Arc::new(Mutex::new(Vec::new()));
+        let sink = frames.clone();
+        tokio::spawn(async move {
+            let mut body = resp.into_body().into_data_stream();
+            while let Some(Ok(chunk)) = body.next().await {
+                sink.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&chunk).into_owned());
+            }
+        });
+        frames
+    }
+
+    fn snapshot_frames(frames: &Arc<Mutex<Vec<String>>>) -> usize {
+        frames
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|f| f.starts_with("event: snapshot"))
+            .count()
+    }
+
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    #[ignore = "measurement: prints Remote snapshot builds, writes and timer wakeups"]
+    async fn measure_remote_cost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, sid, headers) = paired_host(dir.path()).await;
+        let frames = open_phone_stream(&host.state, &sid, &headers).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        probe::take();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let (b, k) = probe::take();
+        println!("MEASURE remote idle 1 phone, per min: snapshot builds={b} timer wakeups={k}");
+        let before = snapshot_frames(&frames);
+        for i in 0..10 {
+            host.state
+                .emit(Event::new("activity.appended", json!({ "i": i })));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let (b, _) = probe::take();
+        println!(
+            "MEASURE remote 10 activity.appended, 1 phone: snapshot builds={b} frames sent={}",
+            snapshot_frames(&frames) - before
+        );
+    }
+
+    fn frames_with(frames: &Arc<Mutex<Vec<String>>>, needle: &str) -> usize {
+        frames
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|f| f.contains(needle))
+            .count()
+    }
+
+    async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting until {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn set_agent_mode(state: &S, mode: &str) {
+        state.store.setting_set("agent.mode", &json!(mode)).unwrap();
+        state.emit(Event::new("settings.changed", json!({})));
+    }
+
+    #[test]
+    fn a_stained_request_carries_its_stain_hint_to_the_phone_only_with_the_lab_on() {
+        use mini_contract::{Actor, Risk};
+        let raw = "refunds@claims.example";
+        let site = "harbourferries.example";
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let add = |detail: Value| {
+            let actor = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+            let r = crate::dispatch::new_request(RequestKind::Action, &actor, Some("dev.mini.agent"), Some("mail.send.v1"), None, "Send the claim form".into(), detail, Risk::Medium, None);
+            state.store.request_insert(&r).unwrap();
+            r.id
+        };
+        let stain = json!({ "from": [site], "foundBy": "host", "values": [{ "kind": "address", "value": raw, "at": "to", "from": [site] }] });
+        let stained = add(json!({ "input": { "to": raw }, "stain": stain }));
+        let declared = add(json!({ "input": { "to": raw }, "stain": { "from": [site] } }));
+        let plain = add(json!({ "input": { "to": "me@home.example" } }));
+        let lab = |on: bool| {
+            state.store.kv_set("core:app-settings", crate::stain_origins::AGENT_APP, &json!({ crate::stain_origins::LAB_KEY: on })).unwrap();
+            crate::stain_origins::settings_changed(state, crate::stain_origins::AGENT_APP);
+        };
+        let hints = || {
+            let snap = build_snapshot(state).unwrap();
+            assert!(!snap["requests"].to_string().contains(raw), "no value reaches the phone");
+            let rows = snap["requests"].as_array().unwrap().clone();
+            let of = |id: &str| rows.iter().find(|r| r["id"] == json!(id)).unwrap().get("stainHint").cloned();
+            (of(&stained), of(&declared), of(&plain))
+        };
+        lab(true);
+        assert_eq!(hints(), (Some(json!(format!("Carries a value from {site}"))), None, None));
+        lab(false);
+        assert_eq!(hints(), (None, None, None));
+    }
+
+    #[tokio::test]
+    async fn snapshots_leave_expired_requests_to_the_sweeper_which_announces_them() {
+        use mini_contract::{Actor, Risk};
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .build()
+            .unwrap();
+        let state = &host.state;
+        let request = |ttl_ms: i64| {
+            let mut r = crate::dispatch::new_request(
+                RequestKind::Action,
+                &Actor::User,
+                None,
+                None,
+                None,
+                "Test".into(),
+                json!({}),
+                Risk::Low,
+                None,
+            );
+            r.expires_at = now_ms() + ttl_ms;
+            state.store.request_insert(&r).unwrap();
+            r.id
+        };
+        let expired = request(-1_000);
+        let live = request(60_000);
+        let mut events = state.events.subscribe();
+
+        let snap = build_snapshot(state).unwrap();
+        let ids: Vec<&str> = snap["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![live.as_str()],
+            "an expired request is not offered to a phone"
+        );
+        assert_eq!(
+            state.store.request_get(&expired).unwrap().unwrap().status,
+            RequestStatus::Pending,
+            "building a snapshot writes nothing"
+        );
+
+        // The sweeper still expires it, and says so.
+        assert_eq!(
+            crate::housekeeping::expire_due(state, now_ms()),
+            vec![expired.clone()]
+        );
+        let decided = loop {
+            let ev = events.try_recv().expect("request.decided was emitted");
+            if ev.kind == "request.decided" {
+                break ev;
+            }
+        };
+        assert_eq!(decided.payload["request"]["id"], json!(expired));
+        assert_eq!(
+            state.store.request_get(&live).unwrap().unwrap().status,
+            RequestStatus::Pending
+        );
+    }
+
+    /// A paired phone's own stream does not depend on `remote.state` readers: with no event socket open the bus stays
+    /// quiet, and the phone still gets the change.
+    #[tokio::test]
+    async fn phones_get_changes_while_no_event_stream_reads_remote_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, sid, headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        assert_eq!(state.remote.state_readers(), 0, "no event socket is open");
+        let mut bus = state.events.subscribe();
+        let frames = open_phone_stream(state, &sid, &headers).await;
+        until("the first snapshot arrives", || snapshot_frames(&frames) == 1).await;
+        set_agent_mode(state, "auto");
+        until("the change reaches the phone", || {
+            frames_with(&frames, "\"agentMode\":\"auto\"") == 1
+        })
+        .await;
+        while let Ok(ev) = bus.try_recv() {
+            assert_ne!(ev.kind, "remote.state", "no event stream could read it");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn phones_get_each_change_once_and_the_current_state_after_reconnecting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, sid, headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let frames = open_phone_stream(state, &sid, &headers).await;
+        until("the first snapshot arrives", || {
+            snapshot_frames(&frames) == 1
+        })
+        .await;
+
+        // Events that change nothing a phone sees: at most one build each, and nothing sent.
+        probe::take();
+        for i in 0..5 {
+            state.emit(Event::new("activity.appended", json!({ "i": i })));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            probe::take().0 <= 5,
+            "one shared build per coalesced burst, not one per phone as well"
+        );
+        assert_eq!(
+            snapshot_frames(&frames),
+            1,
+            "an unchanged snapshot is not sent again"
+        );
+
+        set_agent_mode(state, "auto");
+        until("the change arrives", || {
+            frames_with(&frames, "\"agentMode\":\"auto\"") == 1
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(snapshot_frames(&frames), 2, "the change arrives once");
+
+        // Reconnect after missing a change: the new stream starts from the current state, and the next change still arrives
+        // even though it matches what was last broadcast.
+        let frames2 = open_phone_stream(state, &sid, &headers).await;
+        until("the second stream's first snapshot", || {
+            snapshot_frames(&frames2) == 1
+        })
+        .await;
+        drop(frames);
+        set_agent_mode(state, "plan");
+        until("plan arrives", || {
+            frames_with(&frames2, "\"agentMode\":\"plan\"") == 1
+        })
+        .await;
+        let frames3 = open_phone_stream(state, &sid, &headers).await;
+        until("the third stream starts at plan", || {
+            frames_with(&frames3, "\"agentMode\":\"plan\"") == 1
+        })
+        .await;
+        set_agent_mode(state, "auto");
+        until("auto reaches both streams", || {
+            // The second stream began at auto, saw plan, and now auto again.
+            frames_with(&frames2, "\"agentMode\":\"auto\"") == 2
+                && frames_with(&frames3, "\"agentMode\":\"auto\"") == 1
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn a_quiet_phone_stream_gets_a_keepalive_only_after_25_quiet_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, sid, headers) = paired_host(dir.path()).await;
+        let frames = open_phone_stream(&host.state, &sid, &headers).await;
+        tokio::time::sleep(Duration::from_secs(24)).await;
+        assert_eq!(
+            frames_with(&frames, ": keepalive"),
+            0,
+            "not yet: before, one went out every 15 s"
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(frames_with(&frames, ": keepalive"), 1);
+
+        // A snapshot counts as traffic: the next keepalive is 25 s after it.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        set_agent_mode(&host.state, "auto");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(snapshot_frames(&frames), 2);
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        assert_eq!(
+            frames_with(&frames, ": keepalive"),
+            1,
+            "the snapshot reset the quiet timer"
+        );
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(frames_with(&frames, ": keepalive"), 2);
+        probe::take();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(
+            probe::take().1 <= 3,
+            "about 2.4 timer wakeups a minute for a quiet phone"
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_phone_stream_ends_at_its_expiry_and_when_sharing_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, sid, headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        // Its access runs out in half a second: the stream says so then, not at the next keepalive.
+        if let Some(p) = state.remote.pairing.lock().unwrap().as_mut() {
+            p.direct_devices[0].expires_at = now_ms() + 500;
+        }
+        let frames = open_phone_stream(state, &sid, &headers).await;
+        until("the stream reports the expiry", || {
+            frames_with(&frames, "\"reason\":\"expired\"") == 1
+        })
+        .await;
+
+        // A fresh pairing replaces this one: a phone of the old one hears "stopped" at once.
+        let dir2 = tempfile::tempdir().unwrap();
+        let (host2, _stop2, sid2, headers2) = paired_host(dir2.path()).await;
+        let frames2 = open_phone_stream(&host2.state, &sid2, &headers2).await;
+        until("the first snapshot arrives", || {
+            snapshot_frames(&frames2) == 1
+        })
+        .await;
+        let caller = crate::auth::resolve(&host2.state, host2.shell_token())
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let _ = http_start_pairing(
+            State(host2.state.clone()),
+            caller,
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                public_host_url: Some("http://phone-test.example".into()),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message));
+        until("the old pairing's phone hears it stopped", || {
+            frames_with(&frames2, "\"reason\":\"stopped\"") == 1
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_relay_gets_each_change_once_and_no_unchanged_resends() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let pushes: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let sink = pushes.clone();
+        let relay = Router::new()
+            .route(
+                "/portal/v1/relay/sessions/rs_1/state",
+                put(move |Json(body): Json<Value>| async move {
+                    sink.lock().unwrap().push(body["snapshot"].clone());
+                    Json(json!({ "ok": true, "devices": [] }))
+                }),
+            )
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    Json(json!({ "commands": [], "devices": [] }))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, relay).await.unwrap() });
+        if let Some(p) = state.remote.pairing.lock().unwrap().as_mut() {
+            p.relay_session_id = Some("rs_1".into());
+        }
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+        state.remote.notify_changed();
+        until("the first push", || pushes.lock().unwrap().len() == 1).await;
+
+        for i in 0..5 {
+            state.emit(Event::new("activity.appended", json!({ "i": i })));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(
+            pushes.lock().unwrap().len(),
+            1,
+            "unchanged snapshots are not pushed again"
+        );
+
+        set_agent_mode(state, "auto");
+        until("the change is pushed", || pushes.lock().unwrap().len() == 2).await;
+        assert_eq!(
+            pushes.lock().unwrap()[1]["shell"]["agentMode"],
+            json!("auto")
+        );
+        let _ = stop_tx.send(true);
+    }
+}

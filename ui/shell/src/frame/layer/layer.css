@@ -1,14 +1,16 @@
 /* The frame layer (frame/layer/FrameLayer.tsx). No stacking context of its own: absolute, z-index auto, no
    transform/opacity/contain, so each host's z-index (geometry.ts `zFor`) takes part in the shell's stacking. */
-.frame-layer { position: absolute; inset: 0; pointer-events: none; }
+/* overflow: clip (no scroll container, no stacking context): a parked host keeps its last place, which can be past the window's
+   edge after a resize; unclipped it would make the shell scrollable, and a focus() elsewhere would scroll the whole window aside. */
+.frame-layer { position: absolute; inset: 0; pointer-events: none; overflow: clip; }
 .fl-host { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; pointer-events: auto; contain: strict; background: var(--ground); }
-.fl-host[data-hidden], .fl-host.fl-covered { visibility: hidden; }
+.fl-host[data-hidden], .fl-host.fl-covered { visibility: hidden; content-visibility: hidden; }
 .fl-host > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--ground); color-scheme: normal; }
 .shell.is-dragging .fl-host:not(.fl-lift) { opacity: .55; transition: opacity var(--t-quick) var(--e-quick); }
 .fl-slot { position: absolute; inset: 0; pointer-events: none; }
 
 /* Boot placeholder: the ground at once (no blank flash), the app icon and a spinner only if booting takes a moment. */
-.fl-boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--ground); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
+.fl-boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
 .fl-boot > * { opacity: 0; animation: fl-boot-in var(--t-quick, 160ms) var(--e-quick, ease-out) 140ms forwards; }
 @keyframes fl-boot-in { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .fl-boot > * { animation: none; opacity: 1; } }

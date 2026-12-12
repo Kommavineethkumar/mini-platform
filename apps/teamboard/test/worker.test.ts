@@ -19,7 +19,7 @@ describe("manifest", () => {
     for (const a of manifest.actions) expect(a.handler).toBe("worker");
     // the personal board's driver, which the host starts headless: long enough for an Agent run
     expect(declared["teamboard.personal.work.v1"]).toMatchObject({ sideEffect: "local", timeoutMs: 600000 });
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "shell.views"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["actions.invoke", "portal.api", "shell.sidebar", "storage.kv", "shell.views", "collab.messages"]);
     expect(declared["teamboard.task.delete.v1"]!.sideEffect).toBe("destructive");
     expect(manifest.views.find((v) => v.id === "mine")!.slots).toEqual(["sidebar-panel"]);
   });
@@ -145,6 +145,15 @@ describe("naming a project", () => {
     const personal = p.ctxFor({ kind: "user" }, { workspace: "local:ws_1" } as any);
     expect(await worker["teamboard.projects.list.v1"]({}, personal)).toEqual({ projects: [] });
     await expect(create({ title: "x", project: "prj_2" }, personal)).rejects.toThrow(/no projects/);
+  });
+
+  it("lists the current board's people when no project is named", async () => {
+    const declared = (manifest.actions as { id: string; input: { required?: string[] } }[]).find((a) => a.id === "teamboard.project.people.v1");
+    expect(declared?.input.required ?? []).not.toContain("project");
+    const p = fakePortal();
+    const r = await worker["teamboard.project.people.v1"]({}, p.ctxFor());
+    expect(p.calls[0]).toMatchObject({ method: "GET" });
+    expect(r.people.map((x) => x.name)).toContain(PRIYA.name);
   });
 });
 

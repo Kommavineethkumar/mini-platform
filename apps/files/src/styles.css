@@ -1,6 +1,6 @@
 html, body, #app { height: 100%; min-width: 0; }
 body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-font-smoothing: antialiased; }
-.boot-error { margin: 24px; color: var(--muted); }
+.boot-error { margin: var(--sp-6); color: var(--muted); }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .files {
@@ -21,20 +21,20 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-15);
   flex: none;
   height: 38px;
   min-height: 38px;
-  padding: 0 10px;
+  padding: 0 var(--sp-25);
   border-bottom: 1px solid var(--hair);
   background: var(--ground);
 }
 .toolbar-grow { flex: 1; min-width: 0; }
-.toolbar.unified { gap: 6px; height: 38px; min-height: 38px; padding: 0 10px; }
+.toolbar.unified { gap: var(--sp-15); height: 38px; min-height: 38px; padding: 0 var(--sp-25); }
 .toolbar.unified nav, .location nav {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-05);
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -45,10 +45,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   overflow: hidden;
   text-overflow: ellipsis;
   border: 0;
-  padding: 3px 6px;
+  padding: 3px var(--sp-15);
   background: transparent;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: var(--c-btn-r, var(--r-sm));
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -56,26 +56,23 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: var(--hover);
   color: var(--ink);
 }
-.toolbar.unified .root-switch select { min-width: 0; max-width: 160px; }
+.toolbar.unified .root-switch .inp { min-width: 0; max-width: 160px; }
 
 .root-switch {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-15);
   min-width: 0;
   color: var(--muted);
 }
-.root-switch select {
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.root-switch .inp {
   max-width: min(50vw, 220px);
   min-width: 110px;
   height: 26px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
-  color: var(--ink);
-  padding: 0 8px;
-  font-size: 12px;
+  min-height: 0;
+  border-radius: var(--c-field-r, var(--r-sm));
+  font-size: var(--fs-sm);
 }
 
 .location {
@@ -85,7 +82,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   height: 34px;
   min-height: 34px;
-  padding: 0 10px;
+  padding: 0 var(--sp-25);
   border-bottom: 1px solid var(--hair);
   color: var(--muted);
   background: var(--ground);
@@ -124,11 +121,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   gap: 7px;
   flex: none;
   height: 30px;
-  margin: 8px 8px 6px;
+  margin: var(--sp-2) var(--sp-2) var(--sp-15);
   padding: 0 9px;
-  border-radius: 7px;
+  cursor: text;
+  border-radius: var(--c-field-r, 7px);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   color: var(--faint);
 }
 .search-row:focus-within {
@@ -137,7 +135,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .search-row input {
   flex: 1;
+  align-self: stretch; /* the whole row is the click and focus target, not a 20px strip inside it */
   min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
@@ -145,41 +147,14 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: 12.5px;
 }
 .search-row input::placeholder { color: var(--faint); }
-.search-row kbd {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--faint);
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
-}
 
 .quick-filters {
   display: flex;
-  gap: 2px;
-  padding: 0 8px 7px;
+  gap: var(--sp-05);
+  padding: 0 var(--sp-2) 7px;
   border-bottom: 1px solid var(--hair);
   overflow-x: auto;
   flex: none;
-}
-.filter-chip {
-  height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.filter-chip:hover { color: var(--ink); background: var(--hover); }
-.filter-chip.active {
-  background: var(--fill2);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--hair2);
 }
 
 /* Crisp compact 32px list rows */
@@ -187,28 +162,31 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 4px 6px 8px;
+  padding: var(--sp-1) var(--sp-15) var(--sp-2);
   outline-offset: -2px;
 }
-.file-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
+.file-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 .file-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   width: 100%;
   height: 32px;
   min-height: 32px;
   border: 0;
-  border-radius: 6px;
-  padding: 0 8px;
+  border-radius: var(--c-row-r, var(--r-sm));
+  padding: 0 var(--sp-2);
   margin: 1px 0;
   text-align: left;
   background: transparent;
   color: var(--ink);
   cursor: pointer;
 }
-.file-row:hover { background: var(--hover); }
-.file-row.selected { background: var(--sel); font-weight: 500; }
+/* Rows have a fixed height, so a large folder only lays out and paints the rows in view. */
+.file-row { content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.file-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.file-row.selected { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
+.file-row.selected .row-meta { color: var(--ink2); }
 .file-row.blocked { color: var(--warn-ink); }
 .file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
@@ -230,6 +208,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   text-overflow: ellipsis;
   font-size: 12.5px;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .row-meta {
   flex: none;
   font-size: 11.5px;
@@ -238,33 +217,21 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .row-meta.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* Empty / error states */
-.loading, .empty-list {
+.loading {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 5px;
   min-height: 140px;
-  padding: 20px 18px;
+  padding: var(--sp-5) 18px;
   text-align: center;
   color: var(--muted);
 }
-.empty-icon { color: var(--faint); margin-bottom: 2px; }
-.empty-list strong { font-size: 13px; font-weight: 500; color: var(--ink2); }
-.empty-list span { max-width: 240px; font-size: 12px; }
 
-.error-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 8px 6px;
-  border-radius: 7px;
-  padding: 5px 8px;
-  background: var(--danger-wash);
-  color: var(--danger-ink);
-  font-size: 12px;
-}
-.error-note > :nth-child(2) { flex: 1; min-width: 0; }
+.error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* Pre-mended (labs): a failed save's three-part card (saveFailure.ts), in place of the red line above the preview. */
+.files-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
 
 /* Preview column */
 .preview-column {
@@ -278,66 +245,53 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .preview-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-15);
   height: 38px;
   min-height: 38px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.preview-title strong { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
+.preview-title strong { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .preview-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 11.5px var(--mono); }
 .preview-title .mk-swap { flex: none; color: var(--muted); }
 
 .preview-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   height: 30px;
   flex: none;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
   color: var(--muted);
   font-size: 11.5px;
 }
 .preview-content { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.preview-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 24px;
-  color: var(--muted);
-  text-align: center;
-  font-size: 12.5px;
-}
-.preview-empty strong { color: var(--ink2); font-size: 13.5px; font-weight: 500; }
 
 .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.text-preview pre { flex: 1; min-width: 0; margin: 0; padding: 16px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.65; color: var(--ink2); }
+.text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; color: var(--ink2); }
 .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
-.numbered-code { display: flex; flex: 1; min-width: 0; min-height: 0; padding: 14px 0; }
-.numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; line-height: 1.65; }
-.numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: 10px; padding-right: 10px; border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
-.numbered-code .code { flex: 1; min-width: 0; padding-left: 14px; padding-right: 18px; color: var(--ink2); }
+.numbered-code { display: flex; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-35) 0; }
+.numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; }
+.numbered-code .line-numbers { flex: none; min-width: 34px; padding-left: var(--sp-25); padding-right: var(--sp-25); border-right: 1px solid var(--hair); text-align: right; user-select: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
 
-.json-tree { flex: 1; min-width: 0; overflow: auto; padding: 12px 16px; font-family: var(--mono); font-size: 12px; color: var(--ink2); }
-.json-node > summary, .json-leaf { display: flex; align-items: baseline; gap: 10px; min-height: 24px; }
+.json-tree { flex: 1; min-width: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
+.json-node > summary, .json-leaf { display: flex; align-items: baseline; gap: var(--sp-25); min-height: 24px; }
 .json-node > summary { cursor: pointer; color: var(--ink); }
 .json-label { color: var(--progress-ink); }
-.json-kind { color: var(--faint); font-size: 11px; }
+.json-kind { color: var(--faint); font-size: var(--fs-meta); }
 .json-leaf code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
-.json-children { margin-left: 13px; padding-left: 12px; border-left: 1px solid var(--hair); }
-.json-truncated { display: block; padding: 4px 0; color: var(--faint); font-family: var(--sans); font-size: 11.5px; }
-.text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: 16px 18px; background: transparent; color: var(--ink); font: 12px/1.65 var(--mono); tab-size: 2; }
-.outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: 12px; color: var(--muted); font-size: 11.5px; }
+.json-children { margin-left: 13px; padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
+.json-truncated { display: block; padding: var(--sp-1) 0; color: var(--faint); font-family: var(--sans); font-size: 11.5px; }
+.text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: 12px/1.65 var(--mono); tab-size: 2; }
+.outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: 11.5px; }
 
-.csv-wrap { width: 100%; overflow: auto; padding: 10px; }
-.csv-wrap table { border-collapse: collapse; width: 100%; font-size: 12px; }
-.csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: 6px 8px; text-align: left; vertical-align: top; }
-.csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: 600; }
+.csv-wrap { width: 100%; overflow: auto; padding: var(--sp-25); }
+.csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+.csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
+.csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
 
 .preview-footer {
   display: flex;
@@ -345,46 +299,86 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   align-items: center;
   flex: none;
   height: 34px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border-top: 1px solid var(--hair);
   color: var(--muted);
   font-size: 11.5px;
 }
 
-.rewind-wrap { margin-bottom: 12px; }
-.checkpoint-list { display: flex; flex-direction: column; gap: 6px; }
+.rewind-wrap { margin-bottom: var(--sp-3); }
+.checkpoint-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 .checkpoint-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--c-card-r, var(--r-md));
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
-.checkpoint-main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
-.checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
 .checkpoint-main strong, .checkpoint-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checkpoint-main small { color: var(--muted); font-size: 11.5px; }
-.diff-panel { margin-top: 12px; border-top: 1px solid var(--hair); padding-top: 10px; }
-.diff-panel > strong { font-size: 12px; }
-.diff-panel pre { max-height: 38vh; overflow: auto; padding: 8px 10px; border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-panel { margin-top: var(--sp-3); border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
+.diff-panel > strong { font-size: var(--fs-sm); }
+.diff-panel pre { max-height: 38vh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .restore-copy { color: var(--muted); }
 .hidden-narrow { display: none !important; }
 .narrow .file-column { flex: 1; border-right: 0; }
 .narrow .preview-column { flex: 1; }
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
-.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
-@media (max-width: 420px) { .root-switch select { max-width: 150px; } .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
+/* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
+   native select can't take an ellipsis). The count leaves the row but stays for screen readers. */
+@media (max-width: 480px) { .toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (max-width: 420px) { .root-switch .inp { max-width: 150px; } .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {
   .file-column, .preview-column, .search-row, .checkpoint-card { border: 1px solid CanvasText; }
-  .filter-chip.active, .file-row.selected { outline: 2px solid Highlight; }
+  .file-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-@media (pointer: coarse) { .file-row { min-height: 44px; } .filter-chip { min-height: 36px; } }
+@media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
-.name-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
+
+/* Narrow panes: the folder picker gives up its icon and some width so the breadcrumb is not cut to "Workspa…". */
+.narrow .root-switch > svg { display: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
+.narrow .toolbar.unified .root-switch .inp, .narrow .root-switch .inp { min-width: 0; max-width: 132px; }
+
+/* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
+   The row it touches is outlined, a new file is a dashed ghost row, and a strip along the bottom (the bar covers the top)
+   says what would happen. Nothing in it can be pressed. */
+.files { position: relative; }
+.file-row.dry-mark { outline: 2px solid var(--accent); outline-offset: -2px; }
+.file-row .dry-old { text-decoration: line-through; color: var(--muted); flex: 0 1 auto; }
+.file-row .dry-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: var(--fw-medium); }
+.file-row.dry-ghost { cursor: default; pointer-events: none; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.files .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the file list and preview, below kit dialogs and sheets */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
+}
+.files .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.files .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.files .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .bar-dry-lines { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.files .bar-dry-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); }
+.files .bar-dry-line.add { background: var(--ok-wash); }
+.files .bar-dry-line.del { background: var(--danger-wash); }
+.files .bar-dry-sign { flex: none; width: 1ch; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
+.files .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
+.files .bar-dry-sub, .files .bar-dry-more { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .files :is(.bar-dry, .dry-ghost) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .files .bar-dry, .file-row.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .file-row.dry-mark { outline: 2px dashed Highlight; }
+}

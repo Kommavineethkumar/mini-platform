@@ -16,98 +16,130 @@
 .onb-wrap .onb-desc { text-wrap: pretty; }
 .onb-wrap .t-head { text-wrap: balance; }
 .onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
-.onb-eyebrow { font-size: var(--fs-meta); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.onb-fine { font-size: var(--fs-sm); line-height: 1.45; display: inline-flex; gap: 6px; align-items: center; }
+.onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.onb-fine { font-size: var(--fs-sm); line-height: 1.45; display: inline-flex; gap: var(--sp-15); align-items: center; }
 
 /* Tactile press physics: a small, quick press; release eases back. */
 .onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
-.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.985); transition-duration: var(--onb-press-dur); }
+.onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: scale(var(--press-scale)); transition-duration: var(--onb-press-dur); }
 .onb-wrap .onb-foot .btn, .onb-act { min-height: var(--onb-hit); }
-.onb-act { border-radius: var(--onb-r-inner); padding-inline: 14px; display: inline-flex; align-items: center; gap: 6px; }
-.onb-act.sm { min-height: 32px; padding-inline: 12px; }
+.onb-act { border-radius: var(--onb-r-inner); padding-inline: var(--sp-35); display: inline-flex; align-items: center; gap: var(--sp-15); }
+.onb-act.sm { min-height: 32px; padding-inline: var(--sp-3); }
 
 /* Zero-bounce icon swaps: scale and blur settle in, no overshoot. */
 .onb-swap { display: inline-flex; animation: onb-swap-in var(--onb-swap-dur) var(--onb-swap-ease) both; }
 @keyframes onb-swap-in { from { transform: scale(0.25); filter: blur(4px); opacity: 0; } to { transform: none; filter: blur(0); opacity: 1; } }
 
 /* Shared tile: 32px, inner radius, concentric with its card. */
-.onb-tile { width: 32px; height: 32px; flex: none; border-radius: var(--onb-r-inner); display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.onb-tile { width: 32px; height: 32px; flex: none; border-radius: var(--c-tile-r, var(--onb-r-inner)); display: inline-flex; align-items: center; justify-content: center; background: var(--c-tile-c, var(--raised)); color: var(--ink); box-shadow: var(--c-tile-sh, var(--pill-shadow)); }
 
 /* ---------------------------------------------------------------- welcome: the mark settles, then each line follows */
-.onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 44px 40px 36px; }
+.onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-25); padding: 44px var(--sp-10) 36px; }
 .onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
-.onb-hello > .onb-mark { animation-name: mini-pop; animation-timing-function: var(--ease-pop); animation-delay: 0ms; margin-bottom: 6px; }
+.onb-hello > .onb-mark { animation-name: mini-pop; animation-timing-function: var(--ease-pop); animation-delay: 0ms; margin-bottom: var(--sp-15); }
 .onb-hello > .t-head { --i: 1; margin: 0; }
 .onb-hello > p { --i: 2; margin: 0; max-width: 44ch; font-size: var(--fs-body); line-height: 1.45; }
-.onb-hello-acts { --i: 3; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.onb-hello-acts { --i: 3; display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-25); }
 .onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
 :root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
 
 /* ---------------------------------------------------------------- team: one choice of three */
-.onb-modes { display: grid; gap: 8px; }
-.onb-mode-card { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); min-width: 0; }
-.onb-mode-card:hover { box-shadow: var(--hover-shadow, var(--card-shadow)); }
-.onb-mode-card.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
-.onb-mode-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 52px; padding: 6px; border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+/* Choices are selectable cards (team, engine): two columns where the body has room, one when it is narrow. The selected
+   card carries an accent outline (a ring that fades in) and a check mark; only opacity and transform ever animate. */
+.onb-modes, .onb-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: var(--sp-2); align-items: stretch; }
+.onb-mode-card { position: relative; border-radius: var(--c-card-r, var(--onb-r-outer)); padding: var(--onb-pad); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--onb-pad); min-width: 0; }
+.onb-mode-card:hover { box-shadow: var(--c-card-sh, var(--hover-shadow, var(--card-shadow))); }
+.onb-mode-card::after, .onb-engine::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--sys-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+:root[data-look]:not([data-contrast="more"]) :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"]):not([aria-disabled="true"])):hover::after { opacity: 0.4; } /* under a look the card shadow is the same at rest and on hover, so hover shows the accent ring part way; a selected card shows it in full; with no look nothing changes */
+.onb-mode-card.on::after, .onb-engine[aria-checked="true"]::after { opacity: 1; }
+.onb-mode-card.on { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-mode-hit { flex: 1; }
+/* The check mark: an empty ring that fills with the accent and a check when the card is selected. */
+.onb-pick { position: relative; width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair3); display: inline-flex; align-items: center; justify-content: center; color: var(--on-accent); }
+.onb-watch svg { flex: none; color: var(--sys-accent); }
+.onb-pick::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--sys-accent); opacity: 0; transform: scale(0.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.onb-pick > svg { position: relative; opacity: 0; transform: scale(0.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.onb-mode-card.on .onb-pick::before, .onb-engine[aria-checked="true"] .onb-pick::before, .onb-mode-card.on .onb-pick > svg, .onb-engine[aria-checked="true"] .onb-pick > svg { opacity: 1; transform: none; }
+:root[data-motion="reduced"] .onb-pick::before, :root[data-motion="reduced"] .onb-pick > svg, :root[data-motion="reduced"] .onb-mode-card::after, :root[data-motion="reduced"] .onb-engine::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-pick::before, :root:not([data-motion="full"]) .onb-pick > svg, :root:not([data-motion="full"]) .onb-mode-card::after, :root:not([data-motion="full"]) .onb-engine::after { transition: none; } }
+
+/* One engine: the button is the card. */
+.onb-engine { position: relative; display: flex; gap: var(--sp-3); align-items: flex-start; text-align: left; width: 100%; min-width: 0; padding: 13px var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); color: inherit; font: inherit; box-shadow: var(--c-card-sh, var(--card-shadow)); cursor: default; }
+.onb-engine:hover:not([aria-disabled="true"]) { box-shadow: var(--c-card-sh, var(--hover-shadow, var(--card-shadow))); }
+.onb-engine:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.onb-engine[aria-checked="true"] { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-engine[aria-disabled="true"] { opacity: var(--op-disabled); cursor: not-allowed; }
+.onb-engine-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.onb-mode-hit { display: flex; gap: var(--sp-25); align-items: flex-start; width: 100%; min-height: 52px; padding: var(--sp-15); border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: default; }
 .onb-mode-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.onb-mode-tx b { font-size: calc(13.5px * var(--text-scale)); font-weight: 600; }
+.onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.onb-mode-tx b { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
-.onb-radio { width: 16px; height: 16px; flex: none; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--onb-swap-ease); }
-.onb-mode-card.on .onb-radio { box-shadow: inset 0 0 0 5px var(--accent, var(--sys-accent)); }
 .onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
+/* Welcome's paths (flow ONB-02): For me is the lead card, two rows tall beside the two team paths where the card has room,
+   one column when it is narrow. The chosen card opens in place below its own row. */
+.onb-bento { --i: 3; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-2); width: 100%; max-width: 620px; align-items: start; text-align: left; margin-top: var(--sp-15); }
+.onb-bento > .lead { grid-row: span 2; align-self: stretch; }
+.onb-path .onb-mode-hit { flex: none; }
+.onb-path.lead .onb-mode-hit { min-height: 96px; }
+.onb-path.lead .onb-mode-tx b { font-size: var(--fs-lead); }
+.onb-lead-tag { align-self: flex-start; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sys-accent); }
+.onb-path-more { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-15); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.onb-path-more > p { margin: 0; text-align: left; }
+.onb-path-more .onb-hello-acts { justify-content: flex-start; margin-top: 0; }
+:root[data-motion="reduced"] .onb-path-more { animation-name: mini-fade; }
+@media (max-width: 640px) { .onb-bento { grid-template-columns: minmax(0, 1fr); } .onb-bento > .lead { grid-row: auto; } }
 
 /* Where a step shows up in the locked sidebar. */
-.onb-watch svg { flex: none; color: var(--sys-accent); }
 
 /* ---------------------------------------------------------------- starter apps */
-.onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(0.985); }
+.onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(var(--press-scale)); }
 .onb-app { min-height: var(--onb-hit); }
 
 /* ---------------------------------------------------------------- models found on this computer */
-.onb-found { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; gap: 4px; }
-.onb-found-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; padding: 4px 6px; }
-.onb-detect { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); animation: mini-line-in var(--dur-base) var(--ease) both; }
+.onb-found { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; gap: var(--sp-1); }
+.onb-found-head { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25); align-items: baseline; justify-content: space-between; padding: var(--sp-1) var(--sp-15); }
+.onb-detect { display: flex; align-items: center; gap: var(--sp-25); min-height: 48px; padding: var(--sp-15); border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); animation: mini-line-in var(--dur-base) var(--ease) both; }
 .onb-detect-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: var(--fs-body); }
 .onb-detect-tx .muted { font-size: var(--fs-sm); }
-.onb-ready { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--text-scale)); color: var(--ok-ink, var(--ok)); padding-inline: 8px; min-height: 32px; }
+.onb-ready { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: calc(12.5px * var(--text-scale)); color: var(--ok-ink, var(--ok)); padding-inline: var(--sp-2); min-height: 32px; }
 
 /* ---------------------------------------------------------------- team portal */
-.onb-portal { border-radius: var(--onb-r-outer); padding: calc(var(--onb-pad) + 4px); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: 12px; }
+.onb-portal { border-radius: var(--c-card-r, var(--onb-r-outer)); padding: calc(var(--onb-pad) + 4px); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-3); }
 .onb-portal[data-running] { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ok) 60%, transparent), var(--card-shadow); }
-.onb-portal-head { display: flex; gap: 10px; align-items: flex-start; }
-.onb-check { display: flex; gap: 10px; align-items: flex-start; min-height: var(--onb-hit); padding: 8px; margin: 0 -8px; border-radius: var(--onb-r-inner); cursor: pointer; position: relative; }
+.onb-portal-head { display: flex; gap: var(--sp-25); align-items: flex-start; }
+.onb-check { display: flex; gap: var(--sp-25); align-items: flex-start; min-height: var(--onb-hit); padding: var(--sp-2); margin: 0 -8px; border-radius: var(--onb-r-inner); cursor: default; position: relative; }
 .onb-check:hover { background: var(--wash); }
 .onb-check input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .onb-check-box { width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); color: transparent; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .onb-check input:checked + .onb-check-box { background: var(--sys-accent); box-shadow: none; color: var(--on-accent, #fff); }
 .onb-check input:focus-visible + .onb-check-box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.onb-check input:disabled ~ * { opacity: .6; }
-.onb-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 8px 8px 12px; border-radius: var(--onb-r-outer); background: var(--field); box-shadow: var(--pill-shadow); }
+.onb-check input:disabled ~ * { opacity: var(--op-disabled); }
+.onb-code { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--onb-r-outer); background: var(--field); box-shadow: var(--pill-shadow); }
 .onb-code-v { flex: 1; min-width: 0; font-size: var(--fs-title); letter-spacing: .06em; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
-.onb-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--onb-r-inner); background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); box-shadow: var(--pill-shadow); cursor: pointer; }
+.onb-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--onb-r-inner); background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); box-shadow: var(--pill-shadow); cursor: default; }
 .onb-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-more { border-radius: var(--onb-r-outer); box-shadow: inset 0 0 0 1px var(--hair); }
-.onb-more > summary { min-height: var(--onb-hit); padding: 0 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: var(--fs-body); font-weight: 550; list-style: none; border-radius: var(--onb-r-outer); }
+.onb-more > summary { min-height: var(--onb-hit); padding: 0 var(--sp-35); display: flex; align-items: center; gap: var(--sp-2); cursor: default; font-size: var(--fs-body); font-weight: 550; list-style: none; border-radius: var(--onb-r-outer); }
 .onb-more > summary::-webkit-details-marker { display: none; }
 .onb-more > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--onb-swap-ease); opacity: .6; }
 .onb-more[open] > summary::before { transform: rotate(45deg); }
 .onb-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.onb-more-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.onb-more-body { padding: 0 var(--sp-35) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-25); }
 
 /* ---------------------------------------------------------------- setting up, done */
-.onb-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
-.onb-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px 6px 6px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); transition: background-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.onb-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--sp-15); }
+.onb-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: var(--sp-15) var(--sp-25) var(--sp-15) var(--sp-15); border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: var(--card-shadow); transition: background-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
 .onb-row[data-state="waiting"] { opacity: .62; }
 .onb-row[data-state="installed"] { background: color-mix(in srgb, var(--ok) 6%, var(--raised)); }
 .onb-row-nm { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .onb-row .onb-st { font-size: calc(11.5px * var(--text-scale)); }
 .onb-st-review { color: var(--agent-ink); }
 .onb-st-fail { color: var(--danger-ink); }
-.onb-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.onb-pills { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .onb-pills:empty { display: none; }
-.onb-pill { display: inline-flex; align-items: center; gap: 6px; min-height: var(--onb-hit); padding: 0 14px 0 12px; border: 0; border-radius: 999px; background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: pointer; }
-.onb-pill .muted { font-weight: 400; }
+.onb-pill { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--onb-hit); padding: 0 var(--sp-35) 0 var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--raised); color: inherit; font: inherit; font-size: calc(12.5px * var(--text-scale)); font-weight: 550; box-shadow: var(--pill-shadow), 0 0 0 1px color-mix(in srgb, var(--warn, var(--agent)) 30%, transparent); cursor: default; }
+.onb-pill .muted { font-weight: var(--fw-regular); }
 .onb-pill.ok { box-shadow: var(--pill-shadow); color: var(--ok-ink, var(--ok)); cursor: default; }
 .onb-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
@@ -119,6 +151,40 @@
 }
 
 /* One detected tool with several accounts: the row, and (opened by the person) the accounts under it. */
-.onb-group { display: flex; flex-direction: column; gap: 4px; }
-.onb-accounts { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); display: flex; flex-direction: column; gap: 4px; }
-.onb-account { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+.onb-group { display: flex; flex-direction: column; gap: var(--sp-1); }
+.onb-accounts { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-1); }
+.onb-account { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-1) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+
+/* ---------------------------------------------------------------- wide: the steps stand in a column left of the content.
+   The card collapses at 720 px; the steps are then the kit's horizontal row above the content (see useWide in index.tsx). */
+@media (min-width: 721px) {
+  .onb-card.has-rail { width: 780px; flex-direction: row; }
+  .onb-card.has-rail > .onb-rail { flex: none; width: 176px; padding: var(--sp-6) var(--sp-4); border-right: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); overflow-y: auto; }
+  .onb-card.has-rail > .onb-step { flex: 1 1 0; min-width: 0; }
+}
+
+/* Theme backdrop (Labs, labs.backdrop): the canvas sits behind the setup card; the card stays on top and takes the pointer. */
+.onb-wrap.has-backdrop { position: relative; z-index: 1; background: transparent; } /* style-ok: lifts the card above the backdrop canvas */
+/* "Your look" (Labs, labs.backdrop): one swatch per theme, the theme's ground with its accent in the middle. */
+.onb-looks { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); margin-top: var(--sp-3); }
+.onb-looks-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+.onb-look { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--hair); padding: 0; cursor: default; /* style-ok: a round swatch the size of a hit target's core */
+  background: radial-gradient(circle, var(--look-accent) 0 30%, var(--look-ground) 32%); }
+.onb-look[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--accent); } /* style-ok: selection ring around the swatch */
+
+/* ---------------------------------------------------------------- Fifteen seconds (labs.fifteen): one sentence, its choices */
+.fif { --i: 5; width: min(100%, 560px); margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--c-card-r, var(--onb-r-outer)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-25); text-align: left; }
+.fif h2 { margin: 0; }
+.fif-sentence { margin: 0; font-size: var(--fs-body); line-height: 2; text-wrap: pretty; }
+.fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--sys-accent); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; }
+.fif-sentence select:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+.fif-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between; }
+.fif-sketch { display: grid; gap: var(--sp-1); min-height: 56px; padding: var(--sp-1); border-radius: var(--onb-r-inner); background: var(--ground); animation: mini-fade var(--dur-enter) var(--ease) both; }
+.fif-pane { display: flex; align-items: flex-end; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-xs); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); color: var(--muted); }
+.fif-choices { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
+.fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: 1.45; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.fif-choice .btn { flex: none; }
+.fif-choice.off .fif-text { color: var(--muted); }
+.fif-text { text-wrap: pretty; }
+.fif-fine { display: block; }
+:root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 77 Co-pilot terminal</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/terminal/src/styles.css (the rules 20-terminal.html copies), scoped under .mk-app .term. */
+.mk-app .term { display: flex; height: 100%; min-width: 0; gap: 0; padding: 0; background: var(--term-bg); }
+.mk-app .term .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.mk-app .term .tabs { flex: none; display: flex; align-items: center; height: 34px; background: var(--side); border-bottom: 1px solid var(--hair); gap: 2px; padding: 0 6px; box-sizing: border-box; }
+.mk-app .term .tab { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.mk-app .term .tab[aria-selected="true"] { color: var(--ink); font-weight: 500; background: var(--sel); }
+.mk-app .term .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+.mk-app .term .screen { position: relative; flex: 1; min-height: 0; margin: 0; overflow: hidden; background: var(--term-bg); }
+.mk-app .term .pane-term { position: absolute; inset: 0; padding: 8px 12px 4px 12px; box-sizing: border-box; }
+.mk-app .term .side { width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
+.mk-app .term .side .head { height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--hair); font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
+.mk-app .term .side .list { flex: 1; overflow: auto; padding: 6px; }
+.mk-app .term .srow { position: relative; display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 7px 8px; margin-bottom: 1px; color: var(--ink); }
+.mk-app .term .srow[aria-current="true"] { background: var(--sel); }
+.mk-app .term .srow .t { flex: 1; min-width: 0; }
+.mk-app .term .srow .t b { display: block; font-weight: 500; font-size: 12px; font-family: var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.mk-app .term .srow .t span { display: block; font-size: 11.5px; color: var(--muted); }
+.mk-app .term .srow-state { flex: none; font-size: 11px; color: var(--faint); }
+/* Co-pilot additions: the ghost line, the risky span inside it, and a quiet key strip (kit .kbd). */
+.cp-out { margin: 0; height: calc(100% - 44px); overflow: auto; font: 13px/1.45 var(--mono); color: var(--term-ink); white-space: pre-wrap; }
+.cp-ghost { color: var(--faint); }
+.cp-ghost .cp-who { font-family: var(--sans); font-size: 11px; font-weight: 600; color: var(--agent-ink); margin-left: 10px; }
+.cp-risk { color: var(--danger-ink); background: var(--danger-wash); border-radius: 3px; text-decoration: underline wavy color-mix(in srgb, var(--danger) 60%, transparent); text-underline-offset: 3px; }
+.cp-acc { color: var(--term-ink); }
+.cp-acc .cp-tick { color: var(--ok-ink); font-family: var(--sans); font-size: 11px; margin-left: 10px; }
+.cp-dim { color: var(--muted); }
+.cp-keys { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-top: 1px solid var(--hair); background: var(--side); font-size: var(--fs-sm); }
+.cp-keys .kbd { margin-left: 4px; }
+.cp-why { margin: 8px 6px 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); line-height: 1.5; }
+.cp-why b { color: var(--danger-ink); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // The agent's deploy plan. risk = the exact span to glow, and why.
+  const PLAN = [
+    { cmd: "git pull --ff-only", note: "Bring main up to date" },
+    { cmd: "make build", note: "Build the site into dist/" },
+    { cmd: "rsync -av --delete dist/ deploy@web-2.harbour.internal:/srv/atlas", note: "Copy to the live server", risk: ["--delete", "web-2.harbour.internal"], why: "<b>--delete</b> removes files on the server that are not in dist/. <b>web-2.harbour.internal</b> is the live host, not staging." },
+    { cmd: "ssh deploy@web-2.harbour.internal 'systemctl restart atlas'", note: "Restart the service", risk: ["web-2.harbour.internal", "restart"], why: "Restarting on <b>web-2.harbour.internal</b> drops open sessions for about 4 seconds." },
+  ];
+  const OUT = {
+    0: "Already up to date.",
+    1: "vite v5.4 building for production...\n✓ 214 modules transformed.\ndist/index.html   1.2 kB\ndist/assets/app.js  148 kB\n✓ built in 3.1s",
+    2: "sending incremental file list\n./\nassets/app.js\nindex.html\ndeleting assets/app-old.js\nsent 151,032 bytes  received 412 bytes",
+    3: "",
+  };
+  const S = { i: 0, state: PLAN.map(() => "pending"), tabOwned: true, log: "sam@harbour atlas % git status\nOn branch main\nYour branch is behind 'origin/main' by 2 commits.\n" };
+  const ps1 = () => `<span class="cp-dim">sam@harbour atlas %</span> `;
+  const hl = (p) => { let s = esc(p.cmd); (p.risk || []).forEach((r) => { s = s.split(esc(r)).join(`<span class="cp-risk" title="Read this part">${esc(r)}</span>`); }); return s; };
+  const html = `<div class="mk-app"><div class="term mini-root">
+  <div class="main">
+    <div class="tabs" role="tablist" aria-label="Terminal tabs"><button type="button" class="tab" role="tab" aria-selected="true"><span class="dot" aria-hidden="true"></span>atlas · deploy</button><button type="button" class="tab" role="tab" aria-selected="false" tabindex="-1"><span class="dot" aria-hidden="true"></span>dev server</button></div>
+    <div class="screen"><div class="pane-term" id="cp-pane" tabindex="0" role="textbox" aria-multiline="true" aria-label="Terminal: atlas deploy. The agent suggests the next line as ghost text. Tab accepts, Escape gives Tab back" aria-describedby="cp-live">
+      <pre class="cp-out" id="cp-out"></pre>
+      <div class="cp-keys" role="toolbar" aria-label="Suggestion">
+        <button type="button" class="btn sm ghost" data-a="skip">Skip<kbd class="kbd">⌫</kbd></button>
+        <button type="button" class="btn sm primary" data-a="accept">Accept<kbd class="kbd">⇥</kbd></button>
+        <button type="button" class="btn sm" data-a="run">Run accepted<kbd class="kbd">⏎</kbd></button>
+        <button type="button" class="btn sm ghost" data-a="over">Start over</button>
+        <span style="flex:1"></span><span class="muted" id="cp-tab" style="font-size:var(--fs-meta)"></span>
+      </div>
+    </div></div>
+  </div>
+  <aside class="side" aria-label="Agent plan">
+    <div class="head"><span style="color:var(--agent);display:flex">${I("agent", 13)}</span><span>Plan from the agent</span></div>
+    <div class="list" id="cp-plan"></div>
+    <div id="cp-why" aria-live="polite"></div>
+    <div class="muted" style="font-size:var(--fs-meta);padding:10px 12px 12px">The agent never runs a line. You accept each one; Enter runs what you accepted. Risk marks are a heuristic, never a guarantee.</div>
+  </aside>
+</div><span id="cp-live" class="mk-sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)" aria-live="polite"></span></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas team", user: "Sam Rivera", pins: ["terminal", "editor", "files", "browser", "notes"], sections: [{ title: "Terminal", count: 2, rows: [{ app: "terminal", title: "atlas · deploy", sel: true }, { app: "terminal", title: "dev server", meta: "Running" }] }, { title: "Chats and runs", rows: [{ icon: "agent", title: "Deploy Atlas 2.3", agent: true, meta: "Suggesting" }] }] },
+    title: "Terminal", island: { kind: "agent", text: "Suggesting the deploy, line by line" },
+    panes: [{ app: "terminal", title: "atlas · deploy", html }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s), out = $("#cp-out"), pane = $("#cp-pane");
+  const accepted = () => S.state.map((s, i) => s === "accepted" ? i : -1).filter((i) => i >= 0);
+  function draw() {
+    let body = esc(S.log);
+    accepted().forEach((i) => { body += `${ps1()}<span class="cp-acc">${hl(PLAN[i])}<span class="cp-tick">accepted, not run</span></span>\n`; });
+    if (S.i < PLAN.length) body += `${ps1()}<span class="cp-ghost">${hl(PLAN[S.i])}<span class="cp-who">Agent · ⇥ to accept</span></span>`;
+    else body += `${ps1()}<span class="cp-dim">▍</span>`;
+    out.innerHTML = body; out.scrollTop = out.scrollHeight;
+    $("#cp-plan").innerHTML = PLAN.map((p, i) => `<div class="srow"${i === S.i ? ' aria-current="true"' : ""}><span style="display:flex;margin-top:2px;color:${p.risk ? "var(--danger-ink)" : "var(--muted)"}">${I(p.risk ? "warn" : "term", 13)}</span><div class="t"><b>${esc(p.cmd.length > 44 ? p.cmd.slice(0, 42) + "…" : p.cmd)}</b><span>${esc(p.note)}</span></div><span class="srow-state">${{ pending: i === S.i ? "Next" : "", accepted: "Accepted", skipped: "Skipped", ran: "Ran" }[S.state[i]]}</span></div>`).join("");
+    const cur = PLAN[S.i];
+    $("#cp-why").innerHTML = cur && cur.why ? `<div class="cp-why" role="note"><div style="font-weight:600;margin-bottom:4px">Read before you accept</div>${cur.why}</div>` : "";
+    $("#cp-tab").textContent = S.tabOwned ? "Tab accepts here. Esc gives Tab back" : "Tab moves focus. Click the terminal to take it back";
+    $("#cp-live").textContent = cur ? `Suggested: ${cur.cmd}${cur.risk ? ". Marked: " + cur.risk.join(", ") : ""}` : "Plan done";
+    const m = f.sidebar.querySelectorAll(".sb-item .sb-meta")[1]; if (m) m.textContent = S.i < PLAN.length ? "Suggesting" : "Done";
+  }
+  function act(a) {
+    if (a === "accept" && S.i < PLAN.length) { S.state[S.i] = "accepted"; S.i++; }
+    else if (a === "skip" && S.i < PLAN.length) { S.state[S.i] = "skipped"; S.log += `${"sam@harbour atlas % "}# skipped: ${PLAN[S.i].cmd}\n`; S.i++; }
+    else if (a === "run") {
+      const acc = accepted(); if (!acc.length) { Mini.toast({ text: "Nothing accepted yet", sub: "Press Tab to accept the ghost line first.", icon: "info", ms: 4000 }); return; }
+      acc.forEach((i) => { S.state[i] = "ran"; S.log += `sam@harbour atlas % ${PLAN[i].cmd}\n${OUT[i] ? OUT[i] + "\n" : ""}`; });
+      if (acc.includes(3)) Mini.island.set({ kind: "done", text: "Atlas 2.3 is live on web-2" });
+    } else if (a === "over") { S.i = 0; S.state = PLAN.map(() => "pending"); }
+    draw();
+  }
+  root.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b) { act(b.dataset.a); pane.focus(); } });
+  pane.addEventListener("pointerdown", () => { S.tabOwned = true; draw(); });
+  pane.addEventListener("keydown", (e) => {
+    if (e.target !== pane) return;
+    if (e.key === "Tab" && S.tabOwned && !e.shiftKey) { e.preventDefault(); act("accept"); }
+    else if (e.key === "Escape") { S.tabOwned = false; draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); act("run"); }
+    else if (e.key === "Backspace") { e.preventDefault(); act("skip"); }
+  });
+  draw();
+  setTimeout(() => pane.focus(), 50);
+})();
+</script>
+</body>
+</html>

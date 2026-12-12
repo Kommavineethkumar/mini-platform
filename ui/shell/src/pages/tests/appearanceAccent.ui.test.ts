@@ -7,11 +7,13 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { Appearance } from "../settings/Appearance";
 import { accentPref, contrastPref, densityPref, setAppearanceDepsForTests, setContrast, setDensity, transparencyPref } from "../../state/appearance";
+import { labA11yPreview } from "../../state/labSignals";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
 let root: HTMLDivElement;
 const save = vi.fn(async () => ({}));
 beforeEach(() => {
+  labA11yPreview.value = false; // the plain rows are what shows with the previewing lab (on by default) turned off
   root = document.createElement("div"); document.body.appendChild(root);
   vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({}), text: async () => "{}" }));
   vi.spyOn(api, "coreSettings").mockResolvedValue({});

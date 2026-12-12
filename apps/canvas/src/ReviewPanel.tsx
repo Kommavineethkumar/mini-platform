@@ -1,0 +1,430 @@
+// Review round's Inspect panel (Labs, off by default): edit the selected shape right on the canvas, and read or add the
+// comments pinned to it. Every edit is an ordinary canvas change (undoable, live for everyone on the board); a comment
+// is an ordinary thread in the board's comments room, pinned to the shape and shown on its frame for everyone else.
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { isCollabPermissionError } from "@mini/sdk";
+import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
+import { clipChoice, clipOps } from "./clip";
+import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
+import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
+import type { FeedbackRoom } from "./panelHooks";
+import type { Change, Compare, Piece } from "./nextVersion";
+import { FILL_TOKENS } from "./render";
+import type { Draft } from "./useVersions";
+import {
+  FILL_LABEL, KIND_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
+  type NumberField, type ShapePatch,
+} from "./review";
+
+const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+export interface ReviewPanelProps {
+  doc: Doc;
+  selection: readonly ShapeId[];
+  readOnly: boolean;
+  /** Writes the change as one undoable step; false when nothing was written. */
+  onWrite(ops: DocOp[]): boolean;
+  /** The frame a comment on the one selected shape belongs to (the shape itself when it is a frame). */
+  frame: ShapeId | null;
+  frameName(id: ShapeId): string;
+  /** The threads whose marker is on the one selected shape. */
+  threads: readonly ThreadView[];
+  comments: { room: FeedbackRoom | null; readOnly: boolean; full: boolean };
+  me: Author;
+  onOpenComments(frame: ShapeId): void;
+  onClose(): void;
+  /** More of the review round for the selection (the next version, for a frame). */
+  children?: ComponentChildren;
+}
+
+/** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
+const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
+
+type CommentDraft = { text: string; pending: boolean; problem?: string };
+const emptyComment: CommentDraft = { text: "", pending: false };
+
+export function ReviewPanel(p: ReviewPanelProps) {
+  const shapes = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
+  const one = shapes.length === 1 ? shapes[0] : undefined;
+  const lines = shapes.filter(isConnector);
+  const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
+  const [problem, setProblem] = useState<string | null>(null);
+  // An open inspector keeps private drafts only for its current room and author.
+  const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
+  const [, redrawDrafts] = useState(0);
+  const draftKey = JSON.stringify([p.frame, oneId]);
+  const open = useRef(true);
+  useLayoutEffect(() => () => { open.current = false; }, []);
+  const close = () => {
+    if (!open.current) return;
+    open.current = false;
+    p.onClose();
+  };
+  const canCommit = () => open.current && !p.readOnly;
+  useEffect(() => setProblem(null), [p.selection.join(",")]);
+  const boxes = shapes.filter(isBox);
+  const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const clips = clipChoice(p.doc, p.selection);
+  const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
+
+  return (
+    <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
+      <header class="chat-head">
+        <span class="chat-title">{title}</span>
+        <IconButton icon="x" label="Close Inspect" onClick={close} />
+      </header>
+      <ErrorNote error={problem} />
+      <div class="chat-log review-body">
+        {!shapes.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
+        {p.readOnly && shapes.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
+        {one && one.kind !== "frame" && (
+          <Section title={one.kind === "text" ? "Text" : "Label"}>
+            <TextEdit key={`${oneId}:${one.text ?? ""}`} value={one.text ?? ""} disabled={p.readOnly}
+              onCommit={(t) => { if (!canCommit()) return; const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
+          </Section>
+        )}
+        {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
+        {one && oneId && isBox(one) && (
+          <Section title="Position and size">
+            <div class="review-grid">
+              {NUMBER_FIELDS.map(({ field, label, unit }) => (
+                <NumberEdit key={`${oneId}:${field}:${fieldValue(one, field)}`} field={field} label={label} unit={unit} value={fieldValue(one, field)} disabled={p.readOnly}
+                  onCommit={(raw) => { if (!canCommit()) return false; const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
+              ))}
+            </div>
+            {one.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
+          </Section>
+        )}
+        {clips !== undefined && !p.readOnly && (
+          <Section title="Frame">
+            <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+              onChange={(choice) => { if (choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+            <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
+          </Section>
+        )}
+        {shapes.length > 0 && (
+          <Section title="Colours">
+            {boxes.length > 0 && <FillPick label="Fill" value={shared(boxes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />}
+            <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
+          </Section>
+        )}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
+        {p.children}
+      </div>
+    </aside>
+  );
+}
+
+function Section(p: { title: string; children: ComponentChildren }) {
+  return (
+    <section class="review-section" aria-label={p.title}>
+      <h3 class="review-title">{p.title}</h3>
+      {p.children}
+    </section>
+  );
+}
+
+/** A number typed and written on Enter or when the field loses focus; Escape puts the shape's value back. */
+function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCommit(raw: string): boolean }) {
+  const [text, setText] = useState(String(p.value));
+  // Enter writes, and the blur that may follow must not write the same text again.
+  const last = useRef<string | null>(null);
+  const composing = useRef(false);
+  const commit = (el: HTMLInputElement) => {
+    if (p.disabled || composing.current) return;
+    if (el.value.trim() === String(p.value) || el.value === last.current) return;
+    last.current = el.value;
+    if (!p.onCommit(el.value)) { last.current = null; setText(String(p.value)); }
+  };
+  return (
+    <label class="review-field">
+      <span>{p.label}</span>
+      <input type="text" inputMode="decimal" aria-label={`${p.label} in ${p.unit === "°" ? "degrees" : "pixels"}`} value={text} disabled={p.disabled} data-field={p.field}
+        onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onBlur={(e) => commit(e.currentTarget as HTMLInputElement)}
+        onKeyDown={(e) => {
+          if (composing.current || e.isComposing || e.keyCode === 229) return;
+          const el = e.currentTarget as HTMLInputElement;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!e.repeat) commit(el);
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            el.value = String(p.value);
+            setText(el.value);
+          }
+        }} />
+      <span class="review-unit" aria-hidden="true">{p.unit}</span>
+    </label>
+  );
+}
+
+function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string): void }) {
+  const [text, setText] = useState(p.value);
+  const composing = useRef(false);
+  return (
+    <label class="chat-input">
+      <textarea rows={3} aria-label="Text" value={text} disabled={p.disabled}
+        onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onBlur={(e) => {
+          if (p.disabled || composing.current) return;
+          const now = (e.currentTarget as HTMLTextAreaElement).value;
+          if (!now.trim()) setText(p.value);
+          else if (now !== p.value) p.onCommit(now);
+        }} />
+    </label>
+  );
+}
+
+const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
+const HEADS: { value: Head; label: string }[] = [{ value: "none", label: "None" }, { value: "arrow", label: "Arrow" }];
+
+/** The selected connectors' settings: how the line is drawn (for all of them), and for one connector how it runs and what each end is drawn with. */
+function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: ShapePatch): void }) {
+  const set = (patch: ShapePatch) => { if (!p.disabled) p.onWrite(patch); };
+  const one = p.lines.length === 1 ? p.lines[0] : undefined;
+  const style = lineChoice(p.lines);
+  return (
+    <Section title="Line">
+      {one && <Segmented label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
+      {one && <Segmented label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
+      {one && <Segmented label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
+      <Segmented label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
+    </Section>
+  );
+}
+
+function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disabled: boolean; onPick(fill: Fill): void }) {
+  return (
+    <fieldset class="review-fills" aria-label={p.value === "mixed" ? `${p.label}, mixed` : p.label}>
+      <legend class="review-fills-label">{p.label}</legend>
+      {FILLS.map((f) => (
+        <button key={f} type="button" class="review-swatch" data-fill={f} aria-pressed={p.value === f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} disabled={p.disabled}
+          onClick={() => { if (isFill(f)) p.onPick(f); }} />
+      ))}
+    </fieldset>
+  );
+}
+
+/** The threads pinned to the one selected shape, and a composer that pins a new one to it. */
+function PinnedComments(p: ReviewPanelProps & {
+  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; isOpen(): boolean; onDraft(): void;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
+  const { room } = p.comments;
+  const { frame } = p;
+  const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
+  const read = () => p.drafts.get(p.draftKey) ?? emptyComment;
+  const { text, pending: busy, problem } = read();
+  const edit = (next: CommentDraft) => {
+    if (next.text || next.pending || next.problem) p.drafts.set(p.draftKey, next);
+    else p.drafts.delete(p.draftKey);
+    p.onDraft();
+  };
+  const open = p.threads.filter((v) => !v.value.resolved).length;
+  const submit = async () => {
+    if (!p.isOpen() || !canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
+    const draft = box.current.value;
+    const why = textProblem(draft);
+    if (why) { edit({ ...read(), problem: why }); return; }
+    edit({ text: draft, pending: true });
+    try {
+      await room.update(noteId("t"), newThread(frame, p.me, draft, Date.now(), p.shape));
+      const latest = read();
+      edit({ text: latest.text === draft ? "" : latest.text, pending: false });
+    } catch (e) {
+      edit({ ...read(), pending: false, problem: isCollabPermissionError(e)
+        ? "Your access to this canvas is view only, so the comment was not added." : explain(e) });
+    }
+  };
+  return (
+    <Section title="Comments here">
+      <ErrorNote error={problem} />
+      {p.threads.length > 0
+        ? <p class="chat-note" role="status">{open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
+        : <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
+      {p.threads.length > 0 && (
+        <ol class="review-threads" aria-label="Threads pinned here">
+          {p.threads.map((v) => (
+            <li key={v.id} class="chat-msg" data-resolved={v.value.resolved ? "" : undefined}>
+              <div class="chat-meta"><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span>
+                {v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+              <p class="chat-body">{v.value.text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+      {frame && p.threads.length > 0 && <Button size="sm" kind="ghost" onClick={() => { if (p.isOpen()) p.onOpenComments(frame); }}>Reply in Comments</Button>}
+      {!p.frame && <p class="chat-note" role="note">Put this shape in a frame to comment on it.</p>}
+      {room && p.frame && p.comments.full && <p class="chat-note" role="note">This canvas holds the most comments it can. Nothing new can be added.</p>}
+      {canWrite && (
+        <div class="chat-compose">
+          <label class="chat-input">
+            <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={busy}
+              onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={() => { composing.current = false; }}
+              onKeyDown={(e) => {
+                if (e.defaultPrevented || e.key !== "Enter" || e.shiftKey || composing.current || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) void submit();
+              }} />
+          </label>
+          <Button size="sm" kind="primary" disabled={busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+// ------------------------------------------------------------------ next version (Review round, part 2)
+
+export interface RoundAnswer { comment: string; done: boolean; note: string }
+
+export interface NextVersionProps {
+  frame: ShapeId;
+  /** What the frame is called on the board, with its round. */
+  label: string;
+  /** How many open comments this round would answer. */
+  open: number;
+  /** The frame's lineage, first round first. */
+  chain: readonly { id: ShapeId; label: string; exists: boolean }[];
+  /** This device's draft, when it is for this frame. */
+  draft: Draft | null;
+  /** Another frame's draft is in progress or waiting to be placed. */
+  busyElsewhere: boolean;
+  /** Why a round cannot start now, or null when it can. */
+  blocked: string | null;
+  /** The ready draft, or this round beside the one before, for the picture. */
+  compare: Compare | null;
+  /** The ready draft's answers, with the comment each one answers. */
+  answers: readonly RoundAnswer[];
+  placing: boolean;
+  onDraft(): void;
+  onPlace(): void;
+  onDiscard(): void;
+  onShow(id: ShapeId): void;
+}
+
+export function NextVersion(p: NextVersionProps) {
+  const ready = p.draft?.status === "ready" ? p.draft : null;
+  const idx = p.chain.findIndex((c) => c.id === p.frame);
+  const before = idx > 0 ? p.chain[idx - 1] : undefined;
+  return (
+    <>
+      <Section title="Next version">
+        {p.draft?.status === "drafting" && (
+          <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
+        )}
+        {p.draft?.status === "problem" && <p class="chat-note" role="alert">{p.draft.problem}</p>}
+        {ready ? (
+          <>
+            {ready.proposal.summary && <p class="review-summary">{ready.proposal.summary}</p>}
+            {p.compare && <Onion compare={p.compare} then="Now" next="Draft" />}
+            {p.answers.length > 0 && (
+              <ul class="review-answers" aria-label="What happens to each comment">
+                {p.answers.map((a, i) => (
+                  <li key={i} data-done={a.done ? "" : undefined}>
+                    <Pill kind={a.done ? "ok" : "neutral"}>{a.done ? "Done" : "Left as is"}</Pill>
+                    <span class="review-answer-text"><q>{a.comment}</q>{a.note && <> {a.note}</>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p class="review-hint">Only you can see this draft. Placing it adds it beside {p.label} for everyone on the board, as one change you can undo, and answers each comment in its thread.</p>
+            <div class="review-actions">
+              <Button size="sm" kind="ghost" onClick={p.onDiscard} disabled={p.placing}>Discard</Button>
+              <Button size="sm" kind="primary" onClick={p.onPlace} disabled={p.placing || !!p.blocked}>{p.placing ? "Placing…" : `Place beside ${p.label}`}</Button>
+            </div>
+          </>
+        ) : p.draft?.status !== "drafting" && (
+          <>
+            <p class="review-hint">{p.open ? `Mini can turn the ${plural(p.open, "open comment")} on ${p.label} into its next version, drawn beside it.` : `When ${p.label} has open comments, Mini can turn them into its next version.`}</p>
+            {p.blocked && p.open > 0 && <p class="review-hint" role="note">{p.blocked}</p>}
+            {p.busyElsewhere && <p class="review-hint" role="note">Mini is already drafting another frame's next version.</p>}
+            <div class="review-actions">
+              <Button size="sm" kind="primary" icon="agent" disabled={!p.open || !!p.blocked || p.busyElsewhere} onClick={p.onDraft}>
+                {p.draft?.status === "problem" ? "Try again" : "Draft next version"}
+              </Button>
+            </div>
+          </>
+        )}
+      </Section>
+      {p.chain.length > 1 && (
+        <Section title="Versions">
+          <ol class="review-chain" aria-label={`Versions of ${p.label}`}>
+            {p.chain.map((c, i) => (
+              <li key={c.id}>
+                <button type="button" class="review-round" aria-current={c.id === p.frame ? "true" : undefined} disabled={!c.exists}
+                  title={c.exists ? c.label : `${c.label} (removed)`} onClick={() => p.onShow(c.id)}>v{i + 1}</button>
+              </li>
+            ))}
+          </ol>
+          {!ready && before && p.compare && <Onion compare={p.compare} then={`v${idx}`} next={`v${idx + 1}`} />}
+        </Section>
+      )}
+    </>
+  );
+}
+
+const MARK: Record<Change, string | undefined> = { new: "var(--ok)", changed: "var(--progress)", same: undefined };
+
+/**
+ * Then and Next in one picture: drag between them like tracing paper. On the newer side, added shapes are outlined green
+ * and changed ones blue; on the older side, shapes the newer one dropped are outlined red. Colours are the theme's tokens.
+ */
+export function Onion(p: { compare: Compare; then: string; next: string }) {
+  const [t, setT] = useState(100);
+  const { before: then, after: next, counts } = p.compare;
+  const w = Math.max(then.w, next.w, 1), h = Math.max(then.h, next.h, 1), pad = Math.max(w, h) * 0.02;
+  const parts = [
+    counts.added && `${counts.added} added`, counts.changed && `${counts.changed} changed`, counts.removed && `${counts.removed} removed`,
+  ].filter(Boolean).join(", ") || "No shapes changed";
+  return (
+    <figure class="review-onion">
+      <svg viewBox={`${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}`} role="img" aria-label={`${p.then} and ${p.next}: ${parts}`}>
+        <g opacity={1 - t / 100} data-layer="then">
+          <rect x={0} y={0} width={then.w} height={then.h} class="review-onion-frame" />
+          {then.pieces.map((s) => <PieceMark key={s.id} s={s} mark={then.removed.has(s.id) ? "var(--danger)" : undefined} dashed />)}
+        </g>
+        <g opacity={t / 100} data-layer="next">
+          <rect x={0} y={0} width={next.w} height={next.h} class="review-onion-frame" />
+          {next.pieces.map((s, i) => <PieceMark key={i} s={s} mark={MARK[s.change]} />)}
+        </g>
+      </svg>
+      <label class="review-onion-slide">
+        <span>{p.then}</span>
+        <input type="range" min={0} max={100} value={t} aria-label={`From ${p.then} to ${p.next}`} onInput={(e) => setT(Number((e.currentTarget as HTMLInputElement).value))} />
+        <span>{p.next}</span>
+      </label>
+      <figcaption class="review-hint">{parts}</figcaption>
+    </figure>
+  );
+}
+
+function PieceMark(p: { s: Piece; mark?: string; dashed?: boolean }) {
+  const { s } = p;
+  const [fill, stroke] = FILL_TOKENS[s.fill][0] ? [`var(${FILL_TOKENS[s.fill][0]})`, ""] : ["none", ""];
+  const line = s.stroke !== "none" ? `var(${FILL_TOKENS[s.stroke][1]})` : stroke || "none";
+  const turn = s.rot ? `rotate(${s.rot} ${s.x + s.w / 2} ${s.y + s.h / 2})` : undefined;
+  const shape = s.kind === "ellipse"
+    ? <ellipse cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={fill} stroke={line} vector-effect="non-scaling-stroke" />
+    : <rect x={s.x} y={s.y} width={s.w} height={s.h} fill={s.kind === "frame" ? "none" : fill} stroke={s.kind === "frame" ? "var(--hair3)" : line} vector-effect="non-scaling-stroke" />;
+  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0]!.slice(0, 60) : "";
+  return (
+    <g transform={turn}>
+      {shape}
+      {words && <text x={s.x} y={s.y + Math.min(s.h, 16)} font-size={Math.min(16, Math.max(6, s.h * 0.8))} class="review-onion-text">{words}</text>}
+      {p.mark && <rect x={s.x - 3} y={s.y - 3} width={s.w + 6} height={s.h + 6} fill="none" stroke={p.mark} stroke-width={2} stroke-dasharray={p.dashed ? "4 3" : undefined} vector-effect="non-scaling-stroke" data-mark="" />}
+    </g>
+  );
+}

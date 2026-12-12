@@ -5,6 +5,7 @@ import { Icon, IconSwapButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { memo } from "preact/compat";
 import { copyText } from "./copy";
+import { CodeCallOpen } from "./copyCall";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WORD = /[A-Za-z0-9]/;
@@ -95,7 +96,7 @@ const startsBlock = (lines: string[], i: number) =>
 
 interface Item { text: string; task?: boolean; children: ComponentChildren[] }
 
-const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: 4, border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
+const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
 
 /** A list from line `i`: items at its indent, deeper ones nested under the item before them. */
 function list(lines: string[], start: number, depth: number, key: number): { node: ComponentChildren; next: number } {
@@ -162,8 +163,8 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const cell: JSX.CSSProperties = { padding: "5px 10px", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
-const badge: JSX.CSSProperties = { position: "absolute", top: 10, right: 40, fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.6, pointerEvents: "none", userSelect: "none" };
+const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
@@ -181,8 +182,11 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       blocks.push(
         <div key={k++} class="md-pre-wrap">
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
-          {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
-          <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+          <div class="md-pre-tools">
+            {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
+            <CodeCallOpen code={code} />
+            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+          </div>
         </div>,
       );
       continue;
@@ -197,7 +201,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       continue;
     }
     if (RULE.test(line)) {
-      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "10px 0" }} />);
+      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "var(--sp-25) 0" }} />);
       i++;
       continue;
     }
@@ -205,7 +209,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
       blocks.push(
-        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 8px", padding: "2px 0 2px 12px", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 var(--sp-2)", padding: "var(--sp-05) 0 var(--sp-05) var(--sp-3)", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
           {blocksOf(body, depth + 1)}
         </blockquote>,
       );
@@ -218,7 +222,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
       const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
       blocks.push(
-        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 8px", border: "1px solid var(--hair)", borderRadius: 8 }}>
+        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 var(--sp-2)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
           <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
             <thead>
               <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{inline(c)}</th>)}</tr>
@@ -250,12 +254,38 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   return blocks;
 }
 
-export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
-  const blocks = blocksOf(text.replace(/\r\n/g, "\n").split("\n"));
-  if (caret) {
-    const caretEl = <span class="caret" aria-hidden="true" />;
-    if (!blocks.length) blocks.push(<p key="c" class="md-p">{caretEl}</p>);
-    else blocks.push(<span key="c" class="caret-wrap">{caretEl}</span>);
+/** The text cut into its top-level blocks: a cut falls on a blank line outside a code fence, unless the next line carries on a list
+ * item or is indented under one. Each piece reads the same alone as inside the whole, so a finished one never needs parsing again. */
+export function splitBlocks(text: string): string[] {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const out: string[] = [];
+  let from = 0;
+  let fenced = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i])) fenced = !fenced;
+    if (fenced || lines[i].trim()) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || LIST.test(lines[j]) || /^\s{2,}\S/.test(lines[j])) continue;
+    out.push(lines.slice(from, i).join("\n"));
+    from = j;
+    i = j - 1;
   }
-  return <div class="md">{blocks}</div>;
+  out.push(lines.slice(from).join("\n"));
+  return out.map((b) => b.replace(/\n+$/, "")).filter((b) => b.trim());
+}
+
+/** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
+const Block = memo(function Block({ source }: { source: string }) {
+  return <>{blocksOf(source.split("\n"))}</>;
+});
+
+export const Markdown = memo(function Markdown({ text, caret }: { text: string; caret?: boolean }) {
+  const parts = splitBlocks(text);
+  return (
+    <div class="md">
+      {parts.map((source, i) => <Block key={i} source={source} />)}
+      {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
+    </div>
+  );
 });

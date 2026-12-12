@@ -44,9 +44,22 @@ pub struct LocalPortal {
     home: PathBuf,
     profile: PathBuf,
     executable: Option<PathBuf>,
+    /// The portal exits when this host does, however the host ends (see `personal`).
+    exits_with_host: bool,
 }
+/// The personal portal's usual loopback port. Another free port is used when it is taken.
+const PERSONAL_PORT: u16 = 7421;
+
 impl LocalPortal {
     pub fn new(profile: &Path) -> Self {
+        Self::at(profile, "portal", false)
+    }
+    /// The portal behind personal workspaces. It has its own data directory, so a team portal started on this computer
+    /// (`new`) keeps its own accounts and setup code, and it never outlives the host.
+    pub fn personal(profile: &Path) -> Self {
+        Self::at(profile, "portal-personal", true)
+    }
+    fn at(profile: &Path, dir: &str, exits_with_host: bool) -> Self {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| profile.to_path_buf());
@@ -54,13 +67,14 @@ impl LocalPortal {
             inner: Mutex::new(Inner {
                 child: None,
                 listen_url: None,
-                data_dir: profile.join("portal"),
+                data_dir: profile.join(dir),
                 last_error: None,
                 setup_code: Arc::new(std::sync::Mutex::new(None)),
             }),
             home,
             profile: profile.to_path_buf(),
             executable: None,
+            exits_with_host,
         }
     }
     pub fn with_executable(mut self, executable: PathBuf) -> Self {
@@ -119,6 +133,20 @@ impl LocalPortal {
         }
         Self::snapshot(&mut inner)
     }
+    /// Starts the personal portal unless it is running, on `PERSONAL_PORT` or on a free port when that one is taken.
+    pub async fn start_personal(&self) -> Result<Status, String> {
+        let status = self.status().await;
+        if status.running {
+            return Ok(status);
+        }
+        let loopback = std::net::Ipv4Addr::LOCALHOST;
+        let listen = std::net::TcpListener::bind((loopback, PERSONAL_PORT))
+            .or_else(|_| std::net::TcpListener::bind((loopback, 0)))
+            .and_then(|free| free.local_addr())
+            .map_err(|_| "No free loopback port for the personal portal".to_owned())?;
+        let options = StartOptions { listen: Some(listen.to_string()), ..Default::default() };
+        self.start(options).await
+    }
     pub async fn start(&self, options: StartOptions) -> Result<Status, String> {
         let mut inner = self.inner.lock().await;
         if Self::snapshot(&mut inner).running {
@@ -176,6 +204,10 @@ impl LocalPortal {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        if self.exits_with_host {
+            // The portal reads this pipe until it closes, which also happens when the host is killed.
+            command.arg("--exit-with-parent").stdin(Stdio::piped());
+        }
         if options.seed_demo.unwrap_or(false) {
             command.arg("--seed-demo");
         }
@@ -250,4 +282,42 @@ impl LocalPortal {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+}
+
+/// Keeps the personal portal running while the host runs and stops it with the host. A host built without one does nothing.
+pub fn spawn(state: crate::state::S, mut stop: tokio::sync::watch::Receiver<bool>) {
+    tokio::spawn(async move {
+        let Some(portal) = state.personal_portal.as_ref() else { return };
+        // Failed tries in a row. The first retries come quickly: two hosts started together can ask for the same port.
+        let mut failures = 0u32;
+        // The portal process whose account is known to work; a restarted portal is checked again.
+        let mut ready = None;
+        loop {
+            let result = match portal.start_personal().await {
+                Ok(status) if status.pid == ready => Ok(()),
+                Ok(status) => {
+                    let url = status.listen_url.as_deref().unwrap_or_default();
+                    let ensured = crate::portal::ensure_personal(&state, url, status.setup_code.as_deref()).await;
+                    ensured.map(|()| ready = status.pid).map_err(|e| e.message)
+                }
+                Err(error) => Err(error),
+            };
+            match result {
+                Ok(()) => failures = 0,
+                Err(error) => {
+                    // Logged once per outage, not on every retry.
+                    if failures == 0 {
+                        tracing::warn!(%error, "the personal portal is not ready; retrying");
+                    }
+                    failures += 1;
+                }
+            }
+            let wait = if failures == 0 { 30 } else { (1u64 << failures.min(5)).min(30) };
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
+                _ = stop.changed() => break,
+            }
+        }
+        portal.stop().await;
+    });
 }

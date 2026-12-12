@@ -11,6 +11,7 @@
 // mem2.h.<project>), which loses every line about a note in the same write that drops the note. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
+import { KEY } from "./keys";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
@@ -19,7 +20,10 @@ import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./file
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
+import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
+import { HALLWAY_REFUSAL, inRoom, isHallway, roomTag, sameRoom } from "./rooms";
+import { stopFor, stopOf, wordMatch, type CustomsStop } from "./customs";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -33,18 +37,7 @@ export class MemoryError extends Error {
   }
 }
 
-export const KEY = {
-  person: "mem2.person",
-  ws: "mem2.ws",
-  project: (id: string) => `mem2.p.${id.slice(0, 120)}`,
-  chat: (id: string) => `mem2.c.${id.slice(0, 120)}`,
-  index: "mem2.index",
-  migrated: "mem2.migrated",
-  /** Never written: reading it asks whether the person's store answers at all, without fetching their notes. */
-  probe: "mem2.probe",
-  hist: "mem2.hist",
-  projectHist: (id: string) => `mem2.h.${id.slice(0, 120)}`,
-};
+export { KEY };
 
 const MAX_LOG = 100;
 const MAX_SHARD_BYTES = 800_000;
@@ -295,6 +288,23 @@ export class MemoryEngine {
     return true;
   }
 
+  /**
+   * What a read in `ctx` may see: `visible`, and, for a run in a Room (Customs, labs), only the shared notes and that
+   * Room's. Commit trees keep using `visible` alone, so a run in a Room never records another Room's notes as removed.
+   */
+  private seen(i: MemoryItem, ctx: MemoryContext): boolean {
+    return this.visible(i, ctx) && inRoom(i, ctx.room);
+  }
+
+  /**
+   * Notebook (labs): may the agent read this note? A line the person struck out never; with the lab on (`cfg.hold`), a
+   * line waiting for them (`heldReason`) not until they keep it. Applied to every read that reaches the agent (the prompt's
+   * blocks, recall, the files and their history, a tidy pass), never to the sheet, which shows the person everything.
+   */
+  private usable(i: MemoryItem): boolean {
+    return usableNote(i, this.cfg.hold);
+  }
+
   /** Fade, expire and drop what has run its course. Returns true when the shard changed. */
   private sweep(shard: Shard, now: number): boolean {
     const cfg = this.cfg;
@@ -415,13 +425,15 @@ export class MemoryEngine {
     }));
   }
 
-  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number; aliases?: string[]; about?: About }): MemoryItem {
+  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number; aliases?: string[]; about?: About; room?: Pick<MemoryItem, "room" | "roomName"> }): MemoryItem {
     return {
       id: this.newId(), type: o.type, text: o.text, ...(o.detail ? { detail: o.detail } : {}), scope: o.scope, ...(o.scopeId ? { scopeId: o.scopeId } : {}),
       ...(o.aliases?.length ? { aliases: o.aliases } : {}), ...(o.about ? { about: o.about } : {}),
       author: o.author, source: o.source, chats: o.chats,
       origin: { ...(o.ctx?.workspace ? { workspace: o.ctx.workspace } : {}), ...(o.ctx?.org ? { org: o.ctx.org } : {}), ...(o.ctx?.project ? { project: o.ctx.project } : {}) },
       createdAt: o.now, updatedAt: o.now, validFrom: o.now, uses: 0, importance: o.importance ?? 3, status: o.status, pinned: false,
+      // Customs (labs): written in a Room, it stays in that Room. A tidy pass passes its sources' tag instead.
+      ...(o.room ?? roomTag(o.ctx)),
     };
   }
 
@@ -441,7 +453,7 @@ export class MemoryEngine {
 
   private itemsOf(view: readonly Held[], ctx: MemoryContext, all?: boolean): MemoryItem[] {
     const out: MemoryItem[] = [];
-    for (const { shard } of view) for (const i of shard.items) if (this.visible(i, ctx) && (all || i.status === "active")) out.push(i);
+    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || (i.status === "active" && this.usable(i)))) out.push(i);
     return out;
   }
 
@@ -457,13 +469,13 @@ export class MemoryEngine {
   }
 
   /** The commits of `locs`, newest first, cut to the lines about notes `ctx` can see now. `have` are shards already read. */
-  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = []): Promise<Commit[]> {
+  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = [], keep: (i: MemoryItem) => boolean = () => true): Promise<Commit[]> {
     const read = new Map(have.map((h) => [locKey(h.loc), h.shard]));
     const hists = await Promise.all(locs.filter((l) => histKey(l)).map(async (loc): Promise<History | undefined> => {
       const hist = await this.loadHist(loc);
       if (!hist?.commits.length) return undefined;
       const shard = read.get(locKey(loc)) ?? (await this.load(loc));
-      const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
+      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx) && keep(i)).map((i) => i.id));
       return { head: {}, commits: hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length) };
     }));
     return mergeLogs(hists.filter((h): h is History => !!h));
@@ -495,9 +507,10 @@ export class MemoryEngine {
    */
   async files(ctx: MemoryContext, o: { names?: TreeNames; all?: boolean } = {}): Promise<MemoryFile[]> {
     const view = await this.view(ctx);
-    const mine = this.itemsOf(view, ctx, true);
+    // What the agent reads as files: never a struck line, nor (Notebook lab) one still waiting for the person.
+    const mine = this.itemsOf(view, ctx, true).filter((i) => this.usable(i));
     const pages = this.pagesOf(view).filter((p) => pageValid(p.page, mine));
-    const items = o.all ? [...mine, ...(await this.allProjects(ctx))] : mine;
+    const items = o.all ? [...mine, ...(await this.allProjects(ctx)).filter((i) => this.usable(i))] : mine;
     return renderTree(items, { now: this.now(), tz: this.tz, names: o.names, pages });
   }
 
@@ -509,12 +522,12 @@ export class MemoryEngine {
     await this.migrate();
     const locs = this.visibleLocs(ctx);
     if (o.all) for (const p of await this.projects()) if (p !== ctx.project) locs.push({ scope: "project", id: p });
-    return this.commitsOf(locs, ctx);
+    return this.commitsOf(locs, ctx, [], (i) => this.usable(i));
   }
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
   async allProjects(ctx: MemoryContext): Promise<MemoryItem[]> {
-    return (await this.otherProjects(ctx)).flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+    return (await this.otherProjects(ctx)).flatMap(({ shard }) => shard.items.filter((i) => this.seen(i, ctx)));
   }
 
   /**
@@ -525,7 +538,7 @@ export class MemoryEngine {
   async sheet(ctx: MemoryContext, o: { names?: TreeNames } = {}): Promise<{ items: MemoryItem[]; others: MemoryItem[]; files: MemoryFile[]; commits: Commit[] }> {
     const [view, rest] = await Promise.all([this.view(ctx), this.otherProjects(ctx)]);
     const items = this.itemsOf(view, ctx, true);
-    const others = rest.flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+    const others = rest.flatMap(({ shard }) => shard.items.filter((i) => this.seen(i, ctx)));
     const pages = this.pagesOf(view).filter((p) => pageValid(p.page, items));
     const files = renderTree([...items, ...others], { now: this.now(), tz: this.tz, names: o.names, pages });
     const held = [...view, ...rest];
@@ -534,8 +547,121 @@ export class MemoryEngine {
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
-    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
+    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => (i.status === "active" || (o.includeDormant && i.status === "dormant")) && this.usable(i));
     return this.rank(query, pool, o, recallLimit(o.limit));
+  }
+
+  /**
+   * Customs (labs): the stop at the border for a read in a Room, or none. `query` is matched against every note the run
+   * could reach if there were no wall (`visible`, Rooms ignored); the run is stopped when a note kept in another Room holds
+   * clearly more of the question's words than anything its own Room has (`stopFor`). `id` is a read of one note by id. With no Room, never a stop.
+   * Returns where the note is kept and its id, never its text.
+   */
+  async across(ctx: MemoryContext, ask: { query?: string; id?: string }): Promise<CustomsStop | undefined> {
+    if (!ctx.room) return undefined;
+    const view = await this.view(ctx);
+    const pool: MemoryItem[] = [];
+    for (const { shard } of view) for (const i of shard.items) if (i.status === "active" && this.visible(i, ctx) && this.usable(i)) pool.push(i);
+    if (ask.id) {
+      const item = pool.find((i) => i.id === ask.id);
+      return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
+    }
+    const question = contentSet(ask.query ?? "", "match");
+    if (!question.size) return undefined;
+    // On the words alone (`wordMatch`, `CUSTOMS_MARGIN`): recency, importance and pins rank recall, not which Room holds
+    // the answer. A digest stays out while its tasks answer for themselves, as in recall.
+    const hidden = shadowed(pool);
+    const hits = pool.filter((i) => !hidden.has(i.id)).map((item) => ({ item, ...wordMatch(question, searchText(item)) }));
+    return stopFor(hits.filter((h) => h.words > 0), ctx.room);
+  }
+
+  /**
+   * Customs (labs), round nineteen: what the person reads in the customs note before a note crosses: the text and detail of
+   * one note kept in another Room, for the person's own eyes in the Agent's UI. Only the person may; never a run, a tool or
+   * an action (none calls this), and the model never sees what it returns. The same checks as `bringAcross`.
+   */
+  async peekAcross(id: string, ctx: MemoryContext, who: Who): Promise<{ status: "ok"; text: string; detail?: string } | { status: "refused"; reason: string }> {
+    if (who.author !== "person") return { status: "refused", reason: "Only the person can bring a note into this room." };
+    if (!ctx.room) return { status: "refused", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", reason: HALLWAY_REFUSAL };
+    await this.migrate();
+    for (const loc of this.visibleLocs(ctx)) {
+      const src = (await this.load(loc)).items.find((i) => i.id === id && this.visible(i, ctx));
+      if (!src) continue;
+      if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", reason: "That note is not kept in another room." };
+      if (src.digest) return { status: "refused", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+      return { status: "ok", text: src.text, ...(src.detail ? { detail: src.detail } : {}) };
+    }
+    return { status: "refused", reason: "That note is gone." };
+  }
+
+  /**
+   * Customs (labs): the person brings one note from another Room into the run's Room (`ctx.room`), as a copy tagged with
+   * this Room; the original stays where it was. Only the person may: any other author is refused, and no action calls
+   * this (it is reached only from the Agent's UI, on a press of a customs stop). Recorded on the copy (`brought`), in the
+   * change log (an add by the person, so Undo takes the copy back) and as a commit in the notes' history.
+   *
+   * `edit` (round nineteen, the customs note): the text and detail the person read and edited before pressing. When it
+   * differs from the note, only what they wrote crosses (no aliases and no "about", which they did not see), and the copy
+   * says it was edited. When it is the note unchanged, the copy is the whole note, as before.
+   */
+  async bringAcross(id: string, ctx: MemoryContext, who: Who, edit?: { text: string; detail?: string }): Promise<SaveResult> {
+    if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can bring a note into this room." };
+    if (!ctx.room) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    // Customs (labs), the hallway: every Room reads the hallway, so a note brought into it would reach them all.
+    if (isHallway(ctx.room)) return { status: "refused", code: "invalid", reason: HALLWAY_REFUSAL };
+    let edited: { text: string; detail?: string } | undefined;
+    if (edit) {
+      try {
+        const detail = typeof edit.detail === "string" && edit.detail.trim() ? cleanText(edit.detail, MAX_DETAIL) : undefined;
+        edited = { text: cleanText(edit.text, MAX_TEXT), ...(detail ? { detail } : {}) };
+      } catch (e) {
+        return { status: "refused", code: "invalid", reason: e instanceof Error && /at most/.test(e.message) ? e.message : "Write what should cross first." };
+      }
+    }
+    await this.migrate();
+    return this.serial(async () => {
+      const now = this.now();
+      for (const loc of this.visibleLocs(ctx)) {
+        const shard = await this.load(loc);
+        const src = shard.items.find((i) => i.id === id && this.visible(i, ctx));
+        if (!src) continue;
+        if (!src.room || src.room === ctx.room || (src.status !== "active" && src.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note is not kept in another room." };
+        if (src.digest) return { status: "refused", code: "invalid", reason: "A digest is rebuilt from its tasks, so it cannot be brought across." };
+        // The person's edit counts only where it changed something; unchanged, the whole note crosses as before.
+        const own = edited && (normalize(edited.text) !== normalize(src.text) || (edited.detail ?? "") !== (src.detail ?? "")) ? edited : undefined;
+        // Brought before, or this Room already says the same: nothing to copy.
+        const nt = normalize(own ? own.text : src.text);
+        const have = shard.items.find((i) => i.room === ctx.room && (i.status === "active" || i.status === "dormant") && (i.brought?.itemId === src.id || normalize(i.text) === nt));
+        if (have) return { status: "duplicate", item: have };
+        if (shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= this.cfg.maxItemsPerScope) return { status: "refused", code: "limit", reason: `Memory holds ${this.cfg.maxItemsPerScope} items in this scope; forget some first.` };
+        // History (design 6.6): a checkpoint of what changed since the last commit, then the copy as its own commit.
+        const hist = await this.loadHist(loc);
+        if (hist) {
+          const last = hist.commits.length ? hist.commits[hist.commits.length - 1].at : 0;
+          const by = [...new Set(shard.log.filter((e) => e.at >= last).map((e) => e.by))].sort().join(", ") || "agent";
+          commitTree(hist, this.tree(shard, now - 1, ctx), { id: this.newId(), at: now - 1, by });
+        }
+        const copy = this.make({
+          type: src.type, text: own ? own.text : src.text, detail: own ? own.detail : src.detail, scope: loc.scope, scopeId: loc.id, author: "person",
+          source: { kind: "sheet", at: now, ...(ctx.chatId ? { chatId: ctx.chatId } : {}) }, chats: ctx.chatId ? [ctx.chatId] : [],
+          status: "active", now, ctx, importance: src.importance, ...(own ? {} : { aliases: src.aliases, about: src.about }), room: roomTag(ctx),
+        });
+        copy.brought = { from: src.room, ...(src.roomName ? { fromName: src.roomName } : {}), itemId: src.id, at: now, ...(own ? { edited: true } : {}) };
+        if (src.type === "episode") {
+          copy.kept = src.kept;
+          copy.expiresAt = src.expiresAt ?? now + (src.kept ? this.cfg.keptDays : this.cfg.episodeDays) * DAY;
+        }
+        shard.items.unshift(copy);
+        const entry: LogEntry = { id: this.newId(), at: now, op: "add", itemId: copy.id, by: "person" };
+        shard.log.push(entry);
+        if (hist) commitTree(hist, this.tree(shard, now, ctx), { id: entry.id, at: now, by: "person", message: `Brought from ${src.roomName ?? "another room"}${own ? ", edited" : ""}` });
+        await this.store(loc, shard, hist ? { hist, aboutMe: true } : { aboutMe: true });
+        return { status: "saved", item: copy, undo: entry.id };
+      }
+      return { status: "refused", code: "invalid", reason: "That note is gone." };
+    });
   }
 
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
@@ -570,7 +696,7 @@ export class MemoryEngine {
     const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
     for (const loc of locs) {
       const shard = await this.load(loc);
-      for (const item of shard.items) if (statuses.includes(item.status) && this.visible(item, ctx)) out.push({ loc, shard, item });
+      for (const item of shard.items) if (statuses.includes(item.status) && this.seen(item, ctx)) out.push({ loc, shard, item });
     }
     const q = normalize(ref.replace(/^\s*[-*]\s+/, ""));
     const byId = out.filter((x) => x.item.id === ref.trim());
@@ -661,7 +787,8 @@ export class MemoryEngine {
       if (place.note && !why && status === "active") why = undefined;
 
       // Duplicates and contradictions among what is active in the same scope.
-      const active = shard.items.filter((i) => i.status === "active" || i.status === "dormant");
+      // A run in a Room (Customs, labs) neither confirms, replaces nor flags another Room's notes: it cannot see them.
+      const active = shard.items.filter((i) => (i.status === "active" || i.status === "dormant") && inRoom(i, ctx.room));
       const scopedActive = active.filter((i) => i.type !== "episode");
       const superseded: MemoryItem[] = [];
       const conflicts: MemoryItem[] = [];
@@ -725,6 +852,7 @@ export class MemoryEngine {
       const source: Source = {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
+        ...(who.tools?.length ? { tools: who.tools.slice(0, 3) } : {}),
       };
       const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
@@ -799,7 +927,7 @@ export class MemoryEngine {
       for (const loc of locs) {
         const shard = await this.load(loc);
         const item = shard.items.find((i) => i.id === id);
-        if (item && this.visible(item, ctx)) {
+        if (item && this.seen(item, ctx)) {
           const out = await fn(shard, item, loc);
           await this.store(loc, shard, { aboutMe: true });
           return out;
@@ -844,6 +972,38 @@ export class MemoryEngine {
       shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
       return true;
     }));
+  }
+
+  /**
+   * Notebook (labs): strike a line out, or take the strike back. A struck line stays for the person to read and is never
+   * put in front of the agent. Logged as an edit with what it was, so the sheet's Undo takes it back.
+   */
+  async strike(id: string, on: boolean, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status === "proposed" || item.status === "superseded" || !!item.struck === on) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      if (on) item.struck = now;
+      else delete item.struck;
+      return e.id;
+    });
+  }
+
+  /**
+   * Notebook (labs): the person keeps a line that was waiting for them, so the agent may use it from now on. Its words
+   * and provenance stay as they were; only the hold is lifted. Logged as an edit, so Undo puts it back on hold.
+   */
+  async keepHeld(id: string, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status !== "active" && item.status !== "dormant") return undefined;
+      if (item.cleared) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      item.cleared = now;
+      return e.id;
+    });
   }
 
   /** Keep a finished task 90 days (or let it lapse at 30 again). */
@@ -1015,7 +1175,8 @@ export class MemoryEngine {
   async dreamPool(ctx: MemoryContext): Promise<MemoryItem[]> {
     await this.migrate();
     const shards = await Promise.all(this.dreamLocs(ctx).map((loc) => this.load(loc)));
-    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx)));
+    // One compartment per pass (Customs, labs): the shared notes when there is no Room, else that Room's own.
+    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room) && this.usable(i)));
   }
 
   /**
@@ -1050,7 +1211,8 @@ export class MemoryEngine {
         const by = [...new Set(s.shard.log.filter((e) => e.at >= since && e.by !== "dream" && moved.has(e.itemId)).map((e) => e.by))].sort().join(", ") || "agent";
         hists.set(s.shard, { hist, dirty: !!commitTree(hist, entries, { id: checkpoint, at: now - 1, by }) });
       }
-      const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx)));
+      // One compartment (Customs, labs): a pass never merges a Room's note with a shared one or another Room's.
+      const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx) && sameRoom(i, ctx.room)));
       for (const i of visible) pool.set(i.id, structuredClone(i));
       const vetted = vetDream(plan, visible, this.cfg, o.shown);
       res.dropped.push(...vetted.dropped);
@@ -1059,7 +1221,8 @@ export class MemoryEngine {
         s.log.push({ id: this.newId(), at: now, op, itemId: item.id, by: "dream", run: o.run, ...(before ? { before } : {}) });
       const source = (src: MemoryItem[]): Source => {
         const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
-        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}) };
+        const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
+        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(tools.length ? { tools } : {}) };
       };
       /** A note that waits for a yes; accepting it replaces the notes it names (`accept`). */
       const propose = (h: { shard: Shard; changed: boolean }, op: DreamOp, src: MemoryItem[], text: string, aliases: string[] | undefined, why: string) => {
@@ -1067,7 +1230,7 @@ export class MemoryEngine {
         if (h.shard.declined?.some(([t, until]) => t === nt && until > now)) return void res.dropped.push({ op, why: "you declined that earlier" });
         if (h.shard.items.some((i) => i.status === "proposed" && normalize(i.text) === nt)) return void res.dropped.push({ op, why: "it is already waiting for you" });
         if (h.shard.items.length >= this.cfg.maxItemsPerScope) return void res.dropped.push({ op, why: "this memory is full" });
-        const item = this.make({ type: src[0].type, text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "proposed", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about });
+        const item = this.make({ type: src[0].type, text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "proposed", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
         item.origin = structuredClone(src[0].origin);
         item.why = why;
         item.conflictWith = src.map((i) => i.id);
@@ -1103,7 +1266,7 @@ export class MemoryEngine {
               res.dropped.push({ op, why: "this memory is full" });
               break;
             }
-            const item = this.make({ type: src[0].type, text: op.text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "active", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about });
+            const item = this.make({ type: src[0].type, text: op.text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "active", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
             item.origin = structuredClone(src[0].origin);
             item.uses = Math.max(...src.map((i) => i.uses));
             const used = Math.max(...src.map((i) => i.lastUsedAt ?? 0));
@@ -1174,11 +1337,12 @@ export class MemoryEngine {
       // The one-pager (design 6.4), from the notes as the pass left them. Only when the pass applies: a summary nobody
       // said yes to does not reach a prompt, and the plain page is used meanwhile.
       const wrote = new Map<Shard, PageScope>();
-      if (mode === "apply") {
+      // A one-pager is shared by every Room, so only a pass over the shared notes writes one (the hallway's pass is one).
+      if (mode === "apply" && (!ctx.room || isHallway(ctx.room))) {
         for (const s of shards) {
           const scope = PAGE_SCOPES.find((x) => x === s.loc.scope);
           if (!scope || plan.pages[scope] === undefined) continue;
-          const page = writePage(plan.pages[scope], s.shard.items.filter((i) => this.visible(i, ctx)), now, o.run);
+          const page = writePage(plan.pages[scope], s.shard.items.filter((i) => this.visible(i, ctx) && sameRoom(i, ctx.room)), now, o.run);
           if (!page) continue;
           s.shard.page = page;
           wrote.set(s.shard, scope);
@@ -1212,10 +1376,11 @@ export class MemoryEngine {
       const src = op.from.map((id) => pool.get(id)).filter((i): i is MemoryItem => !!i);
       const one = src.every((i) => i.scope === src[0].scope && (i.scopeId ?? "") === (src[0].scopeId ?? ""));
       const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
+      const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
       const r = await this.save(
         { text: op.text, type: op.type, ...(one && src[0].scope !== "chat" ? { scope: src[0].scope } : {}), ...(op.aliases ? { aliases: op.aliases } : {}), importance: Math.max(...src.map((i) => i.importance)) },
         ctx,
-        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
+        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(tools.length ? { tools } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
       );
       if (r.status === "saved") res.applied.push(op);
       else if (r.status === "proposed") res.proposed.push(op);

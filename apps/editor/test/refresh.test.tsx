@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
+  fs: mocks, cap: mocks.cap, context: { workspace: "ws-a" }, view: {}, ui: { setTitle: () => {}, toast: () => {} }, handle: () => () => {},
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
 
@@ -19,7 +19,10 @@ let disk: Record<string, { text: string; mtime: number }>;
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el!.click(); }); await flush(); };
 const emit = (event: string, data: unknown) => act(async () => { listeners.get(event)?.(data); });
-const comeBack = async () => { await emit("visibility", true); await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+const comeBack = async () => {
+  await emit("visibility", true);
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+};
 const view = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
 const calls = (fn: typeof mocks.stat) => fn.mock.calls.length;
 const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; };
@@ -35,17 +38,26 @@ function setupDisk() {
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); setupDisk();
   root = document.createElement("div"); document.body.appendChild(root);
-  await act(async () => { render(<App />, root); }); await flush();
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector('.trow[title="a.txt"]')).toBeTruthy());
   await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
   await click('.trow[title="d1"]'); await click('.trow[title="d2"]');
+  await vi.waitFor(() => {
+    expect(root.querySelector('[role="tab"][title="a.txt"]')).toBeTruthy();
+    expect(root.querySelector('[role="tab"][title="b.txt"]')).toBeTruthy();
+    expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeTruthy();
+    expect(root.querySelector('.trow[title="d2/y.txt"]')).toBeTruthy();
+  });
   vi.clearAllMocks(); setupDisk();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 it("one return to the app probes each open file once and lists each shown folder once", async () => {
   await comeBack();
-  expect(calls(mocks.stat)).toBe(2);
-  expect(calls(mocks.list)).toBe(3); // the folder itself and the two expanded ones
+  await vi.waitFor(() => {
+    expect(calls(mocks.stat)).toBe(2);
+    expect(calls(mocks.list)).toBe(3); // the folder itself and the two expanded ones
+  });
 });
 
 it("returns while a probe is still running share it instead of piling up", async () => {
@@ -54,7 +66,7 @@ it("returns while a probe is still running share it instead of piling up", async
   await emit("visibility", true);
   await act(async () => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus")); });
   await emit("visibility", true);
-  expect(calls(mocks.stat)).toBe(1); // only the first open file's probe is waiting
+  expect(calls(mocks.stat)).toBe(2); // both open files' probes run in parallel once, shared across extra returns
   await act(async () => { gate.resolve({ kind: "file", size: 1, mtime: 1 }); }); await flush();
   expect(calls(mocks.stat)).toBe(2);
 });
@@ -74,10 +86,10 @@ it("reloads a clean file changed outside and flags a dirty one without touching 
   act(() => { view().dispatch({ changes: { from: 1, insert: "!" } }); }); await flush();
   disk["a.txt"] = { text: "theirs", mtime: 2 }; disk["b.txt"] = { text: "bee", mtime: 2 };
   await comeBack();
+  await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
   expect(view().state.doc.toString()).toBe("a!");
-  expect(root.textContent).toMatch(/changed (on disk|outside)|disk/i);
   await click('.trow[title="b.txt"]');
-  expect(view().state.doc.toString()).toBe("bee");
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe("bee"));
 });
 
 it("keeps what was typed while the probe was in flight", async () => {
@@ -115,6 +127,189 @@ it("drops a listing that finishes after the workspace changed", async () => {
   await act(async () => { slow.resolve([{ name: "old-ws.txt", kind: "file" }]); }); await flush();
   expect(root.querySelector('.trow[title="other.txt"]')).toBeTruthy();
   expect(root.querySelector('.trow[title="old-ws.txt"]')).toBeNull();
+  const listed = calls(mocks.list);
   await comeBack(); // the new workspace is not stuck behind the old one's work
-  expect(calls(mocks.list)).toBeGreaterThan(1);
+  await vi.waitFor(() => expect(calls(mocks.list)).toBeGreaterThan(listed));
+});
+
+it("keeps the draft and disk contents when saving after an external edit", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text:"newer disk version", mtime:2 };
+  await comeBack();
+  await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
+  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  await act(async () => save.click());
+  await flush();
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(view().state.doc.toString()).toBe("a local draft");
+  expect(disk["a.txt"]?.text).toBe("newer disk version");
+});
+
+
+it("creates a copy without replacing the disk version or losing newer typing", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text:"newer disk version", mtime:2 };
+  await comeBack();
+  const btn = (label:string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await vi.waitFor(() => expect(btn("Save a copy")).toBeTruthy());
+  await act(() => btn("Save a copy").click());
+  const name = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]')!;
+  const fill = (value:string) => act(() => { name.value = value; name.dispatchEvent(new Event("input", { bubbles:true })); });
+  mocks.cap.mockRejectedValueOnce(new Error("File already exists."));
+  await fill("a.txt");
+  await act(async () => btn("Create copy").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("File already exists."));
+  expect(view().state.doc.toString()).toBe("a local draft");
+  const created = deferred<unknown>();
+  mocks.cap.mockImplementationOnce(() => created.promise);
+  await fill("copy.txt");
+  const copy = btn("Create copy");
+  await act(() => { copy.click(); copy.click(); });
+  act(() => { view().dispatch({ changes:{ from:13, insert:" and newer typing" } }); });
+  await act(async () => { created.resolve({}); });
+  const calls = mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create");
+  expect(calls).toEqual([
+    ["host.fs", "create", { path:"${workspace}/a.txt", content:"a local draft", createDirs:true }],
+    ["host.fs", "create", { path:"${workspace}/copy.txt", content:"a local draft", createDirs:true }],
+  ]);
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(disk["a.txt"]?.text).toBe("newer disk version");
+  expect(view().state.doc.toString()).toBe("a local draft and newer typing");
+});
+
+it("dismisses a pending file copy when the workspace switches", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text:"newer disk version", mtime:2 };
+  await comeBack();
+  const btn = (label:string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await vi.waitFor(() => expect(btn("Save a copy")).toBeTruthy());
+  await act(() => btn("Save a copy").click());
+  const name = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]')!;
+  await act(() => { name.value = "copy.txt"; name.dispatchEvent(new Event("input", { bubbles:true })); });
+  const created = deferred<unknown>();
+  mocks.cap.mockImplementationOnce(() => created.promise);
+  await act(() => btn("Create copy").click());
+  await emit("context", { workspace:"ws-b" });
+  expect(btn("Create copy")).toBeUndefined();
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => { created.resolve({}); }); await flush();
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create")).toHaveLength(1);
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("checks disk contents immediately before saving even when no change was announced", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text:"x", mtime:1 }; // changed contents, same size and timestamp, no visibility or watch event
+  const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+  await act(async () => save.click());
+  await flush();
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(view().state.doc.toString()).toBe("a local draft");
+  expect(disk["a.txt"]?.text).toBe("x");
+  expect(root.textContent).toContain("Save a copy");
+});
+
+it("compares the disk version, then preserves a newer disk change when Save is attempted", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes:{ from:1, insert:" local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text:"different disk version", mtime:2 };
+  await comeBack();
+  const btn = (label:string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await vi.waitFor(() => expect(btn("Compare versions")).toBeTruthy());
+  await act(async () => btn("Compare versions").click());
+  expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
+  expect(root.querySelector('[aria-label="Your draft"] pre')?.textContent).toBe("a local draft");
+  await act(() => btn("Back to draft").click());
+  disk["a.txt"] = { text:"another writer saved after the comparison", mtime:3 };
+  act(() => { view().dispatch({ changes:{ from:13, insert:" with newest typing" } }); });
+  await act(() => btn("Save").click()); await flush();
+  expect(root.textContent).toContain("has not overwritten it");
+  expect(view().state.doc.toString()).toBe("a local draft with newest typing");
+  expect(disk["a.txt"]?.text).toBe("another writer saved after the comparison");
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("ignores a late disk comparison after switching away and returning to the same tab", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes: { from: 1, insert: " local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text: "different disk version", mtime: 2 };
+  await comeBack();
+
+  const btn = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await vi.waitFor(() => expect(btn("Compare versions")).toBeTruthy());
+  const read = deferred<string>();
+  mocks.read.mockImplementationOnce(() => read.promise);
+  await act(() => btn("Compare versions").click());
+  await click('.trow[title="b.txt"]');
+  expect(view().state.doc.toString()).toBe("b");
+  await click('.trow[title="a.txt"]');
+  await act(async () => { read.resolve("late old comparison"); });
+  await flush();
+
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  expect(view().state.doc.toString()).toBe("a local draft");
+  expect(mocks.write).not.toHaveBeenCalled();
+  await act(async () => btn("Compare versions").click());
+  expect(root.querySelector('[aria-label="Disk version"] pre')?.textContent).toBe("different disk version");
+});
+
+it("keeps Quick Open on the new workspace when a previous index arrives late", async () => {
+  const old = deferred<unknown[]>();
+  mocks.list.mockImplementationOnce(() => old.promise);
+  const open = () => click('[aria-label^="Quick open"]');
+  await open();
+  await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
+  mocks.list.mockImplementation(async () => [{ name: "current.txt", kind: "file" }]);
+  await emit("context", { workspace: "ws-b" });
+  await open();
+  const results = () => [...root.querySelectorAll('[role="listbox"] [role="option"]')].map(row => row.textContent);
+  await vi.waitFor(() => expect(results()).toEqual(["current.txt"]));
+  await act(async () => { old.resolve([{ name: "abandoned.txt", kind: "file" }, { name: "old-only", kind: "dir" }]); });
+  await flush();
+  expect(results()).toEqual(["current.txt"]);
+  expect(mocks.list.mock.calls.some(([path]) => String(path).endsWith("old-only"))).toBe(false);
+});
+
+it("retires a canceled Editor copy and uses the latest name on a fresh confirmation", async () => {
+  await click('.trow[title="a.txt"]');
+  act(() => { view().dispatch({ changes: { from: 1, insert: " local draft" } }); });
+  await flush();
+  disk["a.txt"] = { text: "different disk version", mtime: 2 };
+  await comeBack();
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing control: ${label}`);
+    return found;
+  };
+  const fill = (value: string) => {
+    const input = root.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/snippet.ts"]');
+    if (!input) throw new Error("Missing copy name");
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await vi.waitFor(() => expect(button("Save a copy")).toBeTruthy());
+  await act(() => button("Save a copy").click());
+  await act(() => fill("canceled.txt"));
+  await act(() => { const stale = button("Create copy"); button("Cancel").click(); stale.click(); });
+  expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create")).toEqual([]);
+  expect(view().state.doc.toString()).toBe("a local draft");
+
+  await act(() => button("Save a copy").click());
+  await act(() => fill("old-name.txt"));
+  await act(() => { const create = button("Create copy"); fill("reviewed.txt"); create.click(); create.click(); });
+  expect(mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create"))
+    .toEqual([["host.fs", "create", { path: `${"$"}{workspace}/reviewed.txt`, content: "a local draft", createDirs: true }]]);
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(disk["a.txt"]?.text).toBe("different disk version");
 });

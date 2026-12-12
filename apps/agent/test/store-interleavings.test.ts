@@ -1,6 +1,7 @@
 // Interleavings of two processes (views or workers) sharing one storage: each test pauses one writer at the exact point
 // a race needs and lets the other act there, then checks nothing was lost and no claim was released unsafely.
 import { expect, it } from "vitest";
+import { readStepOutput } from "../src/core/output-spill";
 import { keptClaimOf, runTurn } from "../src/core/loop";
 import { checkTriggerIdempotency, listDeadLetters, noteTriggerFired, settleRetryingDeadLetter, updateBotHealthAfterRun, updateDeadLetterStatus } from "../src/core/bot-engine";
 import { AgentStore, K, MAX_INDEX_MARKS, MemoryKv, swapOrSet, type BotClaim, type ClaimReconcile, type FollowUpRepair } from "../src/core/store";
@@ -729,4 +730,36 @@ it("with keepBotClaim, a claim that cannot be given back before the turn is hand
   const kept = keptClaimOf(err);
   expect(kept).toEqual({ runId: (await p.store.get<BotClaim>(K.lock("bot")))!.id });
   expect((await p.store.get<BotClaim>(K.lock("bot")))!.sealed).toBeUndefined();
+});
+
+it("keeps a retained chat's completed answer and output beyond the recent run limit", async () => {
+  const kv = new MemoryKv();
+  const store = new AgentStore(kv);
+  const id = "retained-chat";
+  const runId = "retained-old-run";
+  const outputRef = "out:retained-old-run:step";
+  const answer = { type: "text", text: "The earlier answer is still here." } as const;
+  await store.saveConversation(botChat({ id, bot: false, title: "Retained chat", lastRunId: runId, lastStatus: "done",
+    items: [{ kind: "run", id: "retained-message", runId, at: 1 }] }));
+  await kv.set(outputRef, "Earlier full tool output");
+  await store.saveRun(endedRun({ id: runId, conversationId: id, startedAt: 1, status: "done", error: undefined,
+    segments: [answer], steps: [{ id: "step", kind: "tool", title: "Read", status: "ok", startedAt: 1, outputRef }] }));
+  await store.saveRun(endedRun({ id: "detached", conversationId: "absent-chat", startedAt: 2 }));
+
+  for (let i = 0; i < 500; i++) {
+    await store.saveRun(endedRun({ id: `newer-${i}`, conversationId: "bulk-fixture", startedAt: i + 3 }));
+  }
+  const reopened = new AgentStore(kv);
+  expect(await reopened.listRuns()).toHaveLength(500);
+  expect((await reopened.listRuns()).some(run => run.id === runId)).toBe(false);
+  const saved = await reopened.getConversation(id);
+  expect(saved?.items).toContainEqual({ kind: "run", id: "retained-message", runId, at: 1 });
+  expect((await reopened.getRun(runId))?.segments).toEqual([answer]);
+  expect((await readStepOutput(kv, outputRef))?.text).toBe("Earlier full tool output");
+  expect(await reopened.getRun("detached")).toBeUndefined();
+
+  await reopened.deleteConversation(id);
+  expect(await reopened.getConversation(id)).toBeUndefined();
+  expect(await reopened.getRun(runId)).toBeUndefined();
+  expect(await kv.get(outputRef)).toBeUndefined();
 });

@@ -1,0 +1,109 @@
+/* Living seams, the drawn seam (SeamMark.tsx; mock screen 56). The mark shares the grip's grid cell (the 1 px track
+   between two columns) and lets presses through to the grip, except on its count button. At rest a seam with history is
+   a quietly tinted hairline; a new crossing glows once. Under reduced motion the tint stays and nothing animates. */
+.seam-mark { position: relative; pointer-events: none; z-index: 7; /* style-ok: one above the grip (z 6, styles.css) so the count shows over its hairline */ }
+/* While the mark holds occlusion (over a native page) it draws above the pictures that stand in for the pages (z 20,
+   native.css), still under drop zones, menus and dialogs. */
+.seam-mark[data-over-pages] { z-index: 21; /* style-ok: one above the occlusion pictures (native.css z 20) */ }
+.seam-line { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; pointer-events: none; background: color-mix(in srgb, var(--sys-accent) 55%, var(--line)); }
+@keyframes seam-glow {
+  from { background: var(--sys-accent); box-shadow: 0 0 10px var(--sys-accent); /* style-ok: the seam glow from mock 56 (.grip.v.glow); no kit glow token */ }
+  to { background: color-mix(in srgb, var(--sys-accent) 55%, var(--line)); box-shadow: 0 0 0 transparent; }
+}
+.seam-line.fresh { animation: seam-glow 1.2s var(--ease) 1; }
+:root[data-motion="reduced"] .seam-line.fresh { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .seam-line.fresh { animation: none; } }
+
+/* The count sits below the pane headers, beside the stretch of divider people grab, never over the whole of it. */
+.seam-badge { position: absolute; top: var(--sp-12); left: 0; translate: -50% 0; pointer-events: auto; display: inline-flex; align-items: center; gap: var(--sp-05);
+  min-width: 22px; height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow);
+  color: var(--ink2); font: inherit; font-size: var(--fs-micro); line-height: 1; cursor: default; white-space: nowrap; }
+.seam-badge:hover, .seam-badge[data-open] { color: var(--ink); }
+.seam-badge:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.seam-badge .n { font-variant-numeric: tabular-nums; }
+
+.seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+.seam-ledger[hidden] { display: none; }
+.seam-ledger .lg-sub { color: var(--ink2); }
+.seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
+
+/* Round fifteen: the latest crossings, each with a way back to where it came from, the session's total and Clear seams. */
+.seam-ledger .lg-rows { list-style: none; margin: var(--sp-1) 0 0; padding: var(--sp-1) 0 0; border-top: 1px solid var(--hair); display: grid; gap: var(--sp-05); }
+.seam-ledger .lg-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); }
+.seam-ledger .lg-what { color: var(--ink2); }
+.seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
+.seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+/* Earlier crossings (round fifty-eight): a quiet button unfolds every crossing the log still holds, in a list that scrolls. */
+.seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent);
+  cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-more:hover { color: var(--ink); }
+.seam-ledger .lg-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-rows[data-all] { max-height: min(320px, calc(var(--vvh) / 2)); overflow-y: auto; overscroll-behavior: contain; }
+/* Undo one item: a crossing its receiving app can take back out; the answer shows beside it. */
+.seam-ledger .lg-undo[aria-disabled="true"], .seam-ledger .lg-undo[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
+.seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-micro); }
+.seam-ledger .lg-undo-note { flex-basis: 100%; color: var(--muted); font-size: var(--fs-micro); }
+/* A living source: what crossed changed where it came from since. A dot on the count, a line on the row, and
+   "Take the change" where the receiving app can swap it. */
+.seam-mark[data-changed] .seam-badge::after { content: ""; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--sys-accent); }
+.seam-ledger .lg-changed { color: var(--ink2); font-size: var(--fs-micro); }
+.seam-ledger .lg-take { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-take:hover { color: var(--ink); }
+.seam-ledger .lg-take:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-take[aria-disabled="true"], .seam-ledger .lg-take[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
+.seam-ledger .lg-foot { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-2);
+  color: var(--muted); font-size: var(--fs-micro); }
+
+/* A quiet seam (nothing new for a while) fades toward the plain hairline; hover, focus or a new crossing brings it back. */
+.seam-line, .seam-badge { transition: opacity 0.6s var(--ease); }
+.seam-mark[data-quiet] .seam-line { opacity: 0.35; }
+.seam-mark[data-quiet] .seam-badge { opacity: 0.55; }
+.seam-mark[data-quiet] .seam-badge:hover, .seam-mark[data-quiet] .seam-badge:focus-visible { opacity: 1; }
+:root[data-motion="reduced"] :is(.seam-line, .seam-badge) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.seam-line, .seam-badge) { transition: none; } }
+
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take, .lg-more) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
+
+/* The dock's top edge (round twenty-six): the mark lies along the horizontal hairline in the dock's grip row, its count at
+   the left end and its ledger opening upward over the panes above (the dock is often short). */
+.seam-mark[data-edge="dock"] .seam-line { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
+.seam-mark[data-edge="dock"] .seam-badge { top: 0; left: var(--sp-12); translate: 0 -50%; }
+.seam-mark[data-edge="dock"] .seam-ledger { top: auto; bottom: var(--sp-4); left: var(--sp-12); }
+
+/* Stacked panes (styles.css reflow) have no grips, so no seams either. */
+@media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-mark { display: none; } }
+@media (max-width: 830px) { .shell:not(.nosb) .panes[data-cols="2"] > .seam-mark { display: none; } }
+@media (max-width: 870px) { .shell.nosb .panes[data-cols="3"] > .seam-mark { display: none; } }
+@media (max-width: 600px) { .shell.nosb .panes[data-cols="2"] > .seam-mark { display: none; } }
+
+/* The bead (round twenty-eight): a new crossing sends one dot across the seam the way it went. It sits under the count on a
+   divider and beside it on the dock's edge. No bead under reduced motion; the glow and the ledger stay. */
+.seam-bead { position: absolute; top: calc(var(--sp-12) + 34px); left: 0; width: 6px; height: 6px; translate: -50% -50%; border-radius: var(--r-pill); background: var(--sys-accent);
+  pointer-events: none; opacity: 0; animation: seam-bead-ltr 0.9s var(--ease) 1; }
+.seam-bead[data-dir="rtl"] { animation-name: seam-bead-rtl; }
+.seam-mark[data-edge="dock"] .seam-bead { top: 0; left: calc(var(--sp-12) + 48px); animation-name: seam-bead-down; }
+.seam-mark[data-edge="dock"] .seam-bead[data-dir="up"] { animation-name: seam-bead-up; }
+@keyframes seam-bead-ltr { 0% { transform: translateX(-18px); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateX(18px); opacity: 0; } }
+@keyframes seam-bead-rtl { 0% { transform: translateX(18px); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateX(-18px); opacity: 0; } }
+@keyframes seam-bead-down { 0% { transform: translateY(-18px); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateY(18px); opacity: 0; } }
+@keyframes seam-bead-up { 0% { transform: translateY(18px); opacity: 0; } 20%, 75% { opacity: 1; } 100% { transform: translateY(-18px); opacity: 0; } }
+:root[data-motion="reduced"] .seam-bead { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .seam-bead { display: none; } }
+
+/* The drag glow (round twenty-eight, SeamReach.tsx): while a pane's frame drags something, the seams a drop could cross
+   are lit. A picture only; presses go through to the grip. */
+.seam-reach { position: relative; pointer-events: none; z-index: 7; /* style-ok: the same layer as the seam mark, one above the grip (z 6) */ }
+.seam-reach::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 1px; translate: -50% 0; background: var(--sys-accent);
+  box-shadow: 0 0 8px var(--sys-accent); /* style-ok: the drag glow from the hub's living seams; no kit glow token */
+  animation: seam-reach-in 0.2s var(--ease) 1; }
+.seam-reach[data-edge="dock"]::before { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: 1px; translate: 0 -50%; }
+@keyframes seam-reach-in { from { opacity: 0; } to { opacity: 1; } }
+:root[data-motion="reduced"] .seam-reach::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .seam-reach::before { animation: none; } }
+@media (forced-colors: active) { .seam-reach::before { background: Highlight; box-shadow: none; } .seam-bead { background: Highlight; } }
+@media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-reach { display: none; } }
+@media (max-width: 830px) { .shell:not(.nosb) .panes[data-cols="2"] > .seam-reach { display: none; } }
+@media (max-width: 870px) { .shell.nosb .panes[data-cols="3"] > .seam-reach { display: none; } }
+@media (max-width: 600px) { .shell.nosb .panes[data-cols="2"] > .seam-reach { display: none; } }

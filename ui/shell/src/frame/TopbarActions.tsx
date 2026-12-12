@@ -1,26 +1,37 @@
 // The fixed top-bar action strip (docs/design/app-kinds.md § 7.5, AK17): the focused app's own commands as a compact toolbar in the
 // top band. Icon buttons in one tab stop (arrow keys move inside, Home and End jump), "More" for what does not fit and for
-// "Customize actions…" (show, hide, reorder) and "Reset to default". Not drawn while Mini is locked. State: state/topbarActions.ts.
+// "Customize actions…" (show, hide, reorder) and "Reset to default" (that menu: MoreActions.tsx). Not drawn while Mini is locked.
+// State: state/topbarActions.ts.
+//
+// Copy as call (labs.copycall): while the calls are shown (⌥ held on a Mac, or the show-calls chord's toggle anywhere), the
+// button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
+// button's line and a press copies instead of running. More shows nothing.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, isApplePlatform } from "@mini/kit";
+import { Icon, isApplePlatform } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
-import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, running, showAction, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
+import { pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
+import { appById } from "../state/store";
+import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
+import { shortcutLabel, useMoreActions } from "./MoreActions";
 import "./topbarActions.css";
 
+export { shortcutLabel };
+
 const MAC = isApplePlatform();
-/** `Mod+N` as people read it: ⌘N on a Mac or iPad, Ctrl+N elsewhere (the kit's `formatShortcut`). */
-export function shortcutLabel(sc: string): string {
-  return formatShortcut(sc);
-}
 const tip = (a: TopbarAction) => (a.shortcut ? `${a.title} (${shortcutLabel(a.shortcut)})` : a.title);
 
 export function TopbarActions() {
   useEffect(() => { wireTopbarActions(); }, []);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [customize, setCustomize] = useState(false);
+  const more = useMoreActions();
   const [cur, setCur] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
+  const shown = useCallsShown();
+  // The control call view speaks for: the one under the pointer, else the focused one, else the last of these while the calls
+  // stay shown (so the pointer can travel to the chip's Copy). "more" is a control too, and has no line.
+  const [hover, setHover] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const sticky = useRef<string | null>(null);
 
   // Shortcuts declared by the focused app work while the shell has the keyboard (keys pressed inside an app frame never reach it).
   useEffect(() => {
@@ -33,11 +44,20 @@ export function TopbarActions() {
   }, []);
 
   const s = strip.value;
-  if (!s || lockedNow.value) return null;
+  if (!s || !more || lockedNow.value) return null;
   const { model, appId, appName, preview } = s;
   const buttons = model.visible.length + 1; // the strip's actions and "More"
   const at = Math.min(cur, buttons - 1);
   const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a); };
+  // A Builder preview is not installed, so its buttons have no call to show.
+  const callOf = (a: TopbarAction | undefined): string | null => (a && !preview ? topbarCallLine(appById.value.get(appId)?.manifest, a) : null);
+  const live = hover ?? focusId;
+  if (!shown) sticky.current = null;
+  else if (live) sticky.current = live;
+  const target = shown ? model.visible.find((a) => a.id === (live ?? sticky.current)) : undefined;
+  const targetLine = callOf(target);
+  const chipId = `tb-call-${appId}`;
+  const targetEl = target && targetLine ? [...(bar.current?.querySelectorAll<HTMLElement>("button[data-tbact]") ?? [])].find((b) => b.dataset.tbact === target.id) : null;
 
   const move = (to: number) => {
     const all = bar.current?.querySelectorAll<HTMLButtonElement>("button[data-tbact]");
@@ -47,6 +67,12 @@ export function TopbarActions() {
     all[i]!.focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    if (isControlCopyKey(e)) {
+      const id = (e.target as HTMLElement | null)?.closest?.("button[data-tbact]")?.getAttribute("data-tbact");
+      const line = callOf(model.visible.find((a) => a.id === id));
+      if (line) { e.preventDefault(); copyCallLine(line); }
+      return;
+    }
     if (e.key === "ArrowRight") { e.preventDefault(); move(at + 1); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); move(at - 1); }
     else if (e.key === "Home") { e.preventDefault(); move(0); }
@@ -57,49 +83,23 @@ export function TopbarActions() {
     <div ref={bar} class="tb-acts nodrag" data-mini-region="shell.topbar-actions" data-mini-region-label={`${appName} actions`} role="toolbar" aria-label={`${appName} actions`} data-testid="topbar-actions" data-app={appId} onKeyDown={onKeyDown as never}>
       {model.visible.map((a, i) => (
         <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
-          disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => setCur(i)} onClick={() => press(a)}>
+          aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
+          disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); setFocusId(a.id); }} onBlur={() => setFocusId((f) => (f === a.id ? null : f))}
+          onMouseEnter={() => setHover(a.id)} onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
+          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
           <Icon name={a.icon} size={15} />
         </button>
       ))}
-      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={menu ? "true" : "false"}
-        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => setCur(model.visible.length)}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 240, y: r.bottom + 6 }); }}>
+      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
+        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); setFocusId("more"); }} onBlur={() => setFocusId((f) => (f === "more" ? null : f))}
+        onMouseEnter={() => setHover("more")} onMouseLeave={() => setHover((h) => (h === "more" ? null : h))}
+        onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={15} />
         {model.more.length > 0 && <span class="tb-act-n num" aria-hidden="true">{model.more.length}</span>}
       </button>
-      {menu && (
-        <Popover x={menu.x} y={menu.y} width={240} label={`${appName} actions`} onClose={() => setMenu(null)}>
-          {model.more.map((a) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} onClick={() => { setMenu(null); press(a); }}>{a.title}</MenuItem>)}
-          {model.more.length > 0 && <MenuSep />}
-          <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customize actions…</MenuItem>
-          <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>
-        </Popover>
-      )}
-      {customize && <Customize appId={appId} appName={appName} onClose={() => setCustomize(false)} />}
+      {more.element}
+      {target && targetLine && targetEl && <CallChip line={targetLine} anchor={targetEl.getBoundingClientRect()} id={chipId} title={target.title} />}
     </div>
   );
 }
 
-/** Show, hide and reorder one app's actions. Changes apply at once; Reset puts back what the app declared. */
-function Customize({ appId, appName, onClose }: { appId: string; appName: string; onClose: () => void }) {
-  const s = strip.value;
-  const all = s?.appId === appId ? s.model.all : [];
-  const hidden = new Set((s?.appId === appId ? s.model.hidden : []).map((a) => a.id));
-  return (
-    <Dialog title="Customize actions" sub={`Choose which ${appName} actions show in the top bar, and their order. ${s?.capacity ? `The first ${s.capacity} fit; the rest are under More.` : "In a narrow window all of them are under More."}`} width={460} onClose={onClose}
-      footer={<><Button kind="ghost" disabled={!hasChoices(appId)} onClick={() => void resetActions(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
-      <ul class="tb-cust" aria-label="Actions">
-        {all.map((a, i) => (
-          <li key={a.id} class="tb-cust-row">
-            <Icon name={a.icon} size={15} />
-            <span class="tb-cust-t">
-              <Checkbox checked={!hidden.has(a.id)} label={a.title} onChange={(on) => void (on ? showAction(appId, a.id) : hideAction(appId, a.id))} />
-            </span>
-            <IconButton icon="up" label={`Move ${a.title} up`} disabled={i === 0} onClick={() => void moveActionTo(appId, a.id, i - 1)} />
-            <IconButton icon="down" label={`Move ${a.title} down`} disabled={i === all.length - 1} onClick={() => void moveActionTo(appId, a.id, i + 1)} />
-          </li>
-        ))}
-      </ul>
-    </Dialog>
-  );
-}

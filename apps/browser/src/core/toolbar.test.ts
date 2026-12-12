@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { LOOK_AGAIN_LABEL } from "./lookAgain";
+
+function must<T>(x: T | null | undefined): T {
+  if (x == null) throw new Error("expected a value");
+  return x;
+}
 
 const base: ToolbarInput = {
   url: "https://github.com/mini/pull/18", title: "PR 18", isPrivate: false, agentHeld: false, agentDriving: false, web: true, loading: false, engineName: "Built-in", tabCount: 4,
@@ -32,34 +38,115 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, hosted: true, hostedTabs: true })).toMatchObject({ hosted: true, hostedTabs: true });
     expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, hosted: true }))))).toMatchObject({ hosted: true });
   });
+  it("says Reload is Look again where the bar's own control would, with its label and dot, and the shell keeps it", () => {
+    const s = toolbarState({ ...base, lookAgain: true });
+    expect(s.reload).toMatchObject({ id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, dot: true });
+    expect(s.reload?.title).toContain("Option-click to only reload");
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("plain Reload otherwise: nothing kept, the switch off, a built-in page, or while loading", () => {
+    expect(toolbarState(base).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: false }).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: true, web: false }).reload).toBeUndefined();
+    expect(toolbarState({ ...base, lookAgain: true, loading: true }).reload).toBeUndefined();
+  });
+  it("carries Look again's change chip (sentence, count, open) for the band, and the shell keeps it", () => {
+    const changes = { label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3, open: false };
+    const s = toolbarState({ ...base, changes });
+    expect(s.changes).toEqual({ id: LOOK_AGAIN_CHANGES_ITEM, label: changes.label, count: 3 });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(toolbarState({ ...base, changes: { ...changes, open: true } }).changes?.open).toBe(true);
+    expect(LOOK_AGAIN_CHANGES_ITEM).not.toBe(LOOK_AGAIN_ITEM);
+  });
+  it("carries the engine lens (kind, name, sentence, remembered site) for the band, and the shell keeps it", () => {
+    const lens = { kind: "chromium" as const, name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings.", site: false };
+    const s = toolbarState({ ...base, lens });
+    expect(s.lens).toEqual({ id: LENS_ITEM, kind: "chromium", name: "Chromium", label: lens.label });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(toolbarState({ ...base, lens: { ...lens, site: true } }).lens?.site).toBe(true);
+    // Loading does not hide it: the engine is known before the page is.
+    expect(toolbarState({ ...base, lens, loading: true }).lens).toBeDefined();
+    // The band's press is the Engine options item, which the Browser answers with the lens while the switch is on.
+    expect(toolbarItems(base).some((i) => i.id === LENS_ITEM)).toBe(true);
+  });
+  it("no lens with the switch off (nothing passed) or on a built-in page", () => {
+    const lens = { kind: "builtin" as const, name: "Built-in", label: "Engine lens: Built-in.", site: false };
+    expect(toolbarState(base).lens).toBeUndefined();
+    expect(toolbarState({ ...base, lens, web: false }).lens).toBeUndefined();
+  });
+  it("no change chip with nothing to show, on a built-in page, or while loading", () => {
+    const changes = { label: "Changed since Tue: 1 paragraph added", count: 1, open: false };
+    expect(toolbarState(base).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes: { ...changes, count: 0 } }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, web: false }).changes).toBeUndefined();
+    expect(toolbarState({ ...base, changes, loading: true }).changes).toBeUndefined();
+  });
   it("carries back/forward/loading, the engine badge, the agent and private flags, and the tab count", () => {
     const s = toolbarState({ ...base, canBack: false, loading: true, engineBadge: "Chromium", agentDriving: true, isPrivate: true });
     expect([s.canBack, s.canForward, s.loading, s.engine, s.agent, s.private, s.tabs]).toEqual([false, true, true, "Chromium", true, true, 4]);
   });
 });
 
+describe("toolbarMenu, Lasso a region (BRW-22)", () => {
+  it("offers Lasso a region only for a page the person may picture", () => {
+    expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
+    expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+  });
+});
+
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
-  it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
+  it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
+    expect(byId(base)[LOGIN_OFFER_ITEM]).toBeUndefined();
+    const withOffer = { ...base, loginOffer: { host: "northwind.example" } };
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
+    const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("puts Bookmark and Reader (BRW-07) in the band and Downloads and Engine in the menu by default; Reader's key is ⇧⌘R", () => {
     const it = byId(base);
-    expect(it.bookmark!.default).toBe("band");
-    expect([it.reader!.default, it.downloads!.default, it.engine!.default]).toEqual(["menu", "menu", "menu"]);
+    expect([it.bookmark?.default, it.reader?.default]).toEqual(["band", "band"]);
+    expect([it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu"]);
+    expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
-    expect(byId(base).zoom!.live).toBe(false);
+    expect(byId(base).zoom?.live).toBe(false);
     expect(byId({ ...base, zoom: 1.25 }).zoom).toMatchObject({ live: true, text: "125%" });
-    expect(byId(base).readerSettings!.live).toBe(false);
-    expect(byId({ ...base, reader: "ready" }).readerSettings!.live).toBe(true);
-    expect(byId({ ...base, reader: "loading" }).reader!.active).toBe(true);
+    expect(byId(base).readerSettings?.live).toBe(false);
+    expect(byId({ ...base, reader: "ready" }).readerSettings?.live).toBe(true);
+    expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
   });
   it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
-    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
-    expect(byId({ ...base, web: false }).bookmark!.disabled).toBe(true);
+    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Edit bookmark", active: true });
+    expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
-    expect(byId({ ...base, downloadsBusy: 1 }).downloads!.dot).toBe("busy");
-    expect(byId({ ...base, downloadsUnseen: 2 }).downloads!.dot).toBe("new");
-    expect("dot" in byId(base).downloads!).toBe(false);
+    expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
+    expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
+    expect("dot" in must(byId(base).downloads)).toBe(false);
+  });
+  it("the extension-shaped hole (Labs): a band piece only on a store listing with the switch on, named for what fills it", () => {
+    expect(byId(base)[EXT_HOLE_ITEM]).toBeUndefined();
+    const hole = byId({ ...base, extHole: { label: "An extension would fill this place." } })[EXT_HOLE_ITEM];
+    expect(hole).toMatchObject({ id: "exthole", icon: "puzzle", default: "band", text: "Extension", title: "An extension would fill this place." });
+    expect(byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM]?.text).toBe("Reader");
+    const s = toolbarState({ ...base, extHole: { label: "x".repeat(300), filled: "A very long built-in name" } });
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(s.items.find((x) => x.id === EXT_HOLE_ITEM)?.title.length).toBeLessThanOrEqual(120);
+  });
+  it("the hole is dashed in the shell's band too: hollow while it is empty, and the flag survives the shell's validation", () => {
+    const empty = toolbarState({ ...base, extHole: { label: "An extension would fill this place." } });
+    expect(empty.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(empty)))?.items.find((x) => x.id === EXT_HOLE_ITEM)?.hollow).toBe(true);
+    const filled = byId({ ...base, extHole: { label: "Filled", filled: "Reader" } })[EXT_HOLE_ITEM];
+    expect(filled && "hollow" in filled).toBe(false);
+    // Only the hole is hollow, and only `true` counts (an app cannot smuggle another value through).
+    expect(empty.items.filter((x) => x.hollow).map((x) => x.id)).toEqual([EXT_HOLE_ITEM]);
+    const forged = JSON.parse(JSON.stringify(empty)) as { items: Record<string, unknown>[] };
+    for (const it of forged.items) it.hollow = "yes";
+    expect(parseToolbarState(forged)?.items.some((x) => "hollow" in x)).toBe(false);
   });
 });
 
@@ -77,11 +164,20 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
   });
+  it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
+    const on = toolbarMenu({ ...base, designPick: true });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
+    expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
+  });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
-    expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")!.disabled).toBe(true);
+    expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
     expect(m.find((x) => x.id === "unsnooze:t9")).toMatchObject({ label: "Later page", sub: "tomorrow 9:00" });
-    expect(m.find((x) => x.id === "menu:closePrivate")!.danger).toBe(true);
+    expect(m.find((x) => x.id === "menu:closePrivate")?.danger).toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });
@@ -94,8 +190,30 @@ describe("suggestionRows", () => {
     const rows: Suggestion[] = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", sub: "github.com", score: 50, top: true }];
     const out = suggestionRows("git", rows);
     expect(out[0]).toMatchObject({ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", top: true });
-    expect(typeof out[0]!.complete === "string" || out[0]!.complete === undefined).toBe(true);
-    expect("score" in out[0]!).toBe(false);
+    const first = must(out[0]);
+    expect(typeof first.complete === "string" || first.complete === undefined).toBe(true);
+    expect("score" in first).toBe(false);
+    expect("note" in first).toBe(false);
+  });
+
+  it("gives a row the note it wears, and only that row", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Ledger", url: "https://tide.example/ledger", label: "History", score: 50 },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    const out = suggestionRows("led", rows, new Map([[0, { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." }]]));
+    expect(must(out[0]).note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." });
+    expect("note" in must(out[1])).toBe(false);
+    expect(out.some((r) => "enter" in r)).toBe(false);
+  });
+
+  it("marks the one row a plain Enter opens", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Tide ledger", url: "https://tide.example/ledger", label: "History", score: 50, top: true },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    expect(suggestionRows("ledger", rows, undefined, rows[1]).map((r) => r.enter)).toEqual([undefined, true]);
+    expect(suggestionRows("tide", rows, undefined, rows[0]).map((r) => r.enter)).toEqual([true, undefined]);
   });
 });
 
@@ -130,4 +248,9 @@ describe("Return in the address field", () => {
     expect(resolveCommit("a.test", undefined, { alt: true }, "duckduckgo", "t1")).toMatchObject({ kind: "open", beside: true });
     expect(resolveCommit("   ", undefined, {}, "duckduckgo", "t1")).toBeNull();
   });
+});
+
+it.each(["tab-one", null] as const)("preserves the optional address scope %s through the toolbar wire format", (tabId) => {
+  expect(parseToolbarState(JSON.parse(JSON.stringify(toolbarState({ ...base, tabId }))))?.tabId).toBe(tabId);
+  expect(parseToolbarState(toolbarState(base))?.tabId).toBeUndefined();
 });

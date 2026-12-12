@@ -1,0 +1,258 @@
+// @vitest-environment happy-dom
+import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RunHandoffs } from "./sections/RunHandoffs";
+import type { RunHandoff } from "./runHandoffs";
+
+const fx = vi.hoisted(() => ({ request: vi.fn(), go: vi.fn(), openView: vi.fn(), account: "receipt-fixture", org: "org", user: "recipient" }));
+vi.mock("./session", () => ({ useSession: () => ({
+  account: fx.account, org: { id: fx.org, workspaces: [{ id: "workspace", projects: [{ id: "project" }] }] }, me: { user: { id: fx.user } }, nameOf: () => "Teammate", go: fx.go,
+}) }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { portal: { request: fx.request }, ui: { openView: fx.openView } } }));
+const root = document.createElement("div");
+let offer: RunHandoff;
+
+beforeEach(() => {
+  fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
+  offer = { id: "handoff", orgId: "org", projectId: "project", from: { id: "sender", name: "Sender" }, to: { id: "recipient", name: "Recipient" },
+    status: "offered", version: 1, task: "Release notes", note: "Parked waiting for a decision", expiresAt: Date.now() + 600_000,
+    completedSteps: [{ id: "done", title: "Collect changes" }], nextSteps: [{ id: "next", title: "Write the draft" }],
+    localOnlySteps: [{ id: "local", title: "Run local preview" }], decision: { question: "What tone?", options: ["Formal", "Casual"] },
+    evidence: [{ snapshotId: "evidence-1", title: "Shared test log", accessible: true }],
+  };
+  fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { version: number; choice: string; continueStep: string }) => {
+    if (method === "GET") return { received: fx.user === "recipient" ? [offer] : [], sent: fx.user === "sender" ? [offer] : [] };
+    if (path.endsWith("/accept") && body?.version === 1) {
+      offer = { ...offer, status: "accepted", version: 2, choice: body.choice, continueStep: body.continueStep };
+      return { handoff: offer };
+    }
+    if (path.endsWith("/withdraw")) { offer = { ...offer, status: "withdrawn", version: 2 }; return { handoff: offer }; }
+    throw new Error("Unexpected fixture request");
+  });
+});
+
+afterEach(() => render(null, root));
+const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+const posts = () => fx.request.mock.calls.filter((c) => c[1] === "POST");
+async function click(label: string) {
+  const b = button(label);
+  expect(b, label).toBeDefined();
+  await act(async () => { b?.click(); });
+}
+async function open() {
+  await act(async () => { render(h(RunHandoffs, { account: fx.account, org: fx.org }), root); });
+}
+async function choose(task: string) {
+  await waitText(task);
+  const b = [...root.querySelectorAll<HTMLButtonElement>("button.portal-rowbtn")].find((v) => v.textContent?.includes(task));
+  expect(b).toBeDefined();
+  await act(async () => { b?.click(); });
+}
+async function select(index: number, value: string) {
+  const field = root.querySelectorAll("select")[index];
+  expect(field).toBeDefined();
+  await act(async () => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+
+it("shows the decision and shared evidence, and accepts the reviewed version exactly once", async () => {
+  await open(); await choose("Release notes");
+  expect(root.textContent).toContain("Collect changes");
+  expect(root.textContent).toContain("What tone?");
+  expect(root.textContent).toContain("Run local preview");
+  expect([...root.querySelectorAll("option")].some((o) => o.value === "local")).toBe(false);
+  await click("Shared test log");
+  expect(fx.go).toHaveBeenCalledWith("shared", { snapshot: "evidence-1" });
+  const accept = button("Accept handoff");
+  await act(async () => {
+    const [choice, step] = root.querySelectorAll("select");
+    if (!choice || !step) throw new Error("missing handoff selects");
+    choice.value = "Casual"; choice.dispatchEvent(new Event("change", { bubbles: true }));
+    step.value = "next"; step.dispatchEvent(new Event("change", { bubbles: true }));
+    accept?.click(); accept?.click();
+  });
+  await waitText("No Agent run was started");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "Casual", continueStep: "next" }]]);
+});
+
+it("retires an old Portal handoff decision while refreshing its status", async () => {
+  let finish!: (result: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const pending = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  await open(); await choose("Release notes");
+  fx.request.mockImplementationOnce(() => pending);
+  const accept = button("Accept handoff"), refresh = button("Refresh handoffs"), evidence = button("Shared test log");
+  if (!accept || !refresh || !evidence) throw new Error("Missing current handoff controls");
+  const reads = fx.request.mock.calls.filter(call => call[1] === "GET").length;
+  await act(() => { refresh.click(); accept.click(); evidence.click(); refresh.click(); });
+  expect(posts()).toEqual([]);
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls.filter(call => call[1] === "GET")).toHaveLength(reads + 1);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  await act(async () => { finish({ received: [offer], sent: [] }); await pending; });
+  await vi.waitFor(() => expect(button("Accept handoff")?.disabled).toBe(false));
+  await click("Accept handoff");
+  await waitText("No Agent run was started");
+  expect(posts()).toHaveLength(1);
+});
+
+it("retires the received handoff decision as soon as the reviewer changes direction", async () => {
+  await open(); await choose("Release notes");
+  const accept = button("Accept handoff"), sent = button("Sent"), evidence = button("Shared test log");
+  if (!accept || !sent || !evidence) throw new Error("Missing handoff controls");
+  await act(async () => { sent.click(); accept.click(); evidence.click(); });
+  expect(posts()).toEqual([]);
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(button("Accept handoff")).toBeUndefined();
+  await click("Received"); await choose("Release notes"); await click("Accept handoff");
+  await waitText("No Agent run was started");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1 }]]);
+});
+
+it.each(["Accept handoff", "Withdraw offer"] as const)("does not post %s after a visible offer expires between clock ticks", async label => {
+  if (label === "Withdraw offer") fx.user = "sender";
+  await open();
+  if (fx.user === "sender") await click("Sent");
+  await choose("Release notes");
+  expect(button(label)?.disabled).toBe(false);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(offer.expiresAt);
+  try {
+    await click(label);
+    expect(posts()).toEqual([]);
+    expect(root.textContent).toContain("Expired");
+    expect(button(label)).toBeUndefined();
+    expect(fx.openView).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});
+
+it("can decline but cannot accept or see the title of evidence it cannot open", async () => {
+  offer = { ...offer, evidence: [{ snapshotId: "hidden", title: "Private title", accessible: false }] };
+  await open(); await choose("Release notes");
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  expect(button("Decline handoff")?.disabled).toBe(false);
+  expect(root.textContent).not.toContain("Private title");
+  expect(posts()).toHaveLength(0);
+});
+
+it("shows the sender’s withdraw action rather than allowing them to accept their own offer", async () => {
+  fx.user = "sender";
+  await open(); await click("Sent"); await choose("Release notes");
+  expect(button("Accept handoff")).toBeUndefined();
+  await click("Withdraw offer"); await waitText("Withdrawn");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/withdraw", { version: 1 }]]);
+});
+
+it("records a free-text answer and opens a read-only Agent preview by scoped ID only", async () => {
+  offer = { ...offer, decision: { question: "How should this read?", options: [] } };
+  await open(); await choose("Release notes");
+  const textarea = root.querySelector("textarea");
+  if (!textarea) throw new Error("Missing optional answer");
+  await act(async () => {
+    textarea.value = "Keep it plain.";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Accept handoff")?.click();
+  });
+  await waitText("Recorded decision:");
+  expect(root.textContent).toContain("Keep it plain.");
+  await click("Preview in Agent");
+  expect(fx.openView).toHaveBeenCalledWith({
+    app: "dev.mini.agent", view: "handoff-preview", slot: "pane", newInstance: true,
+    context: { account: "receipt-fixture", workspace: "receipt-fixture/workspace", org: "org", project: "project" },
+    params: { account: "receipt-fixture", org: "org", project: "project", handoffId: "handoff" },
+  });
+  expect(posts()).toHaveLength(1);
+});
+
+// Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
+// MINI_P43_FIXTURE_BINARY=/absolute/path/to/mini pnpm --filter @mini-app/portal exec vitest run src/handoff-review-ui.test.ts
+const binary = process.env.MINI_P43_FIXTURE_BINARY;
+it.skipIf(!binary)("records one receipt and refreshes a losing decision against a real Portal", async () => {
+  if (!binary) throw new Error("Missing fixture binary");
+  const dir = await mkdtemp(join(tmpdir(), "mini-handoff-review-"));
+  const listener = createServer();
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const address = listener.address();
+  if (!address || typeof address === "string") throw new Error("Fixture did not get a TCP port");
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  const origin = `http://127.0.0.1:${address.port}/portal/v1`;
+  const child = spawn(binary, ["portal", "--closed", "--data", join(dir, "portal"), "--listen", `127.0.0.1:${address.port}`], {
+    cwd: dir, env: { PATH: "/usr/bin:/bin", HOME: dir, MINI_HOME: dir, MINI_SHELL_ENV: "0", MINI_KEYSTORE: "keyfile" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let setupCode: string | undefined;
+  let output = "";
+  child.stdout?.on("data", (data) => { output += String(data); setupCode = /Setup code:\s*([\w-]+)/.exec(output)?.[1]; });
+  child.stderr?.resume();
+  try {
+    await vi.waitFor(() => expect(Boolean(setupCode)).toBe(true), { timeout: 4000 });
+    async function call(method: string, path: string, token?: string, body?: unknown) {
+      const response = await fetch(origin + path, {
+        method, signal: AbortSignal.timeout(4000), headers: { "content-type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: body == null ? undefined : JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Object.assign(new Error(data.error?.message ?? "Fixture response failed."), data.error, { status: response.status });
+      return data;
+    }
+    const password = () => randomBytes(24).toString("base64url");
+    const sender = await call("POST", "/auth/register", undefined, { email: "sender@fixture.test", name: "Sender", password: password(), setupCode });
+    fx.org = (await call("POST", "/orgs", sender.token, { name: "Mini fixture", slug: "handoffs" })).org.id;
+    const ws = (await call("POST", `/orgs/${fx.org}/workspaces`, sender.token, { name: "Team" })).workspace.id;
+    const project = (await call("POST", `/workspaces/${ws}/projects`, sender.token, { name: "Release" })).project.id;
+    const invite = await call("POST", `/orgs/${fx.org}/invites`, sender.token, { email: "recipient@fixture.test", role: "member", workspaceIds: [ws] });
+    const recipient = await call("POST", "/auth/register", undefined, { email: "recipient@fixture.test", name: "Recipient", password: password(), inviteToken: invite.token });
+    fx.user = recipient.user.id;
+    await call("PUT", `/projects/${project}/members`, sender.token, { members: [
+      { userId: sender.user.id, role: "manager" }, { userId: recipient.user.id, role: "member" },
+    ] });
+    const versioned = `/orgs/${fx.org}/handoffs`;
+    const send = (run: string, title: string) => call("POST", versioned, sender.token, {
+      runId: run, projectId: project, toUserId: recipient.user.id,
+      summary: { task: title, completedSteps: [{ id: "done", title: "Read tests" }], evidence: [], decision: { question: "What tone?", options: ["Formal", "Casual"] },
+        nextSteps: [{ id: "next", title: "Draft notes" }], localOnlySteps: [{ id: "local", title: "Open owner worktree" }] },
+    }).then((x) => x.handoff);
+    const good = await send("run_fixture_1", "Release notes for Friday");
+    const race = await send("run_fixture_2", "Release notes for Monday");
+    const declined = await send("run_fixture_3", "Release notes for Tuesday");
+    fx.request.mockReset().mockImplementation((account: string, method: string, path: string, body?: unknown) => {
+      if (account !== fx.account) throw new Error("Unexpected account");
+      return call(method, path, recipient.token, body);
+    });
+    await open(); await choose("Release notes for Friday");
+    await select(0, "Formal"); await select(1, "next");
+    await click("Accept handoff"); await waitText("No Agent run was started");
+    const accepted = (await call("GET", `${versioned}/${good.id}`, sender.token)).handoff;
+    expect({ status: accepted.status, choice: accepted.choice, next: accepted.continueStep, by: accepted.decidedBy.id }).toEqual({
+      status: "accepted", choice: "Formal", next: "next", by: recipient.user.id,
+    });
+    await choose("Release notes for Monday");
+    await call("POST", `${versioned}/${race.id}/withdraw`, sender.token, { version: race.version });
+    await click("Accept handoff");
+    await waitText("Withdrawn");
+    expect(button("Accept handoff")).toBeUndefined();
+    expect(posts().map((c) => c[2])).toEqual([`${versioned}/${good.id}/accept`, `${versioned}/${race.id}/accept`]);
+    const final = (await call("GET", `${versioned}/${race.id}`, recipient.token)).handoff;
+    expect(final.status).toBe("withdrawn");
+    await choose("Release notes for Tuesday");
+    await click("Decline handoff");
+    await waitText("Declined");
+    const dropped = (await call("GET", `${versioned}/${declined.id}`, sender.token)).handoff;
+    expect(dropped.status).toBe("declined");
+    expect(dropped.decidedBy.id).toBe(recipient.user.id);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      await exited;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 15000);

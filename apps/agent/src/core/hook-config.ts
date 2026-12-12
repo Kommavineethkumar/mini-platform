@@ -25,6 +25,14 @@ export function parseHookConfig(raw: unknown): HookConfig {
   }
   return { version: 1, events };
 }
+function parseHooksAt(raw: unknown, source: string): HookConfig {
+  try {
+    return parseHookConfig(raw);
+  } catch (error) {
+    const reason = error instanceof SyntaxError ? "Invalid JSON" : (error instanceof Error ? error.message : "Invalid configuration");
+    throw new Error(`${source}: ${reason}`);
+  }
+}
 export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
 export function mergeHookConfigs(user?: HookConfig, project?: HookConfig): SourcedHook[] {
   return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source }))));
@@ -87,32 +95,138 @@ export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, contex
     afterToolResult: async (ctx) => { await boundedHook(() => existing?.afterToolResult?.(ctx), context.signal); await dispatch("PostToolUse", ctx); },
   };
 }
-export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
-  const userRaw = await p.hookSettings?.();
-  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
+/** An absent local binding is not the same as a refused read of an existing workspace. */
+function unboundWorkspace(error: unknown, workspace: string): boolean {
+  if (!record(error) || error.code !== "forbidden" || !record(error.detail)) return false;
+  // An Editor/Files worker wraps the original host.fs detail with diagnostic metadata.
+  const detail = record(error.detail.detail) ? error.detail.detail : error.detail;
+  return detail.reason === "no_workspace_folder" && detail.unboundWorkspace === workspace;
+}
+
+class ProjectHooksReadOnly extends Error {
+  constructor(readonly personalHooks: AgentHooks | undefined, reason: string) {
+    super(reason);
+  }
+}
+
+const configurationError = (error: unknown) =>
+  `The hooks configuration could not be loaded (${error instanceof Error ? error.message : String(error)}). This turn stays read-only. Fix the configuration issue, then start a new turn.`;
+
+export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
+  waitForProjectApproval = false,
+): Promise<AgentHooks | undefined> {
+  let userRaw: unknown;
+  try { userRaw = await p.hookSettings?.(); }
+  catch { throw new Error("Could not read personal hooks (Agent settings > Hooks)."); }
+  const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks (Agent settings > Hooks)");
+  const personalOnly = (reason: string) => {
+    const personal = mergeHookConfigs(user);
+    return new ProjectHooksReadOnly(personal.length ? configuredHooks(personal, p, context, existing) : existing, reason);
+  };
+  let project: HookConfig | undefined;
+  try {
+    project = await loadProjectHooks(p, context, waitForProjectApproval, (reason = "Approve reading the project hooks in Requests.") =>
+      personalOnly(`${reason} This turn stays read-only.`));
+  } catch (error) {
+    if (error instanceof ProjectHooksReadOnly || !waitForProjectApproval) throw error;
+    throw personalOnly(configurationError(error));
+  }
+  const entries = mergeHookConfigs(user, project);
+  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
+}
+
+async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2],
+  waitForProjectApproval: boolean, personalOnly: (reason?: string) => ProjectHooksReadOnly,
+): Promise<HookConfig | undefined> {
   let project: HookConfig | undefined;
   if (context.scope?.project || context.scope?.workspace) {
     const reader = (await p.listTools()).find((a) => ["editor.read.v1", "files.read.v1"].includes(a.id));
     const decision = reader ? evaluatePermissionRules(context.rules, { action: reader.id, input: { path: ".mini/hooks.json" } }).decision : undefined;
     if (reader && decision !== "deny") {
-      // Only a file that is not there means "no project hooks"; any other failure to read it fails closed (the caller
-      // then blocks non-read tools), so a flaky read never silently drops a project's restrictions.
+      // A missing file or confirmed absence of a local binding means there is no local project hook file.
+      // Other read errors fail closed so a flaky read never drops a project's restrictions.
       const missing = (e: unknown) => {
         const code = (e as { code?: unknown } | undefined)?.code;
-        return code === "not_found" || /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
+        const builtinReader = (reader.id === "editor.read.v1" && reader.appId === "dev.mini.editor")
+          || (reader.id === "files.read.v1" && reader.appId === "dev.mini.files");
+        if (builtinReader && context.scope?.workspace && !context.scope.workspace.startsWith("local:") && unboundWorkspace(e, context.scope.workspace)) return true;
+        // Only a code-less legacy error can use the message fallback. A typed refusal is never absence.
+        if (code !== undefined) return code === "not_found";
+        return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
       };
-      let res: Awaited<ReturnType<AgentPlatform["invoke"]>> | undefined;
+      const path = ".mini/hooks.json";
+      const readProblem = () => new Error(`Could not read ${path}. Check that the project hooks file is available to Mini.`);
+      const scope = { ...context.scope };
+      const mode = decision === "ask" && context.mode === "full" ? "ask" : context.mode;
+      const read = () => p.invoke(reader.id, { path }, context.task, mode, scope);
+      const pendingWait = new AbortController();
+      const stopWait = () => pendingWait.abort();
+      const off = waitForProjectApproval ? p.watchHookContext?.(stopWait) : undefined;
+      context.signal?.addEventListener("abort", stopWait, { once: true });
+      const current = () => !pendingWait.signal.aborted && !context.signal?.aborted;
       try {
-        res = await p.invoke(reader.id, { path: ".mini/hooks.json" }, context.task, decision === "ask" && context.mode === "full" ? "ask" : context.mode, context.scope);
-      } catch (e) {
-        if (!missing(e)) throw new Error(`Could not read .mini/hooks.json: ${e instanceof Error ? e.message : String(e)}`);
+        if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
+        let res: Awaited<ReturnType<AgentPlatform["invoke"]>> | undefined;
+        try {
+          res = await read();
+        } catch (e) {
+          if (!missing(e)) throw readProblem();
+        }
+        if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
+        const deferred = res?.status === "pending";
+        if (res?.status === "pending") {
+          if (!waitForProjectApproval) throw personalOnly();
+          const { request, invocation, expiresAt } = res;
+          const now = () => p.now?.() ?? Date.now();
+          const waitMs = Math.min(25_500, expiresAt - now());
+          if (waitMs <= 0) throw personalOnly("The project hooks approval expired.");
+          p.emit({ type: "island", state: "needs", text: "Approve reading the project hooks in Requests." });
+          const settled = await boundedHook(() => p.waitRequest(request, pendingWait.signal), pendingWait.signal, waitMs)
+            .catch(() => undefined);
+          if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
+          if (!settled || settled.status === "pending") throw personalOnly();
+          if (settled.status !== "allowed" || expiresAt <= now()) throw personalOnly("Reading the project hooks was not approved in time.");
+          if (settled.result?.invocation === invocation && settled.result.status !== "pending") res = settled.result;
+          else if (!settled.result && settled.execution === "not_run") {
+            // The Host binds its allowance to the original action, input, task and context. Never repeat a read
+            // it may have executed already, or wait on any fresh approval returned instead.
+            try {
+              res = await boundedHook(read, pendingWait.signal, Math.min(5_000, expiresAt - now()));
+            } catch (e) {
+              if (!missing(e)) throw personalOnly("Mini could not finish the approved project hooks read.");
+              res = undefined;
+            }
+          } else throw personalOnly("Mini could not verify the approved project hooks read.");
+          if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
+          if (res?.status === "pending") throw personalOnly("Mini did not receive the approved project hooks file.");
+        }
+        if (res?.status === "ok") {
+          const output = res.output;
+          let text = contentOf(output);
+          // Files returns a nested preview rather than Editor's top-level content. For JSON, use the unformatted source.
+          if (text === undefined && reader.id === "files.read.v1" && reader.appId === "dev.mini.files" &&
+            record(output) && output.path === path && record(output.preview)) {
+            const preview = output.preview;
+            if (preview.kind === "json" && typeof preview.source === "string") text = preview.source;
+            else if (preview.kind === "code" && preview.language === "JSON" && typeof preview.content === "string") text = preview.content;
+          }
+          if (text === undefined) {
+            if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
+            throw new Error("Mini did not receive readable text from .mini/hooks.json.");
+          }
+          if (text?.trim()) project = parseHooksAt(text, "Project hooks (.mini/hooks.json)");
+        } else if (res?.status === "denied" && !missing(res.error)) {
+          if (deferred) throw personalOnly("Mini could not finish the approved project hooks read.");
+          throw readProblem();
+        }
+      } finally {
+        stopWait();
+        context.signal?.removeEventListener("abort", stopWait);
+        off?.();
       }
-      if (res?.status === "ok") { const text = contentOf(res.output); if (text?.trim()) project = parseHookConfig(text); }
-      else if (res?.status === "denied" && !missing(res.error)) throw new Error(`Could not read .mini/hooks.json: ${res.error?.message ?? "denied"}`);
     }
   }
-  const entries = mergeHookConfigs(user, project);
-  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
+  return project;
 }
 
 /**
@@ -121,9 +235,11 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
  */
 export async function loadHooksForRun(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
   try {
-    return await loadHooks(p, context, existing);
+    return await loadHooks(p, context, existing, true);
   } catch (e) {
-    const why = `The hooks configuration could not be loaded (${e instanceof Error ? e.message : String(e)}), so only read-only tools run until it is fixed.`;
-    return { ...existing, beforeToolCall: async (ctx) => (ctx.risk === "read" ? existing?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
+    const projectUnavailable = e instanceof ProjectHooksReadOnly;
+    const hooks = projectUnavailable ? e.personalHooks : existing;
+    const why = projectUnavailable ? e.message : configurationError(e);
+    return { ...hooks, beforeToolCall: async (ctx) => (ctx.risk === "read" ? hooks?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
   }
 }

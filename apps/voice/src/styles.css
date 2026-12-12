@@ -1,6 +1,6 @@
 html, body, #app { height: 100%; }
 body { overflow: hidden; background-color: var(--ground); background-image: none; -webkit-font-smoothing: antialiased; }
-.boot-error { margin: 24px; color: var(--muted); max-width: 420px; }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 .voice { display: flex; flex-direction: column; height: 100%; min-width: 0; background-color: var(--ground); background-image: none; }
 .voice .phead { flex: none; }
@@ -9,10 +9,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 14px 16px 20px;
+  padding: var(--sp-35) var(--sp-4) var(--sp-5);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--sp-25);
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
@@ -20,17 +20,17 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .voice .cap {
   padding: 0;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   letter-spacing: 0;
   text-transform: none;
   color: var(--muted);
 }
-.voice .caprow { display: flex; align-items: center; justify-content: space-between; min-height: 26px; gap: 8px; }
+.voice .caprow { display: flex; align-items: center; justify-content: space-between; min-height: 26px; gap: var(--sp-2); }
 .voice .caprow .cap { padding: 0; }
 .voice .faint { color: var(--faint); }
 .voice .grow { flex: 1 1 96px; min-width: 0; }
-.voice .rowflex { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-width: 0; }
+.voice .rowflex { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25) var(--sp-3); min-width: 0; }
 
 /* Target selector row */
 .voice .vbody > label {
@@ -38,9 +38,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
+  gap: var(--sp-15) var(--sp-25);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--muted);
   min-width: 0;
 }
@@ -49,8 +49,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   min-width: 0;
   max-width: 100%;
   height: 28px;
-  padding: 0 8px;
-  border-radius: var(--r-sm);
+  padding: 0 var(--sp-2);
+  border-radius: var(--c-field-r, var(--r-sm));
   border: 1px solid var(--hair);
   background: var(--field);
   color: var(--ink);
@@ -61,37 +61,39 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .vbody > label select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .voice .vcard {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
-  padding: 14px 16px;
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
   min-width: 0;
 }
 .voice .vcard.live { box-shadow: 0 0 0 1px var(--hair2); }
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
-.voice .vcard.setup { padding: 6px 12px 16px; }
-.voice .title { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
-.voice .state-line { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
+.voice .title { font-size: 13.5px; font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
+.voice .state-line { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: 12.5px; font-weight: var(--fw-semibold); color: var(--ink); }
 .voice .vcard.live .state-line::before {
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--agent);
   flex: none;
 }
-.voice .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+.voice .sub { font-size: 12.5px; color: var(--muted); margin-top: var(--sp-05); line-height: 1.45; }
 .voice .vcard.err .sub { color: var(--danger-ink); }
-.voice .quote { margin: 0; font-size: 16px; line-height: 1.44; font-weight: 500; letter-spacing: -.01em; min-height: 24px; color: var(--ink); }
-.voice .quote.faint { color: var(--muted); font-weight: 400; }
-.voice .said { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
-.voice .hints { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); align-items: center; }
-.voice .hints kbd { padding: 1px 6px; border-radius: var(--r-xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: 11px; }
-.voice .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* VOI-05: the steps to allow the microphone, since Mini can't open the system's settings itself. */
+.voice .err-steps { margin: 0; padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-05); font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
+.voice .quote { margin: 0; font-size: var(--fs-lg); line-height: 1.44; font-weight: var(--fw-medium); letter-spacing: -.01em; min-height: 24px; color: var(--ink); }
+.voice .quote.faint { color: var(--muted); font-weight: var(--fw-regular); }
+.voice .said { margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--muted); }
+.voice .hints { display: flex; gap: var(--sp-3); flex-wrap: wrap; font-size: 11.5px; color: var(--muted); align-items: center; }
+.voice .hints kbd { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: var(--fs-meta); }
+.voice .btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 
 /* Tactile Braun / Raycast hardware trigger button */
 .voice .orb {
@@ -99,7 +101,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   height: 44px;
   flex: none;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   padding: 0;
   display: grid;
   place-items: center;
@@ -126,60 +128,99 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .orb.bad { background: var(--danger-wash); color: var(--danger-ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
 
 /* The input level as a gradient waveform (amber at the newest sample, violet behind it). */
-.voice .bars { display: flex; align-items: center; gap: 2px; height: 28px; margin-top: 2px; min-width: 0; overflow: hidden; }
+.voice .bars { display: flex; align-items: center; gap: var(--sp-05); height: 28px; margin-top: var(--sp-05); min-width: 0; overflow: hidden; }
 .voice .bars span { width: 2px; border-radius: 1px; background: linear-gradient(180deg, #fc9e3d, #6b4cf5); flex: none; }
 
 .voice .note {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  gap: var(--sp-2);
+  padding: 9px var(--sp-3);
+  border-radius: var(--c-card-r, var(--r-md));
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
   color: var(--muted);
 }
-.voice .note strong { color: var(--ink); font-weight: 600; }
-.voice .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
+.voice .note strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .voice .note > span { flex: 1 1 140px; min-width: 0; }
 
-.voice .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.voice .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .voice .history li {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
-  border-radius: var(--r-md);
-  box-shadow: 0 0 0 1px var(--hair);
-  padding: 10px 12px;
+  border-radius: var(--c-card-r, var(--r-md));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sp-15);
   transition: box-shadow var(--dur-fast, 120ms) var(--ease, ease);
 }
-.voice .history li:hover { box-shadow: 0 0 0 1px var(--hair2); }
-.voice .history .q { font-size: 13px; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.voice .lnk { border: 0; background: none; padding: 0; color: var(--ink2, var(--ink)); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.voice .lnk:hover { color: var(--ink); }
-.voice .foot { font-size: 11.5px; margin: 4px 0 0; }
+.voice .history li:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
+.voice .history .q { font-size: var(--fs-body); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.voice .history .meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.voice .foot { font-size: 11.5px; margin: var(--sp-1) 0 0; }
 
 .voice .settings { min-width: 0; }
-.voice .settings .h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
-.voice .settings .lead { margin: 0 0 4px; font-size: 12.5px; }
+.voice .settings .h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.voice .settings .lead { margin: 0 0 var(--sp-1); font-size: 12.5px; }
 .voice .settings .lbl { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .voice .settings select { max-width: 100%; min-width: 0; }
-.voice .rate { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 100%; }
+.voice .rate { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; max-width: 100%; }
 
-.voice .recorder { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 100%; }
-.voice .rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: flex-end; }
+.voice .recorder { display: flex; flex-direction: column; gap: var(--sp-15); align-items: flex-end; max-width: 100%; }
+.voice .rec-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); justify-content: flex-end; }
 .voice .rec-hint { font-size: 11.5px; color: var(--muted); }
 .voice .rec-note { font-size: 11.5px; max-width: 280px; text-align: right; }
 .voice .rec-note.err { color: var(--danger-ink); }
 .voice .rec-note.warn { color: var(--warn-ink); }
+.voice .rec-note.ok { color: var(--ok-ink); }
+/* Flow VOI-08: how macOS, Windows and Linux say a new talk shortcut, before Save. */
+.voice .rec-platforms { border: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); margin: var(--sp-15) 0 0; }
+.voice .rec-platforms dl { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: var(--sp-2); row-gap: var(--sp-1); align-items: center; }
+.voice .rec-pf-row { display: contents; }
+.voice .rec-platforms dt { font-size: var(--fs-meta); color: var(--muted); text-align: right; }
+.voice .rec-platforms dd { margin: 0; }
 
-@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } }
+.voice .history .a { font-size: var(--fs-sm); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.voice .hist-status { margin: 0; font-size: var(--fs-sm); min-height: 1lh; }
+
+/* Status card (VOI-06): status, provider and shortcut, each with a link to the setting. */
+.voice .vstatus { padding: var(--sp-25) var(--sp-3); }
+.voice .vkv { margin: 0; display: grid; gap: var(--sp-15); }
+.voice .vkv > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.voice .vkv dt { flex: 0 0 72px; font-size: var(--fs-sm); color: var(--muted); }
+.voice .vkv dd { flex: 1 1 160px; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.voice .vkv-v { min-width: 0; overflow-wrap: anywhere; }
+
+/* Closing countdown (VOI-02): the number, Keep listening and a bar that drains; no bar when motion is reduced. */
+.voice .closing .title { font-variant-numeric: tabular-nums; }
+.voice .closing-bar { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; margin-top: var(--sp-2); }
+.voice .closing-bar > i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform var(--dur-slow) linear; }
+:root[data-motion="reduced"] .voice .closing-bar { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } .voice .closing-bar { display: none; } }
 @media (forced-colors: active) {
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }
+}
+
+/* Speech models that can be downloaded to this computer (Settings). */
+.voice .packs { padding: var(--sp-3) 0; border-top: 1px solid var(--line); display: grid; gap: var(--sp-2); }
+.voice .packs-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.voice .packlist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); }
+.voice .pack { display: flex; flex-wrap: wrap; gap: var(--sp-25); align-items: flex-start; justify-content: space-between; }
+.voice .pack-text { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--sp-05); font-size: var(--fs-sm); }
+.voice .pack-text strong { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.voice .pack-status { color: var(--ink2, var(--ink)); }
+.voice .pack-status.bad { color: var(--warn-ink); }
+.voice .pack-bar { width: 100%; height: 6px; accent-color: var(--accent, currentColor); }
+.voice .pack-notice { font-size: var(--fs-meta); }
+
+/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .orb:hover:not(.on):not(.busy) { background: var(--sel-strong); }
 }

@@ -1,0 +1,247 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
+import type { ChipTone } from "@mini/kit";
+import * as api from "../portal";
+import { PortalError, toPortalError } from "../host";
+import { Async, EmptyState, Page, PageHead, confirmDialog, toast, useResource } from "../kitx";
+import { withdrawWorkspaceAccess } from "../myRequests";
+import { useSession } from "../session";
+import { bare, plural } from "../util";
+import type { Workspace } from "../types";
+import { approverWords, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption } from "../workspaceAccess";
+import { Workspaces } from "./Workspaces";
+
+/** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
+export interface WorkspaceRow { ws: Workspace; people?: number; projects?: number }
+
+const ROLE_LABEL: Record<string, string> = { admin: "Admin", member: "Member", viewer: "Viewer" };
+export const roleLabel = (role: string) => ROLE_LABEL[role] ?? role;
+const roleTone = (role: string): ChipTone => (role === "admin" || role === "member" ? "ok" : "neutral");
+
+/** "22 people · 3 projects", leaving out whatever is unknown. */
+export function workspaceSub(r: WorkspaceRow): string {
+  return [r.people === undefined ? "" : plural(r.people, "person", "people"), r.projects === undefined ? "" : plural(r.projects, "project")]
+    .filter(Boolean).join(" · ");
+}
+
+/**
+ * What a workspace is for and who is in it, from what the workspace list already returns: its description, the counts and
+ * its lead. `lead` is the lead's display name, or empty when it is not known.
+ */
+export function workspaceFacts(r: WorkspaceRow, lead = ""): string {
+  return [r.ws.description?.trim() ?? "", workspaceSub(r), lead ? `Lead ${lead}` : ""].filter(Boolean).join(" · ");
+}
+
+/** Where the member stands with an access request: none yet, waiting (with or without an id Withdraw can use). */
+export type AskState = { asked: false } | { asked: true; requestId?: string; approvers: string[] };
+
+/**
+ * Folds what this page did (sent, withdrawn) over what the Portal last said about one workspace, so a press shows at once
+ * and a reload that has not landed yet cannot bring a withdrawn request back.
+ */
+export function askState(o: AccessOption, sent: Record<string, { approvers: string[]; requestId?: string }>, withdrawn: ReadonlySet<string>): AskState {
+  const mine = sent[o.workspaceId];
+  if (mine) return { asked: true, requestId: mine.requestId ?? o.requestId, approvers: mine.approvers.length ? mine.approvers : o.approvers };
+  if (o.requested && !withdrawn.has(o.workspaceId)) return { asked: true, requestId: o.requestId, approvers: o.approvers };
+  return { asked: false };
+}
+
+/** Mine: workspaces the member belongs to. Available: ones the server lists without a role for this member. */
+export function splitWorkspaces(rows: WorkspaceRow[]): { mine: WorkspaceRow[]; available: WorkspaceRow[] } {
+  return { mine: rows.filter((r) => !!r.ws.role), available: rows.filter((r) => !r.ws.role) };
+}
+
+/**
+ * The Workspaces page. Organisation admins keep the working view (list, detail and shortcuts); everyone else
+ * gets the member list, and opening one shows the same detail, read-only unless their role allows more.
+ */
+export function WorkspacesHome() {
+  const s = useSession();
+  if (s.isAdmin || s.nav.params.workspace) {
+    return (
+      <Workspaces manage={false}
+        back={s.isAdmin ? undefined : <LinkButton onClick={() => s.go("workspaces", {})}>All your workspaces</LinkButton>} />
+    );
+  }
+  return <MemberWorkspaces key={JSON.stringify([s.account, s.org.id])} />;
+}
+
+function MemberWorkspaces() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const active = useRef(false);
+  const dialogs = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    active.current = true;
+    dialogs.current = new AbortController();
+    return () => { active.current = false; dialogs.current?.abort(); };
+  }, []);
+  // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
+  const asks = useResource<AccessOption[]>(async () => {
+    try { return (await workspaceAccess(s.account, org)).available; }
+    catch (e) {
+      if (e instanceof PortalError && e.status === 404) return []; // Older Portals lack this route.
+      throw e;
+    }
+  }, [s.account, org]);
+  const res = useResource<WorkspaceRow[]>(async () => {
+    const list = await api.workspaces(org);
+    return Promise.all(list.map(async (ws) => {
+      const id = bare(ws.id);
+      const [people, projects] = await Promise.all([
+        api.scopeMembers("workspace", id).then((m) => m.length, () => undefined),
+        api.projects(id).then((p) => p.length, () => undefined),
+      ]);
+      return { ws, people, projects };
+    }));
+  }, [org]);
+  const [sent, setSent] = useState<Record<string, { approvers: string[]; requestId?: string }>>({});
+  const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
+  // Once the Portal itself no longer lists a withdrawn request as pending, its word is enough again.
+  useEffect(() => {
+    const data = asks.data;
+    if (!data) return;
+    setWithdrawn((w) => {
+      const still = [...w].filter((id) => data.some((o) => o.workspaceId === id && o.requested));
+      return still.length === w.size ? w : new Set(still);
+    });
+  }, [asks.data]);
+  const pending = useRef(new Set<string>());
+  const [busyIds, setBusyIds] = useState<string[]>([]);
+  const hold = (id: string) => {
+    if (!active.current || pending.current.has(id)) return false;
+    pending.current.add(id);
+    setBusyIds([...pending.current]);
+    return true;
+  };
+  const release = (id: string) => {
+    pending.current.delete(id);
+    if (active.current) setBusyIds([...pending.current]);
+  };
+  const request = async (o: AccessOption) => {
+    if (!hold(o.workspaceId)) return;
+    try {
+      const r = await requestWorkspaceAccess(s.account, o.workspaceId);
+      if (!active.current) return;
+      const approvers = r.approvers.length ? r.approvers : o.approvers;
+      setSent((m) => ({ ...m, [o.workspaceId]: { approvers, ...(r.requestId ? { requestId: r.requestId } : {}) } }));
+      setWithdrawn((w) => { const next = new Set(w); next.delete(o.workspaceId); return next; });
+      toast(sentWords(approvers), "ok");
+      asks.reload();
+    } catch (error) {
+      if (active.current) toast(toPortalError(error).message, "error");
+    } finally {
+      release(o.workspaceId);
+    }
+  };
+  const withdraw = async (o: AccessOption, requestId: string) => {
+    if (!hold(o.workspaceId)) return;
+    try {
+      const ok = await confirmDialog({ title: `Withdraw your request to join ${o.name}?`, body: "It leaves the admins' queue. You can ask again later.",
+        confirmLabel: "Withdraw request", danger: false, signal: dialogs.current?.signal });
+      if (!ok || !active.current) return;
+      await withdrawWorkspaceAccess(s.account, bare(o.workspaceId), requestId);
+      if (!active.current) return;
+      setSent((m) => { const { [o.workspaceId]: _gone, ...rest } = m; return rest; });
+      setWithdrawn((w) => new Set(w).add(o.workspaceId));
+      toast("Request withdrawn", "ok");
+      asks.reload();
+    } catch (error) {
+      if (!active.current) return;
+      const e = toPortalError(error);
+      toast(e.message, "error");
+      // Already decided (409): the outcome stands, so show it rather than the stale pending row.
+      if (e.status === 409) { asks.reload(); res.reload(); }
+    } finally {
+      release(o.workspaceId);
+    }
+  };
+  const open = (ws: Workspace) => s.go("workspaces", { workspace: bare(ws.id) });
+  const leadOf = (ws: Workspace) => {
+    if (!ws.leadUserId) return "";
+    const name = s.nameOf(ws.leadUserId);
+    return name === "Someone" || name === "System" ? "" : name;
+  };
+  const options = asks.loading || asks.error ? [] : asks.data ?? [];
+  const optionFor = (id: string) => options.find((o) => bare(o.workspaceId) === bare(id));
+  /** The chip, second line and buttons of a workspace the member could join. `facts` leads the second line when known. */
+  const askParts = (o: AccessOption, facts: string) => {
+    const st = askState(o, sent, withdrawn);
+    const busy = busyIds.includes(o.workspaceId);
+    const requestId = st.asked ? st.requestId : undefined;
+    const words = st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
+    return {
+      sub: [facts, words].filter(Boolean).join(" · "),
+      trail: <Chip tone={st.asked ? "warn" : "neutral"}>{st.asked ? "Pending" : "Needs access"}</Chip>,
+      actions: !st.asked
+        ? <LinkButton label={`Request access to ${o.name}`} disabled={busy} busy={busy} onClick={() => void request(o)}>Request access</LinkButton>
+        : requestId
+          ? <LinkButton label={`Withdraw your request to join ${o.name}`} disabled={busy} busy={busy} onClick={() => void withdraw(o, requestId)}>Withdraw</LinkButton>
+          : undefined,
+    };
+  };
+  const rows = (items: WorkspaceRow[], label: string) => (
+    <ul class="portal-list gap" role="list" aria-label={label}>
+      {items.map((r) => {
+        const facts = workspaceFacts(r, leadOf(r.ws));
+        if (r.ws.role) {
+          return (
+            <li key={r.ws.id}>
+              <ListRow icon="layers" title={r.ws.name} sub={facts || undefined} wrap
+                trail={<Chip tone={roleTone(r.ws.role)}>{roleLabel(r.ws.role)}</Chip>}
+                actions={<LinkButton label={`Open ${r.ws.name}`} onClick={() => open(r.ws)}>Open</LinkButton>}
+                onClick={() => open(r.ws)} />
+            </li>
+          );
+        }
+        const o = optionFor(r.ws.id);
+        const parts = o ? askParts(o, facts) : undefined;
+        return (
+          <li key={r.ws.id}>
+            <ListRow icon="layers" title={r.ws.name} wrap
+              sub={parts ? parts.sub : [facts, "Ask a workspace admin to add you"].filter(Boolean).join(" · ")}
+              trail={parts ? parts.trail : <Chip tone="neutral">Needs access</Chip>}
+              actions={parts?.actions} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const askRows = (items: AccessOption[], label: string) => (
+    <ul class="portal-list gap" role="list" aria-label={label}>
+      {items.map((o) => {
+        const parts = askParts(o, "");
+        return (
+          <li key={o.workspaceId}>
+            <ListRow icon="layers" title={o.name} sub={parts.sub} wrap trail={parts.trail} actions={parts.actions} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const askable = options.filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
+  return (
+    <Page>
+      <PageHead title="Workspaces" sub="Where your organisation works together." />
+      {asks.loading && <div role="status">Checking workspace access…</div>}
+      {asks.error && <Banner tone="warn">Could not check which workspaces you can request access to. <LinkButton onClick={asks.reload}>Retry workspace access</LinkButton></Banner>}
+      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0 && !asks.loading && !asks.error}
+        empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
+        {(items) => {
+          const { mine, available } = splitWorkspaces(items);
+          return (
+            <>
+              <Section title="Mine">
+                {mine.length ? rows(mine, "Workspaces you are in") : <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>}
+              </Section>
+              {(available.length > 0 || askable.length > 0) && <Section title="Available">
+                {available.length > 0 && rows(available, "Workspaces you can see but are not in")}
+                {askable.length > 0 && askRows(askable, "Workspaces you can ask to join")}
+              </Section>}
+            </>
+          );
+        }}
+      </Async>
+    </Page>
+  );
+}

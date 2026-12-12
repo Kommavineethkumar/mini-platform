@@ -5,6 +5,8 @@ use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+pub(crate) mod proc_guard;
+
 /// The protocol a registered runtime speaks on its standard input and output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Protocol {
@@ -152,6 +154,15 @@ impl Registration {
                 }
             }
             command.envs(self.profile_environment());
+        } else {
+            // Mini started from inside another agent's session carries that session's markers.
+            // An agent that inherits them takes itself for a child of that session.
+            for key in SESSION_MARKERS {
+                command.env_remove(key);
+            }
+        }
+        if let Ok(path) = std::env::join_paths(search_path()) {
+            command.env("PATH", path);
         }
         command
     }
@@ -195,9 +206,12 @@ impl Registration {
             Protocol::Pi => crate::pi_runtime::configure(&mut command),
             Protocol::Codex | Protocol::Acp => {}
         }
+        proc_guard::lead_group(&mut command);
         let mut child = command.spawn().map_err(|_| {
             "Could not start the ACP executable. Check that it is installed and on the host's PATH."
         })?;
+        // Ends the runtime's whole process tree when the probe returns or is cancelled.
+        let _group = proc_guard::track(child.id());
         let mut input = child.stdin.take().ok_or("Could not open ACP input.")?;
         let stdout = child.stdout.take().ok_or("Could not open ACP output.")?;
         let mut output = BufReader::new(stdout).take(4 * 1024 * 1024);
@@ -293,23 +307,7 @@ impl Registration {
             .await
             .ok()
             .and_then(Result::ok);
-            let usage = limits.map(|limits| {
-                let snapshot = limits["rateLimitsByLimitId"]["codex"]
-                    .as_object()
-                    .or_else(|| limits["rateLimits"].as_object());
-                ["primary", "secondary"]
-                    .into_iter()
-                    .filter_map(|key| {
-                        let window = snapshot?.get(key)?;
-                        Some(Window {
-                            label: None,
-                            used_percent: window["usedPercent"].as_f64()?.clamp(0., 100.),
-                            duration_minutes: window["windowDurationMins"].as_u64(),
-                            resets_at: window["resetsAt"].as_u64(),
-                        })
-                    })
-                    .collect()
-            });
+            let usage = limits.map(|limits| crate::provider_quota::codex(&limits));
             return Ok(Status {
                 auth_methods_offered: false,
                 models,
@@ -439,15 +437,36 @@ pub(crate) struct Window {
     pub(crate) resets_at: Option<u64>,
 }
 
+/// Variables a running agent session sets for its own children. They say nothing about the
+/// person's account, so an agent Mini starts is better off without them.
+const SESSION_MARKERS: [&str; 5] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SSE_PORT",
+    "ELECTRON_RUN_AS_NODE",
+];
+
 pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     let path = Path::new(command);
     if path.components().count() != 1 {
         return path.to_owned();
     }
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
+    search_path()
+        .into_iter()
+        .map(|dir| dir.join(command))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+/// Where an agent and the programs it starts are looked for: the process PATH, the login shell's
+/// additions to it, then the places agent CLIs are commonly installed. An app opened from the
+/// desktop has a PATH without the person's shell setup, so the process PATH alone finds neither
+/// the agent nor the `node` its script asks for.
+fn search_path() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut dirs = crate::shell_env::effective_path();
     if let Some(home) = std::env::home_dir() {
         dirs.extend([
             home.join(".local/bin"),
@@ -460,27 +479,78 @@ pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
     ]);
-    dirs.into_iter()
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(command))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| path.to_owned())
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|dir| dir.is_absolute() && seen.insert(dir.clone()));
+    dirs
 }
 
+/// A point in time as epoch seconds. Providers send it as a whole or fractional number, as that
+/// number in a string, or as an RFC 3339 string, and some count in milliseconds.
 pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
-    raw.as_u64().or_else(|| {
-        let time = time::OffsetDateTime::parse(
-            raw.as_str()?,
-            &time::format_description::well_known::Rfc3339,
-        )
-        .ok()?;
-        time.unix_timestamp().try_into().ok()
-    })
+    /// Epoch seconds only reach this value in the year 5138, so anything this large is milliseconds.
+    const MILLISECONDS_FROM: u64 = 100_000_000_000;
+    let seconds = |value: u64| {
+        if value >= MILLISECONDS_FROM {
+            value / 1000
+        } else {
+            value
+        }
+    };
+    // The cast truncates the fraction; the guard keeps out what it would otherwise turn into 0.
+    let whole = |value: f64| (value.is_finite() && value >= 0.).then(|| seconds(value as u64));
+    match raw {
+        Value::Number(number) => number
+            .as_u64()
+            .map(seconds)
+            .or_else(|| whole(number.as_f64()?)),
+        Value::String(text) => {
+            let text = text.trim();
+            if let Ok(number) = text.parse::<u64>() {
+                return Some(seconds(number));
+            }
+            if let Ok(number) = text.parse::<f64>() {
+                return whole(number);
+            }
+            let time =
+                time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+                    .ok()?;
+            time.unix_timestamp().try_into().ok()
+        }
+        _ => None,
+    }
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_is_started_with_the_search_path_and_without_session_markers() {
+        let registration: Registration =
+            serde_json::from_value(json!({"name":"Claude Code","command":"claude","args":[]})).unwrap();
+        let command = registration.configured_command();
+        let set: std::collections::HashMap<_, _> = command.as_std().get_envs().collect();
+        let path = set[std::ffi::OsStr::new("PATH")].expect("the agent is given a PATH");
+        assert_eq!(
+            std::env::split_paths(path).collect::<Vec<_>>(),
+            search_path()
+        );
+        for key in SESSION_MARKERS {
+            assert_eq!(set[std::ffi::OsStr::new(key)], None, "{key} is passed on");
+        }
+    }
+
+    #[test]
+    fn claude_code_and_its_acp_adapter_sign_in_the_same_way() {
+        let login = |command, args: &[String]| {
+            crate::provider_login::for_registration(command, args, None)
+                .map(|login| (login.command.to_owned(), login.args))
+        };
+        let expected = Some(("claude".to_owned(), &["auth", "login"][..]));
+        assert_eq!(login("claude", &[]), expected);
+        assert_eq!(login("claude-agent-acp", &[]), expected);
+        assert_eq!(login("claude", &["--print".to_owned()]), None);
+    }
 
     #[test]
     fn the_protocol_is_decided_by_how_the_runtime_is_started() {

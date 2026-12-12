@@ -551,5 +551,19 @@ export function showMainWindow() {
   window.open(`${location.origin}/`, "mini-main");
 }
 
+const FLOAT_KEY = "mini.shell.float";
+
+/** Whether this pop-out was asked to stay above other windows (kept for the window's life, so a reloaded shell agrees with the desktop). */
+export function windowFloats(): boolean {
+  try { return typeof sessionStorage !== "undefined" && sessionStorage.getItem(FLOAT_KEY) === "1"; } catch { return false; }
+}
+
+/** "Keep on top": the desktop holds this pop-out above other windows, or lets it go back. Nothing in a browser popup. */
+export function setWindowFloat(on: boolean) {
+  if (!isDesktop()) return;
+  try { if (on) sessionStorage.setItem(FLOAT_KEY, "1"); else sessionStorage.removeItem(FLOAT_KEY); } catch { /* the choice lasts until a reload */ }
+  postDesktop({ type: "window", op: "float", value: on });
+}
+
 /** Ask the desktop to make this window wider to the right (clamped to the screen; nothing when maximized). */
 export function growWindow(by = 420) { postDesktop({ type: "window", op: "grow", edge: "right", by }); }

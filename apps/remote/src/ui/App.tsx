@@ -1,31 +1,66 @@
 // Remote's root: picks the transport (inside Mini, or a phone opened from a pairing link), then the layout
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
-import { render } from "preact";
+import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { mini as sdkMini, type Mini } from "@mini/sdk";
+import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
-import { layoutFor, resolveTarget } from "../model";
+import { layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
-import { Deck } from "./Deck";
-import { Mobile } from "./Mobile";
-import { PairEntry } from "./PairEntry";
-import { PairingModal } from "./PairingModal";
+import { watchPointParts } from "../pointParts";
 import { linkStore, miniStore, useRemote, type PrefStore } from "./state";
 import { TouchBar } from "./TouchBar";
 
+type LazyComponent<P extends object> = ComponentType<P> & { preload: () => Promise<ComponentType<P>> };
+
+function lazyComponent<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  const preload = () => {
+    if (cached) return Promise.resolve(cached);
+    pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
+    return pending;
+  };
+  const Lazy = function LazyComponent(props: P) {
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setComp(() => cached); return; }
+      let live = true;
+      preload().then((c) => { if (live) setComp(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Comp ? <Comp {...props} /> : null;
+  } as LazyComponent<P>;
+  Lazy.preload = preload;
+  return Lazy;
+}
+
+const Deck = lazyComponent(() => import("./Deck").then((m) => m.Deck));
+const Mobile = lazyComponent(() => import("./Mobile").then((m) => m.Mobile));
+const PairEntry = lazyComponent(() => import("./PairEntry").then((m) => m.PairEntry));
+const PairingModal = lazyComponent(() => import("./PairingModal").then((m) => m.PairingModal));
+
 export type MiniHost = MiniApi & Pick<Mini, "handle" | "kv" | "status" | "ready">;
 
-function useViewport() {
-  const read = () => ({ w: globalThis.innerWidth || 1024, h: globalThis.innerHeight || 768 });
-  const [v, setV] = useState(read);
+function useViewport(slot: string | null, stripPref: boolean, link: boolean): Layout {
+  const readLayout = () => layoutFor({ slot, width: globalThis.innerWidth || 1024, height: globalThis.innerHeight || 768, stripPref, link });
+  const layout = readLayout();
+  const layoutRef = useRef<Layout>(layout);
+  layoutRef.current = layout;
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const on = () => setV(read());
-    globalThis.addEventListener?.("resize", on);
-    return () => globalThis.removeEventListener?.("resize", on);
-  }, []);
-  return v;
+    const onResize = () => {
+      const next = readLayout();
+      if (next !== layoutRef.current) {
+        layoutRef.current = next;
+        setTick((n) => n + 1);
+      }
+    };
+    globalThis.addEventListener?.("resize", onResize);
+    return () => globalThis.removeEventListener?.("resize", onResize);
+  }, [slot, stripPref, link]);
+  return layout;
 }
 
 const STRIP_KEY = "mini.remote.stripMode";
@@ -41,11 +76,10 @@ export interface RemoteAppProps {
 
 export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProps) {
   const ctl = useRemote({ source, store, slot: slot ?? null, settings: settings ?? null });
-  const { w, h } = useViewport();
   const [stripPref, setStripPrefState] = useState(readStrip);
   const [pairOpen, setPairOpen] = useState(false);
   const link = source.via !== "mini";
-  const layout = layoutFor({ slot: ctl.slot, width: w, height: h, stripPref, link });
+  const layout = useViewport(ctl.slot, stripPref, link);
 
   const setStripPref = (on: boolean) => { setStripPrefState(on); try { globalThis.localStorage?.setItem(STRIP_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
 
@@ -136,13 +170,20 @@ export async function mount(el: HTMLElement, deps: MountDeps = {}): Promise<Remo
     if (boot) {
       followSystemTheme();
       const source = createLinkSource(boot, env, deps.linkOptions);
+      const hasAuth = /(?:^|[#&])pair=/.test(env.location.hash ?? "") || !!env.storage?.some((s) => { try { return !!s.getItem(`mini.remote.client.${boot.sessionId}`); } catch { return false; } });
+      await (hasAuth ? Mobile : PairEntry).preload().catch(() => {});
       render(<RemoteApp source={source} store={linkStore(boot.sessionId)} />, el);
       return source;
     }
   }
   const m = deps.mini ?? (sdkMini as unknown as MiniHost);
   await m.ready();
+  const initialLayout = layoutFor({ slot: m.view.slot, width: globalThis.innerWidth || 1024, height: globalThis.innerHeight || 768, stripPref: readStrip(), link: false });
+  if (initialLayout === "deck") await Deck.preload().catch(() => {});
+  else if (initialLayout === "mobile") await Mobile.preload().catch(() => {});
   const source = createMiniSource(m, deps.miniOptions);
   render(<RemoteApp source={source} store={miniStore(m)} mini={m} slot={m.view.slot} settings={m.settings} />, el);
+  // Name the Touch Bar's and the deck's parts for pointing, once they are drawn; a phone's pairing page has no shell to point from.
+  watchPointParts((m as { point?: MiniPoint }).point);
   return source;
 }

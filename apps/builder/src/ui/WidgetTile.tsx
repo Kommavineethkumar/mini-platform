@@ -1,11 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
-import { BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
+import { Banner, BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
 import { firstGrapheme } from "@mini/types";
 import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, type TileSize, type WidgetData, type WidgetDef, type WidgetDiagnostic, type WidgetItem } from "../core/widget";
 import type { RunResult } from "./usePreview";
 
 type Source = "live" | "sample";
-const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium" };
+const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium", l: "large" };
 
 /** A row's face: drawn in place of an icon, at the size the Dashboard draws it, so the row keeps its height. A row without a usable seed draws as before. */
 function rowFace(a: WidgetItem["avatar"]) {
@@ -57,7 +57,7 @@ export function WidgetTile({ title, data, size }: { title: string; data: unknown
 
 /** The problems with a widget's data, each naming the field. Announced, because they change when the code does. */
 export function WidgetDiagnostics({ list }: { list: WidgetDiagnostic[] }) {
-  if (!list.length) return <p class="ok" role="status"><Icon name="check" size={13} /> Valid widget data: the Dashboard will draw it.</p>;
+  if (!list.length) return <Banner tone="ok">Valid widget data: the Dashboard will draw it.</Banner>;
   return (
     <ul class="issues" role="status" aria-label="Widget data problems">
       {list.map((d, k) => (
@@ -91,7 +91,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
     <div class="stage pad" data-widget-sim>
       <div class="row-gap">
         {widgets.length > 1 && <Segmented label="Widget" value={w.id} onChange={setId} items={widgets.map((x) => ({ value: x.id, label: x.title }))} />}
-        <Segmented<TileSize> label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "sm" }, { value: "m", label: "md" }]} />
+        <Segmented<TileSize> label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "sm" }, { value: "m", label: "md" }, { value: "l", label: "lg" }]} />
         <Segmented<Source> label="Widget data" value={source} onChange={setSource} items={[{ value: "live", label: "Live" }, { value: "sample", label: "Sample" }]} />
         {live && <IconButton icon="refresh" label="Refresh widget" size={13} onClick={refresh} />}
       </div>
@@ -100,7 +100,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
           : failed ? <p class="danger" role="alert">{w.action} failed: {res!.error?.message}</p>
           : <WidgetTile title={(widgetDataOk(checkWidgetData(data)) && (data as WidgetData).title) || w.title} data={data} size={size} />}
       </div>
-      {!offered && <p class="note warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</p>}
+      {!offered && <Banner class="note" tone="warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</Banner>}
       {!waiting && !failed && <WidgetDiagnostics list={diagnostics} />}
       <p class="muted small">
         {live ? `Live runs ${w.action} in the preview's worker, with its pretend storage.` : "Sample is the preview in manifest.json: what the Widget Gallery shows before the widget is added."}

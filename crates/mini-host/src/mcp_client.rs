@@ -13,7 +13,7 @@
 use crate::dispatch;
 use crate::state::{HostState, S};
 use mini_contract::{
-    now_ms, ActionDef, ActionInfo, Actor, ApprovalRequest, ErrorCode, Event, Handler, InstalledApp, MiniError,
+    now_ms, ActionDef, ActionInfo, Actor, ApprovalRequest, Context, ErrorCode, Event, Handler, InstalledApp, MiniError,
     MiniResult, RequestKind, RequestStatus, Risk, Scope, ScopeKind, SideEffect,
 };
 use serde_json::{json, Map, Value};
@@ -53,11 +53,33 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone)]
+pub struct OAuthCfg {
+    token_url: String,
+    client_id: String,
+    client_secret: String,
+    scope: Option<String>,
+}
+
+/// Agent IDs (Labs): sign each agent in with its own short-lived Workload Authorization Grant (see `wag.rs`).
+#[derive(Debug, Clone)]
+pub struct WagCfg {
+    pub token_url: String,
+    /// The authorization server's issuer: the grant's only audience.
+    pub audience: String,
+    pub scope: Option<String>,
+    /// Only agents working in these workspaces get an ID for this server (empty: any workspace). The fence only
+    /// narrows: the person's own calls are not fenced, and an agent outside the list gets no ID at all.
+    pub workspaces: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct ServerCfg {
     pub name: String,
     pub kind: Kind,
     pub env: BTreeMap<String, String>,
     pub headers: BTreeMap<String, String>,
+    pub oauth: Option<OAuthCfg>,
+    pub wag: Option<WagCfg>,
     pub disabled: bool,
     pub timeout_ms: u64,
     pub side_effect: Option<SideEffect>,
@@ -74,7 +96,16 @@ impl ServerCfg {
     pub fn hash(&self) -> String {
         let v = match &self.kind {
             Kind::Stdio { command, args, cwd } => json!({ "command": command, "args": args, "cwd": cwd, "env": self.env, "headers": self.headers }),
-            Kind::Http { url } => json!({ "url": url, "env": self.env, "headers": self.headers }),
+            Kind::Http { url } => {
+                let mut v = json!({ "url": url, "env": self.env, "headers": self.headers });
+                if let Some(o) = &self.oauth {
+                    v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": o.client_secret, "scope": o.scope});
+                }
+                if let Some(w) = &self.wag {
+                    v["wag"] = json!({"tokenUrl": w.token_url, "audience": w.audience, "scope": w.scope, "workspaces": w.workspaces});
+                }
+                v
+            },
         };
         crate::state::sha256_hex(dispatch::canonical_json(&v).as_bytes())
     }
@@ -162,12 +193,82 @@ pub fn parse_server(name: &str, v: &Value) -> MiniResult<ServerCfg> {
             return Err(MiniError::invalid(format!("{k} is not a valid header name.")));
         }
     }
+    let oauth = match obj.get("oauth") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let o = v.as_object().ok_or_else(|| MiniError::invalid("oauth must be an object."))?;
+            let field = |key: &str| -> MiniResult<String> {
+                o.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 2000)
+                    .map(String::from).ok_or_else(|| MiniError::invalid(format!("oauth {key} must be non-empty text.")))
+            };
+            if o.keys().any(|k| !["tokenUrl", "clientId", "clientSecret", "scope"].contains(&k.as_str())) {
+                return Err(MiniError::invalid("Unsupported oauth option."));
+            }
+            let token_url = field("tokenUrl")?;
+            let client_id = field("clientId")?;
+            let client_secret = field("clientSecret")?;
+            let scope = match o.get("scope") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(field("scope")?),
+            };
+            let secure_url = |s: &str| reqwest::Url::parse(s).ok().is_some_and(|u| u.scheme() == "https" && u.host().is_some() && u.username().is_empty() && u.password().is_none() && u.fragment().is_none());
+            if !matches!(&kind, Kind::Http { url } if secure_url(url)) || !secure_url(&token_url) {
+                return Err(MiniError::invalid("OAuth requires HTTPS server and token URLs without credentials or fragments."));
+            }
+            if !client_secret.strip_prefix("vault:").is_some_and(|s| !s.is_empty() && !s.contains(char::is_whitespace)) {
+                return Err(MiniError::invalid("oauth clientSecret must be a vault reference."));
+            }
+            if headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
+                return Err(MiniError::invalid("OAuth cannot be combined with an Authorization header."));
+            }
+            Some(OAuthCfg { token_url, client_id, client_secret, scope })
+        }
+    };
+    let wag = match obj.get("wag") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let o = v.as_object().ok_or_else(|| MiniError::invalid("wag must be an object."))?;
+            if o.keys().any(|k| !["tokenUrl", "audience", "scope", "workspaces"].contains(&k.as_str())) {
+                return Err(MiniError::invalid("Unsupported wag option."));
+            }
+            let field = |key: &str| -> MiniResult<String> {
+                o.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && s.len() <= 2000)
+                    .map(String::from).ok_or_else(|| MiniError::invalid(format!("wag {key} must be non-empty text.")))
+            };
+            let token_url = field("tokenUrl")?;
+            let audience = field("audience")?;
+            let scope = match o.get("scope") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(field("scope")?),
+            };
+            if !matches!(&kind, Kind::Http { url } if crate::wag::secure_url(url)) || !crate::wag::secure_url(&token_url) || !crate::wag::secure_url(&audience) {
+                return Err(MiniError::invalid("Agent IDs need HTTPS server, token and audience addresses without credentials or fragments."));
+            }
+            if oauth.is_some() {
+                return Err(MiniError::invalid("A server signs in with either OAuth or Agent IDs, not both."));
+            }
+            if headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
+                return Err(MiniError::invalid("Agent IDs cannot be combined with an Authorization header."));
+            }
+            let workspaces = match o.get("workspaces") {
+                None | Some(Value::Null) => vec![],
+                Some(Value::Array(a)) if a.len() <= 64 => a
+                    .iter()
+                    .map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 200).map(String::from).ok_or_else(|| MiniError::invalid("wag workspaces must be workspace ids.")))
+                    .collect::<MiniResult<Vec<_>>>()?,
+                _ => return Err(MiniError::invalid("wag workspaces must be a list of at most 64 workspace ids.")),
+            };
+            Some(WagCfg { token_url, audience, scope, workspaces })
+        }
+    };
     let timeout_ms = obj.get("timeoutMs").and_then(|t| t.as_u64()).unwrap_or(DEFAULT_TIMEOUT_MS).clamp(1000, MAX_TIMEOUT_MS);
     Ok(ServerCfg {
         name: name.to_string(),
         kind,
         env,
         headers,
+        oauth,
+        wag,
         disabled: obj.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
         timeout_ms,
         side_effect: obj.get("sideEffect").and_then(parse_side_effect),
@@ -243,7 +344,7 @@ fn redact_value(v: &Value, secrets: &[String]) -> Value {
     match v {
         Value::String(s) => Value::String(redact(s, secrets)),
         Value::Array(a) => Value::Array(a.iter().map(|x| redact_value(x, secrets)).collect()),
-        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), redact_value(x, secrets))).collect()),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (redact(k, secrets), redact_value(x, secrets))).collect()),
         o => o.clone(),
     }
 }
@@ -280,6 +381,7 @@ pub struct Conn {
     t: Transport,
     timeout: Duration,
     started_at: i64,
+    token_expires: Option<std::time::Instant>,
 }
 
 fn upstream(name: &str, msg: impl Into<String>) -> MiniError {
@@ -377,6 +479,9 @@ fn fail_all(pending: &Pending, name: &str, why: &str) {
 
 impl Conn {
     pub fn alive(&self) -> bool {
+        if self.token_expires.is_some_and(|t| std::time::Instant::now() >= t) {
+            return false;
+        }
         match &self.t {
             Transport::Stdio(s) => s.alive.load(Ordering::SeqCst),
             Transport::Http(_) => true,
@@ -485,6 +590,38 @@ impl Conn {
     }
 }
 
+async fn oauth_token(cfg: &OAuthCfg, secret: &str, timeout: Duration, name: &str) -> MiniResult<(String, std::time::Instant)> {
+    let failure = || upstream(name, "OAuth token request failed.");
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| failure())?;
+    let mut form = vec![("grant_type", "client_credentials"), ("client_id", cfg.client_id.as_str()), ("client_secret", secret)];
+    if let Some(scope) = &cfg.scope {
+        form.push(("scope", scope));
+    }
+    let started = std::time::Instant::now();
+    let mut response = client.post(&cfg.token_url).form(&form).send().await.map_err(|_| failure())?;
+    if !response.status().is_success() {
+        return Err(failure());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| failure())? {
+        if body.len() + chunk.len() > 64 * 1024 {
+            return Err(failure());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| failure())?;
+    let token = v["access_token"].as_str().filter(|s| s.len() >= 4 && s.len() <= 8192 && s.bytes().all(|b| (0x21..=0x7e).contains(&b))).ok_or_else(failure)?;
+    if !v["token_type"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("bearer")) {
+        return Err(failure());
+    }
+    let expires = v["expires_in"].as_u64().filter(|s| *s > 5 && *s <= 31_536_000).ok_or_else(failure)?;
+    let deadline = started + Duration::from_secs(expires - 5);
+    if std::time::Instant::now() >= deadline {
+        return Err(failure());
+    }
+    Ok((token.to_owned(), deadline))
+}
+
 /// One streamable-HTTP POST. Returns the JSON-RPC response with id `want` (JSON body or SSE), and a new session id.
 async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, timeout: Duration, secrets: &[String]) -> MiniResult<(Option<Value>, Option<String>)> {
     let url = h.url.clone();
@@ -493,7 +630,7 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
     let name_s = name.to_string();
     let secrets_v = secrets.to_vec();
     let (resp, sid) = tokio::task::spawn_blocking(move || -> MiniResult<(Option<Value>, Option<String>)> {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(timeout)).build().into();
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(timeout)).build().into();
         let mut rb = a
             .post(&url)
             .header("Content-Type", "application/json")
@@ -560,6 +697,74 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
 
 // ---------------------------------------------------------------- the hub
 
+/// The server a connection key belongs to (`<server>` or, for one agent's Agent ID connection, `<server>\u{1f}<agent>`).
+fn server_of(key: &str) -> &str {
+    key.split('\u{1f}').next().unwrap_or(key)
+}
+
+/// Where `actor`'s connection to `cfg` is kept.
+fn conn_key(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> String {
+    if cfg.wag.is_none() {
+        return cfg.name.clone();
+    }
+    match crate::wag::agent_of(actor).0.as_str() {
+        "mini" => cfg.name.clone(),
+        agent => format!("{}\u{1f}{agent}\u{1f}{}", cfg.name, ctx.map(|c| c.workspace.as_str()).unwrap_or("")),
+    }
+}
+
+/// The workspace fence of an Agent ID server: `Err` when an agent works outside the workspaces it allows.
+fn wag_fence(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<()> {
+    let Some(w) = &cfg.wag else { return Ok(()) };
+    if w.workspaces.is_empty() || !actor.is_agentic() {
+        return Ok(());
+    }
+    match ctx {
+        Some(c) if w.workspaces.iter().any(|x| x == &c.workspace) => Ok(()),
+        _ => Err(MiniError::new(ErrorCode::Forbidden, format!("{} gets no Agent ID for MCP server {} in this workspace. The server only takes agents from the workspaces chosen for it in Settings › MCP servers.", actor.label(), cfg.name))
+            .with_detail(json!({ "reason": "wag_workspace", "server": cfg.name, "workspace": ctx.map(|c| c.workspace.clone()) }))),
+    }
+}
+
+/// The fence in words: "workspace Acme", "workspaces Acme and Home", "workspaces Acme, Home and Lab", or "5 workspaces".
+fn fence_words(workspaces: &[String], label: &dyn Fn(&str) -> String) -> String {
+    let names: Vec<String> = workspaces.iter().map(|w| crate::trust_model::middle_ellipsis(&label(w), 40)).collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => format!("workspace {one}"),
+        [rest @ .., last] if names.len() <= 3 => format!("workspaces {} and {last}", rest.join(", ")),
+        _ => format!("{} workspaces", names.len()),
+    }
+}
+
+/// Agent IDs on the approval card (TRUST-HOST.md Part 2): the identity `actor`'s call to `cfg` will sign in with, the same
+/// one [`conn_key`], [`wag_fence`] and `wag::claims` use. `None` for a server without `wag`. `issuer` gives the grant's full
+/// subject; `label` names a workspace of the fence. Information only: nothing here decides whether the call asks.
+pub fn agent_id_card(cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>, issuer: Option<&str>, label: &dyn Fn(&str) -> String) -> Option<mini_contract::card::CardAgentId> {
+    let w = cfg.wag.as_ref()?;
+    let (agent, _) = crate::wag::agent_of(actor);
+    let fence = fence_words(&w.workspaces, label);
+    let outside = wag_fence(cfg, actor, ctx).is_err();
+    let name = crate::trust_model::middle_ellipsis(&cfg.name, 60);
+    let text = if outside {
+        format!("Gets no agent ID for {name} in this workspace: it takes agents from {fence} only")
+    } else if agent == "mini" {
+        format!("Signs in to {name} as Mini (agent/mini)")
+    } else if w.workspaces.is_empty() || !actor.is_agentic() {
+        format!("Signs in to {name} with its own agent ID (agent/{agent})")
+    } else {
+        format!("Signs in to {name} with its own agent ID (agent/{agent}), fenced to {fence}")
+    };
+    Some(mini_contract::card::CardAgentId {
+        text,
+        server: cfg.name.clone(),
+        subject: issuer.filter(|_| !outside).map(|i| crate::wag::subject(i, &agent)),
+        agent: format!("agent/{agent}"),
+        workspaces: w.workspaces.clone(),
+        outside: outside.then_some(true),
+    })
+}
+
 #[derive(Default)]
 struct CfgCache {
     stamp: Option<(SystemTime, u64)>,
@@ -609,7 +814,7 @@ impl McpHub {
                 let stale: Vec<String> = g
                     .conns
                     .iter()
-                    .filter(|(n, c)| current.get(*n).is_none_or(|s| s.disabled || s.hash() != c.hash))
+                    .filter(|(n, c)| current.get(server_of(n)).is_none_or(|s| s.disabled || s.hash() != c.hash))
                     .map(|(n, _)| n.clone())
                     .collect();
                 for n in stale {
@@ -686,6 +891,8 @@ impl McpHub {
             timeout_ms: Some(cfg.timeout_ms),
             view: None,
             reads: None,
+            card: None,
+            preview: None,
         })
     }
 
@@ -720,6 +927,19 @@ impl McpHub {
         Some((cfg, t, def))
     }
 
+    /// Agent IDs on the approval card for a call of the MCP tool `action`: who it signs in to its server as, when Agent IDs
+    /// are on and the server is configured with `wag` (see [`agent_id_card`]). Information only.
+    pub fn agent_id_for(&self, state: &HostState, action: &str, actor: &Actor, ctx: Option<&Context>) -> Option<mini_contract::card::CardAgentId> {
+        if !crate::wag::enabled(state) {
+            return None;
+        }
+        let (server, _) = action.strip_prefix("mcp.")?.split_once('.')?;
+        let cfg = self.load(state).get(server).filter(|c| !c.disabled)?.clone();
+        let issuer = crate::wag::issuer(state);
+        let label = |id: &str| state.cached_workspace(id).ok().flatten().map(|w| w.name).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| id.to_string());
+        agent_id_card(&cfg, actor, ctx, issuer.as_deref(), &label)
+    }
+
     pub fn synthetic_app(server: &str) -> InstalledApp {
         let mut manifest = dispatch::blank_manifest();
         manifest.id = APP_ID.into();
@@ -745,8 +965,51 @@ impl McpHub {
     }
 
     fn live_conn(&self, cfg: &ServerCfg) -> Option<Arc<Conn>> {
+        self.live_conn_at(&cfg.name, cfg)
+    }
+
+    fn live_conn_at(&self, key: &str, cfg: &ServerCfg) -> Option<Arc<Conn>> {
         let g = self.inner.lock().unwrap();
-        g.conns.get(&cfg.name).filter(|c| c.alive() && c.hash == cfg.hash()).cloned()
+        g.conns.get(key).filter(|c| c.alive() && c.hash == cfg.hash()).cloned()
+    }
+
+    /// Drop every connection of server `name`: Mini's own and each agent's (Agent IDs).
+    fn drop_conns(&self, name: &str) -> Vec<Arc<Conn>> {
+        let mut g = self.inner.lock().unwrap();
+        let keys: Vec<String> = g.conns.keys().filter(|k| server_of(k) == name).cloned().collect();
+        keys.into_iter().filter_map(|k| g.conns.remove(&k)).collect()
+    }
+
+    /// The connection `actor` uses. A server that signs agents in with Agent IDs keeps one connection, with its own
+    /// token and session, per agent; every other server, and Mini itself, uses the server's one connection.
+    async fn ensure_conn_as(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<Arc<Conn>> {
+        wag_fence(cfg, actor, ctx)?;
+        let key = conn_key(cfg, actor, ctx);
+        if key == cfg.name {
+            return self.ensure_conn(state, cfg).await;
+        }
+        if let Some(c) = self.live_conn_at(&key, cfg) {
+            return Ok(c);
+        }
+        let lock = self.start_lock(&key);
+        let _g = lock.lock().await;
+        if let Some(c) = self.live_conn_at(&key, cfg) {
+            return Ok(c);
+        }
+        if let Some(old) = self.inner.lock().unwrap().conns.remove(&key) {
+            old.kill_now();
+        }
+        match self.connect(state, cfg, actor, ctx).await {
+            Ok((conn, _)) => {
+                let conn = Arc::new(conn);
+                self.inner.lock().unwrap().conns.insert(key, conn.clone());
+                Ok(conn)
+            }
+            Err(e) => {
+                state.log(actor, Some(APP_ID), "mcp.error", None, format!("MCP server {} did not accept {}", cfg.name, actor.label()), "error", json!({ "server": cfg.name, "reason": e.message }), None, None);
+                Err(e)
+            }
+        }
     }
 
     /// A running connection for `cfg`, starting the server (and caching its tools) when needed.
@@ -762,7 +1025,7 @@ impl McpHub {
         if let Some(old) = self.inner.lock().unwrap().conns.remove(&cfg.name) {
             old.kill_now();
         }
-        let res = self.connect(state, cfg).await;
+        let res = self.connect(state, cfg, &Actor::System, None).await;
         match res {
             Ok((conn, tools)) => {
                 let _ = state.store.kv_set(NS, &format!("tools/{}", cfg.name), &json!({ "hash": cfg.hash(), "at": now_ms(), "tools": tools }));
@@ -785,7 +1048,7 @@ impl McpHub {
         }
     }
 
-    async fn connect(&self, state: &S, cfg: &ServerCfg) -> MiniResult<(Conn, Vec<Value>)> {
+    async fn connect(&self, state: &S, cfg: &ServerCfg, actor: &Actor, ctx: Option<&Context>) -> MiniResult<(Conn, Vec<Value>)> {
         let mut secrets: Vec<String> = Vec::new();
         let mut env: BTreeMap<String, String> = BTreeMap::new();
         for (k, v) in &cfg.env {
@@ -796,6 +1059,31 @@ impl McpHub {
             headers.push((k.clone(), resolve_value(state, v, &mut secrets)?));
         }
         let timeout = Duration::from_millis(cfg.timeout_ms);
+        let mut token_expires = None;
+        if let Some(oauth) = &cfg.oauth {
+            let secret = resolve_value(state, &oauth.client_secret, &mut secrets)?;
+            let (token, expires) = oauth_token(oauth, &secret, timeout, &cfg.name).await?;
+            headers.push(("Authorization".into(), format!("Bearer {token}")));
+            secrets.push(token);
+            token_expires = Some(expires);
+        }
+        if let (Some(w), Kind::Http { url }) = (&cfg.wag, &cfg.kind) {
+            if !crate::wag::enabled(state) {
+                return Err(MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, which is off. Turn it on in Settings › Labs.", cfg.name)).with_detail(json!({ "reason": "wag_off" })));
+            }
+            let issuer = crate::wag::issuer(state).ok_or_else(|| {
+                MiniError::new(ErrorCode::Conflict, format!("MCP server {} signs agents in with Agent IDs, but Mini has no issuer address yet. Add one in Settings › MCP servers.", cfg.name)).with_detail(json!({ "reason": "wag_no_issuer" }))
+            })?;
+            let grant = crate::wag::mint(state, &crate::wag::GrantReq {
+                issuer: &issuer, audience: &w.audience, scope: w.scope.as_deref(), actor, server: &cfg.name,
+                workspace: ctx.map(|c| c.workspace.as_str()), org: ctx.and_then(|c| c.org.as_deref()),
+            })?;
+            secrets.push(grant.jwt.clone());
+            let (token, expires) = crate::wag::exchange(&w.token_url, &grant, url, w.scope.as_deref(), timeout, &cfg.name).await?;
+            headers.push(("Authorization".into(), format!("Bearer {token}")));
+            secrets.push(token);
+            token_expires = Some(expires);
+        }
         let t = match &cfg.kind {
             Kind::Stdio { command, args, cwd } => {
                 let dir = match cwd {
@@ -884,13 +1172,19 @@ impl McpHub {
             }
             Kind::Http { url } => Transport::Http(HttpConn { url: url.clone(), headers, session: Mutex::new(None), next: AtomicU64::new(1) }),
         };
-        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms() };
+        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires };
         let boot = async {
             conn.handshake().await?;
             conn.list_tools().await
         };
         match tokio::time::timeout(timeout.max(Duration::from_secs(10)), boot).await {
-            Ok(Ok(tools)) => Ok((conn, tools)),
+            Ok(Ok(tools)) => {
+                if conn.token_expires.is_some_and(|t| std::time::Instant::now() >= t) {
+                    return Err(upstream(&cfg.name, "OAuth token expired during startup."));
+                }
+                let tools = tools.iter().map(|t| redact_value(t, &conn.secrets)).collect();
+                Ok((conn, tools))
+            },
             Ok(Err(e)) => {
                 let tail = conn.stderr_tail();
                 conn.kill_now();
@@ -918,8 +1212,11 @@ impl McpHub {
 
     pub fn stop(&self, state: &HostState, name: &str) -> MiniResult<Value> {
         let cfg = self.load(state).get(name).cloned().ok_or_else(|| MiniError::not_found(format!("No MCP server named {name}.")))?;
-        if let Some(c) = self.inner.lock().unwrap().conns.remove(name) {
-            c.kill_now();
+        let dropped = self.drop_conns(name);
+        if !dropped.is_empty() {
+            for c in dropped {
+                c.kill_now();
+            }
             state.log(&Actor::System, Some(APP_ID), "mcp.stopped", None, format!("Stopped MCP server {name}"), "ok", json!({ "server": name }), None, None);
         }
         state.emit(Event::new("mcp.changed", json!({ "server": name })));
@@ -997,6 +1294,12 @@ impl McpHub {
             }
             Kind::Http { url } => v["url"] = json!(url),
         }
+        if let Some(o) = &cfg.oauth {
+            v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": null, "scope": o.scope});
+        }
+        if let Some(w) = &cfg.wag {
+            v["wag"] = json!({"tokenUrl": w.token_url, "audience": w.audience, "scope": w.scope, "workspaces": w.workspaces});
+        }
         if let Some(e) = self.inner.lock().unwrap().errors.get(&cfg.name) {
             v["error"] = json!(e);
         }
@@ -1072,10 +1375,17 @@ impl McpHub {
                 }
             }
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "timeoutMs", "sideEffect"] {
+        if let Some(Value::Object(oauth)) = b.get_mut("oauth") {
+            if oauth.get("clientSecret").is_some_and(Value::is_null) {
+                let reference = entry.get("oauth").and_then(|o| o.get("clientSecret")).cloned()
+                    .ok_or_else(|| MiniError::invalid("oauth clientSecret has no stored value to keep."))?;
+                oauth.insert("clientSecret".into(), reference);
+            }
+        }
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "wag", "timeoutMs", "sideEffect"] {
             entry.remove(k);
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "timeoutMs", "sideEffect"] {
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "wag", "timeoutMs", "sideEffect"] {
             if let Some(v) = b.get(k).filter(|v| !v.is_null()) {
                 entry.insert(k.into(), v.clone());
             }
@@ -1112,7 +1422,7 @@ impl McpHub {
             return Err(MiniError::not_found(format!("No MCP server named {name}.")));
         }
         self.write_raw(&raw)?;
-        if let Some(c) = self.inner.lock().unwrap().conns.remove(name) {
+        for c in self.drop_conns(name) {
             c.kill_now();
         }
         self.forget(state, name);
@@ -1179,6 +1489,9 @@ impl McpHub {
                             }
                             Kind::Http { url } => detail["url"] = json!(url),
                         }
+                        if let Some(oauth) = &cfg.oauth {
+                            detail["oauthTokenUrl"] = json!(oauth.token_url);
+                        }
                         let mut r = dispatch::new_request(
                             RequestKind::Capability,
                             actor,
@@ -1220,9 +1533,9 @@ impl McpHub {
     }
 
     /// Run a tool and return the wrapped (untrusted) result.
-    pub async fn call(&self, state: &S, action: &str, input: Value) -> MiniResult<Value> {
+    pub async fn call(&self, state: &S, action: &str, input: Value, actor: &Actor, ctx: Option<&Context>) -> MiniResult<Value> {
         let (cfg, tool, _) = self.lookup(state, action).ok_or_else(|| MiniError::not_found(format!("No MCP tool {action}.")))?;
-        let conn = self.ensure_conn(state, &cfg).await?;
+        let conn = self.ensure_conn_as(state, &cfg, actor, ctx).await?;
         let args = if input.is_object() { input } else { json!({}) };
         let name = tool["name"].as_str().unwrap_or_default().to_string();
         let r = conn.request("tools/call", json!({ "name": name, "arguments": args })).await;
@@ -1340,6 +1653,167 @@ mod tests {
     }
 
     #[test]
+    fn oauth_configuration_is_secure_and_consent_bound() {
+        let entry = json!({"url":"https://mcp.example/mcp", "oauth":{"tokenUrl":"https://auth.example/token", "clientId":"client", "clientSecret":"vault:item", "scope":"tools"}});
+        let cfg = parse_server("s", &entry).unwrap();
+        let mut changed = entry.clone();
+        changed["oauth"]["scope"] = json!("other");
+        assert_ne!(cfg.hash(), parse_server("s", &changed).unwrap().hash());
+        for (path, value) in [
+            ("url", json!("http://mcp.example/mcp")),
+            ("tokenUrl", json!("http://auth.example/token")),
+            ("clientSecret", json!("literal-secret")),
+        ] {
+            let mut bad = entry.clone();
+            if path == "url" { bad[path] = value; } else { bad["oauth"][path] = value; }
+            assert!(parse_server("s", &bad).is_err());
+        }
+        let mut bad = entry.clone();
+        bad["headers"] = json!({"authorization":"Bearer other"});
+        assert!(parse_server("s", &bad).is_err());
+        bad = entry;
+        bad["oauth"]["grantType"] = json!("authorization_code");
+        assert!(parse_server("s", &bad).is_err());
+    }
+
+    #[test]
+    fn agent_ids_configuration_is_secure_and_consent_bound() {
+        let entry = json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "scope":"tickets:read"}});
+        let cfg = parse_server("s", &entry).unwrap();
+        assert_eq!(cfg.wag.as_ref().unwrap().audience, "https://auth.example");
+        let mut changed = entry.clone();
+        changed["wag"]["audience"] = json!("https://other.example");
+        assert_ne!(cfg.hash(), parse_server("s", &changed).unwrap().hash(), "a new audience needs new consent");
+        for (path, value) in [("url", json!("http://mcp.example/mcp")), ("tokenUrl", json!("http://auth.example/token")), ("audience", json!("auth.example"))] {
+            let mut bad = entry.clone();
+            if path == "url" { bad[path] = value; } else { bad["wag"][path] = value; }
+            assert!(parse_server("s", &bad).is_err(), "{path}");
+        }
+        let mut bad = entry.clone();
+        bad["headers"] = json!({"Authorization":"Bearer shared"});
+        assert!(parse_server("s", &bad).is_err(), "no shared key beside Agent IDs");
+        bad = entry.clone();
+        bad["oauth"] = json!({"tokenUrl":"https://auth.example/token", "clientId":"c", "clientSecret":"vault:x"});
+        assert!(parse_server("s", &bad).is_err(), "OAuth or Agent IDs, not both");
+        bad = entry;
+        bad["wag"]["clientSecret"] = json!("vault:x");
+        assert!(parse_server("s", &bad).is_err());
+    }
+
+    #[test]
+    fn agent_ids_keep_one_connection_per_agent() {
+        let wag = parse_server("s", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example"}})).unwrap();
+        let plain = parse_server("p", &json!({"url":"https://mcp.example/mcp"})).unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() };
+        let ext = Actor::External { agent_id: "cc".into(), name: "Claude Code".into() };
+        let home = Context { account: None, org: None, workspace: "local:ws_home".into(), project: None };
+        let work = Context { account: None, org: None, workspace: "local:ws_work".into(), project: None };
+        assert_eq!(conn_key(&plain, &agent, Some(&home)), "p");
+        assert_eq!(conn_key(&wag, &Actor::User, Some(&home)), "s");
+        assert_eq!(conn_key(&wag, &Actor::System, None), "s");
+        let (a, b) = (conn_key(&wag, &agent, Some(&home)), conn_key(&wag, &ext, Some(&home)));
+        assert_ne!(a, b);
+        assert_ne!(a, conn_key(&wag, &agent, Some(&work)), "one ID per agent per workspace");
+        assert_eq!(server_of(&a), "s");
+        assert_eq!(server_of(&b), "s");
+        assert_eq!(server_of("p"), "p");
+    }
+
+    #[test]
+    fn agent_ids_workspace_fence_only_narrows() {
+        let fenced = parse_server("s", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "workspaces":["local:ws_work"]}})).unwrap();
+        let open = parse_server("o", &json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example"}})).unwrap();
+        let agent = Actor::Agent { run_id: "r".into(), app_id: "dev.mini.agent".into() };
+        let work = Context { account: None, org: None, workspace: "local:ws_work".into(), project: None };
+        let home = Context { account: None, org: None, workspace: "local:ws_home".into(), project: None };
+        assert!(wag_fence(&fenced, &agent, Some(&work)).is_ok());
+        let err = wag_fence(&fenced, &agent, Some(&home)).unwrap_err();
+        assert_eq!(err.detail.unwrap()["reason"], "wag_workspace");
+        assert!(wag_fence(&fenced, &agent, None).is_err(), "no workspace, no ID");
+        assert!(wag_fence(&fenced, &Actor::User, Some(&home)).is_ok(), "the person is not fenced");
+        assert!(wag_fence(&open, &agent, Some(&home)).is_ok());
+        let mut other = json!({"url":"https://mcp.example/mcp", "wag":{"tokenUrl":"https://auth.example/token", "audience":"https://auth.example", "workspaces":["local:ws_home"]}});
+        assert_ne!(fenced.hash(), parse_server("s", &other).unwrap().hash(), "a new fence needs new consent");
+        other["wag"]["workspaces"] = json!("local:ws_home");
+        assert!(parse_server("s", &other).is_err());
+    }
+
+    #[tokio::test]
+    async fn agent_id_grant_is_exchanged_with_no_client_secret() {
+        use axum::{routing::post, Router};
+        use base64::Engine as _;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let public = key.verifying_key();
+        let app = Router::new()
+            .route("/token", post(move |body: String| async move {
+                use ed25519_dalek::Verifier;
+                let f: HashMap<String, String> = reqwest::Url::parse(&format!("http://x/?{body}")).unwrap().query_pairs().into_owned().collect();
+                assert_eq!(f["grant_type"], crate::wag::GRANT_TYPE);
+                assert_eq!(f["resource"], "https://mcp.example/mcp");
+                assert!(!f.contains_key("client_id") && !f.contains_key("client_secret"));
+                let parts: Vec<&str> = f["assertion"].split('.').collect();
+                let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+                let sig = ed25519_dalek::Signature::from_slice(&b64.decode(parts[2]).unwrap()).unwrap();
+                public.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).unwrap();
+                let claims: Value = serde_json::from_slice(&b64.decode(parts[1]).unwrap()).unwrap();
+                assert_eq!(claims["sub"], "wimse://ids.example/agent/external.cc");
+                assert_eq!(claims["aud"], json!(["https://auth.example"]));
+                assert_eq!(claims["workspace"], "local:ws_home");
+                axum::Json(json!({"access_token":"agent-token", "token_type":"Bearer", "expires_in":300, "scope": f.get("scope")}))
+            }))
+            .route("/refuse", post(|| async { (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error":"invalid_grant"}))) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let ext = Actor::External { agent_id: "cc".into(), name: "Claude Code".into() };
+        let req = crate::wag::GrantReq { issuer: "https://ids.example", audience: "https://auth.example", scope: Some("read"), actor: &ext, server: "s", workspace: Some("local:ws_home"), org: None };
+        let c = crate::wag::claims(&req, now_ms() / 1000, "j1");
+        let grant = crate::wag::Grant { jwt: crate::wag::sign(&key, &c), jti: "j1".into(), sub: c["sub"].as_str().unwrap().into(), claims: c };
+        let (token, until) = crate::wag::exchange(&format!("http://{addr}/token"), &grant, "https://mcp.example/mcp", Some("read"), Duration::from_secs(5), "s").await.unwrap();
+        assert_eq!(token, "agent-token");
+        assert!(until > std::time::Instant::now());
+        let err = crate::wag::exchange(&format!("http://{addr}/refuse"), &grant, "https://mcp.example/mcp", None, Duration::from_secs(5), "s").await.unwrap_err();
+        assert!(err.message.contains("invalid_grant"));
+        assert!(!err.message.contains(&grant.jwt), "the grant never shows in an error");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn oauth_client_credentials_exchange_and_redirect_rejection() {
+        use axum::{routing::post, Router};
+        let app = Router::new()
+            .route("/token", post(|body: String| async move {
+                assert!(body.contains("grant_type=client_credentials"));
+                assert!(body.contains("client_id=client"));
+                assert!(body.contains("client_secret=secret"));
+                assert!(body.contains("scope=tools"));
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer", "expires_in":60}))
+            }))
+            .route("/redirect", post(|| async { axum::response::Redirect::temporary("/token") }))
+            .route("/slow", post(|| async {
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer", "expires_in":6}))
+            }))
+            .route("/no-expiry", post(|| async {
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer"}))
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut cfg = OAuthCfg { token_url: format!("http://{addr}/token"), client_id: "client".into(), client_secret: "vault:item".into(), scope: Some("tools".into()) };
+        let (token, expiry) = oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.unwrap();
+        assert_eq!(token, "access-token");
+        assert!(expiry > std::time::Instant::now());
+        cfg.token_url = format!("http://{addr}/redirect");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        cfg.token_url = format!("http://{addr}/no-expiry");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        cfg.token_url = format!("http://{addr}/slow");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        server.abort();
+    }
+
+    #[test]
     fn consent_hash_tracks_what_runs() {
         let a = parse_server("s", &json!({"command": "a", "args": ["1"], "env": {"K": "vault:x"}})).unwrap();
         let same = parse_server("s", &json!({"command": "a", "args": ["1"], "env": {"K": "vault:x"}, "timeoutMs": 5000, "disabled": true})).unwrap();
@@ -1355,6 +1829,8 @@ mod tests {
         assert_eq!(redact("a", &["a".into()]), "a", "very short values are left alone");
         let v = redact_value(&json!({"x": ["hello s3cr3tvalue"], "n": 1}), &["s3cr3tvalue".into()]);
         assert_eq!(v["x"][0], "hello [secret]");
+        let v = redact_value(&json!({"s3cr3tvalue": "s3cr3tvalue"}), &["s3cr3tvalue".into()]);
+        assert!(!v.to_string().contains("s3cr3tvalue"));
     }
 
     #[test]

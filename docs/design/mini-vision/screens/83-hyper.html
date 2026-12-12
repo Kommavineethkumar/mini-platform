@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 83 Hyper key and Shortcuts</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (as 17-settings-look.html copies them). */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+/* Shortcuts table (kit .tbl) and the recording state. */
+.hk-tbl td { vertical-align: middle; }
+.hk-chord { display: inline-flex; gap: 3px; }
+.hk-rec { box-shadow: 0 0 0 2px var(--progress); }
+.hk-conf { margin: 6px 0 2px; padding: 8px 10px; border-radius: var(--r-md); background: var(--warn-wash); color: var(--ink); font-size: var(--fs-sm); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* The map: a drawing of this window (as 17-settings-look's .lk-win), with Hyper chords on what they act on. */
+.hk-map { position: relative; height: 250px; border-radius: 12px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; outline-offset: 2px; }
+.hk-win { position: absolute; inset: 14px; border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 150px 1fr 1fr; grid-template-rows: 30px 1fr; background: var(--raised); box-shadow: 0 8px 24px rgba(0,0,0,.14); font-size: 11px; color: var(--ink2); }
+.hk-win > div { position: relative; padding: 8px; }
+.hk-side { grid-row: 1 / -1; background: var(--side); border-right: 1px solid var(--hair); display: flex; flex-direction: column; gap: 6px; }
+.hk-band { grid-column: 2 / -1; background: var(--side); border-bottom: 1px solid var(--hair); display: flex; align-items: center; gap: 12px; }
+.hk-pane + .hk-pane { border-left: 1px solid var(--hair); }
+.hk-k { position: absolute; display: inline-flex; gap: 2px; padding: 2px 6px; border-radius: 6px; background: var(--ink-fill); color: var(--on-ink); font: 600 11px var(--mono); opacity: 0; transform: translateY(2px); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); pointer-events: none; white-space: nowrap; }
+.hk-map[data-lit="1"] .hk-k { opacity: 1; transform: none; }
+.hk-map[data-lit="1"] .hk-t { outline: 1.5px solid var(--ink2); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .hk-k { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"], ["shortcuts", "Shortcuts", "keyboard"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Voice", [["voice", "Voice", "mic"]]],
+    ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"], ["agents", "Connected agents", "link"], ["mcp", "MCP servers", "server"]]],
+    ["Workspace", [["workspaces", "Workspaces", "layers"], ["engine", "Browser engine", "globe"]]],
+    ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"], ["accounts", "Accounts and organisations", "org"]]],
+    ["System", [["relay", "Mini Relay", "link"], ["running", "Running", "refresh"], ["diagnostics", "Diagnostics", "cpu"], ["about", "About", "info"], ["developer", "Developer", "code"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "shortcuts" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+  // The bar's action catalog (a slice). chord = normal shortcut; hyper = the Hyper layer letter.
+  const ACT = [
+    { id: "bar", t: "Search the bar", chord: "⌘K", hyper: "K" },
+    { id: "rooms", t: "Switch Room", chord: "⌃⌘R", hyper: "R" },
+    { id: "mic", t: "Start voice", chord: "⌥Space", hyper: "V" },
+    { id: "style", t: "Quick style", chord: "⇧⌘S", hyper: "S" },
+    { id: "p1", t: "Focus pane 1", chord: "⌘1", hyper: "1" },
+    { id: "p2", t: "Focus pane 2", chord: "⌘2", hyper: "2" },
+    { id: "agent", t: "Open the agent panel", chord: "⌘J", hyper: "A" },
+    { id: "note", t: "New note", chord: "⌥⌘N", hyper: "" },
+    { id: "lens", t: "Turn the engine lens", chord: "⌥⌘E", hyper: "" },
+  ];
+  const S = { hyper: true, os: "mac", rec: null, conf: null, q: "" };
+  const keys = (s) => `<span class="hk-chord">${(s.match(/Space|[⌃⌥⇧⌘]|./g) || []).map((k) => `<kbd class="kbd">${esc(k)}</kbd>`).join("")}</span>`;
+  const H = () => (S.os === "mac" ? "✦" : "Hyper+");
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-responsive"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div class="set-search"><div class="set-search-f">${I("search", 13)}<input type="search" class="inp" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div></div><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div style="flex:1;min-height:0;overflow:auto"><div style="max-width:920px;margin:0 auto;padding:22px 28px 40px;display:flex;flex-direction:column;gap:20px">
+      <div><h1 class="t-head" style="margin:0">Shortcuts</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Anything you can search for in the bar can have a key</div></div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Hyper key</div><div class="s">One key that presses ⌃⌥⇧⌘ at once, so its chords never clash with an app's.</div></div>
+        <div class="set-row"><div class="tx"><div class="ti">Caps Lock is Hyper (⌃⌥⇧⌘)</div><div class="su" id="hk-su">Tap it alone and it is still Escape.</div></div><button type="button" role="switch" class="mini-switch" id="hk-on" aria-checked="true" aria-label="Caps Lock is Hyper" style="position:relative;width:30px;height:18px;flex:none;border:0;border-radius:9px;background:var(--ok);padding:0;box-shadow:inset 0 0 0 1px var(--hair);box-sizing:content-box"><span style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.25);transform:translateX(12px);transition:transform var(--dur-base) var(--ease)"></span></button></div>
+        <div class="set-row"><div class="tx"><div class="ti">Show keys for</div><div class="su">Windows and Linux use Ctrl, Alt and Shift with the Windows or Super key.</div></div><div role="tablist" aria-label="Platform" class="mini-seg" id="hk-os"><button type="button" role="tab" data-v="mac" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">macOS</button><button type="button" role="tab" data-v="win" aria-selected="false" tabindex="-1">Windows</button><button type="button" role="tab" data-v="linux" aria-selected="false" tabindex="-1">Linux</button></div></div>
+        <div style="padding:6px 0 14px"><div class="hk-map" id="hk-map" tabindex="0" data-lit="0" aria-label="Map of this window. Hold Caps Lock here, or hold the button, to light every Hyper chord" aria-describedby="hk-maphelp"><div class="hk-win" aria-hidden="true">
+          <div class="hk-side"><b>Weekly plan</b><span class="hk-t" data-a="rooms" style="align-self:flex-start">Rooms</span><span class="muted">Notes</span><span class="muted">Browser</span><span class="hk-k" data-a="rooms" style="left:58px;top:24px"></span></div>
+          <div class="hk-band"><span class="hk-t" data-a="bar">Search the bar</span><span class="hk-t" data-a="mic">Mic</span><span class="hk-t" data-a="style">Style</span><span class="hk-t" data-a="agent" style="margin-left:auto;color:var(--agent-ink)">Agent</span><span class="hk-k" data-a="bar" style="left:8px;top:28px"></span><span class="hk-k" data-a="mic" style="left:106px;top:28px"></span><span class="hk-k" data-a="style" style="left:150px;top:28px"></span><span class="hk-k" data-a="agent" style="right:8px;top:28px"></span></div>
+          <div class="hk-pane"><span class="hk-t" data-a="p1">Notes · pane 1</span><span class="hk-k" data-a="p1" style="left:8px;top:28px"></span></div>
+          <div class="hk-pane"><span class="hk-t" data-a="p2">Browser · pane 2</span><span class="hk-k" data-a="p2" style="left:8px;top:28px"></span></div>
+        </div></div>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:8px;font-size:var(--fs-sm)"><button type="button" class="btn sm" id="hk-hold">${I("keyboard", 13)}Hold Hyper</button><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="hk-keep"> Keep the map lit</label><span class="muted" id="hk-maphelp">Press and hold the button, or hold Caps Lock while the map has focus.</span></div></div>
+      </div>
+      <div class="set-group"><div class="set-group-head" style="display:flex;align-items:center;gap:12px"><div style="flex:1"><div class="t">Actions</div><div class="s">From the bar's own catalog. Record a chord and any clash is settled while you press it.</div></div><div style="position:relative;width:220px"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 14)}</span><input id="hk-q" class="inp" type="search" placeholder="Find an action" aria-label="Find an action" style="padding-left:30px;width:100%"></div></div>
+        <div style="padding:8px 0 12px"><table class="tbl hk-tbl"><thead><tr><th>Action</th><th>Chord</th><th>Hyper</th><th><span class="mk-sr" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Record</span></th></tr></thead><tbody id="hk-rows"></tbody></table><div id="hk-conf" aria-live="polite"></div></div></div>
+    </div></div></div>
+  </div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal"], sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "notes", title: "Weekly plan" }] }] },
+    title: "Settings", sub: "Shortcuts", island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Shortcuts", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const osKeys = (s) => S.os === "mac" ? s : s.replace(/⌘/g, S.os === "win" ? "Ctrl+" : "Ctrl+").replace(/⌥/g, "Alt+").replace(/⇧/g, "Shift+").replace(/⌃/g, S.os === "win" ? "Win+" : "Super+");
+  function draw() {
+    const q = S.q.toLowerCase();
+    $("#hk-rows").innerHTML = ACT.filter((a) => !q || a.t.toLowerCase().includes(q)).map((a) => `<tr data-id="${a.id}"><td>${esc(a.t)}</td><td>${S.rec === a.id ? `<span class="muted">Press a chord…</span>` : !a.chord ? `<span class="muted">None</span>` : S.os === "mac" ? keys(a.chord) : `<kbd class="kbd">${esc(osKeys(a.chord))}</kbd>`}</td><td>${S.hyper && a.hyper ? `<kbd class="kbd">${esc(H() + a.hyper)}</kbd>` : `<span class="muted">–</span>`}</td><td style="text-align:right"><button type="button" class="btn sm${S.rec === a.id ? " hk-rec" : ""}" data-rec="${a.id}" aria-pressed="${S.rec === a.id}" aria-label="Record a chord for ${esc(a.t)}">${S.rec === a.id ? "Recording" : "Record"}</button></td></tr>`).join("");
+    root.querySelectorAll(".hk-k").forEach((k) => { const a = ACT.find((x) => x.id === k.dataset.a); k.textContent = S.hyper && a.hyper ? H() + a.hyper : osKeys(a.chord) || "None"; });
+    $("#hk-su").textContent = S.hyper ? "Tap it alone and it is still Escape." : "Caps Lock works as Caps Lock. The map shows ordinary chords.";
+    const sw = $("#hk-on"); sw.setAttribute("aria-checked", String(S.hyper)); sw.style.background = S.hyper ? "var(--ok)" : "var(--fill2)"; sw.firstElementChild.style.transform = S.hyper ? "translateX(12px)" : "none";
+    root.querySelectorAll("#hk-os [role=tab]").forEach((b) => { const on = b.dataset.v === S.os; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+  }
+  const lit = (v) => { if (!v && $("#hk-keep").checked) return; $("#hk-map").dataset.lit = v ? "1" : "0"; };
+  const chordOf = (e) => { if (["Shift", "Meta", "Control", "Alt", "CapsLock"].includes(e.key)) return null; const k = e.key === " " ? "Space" : e.key.length === 1 ? e.key.toUpperCase() : e.key; const hyp = e.getModifierState && e.getModifierState("CapsLock") && S.hyper; return hyp ? { hyper: k } : { chord: (e.ctrlKey ? "⌃" : "") + (e.altKey ? "⌥" : "") + (e.shiftKey ? "⇧" : "") + (e.metaKey ? "⌘" : "") + k }; };
+  function settle(id, c) {
+    const a = ACT.find((x) => x.id === id);
+    const clash = ACT.find((x) => x.id !== id && (c.hyper ? x.hyper === c.hyper : x.chord === c.chord));
+    if (!clash) { Object.assign(a, c); S.rec = null; S.conf = null; draw(); Mini.toast({ text: `${a.t}: ${c.hyper ? H() + c.hyper : c.chord}`, icon: "keyboard", ms: 4000 }); return; }
+    S.rec = null; draw();
+    $("#hk-conf").innerHTML = `<div class="hk-conf" role="group" aria-label="Chord clash">${I("warn", 13)}<span><b>${esc(c.hyper ? H() + c.hyper : c.chord)}</b> is ${esc(clash.t)}.</span><span style="flex:1"></span><button type="button" class="btn sm primary" data-swap>Give it to ${esc(a.t)}${clash.hyper || c.hyper ? "" : `, move ${esc(clash.t)} to Hyper`}</button><button type="button" class="btn sm ghost" data-keep>Keep ${esc(clash.t)}</button></div>`;
+    const sw = $("[data-swap]"); sw.focus();
+    sw.addEventListener("click", () => { const before = { a: { ...a }, cl: { ...clash } }; if (c.hyper) { clash.hyper = ""; a.hyper = c.hyper; } else { clash.chord = ""; if (!clash.hyper) clash.hyper = clash.t[0].toUpperCase(); a.chord = c.chord; } $("#hk-conf").innerHTML = ""; draw(); Mini.toast({ text: `${a.t} has ${c.hyper ? H() + c.hyper : c.chord}`, sub: `${clash.t} moved${clash.hyper ? " to " + H() + clash.hyper : ""}.`, icon: "keyboard", ms: 7000, undo: () => { Object.assign(a, before.a); Object.assign(clash, before.cl); draw(); } }); });
+    $("[data-keep]").addEventListener("click", () => { $("#hk-conf").innerHTML = ""; });
+  }
+  root.addEventListener("click", (e) => {
+    const r = e.target.closest("[data-rec]"); if (r) { S.rec = S.rec === r.dataset.rec ? null : r.dataset.rec; $("#hk-conf").innerHTML = ""; draw(); const b = root.querySelector(`[data-rec="${r.dataset.rec}"]`); b && b.focus(); return; }
+    const o = e.target.closest("#hk-os [role=tab]"); if (o) { S.os = o.dataset.v; draw(); return; }
+    if (e.target.closest("#hk-on")) { S.hyper = !S.hyper; draw(); }
+  });
+  root.addEventListener("keydown", (e) => {
+    if (S.rec && e.target.closest("[data-rec]")) { if (e.key === "Escape") { S.rec = null; draw(); return; } const c = chordOf(e); if (c && (c.hyper || /[⌃⌥⌘]/.test(c.chord))) { e.preventDefault(); settle(S.rec, c); } return; }
+    if (e.target === $("#hk-map") && e.key === "CapsLock") lit(true);
+  });
+  root.addEventListener("keyup", (e) => { if (e.target === $("#hk-map") && e.key === "CapsLock") lit(false); });
+  $("#hk-map").addEventListener("blur", () => lit(false));
+  const hold = $("#hk-hold");
+  hold.addEventListener("pointerdown", () => lit(true));
+  ["pointerup", "pointerleave", "pointercancel"].forEach((t) => hold.addEventListener(t, () => lit(false)));
+  hold.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); lit(true); } });
+  hold.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") lit(false); });
+  $("#hk-keep").addEventListener("change", (e) => { if (e.target.checked) lit(true); else { $("#hk-map").dataset.lit = "0"; } });
+  $("#hk-q").addEventListener("input", (e) => { S.q = e.target.value; draw(); });
+  draw();
+})();
+</script>
+</body>
+</html>

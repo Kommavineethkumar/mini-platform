@@ -1,0 +1,127 @@
+// Putting a snippet or symbol at the cursor (flow SRC-11; CONTRACT § 5, "Inserting text at the cursor"). The person opens the
+// command palette while typing in a pane, picks a snippet or a symbol, and it lands where they were typing instead of on the
+// clipboard. The shell cannot reach into a sandboxed frame, so it asks the pane's app: shell → app `command text.insert {text}`.
+// The app puts the text at the caret of the field that has focus in its document (an input, a textarea or an editable
+// region; never a password field, a read-only or a disabled one) and answers `{inserted}`. With no such field it inserts
+// nothing and answers `{inserted: false}`, and the shell copies instead, as it always did.
+//
+// Only the person's own pick in the palette sends it: no manifest can declare it (action ids end in a version), so the host
+// never routes it, and the SDK refuses one that carries an invocation, a task or an actor (a run's call). Shared by the SDK,
+// which inserts, and the shell, which asks.
+
+/** Shell → app: insert this text at the caret of the focused field. */
+export const TEXT_INSERT = "text.insert";
+
+/** The most text one request may carry. */
+export const TEXT_INSERT_MAX = 20_000;
+
+export interface TextInsertRequest { text: string }
+export interface TextInsertAnswer { inserted: boolean }
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The args checked: a string of 1 to TEXT_INSERT_MAX characters. Null otherwise. */
+export function parseTextInsertRequest(v: unknown): TextInsertRequest | null {
+  if (!isObj(v) || typeof v.text !== "string") return null;
+  if (!v.text || v.text.length > TEXT_INSERT_MAX) return null;
+  return { text: v.text };
+}
+
+/** The app's answer read strictly: only `inserted: true` counts. */
+export function parseTextInsertAnswer(v: unknown): TextInsertAnswer {
+  return { inserted: isObj(v) && v.inserted === true };
+}
+
+/** Input types that take text at a caret (`setRangeText` works on these; `email` and `number` throw in some engines). */
+const TEXT_TYPES = new Set(["", "text", "search", "url", "tel"]);
+
+type Field = HTMLInputElement | HTMLTextAreaElement;
+
+/** A text input or a textarea that takes typing: never a password field, a read-only or disabled one. */
+export function isTextBox(el: Element | null | undefined): el is Field {
+  if (!el) return false;
+  if (el.tagName === "TEXTAREA") return !(el as HTMLTextAreaElement).readOnly && !(el as HTMLTextAreaElement).disabled;
+  if (el.tagName !== "INPUT") return false;
+  const i = el as HTMLInputElement;
+  return TEXT_TYPES.has((i.getAttribute("type") ?? "").toLowerCase()) && !i.readOnly && !i.disabled;
+}
+
+/** An editable region (contenteditable). */
+export function isEditableRegion(el: Element | null | undefined): el is HTMLElement {
+  if (!el || el.tagName === "INPUT" || el.tagName === "TEXTAREA") return false;
+  const h = el as HTMLElement;
+  if (h.isContentEditable === true) return true;
+  const v = h.getAttribute?.("contenteditable");
+  return v === "" || v === "true" || v === "plaintext-only";
+}
+
+/** A field that may take text at its caret: a text box or an editable region. */
+export const isTypingField = (el: Element | null | undefined): boolean => isTextBox(el) || isEditableRegion(el);
+
+/** Where the caret was in a field, kept before something else took focus. */
+export type SavedCaret = { start: number; end: number } | Range | null | undefined;
+
+function inputEvent(el: Element, text: string): Event {
+  const win = el.ownerDocument?.defaultView as (Window & typeof globalThis) | null | undefined;
+  const IE = win?.InputEvent ?? (typeof InputEvent === "function" ? InputEvent : undefined);
+  const E = win?.Event ?? Event;
+  return IE ? new IE("input", { bubbles: true, inputType: "insertText", data: text }) : new E("input", { bubbles: true });
+}
+
+/** The browser's own insert, which keeps the field's undo history. False where the engine does not do it. */
+function nativeInsert(doc: Document, text: string): boolean {
+  try { return typeof doc.execCommand === "function" && doc.execCommand("insertText", false, text) === true; } catch { return false; }
+}
+
+/**
+ * Put `text` at the caret of `el` (replacing what is selected there), with the caret after it, and tell the page with an
+ * `input` event, as typing would. `saved` is where the caret was when focus left the field (else its current place, else its
+ * end). Focuses the field first. True when the text is in.
+ */
+export function insertAtCaret(el: Element, text: string, saved?: SavedCaret): boolean {
+  if (!text || !el.isConnected) return false;
+  const doc = el.ownerDocument;
+  try {
+    if (isTextBox(el)) {
+      const len = el.value.length;
+      const keep = saved && !("collapse" in saved) ? saved : null;
+      const start = Math.min(keep?.start ?? el.selectionStart ?? len, len);
+      const end = Math.max(start, Math.min(keep?.end ?? el.selectionEnd ?? start, len));
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(start, end);
+      const before = el.value;
+      if (doc.activeElement === el && nativeInsert(doc, text) && el.value !== before) return true;
+      el.value = before; // an engine that half did it: start again from what was there
+      el.setRangeText(text, start, end, "end");
+      el.setSelectionRange(start + text.length, start + text.length); // some engines leave the caret at the very end
+      el.dispatchEvent(inputEvent(el, text));
+      return true;
+    }
+    if (isEditableRegion(el)) {
+      const sel = doc.getSelection?.() ?? doc.defaultView?.getSelection?.() ?? null;
+      el.focus({ preventScroll: true });
+      let range: Range | null = saved && "collapse" in saved && el.contains(saved.commonAncestorContainer) ? saved.cloneRange() : null;
+      if (!range && sel && sel.rangeCount && el.contains(sel.getRangeAt(0).commonAncestorContainer)) range = sel.getRangeAt(0).cloneRange();
+      if (!range) { range = doc.createRange(); range.selectNodeContents(el); range.collapse(false); }
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      const before = el.innerHTML;
+      if (nativeInsert(doc, text) && el.innerHTML !== before) return true;
+      range.deleteContents();
+      const node = doc.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      el.dispatchEvent(inputEvent(el, text));
+      return true;
+    }
+  } catch { /* a field that would not take it */ }
+  return false;
+}
+
+/** The element that has focus in `doc`, through open shadow roots. */
+export function focusedIn(doc: Document): Element | null {
+  let a: Element | null = doc.activeElement;
+  while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+  return a && a !== doc.body && a !== doc.documentElement ? a : null;
+}

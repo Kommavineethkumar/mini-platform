@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { checkEntryKin } from "@mini/types";
 import { buildEntries, CommandError, diffEntries, planAction, planCommand, tabActions, tabToEntry, wakeEntries, MAX_ENTRIES } from "./sidebar";
-import { emptyTabs, tabsReducer as r } from "./tabs";
+import { emptyTabs, restoreTabs, tabsReducer as r } from "./tabs";
 import type { TabAction } from "./tabs";
 import type { TabsState } from "./types";
 
@@ -89,6 +90,18 @@ describe("diffing against what the host holds", () => {
     expect(d2.upsert.map((e) => e.id)).toEqual(["a"]);
     expect(d2.remove).toEqual(["b"]);
     expect(diffEntries(d2.json, buildEntries(s, { now: 1 })).upsert).toEqual([]);
+  });
+
+  it("keeps the thumbnail out of the serialised body and still sends an entry whose thumbnail changed", () => {
+    const s = open(emptyTabs(), "a");
+    const thumbA = `data:image/jpeg;base64,${"A".repeat(2000)}`;
+    const d1 = diffEntries(new Map(), buildEntries(s, { now: 1, thumbs: { a: thumbA } }));
+    const sent = d1.json.get("a");
+    expect(sent?.thumb).toBe(thumbA);
+    expect(sent?.body).not.toContain("base64");
+    expect(diffEntries(d1.json, buildEntries(s, { now: 1, thumbs: { a: thumbA } })).upsert).toEqual([]);
+    const d2 = diffEntries(d1.json, buildEntries(s, { now: 1, thumbs: { a: `data:image/jpeg;base64,${"B".repeat(2000)}` } }));
+    expect(d2.upsert.map((e) => e.id)).toEqual(["a"]);
   });
 });
 
@@ -250,4 +263,83 @@ it("omits non-host sidebar URLs (e.g. data: or whitespace) so publish never fail
   const s = open(emptyTabs(), "a", { url: "data:text/html,<h1>Hi</h1>" });
   const entry = buildEntries(s, { now: 1000 })[0];
   expect(entry.url).toBeUndefined();
+});
+
+describe("kin: the opener as `from` (CONTRACT § 3.4, ROOMS-SPEC.md 3.8)", () => {
+  it("a tab opened from another tab publishes from: opened with the opener's id", () => {
+    const s = open(open(emptyTabs(), "a", {}, 1000), "b", { parentId: "a", activate: false }, 2000);
+    const e = Object.fromEntries(buildEntries(s, { now: 3000 }).map((x) => [x.id, x]));
+    expect(e.b!.from).toEqual([{ rel: "opened", id: "a" }]);
+    expect(e.a!.from).toBeUndefined(); // opened by the person, not from a tab
+    expect(JSON.stringify(e.b!.from)).not.toMatch(/a\.example|Title a/); // ids only
+  });
+
+  it("an agent's new tab opened from a tab says so too", () => {
+    const s = open(open(emptyTabs(), "a"), "b", { parentId: "a", agent: true, activate: false });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toEqual([{ rel: "opened", id: "a" }]);
+  });
+
+  it("never for a private tab, and never towards one", () => {
+    let s = open(open(emptyTabs(), "a"), "p", { parentId: "a", private: true });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "p")!.from).toBeUndefined();
+    s = open(open(emptyTabs(), "q", { private: true }), "b", { parentId: "q" });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toBeUndefined();
+  });
+
+  it("no link once the opener is closed, or for a self-parent", () => {
+    let s = open(open(emptyTabs(), "a"), "b", { parentId: "a" });
+    s = r(s, { type: "close", id: "a" } as TabAction);
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toBeUndefined();
+    s = open(emptyTabs(), "c", { parentId: "c" });
+    expect(buildEntries(s, { now: 1 })[0]!.from).toBeUndefined();
+  });
+
+  it("what it publishes is what the host keeps: every entry passes the shared kin check unchanged", () => {
+    // A chain a -> b -> c, a private tab opened from c, and a tab opened from the private one: the host's check
+    // (checkEntryKin, run by crates/mini-host on the same cases) must keep each from exactly as sent.
+    let s = open(open(open(emptyTabs(), "a"), "b", { parentId: "a" }), "c", { parentId: "b" });
+    s = open(open(s, "p", { parentId: "c", private: true }), "d", { parentId: "p" });
+    const entries = buildEntries(s, { now: 1 });
+    for (const e of JSON.parse(JSON.stringify(entries)) as typeof entries) {
+      const kept = checkEntryKin(e);
+      expect(kept.ok).toBe(true);
+      expect(kept.ok && kept.from).toEqual(e.from ?? undefined);
+    }
+    expect(entries.map((e) => [e.id, e.from?.[0]?.id ?? null])).toEqual([["a", null], ["b", "a"], ["c", "b"], ["p", null], ["d", null]]);
+  });
+
+  it("the link reaches the host with the entry, and the headless wake-up keeps it", () => {
+    const s = open(open(emptyTabs(), "a"), "b", { parentId: "a" });
+    const first = diffEntries(new Map(), buildEntries(s, { now: 1 }));
+    expect(first.upsert.find((x) => x.id === "b")!.from).toEqual([{ rel: "opened", id: "a" }]);
+    expect(diffEntries(first.json, buildEntries(s, { now: 1 })).upsert).toEqual([]); // stable: no re-send
+    expect(wakeEntries(s, [], ["b"], 1)[0]!.from).toEqual([{ rel: "opened", id: "a" }]);
+  });
+});
+
+describe("kin: a tab copy Passing paper opened is `forked` from the tab it copied (CONTRACT § 3.4, § 5)", () => {
+  it("publishes forked to the original while it is open, ids only, and the host keeps it unchanged", () => {
+    const s = open(open(emptyTabs(), "a", {}, 1000), "b", { forkedFrom: "a", after: "a", activate: false }, 2000);
+    const b = buildEntries(s, { now: 3000 }).find((x) => x.id === "b");
+    expect(b?.from).toEqual([{ rel: "forked", id: "a" }]);
+    expect(checkEntryKin(JSON.parse(JSON.stringify(b)))).toEqual({ ok: true, from: [{ rel: "forked", id: "a" }] });
+    expect(buildEntries(s, { now: 3000 }).find((x) => x.id === "a")?.from).toBeUndefined();
+    expect(wakeEntries(s, [], ["b"], 1)[0]?.from).toEqual([{ rel: "forked", id: "a" }]);
+  });
+
+  it("keeps it through a reload from storage, and drops it once the original is closed", () => {
+    let s = open(open(emptyTabs(), "a"), "b", { forkedFrom: "a" });
+    s = restoreTabs(JSON.parse(JSON.stringify(s)), "shared");
+    expect(s.tabs.find((t) => t.id === "b")?.forkedFrom).toBe("a");
+    s = r(s, { type: "close", id: "a" } as TabAction);
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
+  });
+
+  it("never on a private or agent tab, never towards a private one, never to itself", () => {
+    expect(open(open(emptyTabs(), "a"), "p", { forkedFrom: "a", private: true }).tabs.find((t) => t.id === "p")).not.toHaveProperty("forkedFrom");
+    expect(open(open(emptyTabs(), "a"), "g", { forkedFrom: "a", agent: true }).tabs.find((t) => t.id === "g")).not.toHaveProperty("forkedFrom");
+    expect(open(emptyTabs(), "c", { forkedFrom: "c" }).tabs[0]).not.toHaveProperty("forkedFrom");
+    const s = open(open(emptyTabs(), "q", { private: true }), "b", { forkedFrom: "q" });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")?.from).toBeUndefined();
+  });
 });

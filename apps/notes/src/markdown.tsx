@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import type { ComponentChildren } from "preact";
+import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 
@@ -15,6 +15,11 @@ export interface MarkdownProps {
   /** Whether a note with this title exists: links to missing notes are shown as such. */
   hasNote?: (title: string) => boolean;
   readOnly?: boolean;
+  /**
+   * A link to `url` was pressed. Answer true when it was handled (Kin: opened in Mini's Browser naming the note), and the
+   * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
+   */
+  onLink?: (url: string) => boolean;
 }
 
 type Line = { text: string; n: number };
@@ -37,12 +42,18 @@ const INLINE = [
   "(https?:\\/\\/[^\\s<>\\])]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
 ].join("|");
+const INLINE_RE = new RegExp(INLINE, "g");
+const TAIL_PUNCT = /[.,;:!?'"]+$/;
+const TAG_TRAIL = /[/-]+$/;
+const DIGIT_RE = /\d/;
+
+/** A link's press: handed to `onLink` first, and kept from opening as a plain link only when that handled it. */
+const follow = (url: string, c: Ctx) => (c.onLink ? (e: MouseEvent) => { if (c.onLink?.(url)) e.preventDefault(); } : undefined);
 
 function inline(text: string, c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const re = new RegExp(INLINE, "g");
   let at = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(INLINE_RE)) {
     const i = m.index ?? 0;
     if (i > at) out.push(text.slice(at, i));
     at = i + m[0].length;
@@ -59,18 +70,18 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       const url = safeUrl(m[6]);
       const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
     else if (m[8] !== undefined) out.push(<del>{inline(m[8], c)}</del>);
     else if (m[9] !== undefined) out.push(<em>{inline(m[9], c)}</em>);
     else if (m[10] !== undefined) {
-      const tail = m[10].match(/[.,;:!?'"]+$/)?.[0] ?? "";
+      const tail = m[10].match(TAIL_PUNCT)?.[0] ?? "";
       const raw = tail ? m[10].slice(0, -tail.length) : m[10];
       const url = safeUrl(raw);
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer">{raw}</a> : raw);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{raw}</a> : raw);
       if (tail) out.push(tail);
     } else if (m[12] !== undefined) {
-      const tag = m[12].replace(/[/-]+$/, "");
+      const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
       out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
@@ -97,6 +108,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     const fence = text.match(FENCE);
     if (fence) {
+      const at = lines[i]?.n;
       const body: string[] = [];
       i++;
       while (i < lines.length) {
@@ -105,7 +117,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         body.push(lines[i]!.text); i++;
       }
       const lang = fence[2]!.trim().split(/\s+/)[0];
-      out.push(<pre class="md-code" data-lang={lang || undefined} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
+      out.push(<pre class="md-code" data-lang={lang || undefined} data-block-line={at} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
       continue;
     }
 
@@ -113,28 +125,32 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     if (h) {
       const level = h[1]!.length;
       const kids = inline(h[2]!, c);
-      out.push(level === 1 ? <h1>{kids}</h1> : level === 2 ? <h2>{kids}</h2> : level === 3 ? <h3>{kids}</h3> : level === 4 ? <h4>{kids}</h4> : level === 5 ? <h5>{kids}</h5> : <h6>{kids}</h6>);
+      // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
+      const n = lines[i]!.n;
+      out.push(level === 1 ? <h1 data-line={n} data-block-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n} data-block-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n} data-block-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n} data-block-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n} data-block-line={n}>{kids}</h5> : <h6 data-line={n} data-block-line={n}>{kids}</h6>);
       i++; continue;
     }
 
-    if (RULE.test(text)) { out.push(<hr />); i++; continue; }
+    if (RULE.test(text)) { out.push(<hr data-block-line={lines[i]?.n} />); i++; continue; }
 
     if (QUOTE.test(text)) {
       const inner: Line[] = [];
+      const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote>{blocks(inner, { ...c, readOnly: true })}</blockquote>);
+      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true })}</blockquote>);
       continue;
     }
 
     if (isTableStart(lines, i)) {
       const head = cells(text);
+      const at = lines[i]?.n;
       const align = cells(lines[i + 1]!.text).map(alignOf);
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { rows.push(cells(lines[i]!.text)); i++; }
       out.push(
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0}>
+        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={at}>
           <table>
             <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{inline(h2, c)}</th>)}</tr></thead>
             <tbody>{rows.map((r) => <tr>{head.map((_, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{inline(r[k] ?? "", c)}</td>)}</tr>)}</tbody>
@@ -156,13 +172,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
           const done = task[2] !== " ";
           const body = task[3]!.slice(1).trim();
           items.push(
-            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n}>
+            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? inline(body, c) : <span class="md-faint">Empty task</span>}</span>} />
             </li>,
           );
         } else {
-          const ordered = /\d/.test(m[2]!);
-          items.push(<li style={style}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
+          const ordered = DIGIT_RE.test(m[2]!);
+          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
         }
         i++;
       }
@@ -171,19 +187,34 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     }
 
     const para: ComponentChildren[] = [];
+    const at = lines[i]?.n;
     while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !startsBlock(lines, i))) {
       if (para.length) para.push(<br />);
       para.push(...inline(lines[i]!.text.trim(), c));
       i++;
     }
-    out.push(<p>{para}</p>);
+    out.push(<p data-block-line={at}>{para}</p>);
   }
   return out;
 }
 
-/** The rendered note. Lines are numbered from 0 as they sit in `text`, matching `toggleTaskLine`. */
-export function Markdown({ text, ...c }: MarkdownProps) {
-  const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-  const out = blocks(lines, c);
-  return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
+/** The rendered note. Memoized so unrelated renders skip re-parsing. Lines are numbered from 0 matching `toggleTaskLine`. */
+export class Markdown extends Component<MarkdownProps> {
+  shouldComponentUpdate(next: MarkdownProps) {
+    const p = this.props;
+    return (
+      next.text !== p.text ||
+      next.onToggleTask !== p.onToggleTask ||
+      next.onWikiLink !== p.onWikiLink ||
+      next.onTag !== p.onTag ||
+      next.hasNote !== p.hasNote ||
+      next.readOnly !== p.readOnly ||
+      next.onLink !== p.onLink
+    );
+  }
+  render({ text, ...c }: MarkdownProps) {
+    const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
+    const out = blocks(lines, c);
+    return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
+  }
 }

@@ -34,15 +34,19 @@ afterEach(() => { if (root) { render(null, root); root.remove(); root = undefine
 
 const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const type = (el: HTMLTextAreaElement, text: string) => act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
-const click = (label: string) => act(async () => { (Array.from(root!.querySelectorAll("button")).find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label) as HTMLElement).click(); });
+const click = (label: string) => act(async () => { (Array.from(need(root, "root").querySelectorAll("button")).find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label) as HTMLElement).click(); });
 
 async function open(draft = draftOf("focus"), store = new Store(null)) {
   root = document.createElement("div");
   document.body.append(root);
   const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
-  await act(async () => { render(h(App, { initial: draft, host }), root!); });
-  await click("Code / Advanced");
-  return { editor: root.querySelector("textarea.code") as HTMLTextAreaElement, frame: root.querySelector("iframe")! };
+  await act(async () => { render(h(App, { initial: draft, host }), need(root, "root")); });
+  await click("Code");
+  await vi.waitFor(() => {
+    expect(need(root, "root").querySelector("textarea.code")).toBeTruthy();
+    expect(need(root, "root").querySelector("iframe")).toBeTruthy();
+  });
+  return { editor: root.querySelector("textarea.code") as HTMLTextAreaElement, frame: need(root.querySelector("iframe"), "root.querySelector('iframe')") };
 }
 
 describe("a keystroke in a large draft", () => {
@@ -66,7 +70,7 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     const store = new Store({ get: async () => undefined, set });
     const start = draftOf("focus");
     const { editor, frame } = await open(start, store);
-    const first = frame.getAttribute("srcdoc")!;
+    const first = need(frame.getAttribute("srcdoc"), "frame.getAttribute('srcdoc')");
 
     await type(editor, editor.value + "\n// one");
     await type(editor, editor.value + "\n// two");
@@ -76,7 +80,7 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     expect(set).not.toHaveBeenCalled();
 
     await wait(450);
-    const typed = frame.getAttribute("srcdoc")!;
+    const typed = need(frame.getAttribute("srcdoc"), "frame.getAttribute('srcdoc')");
     expect(typed).toContain("// three");
     expect(typed).not.toBe(first);
     const saved = set.mock.calls.find(([key]) => String(key).startsWith("project:"));
@@ -91,12 +95,17 @@ describe("typing, with the preview, the problems, the save and undo", () => {
   it("updates the colour problem and the readiness check as the stylesheet is typed", async () => {
     const { editor } = await open();
     await click("Styles");
-    const css = root!.querySelector("textarea.code") as HTMLTextAreaElement;
+    const css = need(root, "root").querySelector("textarea.code") as HTMLTextAreaElement;
     expect(editor).toBe(css);
-    expect(root!.querySelector(".ed-issues")).toBeNull();
+    expect(need(root, "root").querySelector(".ed-issues")).toBeNull();
     await type(css, ".x {\n  color: #ff0000;\n}\n" + css.value);
-    expect(root!.querySelector(".ed-issues")?.textContent).toContain("src/styles.css line 2 writes the colour #ff0000");
-    await click("Check");
-    expect(root!.textContent).toContain("Line 2: color uses #ff0000");
+    expect(need(root, "root").querySelector(".ed-issues")?.textContent).toContain("src/styles.css line 2 writes the colour #ff0000");
+    await click("Readiness");
+    expect(need(root, "root").textContent).toContain("Line 2: color uses #ff0000");
   });
 });
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

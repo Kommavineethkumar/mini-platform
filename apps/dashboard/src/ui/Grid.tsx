@@ -10,10 +10,14 @@ import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
 import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
-import { EditWidget } from "./EditWidget";
+import { useLazy } from "./lazy";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
+import { DashCallScope } from "./copyCall";
+import { NEEDS_YOU_REGION } from "../pointParts";
+
+const loadEditWidget = () => import("./EditWidget");
 
 export function Grid() {
   const store = useStore();
@@ -22,16 +26,19 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  useLayoutEffect(() => { ctl.update(doc.items, editing); });
+  useLayoutEffect(() => { ctl.update(doc.items, editing); }, [ctl, doc.items, editing]);
   const ed = editSignal.value;
   const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
+  const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
   return (
     <>
+      <DashCallScope store={store}>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
         {doc.items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={doc.items.length} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
-      {ed && edInst && <EditWidget inst={edInst} x={ed.x} y={ed.y} onClose={() => (editSignal.value = null)} />}
+      </DashCallScope>
+      {ed && edInst && editMod && <editMod.EditWidget inst={edInst} x={ed.x} y={ed.y} onClose={() => (editSignal.value = null)} />}
     </>
   );
 }
@@ -69,9 +76,14 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   return (
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
-      aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : -1}
-      onPointerDown={(e) => { if (editing && !(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id); }}
+      {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
+      aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
+      onPointerDown={(e) => {
+        if (!editing) { store.writer?.press(inst.id); return; } // Dashboard that writes itself: a press means the widget is in use
+        if (!(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id);
+      }}
       onKeyDown={(e) => {
+        if (!editing && (e.key === "Enter" || e.key === " ")) store.writer?.press(inst.id);
         if (!editing || e.target !== e.currentTarget) return;
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10") || e.key === "Enter") { e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openEdit(inst.id, { x: r.right - 300, y: r.top + 12 }); return; }
         ctl.key(e, inst.id);
@@ -114,7 +126,7 @@ const NOOP: Actions = { open: () => {}, run: async () => false };
  */
 export function tileView(store: Store, inst: Instance, st: WState, act: Actions, retry?: () => void): { data?: WgData; body?: ComponentChildren; footer?: ComponentChildren; act?: ReturnType<typeof kitActions> } {
   const doRetry = retry ?? (() => store.refresh(inst.id));
-  const footer = <StateLines st={st} retry={doRetry} />;
+  const footer = <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
   if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
@@ -126,11 +138,11 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   return { body: <AudienceView data={st.data as WidgetData} privacy={privacy} act={act} size={inst.size} />, footer };
 }
 
-function StateLines({ st, retry }: { st: WState; retry: () => void }) {
+function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; diagnose: () => void }) {
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
-      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} />}
+      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} action={{ label: "Open Diagnostics", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
     </>
   );

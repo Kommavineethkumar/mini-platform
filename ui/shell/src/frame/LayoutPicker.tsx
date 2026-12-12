@@ -4,21 +4,26 @@
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, Popover } from "@mini/kit";
+import { Chip, Icon, Popover, Checkbox } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
 import { columns, dockOf, swapColumns, type Mode } from "../state/layout";
 import { itemTitle, layout, maxPanes, replaceLayout, dockSpan } from "../state/store";
 import {
-  ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, isLayoutActive, applySavedLayout, deleteSavedLayout, layoutHint, saveCurrentLayout, savedLayouts, slotWeights,
-  suggestName, togglePinLayout, updateSavedLayout, type SavedLayout,
+  ARRANGEMENT_PRESETS, MAX_NAME, activeArrangement, applyArrangement, isLayoutActive, applySavedLayout, deleteSavedLayoutUndoable, layoutHint, renameSavedLayoutChecked, saveCurrentLayout,
+  savedLayouts, slotWeights, suggestName, togglePinLayout, updateSavedLayout, type SavedLayout,
 } from "../state/savedLayouts";
 import {
   acceptProposal, applyBundle, bundleFor, captureCurrent, cloneTeam, followTeam, following, keepMine, loadReceived, loadTeam, manageable, openShare, portalTarget,
   propose, proposals, readLayoutFile, saveCopy, sharedWithMe, team, teamError, type Received,
 } from "../state/sharedLayouts";
 import { toast } from "../state/store";
+import { labIntentTile } from "../state/labSignals";
+import { lazyComponent } from "./lazy";
+
+// Intent tiling (labs.intenttile) loads only once its lab is on and the menu opens.
+const IntentTileField = lazyComponent(() => import("./IntentTile").then((m) => m.IntentTileField));
 
 // ---------------------------------------------------------------- shared sections
 const partList = (r: Received) => (r.decoded.ok ? partsOf(r.decoded.bundle).map((k) => PART_LABEL[k]).join(", ") : "");
@@ -32,7 +37,7 @@ function ReceivedRow({ r, run, manager }: { r: Received; run: (f: () => void) =>
         <span class="lp-apply" title={r.decoded.ok ? partList(r) : r.decoded.message}><Icon name={manager ? "users" : "user"} size={13} /><span class="lp-name">{name}</span><span class="lp-from">{r.sender}</span></span>
         <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Preview ${name}`} aria-expanded={open} title="Preview" onClick={() => setOpen(!open)}><Icon name="eye" size={13} /></button>
         {!manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Save a copy of ${name}`} title="Save a copy" onClick={() => saveCopy(r.decoded)}><Icon name="download" size={13} /></button>}
-        {!manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Apply ${name}`} title="Apply" onClick={run(() => void applyBundle(r.decoded))}><Icon name="check" size={13} /></button>}
+        {!manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Apply ${name}`} title="Apply" onClick={run(() => void applyBundle(r.decoded, r.sender))}><Icon name="check" size={13} /></button>}
         {manager && r.decoded.ok && <button type="button" role="menuitem" class="lp-ib" style={{ opacity: 1 }} aria-label={`Make ${name} the team layout`} title="Make this the team layout"
           onClick={run(() => void acceptProposal(r).then((x) => x && toast(x.message, { icon: x.ok ? "check" : "warn" })))}><Icon name="check" size={13} /></button>}
       </div>
@@ -55,22 +60,56 @@ function TeamSection({ run }: { run: (f: () => void) => () => void }) {
       <div class="lp-team">
         <div class="lp-team-row">
           <Icon name="users" size={13} /><span class="lp-name">{t.bundle.name}</span>
-          <span class={`lp-badge${t.mode === "fixed" ? " apps" : ""}`}>{t.mode === "fixed" ? "Fixed" : follow ? "Following" : "Suggested"}</span>
+          <Chip size="sm" class="lp-badge" tone={t.mode === "fixed" ? "ok" : "neutral"}>{t.mode === "fixed" ? "Fixed" : follow ? "Following" : "Suggested"}</Chip>
         </div>
         <div class="lp-note">{t.mode === "fixed"
           ? "Set by your team: the parts it covers cannot be changed here."
           : follow ? "You are using the team layout. Your own edits take over once you save them." : "Your own layout is in use. Switch to the team's any time."}</div>
         <div class="lp-team-row">
           {t.mode === "suggested" && (follow
-            ? <button type="button" class="lp-chip" onClick={run(keepMine)}>Use my layout</button>
-            : <button type="button" class="lp-chip" onClick={run(followTeam)}>Use team layout</button>)}
-          <button type="button" class="lp-chip" onClick={() => cloneTeam()}><Icon name="copy" size={12} />Make my own copy</button>
+            ? <Chip onClick={run(keepMine)}>Use my layout</Chip>
+            : <Chip onClick={run(followTeam)}>Use team layout</Chip>)}
+          <Chip icon="copy" onClick={() => cloneTeam()}>Make my own copy</Chip>
         </div>
       </div>
     </>
   );
 }
 
+
+// ---------------------------------------------------------------- rename (SHL-15)
+/**
+ * A saved layout's name as an inline field: Enter saves, Escape cancels (the picker stays open: the field owns that key,
+ * `data-own-escape`), an empty name or one another saved layout has is refused in plain words under the field.
+ */
+export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: boolean) => void }) {
+  const [value, setValue] = useState(s.name);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { const el = input.current; el?.focus({ preventScroll: true }); el?.select(); }, []);
+  const save = () => {
+    const r = renameSavedLayoutChecked(s.id, value);
+    if (r.ok) onDone(r.name !== s.name);
+    else { setError(r.message); input.current?.focus(); }
+  };
+  const errId = `lp-rename-err-${s.id}`;
+  return (
+    <div class="lp-rename">
+      <div class="lp-rename-row">
+        <SavedGlyph s={s} w={26} h={18} />
+        <input ref={input} class="lp-input" type="text" data-own-escape="" aria-label={`New name for ${s.name}`} value={value} maxLength={MAX_NAME}
+          aria-invalid={error ? "true" : undefined} aria-describedby={error ? errId : undefined}
+          onInput={(e) => { setValue((e.currentTarget as HTMLInputElement).value); setError(null); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") { e.preventDefault(); save(); }
+            else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); }
+          }} />
+        <button type="button" class="lp-savebtn" onClick={save}>Rename</button>
+      </div>
+      {error && <div id={errId} class="lp-rename-err" role="alert">{error}</div>}
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------- the preview glyph
 /** A tiny picture of an arrangement: its columns at their ratios and the dock under them. */
@@ -116,6 +155,13 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   const [includeApps, setIncludeApps] = useState(hasViews);
   const [pin, setPin] = useState(false);
   const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Leaving a rename puts focus back on that row's Rename button, so the keyboard keeps its place in the picker.
+  const endRename = (id: string) => () => {
+    setRenaming(null);
+    setTimeout(() => [...(list.current?.querySelectorAll<HTMLElement>("[data-rename]") ?? [])].find((b) => b.dataset.rename === id)?.focus({ preventScroll: true }), 0);
+  };
   const placeholder = suggestName(l, max, (i) => itemTitle(i).app, includeApps && hasViews, saved.map((s) => s.name));
   const run = (f: () => void) => () => { onClose(); f(); };
   const portal = portalTarget.value;
@@ -136,6 +182,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   return (
     <Popover x={x} y={y} width={328} onClose={onClose} label="Arrange and saved layouts">
       <div class="lp">
+        {/* Intent tiling (labs.intenttile): say what you are doing, see the arrangement and why, then Arrange. */}
+        {labIntentTile.value && <IntentTileField glyph={LayoutGlyph} onDone={onClose} />}
         <div class="lp-h">Split &amp; pane arrangements</div>
         <div class="lp-grid">
           {ARRANGEMENT_PRESETS.map((p) => {
@@ -167,13 +215,13 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         <div class="lp-h">Saved layouts</div>
         {saved.length === 0 && <div class="lp-empty">Save the arrangement on screen to bring it back in one click, or pin it to the sidebar.</div>}
         {saved.length > 0 && (
-          <div class="lp-saved" role="group" aria-label="Saved layouts">
-            {saved.map((s) => { const on = isLayoutActive(s); return (
+          <div ref={list} class="lp-saved" role="group" aria-label="Saved layouts">
+            {saved.map((s) => { const on = isLayoutActive(s); if (renaming === s.id) return <RenameField key={s.id} s={s} onDone={endRename(s.id)} />; return (
               <div key={s.id} class={`lp-row${on ? " on" : ""}`}>
                 <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
                   <span class="lp-name">{s.name}</span>
-                  <span class={`lp-badge${s.kind !== "structure" ? " apps" : ""}`}>{s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</span>
+                  <Chip size="sm" class="lp-badge" tone={s.kind !== "structure" ? "ok" : "neutral"}>{s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</Chip>
                 </button>
                 <button type="button" role="menuitem" class={`lp-ib${s.pinned ? " pinned" : ""}`} aria-label={s.pinned ? `Unpin ${s.name} from sidebar` : `Pin ${s.name} to sidebar`} title={s.pinned ? "Unpin from sidebar" : "Pin to sidebar"} onClick={() => togglePinLayout(s.id)}>
                   <Icon name="pin" size={13} />
@@ -196,7 +244,10 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                     <Icon name="upload" size={13} />
                   </button>
                 )}
-                <button type="button" role="menuitem" class="lp-ib danger" aria-label={`Delete ${s.name}`} title="Delete" onClick={() => deleteSavedLayout(s.id)}>
+                <button type="button" role="menuitem" class="lp-ib" data-rename={s.id} aria-label={`Rename ${s.name}`} title="Rename…" onClick={() => setRenaming(s.id)}>
+                  <Icon name="edit" size={13} />
+                </button>
+                <button type="button" role="menuitem" class="lp-ib danger" aria-label={`Delete ${s.name}`} title="Delete (with Undo)" onClick={() => deleteSavedLayoutUndoable(s.id)}>
                   <Icon name="trash" size={13} />
                 </button>
               </div>
@@ -217,8 +268,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </>
         )}
         <div class="lp-quick">
-          {portal && <button type="button" class="lp-chip" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}><Icon name="send" size={12} />Share what's on screen…</button>}
-          <button type="button" class="lp-chip" onClick={() => file.current?.click()}><Icon name="file" size={12} />Open a layout file…</button>
+          {portal && <Chip icon="send" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}>Share what's on screen…</Chip>}
+          <Chip icon="file" onClick={() => file.current?.click()}>Open a layout file…</Chip>
           <input ref={file} class="lp-file" type="file" accept=".json,application/json" aria-label="Open a layout file" onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void openFile(el.files?.[0]); el.value = ""; }} />
         </div>
 
@@ -228,12 +279,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             <input class="lp-input" type="text" aria-label="Layout name" placeholder={placeholder} value={name} maxLength={60} onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
           </div>
           <div class="lp-save-row">
-            <label class={`lp-check${hasViews ? "" : " off"}`}>
-              <input type="checkbox" checked={includeApps && hasViews} disabled={!hasViews} onChange={(e) => setIncludeApps((e.currentTarget as HTMLInputElement).checked)} />Include open apps
-            </label>
-            <label class="lp-check">
-              <input type="checkbox" checked={pin} onChange={(e) => setPin((e.currentTarget as HTMLInputElement).checked)} />Pin to sidebar
-            </label>
+            <Checkbox checked={includeApps && hasViews} disabled={!hasViews} onChange={setIncludeApps} label="Include open apps" />
+            <Checkbox checked={pin} onChange={setPin} label="Pin to sidebar" />
             <span class="grow" />
             <button type="button" class="lp-savebtn ghost" disabled={!hasViews} title="Save the apps and their arrangement, without their content, to start a new workspace from" onClick={() => save(true)}>Save as recipe</button>
             <button type="submit" class="lp-savebtn">Save layout</button>

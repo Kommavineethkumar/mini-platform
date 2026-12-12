@@ -1,6 +1,7 @@
 // System prompt and result shaping.
 import { worktreePrompt } from "./worktree";
 import { goalPrompt } from "./goal";
+import { SURFACE_PROMPT_LINE } from "./surface";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions, type Source } from "./types";
 import { sanitizeToolName } from "./tools";
 
@@ -16,7 +17,7 @@ export interface PromptExtras {
   /** The skills block, see `skillsBlock`. */
   skills?: string;
   /** Which of the loop's own tools are offered. */
-  tools?: { ask: boolean; delegate: boolean; handoff?: boolean };
+  tools?: { ask: boolean; delegate: boolean; handoff?: boolean; surface?: boolean };
   /** This is a sub-agent: it starts clean and reports back. */
   sub?: boolean;
   /** The sub-agent's role, see `roleBlock`. */
@@ -99,7 +100,8 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
   if (extras.tools) {
     lines.push("", "Your own tools:", "- todo: keep a checklist when a task has several steps; the person sees it.");
     if (extras.tools.ask) lines.push("- ask_user: ask the person a question and wait. For a sign-in, a code or a captcha use waitFor so they do it themselves in the tab; never ask them to type a password or code to you.");
-    if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works.");
+    if (extras.tools.surface) lines.push(SURFACE_PROMPT_LINE);
+    if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works. Do a task that takes a few tool calls yourself: delegate only long reading or searching, and never a change you could make directly.");
     if (extras.tools.handoff) lines.push("- handoff_to_bot: hand a task to one of the person's bots, which answers with its own instructions and limits.");
   }
   if (extras.role) lines.push("", extras.role);

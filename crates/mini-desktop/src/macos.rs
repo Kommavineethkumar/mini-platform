@@ -9,10 +9,10 @@ use crate::app::{MenuAction, UserEvent};
 use crate::ipc::AppMenuItem;
 use crate::window_state::{MonitorRect, TileOp};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Sel};
+use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
+    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
@@ -114,6 +114,11 @@ define_class!(
             self.post(UserEvent::Menu(MenuAction::Shortcuts));
         }
 
+        #[unsafe(method(miniCheckUpdates:))]
+        fn check_updates(&self, _sender: Option<&AnyObject>) {
+            self.post(UserEvent::Menu(MenuAction::CheckUpdates));
+        }
+
         #[unsafe(method(miniDiagnostics:))]
         fn diagnostics(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Menu(MenuAction::Diagnostics));
@@ -183,6 +188,24 @@ define_class!(
         #[unsafe(method(miniQuit:))]
         fn quit(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Quit);
+        }
+
+        /// A window became covered or uncovered: the loop re-decides what it wakes up for.
+        #[unsafe(method(miniOcclusionChanged:))]
+        fn occlusion_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::Screen { activated: false });
+        }
+
+        /// Reduce Transparency, Increase Contrast or another accessibility display option changed in System Settings.
+        #[unsafe(method(miniDisplayOptionsChanged:))]
+        fn display_options_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::DisplayOptions);
+        }
+
+        /// Mini became the active app: the clipboard is looked at once (something may have been copied elsewhere).
+        #[unsafe(method(miniAppActivated:))]
+        fn app_activated(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::Screen { activated: true });
         }
     }
 );
@@ -287,6 +310,177 @@ fn item(
     it
 }
 
+/// The first-responder action behind one of the Edit menu's chords ([`crate::mackeys::EDIT_CHORDS`]), by selector name.
+fn edit_chord_action(title: &str) -> &'static str {
+    match title {
+        "Undo" => "undo:",
+        "Redo" => "redo:",
+        "Cut" => "cut:",
+        "Copy" => "copy:",
+        "Paste" => "paste:",
+        _ => "selectAll:",
+    }
+}
+
+type KeyEquivalentImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent) -> objc2::runtime::Bool;
+
+/// The two `performKeyEquivalent:` implementations a web view can answer with: the one its class had (wry's, which
+/// says NO for a child web view so the menu bar gets every Command chord), and the engine's own (which shows the chord
+/// to the page first and passes it on to the menu bar only when the page did not take it).
+#[derive(Clone, Copy)]
+struct KeyEquivalents {
+    menu_first: KeyEquivalentImp,
+    page_first: KeyEquivalentImp,
+}
+
+static KEY_EQUIVALENTS: std::sync::OnceLock<KeyEquivalents> = std::sync::OnceLock::new();
+
+/// A web view's `performKeyEquivalent:`. The Edit menu's chords (Undo, Redo, Cut, Copy, Paste, Select All) take the
+/// engine's route: the page gets a `keydown`, and only a press it does not `preventDefault` comes back as a key
+/// equivalent and reaches Edit > Select All and the rest (the coming back depends on [`window_view_command`]). That is what a browser does, and what a board that selects its
+/// shapes on Command-A relies on. Every other chord keeps the class's own answer, so Mini's menu commands (Close Window,
+/// the palette, Quit) still cannot be swallowed by a page.
+extern "C-unwind" fn key_equivalent(this: *mut AnyObject, cmd: Sel, event: *mut NSEvent) -> objc2::runtime::Bool {
+    let Some(imps) = KEY_EQUIVALENTS.get() else {
+        return objc2::runtime::Bool::NO;
+    };
+    // SAFETY: AppKit passes a live event (or nil, which is `None`) for the length of the call.
+    let edit_chord = unsafe { event.as_ref() }.is_some_and(|e| {
+        e.r#type() == NSEventType::KeyDown && e.charactersIgnoringModifiers().is_some_and(|chars| crate::mackeys::is_edit_chord(&chars.to_string(), e.modifierFlags().0))
+    });
+    let imp = if edit_chord { imps.page_first } else { imps.menu_first };
+    // SAFETY: both were read from classes as their `performKeyEquivalent:` and are called with that method's arguments.
+    unsafe { imp(this, cmd, event) }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum KeyHook {
+    Installed,
+    /// The class already answers with the engine's implementation (or the hook is in): nothing to change.
+    AlreadyPageFirst,
+    Failed,
+}
+
+/// Route `cls`'s `performKeyEquivalent:` through [`key_equivalent`], with `engine` as the class whose implementation
+/// shows a chord to the page first. Done once per process; all of wry's web views are one class.
+fn hook_key_equivalent(cls: &objc2::runtime::AnyClass, engine: &objc2::runtime::AnyClass) -> KeyHook {
+    let sel = sel!(performKeyEquivalent:);
+    let (Some(current), Some(page_first)) = (cls.instance_method(sel), engine.instance_method(sel)) else {
+        return KeyHook::Failed;
+    };
+    // Both addresses come from the runtime's method tables, so equal means the same implementation.
+    if KEY_EQUIVALENTS.get().is_some() || std::ptr::fn_addr_eq(current.implementation(), page_first.implementation()) {
+        return KeyHook::AlreadyPageFirst;
+    }
+    // SAFETY: only the pointer type changes; an IMP for `performKeyEquivalent:` takes (receiver, selector, event) and
+    // returns BOOL, which is `KeyEquivalentImp`.
+    let ours = unsafe { std::mem::transmute::<KeyEquivalentImp, objc2::runtime::Imp>(key_equivalent) };
+    // SAFETY: as above, for the two implementations read from the classes.
+    let imps = unsafe {
+        KeyEquivalents {
+            menu_first: std::mem::transmute::<objc2::runtime::Imp, KeyEquivalentImp>(current.implementation()),
+            page_first: std::mem::transmute::<objc2::runtime::Imp, KeyEquivalentImp>(page_first.implementation()),
+        }
+    };
+    if KEY_EQUIVALENTS.set(imps).is_err() {
+        return KeyHook::Failed;
+    }
+    // SAFETY: `cls` is a registered class, the encoding is the replaced method's own, and `key_equivalent` has that
+    // method's signature and is never unloaded. The implementations it forwards to were stored first.
+    unsafe {
+        let types = objc2::ffi::method_getTypeEncoding(std::ptr::from_ref(current));
+        objc2::ffi::class_replaceMethod(std::ptr::from_ref(cls).cast_mut(), sel, ours, types);
+    }
+    KeyHook::Installed
+}
+
+type CommandImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, Sel);
+
+/// The window view's own `doCommandBySelector:`, kept for the commands that are its own.
+static OWN_COMMAND: std::sync::OnceLock<CommandImp> = std::sync::OnceLock::new();
+
+/// Whether a command that reached the window's view is the view's own (it has the keyboard) or climbed the responder
+/// chain from a view inside it and so belongs to whoever comes next.
+fn command_is_own(view: *const AnyObject, first_responder: *const AnyObject) -> bool {
+    first_responder.is_null() || std::ptr::eq(view, first_responder)
+}
+
+/// The window view's `doCommandBySelector:`. tao's view takes every command and does nothing with it, which is right
+/// for keys typed at the view itself and wrong for a command sent up by a web view inside it: the engine asks the
+/// responder chain what to do with a Command chord the page left alone, and a chain that swallows the question reads as
+/// "handled", so the chord never comes back as a key equivalent and Edit > Select All never runs in a text field. A
+/// command from below goes on along the chain, as `NSResponder` would send it.
+extern "C-unwind" fn window_view_command(this: *mut AnyObject, cmd: Sel, command: Sel) {
+    // SAFETY: AppKit calls this with a live view for the length of the call.
+    let Some(view) = (unsafe { this.cast::<NSView>().as_ref() }) else {
+        return;
+    };
+    let first = view.window().and_then(|w| w.firstResponder());
+    let first = first.as_ref().map_or(std::ptr::null(), |r| Retained::as_ptr(r).cast::<AnyObject>());
+    if command_is_own(this, first) {
+        if let Some(own) = OWN_COMMAND.get() {
+            // SAFETY: read from this view's class as its `doCommandBySelector:` and called with that method's arguments.
+            unsafe { own(this, cmd, command) };
+        }
+        return;
+    }
+    // SAFETY: `nextResponder` is an `NSResponder` (or nil), and `doCommandBySelector:` takes a selector and returns
+    // nothing.
+    unsafe {
+        if let Some(next) = view.nextResponder() {
+            let _: () = msg_send![&*next, doCommandBySelector: command];
+        }
+    }
+}
+
+/// Route `cls`'s `doCommandBySelector:` through [`window_view_command`]. Done once per process. Only a class with its
+/// own implementation is touched: one that inherits `NSResponder`'s already passes commands on.
+fn hook_window_view_command(cls: &objc2::runtime::AnyClass) -> KeyHook {
+    let sel = sel!(doCommandBySelector:);
+    if OWN_COMMAND.get().is_some() {
+        return KeyHook::AlreadyPageFirst;
+    }
+    let Some(current) = cls.instance_method(sel) else {
+        return KeyHook::Failed;
+    };
+    let inherited = cls.superclass().and_then(|sup| sup.instance_method(sel));
+    if inherited.is_some_and(|m| std::ptr::fn_addr_eq(m.implementation(), current.implementation())) {
+        return KeyHook::AlreadyPageFirst;
+    }
+    // SAFETY: only the pointer type changes; an IMP for `doCommandBySelector:` takes (receiver, selector, selector) and
+    // returns nothing, which is `CommandImp`.
+    let own = unsafe { std::mem::transmute::<objc2::runtime::Imp, CommandImp>(current.implementation()) };
+    if OWN_COMMAND.set(own).is_err() {
+        return KeyHook::Failed;
+    }
+    // SAFETY: as above, the other way.
+    let ours = unsafe { std::mem::transmute::<CommandImp, objc2::runtime::Imp>(window_view_command) };
+    // SAFETY: `cls` is a registered class, the encoding is the replaced method's own, and `window_view_command` has that
+    // method's signature and is never unloaded. The implementation it forwards to was stored first.
+    unsafe {
+        let types = objc2::ffi::method_getTypeEncoding(std::ptr::from_ref(current));
+        objc2::ffi::class_replaceMethod(std::ptr::from_ref(cls).cast_mut(), sel, ours, types);
+    }
+    KeyHook::Installed
+}
+
+/// Let pages see the Edit menu's chords before the menu bar does (see [`key_equivalent`]). `webview` is any of wry's web
+/// views; they share a class, so the first call covers the shell, app pages and browser tabs alike.
+pub fn give_pages_the_edit_chords(webview: &AnyObject) {
+    let Some(engine) = objc2::runtime::AnyClass::get(c"WKWebView") else {
+        return;
+    };
+    let cls = webview.class();
+    if std::ptr::eq(cls, engine) {
+        return;
+    }
+    // The way back to the menu bar first: a page given a chord it cannot hand on would swallow it.
+    let way_back = objc2::runtime::AnyClass::get(c"TaoView").map_or(KeyHook::Failed, hook_window_view_command);
+    if way_back == KeyHook::Failed || hook_key_equivalent(cls, engine) == KeyHook::Failed {
+        tracing::warn!("Could not hand the Edit menu's shortcuts to pages first: Command-A in an app selects its text");
+    }
+}
+
 fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -> (Retained<NSMenuItem>, Retained<NSMenu>) {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
     menu.setAutoenablesItems(false);
@@ -299,9 +493,137 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
     (top, menu)
 }
 
+/// One entry of a menu built from the pure model below.
+#[derive(Debug, Clone, PartialEq)]
+enum Entry {
+    Separator,
+    /// A standard first-responder item: `action` is the selector name, `mods` are `MOD_*` bits, `tag` is passed to the
+    /// action (the `NSTextFinderAction` for Find items).
+    Std { title: &'static str, action: &'static str, key: &'static str, mods: u8, tag: isize },
+    Sub { title: &'static str, items: Vec<Entry> },
+}
+
+const MOD_CMD: u8 = 1;
+const MOD_SHIFT: u8 = 2;
+const MOD_OPT: u8 = 4;
+const MOD_CTRL: u8 = 8;
+
+const fn std_item(title: &'static str, action: &'static str, key: &'static str, mods: u8) -> Entry {
+    Entry::Std { title, action, key, mods, tag: 0 }
+}
+
+/// `NSTextFinderAction` values for `performTextFinderAction:` (NSTextFinder.h): ShowFindInterface, NextMatch,
+/// PreviousMatch, SetSearchString.
+const FIND_SHOW: isize = 1;
+const FIND_NEXT: isize = 2;
+const FIND_PREVIOUS: isize = 3;
+const FIND_USE_SELECTION: isize = 7;
+
+/// The standard Edit menu. WKWebView answers these selectors itself (and the ones it does not stay disabled).
+///
+/// Undo, Redo, Cut, Copy, Paste and Select All are read from [`crate::mackeys::EDIT_CHORDS`], the table that also
+/// decides which chords a page is shown before the menu bar ([`key_equivalent`]), so the two cannot drift apart. The
+/// items around them (Paste and Match Style, Delete, Find, Spelling…) are not page-first: their chords stay the menu's.
+fn edit_menu_model() -> Vec<Entry> {
+    let find = |title, key, mods, tag| Entry::Std { title, action: "performTextFinderAction:", key, mods, tag };
+    let mut entries = Vec::new();
+    for chord in crate::mackeys::EDIT_CHORDS {
+        if chord.title == "Cut" {
+            entries.push(Entry::Separator);
+        }
+        if chord.title == "Select All" {
+            entries.push(std_item("Paste and Match Style", "pasteAsPlainText:", "v", MOD_CMD | MOD_SHIFT | MOD_OPT));
+            entries.push(std_item("Delete", "delete:", "", 0));
+        }
+        entries.push(std_item(chord.title, edit_chord_action(chord.title), chord.key, if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD }));
+    }
+    entries.extend([
+        Entry::Separator,
+        Entry::Sub {
+            title: "Find",
+            items: vec![
+                // No key for Find… (the browser band's Mod+F) or Find Previous (the Cue sheet's Mod+Shift+G): the shell owns
+                // those chords, and a menu key equivalent would take them before the page sees them.
+                find("Find…", "", 0, FIND_SHOW),
+                find("Find Next", "g", MOD_CMD, FIND_NEXT),
+                find("Find Previous", "", 0, FIND_PREVIOUS),
+                find("Use Selection for Find", "e", MOD_CMD, FIND_USE_SELECTION),
+            ],
+        },
+        Entry::Sub {
+            title: "Spelling and Grammar",
+            items: vec![
+                std_item("Show Spelling and Grammar", "showGuessPanel:", ":", MOD_CMD),
+                std_item("Check Document Now", "checkSpelling:", ";", MOD_CMD),
+                Entry::Separator,
+                std_item("Check Spelling While Typing", "toggleContinuousSpellChecking:", "", 0),
+                std_item("Check Grammar With Spelling", "toggleGrammarChecking:", "", 0),
+                std_item("Correct Spelling Automatically", "toggleAutomaticSpellingCorrection:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Substitutions",
+            items: vec![
+                std_item("Show Substitutions", "orderFrontSubstitutionsPanel:", "", 0),
+                Entry::Separator,
+                std_item("Smart Copy/Paste", "toggleSmartInsertDelete:", "", 0),
+                std_item("Smart Quotes", "toggleAutomaticQuoteSubstitution:", "", 0),
+                std_item("Smart Dashes", "toggleAutomaticDashSubstitution:", "", 0),
+                std_item("Smart Links", "toggleAutomaticLinkDetection:", "", 0),
+                std_item("Text Replacement", "toggleAutomaticTextReplacement:", "", 0),
+            ],
+        },
+        Entry::Sub {
+            title: "Transformations",
+            items: vec![
+                std_item("Make Upper Case", "uppercaseWord:", "", 0),
+                std_item("Make Lower Case", "lowercaseWord:", "", 0),
+                std_item("Capitalize", "capitalizeWord:", "", 0),
+            ],
+        },
+        Entry::Sub { title: "Speech", items: vec![std_item("Start Speaking", "startSpeaking:", "", 0), std_item("Stop Speaking", "stopSpeaking:", "", 0)] },
+    ]);
+    entries
+}
+
+fn modifier_flags(mods: u8) -> NSEventModifierFlags {
+    let mut flags = NSEventModifierFlags::empty();
+    for (bit, flag) in [(MOD_CMD, NSEventModifierFlags::Command), (MOD_SHIFT, NSEventModifierFlags::Shift), (MOD_OPT, NSEventModifierFlags::Option), (MOD_CTRL, NSEventModifierFlags::Control)] {
+        if mods & bit != 0 {
+            flags |= flag;
+        }
+    }
+    flags
+}
+
+/// Append the model's entries to `menu`, with submenus that validate against the first responder.
+fn fill_menu(mtm: MainThreadMarker, menu: &NSMenu, entries: &[Entry]) {
+    menu.setAutoenablesItems(true);
+    for entry in entries {
+        match entry {
+            Entry::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
+            Entry::Std { title, action, key, mods, tag } => {
+                let name = std::ffi::CString::new(*action).expect("selector names have no NUL");
+                let it = item(mtm, title, Some(Sel::register(&name)), key, modifier_flags(*mods), None);
+                it.setTag(*tag);
+                menu.addItem(&it);
+            }
+            Entry::Sub { title, items } => {
+                let (top, sub) = submenu(mtm, title, &[]);
+                fill_menu(mtm, &sub, items);
+                menu.addItem(&top);
+            }
+        }
+    }
+}
+
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
+    observe_power_state(proxy.clone());
     let target = MenuTarget::new(mtm, proxy);
+    observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
+    observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
+    observe_workspace(&target, sel!(miniDisplayOptionsChanged:), "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
     // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
@@ -311,15 +633,21 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let none = NSEventModifierFlags::empty();
     let sep = || NSMenuItem::separatorItem(mtm);
 
-    // Mini
+    // Mini. Services sits where every Mac app has it, above Hide; AppKit fills it (`setServicesMenu` below) with what
+    // other apps offer for the current selection, and it keeps its own item enabling.
+    let (services_top, services_menu) = submenu(mtm, "Services", &[]);
+    services_menu.setAutoenablesItems(true);
     let mini_items = [
         item(mtm, &format!("About {app_name}"), Some(sel!(orderFrontStandardAboutPanel:)), "", none, None),
+        item(mtm, "Check for Updates…", Some(sel!(miniCheckUpdates:)), "", none, Some(t)),
         sep(),
         item(mtm, "Settings…", Some(sel!(miniSettings:)), ",", cmd, Some(t)),
         item(mtm, "Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "/", cmd, Some(t)),
         item(mtm, "Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
         sep(),
         item(mtm, &format!("Lock {app_name}"), Some(sel!(miniLock:)), "l", cmd | ctrl, Some(t)),
+        sep(),
+        services_top,
         sep(),
         item(mtm, &format!("Hide {app_name}"), Some(sel!(hide:)), "h", cmd, None),
         item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h", cmd | opt, None),
@@ -340,17 +668,13 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     ];
     let (file_top, _) = submenu(mtm, "File", &file_items);
 
-    // Edit
-    let edit_items = [
-        item(mtm, "Undo", Some(sel!(undo:)), "z", cmd, None),
-        item(mtm, "Redo", Some(sel!(redo:)), "z", cmd | shift, None),
-        sep(),
-        item(mtm, "Cut", Some(sel!(cut:)), "x", cmd, None),
-        item(mtm, "Copy", Some(sel!(copy:)), "c", cmd, None),
-        item(mtm, "Paste", Some(sel!(paste:)), "v", cmd, None),
-        item(mtm, "Select All", Some(sel!(selectAll:)), "a", cmd, None),
-    ];
-    let (edit_top, _) = submenu(mtm, "Edit", &edit_items);
+    // Edit: every item goes up the responder chain (no target) and AppKit enables it from the first responder, so
+    // `autoenablesItems` stays on here. Emoji & Symbols and Start Dictation are added by AppKit itself. Its six plain
+    // chords come from the table that also decides which chords a page sees before the menu does
+    // (`give_pages_the_edit_chords`), so each of those is one a page can handle itself.
+    let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
+    fill_menu(mtm, &edit_menu, &edit_menu_model());
+
 
     // View
     let mut view_items = Vec::new();
@@ -381,6 +705,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let window_items = [
         item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd, None),
         item(mtm, "Zoom", Some(sel!(performZoom:)), "", none, None),
+        item(mtm, "Bring All to Front", Some(sel!(arrangeInFront:)), "", none, None),
         item(mtm, "Show Main Window", Some(sel!(miniShowMain:)), "", none, Some(t)),
         sep(),
         item(mtm, "Tile Left Half", Some(sel!(miniTileLeft:)), "", none, Some(t)),
@@ -398,7 +723,7 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
         item(mtm, "Mini Keyboard Shortcuts", Some(sel!(miniShortcuts:)), "", none, Some(t)),
         item(mtm, "Open Diagnostics", Some(sel!(miniDiagnostics:)), "", none, Some(t)),
     ];
-    let (help_top, _) = submenu(mtm, "Help", &help_items);
+    let (help_top, help_menu) = submenu(mtm, "Help", &help_items);
 
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     for top in [&mini_top, &file_top, &edit_top, &view_top, &app_menu_top, &window_top, &help_top] {
@@ -407,7 +732,134 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let app = NSApplication::sharedApplication(mtm);
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&window_menu));
+    app.setServicesMenu(Some(&services_menu));
+    app.setHelpMenu(Some(&help_menu));
+    install_dock_menu(mtm, &app, &target);
     MenuController { target, app_menu_top, app_submenu }
+}
+
+// ---------------------------------------------------------------- Dock menu
+
+/// What Mini adds to the Dock icon's menu (right-click or long-press). The Dock lists the open windows and Quit by
+/// itself; these are app-level commands that make sense with no window focused. Each one sends the selector its
+/// menu-bar twin sends to the same [`MenuTarget`], so both post the same event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockItem {
+    /// Window ▸ Show Main Window: a Dock click does not bring back a hidden main window while a pop-out is showing.
+    ShowMain,
+    /// File ▸ Global Command Palette.
+    PaletteGlobal,
+    /// Mini ▸ Settings…
+    Settings,
+}
+
+const DOCK_ITEMS: [DockItem; 3] = [DockItem::ShowMain, DockItem::PaletteGlobal, DockItem::Settings];
+
+impl DockItem {
+    fn title(self) -> &'static str {
+        match self {
+            DockItem::ShowMain => "Show Main Window",
+            DockItem::PaletteGlobal => "Global Command Palette",
+            DockItem::Settings => "Settings…",
+        }
+    }
+
+    fn selector(self) -> Sel {
+        match self {
+            DockItem::ShowMain => sel!(miniShowMain:),
+            DockItem::PaletteGlobal => sel!(miniPaletteGlobal:),
+            DockItem::Settings => sel!(miniSettings:),
+        }
+    }
+}
+
+/// The Dock menu and the target its items send to (items hold their target weakly), kept for the life of the app.
+struct DockMenu {
+    menu: Retained<NSMenu>,
+    _target: Retained<MenuTarget>,
+}
+
+thread_local! {
+    /// Set once on the main thread; `applicationDockMenu:` hands out this same menu every time.
+    static DOCK_MENU: std::cell::OnceCell<DockMenu> = const { std::cell::OnceCell::new() };
+}
+
+/// `- (NSMenu *)applicationDockMenu:(NSApplication *)sender`, as the C function the runtime calls.
+type DockMenuImp = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut NSMenu;
+
+/// The Objective-C type encoding of [`DockMenuImp`]: returns an object; takes `self`, `_cmd` and one object.
+const DOCK_MENU_TYPES: &std::ffi::CStr = c"@@:@";
+
+/// AppKit asks the app delegate for this on the main thread each time the Dock menu opens. Null (no menu was built,
+/// or the thread is going away) means "nothing to add".
+extern "C-unwind" fn application_dock_menu(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject) -> *mut NSMenu {
+    DOCK_MENU
+        .try_with(|cell| cell.get().map_or(std::ptr::null_mut(), |dock| Retained::as_ptr(&dock.menu).cast_mut()))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DockMethod {
+    Added,
+    /// The class (or a superclass) already has an implementation: it is left alone.
+    AlreadyAnswers,
+    Failed,
+}
+
+/// Give `cls` an `applicationDockMenu:` unless it already has one. Never replaces an implementation.
+fn add_dock_menu_method(cls: &objc2::runtime::AnyClass) -> DockMethod {
+    let sel = sel!(applicationDockMenu:);
+    if cls.responds_to(sel) || cls.instance_method(sel).is_some() {
+        return DockMethod::AlreadyAnswers;
+    }
+    // SAFETY: only the pointer type changes. The runtime calls an IMP with (receiver, selector, declared arguments),
+    // which for `DOCK_MENU_TYPES` is exactly the `DockMenuImp` signature.
+    let imp = unsafe { std::mem::transmute::<DockMenuImp, objc2::runtime::Imp>(application_dock_menu) };
+    // SAFETY: `cls` is a registered class (it has a live instance), `imp` matches `DOCK_MENU_TYPES`, and the encoding
+    // is a NUL-terminated static string. `class_addMethod` adds to this class only and refuses (returns NO) when the
+    // class already has the method, so nothing is replaced. The function it installs is never unloaded.
+    let added = unsafe { objc2::ffi::class_addMethod(std::ptr::from_ref(cls).cast_mut(), sel, imp, DOCK_MENU_TYPES.as_ptr()) };
+    if added.as_bool() {
+        DockMethod::Added
+    } else {
+        DockMethod::Failed
+    }
+}
+
+/// Add the Dock menu. tao owns the app delegate and has no `applicationDockMenu:`, so the method is added to the
+/// delegate's class at run time: once, and only when nothing answers that selector yet (a later tao may bring its
+/// own). Any failure is logged and leaves Mini without a Dock menu.
+fn install_dock_menu(mtm: MainThreadMarker, app: &NSApplication, target: &Retained<MenuTarget>) {
+    if DOCK_MENU.with(|cell| cell.get().is_some()) {
+        return;
+    }
+    // SAFETY: `delegate` is a plain getter that returns an object or nil; the app is used on the main thread (`mtm`).
+    let delegate: Option<Retained<AnyObject>> = unsafe { msg_send![app, delegate] };
+    let Some(delegate) = delegate else {
+        return tracing::debug!("no Dock menu: the app has no delegate yet");
+    };
+    let sel = sel!(applicationDockMenu:);
+    // SAFETY: `respondsToSelector:` is an NSObject-protocol method taking a selector and returning BOOL.
+    let answers: bool = unsafe { msg_send![&*delegate, respondsToSelector: sel] };
+    if answers {
+        return tracing::debug!("no Dock menu from Mini: the app delegate already has one");
+    }
+
+    // Items are always enabled (no auto-enabling), so they work with no key window and with the main window hidden.
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
+    menu.setAutoenablesItems(false);
+    let t: &AnyObject = target;
+    for dock_item in DOCK_ITEMS {
+        menu.addItem(&item(mtm, dock_item.title(), Some(dock_item.selector()), "", NSEventModifierFlags::empty(), Some(t)));
+    }
+    // The menu is in place before the method exists, so the method never sees an empty slot.
+    DOCK_MENU.with(|cell| {
+        let _ = cell.set(DockMenu { menu, _target: target.clone() });
+    });
+    match add_dock_menu_method(delegate.class()) {
+        DockMethod::Added => {}
+        outcome => tracing::debug!(?outcome, "no Dock menu: the method was not added to the app delegate's class"),
+    }
 }
 
 // ---------------------------------------------------------------- floating panels, screens, pasteboard
@@ -437,7 +889,28 @@ pub fn configure_floating_panel(window: &Window, corner_radius: f64) {
             }
         }
     }
-    install_vibrancy(window);
+    install_vibrancy_in(window, NSVisualEffectState::Active);
+}
+
+/// Style the quick-entry palette like a Spotlight panel: the floating glass look of [`configure_floating_panel`], plus
+/// the window will not activate Mini when it becomes key, so summoning it leaves the app the person was in frontmost and
+/// Mini's other windows where they were. tao's window is a `TaoWindow` (an `NSWindow` subclass that already answers
+/// `canBecomeKeyWindow`), not an `NSPanel`, and its class carries ivars, so it is not re-classed. The same effect comes
+/// from the window's prevents-activation flag, which AppKit applies to a plain window through the private
+/// `_setPreventsActivation:` (the `nonactivatingPanel` style bit is also set, which keeps the window server's tags in
+/// step). Returns whether the flag could be set; `false` means the caller keeps the activating behaviour.
+pub fn configure_quick_entry_panel(window: &Window, corner_radius: f64) -> bool {
+    configure_floating_panel(window, corner_radius);
+    let Some(win) = ns_window(window) else { return false };
+    let responds: Bool = unsafe { msg_send![win, respondsToSelector: sel!(_setPreventsActivation:)] };
+    if !responds.as_bool() {
+        return false;
+    }
+    win.setStyleMask(win.styleMask() | NSWindowStyleMask::NonactivatingPanel);
+    unsafe {
+        let _: () = msg_send![win, _setPreventsActivation: Bool::YES];
+    }
+    true
 }
 
 /// Style the notch island's window: above the menu bar (so it can sit in the notch strip), on every Space but not over
@@ -540,18 +1013,26 @@ pub fn clear_pasteboard() {
     let _ = NSPasteboard::generalPasteboard().clearContents();
 }
 
+/// The Dock tile's badge: `Some(text)` shows it, `None` clears it. Main thread only (a call from elsewhere does nothing).
+pub fn set_dock_badge(label: Option<&str>) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let tile = NSApplication::sharedApplication(mtm).dockTile();
+    tile.setBadgeLabel(label.map(NSString::from_str).as_deref());
+}
+
 // ---------------------------------------------------------------- window chrome, page frames, snapshots
 
-use crate::geometry::{self, appkit_frame, from_appkit_frame};
+use crate::geometry::{self, from_appkit_frame};
 use crate::ipc::Appearance;
 use crate::ops::Bounds;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBitmapImageFileType,
     NSBitmapImageRep, NSImage, NSUserInterfaceItemIdentification, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask,
+    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_web_kit::{WKContentMode, WKWebView};
+use objc2_foundation::{NSNumber, NSUserDefaults};
+use objc2_web_kit::{WKContentMode, WKSnapshotConfiguration, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
@@ -563,6 +1044,58 @@ pub const LIGHTS_X: f64 = 16.0;
 /// A pop-out window's slim title bar is 38 pt tall (`.pop-bar` in the shell): the lights are centred in it.
 pub const POP_LIGHTS_CENTRE_Y: f64 = 19.0;
 pub const POP_LIGHTS_X: f64 = 14.0;
+
+/// Have the default notification center call `action` on `target` for every `name` notification (from any object).
+/// The center holds the observer weakly and drops it when the target goes (macOS 10.11+).
+fn observe(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        if let Some(center) = center.as_ref() {
+            let _: () = msg_send![center, addObserver: target, selector: action, name: &*name, object: none];
+        }
+    }
+}
+
+/// [`observe`] for a notification that `NSWorkspace` posts to its own center instead of the default one.
+fn observe_workspace(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    let center = objc2_app_kit::NSWorkspace::sharedWorkspace().notificationCenter();
+    unsafe {
+        let _: () = msg_send![&*center, addObserver: target, selector: action, name: &*name, object: none];
+    }
+}
+
+/// Post [`UserEvent::DisplayOptions`] whenever Low Power Mode goes on or off. Foundation posts that notification on
+/// whichever thread noticed, so the observer is a block on the main queue rather than a selector on the main-thread-only
+/// [`MenuTarget`]. The notification center keeps the observer (and the block) for the life of the app.
+fn observe_power_state(proxy: EventLoopProxy<UserEvent>) {
+    let block = block2::RcBlock::new(move |_note: std::ptr::NonNull<AnyObject>| {
+        let _ = proxy.send_event(UserEvent::DisplayOptions);
+    });
+    let name = NSString::from_str("NSProcessInfoPowerStateDidChangeNotification");
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let (Some(center), Some(queue)) = (center.as_ref(), queue.as_ref()) {
+            let _observer: *mut AnyObject = msg_send![center, addObserverForName: &*name, object: none, queue: queue, usingBlock: &*block];
+        }
+    }
+}
+
+/// Whether `window` is entirely covered (another window, another Space, the screen off). AppKit reports a shown,
+/// unminimized window as covered only when none of it can be seen.
+pub fn window_occluded(window: &Window) -> bool {
+    ns_window(window).is_some_and(|w| !w.occlusionState().contains(NSWindowOcclusionState::Visible))
+}
+
+/// Whether Mini is the active application.
+pub fn app_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
+}
 
 fn ns_window(window: &Window) -> Option<&NSWindow> {
     let ptr = window.ns_window() as *const NSWindow;
@@ -584,22 +1117,106 @@ pub fn focus_window(window: &Window) {
     }
 }
 
-/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, active state following
-/// the window's appearance) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both
-/// light and dark modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and `Active` keeps
-/// the glass live when another window has focus; System Reduce Transparency is still honoured by AppKit. Tagged with
-/// [`VIBRANCY_ID`], so native Liquid Glass can find it with [`vibrancy_view`] and hide it while it is on.
+/// Whether `window` is the key window now (false when it has no NSWindow yet).
+pub fn is_key_window(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.isKeyWindow())
+}
+
+/// The window as glass: an `NSVisualEffectView` (`Popover` material, behind-window blending, following the window's
+/// active state) under the transparent shell webview. `Popover` gives airy behind-window vibrancy in both light and dark
+/// modes (much clearer than `UnderWindowBackground` or `Sidebar`'s heavier fill), and following the window means the
+/// glass settles to its inactive look when another window has focus, as a native sidebar does. System Reduce
+/// Transparency is still honoured by AppKit, and Low Power Mode hides the view for a solid window ([`set_forced_glass`]). Tagged with [`VIBRANCY_ID`], so native Liquid Glass can find
+/// it with [`vibrancy_view`] and hide it while it is on.
 pub fn install_vibrancy(window: &Window) {
+    install_vibrancy_in(window, NSVisualEffectState::FollowsWindowActiveState);
+}
+
+/// [`install_vibrancy`] with the view's own `state`: the floating panels (palette, menu bar popover) stay `Active`,
+/// since they are shown without being the window the user last worked in.
+fn install_vibrancy_in(window: &Window, state: NSVisualEffectState) {
     let (Some(mtm), Some(win)) = (MainThreadMarker::new(), ns_window(window)) else { return };
     let Some(content) = win.contentView() else { return };
     let effect = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), content.bounds());
     effect.setMaterial(NSVisualEffectMaterial::Popover);
     effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-    effect.setState(NSVisualEffectState::Active);
+    effect.setState(state);
     effect.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     effect.setIdentifier(Some(ns_string!(VIBRANCY_ID)));
+    // A window opened under Low Power Mode starts solid, with no blur to pay for before its shell first reports in.
+    effect.setHidden(crate::engine_warmup::low_power_mode());
     // Below every other subview (the shell webview and the pages).
     content.addSubview_positioned_relativeTo(&effect, NSWindowOrderingMode::Below, None);
+    match_backing_to_shadow(win);
+}
+
+/// Alpha of a transparent window's background: all but clear while it casts a system shadow, fully clear otherwise.
+const fn backing_alpha(has_shadow: bool) -> f64 {
+    if has_shadow { 0.01 } else { 0.0 }
+}
+
+/// Give a transparent window a background that is not quite clear while it has a system shadow: with a fully clear
+/// one AppKit can leave a visible gap between the shadow and the content. Windows without a shadow (the notch island,
+/// a window under Liquid Glass) stay fully clear. Under Low Power Mode a glass window (one with a vibrancy view) gets
+/// the system's solid window colour instead: nothing behind it is blurred then, and nothing should show through. Call
+/// again whenever the window's shadow is turned on or off, and when Low Power Mode changes.
+pub fn match_backing_to_shadow(win: &NSWindow) {
+    if win.isOpaque() {
+        return;
+    }
+    let solid = crate::engine_warmup::low_power_mode() && win.contentView().is_some_and(|c| vibrancy_view(&c).is_some());
+    let colour = if solid { NSColor::windowBackgroundColor() } else { NSColor::clearColor().colorWithAlphaComponent(backing_alpha(win.hasShadow())) };
+    win.setBackgroundColor(Some(&colour));
+}
+
+/// How far the window server blurs what is behind a forced-glass window, in points.
+const FORCED_BLUR_RADIUS: i32 = 30;
+
+/// Keep `window`'s glass while System Reduce Transparency is on (`on`: Settings › Appearance › Reduce transparency is
+/// "Off"), or go back to what AppKit does. AppKit swaps the `NSVisualEffectView` material for a solid fill under that
+/// system setting, so the view is hidden and the window server blurs behind the window instead ([`set_window_blur`]);
+/// the shell's own tint is all that is painted over it. With the system setting off there is nothing to override: the
+/// material is the glass. `glass_on`: native Liquid Glass has the vibrancy view hidden for its own reasons, so it stays
+/// hidden. Low Power Mode outranks all of it: a live blur behind the window is paid for on every frame, so there is
+/// neither material nor forced blur then and the window's background turns solid ([`match_backing_to_shadow`]). The
+/// caller asks again when the system's display options or Low Power Mode change and when the window becomes key.
+pub fn set_forced_glass(window: &Window, on: bool, glass_on: bool) {
+    let Some(win) = ns_window(window) else { return };
+    let Some(view) = win.contentView().and_then(|c| vibrancy_view(&c)) else { return };
+    let low_power = crate::engine_warmup::low_power_mode();
+    // Increase Contrast wins over "Off": it asks for solid surfaces, and macOS turns Reduce Transparency on with it.
+    let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
+    let force = on
+        && !low_power
+        && workspace.accessibilityDisplayShouldReduceTransparency()
+        && !workspace.accessibilityDisplayShouldIncreaseContrast();
+    // Only hide the material once the blur is really on, so a miss leaves the solid fallback and not a bare window.
+    let blurred = set_window_blur(win, if force { FORCED_BLUR_RADIUS } else { 0 });
+    let hidden = glass_on || low_power || (force && blurred);
+    if view.isHidden() != hidden {
+        view.setHidden(hidden);
+        win.invalidateShadow();
+    }
+    match_backing_to_shadow(win);
+}
+
+/// Ask the window server to blur what is behind `win`. `CGSSetWindowBackgroundBlurRadius` is private API, so both
+/// symbols are looked up at run time; false when either is missing or the call fails, and nothing has changed then.
+fn set_window_blur(win: &NSWindow, radius: i32) -> bool {
+    type Connection = unsafe extern "C" fn() -> i32;
+    type SetBlur = unsafe extern "C" fn(i32, i32, i32) -> i32;
+    // SAFETY: the names are NUL-terminated literals; each pointer is checked before it is called, with the signatures
+    // these two functions have had since macOS 10.5 (connection id, window number, radius; a `CGError` back).
+    unsafe {
+        let connection = libc::dlsym(libc::RTLD_DEFAULT, c"CGSDefaultConnectionForThread".as_ptr());
+        let set_blur = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetWindowBackgroundBlurRadius".as_ptr());
+        if connection.is_null() || set_blur.is_null() {
+            return false;
+        }
+        let connection = std::mem::transmute::<*mut libc::c_void, Connection>(connection);
+        let set_blur = std::mem::transmute::<*mut libc::c_void, SetBlur>(set_blur);
+        set_blur(connection(), win.windowNumber() as i32, radius) == 0
+    }
 }
 
 /// The identifier [`install_vibrancy`] gives its view.
@@ -608,6 +1225,75 @@ const VIBRANCY_ID: &str = "mini.vibrancy";
 /// The vibrancy view [`install_vibrancy`] put in `content` (a window's content view), if it did.
 pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
     content.subviews().iter().find(|v| v.identifier().is_some_and(|id| id.isEqualToString(ns_string!(VIBRANCY_ID))))
+}
+
+/// Whether `window` is in macOS full screen (its own Space, the title bar and its buttons hidden until the pointer
+/// reaches the top edge).
+pub fn is_full_screen(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
+/// Enter macOS full screen (its own Space), as the View menu's item does, unless `window` is in it already. Call it on
+/// a window that is on screen: a hidden one does not take native full screen well. Does nothing off the main thread.
+pub fn enter_full_screen(window: &Window) {
+    if MainThreadMarker::new().is_none() || is_full_screen(window) {
+        return;
+    }
+    if let Some(win) = ns_window(window) {
+        win.toggleFullScreen(None);
+    }
+}
+
+/// What a double click on a title bar does, per System Settings → Desktop & Dock → "Double-click a window's title
+/// bar to".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleDoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+/// The action for the global default `AppleActionOnDoubleClick` (`"Maximize"`, `"Minimize"` or `"None"`), falling
+/// back to the older boolean `AppleMiniaturizeOnDoubleClick`, then to AppKit's own default: zoom.
+fn title_double_click_from(action: Option<&str>, miniaturize: bool) -> TitleDoubleClick {
+    match action {
+        Some("Minimize") => TitleDoubleClick::Minimize,
+        Some("None") => TitleDoubleClick::Nothing,
+        Some(_) => TitleDoubleClick::Zoom,
+        None if miniaturize => TitleDoubleClick::Minimize,
+        None => TitleDoubleClick::Zoom,
+    }
+}
+
+/// The user's title-bar double-click setting, read fresh on every double click (it can change while Mini runs).
+pub fn title_double_click() -> TitleDoubleClick {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let action = defaults.stringForKey(&NSString::from_str("AppleActionOnDoubleClick")).map(|s| s.to_string());
+    let miniaturize = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+    title_double_click_from(action.as_deref(), miniaturize)
+}
+
+/// Register [`launch_defaults`]: AppKit's autofill heuristic controller off (other apps with custom text input report
+/// it makes typing lag on macOS 26) and continuous spell checking on. Registered (not set), so a value the user or an
+/// admin sets explicitly still wins and nothing is written to disk. Call before the event loop runs, so it is in
+/// place before launch finishes.
+pub fn register_launch_defaults() {
+    let (keys, numbers): (Vec<_>, Vec<_>) = launch_defaults().iter().map(|(k, v)| (NSString::from_str(k), NSNumber::new_bool(*v))).unzip();
+    let key_refs: Vec<&NSString> = keys.iter().map(|k| &**k).collect();
+    let values: Vec<&AnyObject> = numbers.iter().map(|n| &***n as &AnyObject).collect();
+    let defaults = NSDictionary::from_slices(&key_refs, &values);
+    // SAFETY: every value is an NSNumber, a property-list type, which is all `registerDefaults:` accepts.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+}
+
+/// The boolean defaults registered at launch. `WebContinuousSpellCheckingEnabled` is the key WebKit reads for "Check
+/// Spelling While Typing": it is off in a WKWebView until someone turns it on in the context menu, so without it
+/// the red underlines and the spelling suggestions never appear. Registered, so the person's own choice in the
+/// Spelling and Grammar menu (which writes the key) still wins.
+fn launch_defaults() -> [(&'static str, bool); 2] {
+    // The autofill heuristic is unmeasured for WKWebView: Mini has no reproduction of the lag; this follows the
+    // reports from native text views.
+    [("NSAutoFillHeuristicControllerEnabled", false), ("WebContinuousSpellCheckingEnabled", true)]
 }
 
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
@@ -661,6 +1347,12 @@ pub fn set_appearance(window: &Window, appearance: Appearance) {
     win.setAppearance(ap.as_deref());
 }
 
+/// Give `to` the appearance `from` has now (an auxiliary window built after the shell last chose its theme).
+pub fn copy_appearance(from: &Window, to: &Window) {
+    let (Some(from), Some(to)) = (ns_window(from), ns_window(to)) else { return };
+    to.setAppearance(from.appearance().as_deref());
+}
+
 /// WebKit adjusts a webview's content insets for a full-size content view title bar, which would put the
 /// shell's CSS `y = 0` below the title bar while the pages are placed from the window's top. Switch it off
 /// (the selectors are checked first; when they are missing the shell's viewport report corrects for it).
@@ -683,53 +1375,17 @@ pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
     }
 }
 
-/// Each page owns a clipped sibling space for WebKit's docked inspector.
-pub struct ChildContainer(Retained<NSView>);
+#[path = "macos/page_container.rs"]
+mod page_container;
+pub use page_container::ChildContainer;
 
-impl ChildContainer {
-    pub fn attach(wk: &WKWebView, shown: bool) -> Self {
-        let mtm = MainThreadMarker::from(wk);
-        let container = NSView::initWithFrame(NSView::alloc(mtm), wk.frame());
-        // `setClipsToBounds:` is available on newer AppKit; layer masking covers older systems.
-        unsafe {
-            if container.respondsToSelector(sel!(setClipsToBounds:)) {
-                let _: () = msg_send![&*container, setClipsToBounds: true];
-            }
-            container.setWantsLayer(true);
-            let layer: Option<Retained<AnyObject>> = msg_send![&*container, layer];
-            if let Some(layer) = layer {
-                let _: () = msg_send![&*layer, setMasksToBounds: true];
-            }
-            if let Some(parent) = wk.superview() {
-                parent.addSubview(&container);
-            }
-            wk.removeFromSuperview();
-            container.addSubview(wk);
-        }
-        wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-        container.setHidden(!shown);
-        Self(container)
-    }
-
-    /// Resize the parent only while WebKit owns a split layout inside it.
-    pub fn place(&self, wk: &WKWebView, b: Bounds) {
-        let Some(parent) = (unsafe { self.0.superview() }) else { return };
-        let (x, y, w, h) = appkit_frame(b, parent.bounds().size.height, parent.isFlipped());
-        self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
-        if self.0.subviews().count() == 1 {
-            wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
-        }
-    }
-
-    pub fn set_visible(&self, visible: bool) {
-        self.0.setHidden(!visible);
-    }
-}
-
-impl Drop for ChildContainer {
-    fn drop(&mut self) {
-        self.0.removeFromSuperview();
-    }
+pub fn mount_page_container(window: &Window, bounds: Bounds, shown: bool) -> Option<ChildContainer> {
+    MainThreadMarker::new()?;
+    let parent = ns_window(window)?.contentView()?;
+    let container = ChildContainer::new(&parent, bounds, shown, ns_string!(crate::lift::PAGE_ID));
+    // Added on top: back under the shell if it is lifted over an open overlay right now.
+    crate::lift::restack_parent(&parent);
+    Some(container)
 }
 
 /// Is the keyboard responder inside this page (including its internal content view)?
@@ -758,32 +1414,202 @@ pub fn frame_of(wk: &WKWebView) -> (Bounds, bool) {
     (b, !wk.isHiddenOrHasHiddenAncestor())
 }
 
-/// `takeSnapshotWithConfiguration:completionHandler:` → PNG (via the bitmap representation) → base64.
-pub fn snapshot(wk: &WKWebView, done: Box<dyn FnOnce(Result<String, String>) + 'static>) {
+/// What a snapshot is for, which decides its encoding and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapFormat {
+    /// The dimmed stand-in the shell stretches over a page: JPEG, one pixel per point.
+    Jpeg,
+    /// The page as it is on screen, for `capture`: PNG, at the view's own pixels.
+    Png,
+}
+
+/// `takeSnapshotWithConfiguration:completionHandler:` → JPEG or PNG (via the bitmap representation) → base64. On the
+/// main thread only the image's `CGImage` is retained (no copy, no encoding; the TIFF bytes when it has none of the
+/// right size); the encoding and the base64 run on a short-lived thread, and `done` is called back on the main thread.
+pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
     use block2::RcBlock;
     let slot = std::cell::RefCell::new(Some(done));
     let handler = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
         let Some(done) = slot.borrow_mut().take() else { return };
         // SAFETY: WebKit passes either a live image or an error for the duration of the call.
         match unsafe { image.as_ref() } {
-            Some(img) => done(png_base64(img)),
+            Some(img) => match snapshot_cg_image(img) {
+                Some(cg) => encode_elsewhere(SnapSource::Image(cg), format, done),
+                None => match img.TIFFRepresentation() {
+                    Some(tiff) => encode_elsewhere(SnapSource::Tiff(tiff.to_vec()), format, done),
+                    None => done(Err("the snapshot has no image data".into())),
+                },
+            },
             None => {
                 let msg = unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| "no image".into());
                 done(Err(msg))
             }
         }
     });
-    unsafe { wk.takeSnapshotWithConfiguration_completionHandler(None, &handler) };
+    // A stand-in is only dimmed and stretched over the view's bounds, so one pixel per point is plenty. WebKit
+    // multiplies `snapshotWidth` (points) by the backing scale, so asking for width / scale gives a 1× bitmap: on
+    // Retina a quarter of the pixels to capture, convert and encode on the main thread. A capture keeps WebKit's
+    // default, the view's own pixels.
+    let config = MainThreadMarker::new().filter(|_| format == SnapFormat::Jpeg).map(|mtm| {
+        let config = unsafe { WKSnapshotConfiguration::new(mtm) };
+        let scale = wk.window().map(|w| w.backingScaleFactor()).filter(|s| s.is_finite() && *s > 1.0);
+        let width = wk.bounds().size.width;
+        if let Some(scale) = scale.filter(|_| width.is_finite() && width >= 1.0) {
+            let points = NSNumber::new_f64((width / scale).max(1.0));
+            unsafe { config.setSnapshotWidth(Some(&points)) };
+        }
+        config
+    });
+    unsafe { wk.takeSnapshotWithConfiguration_completionHandler(config.as_deref(), &handler) };
 }
 
-fn png_base64(image: &NSImage) -> Result<String, String> {
-    use base64::Engine as _;
-    let tiff = image.TIFFRepresentation().ok_or("the snapshot has no image data")?;
+type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
+
+thread_local! {
+    /// Snapshots being encoded elsewhere, by ticket: their (main-thread) callbacks.
+    static ENCODING: RefCell<std::collections::HashMap<u64, SnapDone>> = RefCell::new(std::collections::HashMap::new());
+}
+static NEXT_ENCODING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A snapshot's pixels on their way to the encoding thread.
+enum SnapSource {
+    Image(CgImage),
+    Tiff(Vec<u8>),
+}
+
+/// Encode a snapshot off the main thread; `done` gets the result back on the main thread (the main operation queue,
+/// which the event loop serves).
+fn encode_elsewhere(src: SnapSource, format: SnapFormat, done: SnapDone) {
+    let ticket = NEXT_ENCODING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ENCODING.with(|m| m.borrow_mut().insert(ticket, done));
+    let spawned = std::thread::Builder::new().name("mini-snapshot".into()).spawn(move || {
+        let data = objc2::rc::autoreleasepool(|_| match &src {
+            SnapSource::Image(cg) => cg_base64(cg, format),
+            SnapSource::Tiff(tiff) => tiff_base64(tiff, format),
+        });
+        on_main(move || finish_encoding(ticket, data));
+    });
+    if let Err(e) = spawned {
+        finish_encoding(ticket, Err(format!("could not encode the snapshot: {e}")));
+    }
+}
+
+fn finish_encoding(ticket: u64, data: Result<String, String>) {
+    if let Some(done) = ENCODING.with(|m| m.borrow_mut().remove(&ticket)) {
+        done(data);
+    }
+}
+
+/// Run `f` on the main thread, from any thread (`NSOperationQueue.mainQueue`).
+fn on_main(f: impl FnOnce() + Send + 'static) {
+    let slot = std::cell::Cell::new(Some(f));
+    let block = block2::RcBlock::new(move || {
+        if let Some(f) = slot.take() {
+            f();
+        }
+    });
+    unsafe {
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let Some(queue) = queue.as_ref() {
+            let _: () = msg_send![queue, addOperationWithBlock: &*block];
+        }
+    }
+}
+
+/// TIFF bytes → JPEG or PNG → base64. Uses no main-thread-only AppKit (an image representation made and used on one
+/// thread).
+fn tiff_base64(tiff: &[u8], format: SnapFormat) -> Result<String, String> {
+    let tiff = objc2_foundation::NSData::with_bytes(tiff);
     let rep = NSBitmapImageRep::imageRepWithData(&tiff).ok_or("could not read the snapshot")?;
-    let props = NSDictionary::new();
-    // SAFETY: an empty property dictionary of the right key type.
-    let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }.ok_or("could not encode the snapshot")?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(png.to_vec()))
+    rep_base64(&rep, format)
+}
+
+/// A bitmap → JPEG at [`crate::occlusion::JPEG_QUALITY`], or PNG → base64 (any thread: the representation is made and
+/// used on this one).
+fn rep_base64(rep: &NSBitmapImageRep, format: SnapFormat) -> Result<String, String> {
+    use base64::Engine as _;
+    let data = match format {
+        SnapFormat::Jpeg => {
+            let quality = objc2_foundation::NSNumber::new_f64(crate::occlusion::JPEG_QUALITY);
+            let value: &AnyObject = &quality;
+            // SAFETY: an AppKit constant, valid for the life of the process.
+            let key = unsafe { objc2_app_kit::NSImageCompressionFactor };
+            let props = NSDictionary::from_slices(&[key], &[value]);
+            // SAFETY: the compression factor is an `NSNumber`, the type AppKit documents for that key.
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }
+        }
+        SnapFormat::Png => {
+            let props = NSDictionary::new();
+            // SAFETY: an empty property dictionary of the right key type.
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }
+        }
+    };
+    Ok(base64::engine::general_purpose::STANDARD.encode(data.ok_or("could not encode the snapshot")?.to_vec()))
+}
+
+/// Core Graphics' opaque image (`CGImageRef`), reached through AppKit's messages (no Core Graphics image bindings).
+#[repr(C)]
+struct CGImage {
+    _private: [u8; 0],
+}
+
+// SAFETY: `CGImageRef` is a pointer to the `CGImage` struct, as AppKit's method signatures encode it.
+unsafe impl objc2::encode::RefEncode for CGImage {
+    const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGImage", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageRetain(image: *mut CGImage) -> *mut CGImage;
+    fn CGImageRelease(image: *mut CGImage);
+    fn CGImageGetWidth(image: *mut CGImage) -> usize;
+    fn CGImageGetHeight(image: *mut CGImage) -> usize;
+}
+
+/// A retained `CGImage`, released on drop (also when the encoding thread could not start), and the size in points of
+/// the representation it came from (so the JPEG records the same resolution as the TIFF path's).
+struct CgImage(std::ptr::NonNull<CGImage>, NSSize);
+
+// SAFETY: a `CGImage` is immutable once made, and Core Graphics' retain and release are thread-safe.
+unsafe impl Send for CgImage {}
+
+impl Drop for CgImage {
+    fn drop(&mut self) {
+        // SAFETY: this holds one retain of a live image.
+        unsafe { CGImageRelease(self.0.as_ptr()) }
+    }
+}
+
+/// The snapshot's pixels as a retained `CGImage` (WebKit's image wraps one, so nothing is drawn, copied or encoded):
+/// main-thread work of a retain. `None` unless it has exactly the pixel size of the image's representation, the size
+/// the TIFF path would encode, so either way the shell gets the same picture.
+fn snapshot_cg_image(img: &NSImage) -> Option<CgImage> {
+    let rep = img.representations().firstObject()?;
+    let (w, h) = (usize::try_from(rep.pixelsWide()).ok()?, usize::try_from(rep.pixelsHigh()).ok()?);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // One point per pixel, no context: the image's own bitmap when it is that size, not a resampled one.
+    let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w as f64, h as f64));
+    // SAFETY: `CGImageForProposedRect:context:hints:` takes a rect pointer and two optional objects, and returns an
+    // image owned by `img` (retained here before it can go).
+    let cg: *mut CGImage = unsafe { msg_send![img, CGImageForProposedRect: &mut rect as *mut NSRect, context: None::<&AnyObject>, hints: None::<&AnyObject>] };
+    let cg = std::ptr::NonNull::new(cg)?;
+    // SAFETY: a live image; the retain is released by `CgImage`'s drop.
+    let image = CgImage(unsafe { std::ptr::NonNull::new_unchecked(CGImageRetain(cg.as_ptr())) }, rep.size());
+    // SAFETY: a live, retained image.
+    let size = unsafe { (CGImageGetWidth(image.0.as_ptr()), CGImageGetHeight(image.0.as_ptr())) };
+    (size == (w, h)).then_some(image)
+}
+
+/// A `CGImage` → JPEG or PNG → base64, on the encoding thread.
+fn cg_base64(image: &CgImage, format: SnapFormat) -> Result<String, String> {
+    use objc2::AnyThread as _;
+    // SAFETY: `initWithCGImage:` retains the live image it is given.
+    let rep: Option<Retained<NSBitmapImageRep>> = unsafe { msg_send![NSBitmapImageRep::alloc(), initWithCGImage: image.0.as_ptr()] };
+    let rep = rep.ok_or("could not read the snapshot")?;
+    rep.setSize(image.1);
+    rep_base64(&rep, format)
 }
 
 
@@ -1031,4 +1857,402 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
         }
     }
     off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2::AnyThread as _;
+
+    #[test]
+    fn title_double_click_follows_the_user_default() {
+        assert_eq!(title_double_click_from(Some("Minimize"), false), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(Some("Maximize"), true), TitleDoubleClick::Zoom);
+        assert_eq!(title_double_click_from(Some("None"), true), TitleDoubleClick::Nothing);
+        assert_eq!(title_double_click_from(None, true), TitleDoubleClick::Minimize);
+        assert_eq!(title_double_click_from(None, false), TitleDoubleClick::Zoom);
+    }
+
+    #[test]
+    fn launch_defaults_turn_spell_checking_on_and_the_autofill_heuristic_off() {
+        let d = launch_defaults();
+        assert!(d.contains(&("WebContinuousSpellCheckingEnabled", true)));
+        assert!(d.contains(&("NSAutoFillHeuristicControllerEnabled", false)));
+    }
+
+    #[test]
+    fn only_a_shadowed_window_gets_a_near_clear_backing() {
+        assert_eq!(backing_alpha(true), 0.01);
+        assert_eq!(backing_alpha(false), 0.0);
+    }
+
+    #[test]
+    fn edit_menu_has_the_standard_items_and_no_appkit_managed_ones() {
+        fn flat(entries: &[Entry], out: &mut Vec<(String, &'static str, &'static str, u8, isize)>) {
+            for e in entries {
+                match e {
+                    Entry::Std { title, action, key, mods, tag } => out.push((title.to_string(), action, key, *mods, *tag)),
+                    Entry::Sub { items, .. } => flat(items, out),
+                    Entry::Separator => {}
+                }
+            }
+        }
+        let mut all = Vec::new();
+        flat(&edit_menu_model(), &mut all);
+        for title in ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All", "Find…", "Find Next", "Find Previous", "Use Selection for Find", "Smart Quotes", "Start Speaking", "Stop Speaking"] {
+            assert!(all.iter().any(|e| e.0 == title), "missing {title}");
+        }
+        // AppKit adds these to the Edit menu itself.
+        assert!(!all.iter().any(|e| e.0.contains("Emoji") || e.0.contains("Dictation")));
+        assert!(all.iter().all(|e| e.1.ends_with(':')));
+        let mut seen = std::collections::HashSet::new();
+        for e in all.iter().filter(|e| !e.2.is_empty()) {
+            assert!(seen.insert((e.2, e.3)), "duplicate shortcut for {}", e.0);
+        }
+        // Chords the shell binds itself (`shortcutsModel.ts`, `labKeys.ts`): the Edit menu must not claim them.
+        for (key, mods) in [("f", MOD_CMD), ("g", MOD_CMD | MOD_SHIFT)] {
+            assert!(!all.iter().any(|e| e.2 == key && e.3 == mods), "Edit menu claims a shell shortcut: {key}");
+        }
+        let find_tags: Vec<isize> = all.iter().filter(|e| e.1 == "performTextFinderAction:").map(|e| e.4).collect();
+        assert_eq!(find_tags, [FIND_SHOW, FIND_NEXT, FIND_PREVIOUS, FIND_USE_SELECTION]);
+        let paste_style = all.iter().find(|e| e.0 == "Paste and Match Style").unwrap();
+        assert_eq!(paste_style.3, MOD_CMD | MOD_SHIFT | MOD_OPT);
+        // The chords a page is shown first are the menu's own: same title, key, modifiers and first-responder action.
+        for chord in crate::mackeys::EDIT_CHORDS {
+            let mods = if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD };
+            let entry = all.iter().find(|e| e.0 == chord.title).unwrap_or_else(|| panic!("missing {chord:?}"));
+            assert_eq!((entry.1, entry.2, entry.3), (edit_chord_action(chord.title), chord.key, mods), "{chord:?}");
+        }
+        let titles: Vec<&str> = all.iter().take(8).map(|e| e.0.as_str()).collect();
+        assert_eq!(titles, ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All"]);
+    }
+
+    #[test]
+    fn modifier_bits_map_to_appkit_flags() {
+        assert_eq!(modifier_flags(0), NSEventModifierFlags::empty());
+        assert_eq!(modifier_flags(MOD_CMD | MOD_CTRL), NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+    }
+
+    #[test]
+    fn dock_items_reuse_the_menu_bar_selectors() {
+        let items: Vec<(&str, &std::ffi::CStr)> = DOCK_ITEMS.iter().map(|i| (i.title(), i.selector().name())).collect();
+        assert_eq!(items, [("Show Main Window", c"miniShowMain:"), ("Global Command Palette", c"miniPaletteGlobal:"), ("Settings…", c"miniSettings:")]);
+        // Each selector is a real `MenuTarget` method, so a Dock item cannot point at nothing.
+        let target = <MenuTarget as objc2::ClassType>::class();
+        for dock_item in DOCK_ITEMS {
+            assert!(target.responds_to(dock_item.selector()), "{dock_item:?}");
+        }
+    }
+
+    #[test]
+    fn the_dock_menu_method_is_added_once_and_never_replaces_one() {
+        let builder = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestDelegate", objc2::class!(NSObject)).expect("a fresh class name");
+        let cls = builder.register();
+        let sel = sel!(applicationDockMenu:);
+        assert!(!cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::Added);
+        assert!(cls.responds_to(sel));
+        assert_eq!(add_dock_menu_method(cls), DockMethod::AlreadyAnswers);
+        // A subclass inherits the method, and that counts as answering too.
+        let sub = objc2::runtime::ClassBuilder::new(c"MiniDockMenuTestSubDelegate", cls).expect("a fresh class name").register();
+        assert_eq!(add_dock_menu_method(sub), DockMethod::AlreadyAnswers);
+
+        // Calling it goes through the declared type encoding; no menu was built on this thread, so it answers nil.
+        let delegate: Retained<AnyObject> = unsafe { msg_send![cls, new] };
+        let none: Option<&AnyObject> = None;
+        let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*delegate, applicationDockMenu: none] };
+        assert!(menu.is_none());
+    }
+
+    extern "C-unwind" fn claims_the_key(_this: &AnyObject, _cmd: Sel, _event: *mut NSEvent) -> objc2::runtime::Bool {
+        objc2::runtime::Bool::YES
+    }
+
+    extern "C-unwind" fn leaves_the_key(_this: &AnyObject, _cmd: Sel, _event: *mut NSEvent) -> objc2::runtime::Bool {
+        objc2::runtime::Bool::NO
+    }
+
+    /// A key event as AppKit builds one for a press: `chars` is `charactersIgnoringModifiers`.
+    fn key_event(kind: NSEventType, chars: &str, flags: usize) -> Retained<NSEvent> {
+        let chars = NSString::from_str(chars);
+        let event: Option<Retained<NSEvent>> = unsafe {
+            msg_send![objc2::class!(NSEvent), keyEventWithType: kind.0, location: objc2_foundation::NSPoint::new(0.0, 0.0), modifierFlags: flags, timestamp: 0.0f64,
+                windowNumber: 0isize, context: None::<&AnyObject>, characters: &*chars, charactersIgnoringModifiers: &*chars, isARepeat: objc2::runtime::Bool::NO, keyCode: 0u16]
+        };
+        event.expect("a key event")
+    }
+
+    /// The defect this guards: a child web view answered NO to every key equivalent, so Command-A went to Edit > Select
+    /// All and selected the window's text before the page in the focused frame was shown the key.
+    #[test]
+    fn a_page_is_offered_the_edit_chords_before_the_menu_bar_and_no_others() {
+        use crate::mackeys::{FLAG_COMMAND, FLAG_OPTION, FLAG_SHIFT};
+        let sel = sel!(performKeyEquivalent:);
+        // An engine class that shows the page every chord (and here "the page took it"), and a view class like wry's
+        // that hands every chord to the menu bar instead.
+        let mut engine = objc2::runtime::ClassBuilder::new(c"MiniKeyTestEngine", objc2::class!(NSObject)).expect("a fresh class name");
+        unsafe { engine.add_method(sel, claims_the_key as extern "C-unwind" fn(_, _, _) -> _) };
+        let engine = engine.register();
+        let mut view = objc2::runtime::ClassBuilder::new(c"MiniKeyTestView", engine).expect("a fresh class name");
+        unsafe { view.add_method(sel, leaves_the_key as extern "C-unwind" fn(_, _, _) -> _) };
+        let view = view.register();
+
+        let object: Retained<AnyObject> = unsafe { msg_send![view, new] };
+        let offered = |kind: NSEventType, chars: &str, flags: usize| -> bool {
+            let event = key_event(kind, chars, flags);
+            let taken: objc2::runtime::Bool = unsafe { msg_send![&*object, performKeyEquivalent: &*event] };
+            taken.as_bool()
+        };
+        // Before: the menu bar gets Command-A.
+        assert!(!offered(NSEventType::KeyDown, "a", FLAG_COMMAND));
+
+        assert_eq!(hook_key_equivalent(view, engine), KeyHook::Installed);
+        for chord in crate::mackeys::EDIT_CHORDS {
+            let flags = if chord.shift { FLAG_COMMAND | FLAG_SHIFT } else { FLAG_COMMAND };
+            let chars = if chord.shift { chord.key.to_uppercase() } else { chord.key.to_string() };
+            assert!(offered(NSEventType::KeyDown, &chars, flags), "{chord:?}");
+        }
+        // Caps Lock and the other device-dependent bits do not make it a different chord.
+        assert!(offered(NSEventType::KeyDown, "A", FLAG_COMMAND | (1 << 16) | 0x100));
+        // Mini's own commands stay with the menu bar, so a page cannot swallow them; so does a key release.
+        for (chars, flags) in [("w", FLAG_COMMAND), ("q", FLAG_COMMAND), ("k", FLAG_COMMAND), ("A", FLAG_COMMAND | FLAG_SHIFT), ("a", FLAG_COMMAND | FLAG_OPTION), ("a", 0)] {
+            assert!(!offered(NSEventType::KeyDown, chars, flags), "{chars} {flags:#x}");
+        }
+        assert!(!offered(NSEventType::KeyUp, "a", FLAG_COMMAND));
+
+        // Once is enough: a second web view of the class, or the engine's class itself, changes nothing.
+        assert_eq!(hook_key_equivalent(view, engine), KeyHook::AlreadyPageFirst);
+        assert_eq!(hook_key_equivalent(engine, engine), KeyHook::AlreadyPageFirst);
+        assert!(offered(NSEventType::KeyDown, "a", FLAG_COMMAND));
+    }
+
+    static OWN_COMMANDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static PASSED_ON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static FAKE_WINDOW: std::sync::atomic::AtomicPtr<AnyObject> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    static FAKE_FIRST: std::sync::atomic::AtomicPtr<AnyObject> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+    extern "C-unwind" fn swallows_the_command(_this: &AnyObject, _cmd: Sel, _command: Sel) {
+        OWN_COMMANDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    extern "C-unwind" fn records_the_command(_this: &AnyObject, _cmd: Sel, _command: Sel) {
+        PASSED_ON.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    extern "C-unwind" fn fake_window(_this: &AnyObject, _cmd: Sel) -> *mut AnyObject {
+        FAKE_WINDOW.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    extern "C-unwind" fn fake_first_responder(_this: &AnyObject, _cmd: Sel) -> *mut AnyObject {
+        FAKE_FIRST.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[test]
+    fn a_command_is_the_views_own_only_when_it_has_the_keyboard() {
+        let (view, other) = (8usize as *const AnyObject, 16usize as *const AnyObject);
+        assert!(command_is_own(view, view));
+        assert!(command_is_own(view, std::ptr::null()));
+        assert!(!command_is_own(view, other));
+    }
+
+    /// The defect this guards: with pages given the Edit chords first, the window's view swallowed the engine's "did
+    /// anyone want this?" for a chord the page left alone, so Command-A, C, X, V and Z did nothing in a text field.
+    #[test]
+    fn a_command_from_a_view_inside_the_window_view_goes_on_along_the_chain() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let sel = sel!(doCommandBySelector:);
+        // A window view like tao's, which takes every command; a window that reports who has the keyboard; and the
+        // responder after the view, standing in for the engine's sink at the end of the chain.
+        let mut view = objc2::runtime::ClassBuilder::new(c"MiniCommandTestView", objc2::class!(NSView)).expect("a fresh class name");
+        unsafe {
+            view.add_method(sel, swallows_the_command as extern "C-unwind" fn(_, _, _));
+            view.add_method(sel!(window), fake_window as extern "C-unwind" fn(_, _) -> _);
+        }
+        let view = view.register();
+        let mut window = objc2::runtime::ClassBuilder::new(c"MiniCommandTestWindow", objc2::class!(NSObject)).expect("a fresh class name");
+        unsafe { window.add_method(sel!(firstResponder), fake_first_responder as extern "C-unwind" fn(_, _) -> _) };
+        let window = window.register();
+        let mut next = objc2::runtime::ClassBuilder::new(c"MiniCommandTestNext", objc2::class!(NSResponder)).expect("a fresh class name");
+        unsafe { next.add_method(sel, records_the_command as extern "C-unwind" fn(_, _, _)) };
+        let next = next.register();
+
+        let view_object: Retained<AnyObject> = unsafe { msg_send![view, new] };
+        let window_object: Retained<AnyObject> = unsafe { msg_send![window, new] };
+        let next_object: Retained<AnyObject> = unsafe { msg_send![next, new] };
+        let page: Retained<AnyObject> = unsafe { msg_send![objc2::class!(NSObject), new] };
+        let _: () = unsafe { msg_send![&*view_object, setNextResponder: &*next_object] };
+        FAKE_WINDOW.store(Retained::as_ptr(&window_object).cast_mut(), SeqCst);
+        let send = |first: &AnyObject| -> (usize, usize) {
+            FAKE_FIRST.store(std::ptr::from_ref(first).cast_mut(), SeqCst);
+            let (own, passed) = (OWN_COMMANDS.load(SeqCst), PASSED_ON.load(SeqCst));
+            let _: () = unsafe { msg_send![&*view_object, doCommandBySelector: sel!(noop:)] };
+            (OWN_COMMANDS.load(SeqCst) - own, PASSED_ON.load(SeqCst) - passed)
+        };
+        // Before: the view swallows a command that came up from the page.
+        assert_eq!(send(&page), (1, 0));
+
+        assert_eq!(hook_window_view_command(view), KeyHook::Installed);
+        assert_eq!(send(&page), (0, 1));
+        // Keys typed at the view itself are still its own.
+        assert_eq!(send(&view_object), (1, 0));
+        // Once is enough, and a class that only inherits the method is left alone.
+        assert_eq!(hook_window_view_command(view), KeyHook::AlreadyPageFirst);
+    }
+
+    /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
+    fn tiny_tiff() -> Vec<u8> {
+        let entries: [(u16, u16, u32); 8] = [(256, 3, 1), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 110), (278, 3, 1), (279, 4, 1)];
+        let mut b = b"II*\0".to_vec();
+        b.extend_from_slice(&8u32.to_le_bytes());
+        b.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, kind, value) in entries {
+            b.extend_from_slice(&tag.to_le_bytes());
+            b.extend_from_slice(&kind.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+            b.extend_from_slice(&value.to_le_bytes());
+        }
+        b.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(b.len(), 110);
+        b.push(0x80);
+        b
+    }
+
+    #[test]
+    fn a_snapshot_is_encoded_off_the_main_thread() {
+        let tiff = tiny_tiff();
+        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Jpeg))).join().unwrap().unwrap();
+        assert_eq!(jpeg_dimensions(&jpeg), Some((1, 1)));
+        assert_eq!(
+            std::thread::spawn(|| tiff_base64(b"not an image", SnapFormat::Jpeg)).join().unwrap(),
+            Err("could not read the snapshot".to_string())
+        );
+    }
+
+    /// `capture` hands the snapshot to `png_dimensions_b64`, so the snapshot it asks for has to be a PNG.
+    #[test]
+    fn a_capture_snapshot_is_a_png_the_capture_path_can_read() {
+        let (tiff, again) = (tiny_tiff(), tiny_tiff());
+        let png = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Png))).join().unwrap().unwrap();
+        assert_eq!(crate::automation::png_dimensions_b64(&png), Some((1, 1)));
+        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&again, SnapFormat::Jpeg))).join().unwrap().unwrap();
+        assert_eq!(crate::automation::png_dimensions_b64(&jpeg), None);
+    }
+
+    /// A `w`×`h` 8-bit grey uncompressed TIFF with a gradient (every row and column differ).
+    fn grey_tiff(w: u16, h: u16) -> Vec<u8> {
+        let (w32, h32) = (u32::from(w), u32::from(h));
+        let entries: [(u16, u16, u32); 8] =
+            [(256, 3, w32), (257, 3, h32), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 110), (278, 3, h32), (279, 4, w32 * h32)];
+        let mut b = b"II*\0".to_vec();
+        b.extend_from_slice(&8u32.to_le_bytes());
+        b.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, kind, value) in entries {
+            b.extend_from_slice(&tag.to_le_bytes());
+            b.extend_from_slice(&kind.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+            b.extend_from_slice(&value.to_le_bytes());
+        }
+        b.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(b.len(), 110);
+        b.extend((0..h32).flat_map(|y| (0..w32).map(move |x| ((x * 7 + y * 3) % 256) as u8)));
+        b
+    }
+
+    /// What WebKit hands the snapshot handler: an image wrapping a `CGImage`, at 2× (its size in points is half its
+    /// pixels).
+    fn webkit_like_image(w: u16, h: u16) -> Retained<NSImage> {
+        let data = objc2_foundation::NSData::with_bytes(&grey_tiff(w, h));
+        let rep = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        let cg: *mut CGImage = unsafe { msg_send![&*rep, CGImage] };
+        assert!(!cg.is_null());
+        let size = NSSize::new(f64::from(w) / 2.0, f64::from(h) / 2.0);
+        unsafe { msg_send![NSImage::alloc(), initWithCGImage: cg, size: size] }
+    }
+
+    #[test]
+    fn a_snapshot_keeps_its_pixels_without_tiff_on_the_main_thread_and_encodes_the_same_size() {
+        let (w, h) = (640u16, 400u16);
+        let img = webkit_like_image(w, h);
+        // The TIFF path, as before: the JPEG it makes.
+        let tiff = img.TIFFRepresentation().unwrap().to_vec();
+        let before = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Jpeg))).join().unwrap().unwrap();
+        // The new path: only a retained CGImage crosses to the encoding thread.
+        let cg = snapshot_cg_image(&img).expect("a CGImage of the representation's pixel size");
+        drop(img);
+        let after = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| cg_base64(&cg, SnapFormat::Jpeg))).join().unwrap().unwrap();
+        let px = (u32::from(w), u32::from(h));
+        assert_eq!(jpeg_dimensions(&before), Some(px));
+        assert_eq!(jpeg_dimensions(&after), Some(px));
+        let (pb, pa) = (decoded(&before), decoded(&after));
+        assert_eq!(pa.0, pb.0, "same layout (width, height, bits per pixel)");
+        assert!(pa.1 == pb.1, "the same pixels either way");
+        assert_eq!(after, before, "and the same JPEG, resolution included");
+    }
+
+    fn bytes_of(b64: &str) -> Vec<u8> {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.decode(b64).unwrap()
+    }
+
+    /// The pixel size in a JPEG's frame header (SOF0..SOF15 except DHT, JPG and DAC), or `None` if it is not a JPEG.
+    fn jpeg_dimensions(b64: &str) -> Option<(u32, u32)> {
+        let b = bytes_of(b64);
+        if b.get(..2) != Some(&[0xFF, 0xD8]) {
+            return None;
+        }
+        let mut at = 2;
+        while at + 9 <= b.len() {
+            if b[at] != 0xFF {
+                return None;
+            }
+            let marker = b[at + 1];
+            let len = u16::from_be_bytes([b[at + 2], b[at + 3]]) as usize;
+            if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+                let h = u16::from_be_bytes([b[at + 5], b[at + 6]]);
+                let w = u16::from_be_bytes([b[at + 7], b[at + 8]]);
+                return Some((u32::from(w), u32::from(h)));
+            }
+            at += 2 + len;
+        }
+        None
+    }
+
+    /// A picture decoded by AppKit: (width, height, bits per pixel) and its rows, without row padding.
+    fn decoded(b64: &str) -> ((isize, isize, isize), Vec<u8>) {
+        let data = objc2_foundation::NSData::with_bytes(&bytes_of(b64));
+        let rep = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        let (w, h, bpp, row) = (rep.pixelsWide(), rep.pixelsHigh(), rep.bitsPerPixel(), rep.bytesPerRow() as usize);
+        let used = (w * bpp / 8) as usize;
+        let base = rep.bitmapData();
+        assert!(!base.is_null());
+        let rows = (0..h as usize).flat_map(|y| unsafe { std::slice::from_raw_parts(base.add(y * row), used) }.to_vec()).collect();
+        ((w, h, bpp), rows)
+    }
+
+    #[test]
+    fn an_image_without_a_representation_falls_back_to_tiff() {
+        let empty: Retained<NSImage> = unsafe { msg_send![NSImage::alloc(), initWithSize: NSSize::new(10.0, 10.0)] };
+        assert!(snapshot_cg_image(&empty).is_none());
+    }
+
+    /// Main-thread work per snapshot, before (TIFF + copy) and after (retain the CGImage), on a 1280×800 1× bitmap
+    /// (a 2560×1600 Retina window at one pixel per point). `cargo test -p mini-desktop --lib -- --ignored --nocapture
+    /// snapshot_main_thread_cost`.
+    #[test]
+    #[ignore]
+    fn snapshot_main_thread_cost() {
+        const N: u32 = 40;
+        let images: Vec<_> = (0..2 * N).map(|_| webkit_like_image(1280, 800)).collect();
+        let t = std::time::Instant::now();
+        let mut bytes = 0;
+        for img in &images[..N as usize] {
+            bytes += img.TIFFRepresentation().unwrap().to_vec().len();
+        }
+        let tiff = t.elapsed() / N;
+        let t = std::time::Instant::now();
+        let mut kept = 0;
+        for img in &images[N as usize..] {
+            kept += usize::from(snapshot_cg_image(img).is_some());
+        }
+        let cg = t.elapsed() / N;
+        assert_eq!(kept, N as usize);
+        println!("main thread per snapshot: TIFF {tiff:?} ({} KiB copied), CGImage {cg:?}", bytes / N as usize / 1024);
+    }
 }

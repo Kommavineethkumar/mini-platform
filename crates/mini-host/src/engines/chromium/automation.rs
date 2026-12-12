@@ -83,6 +83,8 @@ impl Chromium {
             c.send("Fetch.enable", json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }), s),
             c.send("Page.setInterceptFileChooserDialog", json!({ "enabled": true }), s),
             c.send("Runtime.addBinding", json!({ "name": auto.bind }), s),
+            // `watch` notices: exposed only to the page agent's isolated worlds, never to page script.
+            c.send("Runtime.addBinding", json!({ "name": auto.watch_bind, "executionContextName": WORLD_NAME }), s),
         );
         self.media_setup(b,session).await;
         let hook = permission_hook_js(&auto.bind, &auto.done);
@@ -109,6 +111,38 @@ impl Chromium {
         }
     }
 
+    /// `setBlocked` (BRW-20): from now on this page's requests to `hosts` (and hosts under them) fail as blocked by
+    /// the client, unless the page itself is that site; an empty list lifts the block. Every request already pauses
+    /// in `Fetch.requestPaused`, so nothing else changes in the browser.
+    pub async fn set_blocked(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, hosts: Vec<String>) -> MiniResult<Value> {
+        let (_t, _b, _guard) = self.owned_by_view(id, app, instance).await?;
+        let n = hosts.len();
+        let mut m = self.blocked.lock().unwrap();
+        if hosts.is_empty() {
+            m.remove(id);
+        } else {
+            m.insert(id.to_string(), Arc::new(hosts));
+        }
+        Ok(json!({ "ok": true, "blocked": n }))
+    }
+
+    /// Whether a paused request is one its page's `setBlocked` cuts. The page's main document never is.
+    fn paused_blocked(&self, pack: &str, store: Store, session: Option<&str>, p: &Value) -> bool {
+        if self.blocked.lock().unwrap().is_empty() {
+            return false;
+        }
+        let Some(s) = session else { return false };
+        let found = self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.url.clone(), t.target.clone()));
+        let Some((id, url, target)) = found else { return false };
+        let Some(hosts) = self.blocked.lock().unwrap().get(&id).cloned() else { return false };
+        if p["resourceType"] == "Document" && p["frameId"].as_str() == Some(target.as_str()) {
+            return false;
+        }
+        let top = crate::engines::sites::origin_of(&url);
+        let top_host = top.as_deref().and_then(crate::engines::sites::host_of_origin);
+        crate::engines::sites::blocks(p["request"]["url"].as_str().unwrap_or(""), top_host, &hosts)
+    }
+
     // ------------------------------------------------------------------------------------------ events
 
     /// Handle an automation event. `true`: consumed (the screencast and navigation code never sees it).
@@ -119,7 +153,11 @@ impl Chromium {
         match m {
             "Fetch.requestPaused" => {
                 if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
-                    b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
+                    if self.paused_blocked(pack, store, sess, p) {
+                        b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "BlockedByClient" }), sess);
+                    } else {
+                        b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
+                    }
                 }
                 true
             }
@@ -167,6 +205,12 @@ impl Chromium {
             }
             "Network.requestWillBeSent" | "Network.responseReceived" | "Network.loadingFinished" | "Network.loadingFailed" => {
                 if let (Some((_, t)), Some(s)) = (self.tab_any_session(pack, store, sess), sess) {
+                    // Look again (`docCache`): a document's own response, kept by loader until the main frame commits one.
+                    if m == "Network.responseReceived" && p["type"].as_str() == Some("Document") && s == t.session {
+                        if let Some(loader) = p["loaderId"].as_str() {
+                            t.auto.doc_response(loader, crate::engines::sites::cdp_cache_control(&p["response"]["headers"]).as_deref());
+                        }
+                    }
                     t.auto.network_event(s, m, p, now_ms());
                 }
                 true
@@ -211,7 +255,7 @@ impl Chromium {
                 true
             }
             "Runtime.bindingCalled" => {
-                if !self.media_binding(pack,store,sess,p) { self.on_binding(pack, store, sess, p); }
+                if !self.media_binding(pack,store,sess,p) && !self.watch_binding(pack, store, sess, p) { self.on_binding(pack, store, sess, p); }
                 true
             }
             "Target.attachedToTarget" => {
@@ -245,6 +289,13 @@ impl Chromium {
                     }
                     let main = p["frame"].get("parentId").is_none_or(|v| v.is_null()) && sess == Some(t.session.as_str());
                     if main {
+                        // The watched document is gone; the Browser re-arms for the new one if it still waits.
+                        if let Some(fid) = p["frame"]["id"].as_str() {
+                            t.auto.disarm_frame(fid);
+                        }
+                        // X-ray: the new document's other origins are counted from here.
+                        t.auto.sites_start(p["frame"]["url"].as_str().unwrap_or(""), now_ms());
+                        t.auto.doc_commit(p["frame"]["loaderId"].as_str());
                         self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
                     }
                 }
@@ -342,6 +393,32 @@ impl Chromium {
             me.page_event(&t.app_id, &id, "fileChooser", json!({ "requestId": request, "multiple": multiple, "accept": accept }));
             me.arm_expiry(&id, &t, &request, PromptKind::FileChooser);
         });
+    }
+
+    /// A `watch` notice from a page agent's world: becomes a `domChanged` page event when the page is armed, the notice
+    /// comes from the armed world and the last event is old enough ([`PageAuto::dom_notice`]). `true`: it was a
+    /// notice (handled or dropped), not a call for another binding.
+    fn watch_binding(&self, pack: &str, store: Store, sess: Option<&str>, p: &Value) -> bool {
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return false };
+        if p["name"].as_str() != Some(t.auto.watch_bind.as_str()) {
+            return false;
+        }
+        let (Some(s), Some(ctx)) = (sess, p["executionContextId"].as_i64()) else { return true };
+        match p["payload"].as_str() {
+            Some(crate::engines::autoplan::WATCH_NOTICE) if t.auto.dom_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "domChanged", json!({}));
+            }
+            // Visible hands: the person pressed the agent's cursor (CONTRACT § 3.1.1 `overlayGrab`).
+            Some(crate::engines::autoplan::GRAB_NOTICE) if t.auto.grab_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "overlayGrab", json!({}));
+            }
+            // Gathered highlights: the person pressed one of their marks; the Browser asks which (`marks {take}`).
+            Some(crate::engines::autoplan::MARK_NOTICE) if t.auto.mark_notice(s, ctx, Instant::now()) => {
+                self.page_event(&t.app_id, &id, "marksPressed", json!({}));
+            }
+            _ => {}
+        }
+        true
     }
 
     /// The page-world hook asked to use a powerful API.

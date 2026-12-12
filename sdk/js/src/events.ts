@@ -13,7 +13,33 @@ export interface EventBus {
 
 const DECODER = new TextDecoder();
 
-/** Lazily-opened host event socket (`/api/v1/events`). Opens on the first subscriber, closes after the last leaves, reconnects with backoff. */
+/** The event type whose binary form the socket asks for (`?frames=binary`). */
+export const FRAME_EVENT = "webview.frame";
+const FRAME_HEADER_LEN = 36;
+
+/** True when `b` is a binary `webview.frame` (`MWF1` header, `crates/mini-host/src/engines/chromium/frame_wire.rs`). */
+export function isWireFrame(b: Uint8Array): boolean {
+  return b.length >= FRAME_HEADER_LEN && b[0] === 0x4d && b[1] === 0x57 && b[2] === 0x46 && b[3] === 0x31;
+}
+
+/** `url` with `frames=binary` added to its query. */
+export const withBinaryFrames = (url: string) => `${url}${url.includes("?") ? "&" : "?"}frames=binary`;
+
+/** Bytes of a binary message as an `ArrayBuffer` of exactly those bytes: the buffer itself when it is one, a copy of a view's range otherwise. */
+function ownBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
+  if (data instanceof ArrayBuffer) return data;
+  const whole = data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength;
+  return whole ? (data.buffer as ArrayBuffer) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice().buffer;
+}
+
+/**
+ * Lazily-opened host event socket (`/api/v1/events`). Opens on the first subscriber, closes after the last leaves, reconnects with backoff.
+ *
+ * It opens with `?frames=binary` (`crates/mini-host/src/ws.rs`): a `webview.frame` the host can carry in binary comes as
+ * one binary message, handed to the `webview.frame` subscribers as the `ArrayBuffer` itself (the Browser's
+ * `engines/frameWire.ts` reads it without a copy); one it cannot comes as the text event, as before. `"*"` subscribers get
+ * the text events only, as through the shell. With `topics`, the socket sends `events.sub` with them on every open.
+ */
 export class EventsSocket implements EventBus {
   private ws: WebSocket | null = null;
   /** The previous socket during a token swap: it keeps delivering until its replacement is open. */
@@ -23,7 +49,7 @@ export class EventsSocket implements EventBus {
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private url: () => string, private ctor: WSCtor | undefined) {}
+  constructor(private url: () => string, private ctor: WSCtor | undefined, private topics?: readonly string[]) {}
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     let set = this.subs.get(type);
@@ -66,12 +92,24 @@ export class EventsSocket implements EventBus {
 
   private open() {
     if (this.ws || !this.ctor) return;
-    const ws = new this.ctor(this.url());
+    const ws = new this.ctor(withBinaryFrames(this.url()));
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; this.retire(); };
+    ws.onopen = () => {
+      this.retry = 0;
+      this.retire();
+      if (this.topics) { try { ws.send(JSON.stringify({ type: "events.sub", types: this.topics })); } catch { /* onclose follows */ } }
+    };
     ws.onmessage = (m) => {
+      let text: string;
+      if (typeof m.data === "string") text = m.data;
+      else if (m.data instanceof ArrayBuffer || ArrayBuffer.isView(m.data)) {
+        const bytes = m.data instanceof ArrayBuffer ? new Uint8Array(m.data) : new Uint8Array(m.data.buffer, m.data.byteOffset, m.data.byteLength);
+        if (isWireFrame(bytes)) { this.deliverFrame(ownBuffer(m.data)); return; }
+        text = DECODER.decode(bytes);
+      } else return;
       let ev: unknown;
-      try { ev = JSON.parse(typeof m.data === "string" ? m.data : DECODER.decode(m.data as ArrayBuffer)); } catch { return; }
+      try { ev = JSON.parse(text); } catch { return; }
       if (!isRecord(ev) || typeof ev.type !== "string") return;
       const e = ev as MiniEvent;
       this.subs.get(e.type)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
@@ -89,6 +127,12 @@ export class EventsSocket implements EventBus {
     ws.onerror = () => { /* onclose follows */ };
   }
 
+  /** A binary `webview.frame`, to its subscribers as the buffer itself (typed as the event, as `MiniEventMap` says it may be). */
+  deliverFrame(buf: ArrayBuffer) {
+    const e = buf as unknown as MiniEvent;
+    this.subs.get(FRAME_EVENT)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
+  }
+
   close() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.retire();
@@ -101,12 +145,15 @@ export class EventsSocket implements EventBus {
 /**
  * Shell-multiplexed host event bus: shares the shell's single `/api/v1/events` WebSocket across 100+ open apps via
  * `postMessage` (`events.sub` / `host.event`), avoiding N concurrent per-iframe WebSockets. High-rate `webview.frame`
- * subscriptions stay lazily on a direct `EventsSocket` because frames are delivered on the host's dedicated frame bus.
+ * subscriptions stay lazily on a direct `EventsSocket` because the host sends frames only to the app's own sockets; that
+ * socket asks for binary frames and, with `events.sub`, for frames alone (the rest comes through the shell).
+ * A binary frame the shell forwards (`host.frame`) reaches the same subscribers through `deliverFrame`.
  */
 export class MultiplexedEvents implements EventBus {
   private subs = new Map<string, Set<(e: MiniEvent) => void>>();
   private frameSocket: EventsSocket | null = null;
   private muxConnected = false;
+  private subQueued = false;
 
   constructor(
     private bridge: Bridge,
@@ -116,12 +163,17 @@ export class MultiplexedEvents implements EventBus {
   ) {}
 
   private syncSubs() {
-    this.bridge.post("events.sub", { types: [...this.subs.keys()] });
+    if (this.subQueued) return;
+    this.subQueued = true;
+    queueMicrotask(() => {
+      this.subQueued = false;
+      this.bridge.post("events.sub", { types: [...this.subs.keys()] });
+    });
   }
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     if (type === "webview.frame") {
-      this.frameSocket ??= new EventsSocket(this.url, this.ctor);
+      this.frameSocket ??= new EventsSocket(this.url, this.ctor, [FRAME_EVENT]);
       return this.frameSocket.subscribe(type, cb);
     }
     let set = this.subs.get(type);
@@ -150,6 +202,15 @@ export class MultiplexedEvents implements EventBus {
     const e = ev as MiniEvent;
     this.subs.get(e.type)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
     this.subs.get("*")?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
+  }
+
+  /**
+   * A binary `webview.frame` the shell forwarded (`host.frame`): to this frame's `webview.frame` subscribers, the same
+   * ones the frame socket serves. (This SDK subscribes to frames on that socket, not through the shell, so the shell
+   * forwards none to it today; the path is here for when it does.)
+   */
+  deliverFrame(data: unknown) {
+    if (data instanceof ArrayBuffer && isWireFrame(new Uint8Array(data))) this.frameSocket?.deliverFrame(data);
   }
 
   setConnected(connected: boolean) {

@@ -10,8 +10,8 @@ import { addressParts, type BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
-import { TASK_ASSIGN_TOOL } from "./virtual";
-import { ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { TASK_ASSIGN_TOOL } from "./virtual-names";
+import { MAX_AT_ONCE_DEFER_MS, boardHold, ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
@@ -22,6 +22,8 @@ export interface WorkPortal {
    * `to: "waiting_owner", wait: "result"` it is the report that waits, kept on the portal for the owner's devices alone.
    */
   move(id: string, m: { from: WorkState; to: WorkState; host: string; wait?: WorkWait; code?: WorkError; report?: { body: string; via: string }; run?: string; reportHash?: string; deferUntil?: number }): Promise<WorkTask>;
+  /** Decline only the reviewed held report; never translate this into a generic work move. */
+  declineReport?(id: string, host: string, reviewed: HeldReportReview): Promise<WorkTask>;
   /** This host's claim goes on (`conflict` once another host holds it). */
   renew(id: string, host: string): Promise<void>;
   /** Brings the card to `column` as the bot (`via`), so the portal records the bot, not its owner, and keeps it from closing the work out. */
@@ -73,6 +75,7 @@ export type WorkOutcome =
  * never is. The device that ran it keeps a copy too (`work-held:<task>`), for a portal that does not keep the text.
  */
 export interface HeldReport { taskId: string; botId: string; runId: string; text: string; hash: string; at: number }
+export type HeldReportReview = { run: string; hash: string };
 export const heldKey = (taskId: string) => `work-held:${taskId}`;
 export const reportHash = (text: string) => sha256Hex(text);
 
@@ -188,6 +191,18 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
+  // AGT-50 · The owner's limits on board tasks: a task without the bot's tag waits for their Start; over "at most N at once",
+  // the claim goes back to the queue for a while. Both only hold back work that would start on its own.
+  const runningNow = async () => (await h.portal.queue()).filter((x) => x.id !== taskId && x.work?.state === "running" && (x.bot?.address ?? x.assignee) === address).length;
+  const hold = await boardHold(t, rules, o.started, runningNow).catch(() => "busy" as const);
+  if (hold === "tag") {
+    await move("waiting_owner", { wait: "start" });
+    return { outcome: "waiting", wait: "start" };
+  }
+  if (hold === "busy") {
+    await move("queued", { deferUntil: at() + MAX_AT_ONCE_DEFER_MS }).catch(() => undefined);
+    return { outcome: "skipped", reason: `${bot.title} already runs as many board tasks as its limit allows (${rules.maxAtOnce} at once): this one waits in the queue.` };
+  }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
   // takes it again at once.
@@ -211,7 +226,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
   const gate = taskGate(now, address, rules);
   if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running);
-  if (!startsNow(gate, o.started)) {
+  // an edit since the claim that took the bot's tag away counts too
+  if (!startsNow(gate, o.started) || (await boardHold(now, { ...(rules.tag ? { tag: rules.tag } : {}) }, o.started, async () => 0)) === "tag") {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
@@ -282,10 +298,13 @@ export const MAX_REPORT = 4000;
  * (less the surrounding whitespace a comment never keeps), and the work is done. Only the report waiting now, from this device,
  * can be let go.
  */
-export async function postHeld(h: WorkHost, taskId: string, host: string, text: string): Promise<WorkOutcome> {
+export async function postHeld(h: WorkHost, taskId: string, host: string, text: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
   const body = typeof text === "string" ? text.trim() : "";
   if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
   const t = await h.portal.task(taskId);
+  if (reviewed && (reviewed.run !== t.work?.held?.run || reviewed.hash !== t.work?.held?.hash)) {
+    return { outcome: "skipped", reason: "The held report changed. Review the current report before posting." };
+  }
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
     await h.kv.delete?.(heldKey(taskId));
     return { outcome: "skipped", reason: "No report waits for you on this task." };
@@ -305,14 +324,31 @@ export async function postHeld(h: WorkHost, taskId: string, host: string, text: 
 }
 
 /** The owner turns work down: it fails with their reason, and any held report is dropped. */
-export async function declineWaiting(h: WorkHost, taskId: string, host: string): Promise<WorkOutcome> {
-  try {
-    await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" });
-  } catch (e) {
-    if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
-    throw e;
+export async function declineWaiting(h: WorkHost, taskId: string, host: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
+  if (reviewed) {
+    if (!h.portal.declineReport) return { outcome: "skipped", reason: "This Portal cannot safely turn down a reviewed report." };
+    try { await h.portal.declineReport(taskId, host, reviewed); }
+    catch (e) {
+      if (code(e) === "conflict") return { outcome: "skipped", reason: "This report is no longer waiting. Check now to see the current report." };
+      if (code(e) === "not_found") return { outcome: "skipped", reason: "Could not turn down this report safely. Check now; this Portal may need an update." };
+      return { outcome: "skipped", reason: "Could not confirm that this report was turned down. Use Check now before trying again." };
+    }
+    const key = heldKey(taskId);
+    const cached = await h.kv.get<HeldReport>(key).catch(() => undefined);
+    if (cached?.runId === reviewed.run && cached.hash === reviewed.hash) {
+      await h.kv.compareExchange?.(key, cached, undefined).catch(() => undefined);
+    }
+  } else {
+    const task = await h.portal.task(taskId);
+    if (task.work?.state !== "waiting_owner" || task.work.wait === "result") {
+      return { outcome: "skipped", reason: "The task changed. Review the current work before turning it down." };
+    }
+    try { await h.portal.move(taskId, { from: "waiting_owner", to: "failed", host, code: "declined" }); }
+    catch (e) {
+      if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
+      throw e;
+    }
   }
-  await h.kv.delete?.(heldKey(taskId));
   return { outcome: "failed", error: "Its owner turned it down." };
 }
 

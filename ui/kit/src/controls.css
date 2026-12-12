@@ -1,0 +1,172 @@
+/* Form controls (controls.tsx) and the safe baseline for the browser's own controls.
+   Everything is a token, so the ten themes and both schemes arrive through --field, --ink, --muted, --faint, --accent and
+   --focus-ring. The scheme's `color-scheme` is set on :root (tokens.css), so the browser's popups (calendar, clock, colour
+   panel, select list) follow light and dark. Contrast: the unfilled track, the swatch ring and the thumb's ring are
+   --faint (>= 3:1 on --field; contrastMatrix.test.ts), the filled part and thumb are --accent. */
+
+/* ---------------------------------------------------------------- baseline for un-migrated call sites */
+:where(input[type="checkbox"], input[type="radio"], input[type="range"], progress, meter) { accent-color: var(--accent); }
+
+/* One chevron for every select that is a kit field (`select.inp` and the kit `Select`), drawn from two token-coloured
+   strokes so it follows the theme. Apps do not add their own: a second chevron would double-draw. */
+/* A gradient cannot ease, but a registered colour can: the chevron's strokes read --select-chev, which eases from --muted to --ink. */
+@property --select-chev { syntax: "<color>"; inherits: false; initial-value: transparent; }
+select.inp {
+  appearance: none; -webkit-appearance: none; cursor: default; text-overflow: ellipsis;
+  padding-right: calc(var(--sp-2) * 3 + var(--sp-15)); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  background-repeat: no-repeat;
+  background-size: 6px 6px, 6px 6px;
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+  background-image:
+    linear-gradient(45deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%),
+    linear-gradient(135deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%);
+  --select-chev: var(--muted); transition: box-shadow var(--dur-fast) var(--ease), --select-chev var(--dur-fast) var(--ease);
+}
+select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
+select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
+
+/* The placeholder is --muted, not --faint: --faint is under 4.5:1 on the field in several theme packs (controlsContrast.test.ts). */
+.inp::placeholder, textarea.inp::placeholder { color: var(--muted); opacity: 1; }
+
+/* Field states shared by every .inp control: hover, disabled and invalid. Focus is tokens.css (`.inp:focus`). */
+.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
+.inp:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
+.inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+
+/* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
+textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
+:root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+textarea.inp[data-resizable] { resize: vertical; }
+:root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
+:root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
+:root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-track, :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-corner { background: transparent; }
+textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 52%, var(--faint) 52% 58%, transparent 58% 72%, var(--faint) 72% 78%, transparent 78%); }
+
+/* ---------------------------------------------------------------- Range */
+.mini-range-row { display: flex; align-items: center; gap: var(--sp-3, var(--sp-3)); }
+.mini-range-v { min-width: 3ch; text-align: right; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.mini-range {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0;
+  height: var(--hit-sm); background: transparent; cursor: default; --p: 0%;
+}
+.mini-range:focus { outline: none; }
+.mini-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p), var(--faint) var(--p)); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-range::-moz-range-track { height: 4px; border-radius: 2px; background: var(--faint); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: var(--r-round); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  background: var(--accent); box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--faint), 0 1px 3px rgba(0,0,0,.25); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.mini-range::-moz-range-thumb {
+  box-sizing: border-box; width: 16px; height: 16px; border: 0; border-radius: var(--r-round); background: var(--accent); transition: background-color var(--dur-fast) var(--ease);
+  box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--faint), 0 1px 3px rgba(0,0,0,.25); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+}
+.mini-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
+.mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-range:disabled { opacity: var(--op-disabled); }
+.mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
+.mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
+
+/* ---------------------------------------------------------------- NumberField */
+.mini-num { position: relative; }
+.mini-num > .inp { -moz-appearance: textfield; appearance: textfield; font-variant-numeric: tabular-nums; }
+.mini-num > .inp::-webkit-outer-spin-button, .mini-num > .inp::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.mini-num[data-unit] > .inp { padding-right: calc(var(--sp-2) + 3ch + var(--sp-2)); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-num-unit { position: absolute; right: var(--sp-25); top: 0; bottom: 0; display: flex; align-items: center; color: var(--muted); font-size: var(--fs-sm); pointer-events: none; }
+.mini-num[data-steppers] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+.mini-num[data-steppers][data-unit] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-num[data-steppers] .mini-num-unit { right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+.mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
+.mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mini-num-steps button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mini-num-steps button:disabled { opacity: var(--op-disabled); }
+
+/* ---------------------------------------------------------------- date and time fields (any native date-ish input with .inp) */
+.inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
+  font-family: inherit; font-variant-numeric: tabular-nums; display: flex; align-items: center; min-width: 0; -webkit-appearance: none; appearance: none;
+  position: relative; --picker-w: calc(var(--sp-4) + var(--sp-15)); --picker-room: calc(var(--sp-25) + var(--picker-w) + var(--sp-2));
+  padding-right: var(--picker-room);
+  /* Width-axis containment lets the edit area below be limited to the input's own content width (100cqw). A contained input has no
+     natural width, so :where() below gives one (zero specificity: any width a page sets wins), the size the text and the button need. */
+  container-type: inline-size;
+}
+:where(.inp[type="date"], .inp[type="month"], .inp[type="week"]) { width: calc(var(--picker-room) + var(--sp-25) + 10ch); }
+:where(.inp[type="time"]) { width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
+:where(.inp[type="datetime-local"]) { width: calc(var(--picker-room) + var(--sp-25) + 18ch); }
+.inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
+.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; max-width: 100cqw; overflow: hidden; }
+.inp[type="date"]::-webkit-datetime-edit-fields-wrapper, .inp[type="time"]::-webkit-datetime-edit-fields-wrapper,
+.inp[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.inp[type="date"]::-webkit-datetime-edit-text, .inp[type="time"]::-webkit-datetime-edit-text, .inp[type="datetime-local"]::-webkit-datetime-edit-text { color: var(--muted); padding: 0 1px; }
+.inp[type="date"] ::-webkit-datetime-edit-month-field:focus, .inp[type="date"] ::-webkit-datetime-edit-day-field:focus, .inp[type="date"] ::-webkit-datetime-edit-year-field:focus,
+.inp[type="time"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="time"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="time"] ::-webkit-datetime-edit-ampm-field:focus,
+.inp[type="datetime-local"] ::-webkit-datetime-edit-month-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-day-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-year-field:focus,
+.inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
+  background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
+}
+/* The picker button sits in a strip of its own on the right (the input's padding-right is --picker-room), out of the flow; the edit area
+   is limited to the content width left of that strip (100cqw) and clips there, so no glyph of the value (the M of AM) can sit beneath the icon. */
+/* The picker button: the browser's icon replaced by a token-coloured mask, so it reads in every theme and scheme. */
+.inp[type="date"]::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator, .inp[type="month"]::-webkit-calendar-picker-indicator, .inp[type="week"]::-webkit-calendar-picker-indicator,
+.inp[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: 1; width: 16px; height: 16px; padding: 3px; position: absolute; right: var(--sp-25); top: 50%; translate: 0 -50%; margin: 0; box-sizing: content-box; border-radius: var(--r-xs); cursor: default; /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  background: var(--muted); background-image: none; transition: background-color var(--dur-fast) var(--ease);
+  -webkit-mask: var(--picker-icon) center / 16px 16px no-repeat; mask: var(--picker-icon) center / 16px 16px no-repeat;
+}
+.inp[type="date"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
+  --picker-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='3' width='12' height='11' rx='2'/%3E%3Cpath d='M2 6.5h12M5.5 1.5v3M10.5 1.5v3'/%3E%3C/svg%3E");
+}
+.inp[type="time"] {
+  --picker-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.5V8l2.2 1.4'/%3E%3C/svg%3E");
+}
+.inp[type="date"]::-webkit-calendar-picker-indicator:hover, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator:hover, .inp[type="time"]::-webkit-calendar-picker-indicator:hover { background: var(--ink); }
+.inp[type="date"]:disabled::-webkit-calendar-picker-indicator, .inp[type="time"]:disabled::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]:disabled::-webkit-calendar-picker-indicator { background: var(--faint); }
+
+/* ---------------------------------------------------------------- ColorField */
+.mini-color-row { display: flex; align-items: center; gap: var(--sp-2); }
+.mini-color-v { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); letter-spacing: .02em; }
+.mini-color {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; flex: none; cursor: default;
+  width: calc(var(--field-h) * 1.5); height: var(--field-h); min-height: calc(var(--lh) * 1em + 6px); padding: 3px; border: 0; border-radius: var(--r-md); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+  background: var(--field); box-shadow: 0 0 0 1px var(--faint);
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.mini-color::-webkit-color-swatch-wrapper { padding: 0; }
+.mini-color::-webkit-color-swatch { border: 0; border-radius: calc(var(--r-md) - 3px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-color::-moz-color-swatch { border: 0; border-radius: calc(var(--r-md) - 3px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-color:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--ink); }
+.mini-color:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+.mini-color:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
+.mini-color[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
+
+/* ---------------------------------------------------------------- FilePicker */
+.mini-file { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.mini-file-in { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.mini-file-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink); }
+.mini-file-n[data-empty] { color: var(--muted); }
+
+/* ---------------------------------------------------------------- hit areas that must not change what is drawn */
+/* A chip that is a button, link or tab keeps its drawn height; its target grows to --hit-sm (density and a coarse pointer follow the token). */
+.chip:not(.mini-chip):is(button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex]) { position: relative; }
+.chip:not(.mini-chip):is(button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex])::after { content: ""; position: absolute; inset: min(0px, calc((22px - var(--hit-sm)) / 2)) 0; }
+/* The switch is drawn 30x18 and its target is at least --hit-sm tall, with or without a wrapping label. */
+/* A checkbox or radio row keeps its drawn height; its press area (the label, so a press anywhere on it counts) grows to --hit-sm by an
+   invisible band, so the 16px box is a 24px target without moving anything. */
+.mini-check::before, .mini-radio::before { content: ""; position: absolute; inset: min(0px, calc((19px - var(--hit-sm)) / 2)) 0; }
+.mini-switch::before { content: ""; position: absolute; inset: min(0px, calc((18px - var(--hit-sm)) / 2)) 0; }
+:root[data-pointer="coarse"] .mini-switch::before { inset: -13px -8px; }
+
+@media (forced-colors: active) {
+  .mini-range::-webkit-slider-runnable-track, .mini-range::-moz-range-track { background: ButtonText; }
+  .mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
+  .mini-color { forced-color-adjust: none; box-shadow: 0 0 0 1px ButtonText; }
+}
+
+/* The look's placeholder rule (spec 2.1 row 34): gated by the ph-accent mark, never under forced colours or more contrast. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="ph-accent"]:not([data-contrast="more"]) .inp::placeholder, :root[data-look~="ph-accent"]:not([data-contrast="more"]) textarea.inp::placeholder { color: var(--accent-text); opacity: 1; }
+}

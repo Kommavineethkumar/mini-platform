@@ -1,0 +1,230 @@
+// Semantic zoom (docs/design/semantic-zoom.md): pinch a region and every long item in it shortens, pinch again and each is
+// one line, spread to bring the words back. The host does the shortening (`condense/text`, through `mini.condense`); this file is
+// the part every app shares: the region that hears the pinch, the item that swaps its text, and a control for people who do not
+// pinch. Levels, the step rule and kept-word marking live in @mini/types condense.ts.
+//
+// The shortened text is display only: the item never changes what it was given, and copying, editing or sending still use the
+// source. An item that is `locked` (a private tab, say) asks before its text goes to a model.
+import type { ComponentChildren } from "preact";
+import { createContext } from "preact";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import {
+  keepPassages, keptWords, stepZoom, worthCondensing, zoomCaption, clipForCondense,
+  type CondenseKind, type CondenseLevel, type CondenseRequest, type CondenseResult, type ZoomLevel, type ZoomToken,
+} from "@mini/types";
+import { Segmented } from "./components";
+import "./zoom.css";
+
+/** What the region needs from `mini.condense`: shorten, and optionally answer at once from what is kept. */
+export interface Condenser {
+  text(req: CondenseRequest): Promise<CondenseResult>;
+  peek?(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult | undefined;
+}
+
+interface ZoomCtx { level: ZoomLevel; condenser: Condenser | null }
+const ZoomContext = createContext<ZoomCtx>({ level: "full", condenser: null });
+
+/** The level of the nearest region (`full` outside one). */
+export function useZoomLevel(): ZoomLevel {
+  return useContext(ZoomContext).level;
+}
+
+/** How much pinch (summed `wheel` deltaY with Ctrl, as browsers report a trackpad pinch) makes one step. */
+export const PINCH_STEP = 60;
+/** A pinch ends after this long without movement; one pinch makes at most one step. */
+export const PINCH_IDLE_MS = 320;
+
+/**
+ * Hears pinches on `el`: a trackpad pinch (Ctrl + wheel in Chromium and WebView2, `gesture*` events in WebKit) and Alt + minus /
+ * Alt + equals from the keyboard (not while typing). Calls `step("out")` to shrink and `step("in")` to grow, once per gesture.
+ * Returns a function that stops listening.
+ */
+export function listenForPinch(el: HTMLElement, step: (dir: "in" | "out") => void): () => void {
+  let sum = 0, stepped = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => { clearTimeout(timer); timer = setTimeout(() => { sum = 0; stepped = false; }, PINCH_IDLE_MS); };
+  const wheel = (e: WheelEvent) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault(); // otherwise the pinch zooms the whole page
+    settle();
+    if (stepped) return;
+    sum += e.deltaY;
+    if (Math.abs(sum) >= PINCH_STEP) { stepped = true; step(sum > 0 ? "out" : "in"); }
+  };
+  let gesture = false;
+  const gStart = (e: Event) => { e.preventDefault(); gesture = true; stepped = false; };
+  const gChange = (e: Event) => {
+    e.preventDefault();
+    const scale = (e as Event & { scale?: number }).scale ?? 1;
+    if (!gesture || stepped) return;
+    if (scale <= 0.8) { stepped = true; step("out"); } else if (scale >= 1.25) { stepped = true; step("in"); }
+  };
+  const gEnd = () => { gesture = false; stepped = false; };
+  const key = (e: KeyboardEvent) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.code === "Minus" || e.key === "-") { e.preventDefault(); step("out"); }
+    else if (e.code === "Equal" || e.key === "=" || e.key === "+") { e.preventDefault(); step("in"); }
+  };
+  el.addEventListener("wheel", wheel, { passive: false });
+  el.addEventListener("gesturestart", gStart);
+  el.addEventListener("gesturechange", gChange);
+  el.addEventListener("gestureend", gEnd);
+  el.addEventListener("keydown", key);
+  return () => {
+    clearTimeout(timer);
+    el.removeEventListener("wheel", wheel);
+    el.removeEventListener("gesturestart", gStart);
+    el.removeEventListener("gesturechange", gChange);
+    el.removeEventListener("gestureend", gEnd);
+    el.removeEventListener("keydown", key);
+  };
+}
+
+const LEVEL_WORDS: Record<ZoomLevel, string> = { full: "Full text", short: "Shortened", line: "One line each" };
+
+/**
+ * A region whose long items shorten together. Controlled: the app keeps `level` (so it can remember it) and gets `onLevel`.
+ * With no `condenser` (the switch is off, or the app lacks `condense`) it draws its children as they are and hears nothing.
+ */
+export function ZoomRegion({ level, onLevel, condenser, label, target, children, class: cls, ...rest }: {
+  level: ZoomLevel;
+  onLevel(level: ZoomLevel): void;
+  condenser: Condenser | null;
+  /** What the region holds, for the level announcement: "Answers" reads "Answers: shortened". */
+  label?: string;
+  /** A wider element to hear the pinch on (the scroller around the region), so a pinch in its margins counts too. */
+  target?: () => HTMLElement | null;
+  children: ComponentChildren;
+  class?: string;
+  [attr: string]: unknown;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const live = useRef({ level, onLevel });
+  live.current = { level, onLevel };
+  useEffect(() => {
+    const el = target?.() ?? ref.current;
+    if (!el || !condenser) return;
+    return listenForPinch(el, (dir) => {
+      const next = stepZoom(live.current.level, dir);
+      if (next !== live.current.level) live.current.onLevel(next);
+    });
+  }, [!!condenser]);
+  const value = useMemo<ZoomCtx>(() => ({ level: condenser ? level : "full", condenser }), [level, condenser]);
+  return (
+    <ZoomContext.Provider value={value}>
+      <div ref={ref} {...rest} class={`zoom-region${cls ? ` ${cls}` : ""}`} data-zoom={value.level}>
+        {children}
+        {condenser && <span class="zoom-sr" role="status" aria-live="polite">{level === "full" ? "" : `${label ? `${label}: ` : ""}${LEVEL_WORDS[level].toLowerCase()}`}</span>}
+      </div>
+    </ZoomContext.Provider>
+  );
+}
+
+/** The levels as three buttons, for people who do not pinch (and to show the pinch exists). */
+export function ZoomControl({ level, onLevel, label = "Length" }: { level: ZoomLevel; onLevel(level: ZoomLevel): void; label?: string }) {
+  return (
+    <span class="zoom-control" title="Pinch, or press Alt and minus or equals, to change this">
+      <Segmented label={label} value={level} onChange={onLevel}
+        items={[{ value: "full", label: "Full" }, { value: "short", label: "Short" }, { value: "line", label: "One line" }]} />
+    </span>
+  );
+}
+
+/** The tokens of `short`, each marked `keep` when it sits inside one of the passages kept word for word. */
+export function marked(tokens: ZoomToken[], short: string, keep: readonly string[]): (ZoomToken & { keep: boolean })[] {
+  const ranges: [number, number][] = [];
+  for (const k of keep) {
+    for (let at = short.indexOf(k); at >= 0; at = short.indexOf(k, at + k.length)) ranges.push([at, at + k.length]);
+  }
+  let pos = 0;
+  return tokens.map((t) => {
+    const start = pos, end = (pos += t.text.length);
+    return { ...t, keep: ranges.some(([a, b]) => start >= a && end <= b) };
+  });
+}
+
+type ItemState =
+  | { key: string; status: "loading" }
+  | { key: string; status: "ready"; result: CondenseResult }
+  | { key: string; status: "error"; message: string };
+
+const messageOf = (e: unknown) => (e && typeof e === "object" && "message" in e && typeof (e as Error).message === "string" ? (e as Error).message : "It could not be shortened.");
+
+/**
+ * One item that shortens with its region. `text` is the plain text the host shortens (what the reader sees, without markup);
+ * `children` is the item drawn in full. At `short` and `line` the item shows the shortened words, the ones kept from the source
+ * in place and the new ones fading in, with how long the source is and a way back to all of it.
+ */
+export function Condensed({ text, kind = "text", keep, children, locked, lockedNote = "This is private. Shorten it with your model anyway?", class: cls }: {
+  text: string;
+  kind?: CondenseKind;
+  /** Passages that survive `short` word for word (the reader's highlights, a code block); they show marked. */
+  keep?: readonly string[];
+  children: ComponentChildren;
+  /** Ask before this text goes to a model (a private tab). */
+  locked?: boolean;
+  lockedNote?: string;
+  class?: string;
+}) {
+  const { level: regionLevel, condenser } = useContext(ZoomContext);
+  // "Show all" on one item, until the region's level changes again.
+  const [own, setOwn] = useState<{ at: ZoomLevel; level: ZoomLevel } | null>(null);
+  const level = own && own.at === regionLevel ? own.level : regionLevel;
+  const clip = useMemo(() => clipForCondense(text), [text]);
+  const want: CondenseLevel | null = condenser && worthCondensing(clip.text, level) ? (level as CondenseLevel) : null;
+  const keepList = useMemo(() => (want === "short" && keep?.length ? keepPassages(clip.text, keep) : []), [want, clip.text, (keep ?? []).join("\u0000")]);
+  const key = want ? `${want}|${kind}|${keepList.join("\u0000")}|${clip.text}` : "";
+  const [state, setState] = useState<ItemState | null>(null);
+  const [retry, setRetry] = useState(0);
+  // Consent follows the exact displayed revision and the condenser that would receive it.
+  const review = useMemo(() => ({}), [key, locked, condenser]);
+  const [allowed, setAllowed] = useState<typeof review>();
+  const blocked = !!locked && allowed !== review;
+
+  useEffect(() => {
+    if (!want || !condenser || blocked) return;
+    const kept = condenser.peek?.(clip.text, want, kind, keepList);
+    if (kept) { setState({ key, status: "ready", result: kept }); return; }
+    let live = true;
+    setState({ key, status: "loading" });
+    condenser.text({ text: clip.text, level: want, kind, ...(keepList.length ? { keep: keepList } : {}) }).then(
+      (result) => { if (live) setState({ key, status: "ready", result }); },
+      (e) => { if (live) setState({ key, status: "error", message: messageOf(e) }); },
+    );
+    return () => { live = false; };
+  }, [key, blocked, retry]);
+
+  const back = regionLevel !== "full" && (
+    <button type="button" class="zoom-link" onClick={() => setOwn(level === "full" ? null : { at: regionLevel, level: "full" })}>
+      {level === "full" ? "Shorten again" : "Show all"}
+    </button>
+  );
+  if (!want) return own && own.at === regionLevel && regionLevel !== "full"
+    ? <div class={`zoom-item${cls ? ` ${cls}` : ""}`}>{children}<div class="zoom-meta">{back}</div></div>
+    : <>{children}</>;
+
+  const wrap = (body: ComponentChildren, meta: ComponentChildren, extra = "") => (
+    <div class={`zoom-item${extra}${cls ? ` ${cls}` : ""}`} data-level={want}>
+      {body}
+      <div class="zoom-meta">{meta}</div>
+    </div>
+  );
+  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>);
+  const cur = state && state.key === key ? state : null;
+  if (!cur || cur.status === "loading") return wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending");
+  if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>);
+  const r = cur.result;
+  if (r.unchanged) return <>{children}</>;
+  return wrap(
+    <p class="zoom-text">
+      <span class="zoom-sr">{r.text}</span>
+      {marked(keptWords(clip.text, r.text), r.text, keepList).map((t, i) => (
+        <span key={i} aria-hidden="true" class={[t.kept ? "" : "zoom-new", t.keep ? "zoom-keep" : ""].filter(Boolean).join(" ") || undefined}
+          style={t.kept ? undefined : { animationDelay: `${Math.min(i, 40) * 8}ms` }}>{t.text}</span>
+      ))}
+    </p>,
+    <><span>{zoomCaption(want, r.sourceWords)}{clip.clipped ? " (the first part)" : ""}</span>{back}</>,
+    " zoom-shrunk",
+  );
+}

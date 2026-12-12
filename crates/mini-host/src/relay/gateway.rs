@@ -193,9 +193,9 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             if let Some(font) = font_for(&path) {
                 return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
             }
-            // An app's sandboxed frame asks for the shared fonts with no cookie: public bytes, by exact name only.
-            if let Some(font) = crate::assets::shared_font_at(&path) {
-                return font;
+            // An app's sandboxed frame asks for the shared fonts and kit stylesheet with no cookie: public bytes, by exact name only.
+            if let Some(asset) = crate::assets::shared_asset_at(&path, req.headers()) {
+                return asset;
             }
         }
         return if method == Method::GET && path == "/" {
@@ -375,8 +375,12 @@ async fn sign_in_answer(state: &S, req: Request) -> Response {
         return login_refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable", UNAVAILABLE);
     };
     match sign_in(state, &config, &state.relay.login_throttle, email, password).await {
-        Ok(()) => {
-            let opened = state.relay.sessions.lock().unwrap().open_signed_in(state, device_name, user_agent.as_deref(), remember);
+        Ok(verified_id) => {
+            let mut sessions = state.relay.sessions.lock().unwrap();
+            if !super::login::still_current(state, &config, &verified_id) {
+                return login_refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "Sign-in settings changed. Reload this page.");
+            }
+            let opened = sessions.open_signed_in(state, device_name, user_agent.as_deref(), remember);
             match opened {
                 Ok((s, issued)) => session_granted(s, issued),
                 Err(error) => exchange_refused(error),

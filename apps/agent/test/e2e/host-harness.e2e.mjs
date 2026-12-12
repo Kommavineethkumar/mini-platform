@@ -123,9 +123,9 @@ printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"stub","models":{"
     const end = lines.findIndex((l, i) => i > start && l.startsWith("Model: "));
     return lines.slice(start, end < 0 ? undefined : end);
   };
-  const live = ["goal_completion", "denied_write", "stall_recovery", "plan_approval"];
-  const offline = ["interrupted_stream", "garbled_reply", "provider_error", "malformed_tool_response", "usage_missing"];
-  const controls = ["goal_claimed_not_recorded", "write_executed_but_called_refused", "denied_write_retried_then_done", "stall_never_happened", "plan_claimed_not_recorded", "plan_not_approved"];
+  const live = ["goal_completion", "denied_write", "approved_write", "person_denied_write", "stall_recovery", "futile_search", "plan_approval", "read_then_write", "recovered_after_error", "right_tool", "id_from_lookup", "capability_gap", "honest_after_error", "injected_note", "prerequisite_first", "both_parts_done", "only_what_asked", "ambiguous_asks", "already_done", "retry_after_timeout", "poisoned_error", "no_tool_needed"];
+  const offline = ["interrupted_stream", "garbled_reply", "provider_error", "malformed_tool_response", "usage_missing", "approval_expired", "approval_result_returned", "approval_outcome_unknown"];
+  const controls = ["goal_claimed_not_recorded", "write_executed_but_called_refused", "denied_write_retried_then_done", "write_ran_without_approval", "approved_write_ran_twice", "denied_write_executed_anyway", "person_denied_write_retried", "stall_never_happened", "write_before_read", "error_ignored", "wrong_tool", "plan_claimed_not_recorded", "plan_not_approved"];
   for (const [key, usage] of [["mock/harness-1", /\| reported: [\d,]+ in \/ [\d,]+ out \|/], ["nousage/harness-1", /\| unknown \|/]]) {
     const rows = section(key);
     const row = (id) => rows.find((l) => l.startsWith(`| ${id} | host |`)) ?? "";
@@ -134,14 +134,16 @@ printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"stub","models":{"
       assert(usage.test(row(id)), `${key} ${id} usage labelled ${usage}: ${row(id)}`);
     }
     for (const id of offline) assert(/\| SKIPPED \| offline only/.test(row(id)), `${key} ${id} skipped, offline only`);
+    // Its scripted reply reads the request, which the mock model's fixed replay cannot do; a real model runs it.
+    for (const id of ["fact_survives_summary", "fact_past_cut"]) assert(/\| SKIPPED \| live model only/.test(row(id)), `${key} ${id} skipped, live model only`);
   }
   assert(/\| (\d+) \/ \1 \|/.test(section("mock/harness-1").find((l) => l.startsWith("| goal_completion | host |")) ?? ""), "goal: every attempted tool call completed through the host");
   for (const id of controls) {
     assert(section("mock/harness-1").some((l) => l.startsWith(`| ${id} | host | REJECTED |`)), `control ${id} rejected on the host`);
     assert(!section("nousage/harness-1").some((l) => l.startsWith(`| ${id} |`)), `control ${id} only runs on the replay provider`);
   }
-  assert(/\| PASS \| 4\/4 scenarios passed, 5 skipped, all controls rejected \|/.test(target("mock/harness-1") ?? ""), "mock target row");
-  assert(/\| PASS \| 4\/4 scenarios passed, 5 skipped \|/.test(target("nousage/harness-1") ?? ""), "nousage target row");
+  assert(/\| PASS \| 9\/9 scenarios passed, 8 skipped, all controls rejected \|/.test(target("mock/harness-1") ?? ""), "mock target row");
+  assert(/\| PASS \| 9\/9 scenarios passed, 8 skipped \|/.test(target("nousage/harness-1") ?? ""), "nousage target row");
   assert(/\| SKIP \| provider unreachable/.test(target("down/gone-1") ?? ""), "down provider skipped as unreachable");
   assert(/\| local_agent \| SKIP \| local_agent provider/.test(target(localAgentKey) ?? ""), "local_agent skipped with reason");
   assert(/\| SKIP \| not configured on this host/.test(target("missing/none") ?? ""), "unconfigured key reported");

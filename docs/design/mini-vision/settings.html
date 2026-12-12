@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Settings, looks and continuity · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+  .ctl .hint{font-size:12.5px;color:var(--ink-2)}
+  .cwin{max-width:860px;margin:0 auto}
+  .dd{display:inline-flex;gap:6px}.dd button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1px var(--hair-2);padding:0;cursor:pointer}.dd button[aria-pressed=true]{border-color:var(--surface);box-shadow:0 0 0 2px var(--ink)}
+  .tg{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer}.tg input{accent-color:var(--accent);width:16px;height:16px}
+  .mini-sw{width:36px;height:22px;border-radius:99px;border:0;padding:2px;background:var(--hair-2);cursor:pointer;display:inline-flex;align-items:center}.mini-sw i{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}.mini-sw[aria-checked=true]{background:var(--accent)}.mini-sw[aria-checked=true] i{transform:translateX(14px)}
+
+  /* 1 · point to change */
+  .pt{--ts:1;position:relative}
+  .pt-body{display:flex;min-height:340px;position:relative;font-size:calc(13px*var(--ts))}
+  .pt-side{width:172px;flex:none;padding:10px;background:var(--surface-2);border-right:1px solid var(--hair);display:grid;gap:3px;align-content:start;transition:background .2s}
+  .pt[data-tint=orange] .pt-side{background:light-dark(#f6e2cc,#40301f)}.pt[data-tint=green] .pt-side{background:light-dark(#d8eddb,#1f3a28)}.pt[data-tint=blue] .pt-side{background:light-dark(#d6e4fa,#1f3050)}
+  .pt-si{padding:6px 9px;border-radius:7px;font-size:.92em;color:var(--ink-2);display:flex;gap:7px;align-items:center}.pt-si i{width:10px;height:10px;border-radius:3px;background:var(--hair-2)}
+  .pt-si.on{background:var(--accent-wash);color:var(--accent);font-weight:600}.pt-si.on i{background:var(--accent)}
+  .pt-rm{position:relative;display:block;border-radius:8px;background:var(--win-bg);box-shadow:inset 0 0 0 1px var(--hair-2);overflow:hidden}
+  .pt-rm i{position:absolute;border-radius:3px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--hair-2);display:grid;place-items:center;font:600 9px/1 var(--mono);font-style:normal;color:var(--muted)}
+  .pt-rm i.lit{background:var(--accent-wash);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)}
+  .pt-big{height:84px;margin:2px 0 4px}.pt-big i{font-size:calc(11px*var(--ts))}
+  .pt-rms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:4px}
+  .pt-rmc{display:grid;gap:2px;justify-items:center;font-size:.78em;color:var(--ink-2);text-align:center}.pt-rmc .pt-rm{width:100%;height:34px}
+  .pt[data-rooms=names] .pt-rms{grid-template-columns:1fr}.pt[data-rooms=names] .pt-rmc{display:flex;gap:7px;justify-items:start;text-align:left;padding:5px 9px;border-radius:7px;font-size:.92em}.pt[data-rooms=names] .pt-rmc .pt-rm{display:none}
+  .pt[data-tabs=room] .pt-more{display:none}
+  .pt-lab{font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:6px 9px 3px}
+  .pt-main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .pt-band{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--hair);font-size:.9em}.pt-band .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .pt-c{padding:2px 9px;border-radius:99px;border:1px solid var(--hair-2);color:var(--ink-2);white-space:nowrap}
+  .pt[data-search=off] .b-search,.pt[data-relay=off] .b-relay,.pt[data-voice=off] .b-voice,.pt[data-island=off] .b-island,.pt[data-icon=off] .h-ico{display:none}
+  .pt-head{padding:9px 14px;font-weight:600;border-bottom:1px solid var(--hair);display:flex;gap:8px;align-items:center}
+  .pt-text{padding:12px 14px;flex:1;color:var(--ink-2);line-height:1.5}.pt-text h4{color:var(--ink);font-size:1.1em;margin-bottom:4px}
+  .pt-comp{margin:10px 14px 14px;border:1px solid var(--hair-2);border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;color:var(--muted);justify-content:space-between}
+  .pt[data-send=off] .b-enter{display:none}
+  .pt-part{position:relative}
+  .pt.pointing .pt-part{outline:2px dashed var(--accent);outline-offset:-3px;cursor:crosshair;background-image:linear-gradient(var(--accent-wash),var(--accent-wash))}
+  .pt:not(.pointing) .pt-part:hover{outline:1px dashed var(--hair-2);outline-offset:-3px}
+  .pt.pointing .pt-part:hover,.pt.pointing .pt-part:focus-visible{outline-style:solid;outline-width:3px}
+  .pt.pointing .pt-part::after{content:attr(data-label);position:absolute;top:4px;right:6px;font:600 10px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;background:var(--accent);color:var(--on-accent);padding:3px 6px;border-radius:5px;pointer-events:none}
+  .pt-pop{position:absolute;z-index:5;width:min(290px,calc(100% - 16px));padding:12px;border-radius:13px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(16px);border:1px solid var(--hair-2);box-shadow:0 18px 44px -10px rgba(0,0,0,.4);display:grid;gap:9px;font-size:12.5px}
+  .pt-pop h5{font-size:13.5px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}.pt-pop h5 span{font:500 11px var(--mono);color:var(--muted)}
+  .pt-pop .rw{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.pt-pop .lnk{font-size:12px;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+
+  /* 2 · materials tray */
+  .mt{display:grid;grid-template-columns:1fr 250px;gap:18px;align-items:start}
+  .mt-win{--mb:#fbf8f1;--ms:#f1ecdf;--mi:#2a2620;--mm:#6a6252;--mh:rgba(60,45,20,.2);--ma:#a04b1d;--mo:#fff;position:relative;border-radius:12px;overflow:hidden;box-shadow:var(--win-shadow);background:var(--mb);color:var(--mi);min-height:300px;display:flex;transition:background .25s,color .25s}
+  .mt-win::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5}
+  .mt-win[data-mat=paper]::before{background:repeating-linear-gradient(0deg,rgba(120,90,40,.05) 0 1px,transparent 1px 3px)}
+  .mt-win[data-mat=slate]{--mb:#242932;--ms:#1b1f26;--mi:#e8ecf3;--mm:#9aa5b8;--mh:rgba(255,255,255,.12);--ma:#6fb1ff}
+  .mt-win[data-mat=linen]{--mb:#efebe3;--ms:#e4dfd3;--mi:#2b2a27;--mm:#625f57;--mh:rgba(70,60,40,.22);--ma:#5b6b3a}
+  .mt-win[data-mat=linen]::before{background:repeating-linear-gradient(45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px)}
+  .mt-win.over{outline:3px dashed var(--accent);outline-offset:4px}
+  .mt-side{width:130px;flex:none;padding:12px 9px;background:var(--ms);border-right:1px solid var(--mh);display:grid;gap:3px;align-content:start;position:relative;font-size:12.5px}
+  .mt-side div{padding:6px 8px;border-radius:7px}.mt-side .on{background:var(--ma);color:var(--mo);font-weight:600}
+  .mt-pane{flex:1;padding:16px 18px;position:relative;display:grid;gap:8px;align-content:start;font-size:13px;min-width:0}.mt-pane h4{font-size:15px}.mt-pane p{color:var(--mm);margin:0}
+  .mt-btn{justify-self:start;padding:5px 12px;border-radius:8px;background:var(--ma);color:var(--mo);font-weight:600;font-size:12.5px}
+  .mt-line{height:1px;background:var(--mh)}
+  .mt-tray{display:grid;gap:10px}.mt-tray h3{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .mt-swg{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .mt-sw{height:78px;border-radius:12px;border:1px solid var(--hair-2);cursor:grab;display:flex;align-items:flex-end;padding:8px 10px;font-weight:650;font-size:12.5px;text-align:left;position:relative;box-shadow:0 6px 14px -8px rgba(0,0,0,.4)}
+  .mt-sw[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px}.mt-sw:active{cursor:grabbing}
+  .mt-sw[data-m=paper]{background:#fbf8f1;color:#2a2620;background-image:repeating-linear-gradient(0deg,rgba(120,90,40,.07) 0 1px,transparent 1px 3px)}
+  .mt-sw[data-m=slate]{background:#242932;color:#e8ecf3}
+  .mt-sw[data-m=linen]{background:#efebe3;color:#2b2a27;background-image:repeating-linear-gradient(45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px)}
+  .mt-photo{margin-top:16px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+  .mt-ph{display:flex;gap:8px;flex-wrap:wrap}.mt-ph button{width:72px;height:54px;border-radius:9px;border:2px solid transparent;box-shadow:0 0 0 1px var(--hair-2);cursor:pointer;padding:0}.mt-ph button[aria-pressed=true]{border-color:var(--surface);box-shadow:0 0 0 2px var(--accent)}
+  .mt-drop{margin-top:8px;border:2px dashed var(--hair-2);border-radius:11px;padding:10px;font-size:12px;color:var(--muted);text-align:center;cursor:pointer;display:block}.mt-drop.over{border-color:var(--accent);background:var(--accent-wash)}.mt-drop input{display:none}
+  .mt-tab{width:100%;border-collapse:collapse;font-size:12.5px}.mt-tab th,.mt-tab td{padding:5px 8px;border-bottom:1px solid var(--hair);text-align:left}.mt-tab th{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .mt-chipx{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid var(--hair-2);vertical-align:middle;margin-right:5px}
+  .okc{color:var(--ground-ink);font-weight:700}.fixc{color:var(--wild);font-weight:700}
+  @media (max-width:720px){.mt{grid-template-columns:1fr}.mt-photo{grid-template-columns:1fr}.pt-side{width:112px}}
+
+  /* 3 · looks */
+  .lk{--blur:16px;position:relative}
+  .lk-win{--lb:#fbfbfc;--ls:#f0f0f3;--li:#17181d;--lm:#5f6270;--lh:rgba(0,0,0,.12);--la:#2f6fe4;--lr:9px;position:relative;display:flex;min-height:320px;border-radius:12px;overflow:hidden;background:var(--lb);color:var(--li);box-shadow:var(--win-shadow);font-size:13px;transition:background .3s}
+  .lk-side{width:158px;flex:none;padding:10px 8px;background:var(--ls);border-right:1px solid var(--lh);display:grid;gap:2px;align-content:start;transition:width .3s}
+  .lk-side div{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;white-space:nowrap;overflow:hidden}.lk-side div i{width:12px;height:12px;border-radius:4px;background:var(--lh);flex:none}.lk-side .on{background:color-mix(in srgb,var(--la) 18%,transparent);color:var(--la);font-weight:600}.lk-side .on i{background:var(--la)}
+  .lk-main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .lk-band{display:flex;gap:8px;padding:9px 12px;border-bottom:1px solid var(--lh);align-items:center;transition:all .3s}.lk-band .sp{margin-left:auto;display:flex;gap:6px}.lk-band span.c{padding:2px 9px;border-radius:99px;border:1px solid var(--lh);color:var(--lm);font-size:12px}
+  .lk-body{padding:14px 16px;display:grid;gap:8px;align-content:start}.lk-body p{margin:0;color:var(--lm)}.lk-card{border:1px solid var(--lh);border-radius:var(--lr);padding:10px 12px;background:color-mix(in srgb,var(--lb) 90%,var(--li))}
+  .lk-win[data-look=dusk]{--lb:#2a2036;--ls:#221a2c;--li:#f3e9ef;--lm:#b7a6bf;--lh:rgba(255,220,200,.14);--la:#6fd6c9;--lr:16px;background:radial-gradient(120% 80% at 80% 0%,#4b2a4a,#2a2036 60%)}
+  .lk-win[data-look=dusk] .lk-side{width:56px;background:rgba(34,26,44,.7);margin:8px 0 8px 8px;border-radius:18px;border:1px solid var(--lh);align-self:flex-start;padding:10px 8px}
+  .lk-win[data-look=dusk] .lk-side div{justify-content:center;padding:8px 0;font-size:0}.lk-win[data-look=dusk] .lk-side div i{width:16px;height:16px;border-radius:50%}
+  .lk-win[data-look=dusk] .lk-band{margin:8px 12px 0;border:1px solid var(--lh);border-radius:99px;background:rgba(255,200,160,.08);padding:6px 14px}
+  .lk-win[data-look=dusk] .lk-body{padding-top:12px}.lk-win[data-look=dusk] .lk-card{box-shadow:0 0 28px -10px #6fd6c9}
+  .lk-tabs{display:grid;gap:10px}.lk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .lk-set{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 12px;display:grid;gap:8px;font-size:12.5px}.lk-set h4{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .lkx{display:grid;grid-template-columns:260px 1fr;gap:18px;align-items:start}@media (max-width:900px){.lkx{grid-template-columns:1fr}}
+
+  /* 3b · glass where it's real */
+  .lk-sel{min-height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px}
+  .lk-get{margin:0;font-size:12.5px;color:var(--ink-2)}.lk-get b{color:var(--ink)}
+  .lk-meter{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+  .lk-mbar{position:relative;height:10px;border-radius:5px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--hair)}
+  .lk-mbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--ground-ink);transition:width .4s}
+  .lk-meter.low .lk-mbar i{background:light-dark(#b3261e,#ff8a80)}
+  .lk-mneed{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);left:calc(3.5 / 19 * 100%)}
+  .lk-meter.low #lk-mtxt{color:light-dark(#b3261e,#ff8a80);font-weight:700}
+  .lk-row input[type=range]{flex:1;min-width:90px}
+  .lk-win[data-look=glass]{--lb:transparent;--ls:transparent;--li:#15161b;--lm:#3b3e48;--lh:rgba(255,255,255,.45);--la:#2f6fe4;--ga:.3;--gb:12px;background:var(--wall);transition:background .6s}
+  .lk-win[data-wp=calm]{--wall:linear-gradient(160deg,#cfe0f5,#e9d8ef 60%,#f6e6d4)}
+  .lk-win[data-wp=busy]{--wall:repeating-linear-gradient(115deg,#1d2a44 0 18px,#f2c14e 18px 30px,#e8eef7 30px 44px,#7a2e4a 44px 58px)}
+  .lk-win[data-wp=night]{--wall:radial-gradient(circle at 18% 30%,#ffcf6b 0 5%,transparent 6%),radial-gradient(circle at 12% 70%,#6bd3ff 0 4%,transparent 5%),radial-gradient(circle at 60% 20%,#ff7ab0 0 4%,transparent 5%),linear-gradient(180deg,#0e1424,#2a1d3a)}
+  .lk-win[data-look=glass] .lk-side,.lk-win[data-look=glass] .lk-band{background:rgba(255,255,255,var(--ga));-webkit-backdrop-filter:blur(var(--gb)) saturate(1.6);backdrop-filter:blur(var(--gb)) saturate(1.6);border-color:rgba(255,255,255,.5)}
+  .lk-win[data-look=glass][data-mat=glass] .lk-side{margin:8px 0 8px 8px;border-radius:14px;border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 24px -12px rgba(0,0,0,.4)}
+  .lk-win[data-look=glass][data-mat=mica] .lk-side,.lk-win[data-look=glass][data-mat=mica] .lk-band,.lk-win[data-look=glass][data-mat=solid] .lk-side,.lk-win[data-look=glass][data-mat=solid] .lk-band{background:var(--tint);-webkit-backdrop-filter:none;backdrop-filter:none}
+  .lk-win[data-look=glass][data-mat=mica] .lk-main,.lk-win[data-look=glass][data-mat=solid] .lk-main{background:var(--tint)}
+  .lk-win[data-look=glass] .lk-card{background:rgba(255,255,255,.9);border-color:rgba(0,0,0,.08)}
+  .lk-win[data-look=glass] .lk-band span.c{background:rgba(255,255,255,.5)}
+  .lk-badge{position:absolute;right:10px;bottom:10px;z-index:2;font:600 10.5px/1 var(--mono);letter-spacing:.04em;padding:5px 8px;border-radius:6px;background:rgba(20,22,28,.82);color:#fff}
+
+  /* 7 · hand-off thread */
+  .ho{padding:14px 16px;display:grid;gap:12px;font-size:13px}
+  .ho-top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.ho-top .hint{font-size:12px;color:var(--muted)}
+  .ho-map{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 0;align-items:stretch}
+  .ho-mac{grid-row:1/span 9;border:1px solid var(--hair-2);border-radius:12px;background:var(--surface-2);padding:10px;display:grid;gap:4px;align-content:center;font-size:12.5px}.ho-mac b{font-size:13px}
+  .ho-dev{display:grid;grid-template-columns:minmax(40px,1fr) minmax(0,220px);align-items:center}
+  .ho-th{position:relative;height:34px;display:flex;justify-content:flex-end;align-items:center;gap:4px;padding:0 8px}
+  .ho-th::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid var(--accent);opacity:.55}
+  .ho-dev.off .ho-th::before{border-top-style:dashed;border-color:var(--hair-2);opacity:1}
+  .ho-dev.sel .ho-th::before{opacity:1;border-top-width:3px}
+  .ho-b{position:relative;z-index:1;width:20px;height:16px;border-radius:50% 50% 46% 46%/58% 58% 42% 42%;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;padding:0;box-shadow:0 2px 4px -2px rgba(0,0,0,.4);transition:transform .9s cubic-bezier(.3,.7,.2,1)}
+  .ho-b.wait{background:var(--accent);border-color:var(--accent)}.ho-b.done{background:transparent;border-style:dashed}
+  .ho-b[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+  .ho-b.fly{transform:translateX(-260px)}
+  .ho-card{border:1px solid var(--hair);border-radius:10px;background:var(--surface);padding:7px 10px;display:grid;gap:3px;font-size:12px}
+  .ho-card b{font-size:12.5px}.ho-card .r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between}.ho-card .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .ho-dev.off .ho-card{opacity:.6}
+  .ho-draft{border:1.5px dashed var(--wild);border-radius:12px;padding:10px 12px;background:var(--wild-wash);display:grid;gap:8px}
+  .ho-draft .r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .ho-draft select,.ho-draft input[type=text]{min-height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px}
+  .ho-draft input[type=text]{flex:1 1 220px}
+  .ho-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .ho-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface)}
+  .ho-list li.sel{border-color:var(--accent);background:var(--accent-wash)}.ho-list li.done{opacity:.6}
+  .ho-list small{display:block;color:var(--muted);font-size:11.5px}.ho-list .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .ho-msg{margin:0;min-height:1.4em;font-size:12.5px;color:var(--ink-2)}.ho-msg .btn{min-height:26px;padding:0 9px;font-size:11.5px;margin-left:6px}
+  @media (max-width:620px){.ho-map{grid-template-columns:1fr}.ho-mac{grid-row:auto}.ho-dev{grid-template-columns:minmax(30px,.5fr) minmax(0,1fr)}}
+
+  /* 8 · hyper key and shortcuts */
+  .hy{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}@media (max-width:900px){.hy{grid-template-columns:1fr}}
+  .hy-pad{padding:12px 14px;display:grid;gap:10px;font-size:13px}
+  .hy-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+  .hy-lab{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .hy-in{flex:1 1 180px;min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+  .hy-note{margin:0;font-size:12px;color:var(--ink-2);padding:8px 10px;border-radius:9px;background:var(--surface-2)}
+  .hy-tw{overflow-x:auto}.hy-t{width:100%;border-collapse:collapse;font-size:12.5px}
+  .hy-t th,.hy-t td{padding:6px 6px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:middle}
+  .hy-t thead th{font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .hy-t .grp td{font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+  .hy-t .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .hy-t tr.rec td{background:var(--accent-wash)}
+  .hy-cap{display:inline-flex;align-items:center;min-height:28px;min-width:130px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:var(--surface);color:var(--ink);font:12px var(--mono)}
+  .hy-conf{display:grid;gap:8px;font-size:12.5px}.hy-conf:empty{display:none}
+  .hy-conf>div{padding:10px 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface)}
+  .hy-conf .warn{border-color:light-dark(#9a5b00,#f2b84b);background:light-dark(rgba(214,128,0,.1),rgba(242,184,75,.12))}
+  .hy-conf .r{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hy-conf .btn{min-height:28px;font-size:12px}
+  .hy-side{display:grid;gap:10px}
+  .hy-m{display:flex;gap:8px;padding:10px;min-height:200px;font-size:12px}
+  .hy-mm{flex:1;display:grid;gap:8px;grid-template-rows:auto 1fr;min-width:0}
+  .hy-part{position:relative;border:1px solid var(--hair-2);border-radius:8px;background:var(--surface);padding:8px;color:var(--ink-2)}
+  .hy-rooms{width:72px;flex:none}
+  .hy-band{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px}.hy-band .hy-part{padding:2px 8px;border-radius:99px}.hy-mic{margin-left:auto}
+  .hy-panes{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hy-panes .hy-part{min-height:90px}
+  .hy-ag{border-color:var(--wild)}
+  .hy-ks{position:absolute;z-index:2;right:4px;top:-9px;display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end;max-width:calc(100% - 8px)}
+  .hy-k{font:600 10.5px/1.4 var(--mono);padding:1px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);white-space:nowrap;box-shadow:0 2px 6px -2px rgba(0,0,0,.4)}
+  .hy-map.lit .hy-part{border-color:var(--accent)}
+  .hy-hold{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+  #hy-hold[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* 4 · accessibility preview */
+  .ax{display:grid;grid-template-columns:270px 1fr;gap:18px;align-items:start}@media (max-width:900px){.ax{grid-template-columns:1fr}}
+  .ax-ctl{display:grid;gap:10px;border:1px solid var(--hair);border-radius:13px;background:var(--surface);padding:12px 14px}
+  .ax-ctl .rw{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;flex-wrap:wrap}
+  .ax-ch{margin-top:10px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 14px;font-size:12.5px;display:grid;gap:5px}.ax-ch h4{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  #ax-live[data-gs=true] .ax-prev{filter:grayscale(1)}
+  #ax-live[data-fc=true] .pvv{--pb:#000;--ps:#000;--pi:#fff;--pm:#fff;--ph:#fff;--pa:#1aebff;--pw:#000}
+  #ax-live[data-fc=true] .sf-si.on{background:#1aebff;color:#000}
+  .ax-prev .pulse{width:9px;height:9px;border-radius:50%;background:var(--pa);display:inline-block;margin-right:6px;animation:sf-pulse 1.6s ease-in-out infinite}
+  #ax-live[data-rm=true] .ax-prev .pulse{animation:none;opacity:.6}
+  .ax-prev .sf-diff{font-size:.92em}
+
+  /* 5 · kind failures */
+  .kf{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}@media (max-width:900px){.kf{grid-template-columns:1fr}}
+  .kf-old{background:#101216;color:#e6e8ee;font:12.5px/1.6 var(--mono);padding:16px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid rgba(255,255,255,.1)}
+  .kf-anat{position:relative}.kf-anat.on .sf-kind dt::before{content:attr(data-n);display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 10px var(--mono);margin-right:6px}
+  .kf-legend{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+
+  /* 6 · data receipt */
+  .rc{max-width:420px;margin:0 auto;background:light-dark(#fffdf6,#f2efe6);color:#25231d;font:12.5px/1.55 var(--mono);padding:20px 18px 26px;position:relative;box-shadow:0 20px 40px -20px rgba(0,0,0,.45);--zig:linear-gradient(135deg,transparent 75%,#0000 0)}
+  .rc::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:10px;background:linear-gradient(135deg,light-dark(#fffdf6,#f2efe6) 50%,transparent 50%) 0 0/14px 10px,linear-gradient(225deg,light-dark(#fffdf6,#f2efe6) 50%,transparent 50%) 0 0/14px 10px}
+  .rc h3{font:700 15px var(--mono);text-align:center;letter-spacing:.14em;text-transform:uppercase}.rc .sub2{text-align:center;color:#6b6759;font-size:11.5px;margin:2px 0 12px}
+  .rc-ln{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:7px 0;border-top:1px dashed #b9b4a2}.rc-ln b{font-weight:700}.rc-ln .w{color:#6b6759;font-size:11.5px;grid-column:1}
+  .rc-ln .amt{text-align:right;grid-row:1}.rc-ln.gone{opacity:.45}.rc-ln.gone b,.rc-ln.gone .amt{text-decoration:line-through}
+  .rc-fg{grid-column:2;grid-row:2;justify-self:end;font:600 11px var(--mono);border:1px solid #25231d;background:transparent;color:#25231d;border-radius:4px;padding:2px 8px;cursor:pointer}.rc-fg:hover{background:#25231d;color:#fffdf6}.rc-fg:disabled{opacity:.45;cursor:not-allowed}
+  .rc-tot{display:flex;justify-content:space-between;border-top:2px solid #25231d;padding-top:8px;margin-top:6px;font-weight:700}
+  .rc-ft{margin-top:12px;text-align:center;color:#6b6759;font-size:11.5px}.rc-bar{height:26px;margin:10px auto 0;width:70%;background:repeating-linear-gradient(90deg,#25231d 0 2px,transparent 2px 4px,#25231d 4px 5px,transparent 5px 8px)}
+  .rc-toast{position:sticky;bottom:6px;margin-top:10px;background:#25231d;color:#fffdf6;border-radius:8px;padding:7px 10px;display:flex;gap:10px;justify-content:space-between;align-items:center;font-size:12px}.rc-toast button{background:none;border:1px solid #fffdf6;color:#fffdf6;border-radius:4px;padding:1px 8px;cursor:pointer;font:inherit}
+
+  /* pre-mended */
+  .pm{display:grid;gap:12px}
+  .pm-card{display:grid;gap:10px;padding:14px;border-radius:14px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 10px 26px -14px rgba(0,0,0,.35)}
+  .pm-card h4{margin:0;font-size:14px}
+  .pm-s{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}.pm-s dt{font:600 10px/1.6 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}.pm-s dd{margin:0}
+  .pm-st{border:1px dashed var(--wild);border-radius:12px;padding:10px 12px;background:var(--wild-wash);display:grid;gap:8px}
+  .pm-st>b{font-size:13px}.pm-st .why{font-size:12.5px;color:var(--ink-2)}
+  .pm-d{display:grid;gap:3px}.pm-l{display:grid;grid-template-columns:auto auto 1fr auto;gap:8px;align-items:center;padding:4px 8px;border-radius:7px;background:var(--surface);font:12px var(--mono);cursor:pointer}
+  .pm-l input{width:16px;height:16px;accent-color:var(--accent)}.pm-l .m{color:var(--wild);font-weight:700}.pm-l code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pm-l em{font-style:normal;color:var(--muted)}
+  .pm-l.off{opacity:.5;text-decoration:line-through}
+  .pm-4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border-radius:9px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px}.pm-4>div{background:var(--surface);padding:6px 9px}.pm-4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .pm-tr{margin:0;padding:0;list-style:none;display:grid;gap:3px;font-size:12px}.pm-tr li{display:flex;gap:8px;align-items:baseline}.pm-tr b{font:700 10.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em}.pm-tr .ok b,.pm-res.ok{color:var(--ground-ink)}.pm-tr .bad b,.pm-res.bad{color:light-dark(#b3261e,#ff8a80)}.pm-pol{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center}
+  .pm-ok{padding:10px 12px;border-radius:12px;background:var(--ground-wash);color:var(--ground-ink);display:grid;gap:8px;font-size:13px}
+  .pm-old{padding:12px 14px;border-radius:12px;background:var(--surface-2);font:12.5px var(--mono);color:var(--ink-2)}
+  @media (max-width:520px){.pm-4{grid-template-columns:1fr}.pm-s{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Settings, looks and continuity</div>
+    <h1>Settings that come to you</h1>
+    <p class="lede">143 settings is too many to browse and too few to ignore. These concepts take settings to the thing you are pointing at, make looks physical, make failures arrive already mended, show what Mini kept, give Cairn&rsquo;s stones a visible thread between your devices, and open a Hyper layer of keys you can see.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 1 -->
+  <section class="concept" id="point">
+    <div class="concept-head"><h2>Change it by pointing</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Hover any part of Mini and press <span class="kbd">⌘,</span> (the Settings shortcut): instead of the whole Settings window, only that part's settings open, in place. With nothing under the pointer, <span class="kbd">⌘,</span> turns every part into a target and the next click picks one. Try the Sidebar, the top band or the text.</p>
+    <div class="stage">
+      <div class="ctl"><button type="button" class="btn" id="pt-key" aria-pressed="false" aria-keyshortcuts="Meta+Comma Control+Comma"><span class="kbd">⌘,</span> Point at the parts (click to keep it on)</button><span class="pill accent" id="pt-count" aria-live="polite">Hover a part, press ⌘,</span><span class="hint">Esc closes the popover.</span></div>
+      <div class="win cwin pt" id="pt" data-rooms="diagram" data-tabs="room" data-tint="clear">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Notes &middot; Weekly plan</span></div>
+        <div class="pt-body">
+          <aside class="pt-part pt-side" data-part="sidebar" data-label="Sidebar" aria-label="Sidebar">
+            <div class="pt-lab">Room · Weekly plan</div>
+            <div class="pt-rm pt-big" role="img" aria-label="Current room: Notes beside Agent, Agent lit"><i style="left:3px;top:3px;width:calc(50% - 4px);bottom:3px">Notes</i><i class="lit" style="left:calc(50% + 1px);top:3px;right:3px;bottom:3px">Agent</i></div>
+            <div class="pt-rms" aria-label="Other rooms">
+              <span class="pt-rmc"><span class="pt-rm" aria-hidden="true"><i style="left:2px;top:2px;width:58%;bottom:2px"></i><i style="left:calc(58% + 4px);top:2px;right:2px;bottom:2px"></i></span>Docs</span>
+              <span class="pt-rmc"><span class="pt-rm" aria-hidden="true"><i style="left:2px;top:2px;width:calc(50% - 3px);bottom:2px"></i><i style="left:calc(50% + 1px);top:2px;right:2px;height:calc(50% - 3px)"></i><i style="left:calc(50% + 1px);bottom:2px;right:2px;height:calc(50% - 3px)"></i></span>Release</span>
+              <span class="pt-rmc"><span class="pt-rm" aria-hidden="true"><i style="left:2px;top:2px;right:2px;bottom:2px"></i></span>Mail</span>
+            </div>
+            <div class="pt-lab">Tabs in this room</div>
+            <div class="pt-si"><i></i>Notes · Weekly plan</div><div class="pt-si on"><i></i>Agent · 10:15 run</div>
+            <div class="pt-si pt-more"><i></i>Browser · Docs</div><div class="pt-si pt-more"><i></i>Terminal · harbour</div>
+          </aside>
+          <div class="pt-main">
+            <div class="pt-part pt-band" data-part="band" data-label="Top band"><strong>Notes</strong><span class="sp"><span class="pt-c b-search">Search ⌘K</span><span class="pt-c b-relay">● Relay · 1</span><span class="pt-c b-voice">Mic</span><span class="pt-c b-island">Run 2 of 3</span></span></div>
+            <div class="pt-part pt-head" data-part="pane" data-label="Pane header"><span class="h-ico" aria-hidden="true">▤</span>Weekly plan<span class="pill" style="margin-left:auto">Pane 1</span></div>
+            <div class="pt-part pt-text" data-part="text" data-label="Text"><h4>Week of Dec 1</h4>Ship the Relay pairing copy, review the Dusk contrast, and hand the phone follow-up spec to the mobile team.</div>
+            <div class="pt-part pt-comp" data-part="composer" data-label="Composer"><span>Write or ask the agent…</span><span><span class="pt-c b-enter">Enter sends</span></span></div>
+          </div>
+        </div>
+        <div class="pt-pop" id="pt-pop" hidden role="dialog" aria-label="Settings for this part"></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who know what bothers them but not which of 143 rows owns it: a sidebar that is too loud, a band that is too busy.</p></div>
+      <div><h4>Why it surprises</h4><p>Settings stop being a place and become a gesture. The window turns into a diagram of itself, and a row you would never have found is under your pointer.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The target is the part under the pointer, so each split pane has its own header, text and composer, and the popover names it ("Notes pane"). Apps label their regions through the manifest; shell chrome always works.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Discoverability: needs a one-time hint and a palette command "Change this…"</li><li>Touch uses a two-finger long press</li><li>Apps must opt in to part labels</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Part registry in the shell, a hit-test overlay and a settings-row filter that Settings search already half has.</p></div>
+      <div><h4>Platforms</h4><p>macOS: <span class="kbd">⌘,</span>. Windows and Linux: <span class="kbd">Ctrl+,</span>. Both are the Settings shortcut, so nothing new is learned; holding &#8997; is never used here because it belongs to Copy as call. With no part under the pointer the shortcut starts pointing mode, and keyboard users Tab through the parts while it is on.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="materials">
+    <div class="concept-head"><h2>Materials, not themes</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Quick Style as a tray of physical swatches. Drag paper, slate or linen onto the window, or drop a photo and let Mini derive a theme that has been checked for contrast before it applies.</p>
+    <div class="stage">
+      <div class="mt">
+        <div class="mt-win cwin" id="mt-win" data-mat="paper" aria-label="Preview window">
+          <div class="mt-side"><div class="on">Dashboard</div><div>Browser</div><div>Notes</div><div>Agent</div></div>
+          <div class="mt-pane"><h4>Weekly plan</h4><p>Ship the Relay pairing copy. Review the Dusk contrast on Friday.</p><span class="mt-btn">Share</span><div class="mt-line"></div><p id="mt-note" aria-live="polite">Paper: opaque and quiet, with a faint grain.</p></div>
+        </div>
+        <div class="mt-tray" role="group" aria-label="Materials tray">
+          <h3>Drag onto the window</h3>
+          <div class="mt-swg">
+            <button type="button" class="mt-sw" data-m="paper" draggable="true" aria-pressed="true">Paper</button>
+            <button type="button" class="mt-sw" data-m="slate" draggable="true" aria-pressed="false">Slate</button>
+            <button type="button" class="mt-sw" data-m="linen" draggable="true" aria-pressed="false">Linen</button>
+          </div>
+          <p class="hint" style="font-size:12px;color:var(--muted)">Or press a swatch. Glass is a look, not a material: it lives under <a href="#looks">Look</a>, where it previews what this machine can draw.</p>
+        </div>
+      </div>
+      <div class="card mt-photo" style="margin-top:18px">
+        <div><h3 style="font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Theme from a photo <span class="tag wild" style="margin-left:6px">Wild</span></h3>
+          <div class="mt-ph" id="mt-ph" role="group" aria-label="Sample photos"></div>
+          <label class="mt-drop" id="mt-drop">Drop your own photo, or choose one. It is read on this device and never uploaded.<input type="file" id="mt-file" accept="image/*"></label></div>
+        <div><table class="mt-tab" aria-label="Contrast checks"><thead><tr><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr></thead><tbody id="mt-tb"></tbody></table>
+          <div class="ctl" style="margin:10px 0 0"><span id="mt-sw-row"></span><button type="button" class="btn primary" id="mt-apply" disabled>Apply theme</button><span class="hint" id="mt-msg" aria-live="polite">Pick a photo.</span></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want Mini to feel like a place, not a set of hex values, and anyone who tires of choosing between Light and Dark.</p></div>
+      <div><h4>Why it surprises</h4><p>You pick a thing and put it on the window. A photo becomes a whole theme in one drop, and the check runs first: Mini shows each pair it nudged and why.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A material colours Mini's chrome: sidebar, band, pane frames. App content keeps tokens and the accent, so every pane stays legible. A pane's per-app accent still overrides.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Textures cost paint; see-through Glass is a look of its own because it needs real blur</li><li>Contrast fixes can mute a photo's colour</li><li>Materials are a second axis beside Light and Dark</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Material tokens, a validated derivation, texture assets and per-material fallbacks.</p></div>
+      <div><h4>Platforms</h4><p>Paper, slate and linen look the same everywhere; Glass, which differs per machine, is under <a href="#looks">Look</a>. Drag and drop uses HTML5 events with a click fallback for touch.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="looks">
+    <div class="concept-head"><h2>Look: Classic, Dusk and Glass</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Three looks, one choice. Dusk changes structure, not only colour. Glass is a normal choice too, but it only promises what this machine can draw: the preview shows true glass on macOS 26, the frosted sidebar on older macOS, Mica on Windows 11 and a tinted solid everywhere else, and labels which. And glass fogs: when text over a busy wallpaper would fall below 4.5:1 it thickens by itself, and the meter shows the ratio as it happens. Pick Glass, then try the busy wallpaper or the slideshow.</p>
+    <div class="stage">
+      <div class="lkx">
+        <div class="lk-tabs">
+          <div class="lk-set"><h4>Appearance › Look</h4>
+            <div class="lk-row"><span>Look</span><div class="seg" id="lk-seg" role="group" aria-label="Look"><button type="button" data-l="classic" aria-pressed="true">Classic</button><button type="button" data-l="dusk" aria-pressed="false">Dusk</button><button type="button" data-l="glass" aria-pressed="false">Glass</button></div></div>
+            <p id="lk-why" style="margin:0;font-size:12px;color:var(--muted)" aria-live="polite">Classic is the default.</p>
+          </div>
+          <div class="lk-set"><h4>Glass on this machine</h4>
+            <div class="lk-row"><label for="lk-os">This machine</label><select id="lk-os" class="lk-sel"><option value="mac26">macOS 26</option><option value="mac14">macOS 14</option><option value="win11">Windows 11</option><option value="win10">Windows 10</option><option value="linux">Linux (GNOME)</option></select></div>
+            <p class="lk-get" id="lk-get" aria-live="polite"></p>
+            <div class="lk-row"><span>Wallpaper</span><div class="seg" id="lk-wp" role="group" aria-label="Wallpaper"><button type="button" data-w="calm" aria-pressed="true">Calm</button><button type="button" data-w="busy" aria-pressed="false">Busy</button><button type="button" data-w="show" aria-pressed="false">Slideshow</button></div></div>
+            <button type="button" class="btn" id="lk-next" hidden>Next picture</button>
+            <label class="tg"><input type="checkbox" id="lk-rt"> Reduce transparency (system setting)</label>
+            <div class="lk-meter" id="lk-meter" role="meter" aria-label="Sidebar text contrast" aria-valuemin="1" aria-valuemax="21" aria-valuenow="7"><div class="lk-mbar"><i id="lk-mfill"></i><b class="lk-mneed" aria-hidden="true"></b></div><span id="lk-mtxt" class="mono"></span></div>
+            <div class="lk-row"><label for="lk-fog">Fog</label><input type="range" id="lk-fog" min="0" max="100" value="0"><output id="lk-fogo" class="mono" for="lk-fog">0</output></div>
+            <label class="tg"><input type="checkbox" id="lk-auto" checked> Thicken by itself when text would get hard to read</label>
+            <p id="lk-fogmsg" style="margin:0;font-size:12px;color:var(--ink-2)" role="status"></p>
+          </div>
+          <div class="lk-set"><h4>Dusk changes</h4><ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Sidebar becomes a floating rail of Rooms miniatures</li><li>Top band becomes a pill</li><li>Plum ground with a teal accent, in both themes. Never amber: amber means waiting for you</li></ul></div>
+        </div>
+        <div class="lk-win" id="lk-win" data-look="classic" data-wp="calm" aria-label="Preview window">
+          <span class="lk-badge" id="lk-badge" hidden></span>
+          <div class="lk-side" aria-label="Sidebar: rooms"><div class="on" title="Room: Weekly plan"><i></i>Weekly plan</div><div title="Room: Docs"><i></i>Docs</div><div title="Room: Release"><i></i>Release</div><div title="Room: Mail"><i></i>Mail</div></div>
+          <div class="lk-main"><div class="lk-band"><strong>Notes</strong><span class="sp"><span class="c">Search ⌘K</span><span class="c">● Relay · 1</span></span></div>
+            <div class="lk-body"><div class="lk-card"><strong>Weekly plan</strong><p>Pairing copy for Relay. Dusk rail review on Tuesday.</p></div><div class="lk-card"><strong>Agent run 14</strong><p>Checking contrast at 200 % text.</p></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want a whole different feel, not another accent colour; people on older or non-Mac machines who were tired of screenshots promising a look their computer can&rsquo;t draw; and anyone whose wallpaper is a photo.</p></div>
+      <div><h4>Why it surprises</h4><p>A look that tells the truth about your machine, and glass that notices it is getting hard to read and fogs up by itself, with the ratio on screen while it does.</p></div>
+      <div><h4>Why nobody has this</h4><p>macOS 26&rsquo;s Liquid Glass and Windows 11&rsquo;s Mica are each one platform&rsquo;s material, and themes elsewhere fake them with a screenshot. None previews what this particular machine will draw, and none raises its own opacity when text over the wallpaper drops below a contrast ratio.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked for promising what most machines can&rsquo;t get; now the choice previews exactly this machine&rsquo;s result (glass, frosted, Mica or a tinted solid, labelled), and fog keeps text at 4.5:1 or better wherever it is see-through.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Glass and fog apply to Mini&rsquo;s chrome (sidebar, band, pane frames); pane content stays on solid surfaces, so a document is never read through glass. Each pane frame fogs on its own over its own patch of wallpaper.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Real blur costs battery: on battery saver glass turns to a tinted solid and says so</li><li>Fog is measured on the busiest spot behind the sidebar, so it can thicken more than a calm corner needs</li><li>Layout-changing looks can break muscle memory: Quick Style keeps a &ldquo;Back to Classic&rdquo;</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Pack schema gains a layout block (Dusk) and a material block (Glass) with per-platform fallbacks; fog samples the wallpaper behind the sidebar at low resolution once a second.</p></div>
+      <div><h4>Platforms</h4><p>macOS 26: Liquid Glass. macOS 14 and 15: the system sidebar vibrancy, without refraction. Windows 11: Mica, sampled from the wallpaper, not see-through. Windows 10 and Linux: a solid tinted from the wallpaper. Reduce transparency always wins and turns every case solid.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="access">
+    <div class="concept-head"><h2>Accessibility that previews on the real UI</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Change text size, motion, transparency, contrast, forced colours or greyscale and watch the real shell redraw, with the numbers that changed written beside it.</p>
+    <div class="stage">
+      <div class="ax">
+        <div>
+          <div class="ax-ctl" role="group" aria-label="Accessibility settings">
+            <div class="rw"><span>Text size</span><div class="seg" id="ax-text" role="group" aria-label="Text size"><button type="button" data-v="small" aria-pressed="false">S</button><button type="button" data-v="default" aria-pressed="true">M</button><button type="button" data-v="large" aria-pressed="false">L</button><button type="button" data-v="larger" aria-pressed="false">XL</button></div></div>
+            <div class="rw"><label for="ax-rm">Reduce motion</label><button type="button" class="mini-sw" id="ax-rm" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-tr">Reduce transparency</label><button type="button" class="mini-sw" id="ax-tr" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-co">Increase contrast</label><button type="button" class="mini-sw" id="ax-co" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-fc">Forced colours (OS)</label><button type="button" class="mini-sw" id="ax-fc" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-gs">Check in greyscale</label><button type="button" class="mini-sw" id="ax-gs" role="switch" aria-checked="false"><i></i></button></div>
+          </div>
+          <div class="ax-ch" aria-live="polite"><h4>What changed</h4><div id="ax-list">Nothing yet.</div></div>
+        </div>
+        <div class="live" id="ax-live"><div class="ax-prev" id="ax-prev"></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who need a setting and people who cannot tell whether it did anything. It is also how designers see what Increase contrast really does.</p></div>
+      <div><h4>Why it surprises</h4><p>Accessibility is usually a list of switches. Here each switch redraws the real shell, shows the ratio it changed, and keeps status words readable in greyscale.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Text size, contrast and motion reach every pane and app frame through the same messages Settings uses; the preview shows two panes so you see apps follow.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Forced colours cannot be set in-app; the preview only imitates it</li><li>Looks never change these switches: they are access needs</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A live preview component inside Settings › Appearance; the signals already exist.</p></div>
+      <div><h4>Platforms</h4><p>All platforms follow the OS first (Reduce motion, Increase contrast). Windows high-contrast themes and macOS Increase contrast arrive as forced-colors and prefers-contrast.</p></div>
+    </div>
+  </section>
+
+  <!-- 5a pre-mended -->
+  <section class="concept" id="premended">
+    <div class="concept-head"><h2>Pre-mended</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The error arrives with the fix already staged: a diff of exactly what Mini would change, an Undo cell with its horizon, and a tick beside every line so you can cut the fix down before it runs. Nothing is applied until you press Apply, and Apply stays off until &ldquo;Try it on a copy&rdquo; has passed: Mini applies the staged lines to a clone, re-runs the thing that failed, and shows pass or fail per line. If your edits make the fix too small to work, the copy fails and Apply stays off instead of failing later.</p>
+    <div class="stage">
+      <div class="ctl"><div class="seg" id="pm-pick" role="group" aria-label="Failure"></div><div class="seg" id="pm-mode" role="group" aria-label="Wording"><button type="button" data-m="old" aria-pressed="false">Today</button><button type="button" data-m="new" aria-pressed="true">Pre-mended</button></div></div>
+      <div class="pm"><div id="pm-card" aria-live="polite"></div></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has been told what broke and then left to work out the fix, and anyone who has let a tool &ldquo;fix it&rdquo; without seeing what it would touch.</p></div>
+      <div><h4>Why it surprises</h4><p>An error becomes an offer you can inspect and edit: the fix is a diff with a checkbox per line, so you shrink it, try it on a copy to see whether it still works, and only then apply it with an undo that says how long it lasts (or says it can&rsquo;t be undone).</p></div>
+      <div><h4>Why nobody has this</h4><p>The nearest thing is a code editor&rsquo;s quick-fix lightbulb, which applies a fix blind and only inside code; no browser or OS error dialog stages an editable diff of its own repair, and none re-runs the failure on a copy of your system with your edited fix before it lets you apply.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: each of the 21 error states gets a repair planner that returns a dry-run change set (the same contract Replay checkpoints use), a size or success check, an undo horizon from the ladder, and a clone to try it on (the same engine as Rehearsed update). Org policy is checked before anything is staged, and it wins over the fix. The agent writes the wording; the planner decides whether a fix exists. With no model connected the card still shows the staged diff, only the offer sentence is hidden.</p></div>
+      <div><h4>Flows it changes</h4><p>STA-04 (offline), STA-10 (host unreachable), STA-14 (load failed with retry), STA-16 (model not connected) and STA-17 (storage full). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The card draws inside the failing pane only, so the other pane keeps working; the Where cell names it. Applying a fix in one pane never touches another pane&rsquo;s content.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A staged fix is a promise: if the planner cannot be sure, it shows the plain sentences from <a href="#kind">Kind failures</a> and no diff</li><li>Fixes that touch money, sending or deleting something of yours are never staged, only described; disk space is freed only from caches Mini rebuilds itself, because a Bin that keeps files for 30 days frees nothing</li><li>An organisation&rsquo;s network, key or sign-in policy is checked first; if it forbids the fix, no diff is staged and the card says who decides</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The ErrorState layout from Kind failures, plus one planner per error class (start with storage full, model key and proxy) and the clone from Rehearsed update for the try.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="kind">
+    <div class="concept-head"><h2>Kind failures: the copy rules</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">These are the copy rules underneath <a href="#premended">Pre-mended</a>, and what a card says when no fix can be staged. Every error says what happened, what is safe, and the one thing to do, and the agent offers to do it. Pick a failure, compare with today's wording, then let the agent fix it.</p>
+    <div class="stage">
+      <div class="ctl"><div class="seg" id="kf-pick" role="group" aria-label="Failure"></div><div class="seg" id="kf-mode" role="group" aria-label="Wording"><button type="button" data-m="old" aria-pressed="false">Today</button><button type="button" data-m="kind" aria-pressed="true">Kind</button></div><label class="tg"><input type="checkbox" id="kf-an" checked> Show the anatomy</label></div>
+      <div class="kf"><div class="kf-anat on" id="kf-card" aria-live="polite"></div><div><div class="kf-old" id="kf-old"></div><div class="kf-legend"><span>① what happened</span><span>② what is safe</span><span>③ one thing to do</span><span>✦ the agent offers</span></div></div></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has stared at "Error: ENOSPC" and wondered whether their work was gone.</p></div>
+      <div><h4>Why it surprises</h4><p>Errors become reassurance with a single next step, and the agent, who is already in the product, offers to take it. No "something went wrong".</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The card draws inside the failing pane or frame only, so the other pane keeps working. A full-window version exists for host loss.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs three honest sentences per failure: a copy review gate</li><li>Agent offers need the model; without one the line is hidden</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> One ErrorState layout with four slots; map the 21 states onto it.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Paths and shortcuts say the platform's own words (Finder, Explorer, Files).</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="receipt">
+    <div class="concept-head"><h2>The data receipt</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Privacy as a receipt of what Mini kept today and where, with one tap to forget each line. It ends with the only thing that left this computer.</p>
+    <div class="stage">
+      <div class="ctl" style="justify-content:center"><div class="seg" id="rc-range" role="group" aria-label="Range"><button type="button" data-r="today" aria-pressed="true">Today</button><button type="button" data-r="week" aria-pressed="false">This week</button></div></div>
+      <div class="rc" id="rc" aria-live="polite"></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want to know, in one glance and without reading a policy, what an AI browser actually keeps.</p></div>
+      <div><h4>Why it surprises</h4><p>A receipt is a familiar proof. It shows quantity, place and expiry per line, and Forget is right there. What left the computer is the last line, not a footnote.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Lines group by app, so the open pane's app is listed first. An org-held line (audit) shows why it cannot be forgotten and who set it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Forget is destructive: a short undo window, then final</li><li>Counts must be exact or trust is lost</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> An aggregate endpoint over retention classes, plus per-line delete calls that already exist.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Printing it, or saving it as a text file, is one more button.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="handoff">
+    <div class="concept-head"><h2>Hand-off: a visible thread</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Cairn&rsquo;s home in Settings. The thread is the path your kept stones took between devices: here you see each device, each stone that travelled and where it waits, and you decide where a trigger may ring. A draft stone stays on this Mac until you keep it; keep it and watch it travel. Revoke a device and its thread is cut. The stones themselves are designed on the phone page: <a href="mobile.html#cairn">Cairn</a>.</p>
+    <div class="stage">
+      <div class="win cwin">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings › Devices › Hand-off</span></div>
+        <div class="ho" id="ho">
+          <div class="ho-top"><label class="tg"><input type="checkbox" id="ho-keep"> Keep my stones</label><span class="hint" id="ho-keepn"></span></div>
+          <div class="ho-map" id="ho-map" role="group" aria-label="This Mac, your devices and the stones that reached them"></div>
+          <div class="ho-draft" id="ho-draft" role="group" aria-label="Draft stone on this Mac"></div>
+          <ul class="ho-list" id="ho-list" aria-label="Stones that travelled"></ul>
+          <p class="ho-msg" id="ho-msg" role="status"></p>
+          <p class="hint" style="margin:0">Private windows never draft a stone. Mini never sends a stone you didn&rsquo;t keep.</p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with a phone, a tablet and a work PC who want to know what of theirs is out there, and to cut a lost device off in one press.</p></div>
+      <div><h4>Why it surprises</h4><p>Continuity usually happens invisibly. Here it leaves a trail you can read: each stone is a bead on the thread to the device that holds it, and a draft visibly stays home until you keep it.</p></div>
+      <div><h4>Why nobody has this</h4><p>Apple&rsquo;s Handoff and Chrome&rsquo;s tab sync have a device list and a switch; neither shows what actually went to which device, lets a device be the only place a trigger may ring, or keeps drafts at home by default.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked because the thread needed a phone host and Cairn superseded it; now it is Cairn&rsquo;s settings: the thread draws only stones you kept, over the Remote companion that already exists, so it needs no new host.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A stone is drafted per pane when you leave it, so a split room can leave two; each names its pane. Keeping one never sends the others.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;Keep my stones&rdquo; is off by default, so most stones need a press</li><li>Revoking takes effect on the device&rsquo;s next connection; until then it holds what it already had, and the row says so</li><li>Kept stones are end-to-end encrypted through Relay; the relay sees sizes and times, not words</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A Settings page over the paired-devices list and the stone log the Companion already keeps.</p></div>
+      <div><h4>Platforms</h4><p>Same on macOS, Windows and Linux; phones and tablets reach it through the Remote companion. Reduced motion places a kept stone at its device without the travel.</p></div>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section class="concept" id="hyper">
+    <div class="concept-head"><h2>Hyper key and the Shortcuts page</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">A Shortcuts page built from the bar&rsquo;s own action catalog, so anything you can search for has a key you can set. Turn Caps Lock into Hyper (⌃⌥⇧⌘ at once) and a layer of chords opens that almost nothing else uses. Record a chord and its conflict is resolved while you press it. Hold Hyper (Caps Lock, or press and hold the button) and every Hyper chord lights up on a map of this window, on the thing it acts on.</p>
+    <div class="stage">
+      <div class="hy">
+        <div class="win hy-set">
+          <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings › Shortcuts</span></div>
+          <div class="hy-pad">
+            <div class="hy-row"><label for="hy-q" class="hy-lab">Find an action</label><input id="hy-q" class="hy-in" type="search" placeholder="e.g. pane, agent, room"></div>
+            <div class="hy-row"><label class="tg"><input type="checkbox" id="hy-on"> Caps Lock is Hyper (⌃⌥⇧⌘)</label><div class="seg" id="hy-os" role="group" aria-label="Show for"><button type="button" data-os="mac" aria-pressed="true">macOS</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
+            <p class="hy-note" id="hy-note"></p>
+            <div class="hy-tw"><table class="hy-t" aria-label="Actions from the bar's catalog"><thead><tr><th scope="col">Action</th><th scope="col">Chord</th><th scope="col">Hyper</th><th scope="col"><span class="sr">Record</span></th></tr></thead><tbody id="hy-rows"></tbody></table></div>
+            <div class="hy-conf" id="hy-conf" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="hy-side">
+          <div class="win hy-map" id="hy-map" aria-label="Map of the current window">
+            <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Weekly plan</span></div>
+            <div class="hy-m">
+              <div class="hy-part hy-rooms" data-at="rooms">Rooms</div>
+              <div class="hy-mm"><div class="hy-part hy-band" data-at="band">Search the bar<span class="hy-part hy-mic" data-at="mic">Mic</span><span class="hy-part hy-qs" data-at="qs">Style</span></div>
+                <div class="hy-panes"><div class="hy-part" data-at="p1">Notes · pane 1</div><div class="hy-part hy-ag" data-at="p2">Agent · pane 2</div></div></div>
+            </div>
+          </div>
+          <div class="hy-hold"><button type="button" class="btn" id="hy-hold" aria-pressed="false" aria-describedby="hy-holdn">Hold Hyper</button><label class="tg"><input type="checkbox" id="hy-lit"> Keep the map lit</label></div>
+          <p class="hint" id="hy-holdn" role="status">Press and hold the button, or hold Caps Lock while this area has focus.</p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Keyboard people who ran out of free chords years ago, and everyone else who has never seen a list of what Mini&rsquo;s keys are.</p></div>
+      <div><h4>Why it surprises</h4><p>Holding one key turns the window into its own cheat sheet: each chord appears on the part it moves. And a conflict is fixed in the moment you press the keys, not discovered a week later.</p></div>
+      <div><h4>Why nobody has this</h4><p>Hyper exists today through Karabiner-Elements, Hyperkey or AutoHotkey scripts, outside the app and with no map; VS Code&rsquo;s keybinding editor lists conflicts but never shows them on the window. No browser ships a Hyper layer of its own.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Kept as research because each OS needs something different to read Caps Lock; now the page says exactly what each OS needs (Input Monitoring, a keyboard hook, an XKB option or the GlobalShortcuts portal) and works without Hyper when that isn&rsquo;t granted.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The map is the current window, so pane chords land on the panes you have; in a three-pane room Hyper+3 appears. Apps add their own actions to the catalog and the page lists them under the app.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Caps Lock users lose caps; a tap alone can still toggle it, or send Escape</li><li>Mini never changes another app&rsquo;s keys, so some conflicts can only be explained, not fixed</li><li>Holding ⌥ is never used here: it belongs to Copy as call</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The catalog already exists for the bar; add a binding store, per-OS capture (event tap, hook, portal) and the map overlay.</p></div>
+      <div><h4>Platforms</h4><p>macOS: Input Monitoring, asked once. Windows: a keyboard hook, no admin; ⌘ is the Windows key. Linux: XKB on X11, the GlobalShortcuts portal on Wayland, in-window only without it. The page shows each platform&rsquo;s own key names.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">104 flows, Hand-off's included: settings, Quick Style, accessibility, privacy, Relay and remote environments, updates, and every error, offline, empty, crash and policy-blocked state. Pick one and step through it.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p><a href="#premended">Pre-mended</a>, built on the <a href="#kind">Kind failures</a> copy rules: the ErrorState layout is the smallest change and reaches all 21 error states, and once it exists a repair planner for the three commonest failures (storage full, model key, proxy) turns each card into a fix you can inspect, edit and undo.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="settings-flows.js"></script>
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const SK = window.SETTINGS_KIT;
+const esc = SK.e;
+const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b || !b.dataset[attr]) return; $$('button', root).forEach(x => x.setAttribute('aria-pressed', String(x === b))); fn(b.dataset[attr], b); }); };
+
+// ---------------------------------------------------------------- 1 · point to change
+{
+  const pt = $('#pt'), pop = $('#pt-pop'), keyb = $('#pt-key'), count = $('#pt-count');
+  let pinned = false, held = false, cur = null;
+  const TS = { small: .9, default: 1, large: 1.15, larger: 1.3 };
+  const isOn = k => pt.dataset[k] !== 'off';
+  const sg = (k, items, v) => `<div class="seg" role="group" aria-label="${k}" data-k="${k}">${items.map(([a, l]) => `<button type="button" data-v="${a}" aria-pressed="${a === v}">${l}</button>`).join('')}</div>`;
+  const tg = (k, label) => `<div class="rw"><label for="pp-${k}">${label}</label><button type="button" class="mini-sw" id="pp-${k}" role="switch" aria-checked="${isOn(k)}" data-t="${k}"><i></i></button></div>`;
+  const PARTS = {
+    sidebar: { t: 'Sidebar', n: 4, g: 'Appearance › Sidebar', h: () => `<div class="rw"><span>Other rooms</span></div>${sg('rooms', [['diagram', 'Diagrams'], ['names', 'Names']], pt.dataset.rooms)}<div class="rw"><span>Tabs below</span></div>${sg('tabs', [['room', 'This room'], ['all', 'All tabs']], pt.dataset.tabs)}<div class="rw"><span>Tint</span><span class="dd" role="group" aria-label="Tint">${[['clear', 'transparent'], ['orange', '#ff9500'], ['green', '#34c759'], ['blue', '#0a84ff']].map(([v, c]) => `<button type="button" data-d="${v}" aria-label="${v}" aria-pressed="${pt.dataset.tint === v}" style="background:${c}"></button>`).join('')}</span></div>` },
+    band: { t: 'Top band', n: 5, g: 'Appearance › Top bar', h: () => tg('search', 'Search entry') + tg('relay', 'Relay chip') + tg('voice', 'Voice button') + tg('island', 'Island') },
+    pane: { t: 'Pane header', n: 3, g: 'Appearance › Panes', h: () => tg('icon', 'Show app icon') + `<p style="margin:0;color:var(--muted)">Notes pane · Split: Notes and Agent</p>` },
+    text: { t: 'Text', n: 3, g: 'Appearance › Text size', h: () => `<div class="rw"><span>Text size</span></div>${sg('ts', [['small', 'S'], ['default', 'M'], ['large', 'L'], ['larger', 'XL']], pt.dataset.ts || 'default')}` },
+    composer: { t: 'Composer', n: 2, g: 'Agent › Composer', h: () => tg('send', 'Enter sends') + `<p style="margin:0;color:var(--muted)">Shift+Enter adds a line.</p>` }
+  };
+  const sync = () => { pt.classList.toggle('pointing', pinned || held); keyb.setAttribute('aria-pressed', String(pinned)); $$('.pt-part', pt).forEach(p => { p.tabIndex = (pinned || held) ? 0 : -1; }); count.textContent = (pinned || held) ? 'Pointing: 143 settings, 5 targets' : cur ? PARTS[cur].n + ' of 143 settings' : 'Hover a part, press ⌘,'; };
+  const close = () => { pop.hidden = true; cur = null; sync(); };
+  const open = part => {
+    const P = PARTS[part]; cur = part; if (!P) return;
+    pop.innerHTML = `<h5>${P.t} <span>${P.n} of 143</span></h5>${P.h()}<button type="button" class="lnk">Open ${P.g} in Settings</button>`;
+    pop.hidden = false;
+    const r = $(`[data-part=${part}]`, pt).getBoundingClientRect(), pr = pt.getBoundingClientRect();
+    const w = pop.offsetWidth, hh = pop.offsetHeight;
+    let left = Math.min(Math.max(8, r.left - pr.left + 14), pr.width - w - 8), top = r.bottom - pr.top + 8;
+    if (top + hh > pr.height - 6) top = Math.max(40, r.top - pr.top - hh - 8);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+    const f = $('button', pop); if (f) f.focus();
+    sync();
+  };
+  pt.addEventListener('click', ev => {
+    if (pop.contains(ev.target)) {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.v !== undefined) { const k = b.parentNode.dataset.k; if (k === 'ts') { pt.dataset.ts = b.dataset.v; pt.style.setProperty('--ts', TS[b.dataset.v]); } else pt.dataset[k] = b.dataset.v; $$('button', b.parentNode).forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+      else if (b.dataset.d) { pt.dataset.tint = b.dataset.d; $$('button', b.parentNode).forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+      else if (b.dataset.t) { const k = b.dataset.t; pt.dataset[k] = pt.dataset[k] === 'off' ? 'on' : 'off'; b.setAttribute('aria-checked', String(isOn(k))); }
+      return;
+    }
+    if (!(pinned || held)) { if (!pop.hidden) close(); return; }
+    const p = ev.target.closest('.pt-part'); if (p) { ev.preventDefault(); open(p.dataset.part); }
+  });
+  pt.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && ev.target.classList.contains('pt-part') && (pinned || held)) { ev.preventDefault(); open(ev.target.dataset.part); } });
+  keyb.addEventListener('click', () => { pinned = !pinned; sync(); });
+  const inView = () => { const r = pt.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+  let hov = null;
+  pt.addEventListener('mouseover', ev => { const p = ev.target.closest && ev.target.closest('.pt-part'); hov = p ? p.dataset.part : null; });
+  pt.addEventListener('mouseleave', () => { hov = null; });
+  pt.addEventListener('focusin', ev => { const p = ev.target.closest && ev.target.closest('.pt-part'); if (p) hov = p.dataset.part; });
+  addEventListener('keydown', ev => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === ',' && !ev.repeat && inView()) { ev.preventDefault(); if (hov && PARTS[hov]) open(hov); else { pinned = true; sync(); } }
+    else if (ev.key === 'Escape') { if (!pop.hidden) close(); else if (pinned && inView()) { pinned = false; sync(); } }
+  });
+  addEventListener('blur', () => { held = false; sync(); });
+  sync();
+}
+
+// ---------------------------------------------------------------- 2 · materials tray and theme from a photo
+{
+  const mt = $('#mt-win'), NOTES = { paper: 'Paper: opaque and quiet, with a faint grain.', slate: 'Slate: matte, dark and cool. Text is 12:1 on its surface.', linen: 'Linen: woven texture, low glare for long reading.', photo: 'Photo theme applied. Every pair passed the check.' };
+  const useMat = m => { mt.dataset.mat = m; mt.removeAttribute('style'); $$('.mt-sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m))); $('#mt-note').textContent = NOTES[m] || ''; };
+  $$('.mt-sw[data-m]').forEach(b => { b.addEventListener('click', () => useMat(b.dataset.m)); b.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', b.dataset.m); ev.dataTransfer.effectAllowed = 'copy'; }); });
+  mt.addEventListener('dragover', ev => { ev.preventDefault(); mt.classList.add('over'); });
+  mt.addEventListener('dragleave', () => mt.classList.remove('over'));
+  mt.addEventListener('drop', ev => { ev.preventDefault(); mt.classList.remove('over'); const m = ev.dataTransfer.getData('text/plain'); if (['paper', 'slate', 'linen'].includes(m)) useMat(m); });
+  // colour maths (WCAG relative luminance and contrast)
+  const h2r = h => { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+  const r2h = r => '#' + r.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return r2h(x.map((v, i) => v + (y[i] - v) * t)); };
+  const lum = h => { const [r, g, b] = h2r(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const nudge = (fg, bg, min, to) => { let c = fg, n = 0; while (ratio(c, bg) < min && n < 40) { c = mix(c, to, .08); n++; } return { c, n }; };
+  const PHOTOS = [
+    { n: 'Harbour at dawn', css: 'linear-gradient(180deg,#3a4f6b,#e9a36b 70%,#f3d9b8)', pal: ['#2c4660', '#e9a36b', '#f3d9b8', '#6d8aa0', '#16212b'] },
+    { n: 'Pine forest', css: 'linear-gradient(160deg,#1e3b2d,#6b8f5a 60%,#c8d9a0)', pal: ['#2f5a3f', '#8bb05a', '#dbe8c4', '#587a4c', '#0f1f17'] },
+    { n: 'Neon street', css: 'linear-gradient(135deg,#1a1033,#d6336c 55%,#38d9d0)', pal: ['#2b1b4d', '#e0507f', '#cfeff0', '#7a5fb0', '#0d0820'] }
+  ];
+  let theme = null;
+  const derive = pal => {
+    const bg = mix(pal[2], '#ffffff', .72), surface = mix(bg, '#ffffff', .55);
+    let ink = mix(pal[4], '#000000', .25), muted = mix(ink, bg, .42), acc = pal[1];
+    const rows = [], before = {};
+    const r0 = (a, b) => ratio(a, b);
+    let f;
+    before.ink = r0(ink, surface); f = nudge(ink, surface, 4.5, '#000000'); ink = f.c; rows.push(['Text on surface', ink, surface, 4.5, before.ink, ratio(ink, surface), f.n]);
+    before.mu = r0(muted, surface); f = nudge(muted, surface, 4.5, '#000000'); muted = f.c; rows.push(['Secondary text', muted, surface, 4.5, before.mu, ratio(muted, surface), f.n]);
+    before.ac = r0('#ffffff', acc); f = nudge(acc, '#ffffff', 4.5, '#000000'); const acc2 = f.c; rows.push(['White text on accent', '#ffffff', acc2, 4.5, before.ac, ratio('#ffffff', acc2), f.n]);
+    const fr = nudge(acc2, bg, 3, '#000000'); rows.push(['Accent on background (focus ring)', fr.c, bg, 3, ratio(acc, bg), ratio(fr.c, bg), fr.n]);
+    return { bg, surface, ink, muted, acc: fr.c, rows };
+  };
+  const show = (t, name) => {
+    theme = t; $('#mt-tb').innerHTML = t.rows.map(r => { const ok = r[5] >= r[3]; const fixed = r[6] > 0; return `<tr><td><span class="mt-chipx" style="background:${r[1]}"></span>${esc(r[0])}</td><td>${r[4].toFixed(1)}${fixed ? ' → ' + r[5].toFixed(1) : ''}</td><td>${r[3]}:1</td><td>${ok ? (fixed ? '<span class="fixc">adjusted ✓</span>' : '<span class="okc">✓</span>') : '✕'}</td></tr>`; }).join('');
+    $('#mt-sw-row').innerHTML = [t.bg, t.surface, t.ink, t.muted, t.acc].map(c => `<span class="mt-chipx" title="${c}" style="background:${c}"></span>`).join('');
+    const nudged = t.rows.filter(r => r[6] > 0).length;
+    $('#mt-msg').textContent = name + ': ' + (nudged ? nudged + ' colour' + (nudged > 1 ? 's' : '') + ' adjusted to pass.' : 'all pairs pass.');
+    $('#mt-apply').disabled = !t.rows.every(r => r[5] >= r[3]);
+  };
+  $('#mt-ph').innerHTML = PHOTOS.map((p, i) => `<button type="button" aria-label="${p.n}" title="${p.n}" data-i="${i}" aria-pressed="false" style="background:${p.css}"></button>`).join('');
+  $('#mt-ph').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; $$('#mt-ph button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); const p = PHOTOS[+b.dataset.i]; show(derive(p.pal), p.n); });
+  $('#mt-apply').addEventListener('click', () => { if (!theme) return; mt.dataset.mat = 'photo'; mt.style.cssText = `--mb:${theme.bg};--ms:${theme.surface};--mi:${theme.ink};--mm:${theme.muted};--mh:${mix(theme.ink, theme.bg, .8)};--ma:${theme.acc};--mo:#ffffff`; $$('.mt-sw').forEach(b => b.setAttribute('aria-pressed', 'false')); $('#mt-note').textContent = NOTES.photo; });
+  const fromFile = f => {
+    if (!f || !/^image\//.test(f.type)) return;
+    try {
+      const url = URL.createObjectURL(f), im = new Image();
+      im.onload = () => {
+        try {
+          const cv = document.createElement('canvas'); cv.width = cv.height = 24; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, 24, 24);
+          const d = cx.getImageData(0, 0, 24, 24).data, px = [];
+          for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
+          const L = p => lum(r2h(p)), sorted = px.slice().sort((a, b) => L(a) - L(b)), k = Math.max(1, Math.floor(px.length * .15));
+          const avg = a => a.reduce((s, p) => [s[0] + p[0] / a.length, s[1] + p[1] / a.length, s[2] + p[2] / a.length], [0, 0, 0]);
+          const sat = p => { const mx = Math.max(...p), mn = Math.min(...p); return mx ? (mx - mn) / mx : 0; };
+          const ac = px.filter(p => L(p) > .08 && L(p) < .6).sort((a, b) => sat(b) - sat(a))[0] || avg(px);
+          const pal = [r2h(avg(px)), r2h(ac), r2h(avg(sorted.slice(-k))), r2h(avg(sorted.slice(Math.floor(px.length / 2) - k, Math.floor(px.length / 2) + k))), r2h(avg(sorted.slice(0, k)))];
+          show(derive(pal), 'Your photo'); URL.revokeObjectURL(url);
+        } catch (e) { $('#mt-msg').textContent = 'That photo could not be read here. Try a sample.'; }
+      };
+      im.onerror = () => { $('#mt-msg').textContent = 'That file is not an image Mini can read.'; };
+      im.src = url;
+    } catch (e) { $('#mt-msg').textContent = 'Photos are read on this device only; this browser would not open it.'; }
+  };
+  $('#mt-file').addEventListener('change', ev => fromFile(ev.target.files[0]));
+  const dz = $('#mt-drop');
+  dz.addEventListener('dragover', ev => { ev.preventDefault(); dz.classList.add('over'); }); dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', ev => { ev.preventDefault(); dz.classList.remove('over'); fromFile(ev.dataTransfer.files && ev.dataTransfer.files[0]); });
+}
+
+// ---------------------------------------------------------------- 3 · looks: Classic, Dusk and Glass where it's real
+{
+  const win = $('#lk-win'), why = $('#lk-why'), osSel = $('#lk-os'), fog = $('#lk-fog'), fogO = $('#lk-fogo'), auto = $('#lk-auto'), rt = $('#lk-rt'), meter = $('#lk-meter'), next = $('#lk-next');
+  let look = 'classic', wp = 'calm', show = 0, fogV = 0;
+  const h2r = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const lum = h => { const [r, g, b] = h2r(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const WP = { calm: { n: 'calm gradient', dark: '#c9d6ea', avg: '#e2dcea' }, busy: { n: 'busy stripes', dark: '#1d2a44', avg: '#8c8a8e' }, night: { n: 'night city', dark: '#0e1424', avg: '#2a2338' } };
+  const SHOW = ['calm', 'busy', 'night'];
+  const MAT = { mac26: ['glass', 'True glass', 'Liquid Glass: live blur and refraction of what is behind the window.'], mac14: ['frosted', 'Frosted', 'the frosted sidebar macOS has had for years: live blur, no refraction.'], win11: ['mica', 'Mica', 'Mica: a tint sampled from your wallpaper. Not see-through, so nothing behind can hurt the text.'], win10: ['solid', 'Tinted solid', 'a solid tinted from your wallpaper. Windows 10 can&rsquo;t give apps glass that stays on when the window is inactive.'], linux: ['solid', 'Tinted solid', 'a solid tinted from your wallpaper. GNOME doesn&rsquo;t share blur with apps.'] };
+  const INK = '#15161b', NEED = 4.5, OSNAME = { mac26: 'macOS 26', mac14: 'macOS 14', win11: 'Windows 11', win10: 'Windows 10', linux: 'Linux (GNOME)' };
+  const curWp = () => wp === 'show' ? SHOW[show % 3] : wp;
+  const mat = () => rt.checked ? 'solid' : MAT[osSel.value][0];
+  const seeThrough = () => look === 'glass' && (mat() === 'glass' || mat() === 'frosted');
+  const layer = f => ({ a: .28 + f * .0062, b: 10 + f * .3 });
+  const bgAt = f => { const w = WP[curWp()], L = layer(f); return mix(mix(w.dark, w.avg, Math.min(1, L.b / 48)), '#ffffff', L.a); };
+  const tint = () => mix(WP[curWp()].avg, mat() === 'mica' ? '#f3f3f3' : '#ffffff', mat() === 'mica' ? .82 : .9);
+  const needFog = () => { for (let f = 0; f <= 100; f += 2) if (ratio(INK, bgAt(f)) >= NEED) return f; return 100; };
+  const draw = () => {
+    if (seeThrough() && auto.checked) fogV = needFog();
+    const m = mat(), w = WP[curWp()], L = layer(fogV), r = look === 'glass' ? ratio(INK, seeThrough() ? bgAt(fogV) : tint()) : 0;
+    win.dataset.look = look; win.dataset.wp = curWp(); win.dataset.mat = m;
+    win.style.setProperty('--ga', L.a.toFixed(3)); win.style.setProperty('--gb', L.b.toFixed(0) + 'px'); win.style.setProperty('--tint', tint());
+    $$('#lk-seg button[data-l]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === look)));
+    $$('#lk-wp button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.w === wp)));
+    next.hidden = wp !== 'show';
+    const lab = rt.checked ? ['solid', 'Tinted solid', 'a tinted solid, because Reduce transparency is on. It always wins.'] : MAT[osSel.value];
+    $('#lk-get').innerHTML = `Here you get: <b>${lab[1]}</b>, ${lab[2]}`;
+    const badge = $('#lk-badge'); badge.hidden = look !== 'glass'; badge.textContent = lab[1] + ' · ' + OSNAME[osSel.value];
+    fog.value = String(fogV); fogO.textContent = String(fogV); fog.disabled = !seeThrough(); auto.disabled = !seeThrough();
+    const low = look === 'glass' && r < NEED;
+    meter.classList.toggle('low', low); meter.setAttribute('aria-valuenow', look === 'glass' ? r.toFixed(1) : '0');
+    meter.setAttribute('aria-valuetext', look === 'glass' ? `${r.toFixed(1)} to 1, needs ${NEED} to 1` : 'Only Glass is measured');
+    $('#lk-mfill').style.width = look === 'glass' ? Math.min(100, (r - 1) / 19 * 100).toFixed(1) + '%' : '0%';
+    $('#lk-mtxt').textContent = look === 'glass' ? `${r.toFixed(1)}:1 · needs ${NEED}:1` : 'Glass only';
+    $('#lk-fogmsg').textContent = look !== 'glass' ? 'Pick Glass to measure the sidebar text against the wallpaper.' : !seeThrough() ? `${lab[1]} is opaque, so fog has nothing to fix here. Sidebar text is ${r.toFixed(1)}:1.` : auto.checked ? (fogV ? `Fogged to ${fogV} so sidebar text stays ${r.toFixed(1)}:1 over the ${w.n}.` : `Clear: the ${w.n} leaves sidebar text at ${r.toFixed(1)}:1, no fog needed.`) : low ? `Below ${NEED}:1 over the ${w.n}. Turn the automatic fog back on, or raise Fog to ${needFog()}.` : `Fog set by hand to ${fogV}; text is ${r.toFixed(1)}:1.`;
+    why.textContent = look === 'dusk' ? 'Dusk: a rail of Rooms, a floating band, plum with a teal accent. No amber: amber is for “waiting for you”.' : look === 'glass' ? 'Glass: the sidebar and band show the wallpaper through them where this machine can, and fog up when text would get hard to read.' : 'Classic is the default.';
+  };
+  seg($('#lk-seg'), 'l', v => { look = v; draw(); });
+  seg($('#lk-wp'), 'w', v => { wp = v; draw(); });
+  osSel.addEventListener('change', draw); rt.addEventListener('change', draw);
+  auto.addEventListener('change', draw);
+  fog.addEventListener('input', () => { fogV = +fog.value; if (auto.checked) auto.checked = false; draw(); });
+  next.addEventListener('click', () => { show++; draw(); });
+  setInterval(() => { if (wp !== 'show' || document.hidden || (window.hub && hub.reduced)) return; show++; draw(); }, 3500);
+  draw();
+}
+
+// ---------------------------------------------------------------- 4 · accessibility preview
+{
+  const live = $('#ax-live'), prev = $('#ax-prev'), S = { text: 'default', rm: false, tr: false, co: false, fc: false, gs: false };
+  prev.innerHTML = SK.SH({ on: 'Notes', main: '<h5>Weekly plan</h5><div class="cardp"><b>Agent run 14</b><p><i class="pulse"></i>Updating the rail contrast, 70 %</p></div><div class="sf-diff"><div class="r"><b>Removed</b> border: 1px</div><div class="a"><b>Added</b> border: 2px</div></div><div class="sf-kbar"><span class="sf-chip ok">✓ Passed</span><span class="sf-chip er">⊘ Denied</span><span class="btp">Share</span></div>', band: '<span class="c on">● Relay · 1</span>' });
+  const list = () => {
+    const a = [];
+    if (S.text !== 'default') a.push({ small: 'Text 90 %: rows and buttons shrink with it.', large: 'Text 115 %: rows and buttons grow with it.', larger: 'Text 130 %: bands stack, nothing is clipped.' }[S.text]);
+    if (S.rm) a.push('Motion: the pulse stops; the words and the timer still say the agent is working.');
+    if (S.tr || S.co) a.push('Blur is replaced by an opaque sidebar and band.');
+    if (S.co) a.push('Hairlines 1.3:1 → 4.5:1. Secondary text 4.6:1 → 7.5:1.');
+    if (S.fc) a.push('Forced colours: system Canvas, text and Highlight. Seams, selection and focus stay visible.');
+    if (S.gs) a.push('Greyscale: every status keeps its word and icon.');
+    $('#ax-list').innerHTML = a.length ? a.map(x => '<div>• ' + esc(x) + '</div>').join('') : 'Nothing yet.';
+  };
+  const apply = () => {
+    live.dataset.text = S.text; live.dataset.rm = String(S.rm); live.dataset.transp = S.tr ? 'reduced' : 'system'; live.dataset.contrast = S.co ? 'more' : 'system'; live.dataset.fc = String(S.fc); live.dataset.gs = String(S.gs); list();
+  };
+  seg($('#ax-text'), 'v', v => { S.text = v; apply(); });
+  [['rm', 'ax-rm'], ['tr', 'ax-tr'], ['co', 'ax-co'], ['fc', 'ax-fc'], ['gs', 'ax-gs']].forEach(([k, id]) => $('#' + id).addEventListener('click', ev => { S[k] = !S[k]; ev.currentTarget.setAttribute('aria-checked', String(S[k])); apply(); }));
+  apply();
+}
+
+// ---------------------------------------------------------------- 5 · kind failures
+{
+  const SC = {
+    disk: { n: 'Disk full', old: 'Error: ENOSPC: no space left on device, write\n    at WriteStream (node:fs:2271:14)', k: { t: 'err', h: 'Couldn’t save “Weekly plan”', w: '~/Documents/Notes/weekly-plan.md: the disk is full.', s: 'The note is still in the window and in Mini’s draft store.', d: 'Save it to another folder.', a: 'I can save it to your Desktop and tell you where it is.' }, fix: { t: 'ok', h: 'Saved to Desktop', w: 'Saved ~/Desktop/weekly-plan.md.', s: 'Nothing was lost. The draft is cleared.', d: 'Free some space when you can.', a: '' } },
+    dns: { n: 'Page not found', old: 'ERR_NAME_NOT_RESOLVED\nThis site can’t be reached', k: { t: 'err', h: 'docs.example can’t be found', w: 'The address could not be looked up (DNS).', s: 'Nothing was sent to the site; your other tabs are fine.', d: 'Check the spelling or try again.', a: 'I can tell whether it is your network or the site.' }, fix: { t: 'info', h: 'It’s your network', w: 'Other sites fail too: Wi-Fi has no internet.', s: 'Everything local still works.', d: 'Reconnect, and the page loads by itself.', a: '' } },
+    org: { n: 'Org blocks this', old: '403 Forbidden\nPolicy violation (code 17)', k: { t: 'pol', h: 'Your organisation blocks this', w: 'Acme IT’s web-access policy does not allow downloads from this site.', s: 'Nothing was downloaded or changed.', d: 'Ask Acme IT if you need it.', a: 'I can draft a note to Acme IT, with the policy name.' }, fix: { t: 'info', h: 'Draft ready for Acme IT', w: 'I wrote a note naming the site and the policy.', s: 'It is not sent until you send it.', d: 'Review and send.', a: '' } },
+    host: { n: 'Host unreachable', old: 'TypeError: Failed to fetch\n  fetch http://127.0.0.1:7410/api/v1/health', k: { t: 'err', h: 'Mini cannot connect', w: 'The shell can’t reach its host on 127.0.0.1:7410.', s: 'Your data is on disk and sealed.', d: 'Restart the host.', a: 'I can restart it and open the logs if that fails.' }, fix: { t: 'ok', h: 'Reconnected', w: 'The host restarted in 2.1 s.', s: 'Your windows resumed where they were.', d: 'Nothing else to do.', a: '' } },
+    model: { n: 'No model', old: 'Error: no provider configured', k: { t: 'info', h: 'No model connected', w: 'The agent has no provider to answer with.', s: 'Your question is kept in the box.', d: 'Connect one.', a: 'I found Ollama running on this computer. Connect it?' }, fix: { t: 'ok', h: 'Connected to Ollama', w: 'llama3.1 is ready on this computer.', s: 'Nothing leaves the computer.', d: 'Your question is sending.', a: '' } },
+    rate: { n: 'Rate limited', old: 'HTTP 429 Too Many Requests\nretry-after: 12', k: { t: 'warn', h: 'The portal asked Mini to slow down', w: 'Too many requests (429). Wait time: 12 seconds.', s: 'Nothing was lost. Your changes are queued.', d: 'Wait; Mini retries by itself.', a: 'I’ll retry when the time is up and tell you.' }, fix: { t: 'ok', h: 'Back', w: 'Retried after 12 s. Members loaded.', s: 'Your queued changes went through.', d: 'Nothing else to do.', a: '' } }
+  };
+  let cur = 'disk', mode = 'kind', fixed = false;
+  const pick = $('#kf-pick'); pick.innerHTML = Object.keys(SC).map(k => `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${SC[k].n}</button>`).join('');
+  const draw = () => {
+    const s = SC[cur], card = $('#kf-card');
+    const kk = fixed ? s.fix : s.k;
+    const btns = fixed ? `<button type="button" class="btn" data-a="undo">Undo</button>` : (kk.a ? `<button type="button" class="btn primary" data-a="agent">Let the agent do it</button>` : '') + `<button type="button" class="btn" data-a="do">${esc(kk.d.replace(/\.$/, ''))}</button>`;
+    card.innerHTML = mode === 'kind' ? SK.K(Object.assign({}, kk, { b: btns })) : '<div class="sf-note">This is the wording shown today, on the right.</div>';
+    $$('dt', card).forEach((d, i) => d.setAttribute('data-n', ['①', '②', '③'][i]));
+    card.classList.toggle('on', $('#kf-an').checked);
+    $('#kf-old').textContent = s.old;
+  };
+  seg(pick, 'k', v => { cur = v; fixed = false; draw(); });
+  seg($('#kf-mode'), 'm', v => { mode = v; draw(); });
+  $('#kf-an').addEventListener('change', draw);
+  $('#kf-card').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.a === 'undo') fixed = false; else if (b.dataset.a) fixed = true; draw(); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 6 · data receipt
+{
+  const DATA = {
+    today: [['Browsing history', '142 visits', 'This computer · sealed', 'keeps until you delete'], ['Agent transcripts', '3 runs', 'This computer · sealed', 'kept 30 days'], ['Notes drafts', '6 autosaves', 'This computer · sealed', 'kept 30 days'], ['Voice audio', '0 seconds', 'Discarded after it was read', 'never kept'], ['Audit log', '41 entries', 'This computer · required by Acme IT', 'kept 90 days', true]],
+    week: [['Browsing history', '812 visits', 'This computer · sealed', 'keeps until you delete'], ['Agent transcripts', '19 runs', 'This computer · sealed', 'kept 30 days'], ['Notes drafts', '44 autosaves', 'This computer · sealed', 'kept 30 days'], ['Voice audio', '0 seconds', 'Discarded after it was read', 'never kept'], ['Audit log', '240 entries', 'This computer · required by Acme IT', 'kept 90 days', true]]
+  };
+  let range = 'today', gone = new Set(), undo = null, timer = 0;
+  const draw = () => {
+    const rows = DATA[range], kept = rows.filter((r, i) => !gone.has(range + i)).length;
+    $('#rc').innerHTML = `<h3>Mini</h3><div class="sub2">Receipt · ${range === 'today' ? 'Wed Dec 3, 2026' : 'Nov 27 to Dec 3'}</div>` + rows.map((r, i) => { const g = gone.has(range + i); return `<div class="rc-ln${g ? ' gone' : ''}"><b>${esc(r[0])}</b><span class="amt">${g ? 'forgotten' : esc(r[1])}</span><span class="w">${esc(r[2])} · ${esc(r[3])}</span>${g ? '' : `<button type="button" class="rc-fg" data-i="${i}"${r[4] ? ' disabled title="Set by your organisation"' : ''}>${r[4] ? 'Org keeps' : 'Forget'}</button>`}</div>`; }).join('') + `<div class="rc-tot"><span>Lines kept</span><span>${kept} of ${rows.length}</span></div><div class="rc-ln" style="border-top:0"><b>Left this computer</b><span class="amt">2 requests</span><span class="w">Text only, to the model you chose. No files, no history.</span></div><div class="rc-ft">Thank you for using a browser that tells you.<div class="rc-bar" aria-hidden="true"></div><button type="button" class="rc-fg" id="rc-all" style="margin-top:10px">Forget all but the audit log</button></div>` + (undo ? `<div class="rc-toast" role="status">Forgot ${esc(undo.label)}.<button type="button" id="rc-undo">Undo</button></div>` : '');
+  };
+  const note = (label, keys) => { undo = { label, keys }; clearTimeout(timer); timer = setTimeout(() => { undo = null; draw(); }, 8000); };
+  $('#rc').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'rc-undo') { undo.keys.forEach(k => gone.delete(k)); undo = null; clearTimeout(timer); }
+    else if (b.id === 'rc-all') { const ks = []; DATA[range].forEach((r, i) => { if (!r[4] && !gone.has(range + i)) ks.push(range + i); }); ks.forEach(k => gone.add(k)); note(ks.length + ' lines', ks); }
+    else if (b.dataset.i !== undefined) { const k = range + b.dataset.i; gone.add(k); note(DATA[range][+b.dataset.i][0].toLowerCase(), [k]); }
+    draw();
+  });
+  seg($('#rc-range'), 'r', v => { range = v; draw(); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 5a · pre-mended
+{
+  const SC = {
+    disk: { t: 'Disk full', title: 'Notes could not save', old: 'Error: ENOSPC: no space left on device, write', happened: 'Your disk is full, so Notes could not save.', safe: 'Your last 4 minutes of typing are held in memory. None of your own files are touched.', because: 'Because the disk has 0.3 GB free and Notes needs 2 GB, and Mini’s own caches hold 2.4 GB that it rebuilds by itself.', fix: 'Clear 3 of Mini’s caches (2.4 GB)', where: 'Settings · Storage', cost: 'Free. Previews load a little slower once', undo: 'Can’t be undone: the caches rebuild by themselves, and nothing of yours is in them', undoable: false, unit: 'GB', need: 2, lines: [['−', '~/Library/Caches/Mini/previews', 1.1], ['−', '~/Library/Caches/Mini/thumbnails', 0.9], ['−', '~/Library/Caches/Mini/old-search-index', 0.4]], trial: (on, freed, L) => ({ pass: freed >= 2, rows: L.filter((l, i) => on[i]).map(l => [true, l[1].split('/').pop() + ': removed on the copy, ' + l[2] + ' GB freed']).concat(freed >= 2 ? [] : [[false, 'total ' + freed.toFixed(1) + ' GB, Notes needs 2 GB']]), re: freed >= 2 ? 'Re-ran “save Notes” on the copy: it saved the last 4 minutes.' : `Re-ran “save Notes” on the copy: it still failed. ${freed.toFixed(1)} GB freed, 2 GB needed.` }), done: n => `Freed ${n} GB. Notes saved your last 4 minutes.`, note: 'Moving your own downloads to a trash does not free space until it is emptied, so Mini never offers that as a fix here. Files has no Trash today; Mini’s Trash is planned.' },
+    key: { t: 'Key rejected', title: 'The agent can’t use its model key', old: '401 Unauthorized: invalid x-api-key', happened: 'The Personal key was rejected, so the agent paused at step 4 of 9.', safe: 'Your chat and the half-done run are kept.', because: 'Because your Work key passed a test call 2 minutes ago.', fix: 'Switch to your Work key', where: 'Settings · Models', cost: 'Uses your Work key', undo: 'Undo for 10 minutes', undoable: true, lines: [['~', 'Model key: Personal ···9d1c → Work ···4F2K'], ['~', 'Keep the Personal key saved, unused']], trial: (on, freed, L) => ({ pass: !!on[0], rows: on[0] ? L.filter((l, i) => on[i]).map((l, i) => [true, l[1].indexOf('Keep') === 0 ? 'the Personal key stays saved on the copy' : 'the agent’s test call with the Work key returned 200']) : [[false, 'Model key: still the rejected Personal key']], re: on[0] ? 'Re-ran step 4 of 9 on the copy: it went through.' : 'Re-ran step 4 of 9 on the copy: the agent still has the rejected key.' }), done: () => 'Switched. The agent picked the run up at step 4 of 9.' },
+    proxy: { t: 'Proxy', title: 'Calendar can’t reach its server', old: 'ERR_PROXY_CONNECTION_FAILED', happened: 'The proxy changed this morning and calendar.harbour.dev no longer answers through it.', safe: 'Your events are cached and nothing was lost.', because: 'Because the site answered when I tried it directly, and your organisation’s network policy was checked first: it allows direct connections to harbour.dev.', fix: 'Go direct for this one site', where: 'Settings · Network', cost: 'Free', undo: 'Undo for 10 minutes', undoable: true, lines: [['~', 'calendar.harbour.dev: proxy → direct']], policy: true, trial: (on) => ({ pass: !!on[0], rows: [[true, 'organisation policy: direct is allowed for harbour.dev']].concat(on[0] ? [[true, 'calendar.harbour.dev answered directly on the copy, 180 ms']] : [[false, 'nothing staged on the copy']]), re: on[0] ? 'Re-ran “load the calendar” on the copy: it loaded.' : 'Nothing staged on the copy, so the calendar still fails.' }), done: () => 'Calendar is back. Every other site still uses the proxy.' }
+  };
+  const KEYS = Object.keys(SC); let cur = 'disk', mode = 'new';
+  const st = {}; KEYS.forEach(k => { st[k] = { on: SC[k].lines.map(() => true), applied: false, msg: '', tried: null, trying: false, pol: 'allow' }; });
+  const pick = $('#pm-pick'), card = $('#pm-card');
+  pick.innerHTML = KEYS.map(k => `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${SC[k].t}</button>`).join('');
+  const sig = z => z.on.map(Number).join('') + z.pol;
+  const draw = () => {
+    const S = SC[cur], z = st[cur];
+    if (mode === 'old') { card.innerHTML = `<div class="pm-old" role="alert">${esc(S.old)}</div><p class="hint" style="margin:8px 0 0">Today: a code, no reassurance, no fix. Switch to Pre-mended to compare.</p>`; return; }
+    const freed = S.lines.reduce((n, l, i) => n + (z.on[i] && l[2] ? l[2] : 0), 0), any = z.on.some(Boolean);
+    const enough = S.need ? freed >= S.need : any;
+    const note = !any ? 'Nothing is staged, so there is nothing to apply.' : S.need ? (enough ? `That frees ${freed.toFixed(1)} ${S.unit}, enough for the 2 GB Notes needs. Try it on a copy to be sure.` : `That frees ${freed.toFixed(1)} ${S.unit}, but Notes needs ${S.need} ${S.unit}. Tick another line.`) : 'Try it on a copy to see whether the fix still works with these lines.';
+    if (z.applied) { card.innerHTML = `<div class="pm-ok" role="status"><b>Fixed</b><span>${esc(S.done(freed.toFixed(1)))}</span>${S.undoable ? `<div><button type="button" class="btn" data-a="undo">${esc(S.undo)}</button></div>` : ''}<span class="hint">${esc(z.msg)}</span></div>`; return; }
+    if (S.policy && z.pol === 'deny') {
+      card.innerHTML = `<div class="pm-card"><h4>${esc(S.title)}</h4><dl class="pm-s"><dt>① What happened</dt><dd>${esc(S.happened)}</dd><dt>② What is safe</dt><dd>${esc(S.safe)}</dd><dt>③ Already staged</dt><dd>Nothing. Your organisation’s network policy requires the proxy for every site, and it wins over this fix.</dd></dl><p class="why" role="status" style="margin:0">Mini checked the policy before staging anything, so there is no diff and no Apply. Ask your admin to allow calendar.harbour.dev, or retry through the proxy.</p><label class="pm-pol"><input type="checkbox" id="pm-pol" checked> Demo: policy requires the proxy</label></div>`; return;
+    }
+    const ok = z.tried && z.tried.sig === sig(z) && z.tried.pass, stale = z.tried && z.tried.sig !== sig(z);
+    const tr = z.trying ? 'Trying the fix on a copy…' : z.tried && !stale ? z.tried.re : stale ? 'You changed the ticks, so the earlier try no longer counts. Try again.' : 'Not tried yet: Apply stays off until the copy passes.';
+    card.innerHTML = `<div class="pm-card"><h4>${esc(S.title)}</h4><dl class="pm-s"><dt>① What happened</dt><dd>${esc(S.happened)}</dd><dt>② What is safe</dt><dd>${esc(S.safe)}</dd><dt>③ Already staged</dt><dd>${esc(S.fix)}</dd></dl>
+      <div class="pm-st"><b>Staged fix · not applied yet</b><span class="why">${esc(S.because)}</span><div class="pm-d" role="group" aria-label="Lines of the fix">${S.lines.map((l, i) => `<label class="pm-l${z.on[i] ? '' : ' off'}"><input type="checkbox" data-i="${i}" ${z.on[i] ? 'checked' : ''} aria-label="${esc(l[1])}"><span class="m">${l[0]}</span><code>${esc(l[1])}</code><em>${l[2] ? l[2] + ' ' + S.unit : ''}</em></label>`).join('')}</div><span class="why" role="status">${esc(note)}</span>
+      ${z.tried && !stale ? `<ul class="pm-tr" aria-label="Result on the copy">${z.tried.rows.map(r => `<li class="${r[0] ? 'ok' : 'bad'}"><b>${r[0] ? 'Pass' : 'Fail'}</b> ${esc(r[1])}</li>`).join('')}</ul>` : ''}
+      <span class="why pm-res ${z.tried && !stale ? (z.tried.pass ? 'ok' : 'bad') : ''}" role="status">${esc(tr)}</span></div>
+      <div class="pm-4"><div><small>Where</small>${esc(S.where)}</div><div><small>Cost</small>${esc(S.cost)}</div><div><small>Undo</small>${esc(S.undo)}</div></div>
+      ${S.note ? `<p class="hint" style="margin:0">${esc(S.note)}</p>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-a="try" ${any && !z.trying ? '' : 'disabled'}>Try it on a copy</button><button type="button" class="btn primary" data-a="apply" ${ok ? '' : 'disabled'} ${ok ? '' : 'aria-describedby="pm-hint"'}>Apply the fix</button><button type="button" class="btn" data-a="leave">Leave it</button></div><span class="hint" id="pm-hint" style="margin:0">${ok ? 'The copy passed, so Apply is on.' : 'Apply turns on after “Try it on a copy” passes with the lines you ticked.'}</span>${S.policy ? '<label class="pm-pol"><input type="checkbox" id="pm-pol"> Demo: policy requires the proxy</label>' : ''}${z.msg ? `<p class="hint" style="margin:0">${esc(z.msg)}</p>` : ''}</div>`;
+  };
+  seg(pick, 'k', v => { cur = v; draw(); });
+  seg($('#pm-mode'), 'm', v => { mode = v; draw(); });
+  card.addEventListener('change', ev => {
+    const pol = ev.target.closest('#pm-pol'); if (pol) { const z = st[cur]; z.pol = pol.checked ? 'deny' : 'allow'; z.tried = null; z.msg = ''; draw(); const again = card.querySelector('#pm-pol'); if (again && again.focus) again.focus(); return; }
+    const c = ev.target.closest('input[data-i]'); if (!c) return; st[cur].on[+c.dataset.i] = c.checked; st[cur].msg = ''; draw(); const again = card.querySelector(`input[data-i="${c.dataset.i}"]`); if (again && again.focus) again.focus();
+  });
+  card.addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-a]'); if (!b) return; const z = st[cur], S = SC[cur];
+    if (b.dataset.a === 'try') {
+      const key = cur, sg = sig(z), lines = S.lines.filter((l, i) => z.on[i]), freed = lines.reduce((n, l) => n + (l[2] || 0), 0);
+      z.trying = true; z.msg = ''; draw();
+      setTimeout(() => { const r = S.trial(z.on.slice(), freed, S.lines); st[key].trying = false; st[key].tried = { sig: sg, pass: r.pass, rows: r.rows, re: r.re }; if (key === cur) { draw(); const f = card.querySelector(r.pass ? 'button[data-a="apply"]' : 'button[data-a="try"]'); if (f && f.focus) f.focus(); } }, window.hub && window.hub.reduced ? 0 : 900);
+      return;
+    }
+    if (b.dataset.a === 'apply') { if (!(z.tried && z.tried.pass && z.tried.sig === sig(z))) return; z.applied = true; z.msg = S.undoable ? `${S.undo} from this card or ⌘Z.` : 'This one can’t be undone, which is why it was tried on a copy first.'; }
+    else if (b.dataset.a === 'undo') { z.applied = false; z.tried = null; z.msg = 'Undone. The fix is staged again, nothing else changed. Try it on a copy again before applying.'; }
+    else if (b.dataset.a === 'leave') { z.msg = 'Left as it is. The error stays, and the fix stays staged here.'; }
+    draw();
+  });
+  draw();
+}
+
+// ---------------------------------------------------------------- 7 · hand-off: the visible thread of kept stones
+{
+  const DEV = [{ id: 'ph', n: 'Vinny’s iPhone', k: 'Phone · Remote companion', seen: 'seen 2 min ago', trig: true, on: true }, { id: 'pad', n: 'Studio iPad', k: 'Tablet · Remote companion', seen: 'seen yesterday', trig: true, on: true }, { id: 'pc', n: 'Work PC', k: 'Windows · Mini', seen: 'seen 3 days ago', trig: false, on: true }];
+  const ST = [{ id: 's1', to: 'ph', t: 'Weekly plan', l: 'Was rewriting the Relay pairing copy; next, the QR line.', st: 'done', when: 'Kept 08:12, opened on the phone at 08:40, dissolved' },
+    { id: 's2', to: 'pad', t: 'Release room', l: 'About to review PR 214.', st: 'wait', trig: 'when CI passes', when: 'Kept yesterday 18:05' },
+    { id: 's3', to: 'ph', t: 'Mail', l: 'Reply to Priya about the Dusk rail.', st: 'wait', trig: 'at 9 tomorrow', when: 'Kept 17:30' }];
+  const TRIG = [['', 'No trigger'], ['when Sam replies', 'When Sam replies'], ['at 9 tomorrow', 'At 9 tomorrow'], ['when I open the laptop', 'When I next open the laptop']];
+  const map = $('#ho-map'), draftBox = $('#ho-draft'), list = $('#ho-list'), msg = $('#ho-msg'), keepB = $('#ho-keep');
+  let draft = { t: 'Notes · Weekly plan', l: 'Was checking Dusk contrast; next, send the numbers to Sam.', to: 'ph', trig: '', fix: false }, sel = null, n = 3, flying = null, undoDev = null;
+  const dev = id => DEV.find(d => d.id === id);
+  const drawMap = () => {
+    map.innerHTML = `<div class="ho-mac"><b>This Mac</b><span>Studio MacBook</span><span class="hint" style="font-size:11.5px;color:var(--muted)">Drafts stay here until kept.</span></div>` + DEV.map(d => { const ss = ST.filter(s => s.to === d.id);
+      return `<div class="ho-dev${d.on ? '' : ' off'}${sel && ss.some(s => s.id === sel) ? ' sel' : ''}"><div class="ho-th">${ss.map(s => `<button type="button" class="ho-b ${s.st}${flying === s.id ? ' fly' : ''}" data-s="${s.id}" aria-pressed="${sel === s.id}" aria-label="Stone: ${s.t}, ${s.st === 'done' ? 'dissolved' : 'waiting on ' + d.n}"></button>`).join('')}</div>
+        <div class="ho-card"><div class="r"><b>${d.n}</b>${d.on ? `<button type="button" class="btn" data-rv="${d.id}">Revoke</button>` : '<span class="hint" style="font-size:11.5px;color:var(--muted)">Revoked</span>'}</div><span style="color:var(--muted)">${d.k} · ${d.on ? d.seen : 'gets no new stones; the ' + ss.filter(s => s.st === 'wait').length + ' it holds dissolve on its next connect'}</span>${d.on ? `<label class="tg"><input type="checkbox" data-tr="${d.id}"${d.trig ? ' checked' : ''}> Triggers can ring here</label>` : ''}</div></div>`; }).join('');
+  };
+  const drawDraft = () => {
+    const live = DEV.filter(d => d.on);
+    if (!draft) { draftBox.innerHTML = `<b>No draft right now.</b><span class="hint" style="font-size:12px;color:var(--ink-2)">Leave a pane and Mini drafts the next one here.</span><div class="r"><button type="button" class="btn" data-d="leave">Leave the Notes pane (demo)</button></div>`; return; }
+    draftBox.innerHTML = `<b>Draft stone · not kept · only on this Mac</b><span><b>${draft.t}</b></span>${draft.fix ? `<div class="r"><label for="ho-fix" class="hint" style="font-size:12px">What were you doing?</label><input type="text" id="ho-fix" value="${esc(draft.l)}"><button type="button" class="btn" data-d="save">Save</button></div>` : `<span>${esc(draft.l)}</span>`}
+      <div class="r"><label class="hint" for="ho-to" style="font-size:12px">Send to</label><select id="ho-to">${live.map(d => `<option value="${d.id}"${d.id === draft.to ? ' selected' : ''}>${d.n}</option>`).join('')}</select><label class="hint" for="ho-trig" style="font-size:12px">Bring it back</label><select id="ho-trig">${TRIG.map(([v, l]) => `<option value="${v}"${v === draft.trig ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="r"><button type="button" class="btn primary" data-d="keep"${live.length ? '' : ' disabled'}>Keep this stone</button><button type="button" class="btn" data-d="fix">Not what I was doing</button><button type="button" class="btn ghost" data-d="drop">Let it go</button></div>`;
+  };
+  const drawList = () => { list.innerHTML = ST.slice().reverse().map(s => `<li class="${s.st}${sel === s.id ? ' sel' : ''}"><div><b>${s.t}</b> → ${dev(s.to).n}<small>${esc(s.l)}</small><small>${s.when}${s.trig && s.st === 'wait' ? ' · comes back ' + s.trig + (dev(s.to).trig ? '' : ' (triggers are off on that device, so it waits quietly)') : ''}</small></div><div>${s.st === 'wait' ? `<button type="button" class="btn" data-act="${s.id}">Act on it (demo)</button>` : '<span class="hint" style="font-size:11.5px;color:var(--muted)">Dissolved</span>'}</div></li>`).join(''); };
+  const draw = () => { drawMap(); drawDraft(); drawList(); $('#ho-keepn').textContent = keepB.checked ? 'On: a stone you would have kept travels when you leave a pane. Drafts you let go still stay here.' : 'Off: every stone waits for your press.'; };
+  const say = (t, undo) => { msg.textContent = t; if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = undo[0]; b.addEventListener('click', () => { undo[1](); msg.textContent = 'Undone.'; draw(); }); msg.append(b); } };
+  const focus = s => { const f = $(s); if (f && f.focus) f.focus(); };
+  const keep = () => {
+    const to = draft.to, d = dev(to), s = { id: 's' + (++n), to, t: draft.t, l: draft.l, st: 'wait', trig: draft.trig, when: 'Kept just now' + (keepB.checked ? ' (Keep my stones)' : '') };
+    ST.push(s); draft = null; sel = s.id;
+    if (!(window.hub && hub.reduced)) { flying = s.id; draw(); setTimeout(() => { flying = null; const b = $(`.ho-b[data-s="${s.id}"]`); if (b) b.classList.remove('fly'); }, 30); } else draw();
+    say(`Kept. It travelled to ${d.n}${s.trig ? ` and comes back ${s.trig}${d.trig ? '' : '; triggers are off there, so it waits quietly'}` : ''}. It dissolves when you act on it.`); focus(`.ho-b[data-s="${s.id}"]`);
+  };
+  draftBox.addEventListener('change', e => { if (!draft) return; if (e.target.id === 'ho-to') draft.to = e.target.value; if (e.target.id === 'ho-trig') draft.trig = e.target.value; });
+  draftBox.addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const k = b.dataset.d;
+    if (k === 'keep') keep();
+    else if (k === 'fix') { draft.fix = true; draw(); focus('#ho-fix'); }
+    else if (k === 'save') { const v = ($('#ho-fix').value || '').trim(); if (v) draft.l = v; draft.fix = false; draw(); say('Thanks. Mini drafts this pane that way from now on.'); focus('[data-d="keep"]'); }
+    else if (k === 'drop') { draft = null; draw(); say('Let go. It never left this Mac.'); focus('[data-d="leave"]'); }
+    else if (k === 'leave') { draft = { t: 'Notes · Weekly plan', l: 'Was checking Dusk contrast; next, send the numbers to Sam.', to: (DEV.find(d => d.on) || DEV[0]).id, trig: '', fix: false }; if (keepB.checked && DEV.some(d => d.on)) keep(); else { draw(); say('You left the pane. Mini drafted a stone; it stays here until you keep it.'); focus('[data-d="keep"]'); } }
+  });
+  map.addEventListener('change', e => { const c = e.target.closest('[data-tr]'); if (!c) return; const d = dev(c.dataset.tr); d.trig = c.checked; draw(); say(c.checked ? `Triggers can ring on ${d.n}.` : `Triggers won’t ring on ${d.n}; its stones wait quietly until you open it.`); focus(`[data-tr="${d.id}"]`); });
+  map.addEventListener('click', e => {
+    const b = e.target.closest('[data-s]'); if (b) { sel = sel === b.dataset.s ? null : b.dataset.s; draw(); focus(`[data-s="${b.dataset.s}"]`); return; }
+    const r = e.target.closest('[data-rv]'); if (!r) return; const d = dev(r.dataset.rv); d.on = false; if (draft && draft.to === d.id) { const o = DEV.find(x => x.on); if (o) draft.to = o.id; } draw();
+    say(`${d.n} is revoked. It gets no new stones, and the ones it holds dissolve on its next connect. Undo for 10 minutes:`, ['Undo revoke', () => { d.on = true; }]); focus('#ho-msg .btn');
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const s = ST.find(x => x.id === b.dataset.act); s.st = 'done'; s.when += ', acted on just now, dissolved'; sel = s.id; draw(); say(`“${s.t}” dissolved: you acted on it, so it is gone from every device.`); focus('#ho-list [data-act], #ho-draft button'); });
+  keepB.addEventListener('change', () => { draw(); say(keepB.checked ? 'Keep my stones is on. Stones travel when you leave a pane; you can still let one go first.' : 'Keep my stones is off. Each stone waits for your press.'); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 8 · hyper key and the shortcuts page
+{
+  const CAT = [
+    { id: 'pal', g: 'Bar', n: 'Open the bar', k: '⌘K', h: 'Space', at: 'band' }, { id: 'pt', g: 'Bar', n: 'Change it by pointing', k: '⌘,', h: ',', at: 'p1' },
+    { id: 'talk', g: 'Voice', n: 'Talk to Mini (hold)', k: '⌘⇧Space', h: 'V', at: 'mic' }, { id: 'qs', g: 'Looks', n: 'Quick Style', k: '⌘⇧L', h: 'L', at: 'qs' },
+    { id: 'p1', g: 'Panes', n: 'Focus pane 1', k: '⌘1', h: '1', at: 'p1' }, { id: 'p2', g: 'Panes', n: 'Focus pane 2', k: '⌘2', h: '2', at: 'p2' }, { id: 'split', g: 'Panes', n: 'Split right', k: '⌘\\', h: '\\', at: 'p1' },
+    { id: 'room', g: 'Rooms', n: 'Next room', k: '⌃Tab', h: 'R', at: 'rooms' }, { id: 'agent', g: 'Agent', n: 'Ask the agent about this pane', k: '⌘J', h: 'A', at: 'p2' }, { id: 'stone', g: 'Cairn', n: 'Keep a stone for this pane', k: '', h: 'C', at: 'rooms' }];
+  const OSK = { mac: { '⌘Space': 'Spotlight', '⌘Tab': 'the app switcher', '⌃Space': 'switching input source', '⌘⇧3': 'screenshots', '⌘Q': 'quitting Mini', '⌘H': 'hiding Mini' },
+    win: { '⌘L': 'locking the screen', '⌘D': 'showing the desktop', '⌘Space': 'switching keyboard layout', '⌘Tab': 'Task view', '⌥F4': 'closing the window' },
+    linux: { '⌘Space': 'the activities search', '⌘L': 'locking the screen', '⌥Tab': 'switching apps', '⌃⌥T': 'opening a terminal' } };
+  const OTHER = { 'Hyper+Space': 'Launcher Pro' };
+  const NOTE = { mac: '<b>macOS:</b> needs Input Monitoring (System Settings › Privacy &amp; Security), asked once when you turn Hyper on. Caps Lock tapped alone can still toggle caps, or send Escape.',
+    win: '<b>Windows:</b> a keyboard hook while Mini runs, no admin rights. It can&rsquo;t see keys while an app running as administrator is in front unless Mini runs as administrator too. ⌘ is the Windows key here, so Win+L stays the lock screen.',
+    linux: '<b>Linux:</b> on X11 Mini sets the XKB option caps:hyper for your session, no permission needed. On Wayland the desktop owns keys, so Mini asks through the GlobalShortcuts portal; without it Hyper works only while a Mini window is in front, and this page says so.' };
+  const OSN = { mac: 'macOS', win: 'Windows', linux: 'Linux' };
+  let os = 'mac', hyOn = false, q = '', rec = null, pending = null, held = false, lit = false, saved = null;
+  const rows = $('#hy-rows'), conf = $('#hy-conf'), mapEl = $('#hy-map'), holdB = $('#hy-hold'), holdN = $('#hy-holdn');
+  const fmt = c => { if (!c) return ''; if (c.startsWith('Hyper+')) return 'Hyper ' + c.slice(6); if (os === 'mac') return c; const M = { '⌃': 'Ctrl+', '⌥': 'Alt+', '⇧': 'Shift+', '⌘': os === 'win' ? 'Win+' : 'Super+' }; return c.replace(/[⌃⌥⇧⌘]/g, m => M[m]); };
+  const K = c => c ? `<span class="kbd">${esc(fmt(c))}</span>` : '<span style="color:var(--muted)">none</span>';
+  const act = id => CAT.find(a => a.id === id);
+  const drawRows = () => {
+    const ql = q.trim().toLowerCase(), vis = CAT.filter(a => !ql || (a.n + ' ' + a.g).toLowerCase().includes(ql)); let g = '';
+    rows.innerHTML = vis.map(a => { const head = a.g !== g ? `<tr class="grp"><td colspan="4">${(g = a.g)}</td></tr>` : '';
+      return head + `<tr${rec === a.id ? ' class="rec"' : ''}><th scope="row">${a.n}</th><td>${rec === a.id ? `<span class="hy-cap" tabindex="0" role="textbox" aria-label="Press the new shortcut for ${a.n}. Escape cancels." data-cap="${a.id}">Press the keys…</span>` : K(a.k)}</td><td>${hyOn ? K(a.h ? 'Hyper+' + a.h : '') : '<span style="color:var(--muted)">off</span>'}</td><td><button type="button" class="btn" data-rec="${a.id}">${rec === a.id ? 'Cancel' : 'Record'}</button></td></tr>`; }).join('') || '<tr><td colspan="4" style="color:var(--muted)">No action matches. The catalog is the same one the bar searches.</td></tr>';
+  };
+  const drawConf = () => {
+    if (saved) { conf.innerHTML = `<div>${saved.t} <button type="button" class="btn" data-res="undo">Undo</button></div>`; return; }
+    if (!pending) { conf.innerHTML = ''; return; }
+    const p = pending, a = act(p.id), o = p.other && act(p.other), btns = l => `<div class="r">${l.map(([r, t, pr]) => `<button type="button" class="btn${pr ? ' primary' : ''}" data-res="${r}">${t}</button>`).join('')}</div>`;
+    conf.innerHTML = `<div class="warn">${p.kind === 'nomod' ? `<b>${esc(fmt(p.chord))}</b> has no modifier, so it would type a character. Add ⌘, ⌃, ⌥ or ⇧, or use Hyper.${btns([['again', 'Record again', 1]])}` :
+      p.kind === 'mini' ? `<b>${esc(fmt(p.chord))}</b> is already <b>${o.n}</b>.${btns([['swap', `Swap: ${o.n} gets ${p.chord.startsWith('Hyper+') ? 'Hyper ' + a.h : fmt(a.k) || 'no key'}`, 1], ['take', `Use it here, leave ${o.n} without a key`], ['again', 'Pick another']])}` :
+      p.kind === 'os' ? `<b>${esc(fmt(p.chord))}</b> is ${OSN[os]}&rsquo;s key for ${OSK[os][p.chord]}. ${OSN[os]} gets it first, so Mini would never see it. Mini doesn&rsquo;t change system keys.${btns([['hyper', `Use Hyper ${a.h} instead`, 1], ['again', 'Pick another']])}` :
+      `<b>${esc(fmt(p.chord))}</b> is also ${OTHER[p.chord]}&rsquo;s. Whichever app starts first gets it, and Mini won&rsquo;t change ${OTHER[p.chord]}&rsquo;s keys.${btns([['move', `Move mine to Hyper K`, 1], ['keep', 'Keep both, knowing that'], ['again', 'Pick another']])}`}</div>`;
+  };
+  const drawMap = () => {
+    const on = (held || lit) && hyOn; mapEl.classList.toggle('lit', on);
+    $$('.hy-ks', mapEl).forEach(x => x.remove());
+    if (on) $$('[data-at]', mapEl).forEach(p => { const ks = CAT.filter(a => a.at === p.dataset.at && a.h); if (!ks.length) return; const s = document.createElement('span'); s.className = 'hy-ks'; s.innerHTML = ks.map(a => `<span class="hy-k" title="${esc(a.n)}">Hyper ${esc(a.h)}</span>`).join(''); p.appendChild(s); });
+    holdB.setAttribute('aria-pressed', String(held));
+    holdN.textContent = !hyOn ? 'Turn on “Caps Lock is Hyper” first; then holding it shows every Hyper chord here.' : on ? `${CAT.length} Hyper chords, each on the part it acts on. Let go to hide them.` : 'Press and hold the button, or hold Caps Lock while this area has focus.';
+  };
+  const draw = () => { drawRows(); drawConf(); drawMap(); $('#hy-note').innerHTML = NOTE[os] + (hyOn ? '' : ' Hyper is off; every chord below still works without it.'); $$('#hy-os button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.os === os))); };
+  const focus = s => { const f = $(s); if (f && f.focus) f.focus(); };
+  const assign = (id, chord, t) => { const a = act(id), prev = { k: a.k, h: a.h }; if (chord.startsWith('Hyper+')) a.h = chord.slice(6); else a.k = chord; rec = null; pending = null; saved = { t: t || `Saved: ${a.n} is ${fmt(chord)}.`, f: () => { a.k = prev.k; a.h = prev.h; } }; draw(); focus('#hy-conf [data-res="undo"]'); };
+  const decide = (id, chord) => {
+    saved = null; const a = act(id);
+    if (!chord.startsWith('Hyper+') && !/[⌃⌥⇧⌘]/.test(chord) && !/^F\d+$/.test(chord)) pending = { id, chord, kind: 'nomod' };
+    else if (chord.startsWith('Hyper+')) { if (OTHER[chord]) pending = { id, chord, kind: 'other' }; else { const o = CAT.find(x => x.id !== id && 'Hyper+' + x.h === chord); if (o) pending = { id, chord, kind: 'mini', other: o.id }; else return assign(id, chord); } }
+    else if (OSK[os][chord]) pending = { id, chord, kind: 'os' };
+    else { const o = CAT.find(x => x.id !== id && x.k === chord); if (o) pending = { id, chord, kind: 'mini', other: o.id }; else return assign(id, chord); }
+    rec = null; draw(); focus('#hy-conf [data-res]');
+  };
+  rows.addEventListener('click', e => { const b = e.target.closest('[data-rec]'); if (!b) return; const id = b.dataset.rec; rec = rec === id ? null : id; pending = null; saved = null; draw(); if (rec) focus(`[data-cap="${id}"]`); else focus(`[data-rec="${id}"]`); });
+  let capsDown = false;
+  $('#hyper').addEventListener('keydown', e => {
+    if (e.key === 'CapsLock') { capsDown = true; if (!held) { held = true; drawMap(); } return; }
+    const cap = e.target.closest && e.target.closest('[data-cap]'); if (!cap) return;
+    if (e.key === 'Escape') { e.preventDefault(); const id = rec; rec = null; draw(); focus(`[data-rec="${id}"]`); return; }
+    if (!e.key || /^(Shift|Control|Alt|Meta|Tab|CapsLock|OS|Hyper)$/.test(e.key)) return;
+    e.preventDefault();
+    const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key, all = e.ctrlKey && e.altKey && e.shiftKey && e.metaKey;
+    const chord = (hyOn && (capsDown || all)) ? 'Hyper+' + key : [e.ctrlKey && '⌃', e.altKey && '⌥', e.shiftKey && '⇧', e.metaKey && '⌘'].filter(Boolean).join('') + key;
+    decide(cap.dataset.cap, chord);
+  });
+  $('#hyper').addEventListener('keyup', e => { if (e.key === 'CapsLock') { capsDown = false; held = false; drawMap(); } });
+  conf.addEventListener('click', e => { const b = e.target.closest('[data-res]'); if (!b) return; const r = b.dataset.res;
+    if (r === 'undo') { if (saved) saved.f(); saved = null; draw(); focus('#hy-q'); return; }
+    const p = pending; if (!p) return; const a = act(p.id), o = p.other && act(p.other);
+    if (r === 'again') { pending = null; rec = p.id; draw(); focus(`[data-cap="${p.id}"]`); }
+    else if (r === 'swap') { if (p.chord.startsWith('Hyper+')) { o.h = a.h; } else o.k = a.k; assign(p.id, p.chord, `Swapped: ${a.n} is ${fmt(p.chord)}, ${o.n} took its old key.`); }
+    else if (r === 'take') { if (p.chord.startsWith('Hyper+')) o.h = ''; else o.k = ''; assign(p.id, p.chord, `${a.n} is ${fmt(p.chord)}; ${o.n} has no key now.`); }
+    else if (r === 'hyper') { if (!hyOn) { hyOn = true; $('#hy-on').checked = true; } pending = null; decide(p.id, 'Hyper+' + (a.h || p.chord.replace(/[⌃⌥⇧⌘]/g, ''))); }
+    else if (r === 'move') { assign(p.id, 'Hyper+K', `${a.n} moved to Hyper K, clear of ${OTHER[p.chord]}.`); }
+    else if (r === 'keep') { assign(p.id, p.chord, `Kept Hyper ${p.chord.slice(6)} for ${a.n}. If ${OTHER[p.chord]} starts first, it wins.`); }
+  });
+  $('#hy-on').addEventListener('change', e => { hyOn = e.target.checked; saved = null; pending = hyOn && act('pal').h === 'Space' ? { id: 'pal', chord: 'Hyper+Space', kind: 'other' } : null; draw(); });
+  $('#hy-q').addEventListener('input', e => { q = e.target.value; rec = null; drawRows(); });
+  $('#hy-os').addEventListener('click', e => { const b = e.target.closest('button[data-os]'); if (!b) return; os = b.dataset.os; pending = null; draw(); });
+  $('#hy-lit').addEventListener('change', e => { lit = e.target.checked; drawMap(); });
+  const setHeld = v => { if (held === v) return; held = v; drawMap(); };
+  holdB.addEventListener('pointerdown', e => { if (e.button) return; setHeld(true); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => holdB.addEventListener(t, () => setHeld(false)));
+  holdB.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); setHeld(true); } });
+  holdB.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') setHeld(false); });
+  holdB.addEventListener('blur', () => setHeld(false));
+  draw();
+}
+
+// ---------------------------------------------------------------- the flow player
+hub.flows.mount($('#flows-mount'), { page: 'settings.html', renderers: window.SETTINGS_RENDERERS });
+}
+</script>
+</body>
+</html>

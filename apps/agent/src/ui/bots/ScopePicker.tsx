@@ -4,6 +4,8 @@ import { useState } from "preact/hooks";
 import { BOT_LIMITS, isBotScope } from "../../core/bot-limits";
 import type { ActionInfo } from "../../core/types";
 import { availableBotScopes } from "../bot";
+// The picker is drawn by the `bsx-*` rules; the create flow shows it without ever loading Bot Studio, which used to own this import.
+import "./bot-studio.css";
 
 const titleOf = (a: ActionInfo) => (typeof (a as { title?: unknown }).title === "string" && (a as { title?: string }).title!.trim()) || a.id;
 const own = (a: ActionInfo) => a.id.startsWith("agent.") || (a as { appId?: string }).appId === "dev.mini.agent";

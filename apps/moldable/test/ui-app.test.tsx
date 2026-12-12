@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { FIRST_SCRIPT } from "../src/core/samples";
 import { App } from "../src/ui/App";
@@ -41,6 +41,7 @@ describe("Play", () => {
   it("Mod+Shift+Enter opens the result in the inspector; the pane is labelled and tabbed", async () => {
     await open("[{ a: 1 }, { a: 2 }]");
     runKey(true);
+    await vi.waitFor(() => { expect(panes().length).toBeGreaterThan(0); });
     await settle();
     const pane = panes()[0]!;
     expect(pane.getAttribute("aria-label")).toBe("Array(2), pane 1 of 1");
@@ -179,8 +180,7 @@ describe("navigation", () => {
   it("Mod+K opens the spotter while focus is inside the app", async () => {
     await open();
     key(editor(), "k", { metaKey: true });
-    await settle();
-    expect(current!.q('[role="dialog"]')).not.toBeNull();
+    await vi.waitFor(() => { expect(current!.q('[role="dialog"]')).not.toBeNull(); });
   });
 
   it("F6 moves focus from the surface to the navigation and on", async () => {

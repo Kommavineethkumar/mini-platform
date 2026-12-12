@@ -8,7 +8,7 @@ export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
 export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours" };
 export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart" };
 /** The words for the app an item comes from, as a person says them. */
-export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Team board", focus: "Focus", capital: "Capital" };
+export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital" };
 
 export interface OpenTarget { app: string; view: string; params?: Record<string, string> }
 
@@ -22,6 +22,11 @@ export interface OverlayItem {
   /** Both set when the item has a time; neither for one that has only a date. */
   start?: number;
   end?: number;
+  /**
+   * A Team board task whose due date also says a time of day: that minute of `day`. Left out for a date alone (and for a
+   * time of midnight, which is how many tools write a bare date). The item still has only a date: it is not timed.
+   */
+  dueMinute?: number;
   detail?: string;
   open: OpenTarget;
 }
@@ -59,6 +64,23 @@ const TARGET: Record<OverlaySource, OpenTarget> = {
 const MAX_SESSION_MINUTES = 12 * 60;
 
 /**
+ * The minute of its own day at which a due date that also says a time falls: `2024-02-05T15:30` (or with a space, seconds,
+ * or a zone). A zone is turned into local time, and the time is kept only when it still falls on the same local day as the
+ * date the board wrote; midnight reads as a date alone. Undefined when there is no usable time.
+ */
+export function dueMinuteOf(due: string): number | undefined {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/.exec(due.trim());
+  if (!m) return undefined;
+  let minute = Number(m[2]) * 60 + Number(m[3]);
+  if (m[4]) {
+    const at = Date.parse(due.trim());
+    if (!Number.isFinite(at) || dayKey(at) !== m[1]) return undefined;
+    minute = new Date(at).getHours() * 60 + new Date(at).getMinutes();
+  }
+  return minute === 0 ? undefined : minute;
+}
+
+/**
  * Open tasks of the board that have a due date, as all-day items. `out` is what `teamboard.tasks.list.v1` answers:
  * `{ board: { columns }, tasks }`. The last column is where finished work sits (as in Check-ins), so those are left out.
  * Returns null when the answer does not have that shape: the source is then unavailable, not empty.
@@ -76,7 +98,8 @@ export function boardOverlays(out: unknown): OverlayItem[] | null {
     if (!t || !id || !title || !due || dayFromKey(due) === null) return [];
     const column = (str(t.columnId) || str(t.column)).toLowerCase();
     if (column && doneNames.includes(column)) return [];
-    return [{ id: `board:${id}`, source: "board", title, day: due, detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
+    const dueMinute = dueMinuteOf(str(t.due));
+    return [{ id: `board:${id}`, source: "board", title, day: due, ...(dueMinute !== undefined ? { dueMinute } : {}), detail: str(t.column) || undefined, open: { ...TARGET.board, params: { task: id } } }];
   });
 }
 
@@ -155,9 +178,11 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
   const [board, focus, capital] = await Promise.all([
     attempt("board", async () => boardOverlays(await client.invoke("teamboard.tasks.list.v1", { limit: 500 }))),
     attempt("focus", async () => {
-      const digests = await client.invoke("focus.digest.list.v1", { sinceDays: 60, limit: 100 });
       // The running session is a bonus: Focus answering the first question and not this one is still Focus.
-      const status = await client.invoke("focus.session.status.v1", {}).catch(() => undefined);
+      const [digests, status] = await Promise.all([
+        client.invoke("focus.digest.list.v1", { sinceDays: 60, limit: 100 }),
+        client.invoke("focus.session.status.v1", {}).catch(() => undefined),
+      ]);
       return focusOverlays(digests, status);
     }),
     attempt("capital", async () => capitalOverlays(await client.invoke("capital.hour.list.v1", { limit: 300 }))),

@@ -191,3 +191,33 @@ describe("a bot's mail address: Copy (audit P9)", () => {
     expect(toasts.at(-1)).toBe("Could not copy the address. Select it and copy it yourself.");
   });
 });
+it("keeps one Agent recipe save with the run that started it", async () => {
+  const { c, id, toasts } = await setup();
+  const first = run("run_first", id, { title: "Original fixture run" });
+  const second = run("run_second", id, { title: "Next fixture run" });
+  await c.store.saveRun(first);
+  await c.store.saveRun(second);
+  type Saved = Awaited<ReturnType<typeof c.saveRecipe>>;
+  let finish!: (value: Saved) => void;
+  const pending = new Promise<Saved>(resolve => { finish = resolve; });
+  const save = vi.spyOn(c, "saveRecipe").mockReturnValueOnce(pending).mockResolvedValue({ where: "recipes", title: "Next fixture recipe", recipeId: "new" });
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save as recipe") as HTMLButtonElement;
+  try {
+    await act(() => render(<RunView c={c} runId={first.id} />, root));
+    await vi.waitFor(() => expect(button()).toBeTruthy());
+    const action = button();
+    await act(() => { action.click(); action.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: first.id }));
+    await act(() => render(<RunView c={c} runId={second.id} />, root));
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(second.title));
+    await act(async () => { finish({ where: "recipes", title: "Original fixture recipe", recipeId: "old" }); await pending; });
+    expect(toasts).not.toContain("Saved “Original fixture recipe” to Recipes");
+    expect(root.textContent).not.toContain("Saved to Recipes");
+    await act(() => { button().click(); });
+    await vi.waitFor(() => expect(toasts).toContain("Saved “Next fixture recipe” to Recipes"));
+    expect(save.mock.calls.map(([entry]) => entry.id)).toEqual([first.id, second.id]);
+  } finally {
+    finish({ where: "recipes", title: "Original fixture recipe", recipeId: "old" });
+    await pending;
+  }
+});

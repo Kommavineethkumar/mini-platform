@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 16 Shutter</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Focus, from apps/focus/src/styles.css (scoped under .focus; values verbatim) */
+.focus { height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 20px 16px 28px; box-sizing: border-box; }
+.focus > * { width: 100%; max-width: 380px; }
+.focus .stage-card { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 8px 0; }
+.focus .intent { margin: 0; font-size: 13.5px; font-weight: 500; letter-spacing: -0.01em; text-align: center; color: var(--ink2); }
+.focus .dial { position: relative; width: 204px; height: 204px; }
+.focus .dial svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.focus .dial .ticks line { stroke: var(--hair2); stroke-width: 1.25; stroke-linecap: round; }
+.focus .dial .track { fill: none; stroke: var(--hair2); stroke-width: 1.5; }
+.focus .dial .arc { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dashoffset 800ms linear; }
+.focus .dial-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.focus .time { margin: 0; font-family: var(--mono); font-size: 48px; font-weight: 400; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.focus .dial-caption { margin: 0; max-width: 160px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.focus .intention { width: 100%; max-width: 320px; height: 34px; display: flex; align-items: center; padding: 0 11px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); cursor: text; box-sizing: border-box; }
+.focus .intention:focus-within { box-shadow: 0 0 0 1.5px var(--focus-ring); }
+.focus .intention input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0; font: inherit; font-size: 13px; color: var(--ink); outline: none; }
+.focus .durations { display: inline-flex; align-items: center; padding: 2px; gap: 2px; border-radius: 8px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); width: auto; }
+.focus .duration { height: 26px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-family: var(--mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; }
+.focus .duration:hover { color: var(--ink); }
+.focus .duration[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--card-shadow); }
+.focus .cta { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 20px; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500; color: var(--on-ink); background: var(--ink-fill); width: auto; }
+.focus .sec-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ink); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair2); }
+.focus .sec-btn.quiet { background: transparent; box-shadow: none; color: var(--muted); }
+.focus .actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+.focus .stats { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--muted); }
+.focus .stat b { font-family: var(--mono); font-weight: 500; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.focus .sep { color: var(--faint); }
+
+/* Shutter: composed from the Settings rows (settingsUi.css) and the Focus controls. */
+.sh-opts { width: 100%; max-width: 340px; padding: 2px 14px; }
+.sh-opts .set-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hair); }
+.sh-opts .set-row:first-child { border-top: 0; }
+.sh-opts .tx { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.sh-opts .tx .su { color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
+.sh-seen { font-size: var(--fs-sm); color: var(--muted); text-align: center; }
+.sh-seen strong { color: var(--ink); font-weight: 600; }
+/* The shutter over the other panes: the dimming you already have, plus the shore (what still reaches you). */
+.sh-dim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ground) calc(var(--sh-dark, 60) * 1%), transparent); display: flex; align-items: flex-end; justify-content: center; padding: 18px; pointer-events: auto; transition: background-color .3s var(--ease); }
+.sh-shore { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); color: var(--ink2); }
+/* A knock lights the rim of her window, never a banner. */
+.shell.sh-knock::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--agent) 70%, transparent), inset 0 0 24px color-mix(in srgb, var(--agent) 30%, transparent); z-index: 80; animation: sh-rim 2.4s var(--ease) infinite; }
+@keyframes sh-rim { 50% { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--agent) 35%, transparent), inset 0 0 12px color-mix(in srgb, var(--agent) 12%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .shell.sh-knock::after { animation: none; } .focus .dial .arc, .sh-dim { transition: none; } }
+
+/* Tomas's side: a message composer that reads her shutter before he types (composed from kit fields and buttons). */
+.tm { height: 100%; display: flex; flex-direction: column; background: var(--ground); }
+.tm-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--hair); }
+.tm-head .nm { font-weight: 600; font-size: var(--fs-body); }
+.tm-head .st { font-size: var(--fs-sm); color: var(--muted); }
+.tm-log { flex: 1; overflow: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.tm-msg { max-width: 70%; padding: 8px 12px; border-radius: 14px; font-size: var(--fs-body); line-height: var(--lh); background: var(--fill2); align-self: flex-start; }
+.tm-msg.me { align-self: flex-end; background: var(--sys-accent); color: var(--on-accent); }
+.tm-msg .w { display: block; font-size: var(--fs-meta); opacity: .75; margin-top: 2px; }
+.tm-desk { align-self: stretch; padding: 10px 12px; border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); line-height: var(--lh); }
+.tm-desk .h { display: flex; align-items: center; gap: 6px; font-weight: 600; margin-bottom: 2px; }
+.tm-comp { border-top: 1px solid var(--hair); padding: 10px 18px 14px; }
+.tm-shut { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink2); margin-bottom: 8px; }
+.tm-shut .dots { display: inline-flex; gap: 3px; }
+.tm-shut .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); }
+.tm-shut .dots i.used { background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair2); }
+.tm-comp textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: none; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font: inherit; font-size: var(--fs-body); color: var(--ink); }
+.tm-acts { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.tm-acts .grow { flex: 1; }
+/* Mock chrome: whose Mini is shown (not part of Mini). */
+.sh-who { position: fixed; left: 12px; bottom: 10px; z-index: 1000; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, #1d1d1f 82%, transparent); font: 500 12px/1 system-ui, sans-serif; }
+.sh-who button { border: 0; background: transparent; color: #fff; height: 26px; padding: 0 11px; border-radius: 999px; cursor: pointer; opacity: .75; }
+.sh-who button[aria-pressed="true"] { background: rgba(255,255,255,.18); opacity: 1; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const DIAL = 204, CX = 102, R = 88, C = 2 * Math.PI * R;
+  const S = { who: "asha", closed: false, minutes: 25, left: 25 * 60, dark: 60, knocksMax: 3, knocksUsed: 0, agentOk: true, knocked: false, waiting: 0, msgs: [], desk: false, until: "11:40" };
+  let timer = null;
+
+  const dial = (frac, time, caption) => `<div class="dial ${S.closed ? "active" : "idle"}"><svg viewBox="0 0 ${DIAL} ${DIAL}" aria-hidden="true" focusable="false"><g class="ticks">${Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * 2 * Math.PI; return `<line x1="${CX + 94 * Math.sin(a)}" y1="${CX - 94 * Math.cos(a)}" x2="${CX + 99 * Math.sin(a)}" y2="${CX - 99 * Math.cos(a)}"/>`; }).join("")}</g><circle class="track" cx="${CX}" cy="${CX}" r="${R}"/><circle class="arc" id="sh-arc" cx="${CX}" cy="${CX}" r="${R}" stroke-dasharray="${C} ${C}" stroke-dashoffset="${C * (1 - frac)}" transform="rotate(-90 ${CX} ${CX})"/></svg><div class="dial-face"><p class="time" id="sh-time">${time}</p><p class="dial-caption">${esc(caption)}</p></div></div>`;
+  const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}" style="position:relative;width:30px;height:18px;flex:none;border:0;border-radius:9px;background:${on ? "var(--ok)" : "var(--fill2)"};padding:0;box-shadow:inset 0 0 0 1px var(--hair);box-sizing:content-box"><span style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.25);transform:${on ? "translateX(12px)" : "none"}"></span></button>`;
+
+  function focusHtml() {
+    if (!S.closed) return `<div class="mk-app"><main class="focus in-shell"><section class="stage-card" aria-labelledby="sh-h">
+      <h2 id="sh-h" class="sr-only">Start a block</h2>
+      ${dial(S.minutes / 60, clock(S.minutes * 60), "Shutter open")}
+      <label class="intention"><span class="sr-only">Intention (optional)</span><input id="sh-int" value="Pricing page copy" placeholder="Task or intention (optional)"></label>
+      <div class="durations" role="group" aria-label="Duration">${[25, 50, 90].map((m) => `<button type="button" class="duration" data-min="${m}" aria-pressed="${m === S.minutes}"><span class="num">${m}m</span></button>`).join("")}</div>
+      <div class="card sh-opts" role="group" aria-label="Shutter">
+        <div class="set-row"><div class="tx"><label for="sh-dark">How dark</label><div class="su">The other panes dim this much.</div></div><input type="range" id="sh-dark" min="20" max="90" step="5" value="${S.dark}" style="width:110px"></div>
+        <div class="set-row"><div class="tx">Knocks a day<div class="su">How many times people can break it.</div></div><div class="durations" role="group" aria-label="Knocks a day">${[1, 2, 3].map((k) => `<button type="button" class="duration" data-knocks="${k}" aria-pressed="${k === S.knocksMax}">${k}</button>`).join("")}</div></div>
+        <div class="set-row"><div class="tx">Agent asks for an OK<div class="su">Never held: it shows with its wait.</div></div>${tog("sh-agent", S.agentOk, "Agent asks for an OK")}</div>
+      </div>
+      <button type="button" class="cta" id="sh-close">${I("lock", 14, "currentColor", 1.6)}Close the shutter · ${S.minutes} min</button>
+      <p class="sh-seen">Teammates will see <strong>Asha is heads-down until ${S.until}</strong> in their composer.</p>
+    </section><p class="stats"><span class="stat"><b>2</b> blocks completed today</span><span class="sep" aria-hidden="true">·</span><span class="stat"><b>${S.minutes}m</b> target</span></p></main></div>`;
+    const frac = S.left / (S.minutes * 60);
+    return `<div class="mk-app"><main class="focus in-shell"><section class="stage-card" aria-label="Focus timer" tabindex="0" id="sh-stage">
+      <h2 class="intent">Pricing page copy</h2>
+      ${dial(frac, clock(S.left), "Shutter closed · until " + S.until)}
+      <p class="sh-seen">Teammates see <strong>heads-down until ${S.until}</strong> · ${S.knocksMax - S.knocksUsed} of ${S.knocksMax} knocks left today${S.waiting ? ` · ${S.waiting} message${S.waiting > 1 ? "s" : ""} waiting` : ""}</p>
+      <div class="actions"><button type="button" class="sec-btn" id="sh-skip">${I("check", 13)}Skip to the end</button><button type="button" class="sec-btn quiet" id="sh-open">${I("x", 13)}Open the shutter</button></div>
+    </section><p class="stats"><span class="stat"><b>2</b> blocks completed today</span><span class="sep" aria-hidden="true">·</span><span class="stat"><b>${S.minutes}m</b> target</span></p></main></div>`;
+  }
+  const notesHtml = () => `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><span class="grow">Launch checklist</span></div>
+    <div style="flex:1;overflow:auto;padding:28px 40px;font-size:14.5px;line-height:1.7"><h1 style="font-size:22px;margin:0 0 10px">Launch checklist</h1><ul style="padding-left:20px;margin:0"><li>Pricing page copy (me, this block)</li><li>Screenshots for the store listing</li><li>Release notes reviewed by Tomas</li><li>Status page wording</li></ul></div>
+    <div class="foot">Saved · <span class="num">38</span> words</div></section></div></div>${S.closed ? `<div class="sh-dim" style="--sh-dark:${S.dark}" aria-label="Dimmed while the shutter is closed"><span class="sh-shore">${I("shield", 13)}Still reaching you: approvals with a wait${S.agentOk ? ", agent OKs" : ""}, calls from Kai</span></div>` : ""}</div>`;
+
+  function tomasHtml() {
+    const left = S.knocksMax - S.knocksUsed;
+    const shut = S.closed ? `<div class="tm-shut" role="status">${Mini.avatar("Asha Verma", 18)}<span><strong>Asha is heads-down until ${S.until}</strong> · knocks left today</span><span class="dots" aria-label="${left} of ${S.knocksMax} knocks left">${Array.from({ length: S.knocksMax }, (_, i) => `<i class="${i < S.knocksUsed ? "used" : ""}"></i>`).join("")}</span></div>` : `<div class="tm-shut">${Mini.avatar("Asha Verma", 18)}<span>Asha is available</span></div>`;
+    return `<div class="mk-app"><div class="tm"><div class="tm-head">${Mini.avatar("Asha Verma", 28)}<div style="flex:1"><div class="nm">Asha Verma</div><div class="st">${S.closed ? `Heads-down until ${S.until}` : "Active"}</div></div></div>
+      <div class="tm-log" id="tm-log" aria-live="polite"><div class="tm-msg">Morning! Starting on the pricing page now.<span class="w">09:14</span></div>${S.msgs.map((m) => m.desk ? `<div class="tm-desk"><div class="h">${I("info", 13)}Asha's desk answered · free, no knock</div>${esc(m.text)}</div>` : `<div class="tm-msg me">${esc(m.text)}<span class="w">${esc(m.note)}</span></div>`).join("")}</div>
+      <div class="tm-comp">${shut}<label for="tm-text" class="sr-only">Message to Asha</label><textarea id="tm-text">Quick one: can you look at the pricing copy for the annual plan?</textarea>
+        <div class="tm-acts">${S.closed ? `<button type="button" class="btn sm" id="tm-desk">${I("info", 13)}<span style="margin-left:5px">Ask her desk first</span></button><span class="grow"></span><button type="button" class="btn sm" id="tm-wait">Send, let it wait</button><button type="button" class="btn sm primary" id="tm-knock"${left ? "" : " disabled"}>Knock and send${left ? "" : " (none left)"}</button>` : `<span class="grow"></span><button type="button" class="btn sm primary" id="tm-send">Send</button>`}</div></div></div></div>`;
+  }
+
+  function build() {
+    clearInterval(timer);
+    const asha = S.who === "asha";
+    const f = Mini.frame(asha ? {
+      sidebar: { workspace: "Launch", user: "Asha Verma", pins: ["browser", "notes", "focus", "teamboard", "schedule"],
+        sections: [{ title: "Today", rows: [{ app: "focus", title: "Focus", sel: true, meta: S.closed ? clock(S.left).slice(0, 5) : "" }, { app: "notes", title: "Launch checklist" }, { icon: "globe", title: "Release dashboard", dim: S.closed }, { app: "teamboard", title: "Team board", dim: S.closed, unread: S.waiting > 0 }] }] },
+      title: "Launch", sub: "Asha's Mini",
+      island: S.knocked ? { kind: "needs", text: "Tomas knocked: pricing copy" } : S.closed ? { kind: "plain", icon: "lock", text: `Heads-down until ${S.until}`, num: `${S.knocksMax - S.knocksUsed} knocks left` } : null,
+      panes: [{ app: "focus", title: S.closed ? "Shutter closed" : "Start a block", html: focusHtml(), width: 1 }, { app: "notes", title: "Launch checklist", html: notesHtml(), width: 1 }],
+      focus: 0,
+    } : {
+      sidebar: { workspace: "Launch", user: "Tomas Lind", pins: ["browser", "notes", "teamboard", "schedule", "files"], sections: [{ title: "Messages", rows: [{ icon: "user", title: "Asha Verma", sel: true, meta: S.closed ? "Heads-down" : "" }, { icon: "users", title: "Launch crew" }] }] },
+      title: "Messages", sub: "Tomas's Mini", island: null,
+      panes: [{ app: "teamboard", appName: "Messages", icon: "mail", title: "Asha Verma", html: tomasHtml() }],
+    });
+    if (asha) wireAsha(f); else wireTomas(f);
+    if (asha && S.knocked) f.shell.classList.add("sh-knock");
+  }
+
+  function wireAsha(f) {
+    const b = f.bodies[0];
+    b.addEventListener("click", (e) => {
+      const d = e.target.closest("[data-min]"); if (d) { S.minutes = +d.dataset.min; S.left = S.minutes * 60; S.until = S.minutes === 25 ? "11:40" : S.minutes === 50 ? "12:05" : "12:45"; build(); return; }
+      const k = e.target.closest("[data-knocks]"); if (k) { S.knocksMax = +k.dataset.knocks; build(); return; }
+      if (e.target.closest("#sh-agent")) { S.agentOk = !S.agentOk; build(); return; }
+      if (e.target.closest("#sh-close")) { S.closed = true; S.left = S.minutes * 60; build(); Mini.toast({ text: "Shutter closed", sub: `Teammates see you're heads-down until ${S.until}.`, icon: "lock" }); return; }
+      if (e.target.closest("#sh-open")) { S.closed = false; S.knocked = false; build(); Mini.toast({ text: "Shutter open", sub: "People can reach you as usual.", icon: "check" }); return; }
+      if (e.target.closest("#sh-skip")) { endBlock(); }
+    });
+    const dark = b.querySelector("#sh-dark"); if (dark) dark.addEventListener("input", (e) => { S.dark = +e.target.value; });
+    const stage = b.querySelector("#sh-stage"); if (stage) stage.addEventListener("keydown", (e) => { if (e.key === " " && e.target === stage) { e.preventDefault(); } });
+    if (S.closed) timer = setInterval(() => {
+      S.left = Math.max(0, S.left - 1);
+      const t = b.querySelector("#sh-time"), a = b.querySelector("#sh-arc");
+      if (t) t.textContent = clock(S.left);
+      if (a) a.setAttribute("stroke-dashoffset", String(C * (1 - S.left / (S.minutes * 60))));
+      if (!S.left) endBlock();
+    }, 1000);
+    f.island.addEventListener("click", (e) => {
+      if (!e.target.closest(".island") || !S.knocked) return;
+      const c = Mini.island.card(`<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-size:var(--fs-sm);font-weight:600;color:var(--agent-ink)">A knock · ${S.knocksMax - S.knocksUsed} left today</div><div style="font-size:calc(13.5px * var(--text-scale));margin-top:2px">Tomas: “Quick one: can you look at the pricing copy for the annual plan?”</div></div></div>
+        <div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-k="now">Answer now</button><button type="button" class="btn sm" data-k="after">After this block</button><button type="button" class="btn sm" data-k="agent">${I("agent", 12)}<span style="margin-left:4px">Hand to my agent</span></button></div>`);
+      if (!c) return;
+      c.el.addEventListener("click", (ev) => {
+        const k = ev.target.closest("[data-k]"); if (!k) return;
+        c.close(); S.knocked = false;
+        const txt = { now: "Opened Tomas's message. The shutter stays closed.", after: `Tomas sees “after ${S.until}”.`, agent: "Your agent will answer from the pricing doc and tell you what it said." }[k.dataset.k];
+        build(); Mini.toast({ text: { now: "Answering now", after: "Answer after this block", agent: "Handed to your agent" }[k.dataset.k], sub: txt, icon: k.dataset.k === "agent" ? "agent" : "check", kind: k.dataset.k === "agent" ? "agent" : "neutral" });
+      });
+    });
+  }
+  function endBlock() {
+    clearInterval(timer); S.closed = false; S.knocked = false; S.left = S.minutes * 60;
+    const spent = S.knocksUsed;
+    build();
+    Mini.toast({ text: `Block done · ${S.minutes} min on Pricing page copy`, sub: `${spent ? `Tomas spent a knock. ` : "Nobody knocked. "}${S.waiting ? `${S.waiting} message${S.waiting > 1 ? "s" : ""} waited for you.` : ""}`, icon: "check", ms: 9000 });
+    S.waiting = 0;
+  }
+  function wireTomas(f) {
+    const b = f.bodies[0], text = () => b.querySelector("#tm-text").value.trim() || "Quick one";
+    b.addEventListener("click", (e) => {
+      if (e.target.closest("#tm-desk")) { S.msgs.push({ desk: true, text: `Heads-down until ${S.until}, then free until 13:00. A pricing review with you is already on her calendar at 14:00. Built only from the status and calendar she shares; no messages or notes were read.` }); build(); return; }
+      if (e.target.closest("#tm-wait")) { S.msgs.push({ text: text(), note: `Waits until ${S.until}` }); S.waiting++; build(); Mini.toast({ text: "Sent. It waits for the end of her block", icon: "clock" }); return; }
+      if (e.target.closest("#tm-knock")) { S.msgs.push({ text: text(), note: "Knocked · her rim is lit" }); S.knocksUsed++; S.knocked = true; build(); Mini.toast({ text: "Knocked and sent", sub: `${S.knocksMax - S.knocksUsed} knocks left for anyone today. Asha's rim lights; no banner.`, icon: "bell" }); return; }
+      if (e.target.closest("#tm-send")) { S.msgs.push({ text: text(), note: "Sent" }); build(); }
+    });
+  }
+
+  // Mock chrome: switch between Asha's and Tomas's Mini.
+  const who = document.createElement("div");
+  who.className = "sh-who"; who.setAttribute("role", "group"); who.setAttribute("aria-label", "Whose Mini to show");
+  who.innerHTML = `<button type="button" data-who="asha" aria-pressed="true">Asha's Mini</button><button type="button" data-who="tomas" aria-pressed="false">Tomas's Mini</button>`;
+  document.body.appendChild(who);
+  who.addEventListener("click", (e) => { const b = e.target.closest("[data-who]"); if (!b) return; S.who = b.dataset.who; who.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); build(); });
+  build();
+})();
+</script>
+</body>
+</html>

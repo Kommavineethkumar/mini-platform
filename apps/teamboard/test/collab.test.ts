@@ -206,6 +206,8 @@ describe("keyboard", () => {
   it("maps single keys when nothing is being typed into", () => {
     const k = (key: string, st = s) => keyIntent({ key }, body, st);
     expect([k("/"), k("c"), k("v"), k("j"), k("k"), k("z"), k("?")]).toEqual(["search", "create", "view", "next", "prev", "undo", "help"]);
+    expect(k("e")).toBe("edit");
+    expect(keyIntent({ key: "e" }, { tagName: "INPUT" }, s)).toBeNull();
     expect(k("x")).toBeNull();
     expect(k("c", { canWrite: false, canUndo: false })).toBeNull();
     expect(k("z", { canWrite: true, canUndo: false })).toBeNull();

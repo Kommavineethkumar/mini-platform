@@ -3,25 +3,45 @@
 //! Threads per session (all block in the kernel, none poll): a reader (pty → coalescing pipe), a flusher
 //! (pipe → scrollback + broadcast, honouring client flow control, see [`crate::pty_stream`]), a writer
 //! (mpsc → pty, also applies resizes) and a waiter (reaps the child, emits `pty.exit`).
-use crate::pty_stream::{FlowClient, FlowGate, Pipe, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
+use crate::agent_cli::{parse_patterns, UserPattern};
+use crate::agent_status::{self, Mark, Step, Tracker};
+use crate::fg_proc::{self, Foreground};
+use crate::pty_stream::{FlowClient, FlowGate, Pipe, Replay, Scrollback, FLOW_HIGH, FLOW_LOW, FLOW_STALL, FLUSH_MAX, FLUSH_WINDOW, PENDING_MAX, READ_BUF};
 use crate::roots::{expand, Roots};
+use crate::shell_integration::BootstrapDir;
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
-use portable_pty::{ChildKiller, CommandBuilder, PtySize};
+use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 
-pub const SCROLLBACK_BYTES: usize = 256 * 1024;
+/// Output kept per session for reattach replay. 1 MiB holds roughly a long
+/// build log, so a window that reattaches to a shell still running in this
+/// process (a closed and reopened window) shows it.
+///
+/// What this is not: shells still end when Mini quits (shutdown kills every
+/// session), so this does not make a shell survive quitting. And the terminal
+/// app's view keeps only its own `scrollback` lines (5000 by default, about
+/// 400 KiB at 80 columns), so at the default setting part of a full replay is
+/// dropped by the view. The worst case held is `MAX_RUNNING` sessions of this
+/// size, sent to a client as one snapshot message on attach.
+pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
 pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
+/// Bytes of [`PtyManager::write`] calls a session holds before they reach the terminal. A program that stops reading
+/// its input (stopped, or busy with a full tty buffer) makes further writes fail with `RateLimited`: the whole call is
+/// refused and nothing of it is queued, so input is never dropped part-way or reordered. Four of the largest writes
+/// (a paste or a fast typist stays far below it); a write into an empty queue always fits. Per session, so at most
+/// `MAX_RUNNING` times this process-wide. Clients of [`PtyManager::attach`] are not counted here.
+const MAX_QUEUED_INPUT: usize = 4 * MAX_WRITE;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// What a client sends to a session.
@@ -52,6 +72,9 @@ pub struct Meta {
 
 /// Most bytes of an unfinished escape sequence carried over to the next chunk.
 const OSC_MAX: usize = 4096;
+/// Mini's own sequences (OSC 7771) carry a base64 payload of up to 8 KiB decoded, so they may run longer.
+const PRIVATE_OSC_MAX: usize = 16 * 1024;
+const PRIVATE_OSC_PREFIX: &[u8] = b"7771;";
 const NAME_MAX: usize = 200;
 
 /// Scans pty output for the OSC sequences [`Meta`] follows. Sequences split across chunks are carried over (up to
@@ -71,9 +94,15 @@ pub struct OscEvents {
     pub command_start: bool,
     pub command_end: Option<Option<i32>>,
     pub bells: u64,
+    /// What the agent tracker follows, in the order it arrived (see [`agent_status`]).
+    pub marks: Vec<Mark>,
 }
 
 impl OscScanner {
+    fn carry_max(&self) -> usize {
+        if self.pending.starts_with(PRIVATE_OSC_PREFIX) { PRIVATE_OSC_MAX } else { OSC_MAX }
+    }
+
     pub fn feed(&mut self, data: &[u8]) -> OscEvents {
         let mut ev = OscEvents::default();
         let mut i = 0;
@@ -89,7 +118,7 @@ impl OscScanner {
                 } else if b == 0x18 || b == 0x1a {
                     self.in_osc = false; // CAN / SUB abort the sequence
                     self.pending.clear();
-                } else if self.pending.len() < OSC_MAX {
+                } else if self.pending.len() < self.carry_max() {
                     self.pending.push(b);
                 } else {
                     // Too long to be anything we follow: drop it, keep scanning for its end.
@@ -157,12 +186,18 @@ fn apply_osc(body: &[u8], ev: &mut OscEvents) {
         "133" => {
             let mut parts = rest.split(';');
             match parts.next() {
-                Some("A") => ev.prompt = true,
-                Some("C") => ev.command_start = true,
-                Some("D") => ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok())),
+                Some("A") => { ev.prompt = true; ev.marks.push(Mark::Prompt); }
+                Some("C") => { ev.command_start = true; ev.marks.push(Mark::CommandStart); }
+                Some("D") => {
+                    ev.command_end = Some(parts.next().and_then(|c| c.trim().parse().ok()));
+                    ev.marks.push(Mark::CommandEnd);
+                }
                 _ => {}
             }
         }
+        agent_status::OSC_PRIVATE => ev.marks.extend(agent_status::private_mark(rest)),
+        "9" => ev.marks.extend(agent_status::osc9_mark(rest)),
+        "777" => ev.marks.extend(agent_status::osc777_mark(rest)),
         _ => {}
     }
 }
@@ -170,15 +205,38 @@ fn apply_osc(body: &[u8], ev: &mut OscEvents) {
 impl Meta {
     /// Fold what a chunk of output reported into the session's metadata. True when something a list shows changed.
     pub fn apply(&mut self, ev: &OscEvents, now: i64) -> bool {
-        let before = (self.title.clone(), self.cwd.clone(), self.last_exit_code, self.command_running);
         self.last_output_at = now;
-        if let Some(t) = &ev.title { self.title = (!t.is_empty()).then(|| t.clone()); }
-        if let Some(c) = &ev.cwd { self.cwd = c.clone(); }
-        if ev.command_start { self.command_running = true; }
-        if let Some(code) = ev.command_end { self.command_running = false; self.last_exit_code = code; }
-        if ev.prompt { self.command_running = false; }
         self.bells += ev.bells;
-        before != (self.title.clone(), self.cwd.clone(), self.last_exit_code, self.command_running)
+        let mut changed = false;
+        if let Some(t) = &ev.title {
+            let next = (!t.is_empty()).then_some(t.as_str());
+            if self.title.as_deref() != next {
+                self.title = next.map(str::to_owned);
+                changed = true;
+            }
+        }
+        if let Some(c) = &ev.cwd {
+            if self.cwd != *c {
+                self.cwd = c.clone();
+                changed = true;
+            }
+        }
+        if ev.command_start && !self.command_running {
+            self.command_running = true;
+            changed = true;
+        }
+        if let Some(code) = ev.command_end {
+            if self.command_running || self.last_exit_code != code {
+                self.command_running = false;
+                self.last_exit_code = code;
+                changed = true;
+            }
+        }
+        if ev.prompt && self.command_running {
+            self.command_running = false;
+            changed = true;
+        }
+        changed
     }
 }
 
@@ -237,14 +295,56 @@ struct Session {
     state: Mutex<State>,
     exited: AtomicBool,
     input: mpsc::UnboundedSender<PtyInput>,
+    /// [`PtyManager::write`] bytes sent on `input` and not yet written by the writer (see [`queue_input`]).
+    queued_input: Mutex<usize>,
     out: broadcast::WeakSender<Vec<u8>>,
-    scrollback: Mutex<VecDeque<u8>>,
+    scrollback: Mutex<Scrollback>,
     meta: Mutex<Meta>,
+    /// The running command and the coding agent it started, if any. In memory only, like the scrollback.
+    agent: Mutex<Tracker>,
     flow: Arc<FlowGate>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+    /// The pty master, shared with the writer task, which closes it when the session ends (`None` from then on).
+    master: SharedMaster,
+    /// The foreground program as last read, and when.
+    foreground: Mutex<(Option<Instant>, Option<Foreground>)>,
 }
 
+type SharedMaster = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
+
+/// How long a read of the foreground program is reused. Callers ask on every list refresh; the OS is asked at most this often.
+const FOREGROUND_TTL: Duration = Duration::from_millis(250);
+
 impl Session {
+    /// The program in the terminal's foreground when it is not the shell (a prompt shows `None`), reading the OS at most
+    /// every [`FOREGROUND_TTL`]. `None` as well once the session ended or where the platform cannot say.
+    #[cfg(unix)]
+    fn group_leader(&self) -> Option<i32> {
+        lock(&self.master).as_ref().and_then(|m| m.process_group_leader())
+    }
+
+    #[cfg(not(unix))]
+    fn group_leader(&self) -> Option<i32> {
+        None
+    }
+
+    fn foreground(&self) -> Option<Foreground> {
+        let mut cache = lock(&self.foreground);
+        if let (Some(at), fg) = &*cache {
+            if at.elapsed() < FOREGROUND_TTL {
+                return fg.clone();
+            }
+        }
+        let leader = if self.exited.load(Ordering::SeqCst) {
+            None
+        } else {
+            self.group_leader()
+        };
+        let fg = leader.and_then(|l| fg_proc::describe(l, self.pid));
+        *cache = (Some(Instant::now()), fg.clone());
+        fg
+    }
+
     /// Subscribe under the scrollback lock, which also orders the final marker and sender drop.
     fn subscribe_output(&self) -> broadcast::Receiver<Vec<u8>> {
         match self.out.upgrade() {
@@ -257,6 +357,13 @@ impl Session {
         let (cols, rows) = *lock(&self.size);
         let st = lock(&self.state);
         let m = lock(&self.meta).clone();
+        let (command, agent) = {
+            let mut a = lock(&self.agent);
+            a.refresh(now_ms());
+            (a.command().map(String::from), a.agent_json())
+        };
+        // The program in the foreground when it is not the shell: its name and folder only, never its arguments.
+        let foreground = self.foreground().map(|f| json!({ "name": f.name, "cwd": f.cwd }));
         json!({
             "id": self.id,
             // The folder the shell reports now (OSC 7), else where it started; `startCwd` is always the latter.
@@ -268,6 +375,11 @@ impl Session {
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            // The running command's text (shell integration names it) and the agent it started; null otherwise.
+            // Terminal text (D7): handed only to the app that owns the session, as `snapshot` is, and never stored.
+            "command": command,
+            "agent": agent,
+            "foreground": foreground,
             "bells": m.bells,
             "lastOutputAt": if m.last_output_at > 0 { Some(m.last_output_at) } else { None },
             "shell": self.shell,
@@ -299,11 +411,28 @@ pub struct SpawnOptions {
     pub owner: Option<String>,
 }
 
+/// What a terminal is asked to do beyond running its program. The default asks for nothing.
+#[derive(Default)]
+pub struct TermOptions {
+    /// Load Mini's bootstrap into zsh, bash or fish (see [`crate::shell_integration`]); other programs start as ever.
+    pub shell_integration: bool,
+    /// Command lines the person counts as coding agents, besides the known ones.
+    pub agent_patterns: Vec<UserPattern>,
+}
+
 /// What [`PtyManager::attach`] returns: input sender, live output, scrollback so far.
 pub type Attached = (
     mpsc::UnboundedSender<PtyInput>,
     broadcast::Receiver<Vec<u8>>,
     Vec<u8>,
+);
+
+/// What [`PtyManager::attach_from`] returns: input sender, live output, the replay that precedes it, flow handle.
+pub type AttachedFrom = (
+    mpsc::UnboundedSender<PtyInput>,
+    broadcast::Receiver<Vec<u8>>,
+    Replay,
+    FlowClient,
 );
 
 #[derive(Clone, Default)]
@@ -328,7 +457,7 @@ impl PtyManager {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
         let rx = s.subscribe_output();
-        let snapshot = snapshot_of(&sb);
+        let snapshot = sb.snapshot();
         drop(sb);
         Some((s.input.clone(), rx, snapshot))
     }
@@ -339,10 +468,22 @@ impl PtyManager {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
         let rx = s.subscribe_output();
-        let snapshot = snapshot_of(&sb);
+        let snapshot = sb.snapshot();
         let flow = s.flow.register(snapshot.len());
         drop(sb);
         Some(((s.input.clone(), rx, snapshot), flow))
+    }
+
+    /// Like [`PtyManager::attach_flow`], but a client that names the position it reached gets only what followed it
+    /// when the scrollback still holds all of it. The replay counts as sent for flow control.
+    pub fn attach_from(&self, id: &str, after: Option<u64>) -> Option<AttachedFrom> {
+        let s = lock(&self.reg).sessions.get(id).cloned()?;
+        let sb = lock(&s.scrollback);
+        let rx = s.subscribe_output();
+        let replay = sb.replay(after);
+        let flow = s.flow.register(replay.bytes.len());
+        drop(sb);
+        Some((s.input.clone(), rx, replay, flow))
     }
 
     /// `Some(exit code)` once the child is reaped, even while PTY output is draining. The inner code may be
@@ -414,11 +555,17 @@ impl PtyManager {
         Ok(s.info())
     }
 
+    /// Replace the command-line patterns the session counts as agents. They apply from the next command on.
+    pub fn set_agent_patterns(&self, id: &str, patterns: Vec<UserPattern>) -> MiniResult<()> {
+        lock(&self.get(id)?.agent).set_patterns(patterns);
+        Ok(())
+    }
+
     /// The raw bytes kept in the session's scrollback (what a reattaching client replays).
     pub fn scrollback_snapshot(&self, id: &str) -> Option<Vec<u8>> {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
-        Some(snapshot_of(&sb))
+        Some(sb.snapshot())
     }
 
     /// The scrollback as plain text (escape sequences removed), for export or saving.
@@ -434,9 +581,7 @@ impl PtyManager {
                 "the terminal session has ended",
             ));
         }
-        s.input
-            .send(PtyInput::Data(data))
-            .map_err(|_| MiniError::new(ErrorCode::Conflict, "the terminal session has ended"))
+        queue_input(&s.queued_input, &s.input, data)
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> MiniResult<()> {
@@ -512,6 +657,12 @@ impl PtyManager {
         }
     }
 
+    /// The largest un-acknowledged amount among the session's flow-controlled clients. Tests only.
+    #[cfg(test)]
+    pub fn flow_max_unacked(&self, id: &str) -> Option<u64> {
+        Some(lock(&self.reg).sessions.get(id)?.flow.max_unacked())
+    }
+
     /// Shut down one Host's terminals after its server has stopped accepting requests.
     /// Returns whether all children were reaped and their terminal output finished draining.
     pub async fn shutdown_profile(&self, profile: &Path) -> bool {
@@ -571,7 +722,14 @@ impl PtyManager {
     pub fn spawn(&self, opts: SpawnOptions, env: Arc<dyn HostEnv>) -> MiniResult<Value> {
         let profile = env.profile_dir();
         let ticket = self.spawn_ticket(&profile);
-        self.spawn_with_ticket(opts, env, profile, ticket)
+        self.spawn_with_ticket(opts, TermOptions::default(), env, profile, ticket)
+    }
+
+    /// [`Self::spawn`] with shell integration and/or the person's agent patterns.
+    pub fn spawn_term(&self, opts: SpawnOptions, term: TermOptions, env: Arc<dyn HostEnv>) -> MiniResult<Value> {
+        let profile = env.profile_dir();
+        let ticket = self.spawn_ticket(&profile);
+        self.spawn_with_ticket(opts, term, env, profile, ticket)
     }
 
     // Capture admission before dispatching to the blocking pool. A queued spawn can outlive its HTTP request.
@@ -590,11 +748,14 @@ impl PtyManager {
     fn spawn_with_ticket(
         &self,
         opts: SpawnOptions,
+        term: TermOptions,
         env: Arc<dyn HostEnv>,
         profile: PathBuf,
         ticket: Arc<AtomicBool>,
     ) -> MiniResult<Value> {
-        let (shell, args) = shell_command(opts.shell, opts.args);
+        let (shell, mut args) = shell_command(opts.shell, opts.args);
+        // Dropped (and its folder removed) when the session ends, or on any early return below.
+        let bootstrap = if term.shell_integration { integrate(&shell, &mut args, &opts.env) } else { None };
 
         let pty = portable_pty::native_pty_system();
         let pair = pty
@@ -610,18 +771,27 @@ impl PtyManager {
         cmd.cwd(&opts.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        // Lets programs know they run in Mini's Terminal, and that it reads the agent status protocol.
+        cmd.env("TERM_PROGRAM", "Mini");
+        cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+        cmd.env("MINI_TERMINAL", "1");
+        cmd.env("MINI_AGENT_PROTOCOL", "1");
         for (k, v) in &opts.env {
+            cmd.env(k, v);
+        }
+        // Derived from the caller's values (PATH with the bootstrap folder appended), so set after them.
+        for (k, v) in bootstrap.iter().flat_map(|(_, vars)| vars) {
             cmd.env(k, v);
         }
         let mut reader = pair
             .master
             .try_clone_reader()
             .map_err(|e| MiniError::internal(format!("terminal reader: {e}")))?;
-        let mut writer = pair
+        let writer = pair
             .master
             .take_writer()
             .map_err(|e| MiniError::internal(format!("terminal writer: {e}")))?;
-        let master = pair.master;
+        let master: SharedMaster = Arc::new(Mutex::new(Some(pair.master)));
 
         let (in_tx, mut in_rx) = mpsc::unbounded_channel::<PtyInput>();
         let (out_tx, _) = broadcast::channel::<Vec<u8>>(256);
@@ -658,11 +828,19 @@ impl PtyManager {
             state: Mutex::new(State::default()),
             exited: AtomicBool::new(false),
             input: in_tx,
+            queued_input: Mutex::new(0),
             out: out_tx.downgrade(),
-            scrollback: Mutex::new(VecDeque::new()),
+            scrollback: Mutex::new(Scrollback::default()),
             meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
+            agent: Mutex::new({
+                let mut t = Tracker::default();
+                t.set_patterns(term.agent_patterns);
+                t
+            }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
+            master: master.clone(),
+            foreground: Mutex::new((None, None)),
         });
         reg.sessions.insert(id.clone(), session.clone());
         drop(reg);
@@ -689,20 +867,20 @@ impl PtyManager {
         }
         {
             let s = session.clone();
+            let env = env.clone();
             spawn_thread("pty-flusher", move || {
                 let mut osc = OscScanner::default();
                 while let Some(chunk) = pipe.next() {
                     let ev = osc.feed(&chunk);
                     lock(&s.meta).apply(&ev, now_ms());
+                    if !ev.marks.is_empty() {
+                        agent_step(&s, &env, |t| t.apply(&ev.marks, now_ms()));
+                    }
                     // Pause here (not in the reader) so the pipe fills and the child blocks on its write.
                     s.flow.wait(FLOW_HIGH, FLOW_LOW, FLOW_STALL, &s.exited);
                     let n = chunk.len();
                     let mut sb = lock(&s.scrollback);
-                    sb.extend(chunk.as_slice());
-                    if sb.len() > SCROLLBACK_BYTES {
-                        let extra = sb.len() - SCROLLBACK_BYTES;
-                        sb.drain(..extra);
-                    }
+                    sb.push(&chunk, SCROLLBACK_BYTES);
                     // Sent while holding the lock so attach() sees a consistent snapshot.
                     s.flow.sent(n);
                     let _ = out_tx.send(chunk);
@@ -717,34 +895,60 @@ impl PtyManager {
             })?;
         }
 
-        // clients -> pty (also owns the master so resize works and the pty stays open)
+        // clients -> pty (also owns the master so resize works and the pty stays open). Inside a Tokio runtime
+        // this is a task, not a thread: an idle terminal holds no thread for its input, and each burst of input
+        // is written on the shared blocking pool. Without a runtime it falls back to a dedicated thread.
         {
             let s = session.clone();
-            spawn_thread("pty-writer", move || {
-                while let Some(msg) = in_rx.blocking_recv() {
-                    match msg {
-                        PtyInput::Data(d) => {
-                            if writer.write_all(&d).and_then(|_| writer.flush()).is_err()
-                                && s.exited.load(Ordering::SeqCst)
-                            {
+            let env = env.clone();
+            let mut io = PtyIo { writer, master: master.clone() };
+            // Only on a multi-thread runtime: a current-thread runtime whose one thread blocks (a synchronous
+            // caller waiting on the terminal) would never get to run the writer task.
+            let rt = tokio::runtime::Handle::try_current()
+                .ok()
+                .filter(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+            match rt {
+                Some(rt) => {
+                    rt.spawn(async move {
+                        while let Some(first) = in_rx.recv().await {
+                            // Everything already queued goes down in one blocking hop.
+                            let (batch, counted) = take_batch(&s.queued_input, first, &mut in_rx);
+                            note_input(&s, &env, &batch);
+                            let ended = s.clone();
+                            let done = tokio::task::spawn_blocking(move || {
+                                let stop = batch.into_iter().any(|m| io.apply(m, &ended.exited));
+                                (io, stop)
+                            })
+                            .await;
+                            release_input(&s.queued_input, counted);
+                            match done {
+                                Ok((back, false)) => io = back,
+                                Ok((back, true)) => {
+                                    io = back;
+                                    break;
+                                }
+                                Err(_) => return,
+                            }
+                        }
+                        // Closing the master can block on Windows (ConPTY), so not on a runtime worker.
+                        let _ = tokio::task::spawn_blocking(move || drop(io)).await;
+                    });
+                }
+                None => {
+                    spawn_thread("pty-writer", move || {
+                        while let Some(first) = in_rx.blocking_recv() {
+                            let (batch, counted) = take_batch(&s.queued_input, first, &mut in_rx);
+                            note_input(&s, &env, &batch);
+                            let stop = batch.into_iter().any(|m| io.apply(m, &s.exited));
+                            release_input(&s.queued_input, counted);
+                            if stop {
                                 break;
                             }
                         }
-                        PtyInput::Resize { cols, rows } => {
-                            if s.exited.load(Ordering::SeqCst) {
-                                break; // wake-up sent by the waiter
-                            }
-                            let _ = master.resize(PtySize {
-                                rows,
-                                cols,
-                                pixel_width: 0,
-                                pixel_height: 0,
-                            });
-                        }
-                    }
+                        drop(io);
+                    })?;
                 }
-                drop(master);
-            })?;
+            }
         }
 
         // reap
@@ -770,6 +974,9 @@ impl PtyManager {
                 // Give the usual drain a chance to finish before emitting pty.exit. An open slave can
                 // keep the stream alive longer, so limit the wait for the process event only.
                 let _ = done_rx.recv_timeout(Duration::from_millis(300));
+                // Whatever ran in the terminal is over, an agent included; then its bootstrap folder can go.
+                agent_step(&s, &env, |t| t.exit(now_ms()));
+                drop(bootstrap);
                 mgr.prune();
                 let mut ev = Event::new("pty.exit", json!({ "id": s.id, "exitCode": code }));
                 if let Some(o) = &s.owner {
@@ -783,12 +990,141 @@ impl PtyManager {
     }
 }
 
-fn snapshot_of(sb: &VecDeque<u8>) -> Vec<u8> {
-    let (a, b) = sb.as_slices();
-    let mut v = Vec::with_capacity(a.len() + b.len());
-    v.extend_from_slice(a);
-    v.extend_from_slice(b);
-    v
+/// The write side of a session: the input stream and the master (kept open so the pty stays alive and resizes).
+struct PtyIo {
+    writer: Box<dyn Write + Send>,
+    master: SharedMaster,
+}
+
+impl Drop for PtyIo {
+    fn drop(&mut self) {
+        // Taken out under the lock, closed outside it: closing can block (ConPTY) and must not stall a foreground read.
+        let master = lock(&self.master).take();
+        drop(master);
+    }
+}
+
+impl PtyIo {
+    /// Apply one client message (blocking). Returns `true` once the session has exited and input should stop.
+    fn apply(&mut self, msg: PtyInput, exited: &AtomicBool) -> bool {
+        match msg {
+            PtyInput::Data(d) => {
+                self.writer.write_all(&d).and_then(|_| self.writer.flush()).is_err()
+                    && exited.load(Ordering::SeqCst)
+            }
+            PtyInput::Resize { cols, rows } => {
+                if exited.load(Ordering::SeqCst) {
+                    return true; // wake-up sent by the waiter
+                }
+                if let Some(m) = lock(&self.master).as_ref() {
+                    let _ = m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
+                }
+                false
+            }
+        }
+    }
+}
+
+/// Queue `data` for the writer, counted in `queued`, or refuse all of it with `RateLimited` when the session already
+/// holds [`MAX_QUEUED_INPUT`] bytes. Counting and sending happen under one lock, which [`take_batch`] also takes, so
+/// the count it reads is exactly the counted bytes in its batch even while attached clients send uncounted input.
+fn queue_input(queued: &Mutex<usize>, input: &mpsc::UnboundedSender<PtyInput>, data: Vec<u8>) -> MiniResult<()> {
+    let mut q = lock(queued);
+    if *q > 0 && *q + data.len() > MAX_QUEUED_INPUT {
+        return Err(MiniError::new(
+            ErrorCode::RateLimited,
+            "the terminal is not reading its input yet; nothing was written, try again shortly",
+        ));
+    }
+    let len = data.len();
+    input
+        .send(PtyInput::Data(data))
+        .map_err(|_| MiniError::new(ErrorCode::Conflict, "the terminal session has ended"))?;
+    *q += len;
+    Ok(())
+}
+
+/// `first` and everything queued behind it, in order, with the [`queue_input`] bytes among them. The writer gives
+/// them back with [`release_input`] once the batch is written, before it takes the next one.
+fn take_batch(queued: &Mutex<usize>, first: PtyInput, input: &mut mpsc::UnboundedReceiver<PtyInput>) -> (Vec<PtyInput>, usize) {
+    let q = lock(queued);
+    let mut batch = vec![first];
+    while let Ok(m) = input.try_recv() {
+        batch.push(m);
+    }
+    (batch, *q)
+}
+
+fn release_input(queued: &Mutex<usize>, counted: usize) {
+    let mut q = lock(queued);
+    *q = q.saturating_sub(counted);
+}
+
+/// Run one tracker call and do what it asks: emit `pty.agent { id, agent }` (to the owning app, as `pty.exit` is)
+/// and/or come back when a Ctrl-C window or a held-back event is due. Emitted under the tracker's lock, so events
+/// leave in the order the states were reached.
+fn agent_step(s: &Arc<Session>, env: &Arc<dyn HostEnv>, f: impl FnOnce(&mut Tracker) -> Step) {
+    let wake_in = {
+        let mut t = lock(&s.agent);
+        let step = f(&mut t);
+        if step.emit {
+            let mut ev = Event::new("pty.agent", json!({ "id": s.id, "agent": t.agent_json() }));
+            if let Some(o) = &s.owner {
+                ev = ev.for_app(o);
+            }
+            env.emit(ev);
+        }
+        step.wake_in
+    };
+    if let Some(ms) = wake_in {
+        agent_wake_in(s.clone(), env.clone(), ms);
+    }
+}
+
+/// Come back to the tracker in `ms`. Short-lived, and at most one is pending per deadline; if the thread cannot
+/// start, the next call asks again. (Not part of [`agent_step`]: a generic function cannot spawn itself.)
+fn agent_wake_in(s: Arc<Session>, env: Arc<dyn HostEnv>, ms: u64) {
+    let _ = spawn_thread("pty-agent-timer", move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        agent_step(&s, &env, |t| t.wake(now_ms()));
+    });
+}
+
+/// Tell the agent tracker about input on its way to the terminal: Ctrl-C and Enter are all it looks for.
+fn note_input(s: &Arc<Session>, env: &Arc<dyn HostEnv>, batch: &[PtyInput]) {
+    for m in batch {
+        if let PtyInput::Data(d) = m {
+            if d.iter().any(|b| matches!(b, 0x03 | b'\r' | 0x1b)) {
+                agent_step(s, env, |t| t.input(d, now_ms()));
+            }
+        }
+    }
+}
+
+/// Set up shell integration when `shell` is one with a bootstrap: its private folder and the variables to set, with
+/// `args` replaced by the ones that load it. `None` (the program starts exactly as without it) for anything else,
+/// or when the folder cannot be made.
+#[cfg(unix)]
+fn integrate(shell: &str, args: &mut Vec<String>, caller_env: &[(String, String)]) -> Option<(BootstrapDir, Vec<(String, String)>)> {
+    use crate::shell_integration::{plan, ShellKind};
+    let kind = ShellKind::of(shell)?;
+    let dir = match BootstrapDir::create(kind) {
+        Ok(dir) => dir,
+        Err(e) => {
+            tracing::warn!("shell integration skipped: {e}");
+            return None;
+        }
+    };
+    // What the shell would inherit: the caller's value if it sets one, else the Host's own.
+    let var = |name: &str| caller_env.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.clone()).or_else(|| std::env::var(name).ok());
+    let launch = plan(kind, args, dir.path(), var)?;
+    *args = launch.args;
+    Some((dir, launch.env))
+}
+
+#[cfg(not(unix))]
+fn integrate(_shell: &str, _args: &mut Vec<String>, _caller_env: &[(String, String)]) -> Option<(BootstrapDir, Vec<(String, String)>)> {
+    None
 }
 
 fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) -> MiniResult<()> {
@@ -1020,10 +1356,14 @@ impl Capability for PtyCap {
                         env: env_pairs(&call.args)?,
                         owner: call.app_id.clone(),
                     };
+                    let term = TermOptions {
+                        shell_integration: opt_bool(&call.args, "shellIntegration").unwrap_or(false),
+                        agent_patterns: parse_patterns(&call.args).unwrap_or_default(),
+                    };
                     let env = call.env.clone();
                     let profile = env.profile_dir();
                     let ticket = mgr.spawn_ticket(&profile);
-                    let info = blocking(move || mgr.spawn_with_ticket(opts, env, profile, ticket)).await?;
+                    let info = blocking(move || mgr.spawn_with_ticket(opts, term, env, profile, ticket)).await?;
                     match (name, info["id"].as_str()) {
                         (Some(n), Some(id)) => json(mgr.rename(id, Some(&n))?),
                         _ => json(info),
@@ -1091,6 +1431,9 @@ impl Capability for PtyCap {
                 "update" => {
                     let id = id_arg(&call.args)?;
                     check_owner(mgr, &call, id)?;
+                    if let Some(patterns) = parse_patterns(&call.args) {
+                        mgr.set_agent_patterns(id, patterns)?;
+                    }
                     json(mgr.update_meta(id, opt_str(&call.args, "cwd"), opt_str(&call.args, "title"))?)
                 }
                 "snapshot" => {
@@ -1209,7 +1552,7 @@ mod meta_tests {
             owner: None,
         };
         let error = mgr
-            .spawn_with_ticket(opts, env, profile.clone(), queued)
+            .spawn_with_ticket(opts, TermOptions::default(), env, profile.clone(), queued)
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Conflict);
         assert!(mgr.list().is_empty());
@@ -1262,6 +1605,141 @@ mod meta_tests {
             tail.extend(chunk);
         }
         assert_eq!(tail, b"tail");
+    }
+
+    #[test]
+    fn queued_input_is_bounded_whole_and_in_order() {
+        let (tx, mut rx) = mpsc::unbounded_channel::<PtyInput>();
+        let queued = Mutex::new(0);
+        let chunk = |b: u8| vec![b; MAX_WRITE];
+        for b in 1..=4 {
+            queue_input(&queued, &tx, chunk(b)).unwrap();
+        }
+        assert_eq!(*lock(&queued), MAX_QUEUED_INPUT);
+        // Over the bound: refused whole, nothing queued, and the error says so.
+        let e = queue_input(&queued, &tx, vec![9]).unwrap_err();
+        assert_eq!(e.code, ErrorCode::RateLimited);
+        assert_eq!(*lock(&queued), MAX_QUEUED_INPUT);
+
+        // An attached client's input is not counted but keeps its place in line.
+        tx.send(PtyInput::Resize { cols: 100, rows: 30 }).unwrap();
+        let first = rx.try_recv().unwrap();
+        let (batch, counted) = take_batch(&queued, first, &mut rx);
+        assert_eq!(counted, MAX_QUEUED_INPUT);
+        let order: Vec<u8> = batch
+            .iter()
+            .map(|m| match m {
+                PtyInput::Data(d) => d[0],
+                PtyInput::Resize { .. } => 0,
+            })
+            .collect();
+        assert_eq!(order, [1, 2, 3, 4, 0]);
+        // Still counted while the writer works on the batch; free once it is written.
+        assert!(queue_input(&queued, &tx, vec![9]).is_err());
+        release_input(&queued, counted);
+        assert_eq!(*lock(&queued), 0);
+        // A single write larger than the bound still goes through when nothing is waiting.
+        queue_input(&queued, &tx, vec![7; MAX_QUEUED_INPUT + 1]).unwrap();
+    }
+
+    /// A shell that stops itself before reading: writes queue up to the bound, the next is refused, and once the
+    /// program reads again every accepted byte arrives and the bound frees up. No runtime, so the writer is a thread.
+    #[cfg(unix)]
+    #[test]
+    fn writes_to_a_stopped_terminal_back_off_and_lose_nothing() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let total = MAX_QUEUED_INPUT;
+        let script = format!("stty raw -echo; printf R; kill -STOP $$; head -c {total} | wc -c; sleep 5");
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: Some(vec!["-c".into(), script]),
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env,
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap().to_string();
+        let pid = info["pid"].as_i64().unwrap() as libc::pid_t;
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let wait_for = |text: &str| {
+            while !mgr.scrollback_text(&id).unwrap().contains(text) {
+                assert!(std::time::Instant::now() < end, "no {text:?} from the terminal");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait_for("R");
+
+        for b in 0..(total / MAX_WRITE) {
+            mgr.write(&id, vec![b'a' + b as u8; MAX_WRITE]).unwrap();
+        }
+        let e = mgr.write(&id, b"x".to_vec()).unwrap_err();
+        assert_eq!(e.code, ErrorCode::RateLimited);
+
+        unsafe { libc::kill(pid, libc::SIGCONT) };
+        wait_for(&total.to_string());
+        let session = mgr.get(&id).unwrap();
+        while *lock(&session.queued_input) != 0 {
+            assert!(std::time::Instant::now() < end, "queue never drained");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        mgr.write(&id, b"x".to_vec()).unwrap();
+        let _ = mgr.kill(&id);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn info_names_the_foreground_program_and_never_its_arguments() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: None,
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env,
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap().to_string();
+        assert!(info["foreground"].is_null(), "a shell at its prompt has no foreground program");
+
+        mgr.write(&id, b"sleep 31.5\n".to_vec()).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let seen = loop {
+            let i = mgr.info(&id).unwrap();
+            if !i["foreground"].is_null() {
+                break i;
+            }
+            assert!(std::time::Instant::now() < end, "never saw the foreground program");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(seen["foreground"]["name"], "sleep");
+        assert!(seen["foreground"]["cwd"].is_string());
+        assert!(!seen.to_string().contains("31.5"), "argv must not reach the view");
+
+        mgr.write(&id, vec![3]).unwrap(); // Ctrl-C ends sleep; the shell is foreground again
+        let back = loop {
+            let i = mgr.info(&id).unwrap();
+            if i["foreground"].is_null() {
+                break i;
+            }
+            assert!(std::time::Instant::now() < end, "foreground never returned to the shell");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(back["foreground"].is_null());
+        let _ = mgr.kill(&id);
     }
 
     #[tokio::test]

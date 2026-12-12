@@ -4,6 +4,7 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { ExpectedRoutine, RecipesUndo } from "./undo";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -24,6 +25,11 @@ export interface RecipeStep {
   action: string;
   input?: Record<string, unknown>;
   label?: string;
+  /**
+   * Asks first: the person's own yes before this step, at every run (a step recorded from a press that went through a confirm,
+   * or one the person marked). A run that can't ask (a routine, an agent's call) skips it and says so.
+   */
+  ask?: boolean;
 }
 
 export interface ScheduleForm {
@@ -166,7 +172,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -183,7 +189,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.terminal": { name: "Terminal", icon: "term" },
   "dev.mini.editor": { name: "Editor", icon: "code" },
   "dev.mini.agent": { name: "Agent", icon: "agent" },
-  "dev.mini.teamboard": { name: "Team board", icon: "kanban" },
+  "dev.mini.teamboard": { name: "Board", icon: "kanban" },
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
@@ -197,6 +203,27 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 // ---------------------------------------------------------------- built-in recipes
 
 export const BUILTIN: Recipe[] = [
+  {
+    id: "watch-page",
+    title: "Watch a web page",
+    description: "Compare a page's visible text on a schedule. Requires an open Browser view; the first check saves a baseline.",
+    icon: "globe",
+    category: "browser",
+    inputs: [
+      { name: "url", label: "Page address", type: "url", required: true },
+      { name: "watchId", label: "Unique watch ID", type: "text", required: true, placeholder: "Letters, numbers, underscores or hyphens" },
+    ],
+    prompt: "",
+    steps: [
+      { label: "Open page", action: "browser.navigate.v1", input: { url: "{{url}}" } },
+      { label: "Compare page", action: "browser.page.compare.v1", input: { watchId: "{{watchId}}", tabId: "{{steps.0.output.tabId}}" } },
+    ],
+    apps: ["dev.mini.browser"],
+    actions: ["browser.navigate.v1", "browser.page.compare.v1"],
+    mode: "full",
+    builtin: true,
+    suggested: { kind: "daily", at: "09:00" },
+  },
   {
     id: "summarise-page",
     title: "Summarise this page into a note",
@@ -281,13 +308,13 @@ export const BUILTIN: Recipe[] = [
   },
   {
     id: "team-board-standup",
-    title: "Team board standup",
-    description: "Your open Team board tasks plus yesterday's activity, as a standup note and a progress comment.",
+    title: "Board standup",
+    description: "Your open Board tasks plus yesterday's activity, as a standup note and a progress comment.",
     icon: "kanban",
     category: "team",
     inputs: [{ name: "blockers", label: "Blockers", type: "text", placeholder: "Optional" }],
     prompt:
-      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Team board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
+      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
     steps: [{ label: "Collect activity", action: "recipes.activity.v1", input: { day: "yesterday" } }],
     apps: ["dev.mini.teamboard", "dev.mini.notes"],
     actions: ["recipes.activity.v1", "teamboard.tasks.list.v1", "teamboard.task.comment.v1", "notes.create.v1"],
@@ -403,7 +430,7 @@ export function validateRecipe(raw: unknown): Recipe {
       steps.push({ action: s.action, input: { ...ref }, ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
       continue;
     }
-    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}) });
+    steps.push({ action: s.action, ...(s.input ? { input: s.input as Record<string, unknown> } : {}), ...(typeof s.label === "string" && s.label ? { label: s.label.slice(0, 60) } : {}), ...(s.ask === true ? { ask: true } : {}) });
   }
   if (steps.length > 10) throw new Error("A recipe can have at most 10 steps.");
   const prompt = str("prompt", 8000);
@@ -504,6 +531,12 @@ export function modeNeeded(side: SideEffect | undefined): string {
   const s = side ?? "external";
   return s === "none" ? "Read, Ask or Full" : s === "local" ? "Ask or Full" : "Full";
 }
+
+/** Why a step that asks first did not run: nobody said yes to it for this run. */
+export const ASK_SKIPPED = "it asks you first, and was not confirmed for this run";
+
+/** The indexes of a recipe's steps that ask first. */
+export const askSteps = (recipe: Pick<Recipe, "steps">): number[] => recipe.steps.flatMap((s, i) => (s.ask ? [i] : []));
 
 /** Why the recipe's mode keeps a step from running, in plain words ("external steps need Full mode"). */
 export function gateReason(side: SideEffect | undefined): string {
@@ -881,6 +914,11 @@ export interface RunInput {
   /** Also run the agent part headless (agent.ask.v1) instead of returning a hand-off. */
   headless?: boolean;
   tzOffsetMinutes?: number;
+  /**
+   * The steps (by index) that ask first and that the person said yes to for this run, in Recipes' own view. Taken only from the
+   * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
+   */
+  confirmed?: number[];
 }
 export interface RunOutput extends RunRecord {
   handoff?: { app: string; view: string; params: Record<string, unknown> };
@@ -956,8 +994,8 @@ export type RecipesActions = {
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
-  "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
-  "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
@@ -1123,4 +1161,77 @@ export function describeBotResult(title: string | undefined, res: ReturnType<typ
 export function dedupeKey(o: { routineId?: string; slot?: number; runId: string; step?: number }): string {
   const base = o.routineId && o.slot !== undefined ? `routine:${o.routineId}:${o.slot}` : `run:${o.runId}`;
   return o.step === undefined ? base : `${base}:step:${o.step}`;
+}
+
+// ------------------------------------------------------------------ a failed run, and the app events a routine waits for
+
+/** Why a run did not finish: the first step that failed or was refused, else the run's own error (flow AGT-65). */
+export interface RunFailure {
+  /** 1-based number of the step that failed, when a step did. */
+  step?: number;
+  label?: string;
+  action?: string;
+  reason: string;
+  /** The step was refused (not allowed, or nobody answered), rather than erroring. */
+  denied?: boolean;
+}
+
+/** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips). */
+export function runFailure(rec?: RunRecord | null): RunFailure | null {
+  if (!rec) return null;
+  const i = rec.steps.findIndex((s) => s.status === "error" || s.status === "denied");
+  const s = rec.steps[i];
+  if (s) {
+    const denied = s.status === "denied";
+    return { step: i + 1, label: s.label ?? s.action, action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+  }
+  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
+  return null;
+}
+
+/** The events a routine can wait for, as apps send them to `recipes.trigger.event.v1`. Any other name can still be typed in. */
+export const KNOWN_EVENTS = ["teamboard.task.assigned", "teamboard.task.moved", "notes.updated", "portal.bot.published"];
+
+/** What each known event means, in words. An event not here is shown by its name. */
+export const EVENT_LABELS: Record<string, string> = {
+  "teamboard.task.assigned": "A task is assigned",
+  "teamboard.task.moved": "A task moves to another column",
+  "notes.updated": "A note changes",
+  "portal.bot.published": "A Bot is published",
+};
+
+const EVENT_APP_NAMES: Record<string, string> = { teamboard: "Team board", portal: "Portal", notes: "Notes", recipes: "Recipes", agent: "Agent", files: "Files", browser: "Browser" };
+
+/** The app an event comes from, read from its first part (`teamboard.task.moved` is the Team board's). */
+export function eventApp(event: string): { appId: string; name: string } {
+  const prefix = event.split(".")[0] ?? event;
+  const appId = `dev.mini.${prefix}`;
+  return { appId, name: APP_INFO[appId]?.name ?? EVENT_APP_NAMES[prefix] ?? prefix };
+}
+
+export interface EventChoice { event: string; label: string; app: string; appId: string }
+
+export function eventChoice(event: string): EventChoice {
+  const { appId, name } = eventApp(event);
+  return { event, label: EVENT_LABELS[event] ?? event, app: name, appId };
+}
+
+/** An event name as an app would send it: two or more dot-separated words. */
+export const looksLikeEvent = (s: string) => /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(s.trim());
+
+/**
+ * The events to pick from, grouped by app (apps by name, events in the order given), narrowed by a search that matches the
+ * words, the event name or the app. Duplicates and empty names are dropped.
+ */
+export function eventGroups(events: readonly string[], q = ""): { app: string; appId: string; items: EventChoice[] }[] {
+  const s = q.trim().toLowerCase();
+  const groups = new Map<string, { app: string; appId: string; items: EventChoice[] }>();
+  for (const e of new Set(events.map((x) => x.trim()).filter(Boolean))) {
+    const c = eventChoice(e);
+    if (s && !`${c.label} ${c.event} ${c.app}`.toLowerCase().includes(s)) continue;
+    const g = groups.get(c.appId) ?? { app: c.app, appId: c.appId, items: [] };
+    g.items.push(c);
+    groups.set(c.appId, g);
+  }
+  return [...groups.values()].sort((a, b) => a.app.localeCompare(b.app));
 }

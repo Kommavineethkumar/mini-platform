@@ -1,0 +1,74 @@
+/* Materials, not themes (state/materials.ts, lab labs.materials). With a material on the root (`data-chrome-material`, set by
+   state/materialsStore.ts), the shell's chrome wears it: the continuous plane (sidebar, top band, the gutter round the panes)
+   and the pane heads, and in a runtime or pop-out window its bar (frame/PopWindow.tsx). App content keeps the kit's tokens and
+   the accent. Every colour here is a --chrome-* token: a built-in
+   material maps them in ui/kit/src/tokens.css, a photo's derived palette is written into them by the shell.
+   Liquid Glass is a look, not a material: while it draws the window, these rules step aside (the shell is transparent there).
+   Materials are opaque, so Reduce transparency changes nothing; Increase contrast drops the texture and lifts the quiet inks;
+   forced colours leave the system's own colours alone. */
+
+:root[data-chrome-material="paper"] .shell, :root[data-chrome-material="photo"] .shell {
+  --chrome-texture: radial-gradient(var(--chrome-grain) .5px, transparent .9px) 0 0 / 3px 3px, radial-gradient(var(--chrome-grain) .5px, transparent .9px) 1.5px 2px / 4px 4px;
+}
+:root[data-chrome-material="slate"] .shell {
+  --chrome-texture: linear-gradient(168deg, var(--chrome-grain), transparent 32%, transparent 58%, var(--chrome-grain) 74%, transparent 92%);
+}
+:root[data-chrome-material="linen"] .shell {
+  --chrome-texture: repeating-linear-gradient(0deg, var(--chrome-grain) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, var(--chrome-grain) 0 1px, transparent 1px 3px);
+}
+
+/* A swatch dragged over the window: the window says it will take it. */
+:root[data-material-drop] .shell { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+:root[data-chrome-material]:not([data-material="liquid"]) .shell {
+  --shell-glass: var(--chrome-plane);
+  background: var(--chrome-texture, none), linear-gradient(var(--shell-tint), var(--shell-tint)), var(--chrome-plane);
+  transition: background-color var(--dur-base) var(--ease);
+}
+/* The sidebar and the band speak in the material's inks; their own --sb-* names follow (sidebar.css reads --ink, --hair...). */
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar,
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .topband,
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .pop-bar,
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
+  --ink: var(--chrome-ink); --ink2: var(--chrome-ink2); --muted: var(--chrome-muted); --faint: var(--chrome-faint);
+  --hair: var(--chrome-hair); --sel-strong: var(--chrome-sel); --sel-strong-line: var(--chrome-hair);
+  color: var(--chrome-ink);
+}
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar {
+  --sb-ring: var(--chrome-plane); --sb-bg: var(--chrome-plane); --sb-accent: var(--chrome-accent);
+}
+:root[data-chrome-material]:not([data-material="liquid"]) .shell { --detent-tick: var(--chrome-accent); }
+:root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead { background: var(--chrome-head); }
+
+/* Increase contrast: no texture, and the quiet inks become the label ink (each already passes; this is for people who asked
+   for more). */
+:root[data-chrome-material][data-contrast="more"] .shell { --chrome-texture: none; }
+:root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .sidebar,
+:root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .topband,
+:root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .pop-bar,
+:root[data-chrome-material][data-contrast="more"]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
+  --muted: var(--chrome-ink2); --faint: var(--chrome-ink2); --hair: var(--chrome-muted);
+}
+@media (prefers-contrast: more) {
+  :root[data-chrome-material] .shell { --chrome-texture: none; }
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar,
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .topband,
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .pop-bar,
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead {
+    --muted: var(--chrome-ink2); --faint: var(--chrome-ink2); --hair: var(--chrome-muted);
+  }
+}
+
+/* Reduced motion: the material changes at once. */
+:root[data-motion="reduced"][data-chrome-material] .shell { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-chrome-material]:not([data-motion="full"]) .shell { transition: none; }
+}
+
+/* Forced colours: the system's colours, no texture. */
+@media (forced-colors: active) {
+  :root[data-material-drop] .shell { outline-color: Highlight; }
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell { background: Canvas; --detent-tick: Highlight; }
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .sidebar { --sb-accent: Highlight; }
+  :root[data-chrome-material]:not([data-material="liquid"]) .shell .pane:not([data-bare]) > .phead { background: Canvas; color: CanvasText; }
+}

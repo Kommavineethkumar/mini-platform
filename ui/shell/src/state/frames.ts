@@ -6,8 +6,9 @@ import { api } from "../api/client";
 import { frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
 import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles } from "./store";
+import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, windowMode } from "./store";
 import { postDesktop } from "./occlusion";
+import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
 /** Views that left the layout but whose frames stay alive, hidden. */
 export const parked = signal<Parked[]>([]);
@@ -21,12 +22,49 @@ export const visibleFrames = signal<ReadonlySet<string>>(new Set());
 export type MountKind = "layout" | "parked" | "transient";
 export interface Mounted { item: ViewItem; kind: MountKind }
 
-/** Every app frame that should exist: views in the layout, parked views, and hidden one-off frames (UI actions). */
+// Items built here are kept, so an unchanged frame keeps its item object: the docked view's for as long as the same view
+// is docked (resizing or folding the strip is not a new item), a hidden frame's for as long as its entry lives.
+let dockItem: ViewItem | null = null;
+function dockedItem(v: BandDock): ViewItem {
+  if (!dockItem || dockItem.appId !== v.appId || dockItem.viewId !== v.viewId || dockItem.params !== v.params) dockItem = bandDockItem(v);
+  return dockItem;
+}
+const transientItems = new WeakMap<(typeof hiddenFrames.value)[number], ViewItem>();
+function transientItem(h: (typeof hiddenFrames.value)[number]): ViewItem {
+  let item = transientItems.get(h);
+  if (!item) {
+    item = { id: h.id, appId: h.appId, viewId: h.viewId, slot: "pane" };
+    transientItems.set(h, item);
+  }
+  return item;
+}
+
+/** The same frames in the same order, each with the same item and kind. */
+function sameMounted(a: ReadonlyMap<string, Mounted>, b: ReadonlyMap<string, Mounted>): boolean {
+  if (a.size !== b.size) return false;
+  const before = a.entries();
+  for (const [id, m] of b) {
+    const [was, p] = before.next().value ?? [];
+    if (was !== id || p?.item !== m.item || p?.kind !== m.kind) return false;
+  }
+  return true;
+}
+let lastMounted: ReadonlyMap<string, Mounted> = new Map();
+
+/**
+ * Every app frame that should exist: views in the layout, the view docked under the top bar (main window), parked views,
+ * and hidden one-off frames (UI actions). The same map while nothing in it changed (the strip's height, say), so every
+ * frame that reads it does not re-render.
+ */
 export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
   const out = new Map<string, Mounted>();
   for (const i of layout.value.items) if (i.appId !== CORE) out.set(i.id, { item: i, kind: "layout" });
+  const top = windowMode.kind === "main" ? bandDock.value : null;
+  if (top) { const item = dockedItem(top); out.set(item.id, { item, kind: "layout" }); }
   for (const p of parked.value) if (!out.has(p.item.id)) out.set(p.item.id, { item: p.item, kind: "parked" });
-  for (const h of hiddenFrames.value) if (!out.has(h.id)) out.set(h.id, { item: { id: h.id, appId: h.appId, viewId: h.viewId, slot: "pane" }, kind: "transient" });
+  for (const h of hiddenFrames.value) if (!out.has(h.id)) out.set(h.id, { item: transientItem(h), kind: "transient" });
+  if (sameMounted(lastMounted, out)) return lastMounted;
+  lastMounted = out;
   return out;
 });
 

@@ -1,0 +1,118 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Pill, Section, TextArea, ago } from "@mini/kit";
+import * as api from "../portal";
+import { Async, EmptyState, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { useSession } from "../session";
+import { bare } from "../util";
+
+export function Rollouts() {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const canManage = s.isOperator || ["owner", "admin", "approver"].includes(s.role);
+  return <RolloutsView key={JSON.stringify([s.account, org])} account={s.account} org={org} canManage={canManage} canReport={s.role !== "guest"} />;
+}
+
+function RolloutsView({ account, org, canManage, canReport }: { account: string; org: string; canManage: boolean; canReport: boolean }) {
+  const res = useResource(() => api.rollouts(org), [org]);
+  const [creation, showCreation] = useState<symbol | null>(null);
+  const currentCreation = useRef<symbol | null>(null);
+  const mounted = useRef(true);
+  const setCreation = (next: symbol | null) => { currentCreation.current = next; showCreation(next); };
+  useLayoutEffect(() => () => { mounted.current = false; currentCreation.current = null; }, []);
+  return <Page>
+    <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation." />
+    {canManage && <Button onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button>}
+    {canManage && creation && <Create org={org} account={account} isCurrent={() => currentCreation.current === creation && api.getAccount() === account}
+      onCreated={() => {
+        if (!mounted.current || api.getAccount() !== account) return;
+        if (currentCreation.current === creation) setCreation(null);
+        void res.reload();
+      }} />}
+    <Async res={res} isEmpty={(r) => r.length === 0} empty={<EmptyState icon="box" title="No visible rollouts" sub="Rollouts you manage or pilot appear here." />}>
+      {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
+    </Async>
+  </Page>;
+}
+
+function Create({ org, account, isCurrent, onCreated }: { org: string; account: string; isCurrent: () => boolean; onCreated: () => void }) {
+  const spaces = useResource(() => api.workspaces(org, account), [org, account]);
+  const [draft, setDraft] = useState({ pkg: "", to: "", from: "", pilots: [] as string[], note: "" });
+  const current = useRef(draft);
+  const sending = useRef(false);
+  const [busy, wrap] = useBusy();
+  const { pkg, to, from, pilots, note } = draft;
+  const edit = (patch: Partial<typeof draft>) => {
+    if (sending.current) return;
+    current.current = { ...current.current, ...patch };
+    setDraft(current.current);
+  };
+  const selectPilot = (id: string, checked: boolean) => {
+    const pilots = current.current.pilots.filter(pilot => pilot !== id);
+    edit({ pilots: checked ? [...pilots, id] : pilots });
+  };
+  const submit = async () => {
+    if (sending.current || !isCurrent()) return;
+    const { pkg, to, from, pilots, note } = current.current;
+    if (!pkg.trim() || !to.trim() || !pilots.length) return;
+    sending.current = true;
+    try {
+      await wrap(async () => {
+        if (await run({ done: "Rollout started" }, () => api.createRollout(org, { subject: { kind: "app", id: pkg.trim() }, toVersion: to.trim(), ...(from.trim() ? { fromVersion: from.trim() } : {}), pilotWorkspaces: pilots, ...(note.trim() ? { note: note.trim() } : {}) }))) onCreated();
+      });
+    } finally { sending.current = false; }
+  };
+  return <Section title="Start an app rollout">
+    <p>Use a published version listed for this organisation. Public versions cannot be staged. Without an earlier version, rollback is unavailable.</p>
+    <label>Package ID <input class="inp" value={pkg} readOnly={busy} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
+    <label>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
+    <label>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
+    <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p>No workspaces available.</p>}>
+      {(rows) => <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {w.name}</label>)}</>}
+    </Async></fieldset>
+    <TextArea label="Note (optional)" value={note} disabled={busy} onInput={note => edit({ note })} />
+    <Button kind="primary" disabled={busy || !pkg.trim() || !to.trim() || !pilots.length} onClick={submit}>Start pilot</Button>
+  </Section>;
+}
+
+const labels: Record<api.RolloutAction, string> = { promote: "Promote to everyone", pause: "Pause", resume: "Resume", stop: "Stop", rollback: "Roll back" };
+export function availableActions(r: api.Rollout): api.RolloutAction[] {
+  const actions: api.RolloutAction[] = [];
+  if (r.stage === "pilot") { if (r.readyToPromote) actions.push("promote"); actions.push("pause"); }
+  if (r.stage === "paused") actions.push("resume");
+  if (["pilot", "paused", "broad"].includes(r.stage)) actions.push("stop");
+  if (r.fromVersion && ["pilot", "paused", "broad", "stopped"].includes(r.stage)) actions.push("rollback");
+  return actions;
+}
+
+function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: api.Rollout; canManage: boolean; canReport: boolean; reload: () => Promise<void> }) {
+  const [note, setNote] = useState("");
+  const [busy, wrap] = useBusy();
+  const active = r.stage === "pilot" || r.stage === "paused";
+  const inFlight = useRef(false);
+  const perform = async (work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try { await wrap(work); } finally { inFlight.current = false; }
+  };
+  const act = (action: api.RolloutAction) => perform(async () => {
+    const body = action === "rollback" ? `The portal will request a return to ${r.fromVersion}; installed app data is kept. Host automation may not yet apply this.` : action === "stop" ? "The new version will be held back; existing installations are not removed." : action === "promote" ? "The new version will be offered across the organisation." : action === "pause" ? "The new version will also be held back from pilots; existing installations remain." : "The new version will be offered to pilots again.";
+    if (!await confirmDialog({ title: `${labels[action]}?`, body, confirmLabel: labels[action], danger: action === "stop" || action === "rollback" })) return;
+    if (await run({ done: "Rollout updated" }, () => api.changeRolloutStage(r.id, action, note.trim() || undefined), reload)) setNote("");
+  });
+  const report = (workspaceId: string, ok: boolean) => perform(async () => {
+    if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note.trim() ? { note: note.trim() } : {}) }), reload)) setNote("");
+  });
+  return <Section title={`${r.subject.id} · ${r.toVersion}`}>
+    <Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill>
+    <p>Earlier version: {r.fromVersion || "None"}. {r.stage === "pilot" ? (r.readyToPromote ? "All pilots passed." : "Waiting for passing reports from all pilots.") : ""}</p>
+    <h3>Pilot workspaces</h3>
+    {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: "var(--sp-3)" }}>
+      <strong>{p.name || p.workspaceId}</strong>: {p.check ? (p.check.ok ? "Passed" : "Failed") : "No report"}
+      {p.check && <> · {ago(p.check.at)} by {p.check.by}{p.check.note ? ` · ${p.check.note}` : ""}</>}
+      {active && canReport && <div><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button>{" "}<Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
+    </div>)}
+    {(active && canReport || canManage && availableActions(r).length > 0) && <TextArea label="Note for next report or action (optional)" value={note} onInput={setNote} />}
+    {canManage && <div>{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
+    <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{h.stage} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
+  </Section>;
+}

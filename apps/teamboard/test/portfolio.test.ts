@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The portfolio lead view over two projects: the rows and timeline the model builds, and the view itself (changes since the
 // last review, risks with who decides, keyboard walk, marking reviewed) against a fake portal; a limited viewer sees none of it.
+import { request as httpRequest } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -8,12 +9,14 @@ import { buildPortfolioTimeline, buildRows, summarize } from "../src/portfolio-m
 import type { PortfolioData } from "../src/portfolio-model";
 
 const sdk = vi.hoisted(() => ({
+  saved: new Map<string, unknown>(),
   mini: {
     context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1" },
     view: { id: "portfolio", params: undefined as unknown, slot: "full-page" },
     ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
     on: () => () => {},
     portal: { request: vi.fn() },
+    kv: { get: vi.fn(), compareExchange: vi.fn() },
   },
 }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.mini }));
@@ -36,6 +39,7 @@ function leadData(): PortfolioData {
       dependencyId: "d1", reasons: ["late_blocker"], blockerItemId: "m_api", blockerProjectId: "prj_a", dependentItemId: "m_bill", dependentProjectId: "prj_b",
       decisionOwner: { userId: "u_rahul", name: "Rahul Mehta", source: "project_lead" },
     }],
+    reviewVersion: "first-version",
     review: { id: "pfr_1", reviewedBy: "u_lead", reviewedAt: Date.now() - 3_600_000 },
     removedSince: { items: [{ kind: "task", itemId: "t_old", projectId: "prj_b", title: "Old cleanup" }], dependencies: [] },
     withdrawn: [],
@@ -60,12 +64,12 @@ describe("portfolio model", () => {
     const rows = buildRows(leadData());
     // project order, then due date (an undated item last in its project)
     expect(rows.map((r) => r.item.title)).toEqual(["Ship API", "Write API docs", "Launch billing"]);
-    const api = rows.find((r) => r.item.itemId === "m_api")!;
+    const api = need(rows.find((r) => r.item.itemId === "m_api"), "m_api row");
     expect(api.status).toBe("late");
     expect(api.blocks).toEqual(["Launch billing"]);
     expect(api.changes[0]).toMatch(/^Date moved \(was /);
     expect(api.causes).toEqual([{ reasons: ["Blocker is late"], owner: "Rahul Mehta (project lead)", dependentTitle: "Launch billing" }]);
-    const bill = rows.find((r) => r.item.itemId === "m_bill")!;
+    const bill = need(rows.find((r) => r.item.itemId === "m_bill"), "m_bill row");
     expect(bill.waitsOn).toEqual(["Ship API"]);
     expect(bill.exposed).toBe(true);
     expect(bill.changes).toEqual(["New"]);
@@ -73,20 +77,20 @@ describe("portfolio model", () => {
 
   it("says plainly when the owner is the portfolio lead because the blocker's project has none", () => {
     const data = leadData();
-    data.risks![0]!.decisionOwner = { userId: "u_lead", name: "Vinny Kumar", source: "portfolio_lead" };
-    expect(buildRows(data).find((r) => r.item.itemId === "m_api")!.causes[0]!.owner).toBe("Vinny Kumar (portfolio lead; the project has none)");
+    need(data.risks?.[0], "risk").decisionOwner = { userId: "u_lead", name: "Vinny Kumar", source: "portfolio_lead" };
+    expect(need(buildRows(data).find((r) => r.item.itemId === "m_api"), "m_api row").causes[0]?.owner).toBe("Vinny Kumar (portfolio lead; the project has none)");
   });
 
   it("lays out one lane per project on a shared axis, dated items by day and undated ones listed under their lane", () => {
     const data = leadData();
     const t = buildPortfolioTimeline(data, buildRows(data), day(0));
     expect(t.lanes.map((l) => l.name)).toEqual(["API", "Billing"]);
-    const [api, bill] = [t.lanes[0]!.markers[0]!, t.lanes[1]!.markers[0]!];
+    const [api, bill] = [need(t.lanes[0]?.markers[0], "API marker"), need(t.lanes[1]?.markers[0], "Billing marker")];
     expect(bill.offset - api.offset).toBe(13);
     expect(api.late && api.atRisk && api.changed).toBe(true);
     expect(t.todayOffset - api.offset).toBe(3);
-    expect(t.lanes[0]!.undated.map((r) => r.item.title)).toEqual(["Write API docs"]);
-    expect(t.weeks[0]!.offset).toBe(0);
+    expect(t.lanes[0]?.undated.map((r) => r.item.title)).toEqual(["Write API docs"]);
+    expect(t.weeks[0]?.offset).toBe(0);
     expect(t.days).toBeGreaterThanOrEqual(14);
   });
 
@@ -105,6 +109,10 @@ document.body.append(host);
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 const key = async (k: string, target: Element) => { await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim().startsWith(text)) as HTMLButtonElement | undefined;
 const headers = () => [...host.querySelectorAll("th")].map((t) => t.textContent?.trim());
 
@@ -115,11 +123,23 @@ async function mount() {
 }
 
 beforeEach(() => {
+  sdk.saved.clear();
+  sdk.mini.kv.get.mockImplementation(async (key: string) => sdk.saved.get(key));
+  sdk.mini.kv.compareExchange.mockImplementation(async (key: string, old: unknown, next: unknown) => {
+    if (JSON.stringify(sdk.saved.get(key)) !== JSON.stringify(old)) return false;
+    if (next === undefined) sdk.saved.delete(key);
+    else sdk.saved.set(key, next);
+    return true;
+  });
   data = leadData(); listing = [{ id: "pf1", name: "Q3 delivery", role: "lead" }]; reviews = 0;
-  sdk.mini.portal.request.mockImplementation(async (_a: string, method: string, path: string) => {
+  sdk.mini.portal.request.mockImplementation(async (_a: string, method: string, path: string, body?: { reviewVersion?: string }) => {
     if (path === "orgs/org_1/portfolios" && method === "GET") return { portfolios: listing };
     if (path === "portfolios/pf1" && method === "GET") return JSON.parse(JSON.stringify(data));
-    if (path === "portfolios/pf1/reviews" && method === "POST") { reviews++; data = { ...data, review: { id: "pfr_2", reviewedBy: "u_lead", reviewedAt: Date.now() }, items: data.items.map((i) => ({ ...i, changes: [] })), removedSince: { items: [], dependencies: [] } }; return { review: data.review }; }
+    if (path === "portfolios/pf1/reviews" && method === "POST") {
+      reviews++;
+      if (!body?.reviewVersion || body.reviewVersion !== data.reviewVersion) throw new Error("The portfolio changed. Refresh it before marking it reviewed.");
+      data = { ...data, review: { id: "pfr_2", reviewedBy: "u_lead", reviewedAt: Date.now() }, items: data.items.map((i) => ({ ...i, changes: [] })), removedSince: { items: [], dependencies: [] } }; return { review: data.review };
+    }
     throw new Error(`unexpected ${method} ${path}`);
   });
 });
@@ -132,13 +152,13 @@ describe("portfolio lead view", () => {
     expect([...host.querySelectorAll(".tl-label")].map((n) => n.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("API"), expect.stringContaining("Billing")]));
     expect(host.querySelectorAll(".pf-mark")).toHaveLength(2);
     expect(headers()).toEqual(expect.arrayContaining(["Since last review", "At risk", "Waits on", "Blocks"]));
-    const text = host.querySelector("table")!.textContent!;
+    const text = need(host.querySelector("table")?.textContent, "table text");
     expect(text).toContain("Blocker is late");
     expect(text).toContain("Decision: Rahul Mehta (project lead)");
     expect(text).toContain("Date moved (was");
     expect(host.textContent).toContain("1 at risk");
     expect(host.textContent).toContain("2 changed, 1 removed since review");
-    expect(host.querySelector(".pf-removed")!.textContent).toContain("Old cleanup");
+    expect(host.querySelector(".pf-removed")?.textContent).toContain("Old cleanup");
     expect(host.querySelectorAll("tr.pf-risk")).toHaveLength(2);
   });
 
@@ -146,30 +166,55 @@ describe("portfolio lead view", () => {
     await mount();
     const opens = [...host.querySelectorAll<HTMLButtonElement>("button.pf-open")];
     expect(opens.map((b) => b.textContent)).toEqual(["Ship API", "Write API docs", "Launch billing"]);
-    opens[0]!.focus();
-    await key("ArrowDown", opens[0]!);
+    opens[0]?.focus();
+    await key("ArrowDown", need(opens[0], "open button 0"));
     expect(document.activeElement).toBe(opens[1]);
-    expect(host.querySelector("tr.sel")!.textContent).toContain("Write API docs");
-    await key("ArrowUp", opens[1]!);
+    expect(host.querySelector("tr.sel")?.textContent).toContain("Write API docs");
+    await key("ArrowUp", need(opens[1], "open button 1"));
     expect(document.activeElement).toBe(opens[0]);
-    await key("ArrowUp", opens[0]!);
+    await key("ArrowUp", need(opens[0], "open button 0"));
     expect(document.activeElement).toBe(opens[0]);
     // a marker on the timeline selects its row
-    const marker = host.querySelector<HTMLButtonElement>('.pf-mark[aria-label^="Launch billing"]')!;
+    const marker = need(host.querySelector<HTMLButtonElement>('.pf-mark[aria-label^="Launch billing"]'), "Launch billing marker");
     expect(marker.getAttribute("aria-label")).toContain("at risk");
     await click(marker);
-    expect(host.querySelector("tr.sel")!.textContent).toContain("Launch billing");
+    expect(host.querySelector("tr.sel")?.textContent).toContain("Launch billing");
     expect(marker.getAttribute("aria-pressed")).toBe("true");
-    expect(host.querySelector("caption")!.textContent).toContain("arrow keys");
+    expect(host.querySelector("caption")?.textContent).toContain("arrow keys");
   });
 
   it("marks the portfolio reviewed and then shows nothing as changed", async () => {
     await mount();
-    await click(button("Mark reviewed")!);
+    await click(need(button("Mark reviewed"), "Mark reviewed"));
     expect(reviews).toBe(1);
     expect(host.textContent).toContain("0 changed since review");
     expect(host.querySelector(".pf-removed")).toBeNull();
-    expect(host.querySelector("table")!.textContent).not.toContain("Date moved");
+    expect(host.querySelector("table")?.textContent).not.toContain("Date moved");
+  });
+
+  it("makes a lead refresh and review again after another session changes a commitment", async () => {
+    await mount();
+    data = { ...data, reviewVersion: "new-version", items: data.items.map((i) =>
+      i.itemId === "m_api" ? { ...i, title: "Ship API next week", changes: ["retitled"] } : i) };
+    await click(need(button("Mark reviewed"), "Mark reviewed"));
+    expect(reviews).toBe(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("The portfolio changed");
+    expect(button("Mark reviewed")?.disabled).toBe(true);
+    expect(host.textContent).not.toContain("Ship API next week");
+    await click(need(button("Refresh portfolio"), "Refresh portfolio"));
+    expect(host.textContent).toContain("Ship API next week");
+    expect(reviews).toBe(1);
+    await click(need(button("Mark reviewed"), "Mark reviewed"));
+    expect(reviews).toBe(2);
+    expect(host.textContent).toContain("0 changed since review");
+  });
+
+  it("does not make an unfenced review on an older Portal", async () => {
+    data = { ...data, reviewVersion: undefined };
+    await mount();
+    expect(button("Mark reviewed")?.disabled).toBe(true);
+    expect(host.textContent).toContain("Update Portal to mark this portfolio reviewed");
+    expect(reviews).toBe(0);
   });
 
   it("gives a listed viewer the shared commitments only: no review button, change column, risk, owner or counts", async () => {
@@ -178,7 +223,7 @@ describe("portfolio lead view", () => {
     expect(button("Mark reviewed")).toBeUndefined();
     expect(headers()).not.toEqual(expect.arrayContaining(["Since last review"]));
     expect(headers()).not.toEqual(expect.arrayContaining(["At risk"]));
-    const text = host.textContent!;
+    const text = need(host.textContent, "page text");
     for (const leak of ["Decision", "at risk", "Blocker is late", "changed", "removed", "Not reviewed", "Last reviewed"]) expect(text).not.toContain(leak);
     expect(text).toContain("Shared commitments only");
     expect(host.querySelectorAll("button.pf-open")).toHaveLength(3);
@@ -193,4 +238,118 @@ describe("portfolio lead view", () => {
     await mount();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("not found");
   });
+});
+
+it("P67 records the exact reviewed proposal and privately checks a lost confirmation after reopening", async () => {
+  const base = process.env.MINI_P67_BASE;
+  const portfolio = process.env.MINI_P67_PORTFOLIO ?? "pf1";
+  const org = process.env.MINI_P67_ORG ?? "org_1";
+  const ws = process.env.MINI_P67_WORKSPACE ?? "ws_1";
+  const order = process.env.MINI_P67_ORDER ?? "work_12345678";
+  const scope = { account: "acct", org: `acct/${org}`, workspace: `acct/${ws}` };
+  const proposalGoal = "Use a smaller pilot";
+  let stored: unknown;
+  let shared = false;
+  const request = sdk.mini.portal.request;
+  const remote = (method: string, path: string, body: unknown) => new Promise((resolve, reject) => {
+    const uri = new URL(`/portal/v1/${path}`, base);
+    if (uri.protocol !== "http:" || uri.hostname !== "127.0.0.1" || !uri.port) { reject(new Error("Disposable Portal required")); return; }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpRequest(uri, { method, headers: { authorization: `Bearer ${process.env.MINI_P67_TOKEN}`,
+      ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}) } }, res => {
+      let value = ""; res.setEncoding("utf8"); res.on("data", d => { value += d; });
+      res.on("end", () => { try { const v = JSON.parse(value); Number(res.statusCode) < 400 ? resolve(v) : reject(new Error(v.error?.message)); } catch (e) { reject(e); } });
+    });
+    req.setTimeout(2000, () => req.destroy(new Error("Fixture timed out"))); req.on("error", reject); req.end(payload);
+  });
+  const impact = [{ workOrderId: order, recipient: { id: "support", name: "Support" }, status: "accepted",
+    disposition: "fresh_team_confirmation", reusableUnderProposedGoal: false }];
+  const preview = { portfolioId: portfolio, requestingWorkspaceId: ws, proposedGoal: proposalGoal, latestProposalRevision: 0,
+    reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false, impact };
+  const mocked = async (method: string, path: string, body: unknown) => {
+    if (path.includes("/goal-change-options")) return { portfolioId: portfolio, requestingWorkspaceId: ws,
+      orders: [{ ...impact[0], label: "Accept pilot fixture" }], next: null };
+    if (path.endsWith("/goal-change-preview")) return preview;
+    if (path.endsWith("/review-shares")) return { portfolioId: portfolio, requestingWorkspaceId: ws, proposalRevision: 1, currentProposal: true,
+      teams: [{ recipient: { id: "support", name: "Support" }, share: shared ? { shareId: "pfrs_1", reviewBinding: "b".repeat(64) } : null, decision: null }] };
+    if (path.endsWith("/review-shares/support")) return { reviewBinding: "b".repeat(64), shared: false,
+      proposal: { portfolio: { id: portfolio }, requester: { id: ws }, recipient: { id: "support", name: "Support" },
+        proposedGoal: proposalGoal, proposalRevision: 1, changesApplied: false, impact } };
+    if (path.endsWith("/latest")) return { proposal: stored };
+    if (path.endsWith("/goal-proposals")) return { proposalRevision: 1, state: "proposed", preview, requestId: (body as {requestId: string}).requestId };
+    if (path.includes("/receipts/")) return { state: "recorded", proposal: stored };
+    if (path.endsWith("/portfolios")) return { portfolios: listing };
+    if (method === "GET" && path === `portfolios/${portfolio}`) return leadData();
+    throw new Error(`Unexpected ${method} ${path}`);
+  };
+  request.mockImplementation(async (_account: string, method: string, path: string, body: unknown) => {
+    const answer = await (base ? remote(method, path, body) : mocked(method, path, body));
+    if (method === "POST" && path.endsWith("/goal-proposals")) {
+      stored = answer;
+      throw new Error("Lost goal proposal confirmation");
+    }
+    if (method === "POST" && path.includes("/review-shares/")) {
+      shared = true;
+      throw new Error("Lost exact share reply");
+    }
+    return answer;
+  });
+  const { Portfolio } = await import("../src/Portfolio");
+  const show = async () => {
+    await act(async () => { render(h(Portfolio, { ctx: scope }), host); });
+    await flush();
+  };
+  await show();
+  await click(need(button("Propose goal change"), "Propose goal change"));
+  const options = (label: string) => [...host.querySelectorAll("label")].find(node => node.textContent?.includes(label));
+  const selectWork = async (label: string) => {
+    await vi.waitFor(() => expect(options(label)).toBeTruthy());
+    const control = need(need(options(label), `${label} options`).querySelector<HTMLInputElement>("input[type=checkbox]"), `${label} checkbox`);
+    if (!control.checked) await click(control);
+  };
+  await selectWork("Accept pilot fixture");
+  if (base) await selectWork("Hold the unaccepted fixture");
+  await vi.waitFor(() => expect(host.textContent).toContain(base ? "2 selected (up to 24)" : "1 selected (up to 24)"));
+  const input = need(host.querySelector<HTMLTextAreaElement>("textarea"), "textarea");
+  await act(async () => { input.value = proposalGoal; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(need(button("Preview goal impact"), "Preview goal impact"));
+  expect(host.textContent).toContain("Needs fresh team confirmation");
+  expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(0);
+  const oldRecord = need(button("Record reviewed proposal"), "old Record control");
+  const editProposal = need(button("Edit goal proposal"), "Edit goal proposal");
+  await act(() => { editProposal.click(); oldRecord.click(); });
+  await flush();
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].endsWith("/goal-proposals"))).toHaveLength(0);
+  expect(sdk.saved.size).toBe(0);
+  await click(need(button("Preview goal impact"), "Preview proposal again"));
+  await click(need(button("Record reviewed proposal"), "Record reviewed proposal"));
+  expect(host.textContent).toContain("Lost goal proposal confirmation");
+  expect(JSON.stringify([...sdk.saved.values()])).not.toContain(proposalGoal);
+  await act(async () => { render(null, host); });
+  await show();
+  await click(need(button("Propose goal change"), "Propose goal change"));
+  await click(need(button("Check proposal status"), "Check proposal status"));
+  expect(host.textContent).toContain("Proposal revision 1 recorded: Use a smaller pilot");
+  expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(1);
+  await vi.waitFor(() => expect(button("Review share with Support")).toBeTruthy());
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
+  await click(need(button("Review share with Support"), "Review share with Support"));
+  expect(host.textContent).toContain("Share revision 1 with Support?");
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
+  const staleShare = need(button("Share reviewed proposal"), "old Share control");
+  const cancelShare = need(button("Cancel sharing review"), "Cancel sharing review");
+  await act(() => { cancelShare.click(); staleShare.click(); });
+  await flush();
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
+  await click(need(button("Review share with Support"), "Reopen sharing review"));
+  await click(need(button("Share reviewed proposal"), "Share reviewed proposal"));
+  await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);
+  await act(async () => { render(null, host); });
+  await show();
+  await click(need(button("Propose goal change"), "Propose goal change"));
+  await click(need(button("Open latest proposal"), "Open latest proposal"));
+  await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);
+
 });
